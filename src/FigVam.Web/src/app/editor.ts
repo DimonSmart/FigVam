@@ -166,7 +166,7 @@ const components: ReturnType<typeof createComponents> = createComponents({
 });
 const screenVariants: ReturnType<typeof createScreenVariants> = createScreenVariants({ model: views.screenVariants,
   element, request, refreshPages: () => refreshPages(),
-  onSelectionChanged: () => renderCanvas(), pageSize,
+  onSelectionChanged: () => renderCanvas(), onStructureAvailabilityChanged: () => visualNodeEditor.refresh(), pageSize,
   workspace: {
     isEditorVisible,
     get documentId() { return documentId; }, get documentRole() { return getDocumentRole(); },
@@ -483,6 +483,7 @@ const documentSync = createDocumentSync({
     tokens.applySelectedUsages(usages);
     layers.applySnapshot(layerSnapshot, selection);
     renderCanvas(!resourcesChanged);
+    void screenVariants.load();
     scenarios.retainAfterNodeEdit(screen);
     diagnostics.refresh();
     renderRevision();
