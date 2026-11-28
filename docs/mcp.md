@@ -46,7 +46,7 @@ AppHost сам подставляет актуальный HTTP loopback endpoin
 В ChatGPT один раз создайте приватный custom MCP plugin: Connection = Tunnel, выберите
 FigVam, Authentication = No authentication, затем установите его. Служебный ключ добавляет сам
 tunnel-client, а не ChatGPT; в плагине не надо вводить ни API key, ни ключ документа.
-Статические схемы 42 инструмента доступны для регистрации ещё до разрешения документа.
+Статические схемы 45 инструментов доступны для регистрации ещё до разрешения документа.
 Без разрешения каждый tools/call отклоняется с MCP_TUNNEL_ACCESS_REQUIRED.
 
 В редакторе откройте нужный документ → **MCP-доступ → ChatGPT Tunnel → Разрешить доступ через ChatGPT**.
@@ -71,7 +71,7 @@ tunnel-client, а не ChatGPT; в плагине не надо вводить �
 
 1. Убедитесь, что без TunnelId AppHost запускается как раньше.
 2. Настройте TunnelId и Runtime API key, запустите Aspire, проверьте, что tunnel-client не запущен автоматически.
-3. Запустите ресурс вручную, проверьте логи подключения и наличие 42 tools при добавлении плагина.
+3. Запустите ресурс вручную, проверьте логи подключения и наличие 45 tools при добавлении плагина.
 4. До разрешения вызов get_document должен вернуть MCP_TUNNEL_ACCESS_REQUIRED.
 5. Разрешите документ A, создайте экран через ChatGPT и проверьте изменения в редакторе.
 6. Попробуйте разрешить B, пока A активен: переключение не должно произойти. Отзовите A, убедитесь,
@@ -192,6 +192,14 @@ npx playwright test mcp-login-flow.spec.js
 
 Для TextInput доступны paddingTop/paddingRight/paddingBottom/paddingLeft (Dimension/Spacing), placeholderColor и focusBorderColor (Color), focusBorderWidth (Dimension/BorderWidth), в том числе ссылки на токены. lineHeight доступен Text, TextInput и Button. Без явной настройки фокуса и placeholder сохраняется штатное оформление; фокус не записывается в документ.
 
+
+### Варианты экрана
+
+- `create_screen_variant(screenId, variantId, name)` — создать вариант с наследованием базового экрана.
+- `set_screen_variant_properties(screenId, variantId, nodeId, properties, expectedRevision)` — атомарно задать переопределения.
+- `remove_screen_variant_override(screenId, variantId, nodeId, property, expectedRevision)` — восстановить наследование.
+
+Все три команды доступны в `execute_batch`, где ревизия задаётся только на уровне всего пакета.
 
 ## execute_batch
 
