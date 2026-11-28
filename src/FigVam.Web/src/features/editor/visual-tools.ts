@@ -133,11 +133,37 @@ export function pasteVariantAppearance(model:CanvasModel,ids:readonly string[],s
   }
   return result;
 }
+// Reparenting non-adjacent siblings can change their stacking relative to intervening
+// nodes. Only allow it when every crossed pair has provably disjoint paint bounds.
+function simplePaintBounds(model:CanvasModel,node:CanvasNode):Bounds|null{
+  if(!['Frame','Ellipse'].includes(node.kind)||node.childCount||model.orderedNodes.some(n=>n.parentId===node.id))return null;
+  const kind=model.kinds.get(node.kind);
+  if(!kind)return null;
+  for(const name of ['shadow','borderStyle','borderWidth']){
+    const value=node.properties[name]??kind.properties[name]?.defaultValue;
+    if(value&&!(name==='borderWidth'&&value.type==='number'&&value.value===0))return null;
+  }
+  return bounds(model,node);
+}
+function disjoint(a:Bounds,b:Bounds):boolean{
+  return a.x+a.width<b.x||b.x+b.width<a.x||a.y+a.height<b.y||b.y+b.height<a.y;
+}
+function safeStacking(model:CanvasModel,siblings:CanvasNode[],selected:ReadonlySet<string>,start:number):boolean{
+  for(let i=start+1;i<siblings.length;i++){
+    const node=siblings[i];if(!node||!selected.has(node.id))continue;
+    for(const crossed of siblings.slice(start,i)){
+      if(selected.has(crossed.id))continue;
+      const a=simplePaintBounds(model,model.nodes.get(node.id)??node),b=simplePaintBounds(model,model.nodes.get(crossed.id)??crossed);
+      if(!a||!b||!disjoint(a,b))return false;
+    }
+  }
+  return true;
+}
 export function grouping(model:CanvasModel,ids:readonly string[],groupId:string):NodeEdit[]{
   const nodes=selection(model,ids);const first=nodes[0];
   if(!first||nodes.length<2||!eligible(model,nodes))return [];
   const siblings=model.orderedNodes.filter(n=>n.parentId===first.parentId),index=siblings.findIndex(n=>n.id===first.id);
-  if(index<0||nodes.some((n,i)=>siblings[index+i]?.id!==n.id))return [];
+  if(index<0||!safeStacking(model,siblings,new Set(nodes.map(n=>n.id)),index))return [];
   const entries=nodes.flatMap(node=>{const x=scalar(model,node,'x'),y=scalar(model,node,'y'),b=model.boxes.get(node.id)?.bounds,visual=bounds(model,node);return typeof x==='number'&&typeof y==='number'&&b&&visual?[{node,x,y,visual:{x:x+visual.x-b.x,y:y+visual.y-b.y,width:visual.width,height:visual.height}}]:[];});
   if(entries.length!==nodes.length)return [];
   const x=Math.min(...entries.map(e=>e.visual.x)),y=Math.min(...entries.map(e=>e.visual.y));

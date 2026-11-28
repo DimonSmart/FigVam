@@ -43,7 +43,17 @@ describe('visual edit planning',()=>{
     expect(ops).toHaveLength(6);expect(ops[0]?.properties).toMatchObject({x:number(10),y:number(20),width:number(60),height:number(50),editorGroup:bool(true)});
     expect(ops[3]).toMatchObject({nodeId:'a',properties:{x:number(0),y:number(0)}});
     expect(ops[5]).toMatchObject({nodeId:'b',properties:{x:number(40),y:number(40)}});
-    expect(grouping(m,['a','c'],'group')).toEqual([]);
+    expect(grouping(m,['a','c'],'group')).toHaveLength(6);
+  });
+  it('only crosses non-selected layers when their paint bounds cannot overlap',()=>{
+    const separate=model([make('a',0,0,20,20),make('b',50,0,20,20),make('c',100,0,20,20)]);
+    expect(grouping(separate,['a','c'],'group')[1]).toMatchObject({action:'move',position:0});
+    const overlapping=model([make('a',0,0,20,20),make('b',50,0,40,20),make('c',60,0,20,20)]);
+    expect(grouping(overlapping,['a','c'],'group')).toEqual([]);
+    const nested=model([make('a',0,0,20,20),make('b',50,0,20,20),make('c',100,0,20,20),make('child',0,0,20,20,'b')]);
+    expect(grouping(nested,['a','c'],'group')).toEqual([]);
+    const shadow=model([make('a',0,0,20,20),make('b',50,0,20,20),make('c',100,0,20,20,'screen',{shadow:{type:'token',tokenId:'shadow'}})]);
+    expect(grouping(shadow,['a','c'],'group')).toEqual([]);
   });
   it('rejects structural edits in automatic layout',()=>{
     const m=model([make('p',0,0,200,100,'screen',{layout:option('Vertical')}),make('a',10,10,20,20,'p'),make('b',20,20,20,20,'p')]);
