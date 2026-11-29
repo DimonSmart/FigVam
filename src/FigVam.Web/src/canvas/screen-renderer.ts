@@ -273,9 +273,9 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       button.dataset.controlKind = node.kind;
       const fallback = Boolean(value('checked'));
       const triState = node.kind === 'Checkbox' && value('allowIndeterminate') === true;
-      const initial: DemoValue = triState && value('indeterminate') === true ? null : fallback;
+      const initial: DemoValue = triState && value('indeterminate') === true ? 'indeterminate' : fallback;
       const current = demo(options, id, initial);
-      let checked: boolean | null = triState && current === null ? null : demoBoolean(current, fallback);
+      let checked: boolean | null = triState && current === 'indeterminate' ? null : demoBoolean(current, fallback);
       const group = string(value('group'));
       if (node.kind === 'RadioButton') {
         button.dataset.radioGroup = group;
@@ -308,7 +308,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
           } else if (triState)
             checked = checked === false ? true : checked === true ? null : false;
           else checked = !checked;
-          paint(); options.setDemo?.(id, checked); triggerChange(options, kind, id);
+          paint(); options.setDemo?.(id, checked === null ? 'indeterminate' : checked); triggerChange(options, kind, id);
         });
         if (node.kind === 'RadioButton') button.addEventListener('keydown', event => {
           if (!['ArrowLeft','ArrowUp','ArrowRight','ArrowDown'].includes(event.key)) return;
