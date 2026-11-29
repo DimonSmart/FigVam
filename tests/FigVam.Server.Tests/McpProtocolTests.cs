@@ -141,7 +141,8 @@ public sealed class McpProtocolTests
         Assert.Equal(new[] { "Text", "Password" }, inputSchema.GetProperty("anyOf")[0].GetProperty("enum").EnumerateArray().Select(v => v.GetString()).ToArray());
         var imageSchema = (await Call("get_node_schema", new { kind = "Image" })).GetProperty("properties");
         Assert.True(imageSchema.GetProperty("asset").GetProperty("inputSchema").GetProperty("properties").TryGetProperty("assetId", out _));
-        foreach (var kind in new[] { "Frame", "Text", "TextInput" })
+        foreach (var kind in new[] { "Frame", "Text", "TextInput", "Checkbox", "RadioButton", "Switch", "Select",
+                     "ComboBox", "Slider", "NumericInput", "ProgressBar", "DatePicker", "TimePicker", "ColorPicker" })
             Assert.All((await Call("get_node_schema", new { kind })).GetProperty("properties").EnumerateObject(),
                 p => Assert.True(p.Value.TryGetProperty("inputSchema", out _), p.Name));
 
@@ -680,6 +681,17 @@ public sealed class McpProtocolTests
                     color = new { type = "color", red = 15, green = 23, blue = 42, alpha = 28 } } });
         await RoundTrip("Text", new { text = "", wrap = false, fontWeight = 450, typography = new { tokenId = composite } });
         await RoundTrip("TextInput", new { placeholder = "Password", inputType = "Password", multiline = false });
+        await RoundTrip("Checkbox", new { text = "Remember", @checked = true, allowIndeterminate = true, indeterminate = false });
+        await RoundTrip("RadioButton", new { text = "Express", group = "shipping", @checked = true });
+        await RoundTrip("Switch", new { text = "Notifications", @checked = true });
+        await RoundTrip("Select", new { options = "one=One\ntwo=Two", value = "two", placeholder = "Pick one", allowEmpty = true });
+        await RoundTrip("ComboBox", new { options = "one=One\ntwo=Two", value = "one", placeholder = "Search", allowCustom = false });
+        await RoundTrip("Slider", new { minimum = 0, maximum = 10, step = .5, value = 4.5, orientation = "Vertical" });
+        await RoundTrip("NumericInput", new { minimum = -10, maximum = 10, step = .25, value = 2.5 });
+        await RoundTrip("ProgressBar", new { minimum = 0, maximum = 100, value = 35, indeterminate = false });
+        await RoundTrip("DatePicker", new { value = "2026-11-29" });
+        await RoundTrip("TimePicker", new { value = "17:30" });
+        await RoundTrip("ColorPicker", new { value = "#33669980", showAlpha = true });
         await RoundTrip("Image", new { asset = new { assetId }, fit = "Cover", altText = "Icon" }, new { asset = new { assetId } });
 
         // Mixed representations are equivalent to compact forms, including independently
