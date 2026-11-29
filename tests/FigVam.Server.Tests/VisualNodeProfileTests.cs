@@ -19,6 +19,17 @@ public sealed class VisualNodeProfileTests : IDisposable
     [InlineData("Text", NodeSemanticRole.Text, false, null)]
     [InlineData("Button", NodeSemanticRole.Button, false, PreviewEvent.Click)]
     [InlineData("TextInput", NodeSemanticRole.TextInput, false, PreviewEvent.Change)]
+    [InlineData("Checkbox", NodeSemanticRole.Button, false, PreviewEvent.Change)]
+    [InlineData("RadioButton", NodeSemanticRole.Button, false, PreviewEvent.Change)]
+    [InlineData("Switch", NodeSemanticRole.Button, false, PreviewEvent.Change)]
+    [InlineData("Select", NodeSemanticRole.TextInput, false, PreviewEvent.Change)]
+    [InlineData("ComboBox", NodeSemanticRole.TextInput, false, PreviewEvent.Change)]
+    [InlineData("Slider", NodeSemanticRole.TextInput, false, PreviewEvent.Change)]
+    [InlineData("NumericInput", NodeSemanticRole.TextInput, false, PreviewEvent.Change)]
+    [InlineData("ProgressBar", NodeSemanticRole.Container, false, null)]
+    [InlineData("DatePicker", NodeSemanticRole.TextInput, false, PreviewEvent.Change)]
+    [InlineData("TimePicker", NodeSemanticRole.TextInput, false, PreviewEvent.Change)]
+    [InlineData("ColorPicker", NodeSemanticRole.TextInput, false, PreviewEvent.Change)]
     [InlineData("Image", NodeSemanticRole.Image, false, null)]
     [InlineData("Ellipse", NodeSemanticRole.Ellipse, false, null)]
     [InlineData("Line", NodeSemanticRole.Line, false, null)]
@@ -28,9 +39,11 @@ public sealed class VisualNodeProfileTests : IDisposable
         var definition = Assert.Single(profile.Kinds, item => item.Kind == kind);
         Assert.Equal(role, definition.SemanticRole);
         Assert.Equal(children, profile.CanContainChildren(kind));
-        Assert.Equal(kind == "TextInput" ? [PreviewEvent.Change, PreviewEvent.Submit] :
+        Assert.Equal(kind is "TextInput" or "ComboBox" or "NumericInput" ? [PreviewEvent.Change, PreviewEvent.Submit] :
             previewEvent is { } enabled ? [enabled] : Array.Empty<PreviewEvent>(), definition.PreviewEvents);
-        Assert.Equal(kind == "TextInput", profile.SupportsDemoValue(kind));
+        Assert.Equal(kind is "TextInput" or "Checkbox" or "RadioButton" or "Switch" or "Select" or "ComboBox" or
+            "Slider" or "NumericInput" or "ProgressBar" or "DatePicker" or "TimePicker" or "ColorPicker",
+            profile.SupportsDemoValue(kind));
         foreach (var (property, metadata) in definition.Properties)
         {
             Assert.Same(metadata, profile.GetProperty(kind, property));
