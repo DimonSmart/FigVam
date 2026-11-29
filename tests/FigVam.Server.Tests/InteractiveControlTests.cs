@@ -158,12 +158,19 @@ public sealed class InteractiveControlTests
             new(screen, null, null, TokenTheme.Light, new(320, 240)))
         {
             ValueKinds = new ReadOnlyDictionary<Guid, PreviewValueKind>(
-                new Dictionary<Guid, PreviewValueKind> { [checkbox] = PreviewValueKind.Boolean })
+                new Dictionary<Guid, PreviewValueKind> { [checkbox] = PreviewValueKind.Checkbox })
         };
 
         var changed = PreviewSession.Start(definition).Trigger(checkbox, PreviewEvent.Change);
-        Assert.True(Assert.IsType<PreviewBooleanValue>(changed.TypedValues[checkbox]).Value);
+        Assert.True(Assert.IsType<PreviewCheckboxValue>(changed.TypedValues[checkbox]).Value);
         Assert.Equal("true", changed.Values[checkbox]);
+
+        var mixed = changed.WithInput(checkbox, "indeterminate");
+        Assert.Null(Assert.IsType<PreviewCheckboxValue>(mixed.TypedValues[checkbox]).Value);
+        Assert.Equal("indeterminate", mixed.Values[checkbox]);
+        var absent = mixed.WithInput(checkbox, null);
+        Assert.Null(absent.TypedValues[checkbox]);
+        Assert.Null(absent.Values[checkbox]);
         Assert.Empty(changed.Reset().Values);
     }
 }
