@@ -46,7 +46,8 @@ function choices(raw: unknown): ChoiceOption[] {
   });
 }
 function demo(options: RenderOptions, id: string, fallback: DemoValue): DemoValue {
-  return options.getDemo?.(id, fallback) ?? fallback;
+  const value = options.getDemo?.(id, fallback);
+  return value === undefined ? fallback : value;
 }
 function demoBoolean(value: DemoValue, fallback = false) {
   return typeof value === 'boolean' ? value : typeof value === 'string' ? value.toLowerCase() === 'true' : fallback;
@@ -270,8 +271,10 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       button.type = 'button';
       button.dataset.controlKind = node.kind;
       const fallback = Boolean(value('checked'));
-      let checked: boolean | null = demoBoolean(demo(options, id, fallback), fallback);
-      if (node.kind === 'Checkbox' && value('indeterminate') === true && options.getDemo?.(id, null) == null) checked = null;
+      const initial: DemoValue = node.kind === 'Checkbox' && value('indeterminate') === true ? null : fallback;
+      const current = demo(options, id, initial);
+      let checked: boolean | null = node.kind === 'Checkbox' && current === null
+        ? null : demoBoolean(current, fallback);
       const group = string(value('group'));
       if (node.kind === 'RadioButton') {
         button.dataset.radioGroup = group;
@@ -339,9 +342,13 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       for(const item of list){const option=document.createElement('option');option.value=item.label;option.dataset.optionId=item.id;datalist.append(option);}
       input.setAttribute('list',datalist.id);support.push(datalist);input.setAttribute('aria-label',node.name||input.placeholder||'Combo box');
       if(options.preview){
-        const commit=()=>{const match=list.find(item=>item.label===input.value||item.id===input.value);if(match){input.value=match.label;options.setDemo?.(id,match.id);triggerChange(options,kind,id);}
-          else if(value('allowCustom')===true){options.setDemo?.(id,input.value);triggerChange(options,kind,id);}
-          else {input.value=selected?.label??'';}};
+        let committed=current;
+        const commit=()=>{const match=list.find(item=>item.label===input.value||item.id===input.value);let next:string|undefined;
+          if(match){input.value=match.label;next=match.id;}
+          else if(value('allowCustom')===true)next=input.value;
+          else {input.value=list.find(item=>item.id===committed)?.label??committed;return;}
+          if(next!==committed){committed=next;options.setDemo?.(id,next);triggerChange(options,kind,id);}
+        };
         input.addEventListener('change',commit);
         input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing&&kind.previewEvents.includes(4)){commit();options.trigger?.(id,4);}});
       } else input.readOnly=true;
