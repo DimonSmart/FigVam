@@ -70,23 +70,12 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             }
             return new(screen.Id, members);
         }
-        static PreviewValueKind? DemoKind(string kind) => kind switch
-        {
-            "TextInput" or "ComboBox" => PreviewValueKind.String,
-            "Checkbox" or "RadioButton" or "Switch" => PreviewValueKind.Boolean,
-            "Select" => PreviewValueKind.OptionId,
-            "Slider" or "NumericInput" or "ProgressBar" => PreviewValueKind.Number,
-            "DatePicker" => PreviewValueKind.Date,
-            "TimePicker" => PreviewValueKind.Time,
-            "ColorPicker" => PreviewValueKind.Color,
-            _ => null
-        };
         var definition = new PreviewDefinition(document.Screens.Select(Screen).ToArray(),
             document.Screens.SelectMany(s => s.Variants.Select(v => new PreviewVariant(v.Id, s.Id))).ToArray(),
             document.Datasets.Select(d => d.Id).ToArray(), document.Scenarios, selection)
         {
             ValueKinds = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueKind>(
-                document.Nodes.Select(node => (node.Id, Kind: DemoKind(node.Kind)))
+                document.Nodes.Select(node => (node.Id, Kind: PreviewDemoValues.KindForNode(node.Kind)))
                     .Where(item => item.Kind is not null)
                     .ToDictionary(item => item.Id, item => item.Kind!.Value))
         };
