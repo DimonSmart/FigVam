@@ -1,6 +1,6 @@
 import { DocumentFontRegistry } from './document-font-registry';
 import { loadPreviewFonts } from './preview-fonts';
-import { renderScreen } from './screen-renderer';
+import { initializeScrollContainers, renderScreen } from './screen-renderer';
 import { previewSurface } from './preview-surface';
 import { readRenderModel } from './render-model';
 import { requiredRecord, text, array } from '../api/decode';
@@ -36,6 +36,7 @@ try {
       images.push(surface.decode());
     }
   }
+  initializeScrollContainers(host);
   phase = 'IMAGES';
   await Promise.all(images);
   phase = 'FONTS';

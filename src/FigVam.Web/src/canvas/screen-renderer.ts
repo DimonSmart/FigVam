@@ -219,6 +219,28 @@ function intersects({ bounds, clip }: LayoutBox) {
     Math.min(bounds.y + bounds.height, clip.y + clip.height) > Math.max(bounds.y, clip.y)));
 }
 
+// The native scroll range starts at a nonnegative physical coordinate. Retain
+// the logical origin even when content extends above or to the left of it.
+const initializedScrollHosts = new WeakSet<HTMLElement>();
+function scrollOrigin(host: HTMLElement, axis: 'X' | 'Y') {
+  return Number(host.dataset[axis === 'X' ? 'scrollOriginX' : 'scrollOriginY'] ?? 0);
+}
+export function initializeScrollContainers(root: HTMLElement, reset = false) {
+  for (const host of root.querySelectorAll<HTMLElement>('[data-scroll-container]')) {
+    if (!reset && initializedScrollHosts.has(host)) continue;
+    host.scrollLeft = scrollOrigin(host, 'X');
+    host.scrollTop = scrollOrigin(host, 'Y');
+    initializedScrollHosts.add(host);
+    host.addEventListener('scroll', constrainScroll);
+  }
+}
+function constrainScroll(event: Event) {
+  const host = event.currentTarget;
+  if (!(host instanceof HTMLElement)) return;
+  if (host.dataset.scrollContainer === 'ScrollVertical' && host.scrollLeft !== 0) host.scrollLeft = 0;
+  if (host.dataset.scrollContainer === 'ScrollHorizontal' && host.scrollTop !== 0) host.scrollTop = 0;
+}
+
 export function renderScreen(model: RenderModel, options: RenderOptions) {
   const { screen, nodes, boxes, overrides, kinds, tokens, theme, assets } = model;
   const root = document.createDocumentFragment();
@@ -229,6 +251,26 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
   // subtree must instead use its live DOM clipping and hit testing.
   const scrollingDescendants = new Set<string>();
   const selectedRadioGroups = new Set<string>();
+  // Union logical bounds through visible descendants; clipping and nested scroll
+  // hosts form their own independent scroll ranges.
+  const minima = new Map<string, {x:number;y:number}>();
+  const origins = new Map<string, {x:number;y:number}>();
+  if (options.preview) for (const [id, node] of [...nodes].reverse()) {
+    const box = boxes.get(id);
+    if (!box) continue;
+    const definition = kinds.get(node.kind)?.properties.overflow;
+    const overflow = scalar(overrides.get(id)?.overflow ?? node.properties.overflow ?? definition?.defaultValue);
+    const inner = minima.get(id);
+    if (overflow === 'ScrollVertical' || overflow === 'ScrollHorizontal' || overflow === 'ScrollBoth')
+      origins.set(id, {
+        x: overflow === 'ScrollVertical' ? 0 : Math.max(0, box.bounds.x - (inner?.x ?? box.bounds.x)),
+        y: overflow === 'ScrollHorizontal' ? 0 : Math.max(0, box.bounds.y - (inner?.y ?? box.bounds.y))
+      });
+    const x = Math.min(box.bounds.x, overflow == null || overflow === 'Visible' ? inner?.x ?? box.bounds.x : box.bounds.x);
+    const y = Math.min(box.bounds.y, overflow == null || overflow === 'Visible' ? inner?.y ?? box.bounds.y : box.bounds.y);
+    const parent = minima.get(node.parentId);
+    minima.set(node.parentId, {x: Math.min(x, parent?.x ?? x), y: Math.min(y, parent?.y ?? y)});
+  }
   for (const [id, node] of nodes) {
     const kind = kinds.get(node.kind);
     const box = boxes.get(id);
@@ -261,6 +303,11 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       scrollingDescendants.add(id);
     const staticClip = options.preview && !rotated.has(id) && !scrollingDescendants.has(id);
     place(wrapper, { bounds: box.bounds, clip: staticClip ? parentBox.clip : null }, parentBox.bounds);
+    const origin = origins.get(node.parentId);
+    if (origin) {
+      wrapper.style.left = px(box.bounds.x - parentBox.bounds.x + origin.x);
+      wrapper.style.top = px(box.bounds.y - parentBox.bounds.y + origin.y);
+    }
     if (value('visible') === false) wrapper.style.visibility = 'hidden';
     const opacityValue = property('opacity');
     const resolvedOpacity = opacityValue?.type === 'token'
@@ -503,7 +550,14 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       childHost.style.pointerEvents = 'auto';
       childHost.tabIndex = 0;
       childHost.setAttribute('aria-label', node.name || 'Scroll container');
-      if (visibility === 'Hidden') childHost.dataset.scrollbarVisibility = 'Hidden';
+      childHost.dataset.scrollbarVisibility = String(visibility ?? 'Auto');
+      const origin = origins.get(id);
+      if (origin && (origin.x || origin.y)) {
+        childHost.dataset.scrollOriginX = String(origin.x);
+        childHost.dataset.scrollOriginY = String(origin.y);
+        childHost.style.setProperty('--scroll-origin-x', px(origin.x));
+        childHost.style.setProperty('--scroll-origin-y', px(origin.y));
+      }
     }
     if (kind.canContainChildren) wrapper.append(childHost);
     elements.set(id, kind.canContainChildren ? childHost : wrapper);
@@ -568,12 +622,16 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
     const beforeChildren = current.querySelector<HTMLElement>(':scope > .visual-children');
     const afterChildren = target.querySelector<HTMLElement>(':scope > .visual-children');
     if (beforeChildren && afterChildren) {
-      const left = beforeChildren.scrollLeft, top = beforeChildren.scrollTop;
+      const wasScrolling = beforeChildren.hasAttribute('data-scroll-container');
+      const left = beforeChildren.scrollLeft - scrollOrigin(beforeChildren, 'X');
+      const top = beforeChildren.scrollTop - scrollOrigin(beforeChildren, 'Y');
       attributes(beforeChildren, afterChildren);
       children(beforeChildren, afterChildren);
-      if (afterChildren.hasAttribute('data-scroll-container')) {
-        beforeChildren.scrollLeft = afterChildren.dataset.scrollContainer === 'ScrollVertical' ? 0 : left;
-        beforeChildren.scrollTop = afterChildren.dataset.scrollContainer === 'ScrollHorizontal' ? 0 : top;
+      if (afterChildren.hasAttribute('data-scroll-container') && wasScrolling) {
+        beforeChildren.scrollLeft = afterChildren.dataset.scrollContainer === 'ScrollVertical' ? 0 : left + scrollOrigin(beforeChildren, 'X');
+        beforeChildren.scrollTop = afterChildren.dataset.scrollContainer === 'ScrollHorizontal' ? 0 : top + scrollOrigin(beforeChildren, 'Y');
+      } else if (!wasScrolling || !afterChildren.hasAttribute('data-scroll-container')) {
+        initializedScrollHosts.delete(beforeChildren);
       }
     } else if (afterChildren) current.append(afterChildren);
     else if (beforeChildren) beforeChildren.remove();

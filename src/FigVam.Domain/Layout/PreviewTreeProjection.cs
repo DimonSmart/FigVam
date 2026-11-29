@@ -104,7 +104,8 @@ public static class PreviewTreeProjection
                 var root = context[definition.RootNodeId];
                 context = context.SetItem(root.Id, root with
                 {
-                    ChildIds = [.. root.ChildIds, .. source.ChildIds.Where(child => !supplied.Contains(child))]
+                    ChildIds = [.. root.ChildIds, .. source.ChildIds.Where(child => !supplied.Contains(child))],
+                    Properties = root.Properties.SetItems(source.Properties)
                 });
                 return Visit(root.Id, context, child => child == root.Id ? id :
                     members.Contains(child) ? Derived(id, child, 0) : map(child), depth + 1);
@@ -171,5 +172,5 @@ public static class PreviewTreeProjection
         }
     }
 
-    private sealed class ProjectionLimit : Exception;
+    private sealed class ProjectionLimit : Exception { }
 }

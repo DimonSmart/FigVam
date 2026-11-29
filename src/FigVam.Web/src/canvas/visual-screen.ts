@@ -2,7 +2,7 @@ import { inheritedLock } from './visual-geometry';
 import { DocumentFontRegistry } from './document-font-registry';
 import { loadPreviewFonts } from './preview-fonts';
 import { previewSurface } from './preview-surface';
-import { reconcileScreen, renderScreen, type DemoValue, type RenderModel } from './screen-renderer.js';
+import { initializeScrollContainers, reconcileScreen, renderScreen, type DemoValue, type RenderModel } from './screen-renderer.js';
 import { resolvePropertyToken } from '../core/tokens/token-resolution';
 import { number, node, kind, box, properties, token, nodeProperty } from './render-model';
 import { requiredRecord, text, array, errorMessage, aborted } from '../api/decode';
@@ -388,6 +388,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       }
       const focus = view.host.contains(document.activeElement) ? document.activeElement : null;
       const focusedNode = focus?.closest<HTMLElement>('[data-visual-node]')?.dataset.visualNode;
+      const focusedScrollHost = focus instanceof HTMLElement && focus.hasAttribute('data-scroll-container');
       const selection = inputControl(focus) ? [focus.selectionStart, focus.selectionEnd, focus.selectionDirection] as const : null;
       if (!previewMode && view.host.hasChildNodes()) reconcileScreen(view.host, content);
       else if (previewMode) {
@@ -410,6 +411,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           }
         } else view.host.replaceChildren(content);
       } else view.host.replaceChildren(content);
+      if (previewMode) initializeScrollContainers(view.host);
       view.feedback.patch({diagnostics:[...diagnostics],status:shown ? '' : 'Геометрию экрана не удалось рассчитать.'});
       if (previewMode) {
         activeScenarios = models.at(-1)?.scenarios??[];
@@ -421,7 +423,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       }
       if (focusedNode) {
         const control = (previewMode ? view.host.lastElementChild : view.host)
-          ?.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(focusedNode)}"] > .visual-surface`);
+          ?.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(focusedNode)}"] > ${focusedScrollHost ? '.visual-children[data-scroll-container]' : '.visual-surface'}`);
         if (control && !control.inert && !(('disabled' in control)&&control.disabled)) {
           if (document.activeElement !== control) control.focus({ preventScroll: true });
           if (selection && selection[0] !== null && selection[1] !== null && inputControl(control) && control.selectionStart !== null) control.setSelectionRange(selection[0],selection[1],selection[2]??undefined);
@@ -474,7 +476,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       for (const scenario of matchingScenarios ?? []) {
         for (const action of scenario.actions) {
           if (action.type === 'setDemoValue' && inputValues.delete(action.nodeId)) preview.key = null;
-          if (action.type === 'resetPreview') { inputValues.clear(); preview.key = null; }
+          if (action.type === 'resetPreview') { inputValues.clear(); initializeScrollContainers(preview.host, true); preview.key = null; }
         }
       }
       triggers = next;
