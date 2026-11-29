@@ -27,6 +27,15 @@ public sealed class InteractiveControlTests
             Assert.NotNull(initial);
         }
 
+        foreach (var kind in new[] { "Button", "TextInput" })
+        {
+            Assert.NotNull(profile.GetProperty(kind, "enabled"));
+            Assert.NotNull(profile.GetProperty(kind, "invalid"));
+            Assert.NotNull(profile.GetProperty(kind, "designState"));
+            Assert.Equal(TokenType.Color, profile.GetProperty(kind, "hoverBackgroundColor")!.TokenType);
+            Assert.Equal(TokenType.Color, profile.GetProperty(kind, "pressedBackgroundColor")!.TokenType);
+        }
+
         foreach (var kind in kinds.Where(kind => kind != "ProgressBar"))
         {
             Assert.NotNull(profile.GetProperty(kind, "enabled"));
