@@ -48,6 +48,21 @@ async function signIn(page, server) {
   await page.goto(server.url);
   await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer);
   await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
+  // The catalog is populated asynchronously after authentication. Do not start
+  // document creation while the initial foreground request is still running.
+  await expect(page.locator('#home-count')).toHaveText(/\d+ на странице/, { timeout: 30000 });
+  await expect(page.getByRole('button', { name: 'Создать документ', exact: true })).toBeEnabled();
+}
+
+async function createDocument(page, name) {
+  await page.getByLabel('Имя нового документа').fill(name);
+  const posted = page.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/v1/documents' &&
+    response.request().method() === 'POST', { timeout: 30000 });
+  await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
+  const response = await posted;
+  expect(response.ok(), await response.text()).toBeTruthy();
+  await expect(page).toHaveURL(/\/documents\/[0-9a-f-]+$/, { timeout: 30000 });
 }
 
 // Live updates are revision-pinned and can queue while a series of MCP/REST
@@ -86,9 +101,7 @@ test('MCP builds the login prototype, both editors see changes and restart inval
   test.setTimeout(240000);
   await page.setViewportSize({ width: 1700, height: 1100 });
   await signIn(page, server);
-  await page.getByLabel('Имя нового документа').fill('MCP Login Prototype');
-  await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
-  await expect(page).toHaveURL(/\/documents\/[0-9a-f-]+$/);
+  await createDocument(page, 'MCP Login Prototype');
   const documentPath = new URL(page.url()).pathname;
   const read = async () => {
     const response = await request.get(server.url + '/api/v1' + documentPath + '/document.json', { headers: { Authorization: 'Bearer ' + bearer } });
@@ -301,9 +314,7 @@ test('Autonomous MCP rendering uses both themes and screens without changing edi
   });
   await page.setViewportSize({ width: 1500, height: 1000 });
   await signIn(page, server);
-  await page.getByLabel('Имя нового документа').fill('Autonomous Login');
-  await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
-  await expect(page).toHaveURL(/\/documents\/[0-9a-f-]+$/);
+  await createDocument(page, 'Autonomous Login');
   const access = await grant(page);
   const call = await connect(request, access.endpoint, access.token);
   const { types } = await call('list_token_types');
@@ -562,9 +573,7 @@ test('Autonomous MCP rendering uses both themes and screens without changing edi
 test('MCP-uploaded resource renders in an already open editor, Preview and screen capture', async ({ page, request, server }) => {
   await page.setViewportSize({ width: 1700, height: 1100 });
   await signIn(page, server);
-  await page.getByLabel('Имя нового документа').fill('MCP Resource Prototype');
-  await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
-  await expect(page).toHaveURL(/\/documents\/[0-9a-f-]+$/);
+  await createDocument(page, 'MCP Resource Prototype');
   const { token, endpoint } = await grant(page);
   const call = await connect(request, endpoint, token);
   const { pageId } = await call('create_page');
@@ -628,9 +637,7 @@ test('TextInput placeholders and values use the correct text, mask and theme col
   test.setTimeout(120000);
   await page.setViewportSize({ width: 1500, height: 1000 });
   await signIn(page, server);
-  await page.getByLabel('Имя нового документа').fill('TextInput regression');
-  await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
-  await expect(page).toHaveURL(/\/documents\/[0-9a-f-]+$/);
+  await createDocument(page, 'TextInput regression');
   const { token, endpoint } = await grant(page);
   const call = await connect(request, endpoint, token);
   const { pageId } = await call('create_page');
@@ -739,9 +746,7 @@ test('Server simulation matches variants, dataset bindings, overlays and multili
   test.setTimeout(120000);
   await page.setViewportSize({ width: 1500, height: 1000 });
   await signIn(page, server);
-  await page.getByLabel('Имя нового документа').fill('Overlay screenshot parity');
-  await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
-  await expect(page).toHaveURL(/\/documents\/[0-9a-f-]+$/);
+  await createDocument(page, 'Overlay screenshot parity');
   const { token, endpoint } = await grant(page);
   const call = await connect(request, endpoint, token);
   const { pageId } = await call('create_page');
@@ -801,9 +806,7 @@ test('Uploaded variable font is loaded for native Preview and detached screensho
   const uuid = require('node:crypto').randomUUID;
   await page.setViewportSize({ width: 1500, height: 1000 });
   await signIn(page, server);
-  await page.getByLabel('Имя нового документа').fill('Variable font parity');
-  await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
-  await expect(page).toHaveURL(/\/documents\/[0-9a-f-]+$/);
+  await createDocument(page, 'Variable font parity');
   const access = await grant(page);
   const call = await connect(request, access.endpoint, access.token);
   const { pageId } = await call('create_page');
