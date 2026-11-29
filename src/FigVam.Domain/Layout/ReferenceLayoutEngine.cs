@@ -256,7 +256,7 @@ public static class ReferenceLayoutEngine
             var bounds = extent with { X = x + extent.X, Y = y + extent.Y };
             Number(bounds.X, id, "Bounds.X", false); Number(bounds.Y, id, "Bounds.Y", false);
             Number(bounds.X + bounds.Width, id, "Bounds.Right", false); Number(bounds.Y + bounds.Height, id, "Bounds.Bottom", false);
-            var clip = n.Overflow == LayoutOverflow.Clip ? inheritedClip is { } ancestor ? Intersect(ancestor, bounds) : bounds : inheritedClip;
+            var clip = n.Overflow != LayoutOverflow.Visible ? inheritedClip is { } ancestor ? Intersect(ancestor, bounds) : bounds : inheritedClip;
             boxes.Add(new(id, bounds, clip) { OriginX = n.IsGroup ? -extent.X : null, OriginY = n.IsGroup ? -extent.Y : null });
             var horizontal = n.Flow == LayoutFlow.Horizontal;
             var flow = n.ChildIds.Select(child => nodes[child]).Where(child => !child.OutOfFlow).ToArray();

@@ -62,7 +62,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   function documentSignal():AbortSignal{if(!controller)throw new Error('No active screen request');return controller.signal;}
   let previewFrame = 0;
   const previewKey = (documentId:string|null, screen:string, variantId:string|null|undefined) => JSON.stringify([documentId, screen, variantId ?? null]);
-  const visualProperties = new Set(['visible', 'opacity', 'text', 'textColor', 'textAlignment', 'fontSize', 'fontFamily', 'fontFallback', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wrap', 'enabled', 'placeholder', 'value', 'multiline', 'inputType', 'backgroundColor', 'borderColor', 'borderWidth', 'cornerRadius', 'shadow', 'altText', 'fit', 'overflow', 'rotation', 'transformScale', 'iconName', 'strokeColor', 'strokeWidth', 'lineDirection', 'startArrow', 'endArrow', 'borderPattern', 'imageClip', 'linearGradient', 'radiusTopLeft', 'radiusTopRight', 'radiusBottomRight', 'radiusBottomLeft',
+  const visualProperties = new Set(['visible', 'opacity', 'text', 'textColor', 'textAlignment', 'fontSize', 'fontFamily', 'fontFallback', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wrap', 'enabled', 'placeholder', 'value', 'multiline', 'inputType', 'backgroundColor', 'borderColor', 'borderWidth', 'cornerRadius', 'shadow', 'altText', 'fit', 'overflow', 'scrollbarVisibility', 'rotation', 'transformScale', 'iconName', 'strokeColor', 'strokeWidth', 'lineDirection', 'startArrow', 'endArrow', 'borderPattern', 'imageClip', 'linearGradient', 'radiusTopLeft', 'radiusTopRight', 'radiusBottomRight', 'radiusBottomLeft',
     'checked', 'allowIndeterminate', 'indeterminate', 'group', 'options', 'allowEmpty', 'allowCustom', 'minimum', 'maximum', 'step',
     'orientation', 'trackColor', 'activeColor', 'invalid', 'designState', 'hoverBackgroundColor', 'pressedBackgroundColor',
     'invalidBorderColor', 'showAlpha']);
@@ -529,7 +529,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     playback = null;
     inputValues.clear();
     chrome.patch({canGoBack:false});
-    cancelView(preview);
+    resetView(preview);
     renderActive();
   }
   function goBack() {

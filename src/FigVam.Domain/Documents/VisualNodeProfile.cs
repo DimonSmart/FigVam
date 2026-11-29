@@ -48,7 +48,9 @@ public sealed class VisualNodeProfile : INodeProfile
             ("gap", Spacing()),
             ("mainAlignment", Alignment),
             ("crossAlignment", Alignment),
-            ("overflow", Options(LayoutOverflow.Visible, LayoutOverflow.Clip))
+            ("overflow", Options(LayoutOverflow.Visible, LayoutOverflow.Clip, LayoutOverflow.ScrollVertical,
+                LayoutOverflow.ScrollHorizontal, LayoutOverflow.ScrollBoth)),
+            ("scrollbarVisibility", Options(ScrollbarVisibility.Auto, ScrollbarVisibility.Always, ScrollbarVisibility.Hidden))
         ]),
         Kind("Group", NodeSemanticRole.Container, 0, 0, children: true, properties: []),
         Kind("Text", NodeSemanticRole.Text, 160, 36, properties:

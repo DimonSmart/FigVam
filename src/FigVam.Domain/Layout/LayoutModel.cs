@@ -3,7 +3,8 @@ namespace FigVam.Domain.Layout;
 public enum LayoutFlow { Free, Horizontal, Vertical }
 public enum LayoutSizeMode { Fixed, Content, Fill }
 public enum LayoutAlignment { Start, Center, End }
-public enum LayoutOverflow { Visible, Clip }
+public enum LayoutOverflow { Visible, Clip, ScrollVertical, ScrollHorizontal, ScrollBoth }
+public enum ScrollbarVisibility { Auto, Always, Hidden }
 
 public sealed record LayoutDimension(LayoutSizeMode Mode, double Value = 0, double Min = 0, double? Max = null)
 {

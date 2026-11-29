@@ -225,6 +225,9 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
   const elements = new Map<string, DocumentFragment | HTMLElement>([[screen, root]]);
   const images: RenderImage[] = [];
   const rotated = new Set<string>();
+  // Static clips are screen-space rectangles at scroll offset zero. A scrolling
+  // subtree must instead use its live DOM clipping and hit testing.
+  const scrollingDescendants = new Set<string>();
   const selectedRadioGroups = new Set<string>();
   for (const [id, node] of nodes) {
     const kind = kinds.get(node.kind);
@@ -253,7 +256,11 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       rotated.add(id);
     }
     if (rotated.has(node.parentId)) rotated.add(id);
-    place(wrapper, { bounds: box.bounds, clip: options.preview && !rotated.has(id) ? parentBox.clip : null }, parentBox.bounds);
+    const parentHost = parent instanceof HTMLElement ? parent : null;
+    if (scrollingDescendants.has(node.parentId) || parentHost?.hasAttribute('data-scroll-container'))
+      scrollingDescendants.add(id);
+    const staticClip = options.preview && !rotated.has(id) && !scrollingDescendants.has(id);
+    place(wrapper, { bounds: box.bounds, clip: staticClip ? parentBox.clip : null }, parentBox.bounds);
     if (value('visible') === false) wrapper.style.visibility = 'hidden';
     const opacityValue = property('opacity');
     const resolvedOpacity = opacityValue?.type === 'token'
@@ -435,7 +442,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       surface.dataset.designState = options.preview ? 'Default' : string(value('designState')) || 'Default';
       if (value('invalid') === true) surface.dataset.invalid = 'true';
     }
-    if (options.preview && !rotated.has(id) && !intersects(box)) surface.inert = true;
+    if (staticClip && !intersects(box)) surface.inert = true;
     if (!enabled) setDisabled(surface, true);
     if (!options.preview) {
       if (customInteractiveKinds.has(node.kind)) surface.inert = true;
@@ -481,7 +488,23 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     // Clip descendants on a square host, independently of the rounded shadow caster.
     const childHost = document.createElement('div');
     childHost.className = 'visual-children';
-    childHost.style.overflow = value('overflow') === 'Clip' ? 'clip' : 'visible';
+    const overflow = value('overflow');
+    const horizontal = overflow === 'ScrollHorizontal' || overflow === 'ScrollBoth';
+    const vertical = overflow === 'ScrollVertical' || overflow === 'ScrollBoth';
+    // Design intentionally leaves scroll contents exposed and editable; geometry
+    // is unchanged. Preview (including server capture) uses native scrolling.
+    childHost.style.overflow = overflow === 'Clip' ? 'clip' : 'visible';
+    if (options.preview && (horizontal || vertical)) {
+      const visibility = value('scrollbarVisibility');
+      const axisOverflow = visibility === 'Always' ? 'scroll' : 'auto';
+      childHost.dataset.scrollContainer = String(overflow);
+      childHost.style.overflowX = horizontal ? axisOverflow : 'hidden';
+      childHost.style.overflowY = vertical ? axisOverflow : 'hidden';
+      childHost.style.pointerEvents = 'auto';
+      childHost.tabIndex = 0;
+      childHost.setAttribute('aria-label', node.name || 'Scroll container');
+      if (visibility === 'Hidden') childHost.dataset.scrollbarVisibility = 'Hidden';
+    }
     if (kind.canContainChildren) wrapper.append(childHost);
     elements.set(id, kind.canContainChildren ? childHost : wrapper);
   }
@@ -545,8 +568,13 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
     const beforeChildren = current.querySelector<HTMLElement>(':scope > .visual-children');
     const afterChildren = target.querySelector<HTMLElement>(':scope > .visual-children');
     if (beforeChildren && afterChildren) {
+      const left = beforeChildren.scrollLeft, top = beforeChildren.scrollTop;
       attributes(beforeChildren, afterChildren);
       children(beforeChildren, afterChildren);
+      if (afterChildren.hasAttribute('data-scroll-container')) {
+        beforeChildren.scrollLeft = afterChildren.dataset.scrollContainer === 'ScrollVertical' ? 0 : left;
+        beforeChildren.scrollTop = afterChildren.dataset.scrollContainer === 'ScrollHorizontal' ? 0 : top;
+      }
     } else if (afterChildren) current.append(afterChildren);
     else if (beforeChildren) beforeChildren.remove();
     else children(current, target);
