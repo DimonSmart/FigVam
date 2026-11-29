@@ -205,7 +205,7 @@ function setDocumentRole(role: string) {
   documentHistory.prepare(); void documentHistory.load();
   members.prepare(role);
   datasets.refreshAccess(); tokens.refreshAccess(); layers.refreshMoveAvailability();
-  renderPages(); screenResize.render(); visualNodeEditor.refresh(); documentExport.render();
+  renderPages(); canvasViewport.render(); screenResize.render(); visualNodeEditor.refresh(); documentExport.render();
 }
 function closeInaccessibleDocument(status: number) {
   mcpAccess.reset();
@@ -421,6 +421,9 @@ const canvasViewport: ReturnType<typeof createCanvasViewport> = createCanvasView
   getScreen: () => selectionState.activeScreen,
   getSelectedScreen: () => selectionState.selectedScreen,
   getDocumentId:()=>documentId,
+  getRevision:()=>revisions.revision,
+  canEditGuides:()=>canEditDocument(getDocumentRole())&&!documentShell.getSnapshot().pageBusy,
+  editGuides:(screenId,action,guides,expectedRevision,onAccepted)=>{void pageCommand('edit-screen-guides',{screenId,action,guides:[...guides],expectedRevision},undefined,undefined,onAccepted);},
   onViewportChange: presence.render,
   setPresenceCursor: presence.setCursor
 });
@@ -548,7 +551,7 @@ const pageCommands = createPageCommands({
   request,
   context: () => ({documentId,revision:revisions.revision,navigationEpoch:sessionState.navigationEpoch,
     sessionEpoch:sessionState.sessionEpoch,page:selectionState.selectedPage,screen:selectionState.selectedScreen,canEdit:canEditDocument(getDocumentRole())}),
-  stopLive,startLive,setBusy:pageBusy=>documentShell.patch({pageBusy}),
+  stopLive,startLive,setBusy:pageBusy=>{documentShell.patch({pageBusy});canvasViewport.render();},
   setRetry:requestRunner.setRetry,message,
   select:selectionState.selectAfterCommand,
   refresh:(signal,current)=>readPages(signal,0,null,current),

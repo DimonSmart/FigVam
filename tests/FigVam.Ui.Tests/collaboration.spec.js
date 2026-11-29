@@ -281,3 +281,69 @@ test('two connected inspectors reconcile one structured shadow edit', async ({ p
     color: { red: 0, green: 0, blue: 0, alpha: 38 }
   });
 });
+
+test('shared guides migrate once, synchronize, commit a drag once and support history', async ({ page, context, request, browser }) => {
+  const id = await create(request, 'Shared guides');
+  const pageId = randomUUID(), screenId = randomUUID(), guideId = randomUUID();
+  const key = 'figvam:guides:' + id + ':' + screenId;
+  const root = '/api/v1/documents/' + id;
+  async function post(action, data) {
+    const response = await request.post(root + '/commands/' + action, {
+      headers: { Authorization: `Bearer ${bearer}` }, data: { commandId: randomUUID(), ...data }
+    });
+    expect(response.ok()).toBeTruthy();
+  }
+  await post('add-page', { pageId });
+  await post('add-screen', { pageId, screenId, dimensions: { width: 640, height: 480 } });
+  await page.addInitScript(({ key, guideId }) => {
+    if (!sessionStorage.getItem('guide-test-seeded')) {
+      localStorage.setItem(key, JSON.stringify([{ id: guideId, axis: 'x', position: 100 }]));
+      sessionStorage.setItem('guide-test-seeded', '1');
+    }
+  }, { key, guideId });
+  await open(page, id);
+  const line = p => p.locator(`[data-guide-id="${guideId}"]`);
+  await expect(line(page)).toBeVisible();
+  await expect.poll(() => page.evaluate(key => localStorage.getItem(key), key)).toBeNull();
+  const second = await context.newPage(); await open(second, id); await connected(second);
+  await expect(line(second)).toHaveCSS('left', '100px');
+  await expect(second.locator('#revision')).toContainText('ревизия 3');
+  const writes = [];
+  page.on('request', req => { if (req.url().endsWith('/commands/edit-screen-guides')) writes.push(req.postDataJSON()); });
+  await expect(line(page)).toBeEnabled();
+  const bounds = await line(page).boundingBox();
+  const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
+  await page.mouse.move(x, y); await page.mouse.down();
+  await page.mouse.move(x + 30, y, { steps: 5 });
+  expect(writes).toHaveLength(0);
+  await page.mouse.up();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0].action).toBe('move');
+  await expect(second.locator('#revision')).toContainText('ревизия 4');
+  await expect(line(second)).toHaveCSS('left', writes[0].guides[0].position + 'px');
+  await page.locator('#undo').click();
+  await expect(line(second)).toHaveCSS('left', '100px');
+  await page.locator('#redo').click();
+  await expect(line(second)).toHaveCSS('left', writes[0].guides[0].position + 'px');
+  await second.locator('#guides-visible').click();
+  await expect(line(second)).toBeHidden();
+  await expect(line(page)).toBeVisible();
+  await second.locator('#guides-visible').click();
+  await expect(line(second)).toBeVisible();
+  await expect(page.locator('#guide-horizontal')).toBeEnabled();
+  await page.locator('#guide-horizontal').click();
+  await expect(second.locator('.canvas-manual-guide')).toHaveCount(2);
+  await expect(line(page)).toBeEnabled();
+  await line(page).focus(); await page.keyboard.press('Delete');
+  await expect(line(second)).toHaveCount(0);
+  await expect(second.locator('.canvas-manual-guide')).toHaveCount(1);
+  const reopened = await browser.newPage({ baseURL: new URL(page.url()).origin });
+  try {
+    await open(reopened, id);
+    await expect(reopened.locator('.canvas-manual-guide')).toHaveCount(1);
+    await expect(reopened.locator('.canvas-manual-guide')).toHaveAttribute('data-axis', 'y');
+    await expect(line(reopened)).toHaveCount(0);
+  } finally {
+    await reopened.close();
+  }
+});

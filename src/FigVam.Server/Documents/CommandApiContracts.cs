@@ -424,3 +424,13 @@ public sealed class RemoveDatasetConnectorRequest
     public required Guid DatasetId { get; init; }
     [Range(0, long.MaxValue)] public required long ExpectedRevision { get; init; }
 }
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class EditScreenGuidesRequest
+{
+    public required Guid CommandId { get; init; }
+    public required Guid ScreenId { get; init; }
+    [Range(0, long.MaxValue)] public required long ExpectedRevision { get; init; }
+    public required string Action { get; init; }
+    public required ScreenGuide[] Guides { get; init; }
+}

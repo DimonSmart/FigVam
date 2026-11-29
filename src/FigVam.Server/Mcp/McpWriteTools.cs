@@ -86,6 +86,18 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
     public Task<CallToolResult> RenameScreen(Guid screenId, string name, Guid? commandId = null, CancellationToken ct = default) =>
         Run(commandId, id => handler.HandleAsync(new RenameScreenCommand(DocumentId, id, screenId, name), Actor, ct));
 
+    [McpServerTool(Name = "create_guide"), Description("Create a shared screen guide. Axis x is vertical, y is horizontal; position is in logical UI units.")]
+    public Task<CallToolResult> CreateGuide(Guid screenId, string axis, double position, long expectedRevision, Guid? guideId = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new EditScreenGuidesCommand(DocumentId, id, screenId, expectedRevision, "create", [new(guideId ?? Guid.NewGuid(), axis, position)]), Actor, ct), "guideId");
+
+    [McpServerTool(Name = "move_guide"), Description("Move a shared guide without changing its orientation.")]
+    public Task<CallToolResult> MoveGuide(Guid screenId, Guid guideId, double position, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new EditScreenGuidesCommand(DocumentId, id, screenId, expectedRevision, "move", [new(guideId, "x", position)]), Actor, ct));
+
+    [McpServerTool(Name = "delete_guide"), Description("Delete a shared screen guide.")]
+    public Task<CallToolResult> DeleteGuide(Guid screenId, Guid guideId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new EditScreenGuidesCommand(DocumentId, id, screenId, expectedRevision, "delete", [new(guideId, "x", 0)]), Actor, ct));
+
     [McpServerTool(Name = "resize_screen"), Description("Resize a screen without changing its children.")]
     public Task<CallToolResult> ResizeScreen(Guid screenId, double width, double height, Guid? commandId = null, CancellationToken ct = default) =>
         Run(commandId, id => handler.HandleAsync(new ResizeScreenCommand(DocumentId, id, screenId, new(width, height)), Actor, ct));

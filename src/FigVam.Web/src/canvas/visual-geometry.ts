@@ -1,7 +1,7 @@
 export type GuideAxis = 'x' | 'y';
 export interface Guide { id: string; axis: GuideAxis; position: number }
-export interface GridSettings { visible: boolean; step: number; snap: boolean; snapObjects: boolean; guides: readonly Guide[] }
-export const defaultGridSettings: GridSettings = { visible: false, step: 20, snap: false, snapObjects: false, guides: [] };
+export interface GridSettings { visible: boolean; step: number; snap: boolean; snapObjects: boolean; guidesVisible?: boolean; guides: readonly Guide[] }
+export const defaultGridSettings: GridSettings = { visible: false, step: 20, snap: false, snapObjects: false, guidesVisible:true, guides: [] };
 export function clampGuide(position:number, limit:number) { return Math.max(0,Math.min(limit,Math.round(position*1000)/1000)); }
 export function decodeGuides(value:unknown): Guide[] {
   if(!Array.isArray(value))return [];

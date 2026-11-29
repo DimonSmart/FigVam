@@ -253,3 +253,12 @@ Shadow принимает прежний прямой RGBA или вложенн
 - `convert_legacy_group`: groupId, expectedRevision, необязательный commandId; только для совместимого старого Frame с editorGroup.
 
 Операции используют общую транзакцию с REST `edit-nodes`, меняют структуру во всех вариантах экрана и занимают один шаг истории. Group также доступен как обычный kind для create_node; его свойства: x, y, rotation, transformScale, visible, editorLocked. Размер вычисляется сервером. transformScale=1 соответствует исходному размеру; x/y — логическое начало координат, layout box содержит originX/originY относительно своих границ. Не задавайте Group width/height, фон или layout.
+
+## Shared screen guides
+
+- `list_guides(screenId, revision?)` returns the screen item with its `guides` list.
+- `create_guide(screenId, axis, position, expectedRevision, guideId?, commandId?)` returns the new `guideId`.
+- `move_guide(screenId, guideId, position, expectedRevision, commandId?)` changes only the coordinate.
+- `delete_guide(screenId, guideId, expectedRevision, commandId?)` removes a guide.
+
+Axis `x` means vertical and `y` means horizontal. Position is a finite non-negative logical UI coordinate relative to the screen origin. Guides are shared across variants, not visual nodes. Commands require edit permission, participate in Undo/Redo and collaboration, and use the same revision checks as HTTP. Read the latest revision before editing. HTTP: `GET /api/v1/documents/{documentId}/screens/{screenId}?fields=guides` and `POST /api/v1/documents/{documentId}/commands/edit-screen-guides` with `commandId`, `screenId`, `expectedRevision`, `action` (`create`, `move`, `delete` or legacy `import`) and `guides` (array of `{id, axis, position}`; one item except import). Move/delete identify the existing guide by ID and do not change its axis.

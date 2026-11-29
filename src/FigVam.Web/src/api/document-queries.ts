@@ -2,11 +2,12 @@ import type { ApiClient } from './api-client';
 import { parseDocumentList } from './document-list';
 import { array, requiredRecord, text } from './decode';
 import type { components } from './schema.generated';
+import type { Guide } from '../canvas/visual-geometry';
 
 type WireItem = components['schemas']['StructureItem'];
 type WireResponse = components['schemas']['StructureResponse'];
 export type PageItem = Pick<WireItem, 'id' | 'type'> & { name: string; childCount: number };
-export type ScreenItem = Pick<WireItem, 'id' | 'type' | 'name'> & { dimensions: { width: number; height: number } };
+export type ScreenItem = Pick<WireItem, 'id' | 'type' | 'name'> & { dimensions: { width: number; height: number }; guides?: readonly Guide[] };
 type Structure<T> = Pick<WireResponse, 'documentId'> & { items: T[]; total: number; revision: number };
 type Current = () => boolean;
 const alwaysCurrent = () => true;
@@ -34,7 +35,12 @@ function decodeScreen(value: unknown): ScreenItem {
   const { obj, id, type } = item(value, 'screen');
   const dimensions = requiredRecord(obj.dimensions);
   return { id, type, ...(obj.name === undefined ? {} : { name: obj.name === null ? null : text(obj.name) }),
-    dimensions: { width: dimension(dimensions.width), height: dimension(dimensions.height) } };
+    dimensions: { width: dimension(dimensions.width), height: dimension(dimensions.height) },
+    ...(obj.guides === undefined ? {} : {guides: array(obj.guides, value => {
+      const g = requiredRecord(value), axis = g.axis;
+      if(axis !== 'x' && axis !== 'y') throw new TypeError('Некорректная ориентация направляющей.');
+      return {id:text(g.id), axis, position:dimension(g.position)};
+    })}) };
 }
 function decodeStructure<T>(value: unknown, decode: (item: unknown) => T): Structure<T> {
   const obj = requiredRecord(value);
@@ -98,6 +104,6 @@ export function createDocumentQueries(request: ApiClient) {
     readPages: (id: string, signal: AbortSignal, valid: Current = alwaysCurrent, revision: number | null = null) =>
       readAll(base(id) + '/pages', 'name,childCount', decodePage, signal, valid, revision),
     readScreens: (id: string, page: string, signal: AbortSignal, valid: Current = alwaysCurrent, revision: number | null = null) =>
-      readAll(base(id) + '/pages/' + encodeURIComponent(page) + '/screens', 'dimensions,name', decodeScreen, signal, valid, revision),
+      readAll(base(id) + '/pages/' + encodeURIComponent(page) + '/screens', 'dimensions,name,guides', decodeScreen, signal, valid, revision),
   };
 }
