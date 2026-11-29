@@ -23,6 +23,7 @@ export function layerDisplayName(item: LayerCaptionSource): LayerCaption {
     ],
     Checkbox: [['text', 'Подпись флажка']],
     RadioButton: [['text', 'Подпись варианта']],
+    Switch: [['text', 'Подпись переключателя']],
     Select: [['placeholder', 'Подсказка выбора']],
     ComboBox: [['placeholder', 'Подсказка комбобокса']],
     NumericInput: [['placeholder', 'Подсказка числового поля']],
