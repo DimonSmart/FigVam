@@ -273,6 +273,14 @@ public sealed class McpProtocolTests
         var scenarioId = scenario.GetProperty("scenarioId").GetGuid();
         var updatedScenario = await Call("update_scenario", new { scenarioId, screenId, nodeId, @event = "Click", actions, expectedRevision = scenario.GetProperty("revision").GetInt64() });
         await Call("list_scenarios", new { screenId });
+        var previewCheckbox = (await Call("create_node", new { parentId = screenId, kind = "Checkbox",
+            properties = new { text = "Remember", @checked = false } })).GetProperty("nodeId").GetGuid();
+        var typedSimulation = await Call("simulate_preview", new
+        {
+            screenId,
+            events = new[] { new { nodeId = previewCheckbox, @event = "Change", value = "true" } }
+        });
+        Assert.Equal("true", typedSimulation.GetProperty("demoValues").GetProperty(previewCheckbox.ToString()).GetString());
         var simulationRevision = (await Call("get_document")).GetProperty("revision").GetInt64();
         foreach (var theme in new[] { "Light", "Dark" })
         {
