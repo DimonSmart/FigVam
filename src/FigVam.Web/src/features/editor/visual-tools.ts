@@ -81,7 +81,7 @@ export function alignment(model:CanvasModel,ids:readonly string[],action:AlignAc
   for(const item of items)push(item,low+(high-low)*fraction-item.b[axis]-item.b[size]*fraction);
   return invalid?[]:edits;
 }
-const appearance=new Set(['backgroundColor','linearGradient','borderWidth','borderColor','borderPattern','borderStyle','cornerRadius','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft','opacity','shadow','textStyle','typography','fontFamily','fontSize','fontWeight','fontStyle','fontFallback','lineHeight','letterSpacing','textColor','textAlignment','strokeColor','strokeWidth','focusBorderColor','focusBorderWidth','placeholderColor','startArrow','endArrow','imageClip','fit']);
+const appearance=new Set(['backgroundColor','linearGradient','borderWidth','borderColor','borderPattern','borderStyle','cornerRadius','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft','opacity','shadow','textStyle','typography','fontFamily','fontSize','fontWeight','fontStyle','fontFallback','lineHeight','letterSpacing','textColor','textAlignment','strokeColor','strokeWidth','focusBorderColor','focusBorderWidth','placeholderColor','activeColor','trackColor','hoverBackgroundColor','pressedBackgroundColor','invalidBorderColor','startArrow','endArrow','imageClip','fit']);
 const textStyleFields=new Set(['textColor','fontFamily','fontSize','fontWeight','fontStyle','fontFallback','lineHeight','letterSpacing']);
 const borderStyleFields=new Set(['borderColor','borderWidth','cornerRadius','borderPattern','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft']);
 export interface AppearanceClipboard {values:NodeProperties;absent:string[];definitions:PropertyDefinitions}
