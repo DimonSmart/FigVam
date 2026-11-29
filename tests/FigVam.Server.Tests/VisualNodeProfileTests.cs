@@ -138,7 +138,9 @@ public sealed class VisualNodeProfileTests : IDisposable
     {
         var content = DocumentAssetTests.Png();
         var asset = SafeRasterImage.Inspect(Guid.NewGuid(), "image/png", content)!;
-        var children = new[] { "Text", "Button", "TextInput", "Ellipse", "Line", "Icon", "Image" }
+        var children = new[] { "Text", "Button", "TextInput", "Ellipse", "Line", "Icon",
+            "Checkbox", "RadioButton", "Switch", "Select", "ComboBox", "Slider", "NumericInput",
+            "ProgressBar", "DatePicker", "TimePicker", "ColorPicker", "Image" }
             .Select(kind => new NodeStructure(Guid.NewGuid(), kind, [])).ToArray();
         var image = children[^1];
         children[^1] = image with { Properties = image.Properties.Add("asset", new NodeAssetValue(asset.Id)) };
