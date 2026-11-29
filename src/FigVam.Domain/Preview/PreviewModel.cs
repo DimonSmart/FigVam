@@ -332,15 +332,15 @@ public sealed class PreviewSession
     {
         var values = SetValue(state.Values, nodeId, value);
         if (value is not PreviewBooleanValue { Value: true }) return state with { Values = values };
-        var groups = definition.RadioGroups;
-        if (state.Selection.VariantId is Guid variantId &&
-            definition.VariantRadioGroups.TryGetValue(variantId, out var variantGroups))
-            groups = variantGroups;
-        if (!groups.TryGetValue(nodeId, out var group)) return state with { Values = values };
+        IReadOnlyDictionary<Guid, string>? variantGroups = null;
+        if (state.Selection.VariantId is Guid variantId)
+            definition.VariantRadioGroups.TryGetValue(variantId, out variantGroups);
+        string? Group(Guid id) => variantGroups?.GetValueOrDefault(id) ?? definition.RadioGroups.GetValueOrDefault(id);
+        if (Group(nodeId) is not { } group) return state with { Values = values };
         var active = state.Overlays.Count > 0 ? state.Overlays[^1] : state.Selection.ScreenId;
         var members = definition.Screens.Single(screen => screen.Id == active).NodeIds;
         foreach (var other in members)
-            if (other != nodeId && groups.TryGetValue(other, out var otherGroup) &&
+            if (other != nodeId && Group(other) is { } otherGroup &&
                 string.Equals(group, otherGroup, StringComparison.Ordinal))
                 values = SetValue(values, other, new PreviewBooleanValue(false));
         return state with { Values = values };
