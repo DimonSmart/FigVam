@@ -562,7 +562,19 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
       let node = existing.get(id);
       if (node && node.dataset.semanticRole === fresh.dataset.semanticRole &&
           !customInteractiveKinds.has(fresh.dataset.control ?? '')) update(node, fresh);
-      else node = fresh;
+      else if (node) {
+        const active = document.activeElement;
+        const focusables = [...node.querySelectorAll<HTMLElement>('button,input,select,textarea,[tabindex]')];
+        const focusIndex = active instanceof HTMLElement ? focusables.indexOf(active) : -1;
+        node.replaceWith(fresh);
+        node = fresh;
+        existing.set(id, node);
+        if (focusIndex >= 0)
+          [...node.querySelectorAll<HTMLElement>('button,input,select,textarea,[tabindex]')][focusIndex]?.focus();
+      } else {
+        node = fresh;
+        existing.set(id, node);
+      }
       if (node.parentNode !== parent || node.nextElementSibling !== nextSibling)
         parent.insertBefore(node, nextSibling);
       nextSibling = node;
