@@ -4242,9 +4242,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Create, move, delete or import screen guides
-         */
+        /** Create, move, delete or import screen guides */
         post: {
             parameters: {
                 query?: never;

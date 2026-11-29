@@ -282,7 +282,7 @@ test('two connected inspectors reconcile one structured shadow edit', async ({ p
   });
 });
 
-test('shared guides migrate once, synchronize, commit a drag once and support history', async ({ page, context, request }) => {
+test('shared guides migrate once, synchronize, commit a drag once and support history', async ({ page, context, request, browser }) => {
   const id = await create(request, 'Shared guides');
   const pageId = randomUUID(), screenId = randomUUID(), guideId = randomUUID();
   const key = 'figvam:guides:' + id + ':' + screenId;
@@ -337,5 +337,13 @@ test('shared guides migrate once, synchronize, commit a drag once and support hi
   await line(page).focus(); await page.keyboard.press('Delete');
   await expect(line(second)).toHaveCount(0);
   await expect(second.locator('.canvas-manual-guide')).toHaveCount(1);
-  await second.reload(); await expect(second.locator('.canvas-manual-guide')).toHaveCount(1);
+  const reopened = await browser.newPage({ baseURL: new URL(page.url()).origin });
+  try {
+    await open(reopened, id);
+    await expect(reopened.locator('.canvas-manual-guide')).toHaveCount(1);
+    await expect(reopened.locator('.canvas-manual-guide')).toHaveAttribute('data-axis', 'y');
+    await expect(line(reopened)).toHaveCount(0);
+  } finally {
+    await reopened.close();
+  }
 });
