@@ -408,6 +408,15 @@ test('scroll containers expose overflow in Design and keep nested native scrolli
   await expect(page.locator('#visual-inspector').getByLabel('Переполнение', {exact:true})).toHaveValue('ScrollBoth');
   await expect(page.locator('#visual-inspector').getByLabel('Полосы прокрутки', {exact:true})).toHaveValue('Auto');
   await expect(design.locator(visual(far))).toBeVisible();
+  // The layer tree is collapsed independently of canvas visibility. Open both
+  // ancestors using the tree's real keyboard interaction before selecting a leaf.
+  for (const id of [frame, vertical]) {
+    const row = page.locator(`#layers [data-id="${id}"]`);
+    await expect(row).toBeVisible();
+    if (await row.getAttribute('aria-expanded') === 'false')
+      await row.press('ArrowRight');
+    await expect(row).toHaveAttribute('aria-expanded', 'true');
+  }
   await page.locator(`#layers [data-id="${far}"] > .layer-label`).click();
   await expect(design.locator(visual(far))).toHaveAttribute('data-selected','true');
 
@@ -431,8 +440,13 @@ test('scroll containers expose overflow in Design and keep nested native scrolli
   await expect(outer).toHaveJSProperty('scrollTop', 0);
   await page.mouse.wheel(0, 400);
   await expect.poll(() => inner.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(1);
+  // Move off the inner host so Chromium's wheel-gesture latching cannot make
+  // independent outer scrolling depend on its scroll-chain timing.
+  const outerBox = await outer.boundingBox();
+  await page.mouse.move(outerBox.x + outerBox.width - 35, outerBox.y + 15);
   await page.mouse.wheel(0, 400);
   await expect.poll(() => outer.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await expect.poll(() => inner.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(1);
   await bottom.evaluate(el => { el.scrollIntoView({block:'nearest',inline:'nearest'}); });
   const q = await bottom.boundingBox();
   await page.mouse.move(q.x + 10, q.y + 10);
