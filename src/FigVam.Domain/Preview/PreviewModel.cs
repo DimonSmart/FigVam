@@ -46,6 +46,13 @@ public sealed record PreviewDateValue(string Value) : PreviewDemoValue;
 public sealed record PreviewTimeValue(string Value) : PreviewDemoValue;
 public sealed record PreviewColorValue(string Value) : PreviewDemoValue;
 
+public sealed record PreviewValueConstraint(
+    bool AllowNull = true,
+    IReadOnlySet<string>? AllowedValues = null,
+    double? Minimum = null,
+    double? Maximum = null,
+    double? Step = null);
+
 public static class PreviewDemoValues
 {
     public static PreviewValueKind? KindForNode(string kind) => kind switch
@@ -61,14 +68,18 @@ public static class PreviewDemoValues
         _ => null
     };
 
-    public static PreviewDemoValue? Parse(PreviewValueKind kind, string? value)
+    public static PreviewDemoValue? Parse(PreviewValueKind kind, string? value, PreviewValueConstraint? constraint = null)
     {
-        if (value is null) return null;
-        return kind switch
+        if (value is null)
+        {
+            if (constraint?.AllowNull == false) throw new InvalidOperationException("This control requires a demonstration value.");
+            return null;
+        }
+        PreviewDemoValue parsed = kind switch
         {
             PreviewValueKind.String => new PreviewStringValue(value),
-            PreviewValueKind.OptionId => value.Length <= 256 ? new PreviewOptionValue(value) :
-                throw new InvalidOperationException("Option IDs are limited to 256 characters."),
+            PreviewValueKind.OptionId => value.Length is > 0 and <= 256 ? new PreviewOptionValue(value) :
+                throw new InvalidOperationException("Option IDs must contain 1-256 characters."),
             PreviewValueKind.Number => double.TryParse(value, System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var number) && double.IsFinite(number)
                 ? new PreviewNumberValue(number) : throw new InvalidOperationException("Demo value must be a finite number."),
@@ -89,6 +100,22 @@ public static class PreviewDemoValues
                 throw new InvalidOperationException("Demo color must use #RRGGBBAA."),
             _ => throw new InvalidOperationException("Unsupported demo value kind.")
         };
+        var serialized = Serialize(parsed)!;
+        if (constraint?.AllowedValues is { } allowed && !allowed.Contains(serialized))
+            throw new InvalidOperationException("Demo value is not allowed by this control.");
+        if (parsed is PreviewNumberValue numeric)
+        {
+            if (numeric.Value < constraint?.Minimum || numeric.Value > constraint?.Maximum)
+                throw new InvalidOperationException("Demo value is outside the configured range.");
+            if (constraint?.Step is > 0 and var step)
+            {
+                var origin = constraint.Minimum ?? 0;
+                var q = (numeric.Value - origin) / step;
+                if (Math.Abs(q - Math.Round(q)) > 1e-9 * Math.Max(1, Math.Abs(q)))
+                    throw new InvalidOperationException("Demo value does not align with the configured step.");
+            }
+        }
+        return parsed;
     }
 
     public static string? Serialize(PreviewDemoValue? value) => value switch
@@ -113,6 +140,13 @@ public sealed record PreviewDefinition(IReadOnlyList<PreviewScreen> Screens, IRe
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, PreviewValueKind> ValueKinds { get; init; } =
         new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueKind>(new Dictionary<Guid, PreviewValueKind>());
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, PreviewValueConstraint> ValueConstraints { get; init; } =
+        new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueConstraint>(new Dictionary<Guid, PreviewValueConstraint>());
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, PreviewValueConstraint>> VariantValueConstraints { get; init; } =
+        new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, PreviewValueConstraint>>(
+            new Dictionary<Guid, IReadOnlyDictionary<Guid, PreviewValueConstraint>>());
 }
 public sealed record PreviewDiagnostic(string Code, Guid ObjectId, Guid? ReferenceId, string Message);
 
@@ -201,7 +235,14 @@ public sealed class PreviewSession
             Variants = Array.AsReadOnly(definition.Variants.ToArray()), DatasetIds = Array.AsReadOnly(definition.DatasetIds.ToArray()),
             Scenarios = Array.AsReadOnly(definition.Scenarios.Select(s => s with { Actions = Array.AsReadOnly(s.Actions.ToArray()) }).ToArray()),
             ValueKinds = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueKind>(
-                new Dictionary<Guid, PreviewValueKind>(definition.ValueKinds))
+                new Dictionary<Guid, PreviewValueKind>(definition.ValueKinds)),
+            ValueConstraints = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueConstraint>(
+                new Dictionary<Guid, PreviewValueConstraint>(definition.ValueConstraints)),
+            VariantValueConstraints = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, PreviewValueConstraint>>(
+                definition.VariantValueConstraints.ToDictionary(pair => pair.Key,
+                    pair => (IReadOnlyDictionary<Guid, PreviewValueConstraint>)
+                        new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueConstraint>(
+                            new Dictionary<Guid, PreviewValueConstraint>(pair.Value))))
         };
         var start = new Snapshot(copy.InitialSelection, EmptyValues(), Array.AsReadOnly(Array.Empty<Guid>()));
         return new(copy, start, start, []);
@@ -228,7 +269,7 @@ public sealed class PreviewSession
         if (!definition.Screens.Single(s => s.Id == screenId).NodeIds.Contains(nodeId))
             throw new InvalidOperationException("Input node is not on the active screen.");
         if (value?.Length > 4096) throw new InvalidOperationException("Demo values are limited to 4096 characters.");
-        return new(definition, initial, current with { Values = SetValue(current.Values, nodeId, ParseDemoValue(nodeId, value)) }, history);
+        return new(definition, initial, current with { Values = SetValue(current.Values, nodeId, ParseDemoValue(current, nodeId, value)) }, history);
     }
 
     public PreviewSession Trigger(Guid nodeId, PreviewEvent @event)
@@ -251,7 +292,7 @@ public sealed class PreviewSession
     {
         Navigate a => state with { Selection = state.Selection with { ScreenId = a.ScreenId, VariantId = a.ScreenId == state.Selection.ScreenId ? state.Selection.VariantId : null }, Overlays = Array.AsReadOnly(Array.Empty<Guid>()) },
         ShowVariant a => state with { Selection = state.Selection with { VariantId = a.VariantId } },
-        SetDemoValue a => state with { Values = SetValue(state.Values, a.NodeId, ParseDemoValue(a.NodeId, a.Value)) },
+        SetDemoValue a => state with { Values = SetValue(state.Values, a.NodeId, ParseDemoValue(state, a.NodeId, a.Value)) },
         SelectDataset a => state with { Selection = state.Selection with { DatasetId = a.DatasetId } },
         OpenOverlay a => state with { Overlays = Array.AsReadOnly(state.Overlays.Append(a.ScreenId).ToArray()) },
         CloseOverlay => state with { Overlays = Array.AsReadOnly(state.Overlays.SkipLast(1).ToArray()) },
@@ -268,11 +309,18 @@ public sealed class PreviewSession
             if (!definition.Screens.Single(s => s.Id == active).NodeIds.Contains(value.NodeId))
                 throw new InvalidOperationException("Demo value target must belong to the active screen at this action.");
             if (value.Value?.Length > 4096) throw new InvalidOperationException("Demo values are limited to 4096 characters.");
-            _ = ParseDemoValue(value.NodeId, value.Value);
+            _ = ParseDemoValue(state, value.NodeId, value.Value);
         }
     }
-    private PreviewDemoValue? ParseDemoValue(Guid nodeId, string? value) =>
-        PreviewDemoValues.Parse(definition.ValueKinds.GetValueOrDefault(nodeId, PreviewValueKind.String), value);
+    private PreviewDemoValue? ParseDemoValue(Snapshot state, Guid nodeId, string? value)
+    {
+        PreviewValueConstraint? constraint = null;
+        if (state.Selection.VariantId is Guid variantId &&
+            definition.VariantValueConstraints.TryGetValue(variantId, out var variant))
+            variant.TryGetValue(nodeId, out constraint);
+        constraint ??= definition.ValueConstraints.GetValueOrDefault(nodeId);
+        return PreviewDemoValues.Parse(definition.ValueKinds.GetValueOrDefault(nodeId, PreviewValueKind.String), value, constraint);
+    }
     private static IReadOnlyDictionary<Guid, PreviewDemoValue?> EmptyValues() =>
         new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewDemoValue?>(new Dictionary<Guid, PreviewDemoValue?>());
     private static IReadOnlyDictionary<Guid, PreviewDemoValue?> SetValue(IReadOnlyDictionary<Guid, PreviewDemoValue?> source, Guid id, PreviewDemoValue? value)
