@@ -169,6 +169,7 @@ public sealed class VisualNodeProfile : INodeProfile
             ("indeterminate", Boolean(false)),
             ("trackColor", Color(new(214, 220, 230))),
             ("activeColor", Color(new(47, 87, 191))),
+            ("cornerRadius", Length(8)),
             ("invalid", Boolean(false)),
             ("designState", Options("Default", "Invalid"))
         ]),
@@ -278,6 +279,9 @@ public sealed class VisualNodeProfile : INodeProfile
         double NumberValue(string name) => (Effective(name) as NodeNumberValue)?.Value ?? 0;
         bool Flag(string name) => (Effective(name) as NodeBooleanValue)?.Value == true;
 
+        if (node.Kind == "Checkbox" && Flag("indeterminate") && !Flag("allowIndeterminate"))
+            return new("INVALID_PROPERTY_VALUE", "indeterminate", "Indeterminate state requires three-state Checkbox mode.");
+
         if (node.Kind == "TextInput" && Effective("inputType") is NodeEnumValue { Value: "Password" }
             && Effective("multiline") is NodeBooleanValue { Value: true })
             return new("INVALID_PROPERTY_VALUE", "inputType", "Password input cannot be multiline.");
@@ -356,6 +360,7 @@ public sealed class VisualNodeProfile : INodeProfile
         ("hoverBackgroundColor", Color(new(239, 243, 250))),
         ("pressedBackgroundColor", Color(new(225, 232, 244))),
         ("focusBorderColor", Color(active)),
+        ("focusBorderWidth", Length(2)),
         ("invalidBorderColor", Color(new(190, 55, 55)))
     ];
 
