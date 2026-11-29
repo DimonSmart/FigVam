@@ -254,8 +254,8 @@ public static class ReferenceLayoutEngine
             var n = nodes[id];
             var extent = n.IsGroup ? GroupExtent(n) : new LayoutRect(0, 0, Size(id, true), Size(id, false));
             var bounds = extent with { X = x + extent.X, Y = y + extent.Y };
-            Number(x, id, "Bounds.X", false); Number(y, id, "Bounds.Y", false);
-            Number(x + bounds.Width, id, "Bounds.Right", false); Number(y + bounds.Height, id, "Bounds.Bottom", false);
+            Number(bounds.X, id, "Bounds.X", false); Number(bounds.Y, id, "Bounds.Y", false);
+            Number(bounds.X + bounds.Width, id, "Bounds.Right", false); Number(bounds.Y + bounds.Height, id, "Bounds.Bottom", false);
             var clip = n.Overflow == LayoutOverflow.Clip ? inheritedClip is { } ancestor ? Intersect(ancestor, bounds) : bounds : inheritedClip;
             boxes.Add(new(id, bounds, clip) { OriginX = n.IsGroup ? -extent.X : null, OriginY = n.IsGroup ? -extent.Y : null });
             var horizontal = n.Flow == LayoutFlow.Horizontal;

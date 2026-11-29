@@ -72,7 +72,7 @@ function VisualActions(p:{visible:boolean;available:readonly VisualAction[];run(
     };
     const context=(event:MouseEvent)=>{
       if(!p.visible||!(event.target instanceof Element)||!event.target.closest('#viewport,#layers')||!p.available.some(a=>['group','ungroup','duplicate-group','convert-group','copy-group','paste-group'].includes(a)))return;
-      event.preventDefault();setMenu({x:Math.min(event.clientX,window.innerWidth-220),y:Math.min(event.clientY,window.innerHeight-90)});
+      event.preventDefault();setMenu({x:Math.min(event.clientX,window.innerWidth-220),y:Math.max(0,Math.min(event.clientY,window.innerHeight-230))});
     };
     const close=(event:PointerEvent)=>{if(!(event.target instanceof Element)||!event.target.closest('.group-context-menu'))setMenu(null);};
     document.addEventListener('keydown',key);document.addEventListener('contextmenu',context);document.addEventListener('pointerdown',close);

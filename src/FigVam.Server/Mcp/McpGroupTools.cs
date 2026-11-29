@@ -38,13 +38,14 @@ public sealed class McpGroupTools(IHttpContextAccessor accessor, DocumentBatchEx
                 var code = scope.ApplyGroupEdit(action, groupId, nodeIds);
                 return Task.FromResult(new BatchExecution(code, JsonSerializer.Serialize(new
                 {
-                    status = code == "ACCEPTED" ? "ACCEPTED" : "REJECTED", code, commandId = id,
+                    kind = "group-edit", status = code == "ACCEPTED" ? "ACCEPTED" : "REJECTED", code, commandId = id,
                     nodeId = groupId, revision = code == "ACCEPTED" ? revision + 1 : revision
                 })));
             }, linked.Token);
-        var payload = result.BatchResponse is { } response ? JsonSerializer.Deserialize<JsonElement>(response)
-            : JsonSerializer.SerializeToElement(new { status = "REJECTED", code = result.Code, commandId = id, revision = result.Revision });
-        return new CallToolResult { IsError = !result.Accepted, StructuredContent = payload,
+        var payload = result.BatchResponse is { } response ? JsonSerializer.Deserialize<JsonElement>(response) : default;
+        var correct = payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("kind", out var kind) && kind.GetString() == "group-edit";
+        if (!correct) payload = JsonSerializer.SerializeToElement(new { status = "REJECTED", code = result.Accepted ? "COMMAND_ID_IN_USE" : result.Code, commandId = id, revision = result.Revision });
+        return new CallToolResult { IsError = !result.Accepted || !correct, StructuredContent = payload,
             Content = [new TextContentBlock { Text = payload.GetRawText() }] };
     }
 }

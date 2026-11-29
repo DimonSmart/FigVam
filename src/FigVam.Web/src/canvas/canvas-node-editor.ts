@@ -253,16 +253,17 @@ export function createCanvasNodeEditor({
     return path;
   }
   viewport.addEventListener('dblclick',event=>{
-    const wrapper=event.target instanceof Element?event.target.closest<HTMLElement>('[data-visual-node]'):null;
+    const wrapper=document.elementFromPoint(event.clientX,event.clientY)?.closest<HTMLElement>('[data-visual-node]')??null;
     if(!wrapper||!boundary.contains(wrapper))return;
     const path=groupPath(wrapper),index=path.findIndex(item=>item.dataset.visualNode===getContext().selection?.id);
     const next=target((path[Math.max(0,index-1)]??wrapper).dataset.visualNode);
     if(path.length>1&&next){event.preventDefault();selectLayer(next.node,next.model.orderedNodes,'replace');}
   },{signal});
   viewport.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0 || event.altKey) return;
+    if (!event.isPrimary || (event.button !== 0 && event.button !== 2) || event.altKey) return;
     let wrapper = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-visual-node]') : null;
     if (!wrapper || !boundary.contains(wrapper)) {
+      if(event.button!==0)return;
       const model=getModel();
       if(model&&event.shiftKey&&!(event.target instanceof Element&&event.target.closest('[data-guide-id]'))){event.preventDefault();viewport.focus({preventScroll:true});region={pointer:event.pointerId,x:event.clientX,y:event.clientY,model,scale:getScale(),add:event.ctrlKey||event.metaKey};viewport.setPointerCapture(event.pointerId);}
       return;
@@ -273,6 +274,7 @@ export function createCanvasNodeEditor({
     wrapper=chain.find(item=>item.dataset.visualNode===active)??chain.at(-1)??wrapper;
     const id = wrapper.dataset.visualNode, selected = target(id);
     if (!selected || gesture) return;
+    if(event.button===2){if(!(getContext().selectedIds??[]).includes(selected.node.id))selectLayer(selected.node,selected.model.orderedNodes,'replace');return;}
     const resize=event.target===resizeHandle;
     if(!resize&&(event.shiftKey||event.ctrlKey||event.metaKey)){selectLayer(selected.node,selected.model.orderedNodes,'toggle');return;}
     const ids=getContext().selectedIds??[];

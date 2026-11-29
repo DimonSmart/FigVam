@@ -222,6 +222,39 @@ public sealed class AtomicNodeCommandTests : IDisposable
         Assert.False(Assert.Single((await Journal().ReadAsync(documentId))!.Document.Nodes).Properties.ContainsKey("shadow"));
     }
 
+    [Fact]
+    public async Task GroupAndUngroupAreSingleUndoableDurableRevisions()
+    {
+        var journal = Journal();
+        var handler = await Initialize(journal);
+        var second = Guid.NewGuid();
+        var groupId = Guid.NewGuid();
+        Assert.True((await handler.HandleAsync(new AddNodeCommand(documentId, Guid.NewGuid(), screenId, nodeId, "Frame", Geometry(10, 20, 30, 40)), owner)).Accepted);
+        Assert.True((await handler.HandleAsync(new AddNodeCommand(documentId, Guid.NewGuid(), screenId, second, "Frame", Geometry(20, 30, 30, 40)), owner)).Accepted);
+        var before = (await journal.ReadAsync(documentId))!;
+        var executor = new DocumentBatchExecutor(journal, journal, profile);
+        var grouped = await executor.ExecuteAsync(documentId, Guid.NewGuid(), before.Revision, owner,
+            scope => Task.FromResult(new BatchExecution(scope.ApplyGroupEdit("group", groupId, [nodeId, second]), "{}")));
+        Assert.True(grouped.Accepted, grouped.Code);
+        Assert.Equal(before.Revision + 1, grouped.Revision);
+        var restored = (await Journal().ReadAsync(documentId))!;
+        Assert.Equal("Group", Assert.Single(restored.Document.Nodes, n => n.Id == groupId).Kind);
+        Assert.Equal(new[] { groupId }, restored.Document.Screens[0].ChildIds);
+        Assert.True((await handler.HandleAsync(new UndoDocumentCommand(documentId, Guid.NewGuid()), owner)).Accepted);
+        var undo = (await Journal().ReadAsync(documentId))!;
+        Assert.Equal(before.Document.Screens[0].ChildIds, undo.Document.Screens[0].ChildIds);
+        Assert.Equal(before.Document.Nodes[0].Properties, undo.Document.Nodes[0].Properties);
+        Assert.True((await handler.HandleAsync(new RedoDocumentCommand(documentId, Guid.NewGuid()), owner)).Accepted);
+        var redo = (await Journal().ReadAsync(documentId))!;
+        Assert.Equal(new[] { groupId }, redo.Document.Screens[0].ChildIds);
+        var ungrouped = await executor.ExecuteAsync(documentId, Guid.NewGuid(), redo.Revision, owner,
+            scope => Task.FromResult(new BatchExecution(scope.ApplyGroupEdit("ungroup", groupId), "{}")));
+        Assert.True(ungrouped.Accepted, ungrouped.Code);
+        Assert.Equal(redo.Revision + 1, ungrouped.Revision);
+        Assert.True((await handler.HandleAsync(new UndoDocumentCommand(documentId, Guid.NewGuid()), owner)).Accepted);
+        Assert.Equal(new[] { groupId }, (await Journal().ReadAsync(documentId))!.Document.Screens[0].ChildIds);
+    }
+
     private static Dictionary<string, NodePropertyValue> Geometry(double x, double y, double width, double height) => new()
     {
         ["x"] = new NodeNumberValue(x),

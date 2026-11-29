@@ -196,7 +196,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     const rotation = value('rotation'), scale = value('transformScale');
     wrapper.style.transformOrigin = `${box.originX ?? 0}px ${box.originY ?? 0}px`;
     if ((finite(rotation) && rotation % 360 !== 0) || (finite(scale) && scale !== 1)) {
-      wrapper.style.transform = `rotate(${finite(rotation) ? rotation : 0}deg) scale(${finite(scale) ? scale : 1})`;
+      wrapper.style.transform = `rotate(${finite(rotation) ? rotation : 0}deg)${finite(scale)&&scale!==1?` scale(${scale})`:''}`;
       rotated.add(id);
     }
     if (rotated.has(node.parentId)) rotated.add(id);
