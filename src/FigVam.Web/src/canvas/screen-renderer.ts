@@ -296,7 +296,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         button.addEventListener('click', () => {
           if (!enabled) return;
           if (node.kind === 'RadioButton') {
-            if (checked === true) return;
+            if (button.dataset.checked === 'true') return;
             checked = true;
             const host = button.closest('.preview-screen');
             for (const other of host?.querySelectorAll<HTMLButtonElement>('[data-control-kind="RadioButton"]') ?? []) {
