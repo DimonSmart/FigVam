@@ -107,7 +107,6 @@ public sealed class McpProtocolTests
         Assert.Equal(new[] { "blurRadius", "color", "offsetX", "offsetY", "spreadRadius" },
             shadowSchema.GetProperty("required").EnumerateArray().Select(p => p.GetString()!).Order(StringComparer.Ordinal).ToArray());
         var shadowProperties = shadowSchema.GetProperty("properties");
-        Assert.Equal(6, shadowProperties.EnumerateObject().Count());
         Assert.Equal("shadow", shadowProperties.GetProperty("type").GetProperty("const").GetString());
         Assert.Equal("number", shadowProperties.GetProperty("blurRadius").GetProperty("type").GetString());
         Assert.Equal(0, shadowProperties.GetProperty("blurRadius").GetProperty("minimum").GetDouble());

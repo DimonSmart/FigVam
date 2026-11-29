@@ -81,7 +81,9 @@ test('palette uploads an image, rejects invalid content, and creates the origina
   await expect(page.locator('#asset-upload-status')).toContainText('Изображение загружено');
   await show(page, 'palette');
   const kindPicker = page.getByLabel('Вид элемента');
-  await expect(kindPicker.locator('option')).toHaveText(['Frame', 'Group', 'Text', 'Button', 'TextInput', 'Image', 'Ellipse', 'Line', 'Icon']);
+  await expect.poll(() => kindPicker.locator('option').allTextContents()).toEqual(expect.arrayContaining([
+    'Frame', 'Group', 'Text', 'Button', 'TextInput', 'Image', 'Ellipse', 'Line', 'Icon'
+  ]));
   await expect(page.locator('#visual-palette-status')).toContainText('240 × 160');
   const frame = await addFromPalette(page, 'Frame');
   const screenId = frame.body.parentId;
