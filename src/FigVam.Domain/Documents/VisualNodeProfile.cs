@@ -64,13 +64,13 @@ public sealed class VisualNodeProfile : INodeProfile
         Kind("Button", NodeSemanticRole.Button, 120, 40, events: [PreviewEvent.Click], properties:
         [
             ("text", String("Button")),
-            ("enabled", Boolean(true)),
             ("textStyle", new(NodePropertyType.StyleReference, StyleType: DesignStyleType.TextStyle)),
             ("borderStyle", new(NodePropertyType.StyleReference, StyleType: DesignStyleType.BorderStyle)),
             ("typography", new(NodePropertyType.TokenReference, TokenType: TokenType.Typography)),
             .. Typography(14, White),
             ("lineHeight", Number(1.25, 0.1, 10) with { DefaultValue = null }),
-            .. Decoration(new(47, 87, 191), 0, Transparent, 6)
+            .. Decoration(new(47, 87, 191), 0, Transparent, 6),
+            .. ControlState(new(47, 87, 191))
         ]),
         Kind("TextInput", NodeSemanticRole.TextInput, 220, 40, events: [PreviewEvent.Change, PreviewEvent.Submit], demoValue: true, properties:
         [
@@ -78,7 +78,6 @@ public sealed class VisualNodeProfile : INodeProfile
             ("value", String("")),
             ("multiline", Boolean(false)),
             ("inputType", Options("Text", "Password")),
-            ("enabled", Boolean(true)),
             ("textStyle", new(NodePropertyType.StyleReference, StyleType: DesignStyleType.TextStyle)),
             ("borderStyle", new(NodePropertyType.StyleReference, StyleType: DesignStyleType.BorderStyle)),
             ("typography", new(NodePropertyType.TokenReference, TokenType: TokenType.Typography)),
@@ -88,10 +87,9 @@ public sealed class VisualNodeProfile : INodeProfile
             ("paddingBottom", Length(0)),
             ("paddingLeft", Length(4)),
             ("placeholderColor", Color(Ink) with { DefaultValue = null }),
-            ("focusBorderColor", Color(Outline) with { DefaultValue = null }),
-            ("focusBorderWidth", Length(2) with { DefaultValue = null }),
             ("lineHeight", Number(1.25, 0.1, 10) with { DefaultValue = null }),
-            .. Decoration(White, 1, Outline, 6)
+            .. Decoration(White, 1, Outline, 6),
+            .. ControlState(Outline, focusByDefault: false)
         ]),
         Kind("Checkbox", NodeSemanticRole.Button, 180, 36, events: [PreviewEvent.Change], demoValue: true, properties:
         [
@@ -351,7 +349,7 @@ public sealed class VisualNodeProfile : INodeProfile
             Array.AsReadOnly(events ?? []), demoValue);
     }
 
-    private static (string, NodePropertyDefinition)[] ControlState(NodeColorValue active) =>
+    private static (string, NodePropertyDefinition)[] ControlState(NodeColorValue active, bool focusByDefault = true) =>
     [
         ("enabled", Boolean(true)),
         ("invalid", Boolean(false)),
@@ -359,8 +357,8 @@ public sealed class VisualNodeProfile : INodeProfile
         ("activeColor", Color(active)),
         ("hoverBackgroundColor", Color(new(239, 243, 250))),
         ("pressedBackgroundColor", Color(new(225, 232, 244))),
-        ("focusBorderColor", Color(active)),
-        ("focusBorderWidth", Length(2)),
+        ("focusBorderColor", focusByDefault ? Color(active) : Color(active) with { DefaultValue = null }),
+        ("focusBorderWidth", focusByDefault ? Length(2) : Length(2) with { DefaultValue = null }),
         ("invalidBorderColor", Color(new(190, 55, 55)))
     ];
 
