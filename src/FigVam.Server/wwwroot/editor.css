@@ -69,6 +69,41 @@ p { line-height: 1.6; }
 .preview-screen .visual-surface[data-custom-focus=true]:focus-visible { outline-width: max(1px, var(--figvam-focus-width, 2px)); }
 .visual-node[data-semantic-role=Text] > .visual-surface { overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 .visual-node[data-semantic-role=Image] > .visual-surface { display: block; }
+
+.visual-node[data-control] > .visual-surface { box-sizing: border-box; accent-color: var(--figvam-active-color, #2f57bf); }
+.visual-node[data-control] > .visual-surface:hover,
+.visual-node[data-control] > .visual-surface[data-design-state=Hover] { background-color: var(--figvam-hover-bg, rgba(47,87,191,.08)); }
+.visual-node[data-control] > .visual-surface:active,
+.visual-node[data-control] > .visual-surface[data-design-state=Pressed] { background-color: var(--figvam-pressed-bg, rgba(47,87,191,.14)); }
+.visual-node[data-control] > .visual-surface:focus-visible,
+.visual-node[data-control] > .visual-surface[data-design-state=Focused] { outline: 2px solid var(--figvam-focus-color, var(--ui-focus)); outline-offset: -2px; }
+.visual-node[data-control] > .visual-surface[data-invalid=true],
+.visual-node[data-control] > .visual-surface[data-design-state=Invalid] { border-color: var(--figvam-invalid-color, #be3737) !important; }
+.visual-node[data-control] > .visual-surface[data-design-state=Disabled] { opacity: .55; }
+.visual-node[data-control] > .visual-surface[data-checked=true],
+.visual-node[data-control] > .visual-surface[data-design-state=Selected] { background-color: var(--figvam-active-color, #2f57bf); color: white; }
+.visual-node[data-control=Checkbox] > button,
+.visual-node[data-control=RadioButton] > button,
+.visual-node[data-control=Switch] > button { display: flex; align-items: center; gap: .55em; padding-inline: .65em; text-align: left; }
+.visual-node[data-control=Checkbox] > button::before,
+.visual-node[data-control=RadioButton] > button::before,
+.visual-node[data-control=Switch] > button::before { content: ''; flex: 0 0 auto; width: 1em; height: 1em; border: 1px solid currentColor; box-sizing: border-box; }
+.visual-node[data-control=Checkbox] > button::before { border-radius: .2em; }
+.visual-node[data-control=Checkbox] > button[data-checked=true]::before { box-shadow: inset 0 0 0 .24em currentColor; }
+.visual-node[data-control=Checkbox] > button[data-checked=mixed]::before { background: currentColor; box-shadow: inset 0 .42em 0 transparent, inset 0 -.42em 0 transparent; }
+.visual-node[data-control=RadioButton] > button::before { border-radius: 50%; }
+.visual-node[data-control=RadioButton] > button[data-checked=true]::before { box-shadow: inset 0 0 0 .27em currentColor; }
+.visual-node[data-control=Switch] > button::before { width: 1.8em; border-radius: 1em; box-shadow: inset -.75em 0 0 .12em currentColor; }
+.visual-node[data-control=Switch] > button[data-checked=true]::before { box-shadow: inset .75em 0 0 .12em currentColor; }
+.visual-node[data-control=Slider] > input[data-orientation=Vertical] { writing-mode: vertical-lr; direction: rtl; }
+.visual-node[data-control=ProgressBar] > progress { border: 0; background: var(--figvam-track-color, #d6dce6); overflow: hidden; }
+.visual-node[data-control=ProgressBar] > progress::-webkit-progress-bar { background: var(--figvam-track-color, #d6dce6); }
+.visual-node[data-control=ProgressBar] > progress::-webkit-progress-value { background: var(--figvam-active-color, #2f57bf); }
+.visual-node[data-control=ProgressBar] > progress::-moz-progress-bar { background: var(--figvam-active-color, #2f57bf); }
+.visual-node[data-control=ColorPicker] > [data-composite-control=color] { display: grid; grid-template-columns: minmax(2.5rem, 1fr) minmax(3rem, 2fr); gap: .35rem; align-items: center; padding: .2rem .4rem; }
+.visual-node[data-control=ColorPicker] > [data-composite-control=color] > input { width: 100%; min-width: 0; height: 100%; padding: 0; border: 0; }
+.visual-node[data-control=ComboBox] > datalist { position: absolute; z-index: 1000; }
+.preview-screen .visual-node:has(> [data-composite-control=color]:focus-within) { z-index: 1000; }
 #screen-boundary .visual-surface { cursor: default; }
 #screen-boundary [data-selected=true] > .visual-surface { outline: 2px solid var(--ui-base-accent); outline-offset: -2px; }
 #screen-boundary [data-canvas-editable] > .visual-surface { cursor: move; }
