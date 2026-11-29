@@ -383,3 +383,132 @@ test('grouping with an empty saved variant preserves base and inherited geometry
   expect((await layout()).boxes).toEqual(before.boxes);
   expect((await layout(variantId)).boxes).toEqual(variantBefore.boxes);
 });
+
+test('scroll containers expose overflow in Design and keep nested native scrolling local to Preview', async ({ page, request }) => {
+  const { frame, child, layout, command, base, headers } = await openCanvas(page, request);
+  const vertical = randomUUID(), far = randomUUID(), horizontal = randomUUID(), right = randomUUID();
+  const add = (nodeId, parentId, kind, properties) => command('add-node', {nodeId, parentId, kind, properties});
+  await command('set-node-properties', { nodeId: frame, properties: {overflow: option('ScrollBoth'), scrollbarVisibility: option('Auto')} });
+  await add(vertical, frame, 'Frame', {...geometry(20, 75, 100, 50), overflow: option('ScrollVertical'), scrollbarVisibility: option('Hidden')});
+  await add(far, vertical, 'Button', geometry(0, 125, 80, 30));
+  await add(horizontal, frame, 'Frame', {...geometry(20, 240, 100, 60), overflow: option('ScrollHorizontal'), scrollbarVisibility: option('Always')});
+  await add(right, horizontal, 'Button', geometry(220, 0, 80, 30));
+  await command('set-node-properties', {nodeId: child, properties: {x: number(260), y: number(240)}});
+  const original = await layout();
+  const document = async () => {
+    const response = await request.get(base + '/document.json', {headers});
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return response.json();
+  };
+  const before = await document();
+  const design = page.locator('#screen-boundary');
+  await expect(design.locator(visual(frame) + ' > .visual-children')).toHaveCSS('overflow', 'visible');
+  // Selecting the off-viewport layer must not require entering Preview.
+  await page.locator(`#layers [data-id="${frame}"] > .layer-label`).click();
+  await expect(page.locator('#visual-inspector').getByLabel('Переполнение', {exact:true})).toHaveValue('ScrollBoth');
+  await expect(page.locator('#visual-inspector').getByLabel('Полосы прокрутки', {exact:true})).toHaveValue('Auto');
+  await expect(design.locator(visual(far))).toBeVisible();
+  // The layer tree is collapsed independently of canvas visibility. Open both
+  // ancestors using the tree's real keyboard interaction before selecting a leaf.
+  for (const id of [frame, vertical]) {
+    const row = page.locator(`#layers [data-id="${id}"]`);
+    await expect(row).toBeVisible();
+    if (await row.getAttribute('aria-expanded') === 'false')
+      await row.press('ArrowRight');
+    await expect(row).toHaveAttribute('aria-expanded', 'true');
+  }
+  await page.locator(`#layers [data-id="${far}"] > .layer-label`).click();
+  await expect(design.locator(visual(far))).toHaveAttribute('data-selected','true');
+
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  const preview = page.locator('#preview-viewport');
+  const host = id => preview.locator(visual(id) + ' > .visual-children');
+  const outer = host(frame), inner = host(vertical), bottom = host(horizontal);
+  await expect(outer).toHaveCSS('overflow-x', 'auto');
+  await expect(inner).toHaveCSS('overflow-y', 'auto');
+  await expect(inner).toHaveCSS('overflow-x', 'hidden');
+  await expect(inner).toHaveCSS('scrollbar-width', 'none');
+  await expect(bottom).toHaveCSS('overflow-x', 'scroll');
+  await expect(bottom).toHaveCSS('overflow-y', 'hidden');
+  await expect(outer).toHaveJSProperty('scrollTop', 0);
+  await expect(inner).toHaveJSProperty('scrollTop', 0);
+  // Use genuine wheel input on the inner area, including a blank part.
+  const p = await inner.boundingBox();
+  await page.mouse.move(p.x + 10, p.y + 10);
+  await page.mouse.wheel(0, 65);
+  await expect.poll(() => inner.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await expect(outer).toHaveJSProperty('scrollTop', 0);
+  await page.mouse.wheel(0, 400);
+  await expect.poll(() => inner.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(1);
+  // Move off the inner host so Chromium's wheel-gesture latching cannot make
+  // independent outer scrolling depend on its scroll-chain timing.
+  const outerBox = await outer.boundingBox();
+  await page.mouse.move(outerBox.x + outerBox.width - 35, outerBox.y + 15);
+  await page.mouse.wheel(0, 400);
+  await expect.poll(() => outer.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await expect.poll(() => inner.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(1);
+  await bottom.evaluate(el => { el.scrollIntoView({block:'nearest',inline:'nearest'}); });
+  const q = await bottom.boundingBox();
+  await page.mouse.move(q.x + 10, q.y + 10);
+  await page.mouse.wheel(120, 0);
+  await expect.poll(() => bottom.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  await expect(bottom).toHaveJSProperty('scrollTop', 0);
+  await expect(preview.locator(visual(right) + ' > .visual-surface')).not.toHaveAttribute('inert', '');
+  await page.getByRole('button', { name: 'Вернуться в Design', exact: true }).click();
+  expect(await document()).toEqual(before);
+  expect(await layout()).toEqual(original);
+  await page.getByRole('button', {name:'Preview', exact:true}).click();
+  await expect(host(frame)).toHaveJSProperty('scrollTop', 0);
+  await expect(host(horizontal)).toHaveJSProperty('scrollLeft', 0);
+});
+
+
+test('repeater rows extend the scroll range without materializing document nodes', async ({page, request}) => {
+  const {stack, stackChild, layout, command, base, headers} = await openCanvas(page, request);
+  const datasetId = randomUUID(), empty = randomUUID();
+  const str = value => ({type:'string',value});
+  await command('set-node-properties', {nodeId:stack,properties:{height:number(70),overflow:option('ScrollVertical'),scrollbarVisibility:option('Hidden')}});
+  await command('add-node', {nodeId:empty,parentId:stack,kind:'Text',properties:{...geometry(0,0,80,30),text:str('Empty list')}});
+  await command('add-dataset', {datasetId,name:'Rows',fixtureJson:JSON.stringify(['Row 1','Row 2','Row 3','Row 4','Row 5','Row 6'])});
+  await command('set-node-repeater', {nodeId:stack,expectedRevision:(await layout()).revision,repeater:{
+    datasetId, templateNodeId:stackChild, emptyViewNodeId:empty,
+    items:{path:[],expectedType:5}, bindings:[{nodeId:stackChild,property:'text',binding:{path:[],expectedType:1}}]
+  }});
+  const before = await layout();
+  await expect(page.locator('#screen-boundary '+visual(empty))).toBeVisible();
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
+  const host = page.locator('#preview-viewport '+visual(stack)+' > .visual-children');
+  await expect(host.locator(':scope > [data-visual-node]')).toHaveCount(6);
+  await expect(host.getByText('Row 6',{exact:true})).toHaveCount(1);
+  await expect(host.getByText('Empty list',{exact:true})).toHaveCount(0);
+  const p = await host.boundingBox();
+  await page.mouse.move(p.x+10,p.y+10);
+  await page.mouse.wheel(0,500);
+  await expect.poll(()=>host.evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop)).toBeLessThan(1);
+  await expect.poll(()=>host.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+  await page.getByRole('button',{name:'Вернуться в Design',exact:true}).click();
+  expect(await layout()).toEqual(before);
+  const response=await request.get(base+'/document.json',{headers});
+  expect(response.ok()).toBeTruthy();
+  await expect(page.locator('#screen-boundary '+visual(empty))).toBeVisible();
+});
+
+
+test('negative computed child coordinates can be reached without changing the initial logical origin', async ({page,request}) => {
+  const {frame,child,layout,command}=await openCanvas(page,request);
+  await command('set-node-properties',{nodeId:frame,properties:{overflow:option('ScrollBoth'),scrollbarVisibility:option('Hidden')}});
+  await command('set-node-properties',{nodeId:child,properties:{x:number(-70),y:number(-65)}});
+  const before=await layout();
+  await expect(page.locator('#screen-boundary '+visual(child))).toHaveCSS('left','-60px');
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
+  const host=page.locator('#preview-viewport '+visual(frame)+' > .visual-children');
+  await expect(host).toHaveJSProperty('scrollLeft',60);
+  await expect(host).toHaveJSProperty('scrollTop',53);
+  const p=await host.boundingBox();
+  await page.mouse.move(p.x+10,p.y+10);
+  await page.mouse.wheel(-500,-500);
+  await expect(host).toHaveJSProperty('scrollLeft',0);
+  await expect(host).toHaveJSProperty('scrollTop',0);
+  await page.getByRole('button',{name:'Вернуться в Design',exact:true}).click();
+  expect(await layout()).toEqual(before);
+});

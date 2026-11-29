@@ -12,7 +12,7 @@ const labels:Record<string,string> = {
   layout: 'Компоновка', paddingTop: 'Отступ сверху', paddingRight: 'Отступ справа',
   paddingBottom: 'Отступ снизу', paddingLeft: 'Отступ слева', gap: 'Между элементами',
   mainAlignment: 'Выравнивание вдоль оси', crossAlignment: 'Выравнивание поперёк оси',
-  overflow: 'Переполнение', text: 'Текст', textColor: 'Цвет текста', textAlignment: 'Выравнивание текста',
+  overflow: 'Переполнение', scrollbarVisibility: 'Полосы прокрутки', text: 'Текст', textColor: 'Цвет текста', textAlignment: 'Выравнивание текста',
   fontSize: 'Размер шрифта', fontFamily: 'Семейство шрифта', fontFallback: 'Запасное семейство шрифта',
   fontWeight: 'Толщина шрифта', fontStyle: 'Начертание', lineHeight: 'Межстрочный интервал',
   letterSpacing: 'Межбуквенный интервал', wrap: 'Перенос строк',

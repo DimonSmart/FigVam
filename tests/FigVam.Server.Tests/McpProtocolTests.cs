@@ -690,6 +690,9 @@ public sealed class McpProtocolTests
             layout = "Free", paddingRight = new { tokenId = spacing }, shadow = new
                 { type = "shadow", offsetX = 0, offsetY = 8, blurRadius = 24, spreadRadius = 0,
                     color = new { type = "color", red = 15, green = 23, blue = 42, alpha = 28 } } });
+        foreach (var overflow in new[] { "ScrollVertical", "ScrollHorizontal", "ScrollBoth" })
+            foreach (var scrollbarVisibility in new[] { "Auto", "Always", "Hidden" })
+                await RoundTrip("Frame", new { overflow, scrollbarVisibility });
         await RoundTrip("Text", new { text = "", wrap = false, fontWeight = 450, typography = new { tokenId = composite } });
         await RoundTrip("TextInput", new { placeholder = "Password", inputType = "Password", multiline = false });
         await RoundTrip("Checkbox", new { text = "Remember", @checked = true, allowIndeterminate = true, indeterminate = false });

@@ -2,7 +2,7 @@ import { inheritedLock } from './visual-geometry';
 import { DocumentFontRegistry } from './document-font-registry';
 import { loadPreviewFonts } from './preview-fonts';
 import { previewSurface } from './preview-surface';
-import { reconcileScreen, renderScreen, type DemoValue, type RenderModel } from './screen-renderer.js';
+import { initializeScrollContainers, reconcileScreen, renderScreen, type DemoValue, type RenderModel } from './screen-renderer.js';
 import { resolvePropertyToken } from '../core/tokens/token-resolution';
 import { number, node, kind, box, properties, token, nodeProperty } from './render-model';
 import { requiredRecord, text, array, errorMessage, aborted } from '../api/decode';
@@ -29,7 +29,7 @@ interface InputContext {documentId:string|null;revision:number|null;screen?:Scre
 type Context=Omit<InputContext,'documentId'|'revision'|'screen'>&{documentId:string;revision:number;screen:Screen};
 interface Options {chrome:PreviewChrome;publishMode(next:boolean):void;element(id:string):HTMLElement;request:ApiClient;getContext():InputContext;closeInaccessibleDocument(status:number):void;onDesignChange():void}
 type Query=Record<string,string|number>;
-interface Page<T>{items:T[];diagnostics:Diagnostic[];overrides:{nodeId:string;properties:NodeProperties}[]}
+interface Page<T>{items:T[];diagnostics:Diagnostic[];overrides:{nodeId:string;properties:NodeProperties}[];renderNodes?:CanvasNode[]}
 function diagnostic(value:unknown):Diagnostic{const d=requiredRecord(value);return{objectId:text(d.objectId),property:text(d.property),message:text(d.message),code:text(d.code)};}
 function scenario(value:unknown):Scenario{const v=requiredRecord(value);return{nodeId:text(v.nodeId),event:number(v.event),actions:array(v.actions,a=>{const x=requiredRecord(a);return x.type==='setDemoValue'?{type:'setDemoValue',nodeId:text(x.nodeId)}:x.type==='resetPreview'?{type:'resetPreview'}:{type:'other'};})};}
 function playbackValue(value:unknown):Playback{const p=requiredRecord(value),selection=requiredRecord(p.selection);return{selection:{screenId:text(selection.screenId),datasetId:selection.datasetId==null?null:text(selection.datasetId),variantId:selection.variantId==null?null:text(selection.variantId)},overlays:array(p.overlays,text),values:Object.fromEntries(Object.entries(requiredRecord(p.values)).map(([id,v])=>[id,v==null?null:text(v)])),canGoBack:p.canGoBack===true};}
@@ -62,7 +62,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   function documentSignal():AbortSignal{if(!controller)throw new Error('No active screen request');return controller.signal;}
   let previewFrame = 0;
   const previewKey = (documentId:string|null, screen:string, variantId:string|null|undefined) => JSON.stringify([documentId, screen, variantId ?? null]);
-  const visualProperties = new Set(['visible', 'opacity', 'text', 'textColor', 'textAlignment', 'fontSize', 'fontFamily', 'fontFallback', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wrap', 'enabled', 'placeholder', 'value', 'multiline', 'inputType', 'backgroundColor', 'borderColor', 'borderWidth', 'cornerRadius', 'shadow', 'altText', 'fit', 'overflow', 'rotation', 'transformScale', 'iconName', 'strokeColor', 'strokeWidth', 'lineDirection', 'startArrow', 'endArrow', 'borderPattern', 'imageClip', 'linearGradient', 'radiusTopLeft', 'radiusTopRight', 'radiusBottomRight', 'radiusBottomLeft',
+  const visualProperties = new Set(['visible', 'opacity', 'text', 'textColor', 'textAlignment', 'fontSize', 'fontFamily', 'fontFallback', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wrap', 'enabled', 'placeholder', 'value', 'multiline', 'inputType', 'backgroundColor', 'borderColor', 'borderWidth', 'cornerRadius', 'shadow', 'altText', 'fit', 'overflow', 'scrollbarVisibility', 'rotation', 'transformScale', 'iconName', 'strokeColor', 'strokeWidth', 'lineDirection', 'startArrow', 'endArrow', 'borderPattern', 'imageClip', 'linearGradient', 'radiusTopLeft', 'radiusTopRight', 'radiusBottomRight', 'radiusBottomLeft',
     'checked', 'allowIndeterminate', 'indeterminate', 'group', 'options', 'allowEmpty', 'allowCustom', 'minimum', 'maximum', 'step',
     'orientation', 'trackColor', 'activeColor', 'invalid', 'designState', 'hoverBackgroundColor', 'pressedBackgroundColor',
     'invalidBorderColor', 'showAlpha']);
@@ -207,6 +207,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
 
   async function readPages<T>(path:string, params:Query, field:string, signal:AbortSignal,decode:(v:unknown)=>T):Promise<Page<T>> {
     let total:number;
+    let renderNodes:CanvasNode[]|undefined;
     const items:T[] = [], diagnostics:Diagnostic[] = [], overrides:Page<T>['overrides'] = [];
     do {
       const page = await readPath(path, { ...params, limit: 100, offset: items.length }, signal);
@@ -217,9 +218,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         throw new Error('Сервер вернул неполный список компонентов или геометрии.');
       if (!items.length) diagnostics.push(...array(page.diagnostics??[],diagnostic));
       items.push(...values.map(decode));
+      if (page.renderNodes != null) (renderNodes ??= []).push(...array(page.renderNodes,node));
       overrides.push(...array(page.overrides??[],value=>{const o=requiredRecord(value);return{nodeId:text(o.nodeId),properties:properties(o.properties)};}));
     } while (items.length < total);
-    return { items, diagnostics, overrides };
+    return { items, diagnostics, overrides, renderNodes };
   }
 
   function readResources() {
@@ -293,10 +295,11 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       readPages(`screens/${screen}/layout`, parameters ?? {}, 'boxes', signal,box),
       parameters ? readCached(screenScenarios, screen, () => readPages('scenarios', { screenId: screen }, 'items', currentSignal,scenario)) : null
     ]);
+    const orderedNodes = layout.renderNodes ?? structure.items;
     return {
       ...shared, screen, revision: currentContext().revision, scenarios: scenarios?.items ?? [], diagnostics: layout.diagnostics,
-      orderedNodes: structure.items,
-      nodes: new Map(structure.items.map(node => [node.id, {
+      orderedNodes,
+      nodes: new Map(orderedNodes.map(node => [node.id, {
         ...node, properties: { ...node.properties,
           ...(layout.overrides ?? []).find(item => item.nodeId === node.id)?.properties }
       }])),
@@ -385,6 +388,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       }
       const focus = view.host.contains(document.activeElement) ? document.activeElement : null;
       const focusedNode = focus?.closest<HTMLElement>('[data-visual-node]')?.dataset.visualNode;
+      const focusedScrollHost = focus instanceof HTMLElement && focus.hasAttribute('data-scroll-container');
       const selection = inputControl(focus) ? [focus.selectionStart, focus.selectionEnd, focus.selectionDirection] as const : null;
       if (!previewMode && view.host.hasChildNodes()) reconcileScreen(view.host, content);
       else if (previewMode) {
@@ -407,6 +411,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           }
         } else view.host.replaceChildren(content);
       } else view.host.replaceChildren(content);
+      if (previewMode) initializeScrollContainers(view.host);
       view.feedback.patch({diagnostics:[...diagnostics],status:shown ? '' : 'Геометрию экрана не удалось рассчитать.'});
       if (previewMode) {
         activeScenarios = models.at(-1)?.scenarios??[];
@@ -418,7 +423,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       }
       if (focusedNode) {
         const control = (previewMode ? view.host.lastElementChild : view.host)
-          ?.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(focusedNode)}"] > .visual-surface`);
+          ?.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(focusedNode)}"] > ${focusedScrollHost ? '.visual-children[data-scroll-container]' : '.visual-surface'}`);
         if (control && !control.inert && !(('disabled' in control)&&control.disabled)) {
           if (document.activeElement !== control) control.focus({ preventScroll: true });
           if (selection && selection[0] !== null && selection[1] !== null && inputControl(control) && control.selectionStart !== null) control.setSelectionRange(selection[0],selection[1],selection[2]??undefined);
@@ -471,7 +476,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       for (const scenario of matchingScenarios ?? []) {
         for (const action of scenario.actions) {
           if (action.type === 'setDemoValue' && inputValues.delete(action.nodeId)) preview.key = null;
-          if (action.type === 'resetPreview') { inputValues.clear(); preview.key = null; }
+          if (action.type === 'resetPreview') { inputValues.clear(); initializeScrollContainers(preview.host, true); preview.key = null; }
         }
       }
       triggers = next;
@@ -529,7 +534,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     playback = null;
     inputValues.clear();
     chrome.patch({canGoBack:false});
-    cancelView(preview);
+    resetView(preview);
     renderActive();
   }
   function goBack() {
