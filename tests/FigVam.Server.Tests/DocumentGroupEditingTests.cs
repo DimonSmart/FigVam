@@ -1,0 +1,157 @@
+using FigVam.Application.Documents;
+using FigVam.Domain.Documents;
+using FigVam.Domain.Layout;
+using FigVam.Domain.Tokens;
+using FigVam.Domain.Preview;
+
+namespace FigVam.Server.Tests;
+
+public sealed class DocumentGroupEditingTests
+{
+    private readonly VisualNodeProfile profile = new();
+    private static NodeStructure Frame(double x, double y, double w = 30, double h = 20)
+    {
+        var n = new NodeStructure(Guid.NewGuid(), "Frame", []);
+        return n with { Properties = n.Properties.Add("x", new NodeNumberValue(x)).Add("y", new NodeNumberValue(y))
+            .Add("width", new NodeNumberValue(w)).Add("height", new NodeNumberValue(h)) };
+    }
+
+    private static DocumentStructure Make(params NodeStructure[] nodes)
+    {
+        var screen = new ScreenStructure(Guid.NewGuid(), nodes.Select(n => n.Id).ToArray(), new(800, 600));
+        return new(Guid.NewGuid(), [new(Guid.NewGuid(), [screen.Id])], [screen], nodes);
+    }
+
+    private DocumentStructure Edit(DocumentStructure doc, string action, Guid id, params Guid[] children)
+    {
+        var result = DocumentGroupEditing.Apply(doc, profile, action, id, children);
+        Assert.Equal("ACCEPTED", result.Code);
+        return Assert.IsType<DocumentStructure>(result.Document);
+    }
+
+    private LayoutBox Box(DocumentStructure doc, Guid id)
+    {
+        var result = DocumentScreenLayout.Calculate(doc, doc.Screens[0].Id, profile);
+        Assert.Empty(result.Diagnostics);
+        return Assert.Single(result.Boxes, b => b.ObjectId == id);
+    }
+
+    [Fact]
+    public void OverlappingNonAdjacentSiblingsKeepGeometryAndPaintOrder()
+    {
+        var a = Frame(10, 20);
+        var b = Frame(15, 25);
+        var c = Frame(20, 30);
+        var doc = Make(a, b, c);
+        var id = Guid.NewGuid();
+        var grouped = Edit(doc, "group", id, c.Id, a.Id);
+        Assert.Equal(new[] { b.Id, id }, grouped.Screens[0].ChildIds);
+        var group = Assert.Single(grouped.Nodes, n => n.Id == id);
+        Assert.Equal("Group", group.Kind);
+        Assert.Equal(new[] { a.Id, c.Id }, group.ChildIds);
+        Assert.Equal(Box(doc, a.Id).Bounds, Box(grouped, a.Id).Bounds);
+        Assert.Equal(Box(doc, c.Id).Bounds, Box(grouped, c.Id).Bounds);
+        Assert.Equal(new LayoutRect(10, 20, 40, 30), Box(grouped, id).Bounds);
+        var ungrouped = Edit(grouped, "ungroup", id);
+        Assert.Equal(new[] { b.Id, a.Id, c.Id }, ungrouped.Screens[0].ChildIds);
+        Assert.Equal(Box(doc, a.Id).Bounds, Box(ungrouped, a.Id).Bounds);
+        Assert.DoesNotContain(ungrouped.Nodes, n => n.Id == id);
+    }
+
+    [Fact]
+    public void GroupBoundsFollowChildrenAndUngroupComposesTransforms()
+    {
+        var a = Frame(5, 7);
+        var b = Frame(40, 30);
+        var doc = Make(a, b);
+        var id = Guid.NewGuid();
+        var grouped = Edit(doc, "group", id, a.Id, b.Id);
+        grouped = DocumentStructureEditor.SetNodeProperty(grouped, a.Id, "x", new NodeNumberValue(-10));
+        var box = Box(grouped, id);
+        Assert.Equal(-5, box.Bounds.X, 8);
+        Assert.Equal(10, box.OriginX!.Value, 8);
+        grouped = DocumentStructureEditor.SetNodeProperties(grouped, id,
+            [new("x", new NodeNumberValue(10)), new("y", new NodeNumberValue(20)),
+             new("rotation", new NodeNumberValue(90)), new("transformScale", new NodeNumberValue(2))]);
+        var ungrouped = Edit(grouped, "ungroup", id);
+        var node = Assert.Single(ungrouped.Nodes, n => n.Id == a.Id);
+        double Number(string key) => Assert.IsType<NodeNumberValue>(node.Properties[key]).Value;
+        Assert.Equal(10, Number("x"), 8);
+        Assert.Equal(0, Number("y"), 8);
+        Assert.Equal(90, Number("rotation"), 8);
+        Assert.Equal(2, Number("transformScale"), 8);
+        Assert.Equal(30, Number("width"), 8);
+    }
+
+    [Fact]
+    public void VariantGeometryAndNestedGroupsSurviveStructuralEdits()
+    {
+        var a = Frame(10, 20);
+        var b = Frame(60, 70);
+        var c = Frame(120, 140);
+        var doc = Make(a, b, c);
+        var variant = new ScreenVariant(Guid.NewGuid(), "Other", [new(a.Id, "x", new NodeNumberValue(100)),
+            new(a.Id, "visible", new NodeBooleanValue(false))]);
+        doc = doc with { Screens = [doc.Screens[0] with { Variants = [variant] }] };
+        var g = Guid.NewGuid();
+        var outer = Guid.NewGuid();
+        var grouped = Edit(doc, "group", g, a.Id, b.Id);
+        grouped = Edit(grouped, "group", outer, g, c.Id);
+        var ungrouped = Edit(grouped, "ungroup", outer);
+        Assert.Equal("Group", Assert.Single(ungrouped.Nodes, n => n.Id == g).Kind);
+        ungrouped = Edit(ungrouped, "ungroup", g);
+        var overrides = ungrouped.Screens[0].Variants[0].Overrides;
+        Assert.Contains(overrides, o => o.NodeId == a.Id && o.Property == "x" && o.Value == new NodeNumberValue(100));
+        Assert.Contains(overrides, o => o.NodeId == a.Id && o.Property == "visible" && o.Value == new NodeBooleanValue(false));
+    }
+
+    [Fact]
+    public void StackTreatsGroupAsOneItemAndCanUngroup()
+    {
+        var a = Frame(0, 0); var b = Frame(0, 0); var c = Frame(0, 0);
+        var parent = Frame(10, 10, 400, 200);
+        parent = parent with { ChildIds = [a.Id, b.Id, c.Id],
+            Properties = parent.Properties.Add("layout", new NodeEnumValue("Horizontal")).Add("gap", new NodeNumberValue(10)) };
+        var doc = Make(parent);
+        doc = doc with { Nodes = [parent, a, b, c] };
+        var id = Guid.NewGuid();
+        var grouped = Edit(doc, "group", id, a.Id, c.Id);
+        Assert.Equal(new[] { b.Id, id }, Assert.Single(grouped.Nodes, n => n.Id == parent.Id).ChildIds);
+        Assert.Equal(110, Box(grouped, id).Bounds.Width, 8);
+        var ungrouped = Edit(grouped, "ungroup", id);
+        Assert.Equal(new[] { b.Id, a.Id, c.Id }, Assert.Single(ungrouped.Nodes, n => n.Id == parent.Id).ChildIds);
+        Assert.Equal(50, Box(ungrouped, a.Id).Bounds.X, 8);
+    }
+
+    [Fact]
+    public void LegacyConversionIsExplicitAndRejectsStyledFrames()
+    {
+        var child = Frame(0, 0);
+        var frame = Frame(10, 20);
+        frame = frame with { ChildIds = [child.Id], Properties = frame.Properties.Add("editorGroup", new NodeBooleanValue(true)) };
+        var doc = Make(frame) with { Nodes = [frame, child] };
+        Assert.Equal("Group", Assert.Single(Edit(doc, "convert-group", frame.Id).Nodes, n => n.Id == frame.Id).Kind);
+        var styled = DocumentStructureEditor.SetNodeProperty(doc, frame.Id, "backgroundColor", new NodeColorValue(255, 0, 0));
+        Assert.Null(DocumentGroupEditing.Apply(styled, profile, "convert-group", frame.Id).Document);
+    }
+
+    [Fact]
+    public void DuplicateCopiesSubtreeAndVariantOverridesWithNewIds()
+    {
+        var a = Frame(10, 20);
+        var b = Frame(50, 60);
+        var doc = Make(a, b);
+        doc = doc with { Screens = [doc.Screens[0] with { Variants = [new ScreenVariant(Guid.NewGuid(), "Other",
+            [new(a.Id, "visible", new NodeBooleanValue(false))])] }] };
+        var id = Guid.NewGuid();
+        var grouped = Edit(doc, "group", id, a.Id, b.Id);
+        var copyId = Guid.NewGuid();
+        var copied = Edit(grouped, "duplicate-group", copyId, id);
+        Assert.Equal(new[] { id, copyId }, copied.Screens[0].ChildIds);
+        var copy = Assert.Single(copied.Nodes, n => n.Id == copyId);
+        Assert.Equal(2, copy.ChildIds.Count);
+        Assert.DoesNotContain(a.Id, copy.ChildIds);
+        Assert.Contains(copied.Screens[0].Variants[0].Overrides, o => o.NodeId == copy.ChildIds[0] && o.Property == "visible");
+        Assert.Equal(Box(grouped, id).Bounds, Box(copied, copyId).Bounds);
+    }
+}

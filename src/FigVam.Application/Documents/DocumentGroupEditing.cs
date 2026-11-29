@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using FigVam.Domain.Documents;
 using FigVam.Domain.Layout;
+using FigVam.Domain.Preview;
+using FigVam.Domain.Tokens;
 
 namespace FigVam.Application.Documents;
 
@@ -18,6 +20,7 @@ public static class DocumentGroupEditing
             .Concat(document.Nodes.Select(n => (n.Id, n.ChildIds)))
             .SelectMany(p => p.ChildIds.Select(id => (Child: id, Parent: p.Id)))
             .ToDictionary(p => p.Child, p => p.Parent);
+        if (action == "duplicate-group") return Duplicate(document, profile, groupId, nodeIds, nodes, parents);
         bool grouping = action == "group";
         if (grouping)
         {
@@ -45,6 +48,11 @@ public static class DocumentGroupEditing
         if (!grouping && group.Kind != "Group")
         {
             if (!CanConvert(group, screen, profile)) return new("UNSUPPORTED_NODE_KIND");
+            if (action == "convert-group" && nodes.TryGetValue(parentId, out var parent) && parent.Kind != "Group" &&
+                (parent.Properties.GetValueOrDefault("layout") is NodeEnumValue { Value: "Horizontal" or "Vertical" } ||
+                 screen.Variants.Any(v => v.Overrides.Any(o => o.NodeId == parentId && o.Property == "layout" &&
+                     o.Value is NodeEnumValue { Value: "Horizontal" or "Vertical" }))))
+                return new("INVALID_LAYOUT_CONTEXT");
             var converted = group with { Kind = "Group", Properties = group.Properties
                 .Where(p => profile.GetProperty("Group", p.Key) is not null)
                 .ToImmutableSortedDictionary(StringComparer.Ordinal) };
@@ -197,6 +205,68 @@ public static class DocumentGroupEditing
             }).ToArray()
         };
         return Validate(changed, profile);
+    }
+
+    private static Outcome Duplicate(DocumentStructure document, INodeProfile profile, Guid newId,
+        IReadOnlyList<Guid>? sources, Dictionary<Guid, NodeStructure> nodes, Dictionary<Guid, Guid> parents)
+    {
+        if (sources is not { Count: 1 } || !nodes.TryGetValue(sources[0], out var source) ||
+            source.Kind != "Group" || !parents.TryGetValue(source.Id, out var parentId))
+            return new("INVALID_REQUEST");
+        if (nodes.ContainsKey(newId)) return new("DUPLICATE_ID");
+        var screenId = parentId;
+        while (parents.TryGetValue(screenId, out var ancestor)) screenId = ancestor;
+        var screen = document.Screens.FirstOrDefault(s => s.Id == screenId);
+        if (screen is null) return new("INVALID_LAYOUT_CONTEXT");
+
+        var ids = new Dictionary<Guid, Guid> { [source.Id] = newId };
+        var pending = new Stack<Guid>(source.ChildIds);
+        while (pending.TryPop(out var id))
+        {
+            if (!ids.TryAdd(id, Guid.NewGuid())) return new("INVALID_LAYOUT_CONTEXT");
+            foreach (var child in nodes[id].ChildIds) pending.Push(child);
+        }
+        Guid Local(Guid id) => ids.GetValueOrDefault(id, id);
+        Guid[] Insert(IReadOnlyList<Guid> siblings) => siblings.SelectMany(id =>
+            id == source.Id ? new[] { id, newId } : new[] { id }).ToArray();
+        var copies = document.Nodes.Where(n => ids.ContainsKey(n.Id)).Select(n => n with
+        {
+            Id = Local(n.Id),
+            SemanticKey = null,
+            ChildIds = n.ChildIds.Select(Local).ToArray(),
+            Repeater = n.Repeater is null ? null : n.Repeater with
+            {
+                TemplateNodeId = Local(n.Repeater.TemplateNodeId),
+                EmptyViewNodeId = Local(n.Repeater.EmptyViewNodeId),
+                Bindings = n.Repeater.Bindings.Select(b => b with { NodeId = Local(b.NodeId) }).ToArray()
+            }
+        }).ToArray();
+        var instances = document.ComponentInstances.Where(i => ids.ContainsKey(i.NodeId)).Select(i => i with
+        {
+            NodeId = Local(i.NodeId),
+            SlotContent = i.SlotContent.ToDictionary(p => p.Key, p => (IReadOnlyList<Guid>)p.Value.Select(Local).ToArray())
+        }).ToArray();
+        var scenarios = document.Scenarios.Where(s => ids.ContainsKey(s.NodeId)).Select(s => s with
+        {
+            Id = Guid.NewGuid(),
+            NodeId = Local(s.NodeId),
+            Actions = s.Actions.Select(a => a is SetDemoValue value ? value with { NodeId = Local(value.NodeId) } : a).ToArray()
+        }).ToArray();
+        var next = document with
+        {
+            Nodes = [.. document.Nodes.Select(n => n.Id == parentId ? n with { ChildIds = Insert(n.ChildIds) } : n), .. copies],
+            Screens = document.Screens.Select(s => s.Id != screenId ? s : s with
+            {
+                ChildIds = parentId == s.Id ? Insert(s.ChildIds) : s.ChildIds,
+                Variants = s.Variants.Select(v => v with
+                {
+                    Overrides = [.. v.Overrides, .. v.Overrides.Where(o => ids.ContainsKey(o.NodeId)).Select(o => o with { NodeId = Local(o.NodeId) })]
+                }).ToArray()
+            }).ToArray(),
+            ComponentInstances = [.. document.ComponentInstances, .. instances],
+            Scenarios = [.. document.Scenarios, .. scenarios]
+        };
+        return Validate(next, profile);
     }
 
     private static Outcome Validate(DocumentStructure document, INodeProfile profile) =>

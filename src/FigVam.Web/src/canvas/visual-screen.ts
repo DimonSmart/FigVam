@@ -79,7 +79,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const parent = nodes.get(node.parentId);
       const parentLayout = parent && scalar(parent.properties.layout ?? model.kinds.get(parent.kind)?.properties.layout?.defaultValue);
       // Do not approximate stack/auto-sizing or container geometry: server layout is authoritative.
-      if ((parent && parent.kind !== 'Group' && parentLayout !== 'Free') || model.kinds.get(node.kind)?.canContainChildren || !boxes.has(node.parentId)) continue;
+      if ((parent && (parent.kind === 'Group' || parentLayout !== 'Free')) || model.kinds.get(node.kind)?.canContainChildren || !boxes.has(node.parentId)) continue;
       const parentBounds = boxes.get(node.parentId)?.bounds, bounds = { ...box.bounds };
       if(!parentBounds)continue;
       for (const name of ['x', 'y', 'width', 'height'] as const) {

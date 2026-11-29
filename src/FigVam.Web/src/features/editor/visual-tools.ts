@@ -3,7 +3,7 @@ import type { CanvasModel, CanvasNode, Bounds, NodeProperties, PropertyDefinitio
 import { inheritedLock, selectionRoots, proportionalSize } from '../../canvas/visual-geometry';
 import type { NodeEdit } from './node-command';
 export type AlignAction='left'|'right'|'top'|'bottom'|'centerX'|'centerY'|'distributeX'|'distributeY';
-export type VisualAction=AlignAction|'group'|'ungroup'|'copy'|'paste';
+export type VisualAction=AlignAction|'group'|'ungroup'|'copy'|'paste'|'duplicate-group'|'convert-group'|'copy-group'|'paste-group';
 const num=(value:number)=>({type:'number' as const,value});
 const scalar=(model:CanvasModel,node:CanvasNode,name:string)=>{const v=node.properties[name]??model.kinds.get(node.kind)?.properties[name]?.defaultValue;return v&&'value' in v?v.value:undefined;};
 function free(model:CanvasModel,id:string){const parent=model.nodes.get(id);return !parent||parent.kind==='Group'||scalar(model,parent,'layout')==='Free';}

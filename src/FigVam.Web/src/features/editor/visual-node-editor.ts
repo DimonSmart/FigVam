@@ -56,6 +56,7 @@ export function createVisualNodeEditor({
   const uploads=new Map<string,Upload>();
   const automatic=new Map<Draft,Automatic>();
   let commonFields:CommonField[]=[],commonKey='';
+  let groupClipboard:{documentId:string;nodeId:string}|null=null;
   let appearanceClipboard:{documentId:string;properties:AppearanceClipboard}|null=null;
   let applyTimer:ReturnType<typeof setTimeout>|undefined;
 
@@ -570,7 +571,7 @@ export function createVisualNodeEditor({
       const outcome=await op.mutation.execute({request,isCurrent:current,
         validate:ack=>{if(op.command==='edit-nodes' ? ack.revision!==Number(op.body.expectedRevision)+1 : ack.nodeId!==op.body.nodeId)throw new TypeError('Некорректное подтверждение элемента');},
         synchronize:async ack=>{
-          const group=op.command==='edit-nodes'?op.body.operations?.find(item=>item.action==='group'):undefined;
+          const group=op.command==='edit-nodes'?op.body.operations?.find(item=>item.action==='group'||item.action==='duplicate-group'):undefined;
           const ungroup=op.command==='edit-nodes'?op.body.operations?.find(item=>item.action==='ungroup'):undefined;
           const children=ungroup?getCanvasModel()?.orderedNodes.filter(n=>n.parentId===ungroup.nodeId).map(n=>n.id)??[]:[];
           const parentId=adding?op.body.parentId:group?.parentId??ungroup?.parentId;
@@ -677,7 +678,16 @@ export function createVisualNodeEditor({
   }
   const alignActions:AlignAction[]=['left','right','top','bottom','centerX','centerY','distributeX','distributeY'];
   function planAction(action:VisualAction,drawing:CanvasModel,ids:readonly string[]):NodeEdit[]{
-    if(action==='copy')return [];
+    if(action==='copy'||action==='copy-group')return [];
+    if(action==='duplicate-group'||action==='paste-group'){
+      const id=action==='paste-group'&&groupClipboard?.documentId===context.documentId?groupClipboard.nodeId:action==='duplicate-group'&&ids.length===1?ids[0]:undefined;
+      const source=id?drawing.nodes.get(id):undefined;
+      return source?.kind==='Group'?[{action:'duplicate-group',nodeId:crypto.randomUUID(),nodeIds:[source.id],parentId:source.parentId}]:[];
+    }
+    if(action==='convert-group'){
+      const source=ids.length===1?drawing.nodes.get(ids[0]??''):undefined;
+      return source?.kind==='Frame'&&source.properties.editorGroup?.type==='boolean'&&source.properties.editorGroup.value?[{action:'convert-group',nodeId:source.id,parentId:source.parentId}]:[];
+    }
     if(action==='paste'){
       if(!appearanceClipboard||appearanceClipboard.documentId!==context.documentId)return [];
       return context.variantId&&context.screen
@@ -691,14 +701,15 @@ export function createVisualNodeEditor({
   function publishVisualActions(blocked:boolean){
     const ids=context.selectedIds??(context.selection?[context.selection.id]:[]),drawing=getCanvasModel(),available:VisualAction[]=[];
     if(drawing&&drawing.revision===context.revision&&ids.length){
-      if(ids.length===1)available.push('copy');
-      if(!blocked&&!ids.some(id=>inheritedLock(drawing,id)))for(const action of [...alignActions,'group','ungroup','paste'] as VisualAction[]){
+      if(ids.length===1){available.push('copy');if(drawing.nodes.get(ids[0]??'')?.kind==='Group')available.push('copy-group');}
+      if(!blocked&&!ids.some(id=>inheritedLock(drawing,id)))for(const action of [...alignActions,'group','ungroup','paste','duplicate-group','convert-group','paste-group'] as VisualAction[]){
         if(planAction(action,drawing,ids).length)available.push(action);
       }
     }
     models.visualActions.publish({visible:ids.length>0,available,run:action=>{
       const current=getContext(),drawing=getCanvasModel(),ids=current.selectedIds??[];
       if(!drawing||drawing.revision!==current.revision||current.documentId!==context.documentId)return;
+      if(action==='copy-group'){const source=ids.length===1?drawing.nodes.get(ids[0]??''):undefined;if(current.documentId&&source?.kind==='Group'){groupClipboard={documentId:current.documentId,nodeId:source.id};updateControls();}return;}
       if(action==='copy'){if(ids.length===1&&current.documentId){appearanceClipboard={documentId:current.documentId,properties:copyAppearance(drawing,ids[0]??'')};updateControls();}return;}
       if(ids.some(id=>inheritedLock(drawing,id)))return;
       const ops=planAction(action,drawing,ids);

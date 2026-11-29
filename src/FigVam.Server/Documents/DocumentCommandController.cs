@@ -173,7 +173,7 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
             foreach (var op in request.Operations)
             {
                 if (op is null) return new BatchExecution("INVALID_REQUEST", marker);
-                if (op.Action is "group" or "ungroup" or "convert-group")
+                if (op.Action is "group" or "ungroup" or "convert-group" or "duplicate-group")
                 {
                     var code = scope.ApplyGroupEdit(op.Action, op.NodeId, op.NodeIds);
                     if (code != "ACCEPTED") return new BatchExecution(code, marker);

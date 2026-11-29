@@ -22,6 +22,11 @@ public sealed class McpGroupTools(IHttpContextAccessor accessor, DocumentBatchEx
     public Task<CallToolResult> ConvertLegacyGroup(Guid groupId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Execute("convert-group", groupId, null, expectedRevision, commandId, ct);
 
+    [McpServerTool(Name = "duplicate_group"), Description("Copy a Group and its entire subtree, including variant overrides and interactions, next to the source.")]
+    public Task<CallToolResult> DuplicateGroup(Guid groupId, long expectedRevision, Guid? newGroupId = null,
+        Guid? commandId = null, CancellationToken ct = default) =>
+        Execute("duplicate-group", newGroupId ?? Guid.NewGuid(), [groupId], expectedRevision, commandId, ct);
+
     private async Task<CallToolResult> Execute(string action, Guid groupId, Guid[]? nodeIds, long revision, Guid? commandId, CancellationToken ct)
     {
         var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;

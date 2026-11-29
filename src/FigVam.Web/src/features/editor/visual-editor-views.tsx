@@ -58,25 +58,27 @@ function CanvasFeedback(p:Feedback){return <>          <p id="canvas-edit-status
           <p id="canvas-edit-error" role="alert">{p.error}</p>
           <Button id="canvas-edit-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{"Повторить неподтверждённую команду"}</Button>
 </>;}
-const actionLabels:Record<VisualAction,string>={left:'По левому краю',right:'По правому краю',top:'По верхнему краю',bottom:'По нижнему краю',centerX:'По центру горизонтали',centerY:'По центру вертикали',distributeX:'Распределить горизонтально',distributeY:'Распределить вертикально',group:'Сгруппировать',ungroup:'Разгруппировать',copy:'Копировать оформление',paste:'Вставить оформление'};
+const actionLabels:Record<VisualAction,string>={left:'По левому краю',right:'По правому краю',top:'По верхнему краю',bottom:'По нижнему краю',centerX:'По центру горизонтали',centerY:'По центру вертикали',distributeX:'Распределить горизонтально',distributeY:'Распределить вертикально',group:'Сгруппировать',ungroup:'Разгруппировать',copy:'Копировать оформление',paste:'Вставить оформление','duplicate-group':'Дублировать группу','convert-group':'Преобразовать старую группу','copy-group':'Копировать группу','paste-group':'Вставить группу'};
 function VisualActions(p:{visible:boolean;available:readonly VisualAction[];run(action:VisualAction):void}){
   const [menu,setMenu]=useState<{x:number;y:number}|null>(null);
   useEffect(()=>{
     const key=(event:KeyboardEvent)=>{
       if(event.key==='Escape'){setMenu(null);return;}
-      if(!p.visible||event.defaultPrevented||event.altKey||!(event.ctrlKey||event.metaKey)||event.key.toLowerCase()!=='g'||(event.target instanceof Element&&event.target.closest('input,textarea,select,[contenteditable=true]')))return;
-      const action=event.shiftKey?'ungroup':'group';
+      if(!p.visible||event.defaultPrevented||event.altKey||!(event.ctrlKey||event.metaKey)||(event.target instanceof Element&&event.target.closest('input,textarea,select,[contenteditable=true]')))return;
+      const letter=event.key.toLowerCase();
+      const action=letter==='g'?(event.shiftKey?'ungroup':'group'):letter==='d'?'duplicate-group':letter==='c'?'copy-group':letter==='v'?'paste-group':null;
+      if(!action)return;
       if(p.available.includes(action)){event.preventDefault();p.run(action);}
     };
     const context=(event:MouseEvent)=>{
-      if(!p.visible||!(event.target instanceof Element)||!event.target.closest('#viewport,#layers')||!p.available.some(a=>a==='group'||a==='ungroup'))return;
+      if(!p.visible||!(event.target instanceof Element)||!event.target.closest('#viewport,#layers')||!p.available.some(a=>['group','ungroup','duplicate-group','convert-group','copy-group','paste-group'].includes(a)))return;
       event.preventDefault();setMenu({x:Math.min(event.clientX,window.innerWidth-220),y:Math.min(event.clientY,window.innerHeight-90)});
     };
     const close=(event:PointerEvent)=>{if(!(event.target instanceof Element)||!event.target.closest('.group-context-menu'))setMenu(null);};
     document.addEventListener('keydown',key);document.addEventListener('contextmenu',context);document.addEventListener('pointerdown',close);
     return ()=>{document.removeEventListener('keydown',key);document.removeEventListener('contextmenu',context);document.removeEventListener('pointerdown',close);};
   },[p]);
-  return <section hidden={!p.visible} aria-label="Визуальное редактирование"><div className="visual-action-buttons">{(Object.keys(actionLabels) as VisualAction[]).map(action=><Button key={action} disabled={!p.available.includes(action)} onClick={()=>p.run(action)}>{actionLabels[action]}</Button>)}</div>{menu&&<div role="menu" className="group-context-menu" style={{left:menu.x,top:menu.y}}>{(['group','ungroup'] as const).map(action=><Button key={action} role="menuitem" disabled={!p.available.includes(action)} onClick={()=>{setMenu(null);p.run(action);}}>{actionLabels[action]}</Button>)}</div>}</section>;
+  return <section hidden={!p.visible} aria-label="Визуальное редактирование"><div className="visual-action-buttons">{(Object.keys(actionLabels) as VisualAction[]).map(action=><Button key={action} disabled={!p.available.includes(action)} onClick={()=>p.run(action)}>{actionLabels[action]}</Button>)}</div>{menu&&<div role="menu" className="group-context-menu" style={{left:menu.x,top:menu.y}}>{(['group','ungroup','duplicate-group','convert-group','copy-group','paste-group'] as const).filter(action=>p.available.includes(action)).map(action=><Button key={action} role="menuitem" disabled={!p.available.includes(action)} onClick={()=>{setMenu(null);p.run(action);}}>{actionLabels[action]}</Button>)}</div>}</section>;
 }
 export interface CommonField {name:string;field:ValueField;mixed:boolean;apply():void}
 function CommonProperty({entry,blocked}:{entry:CommonField;blocked:boolean}){const [open,setOpen]=useState(!entry.mixed);const state=useSyncExternalStore(entry.field.store.subscribe,entry.field.store.getSnapshot);return <div className="node-property"><div>{entry.mixed&&<span className="mixed-value">{entry.field.spec.label}: Mixed</span>}{!open&&<Button disabled={blocked} onClick={()=>setOpen(true)}>Изменить</Button>}</div>{open&&<><FieldValue field={entry.field}/><p role="alert" className="node-property-error">{state.validation.error??''}</p><Button disabled={blocked} onClick={entry.apply}>Применить</Button></>}</div>;}
