@@ -148,6 +148,13 @@ public sealed record PreviewDefinition(IReadOnlyList<PreviewScreen> Screens, IRe
     public IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, PreviewValueConstraint>> VariantValueConstraints { get; init; } =
         new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, PreviewValueConstraint>>(
             new Dictionary<Guid, IReadOnlyDictionary<Guid, PreviewValueConstraint>>());
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, string> RadioGroups { get; init; } =
+        new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, string>(new Dictionary<Guid, string>());
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, string>> VariantRadioGroups { get; init; } =
+        new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, string>>(
+            new Dictionary<Guid, IReadOnlyDictionary<Guid, string>>());
 }
 public sealed record PreviewDiagnostic(string Code, Guid ObjectId, Guid? ReferenceId, string Message);
 
@@ -243,7 +250,14 @@ public sealed class PreviewSession
                 definition.VariantValueConstraints.ToDictionary(pair => pair.Key,
                     pair => (IReadOnlyDictionary<Guid, PreviewValueConstraint>)
                         new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueConstraint>(
-                            new Dictionary<Guid, PreviewValueConstraint>(pair.Value))))
+                            new Dictionary<Guid, PreviewValueConstraint>(pair.Value)))),
+            RadioGroups = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, string>(
+                new Dictionary<Guid, string>(definition.RadioGroups)),
+            VariantRadioGroups = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, string>>(
+                definition.VariantRadioGroups.ToDictionary(pair => pair.Key,
+                    pair => (IReadOnlyDictionary<Guid, string>)
+                        new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, string>(
+                            new Dictionary<Guid, string>(pair.Value))))
         };
         var start = new Snapshot(copy.InitialSelection, EmptyValues(), Array.AsReadOnly(Array.Empty<Guid>()));
         return new(copy, start, start, []);
@@ -270,7 +284,8 @@ public sealed class PreviewSession
         if (!definition.Screens.Single(s => s.Id == screenId).NodeIds.Contains(nodeId))
             throw new InvalidOperationException("Input node is not on the active screen.");
         if (value?.Length > 4096) throw new InvalidOperationException("Demo values are limited to 4096 characters.");
-        return new(definition, initial, current with { Values = SetValue(current.Values, nodeId, ParseDemoValue(current, nodeId, value)) }, history);
+        var next = SetDemoValue(current, nodeId, ParseDemoValue(current, nodeId, value));
+        return new(definition, initial, next, history);
     }
 
     public PreviewSession Trigger(Guid nodeId, PreviewEvent @event)
@@ -293,7 +308,7 @@ public sealed class PreviewSession
     {
         Navigate a => state with { Selection = state.Selection with { ScreenId = a.ScreenId, VariantId = a.ScreenId == state.Selection.ScreenId ? state.Selection.VariantId : null }, Overlays = Array.AsReadOnly(Array.Empty<Guid>()) },
         ShowVariant a => state with { Selection = state.Selection with { VariantId = a.VariantId } },
-        SetDemoValue a => state with { Values = SetValue(state.Values, a.NodeId, ParseDemoValue(state, a.NodeId, a.Value)) },
+        SetDemoValue a => SetDemoValue(state, a.NodeId, ParseDemoValue(state, a.NodeId, a.Value)),
         SelectDataset a => state with { Selection = state.Selection with { DatasetId = a.DatasetId } },
         OpenOverlay a => state with { Overlays = Array.AsReadOnly(state.Overlays.Append(a.ScreenId).ToArray()) },
         CloseOverlay => state with { Overlays = Array.AsReadOnly(state.Overlays.SkipLast(1).ToArray()) },
@@ -313,6 +328,24 @@ public sealed class PreviewSession
             _ = ParseDemoValue(state, value.NodeId, value.Value);
         }
     }
+    private Snapshot SetDemoValue(Snapshot state, Guid nodeId, PreviewDemoValue? value)
+    {
+        var values = SetValue(state.Values, nodeId, value);
+        if (value is not PreviewBooleanValue { Value: true }) return state with { Values = values };
+        var groups = definition.RadioGroups;
+        if (state.Selection.VariantId is Guid variantId &&
+            definition.VariantRadioGroups.TryGetValue(variantId, out var variantGroups))
+            groups = variantGroups;
+        if (!groups.TryGetValue(nodeId, out var group)) return state with { Values = values };
+        var active = state.Overlays.Count > 0 ? state.Overlays[^1] : state.Selection.ScreenId;
+        var members = definition.Screens.Single(screen => screen.Id == active).NodeIds;
+        foreach (var other in members)
+            if (other != nodeId && groups.TryGetValue(other, out var otherGroup) &&
+                string.Equals(group, otherGroup, StringComparison.Ordinal))
+                values = SetValue(values, other, new PreviewBooleanValue(false));
+        return state with { Values = values };
+    }
+
     private PreviewDemoValue? ParseDemoValue(Snapshot state, Guid nodeId, string? value)
     {
         PreviewValueConstraint? constraint = null;
