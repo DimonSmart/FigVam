@@ -421,7 +421,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           ?.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(focusedNode)}"] > .visual-surface`);
         if (control && !control.inert && !(('disabled' in control)&&control.disabled)) {
           if (document.activeElement !== control) control.focus({ preventScroll: true });
-          if (selection && inputControl(control)) control.setSelectionRange(selection[0],selection[1],selection[2]??undefined);
+          if (selection && selection[0] !== null && selection[1] !== null && inputControl(control) && control.selectionStart !== null) control.setSelectionRange(selection[0],selection[1],selection[2]??undefined);
         } else if (previewMode) document.getElementById('close-preview')?.focus({ preventScroll: true });
       }
       // Existing image nodes retain their loaded asset and do not fetch it again.
