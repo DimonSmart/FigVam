@@ -3,11 +3,10 @@ import type { CanvasModel, CanvasNode, Bounds, NodeProperties, PropertyDefinitio
 import { inheritedLock, selectionRoots, proportionalSize } from '../../canvas/visual-geometry';
 import type { NodeEdit } from './node-command';
 export type AlignAction='left'|'right'|'top'|'bottom'|'centerX'|'centerY'|'distributeX'|'distributeY';
-export type VisualAction=AlignAction|'group'|'ungroup'|'copy'|'paste';
+export type VisualAction=AlignAction|'group'|'ungroup'|'copy'|'paste'|'duplicate-group'|'convert-group'|'copy-group'|'paste-group';
 const num=(value:number)=>({type:'number' as const,value});
-const bool=(value:boolean)=>({type:'boolean' as const,value});
 const scalar=(model:CanvasModel,node:CanvasNode,name:string)=>{const v=node.properties[name]??model.kinds.get(node.kind)?.properties[name]?.defaultValue;return v&&'value' in v?v.value:undefined;};
-function free(model:CanvasModel,id:string){const parent=model.nodes.get(id);return !parent||scalar(model,parent,'layout')==='Free';}
+function free(model:CanvasModel,id:string){const parent=model.nodes.get(id);return !parent||parent.kind==='Group'||scalar(model,parent,'layout')==='Free';}
 function rotation(model:CanvasModel,node:CanvasNode){return Number(scalar(model,node,'rotation')??0)*Math.PI/180;}
 function rotate(x:number,y:number,angle:number):[number,number]{
   return [x*Math.cos(angle)-y*Math.sin(angle),x*Math.sin(angle)+y*Math.cos(angle)];
@@ -18,19 +17,20 @@ function bounds(model:CanvasModel,node:CanvasNode,screenSpace=false):Bounds|null
   const visited=new Set<string>();
   for(let current:CanvasNode|undefined=node;current&&!visited.has(current.id);current=screenSpace?model.nodes.get(current.parentId):undefined){
     visited.add(current.id);
-    const pivot=model.boxes.get(current.id)?.bounds;if(!pivot)return null;
-    const angle=rotation(model,current);
-    corners=corners.map(([x,y])=>{const [dx,dy]=rotate(x-pivot.x,y-pivot.y,angle);return [pivot.x+dx,pivot.y+dy];}) as typeof corners;
+    const box=model.boxes.get(current.id);if(!box)return null;
+    const pivot={x:box.bounds.x+(box.originX??0),y:box.bounds.y+(box.originY??0)};
+    const angle=rotation(model,current),scale=Number(scalar(model,current,'transformScale')??1);
+    corners=corners.map(([x,y])=>{const [dx,dy]=rotate((x-pivot.x)*scale,(y-pivot.y)*scale,angle);return [pivot.x+dx,pivot.y+dy];}) as typeof corners;
   }
   const xs=corners.map(p=>p[0]),ys=corners.map(p=>p[1]);
   return {x:Math.min(...xs),y:Math.min(...ys),width:Math.max(...xs)-Math.min(...xs),height:Math.max(...ys)-Math.min(...ys)};
 }
-function parentRotation(model:CanvasModel,node:CanvasNode){
-  let angle=0;const visited=new Set<string>();
+function parentTransform(model:CanvasModel,node:CanvasNode){
+  let angle=0,scale=1;const visited=new Set<string>();
   for(let parent=model.nodes.get(node.parentId);parent&&!visited.has(parent.id);parent=model.nodes.get(parent.parentId)){
-    visited.add(parent.id);angle+=rotation(model,parent);
+    visited.add(parent.id);angle+=rotation(model,parent);scale*=Number(scalar(model,parent,'transformScale')??1);
   }
-  return angle;
+  return {angle,scale};
 }
 function selection(model:CanvasModel,ids:readonly string[]):CanvasNode[]{
   const roots=new Set(selectionRoots(model,ids));
@@ -38,7 +38,7 @@ function selection(model:CanvasModel,ids:readonly string[]):CanvasNode[]{
 }
 function eligible(model:CanvasModel,nodes:CanvasNode[]){
   const first=nodes[0];
-  return !!first&&free(model,first.parentId)&&nodes.every(n=>n.parentId===first.parentId&&!inheritedLock(model,n.id)&&!!model.boxes.get(n.id));
+  return !!first&&nodes.every(n=>n.parentId===first.parentId&&!inheritedLock(model,n.id)&&!!model.boxes.get(n.id));
 }
 export function alignment(model:CanvasModel,ids:readonly string[],action:AlignAction):NodeEdit[]{
   const nodes=selection(model,ids);
@@ -53,7 +53,8 @@ export function alignment(model:CanvasModel,ids:readonly string[],action:AlignAc
   let invalid=false;
   const push=(item:typeof first,delta:number)=>{
     if(Math.abs(delta)<=1e-7)return;
-    const [dx,dy]=rotate(horizontal?delta:0,horizontal?0:delta,screenSpace?-parentRotation(model,item.node):0);
+    const {angle,scale}=screenSpace?parentTransform(model,item.node):{angle:0,scale:1};
+    const [dx,dy]=rotate(horizontal?delta/scale:0,horizontal?0:delta/scale,-angle);
     const properties:NodeProperties={},defs=model.kinds.get(item.node.kind)?.properties;
     for(const [name,change] of [['x',dx],['y',dy]] as const){
       if(Math.abs(change)<=1e-7)continue;
@@ -133,63 +134,18 @@ export function pasteVariantAppearance(model:CanvasModel,ids:readonly string[],s
   }
   return result;
 }
-// Reparenting non-adjacent siblings can change their stacking relative to intervening
-// nodes. Only allow it when every crossed pair has provably disjoint paint bounds.
-function simplePaintBounds(model:CanvasModel,node:CanvasNode):Bounds|null{
-  if(!['Frame','Ellipse'].includes(node.kind)||node.childCount||model.orderedNodes.some(n=>n.parentId===node.id))return null;
-  const kind=model.kinds.get(node.kind);
-  if(!kind)return null;
-  for(const name of ['shadow','borderStyle','borderWidth']){
-    const value=node.properties[name]??kind.properties[name]?.defaultValue;
-    if(value&&!(name==='borderWidth'&&value.type==='number'&&value.value===0))return null;
-  }
-  return bounds(model,node);
-}
-function disjoint(a:Bounds,b:Bounds):boolean{
-  return a.x+a.width<b.x||b.x+b.width<a.x||a.y+a.height<b.y||b.y+b.height<a.y;
-}
-function safeStacking(model:CanvasModel,siblings:CanvasNode[],selected:ReadonlySet<string>,start:number):boolean{
-  for(let i=start+1;i<siblings.length;i++){
-    const node=siblings[i];if(!node||!selected.has(node.id))continue;
-    for(const crossed of siblings.slice(start,i)){
-      if(selected.has(crossed.id))continue;
-      const a=simplePaintBounds(model,model.nodes.get(node.id)??node),b=simplePaintBounds(model,model.nodes.get(crossed.id)??crossed);
-      if(!a||!b||!disjoint(a,b))return false;
-    }
-  }
-  return true;
-}
+// The shared server command calculates geometry across all screen variants.
 export function grouping(model:CanvasModel,ids:readonly string[],groupId:string):NodeEdit[]{
-  const nodes=selection(model,ids);const first=nodes[0];
+  const nodes=selection(model,ids),first=nodes[0];
   if(!first||nodes.length<2||!eligible(model,nodes))return [];
-  const siblings=model.orderedNodes.filter(n=>n.parentId===first.parentId),index=siblings.findIndex(n=>n.id===first.id);
-  if(index<0||!safeStacking(model,siblings,new Set(nodes.map(n=>n.id)),index))return [];
-  const entries=nodes.flatMap(node=>{const x=scalar(model,node,'x'),y=scalar(model,node,'y'),b=model.boxes.get(node.id)?.bounds,visual=bounds(model,node);return typeof x==='number'&&typeof y==='number'&&b&&visual?[{node,x,y,visual:{x:x+visual.x-b.x,y:y+visual.y-b.y,width:visual.width,height:visual.height}}]:[];});
-  if(entries.length!==nodes.length)return [];
-  const x=Math.min(...entries.map(e=>e.visual.x)),y=Math.min(...entries.map(e=>e.visual.y));
-  const w=Math.max(...entries.map(e=>e.visual.x+e.visual.width))-x,h=Math.max(...entries.map(e=>e.visual.y+e.visual.height))-y;
-  const ops:NodeEdit[]=[{action:'add',nodeId:groupId,parentId:first.parentId,kind:'Frame',name:'Group',properties:{editorGroup:bool(true),x:num(x),y:num(y),width:num(w),height:num(h)}},
-    {action:'move',nodeId:groupId,expectedParentId:first.parentId,parentId:first.parentId,position:index}];
-  entries.forEach((e,i)=>{ops.push({action:'move',nodeId:e.node.id,expectedParentId:first.parentId,parentId:groupId,position:i},{action:'set',nodeId:e.node.id,expectedParentId:groupId,properties:{x:num(e.x-x),y:num(e.y-y)}});});
-  return ops;
+  return [{action:'group',nodeId:groupId,nodeIds:nodes.map(n=>n.id),parentId:first.parentId}];
 }
 export function ungrouping(model:CanvasModel,id:string):NodeEdit[]{
   const group=model.nodes.get(id);
-  if(!group||group.kind!=='Frame'||scalar(model,group,'editorGroup')!==true||!eligible(model,[group])||!free(model,id))return [];
-  if(Object.keys(group.properties).some(name=>!['editorGroup','x','y','width','height','layout','rotation'].includes(name)))return [];
-  const x=scalar(model,group,'x'),y=scalar(model,group,'y'),angle=rotation(model,group);
-  if(typeof x!=='number'||typeof y!=='number')return [];
-  const siblings=model.orderedNodes.filter(n=>n.parentId===group.parentId),index=siblings.findIndex(n=>n.id===id);
-  const children=model.orderedNodes.filter(n=>n.parentId===id),ops:NodeEdit[]=[];
-  if(index<0)return [];
-  for(const [i,raw] of children.entries()){
-    const child=model.nodes.get(raw.id)??raw,cx=scalar(model,child,'x'),cy=scalar(model,child,'y');
-    if(typeof cx!=='number'||typeof cy!=='number'||inheritedLock(model,child.id))return [];
-    const [dx,dy]=rotate(cx,cy,angle),properties:NodeProperties={x:num(Math.round((x+dx)*1e6)/1e6),y:num(Math.round((y+dy)*1e6)/1e6)};
-    if(Math.abs(angle)>1e-8)properties.rotation=num(Math.round((rotation(model,child)+angle)*180/Math.PI*1e6)/1e6);
-    ops.push({action:'move',nodeId:child.id,expectedParentId:id,parentId:group.parentId,position:index+i},{action:'set',nodeId:child.id,expectedParentId:group.parentId,properties});
-  }
-  return [...ops,{action:'delete',nodeId:id}];
+  if(!group||inheritedLock(model,id))return [];
+  const legacy=group.kind==='Frame'&&scalar(model,group,'editorGroup')===true;
+  if(group.kind!=='Group'&&!legacy)return [];
+  return [{action:'ungroup',nodeId:id,parentId:group.parentId}];
 }
 
 type PropertyModel = Pick<CanvasModel,'nodes'|'kinds'>;
@@ -200,7 +156,7 @@ export function commonPropertyEligible(model:PropertyModel,node:CanvasNode,name:
   if(['editorGroup','editorLocked'].includes(name))return false;
   if(name==='x'||name==='y'){
     const parent=model.nodes.get(node.parentId);
-    if(parent){const layout=effective(model,parent,'layout');if(layout?.type!=='enum'||layout.value!=='Free')return false;}
+    if(parent&&parent.kind!=='Group'){const layout=effective(model,parent,'layout');if(layout?.type!=='enum'||layout.value!=='Free')return false;}
   }
   if(['x','y','width','height'].includes(name)&&effective(model,node,name)?.type==='token')return false;
   if(name==='width'||name==='height'){

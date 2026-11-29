@@ -92,10 +92,15 @@ public static class DocumentScreenLayout
         if (node.Properties is null)
             throw Invalid("invalid-properties", node.Id, "properties", "Node properties are required.");
 
-        var projected = new LayoutNode(node.Id, Size("width", "widthMode"), Size("height", "heightMode"), children)
+        var group = node.Kind == "Group";
+        var projected = new LayoutNode(node.Id, group ? LayoutDimension.Content() : Size("width", "widthMode"),
+            group ? LayoutDimension.Content() : Size("height", "heightMode"), children)
         {
             X = Number("x"),
-            Y = Number("y")
+            Y = Number("y"),
+            IsGroup = group,
+            Rotation = profile.GetProperty(node.Kind, "rotation") is null ? 0 : Number("rotation"),
+            TransformScale = profile.GetProperty(node.Kind, "transformScale") is null ? 1 : Number("transformScale")
         };
         if (profile.GetProperty(node.Kind, "layout") is null)
             return projected;

@@ -70,6 +70,7 @@ public static class McpServiceRegistration
             .WithTools<McpRenderTools>()
             .WithTools<McpPreviewTools>()
             .WithTools<McpWriteTools>()
+            .WithTools<McpGroupTools>()
             .WithTools<McpBatchTools>();
     }
 

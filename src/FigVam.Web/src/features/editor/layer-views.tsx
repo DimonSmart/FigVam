@@ -7,7 +7,7 @@ import { ChevronDown, ChevronRight, ArrowUpRight, Lock, LockOpen, Eye, EyeOff, A
 import { layerDisplayName, type LayerCaptionSource } from '../../core/layer-caption';
 export interface LayerItem extends LayerCaptionSource {id:string;parentId:string;childCount:number;canContainChildren?:boolean}
 export type MetadataKind='name'|'key';
-const layerKindIcons: Record<string,string> = { Frame: '▣', Container: '▣', Text: 'T', Button: '▭', TextInput: '▤', Image: '▧' };
+const layerKindIcons: Record<string,string> = { Frame: '▣', Group: '⧉', Container: '▣', Text: 'T', Button: '▭', TextInput: '▤', Image: '▧' };
 
 interface LayerTreeProps {
   layerRoots: LayerItem[];

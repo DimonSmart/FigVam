@@ -4,7 +4,7 @@ import type { createTokens } from '../features/tokens/tokens';
 import type { createStyles } from '../features/styles/styles';
 import { readDocumentStructure, type DocumentStructure } from './document-workspace';
 
-export type SelectionChange = { nodeId: string; previousId?: string };
+export type SelectionChange = { nodeId: string; previousId?: string; nodeIds?: string[] };
 type Layers = ReturnType<typeof createLayers>;
 type Tokens = ReturnType<typeof createTokens>;
 type Styles = ReturnType<typeof createStyles>;

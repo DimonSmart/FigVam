@@ -432,7 +432,7 @@ const visualScreens: ReturnType<typeof createVisualScreens> = createVisualScreen
 });
 const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisualNodeEditor({
   models: views.propertyFields,
-  request, readModel: visualScreens.readDesignModel,getCanvasModel:()=>visualScreens.designModel,canGroup:()=>screenVariants.canChangeStructure, closeInaccessibleDocument, stopLive, startLive,
+  request, readModel: visualScreens.readDesignModel,getCanvasModel:()=>visualScreens.designModel, closeInaccessibleDocument, stopLive, startLive,
   previewProperties: visualScreens.setPropertyPreview,
   onDrawingToolsChanged: editorShell.setDrawingTools,
   getContext: () => ({ documentId, documentRole: getDocumentRole(), revision: revisions.revision, screen: selectionState.selectedScreen,
@@ -465,7 +465,7 @@ function renderCanvas(nodeEdit = false) {
 const fitScreen = canvasViewport.fit;
 
 function selectionAfterCommand(change?: SelectionChange) {
-  return change && layers.selection?.id === change.previousId ? { id: change.nodeId } : layers.selection;
+  return change && layers.selection?.id === change.previousId ? { id: change.nodeId, ids: change.nodeIds } : layers.selection;
 }
 
 function renderRevision() {

@@ -50,6 +50,7 @@ public sealed class VisualNodeProfile : INodeProfile
             ("crossAlignment", Alignment),
             ("overflow", Options(LayoutOverflow.Visible, LayoutOverflow.Clip))
         ]),
+        Kind("Group", NodeSemanticRole.Container, 0, 0, children: true, properties: []),
         Kind("Text", NodeSemanticRole.Text, 160, 36, properties:
         [
             ("text", String("Text")),
@@ -126,7 +127,9 @@ public sealed class VisualNodeProfile : INodeProfile
         ])
     }.Select(kind => kind with
     {
-        Properties = kind.Properties.ToDictionary(entry => entry.Key, entry => TokenizedProperty(entry.Key, entry.Value))
+        Properties = kind.Properties.Where(entry => kind.Kind != "Group" ||
+            entry.Key is "x" or "y" or "rotation" or "transformScale" or "visible" or "editorLocked")
+            .ToDictionary(entry => entry.Key, entry => TokenizedProperty(entry.Key, entry.Value))
             .ToFrozenDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal)
     }).ToArray());
     private static NodePropertyDefinition TokenizedProperty(string name, NodePropertyDefinition old) => name switch
@@ -188,6 +191,7 @@ public sealed class VisualNodeProfile : INodeProfile
             ("heightMode", Options(LayoutSizeMode.Fixed)),
             ("opacity", Number(1, 0, 1)),
             ("rotation", Number(0, -MaxGeometry, MaxGeometry)),
+            ("transformScale", Number(1, 0.000001, MaxGeometry)),
             ("visible", Boolean(true)),
             ("editorLocked", Boolean(false)),
             ("aspectRatioLocked", Boolean(false)),

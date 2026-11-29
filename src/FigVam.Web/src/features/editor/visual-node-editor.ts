@@ -13,8 +13,8 @@ import type { RawValue, PropertyModel, ControlDefinition } from '../../ui/proper
 interface Context {documentId:string|null;documentRole:string|null;revision:number|null;screen:string|null;variantId:string|null;selection?:{id:string;name?:string|null;kind:string}|null;selectedIds?:readonly string[];navigationEpoch:number;token:string|null}
 interface Target extends Context {documentId:string;screen:string;revision:number;nodeId:string}
 interface Model extends PropertyModel {nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind & {kind:string}>;overridden?:ReadonlyMap<string,ReadonlySet<string>>}
-interface Selection {nodeId:string;previousId?:string}
-interface Options {models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup():boolean;refreshDocument(revision:number,isCurrent:()=>boolean,reveal:string[],selection?:Selection,resourcesChanged?:boolean):Promise<boolean>;closeInaccessibleDocument(status:number):void;stopLive():void;startLive():void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void}
+interface Selection {nodeId:string;previousId?:string;nodeIds?:string[]}
+interface Options {models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup?():boolean;refreshDocument(revision:number,isCurrent:()=>boolean,reveal:string[],selection?:Selection,resourcesChanged?:boolean):Promise<boolean>;closeInaccessibleDocument(status:number):void;stopLive():void;startLive():void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void}
 interface Draft {values:Map<string,RawValue>;error:string;status:string;coordinateParentId?:string}
 interface Palette extends Draft {kind:string;parent:string|null|undefined;selectionId?:string;uploadStatus?:string;uploadError?:string}
 interface Field extends ValueField {baseline:RawValue;signature:string;valueSignature?:string;hasValue?:boolean;lastRaw?:RawValue}
@@ -41,7 +41,7 @@ const scopeKey = (context:Context) => context.documentId && context.screen && Nu
   `${context.documentId}:${context.screen}` : null;
 
 export function createVisualNodeEditor({
-  models, request, getContext, readModel, getCanvasModel,canGroup,refreshDocument, closeInaccessibleDocument, stopLive, startLive, previewProperties = () => {}, onDrawingToolsChanged = () => {}
+  models, request, getContext, readModel, getCanvasModel,refreshDocument, closeInaccessibleDocument, stopLive, startLive, previewProperties = () => {}, onDrawingToolsChanged = () => {}
 }:Options) {
   let assetFile:File|null=null,fileReset=0,optionalOpen=false,optionalHidden=true,addDisabled=true,paletteBlocked=true;
   function resetAssetFile(){assetFile=null;fileReset++;}
@@ -56,6 +56,7 @@ export function createVisualNodeEditor({
   const uploads=new Map<string,Upload>();
   const automatic=new Map<Draft,Automatic>();
   let commonFields:CommonField[]=[],commonKey='';
+  let groupClipboard:{documentId:string;nodeId:string}|null=null;
   let appearanceClipboard:{documentId:string;properties:AppearanceClipboard}|null=null;
   let applyTimer:ReturnType<typeof setTimeout>|undefined;
 
@@ -570,10 +571,13 @@ export function createVisualNodeEditor({
       const outcome=await op.mutation.execute({request,isCurrent:current,
         validate:ack=>{if(op.command==='edit-nodes' ? ack.revision!==Number(op.body.expectedRevision)+1 : ack.nodeId!==op.body.nodeId)throw new TypeError('Некорректное подтверждение элемента');},
         synchronize:async ack=>{
-          const group=op.command==='edit-nodes'?op.body.operations?.find(item=>item.action==='add'&&item.properties?.editorGroup?.type==='boolean'&&item.properties.editorGroup.value):undefined;
-          const parentId=adding?op.body.parentId:group?.parentId;
+          const group=op.command==='edit-nodes'?op.body.operations?.find(item=>item.action==='group'||item.action==='duplicate-group'):undefined;
+          const ungroup=op.command==='edit-nodes'?op.body.operations?.find(item=>item.action==='ungroup'):undefined;
+          const children=ungroup?getCanvasModel()?.orderedNodes.filter(n=>n.parentId===ungroup.nodeId).map(n=>n.id)??[]:[];
+          const parentId=adding?op.body.parentId:group?.parentId??ungroup?.parentId;
           const reveal=parentId&&parentId!==op.screen?[parentId]:[];
-          const selection=adding||group?{nodeId:group?.nodeId??op.body.nodeId,previousId:op.selectionId}:undefined;
+          const lastChild=children.at(-1);
+          const selection=adding||group?{nodeId:group?.nodeId??op.body.nodeId,previousId:op.selectionId}:lastChild?{nodeId:lastChild,nodeIds:children,previousId:op.selectionId}:undefined;
           const view=getContext();
           const activeDocument=view.documentId===op.documentId&&canEdit(view.documentRole);
           const activeSync=()=>current()&&getContext().documentId===op.documentId&&getContext().navigationEpoch===view.navigationEpoch;
@@ -674,28 +678,38 @@ export function createVisualNodeEditor({
   }
   const alignActions:AlignAction[]=['left','right','top','bottom','centerX','centerY','distributeX','distributeY'];
   function planAction(action:VisualAction,drawing:CanvasModel,ids:readonly string[]):NodeEdit[]{
-    if(action==='copy')return [];
+    if(action==='copy'||action==='copy-group')return [];
+    if(action==='duplicate-group'||action==='paste-group'){
+      const id=action==='paste-group'&&groupClipboard?.documentId===context.documentId?groupClipboard.nodeId:action==='duplicate-group'&&ids.length===1?ids[0]:undefined;
+      const source=id?drawing.nodes.get(id):undefined;
+      return source?.kind==='Group'?[{action:'duplicate-group',nodeId:crypto.randomUUID(),nodeIds:[source.id],parentId:source.parentId}]:[];
+    }
+    if(action==='convert-group'){
+      const source=ids.length===1?drawing.nodes.get(ids[0]??''):undefined;
+      return source?.kind==='Frame'&&source.properties.editorGroup?.type==='boolean'&&source.properties.editorGroup.value?[{action:'convert-group',nodeId:source.id,parentId:source.parentId}]:[];
+    }
     if(action==='paste'){
       if(!appearanceClipboard||appearanceClipboard.documentId!==context.documentId)return [];
       return context.variantId&&context.screen
         ?pasteVariantAppearance(drawing,ids,appearanceClipboard.properties,model?.overridden??new Map(),context.screen,context.variantId)
         :pasteAppearance(drawing,ids,appearanceClipboard.properties);
     }
-    if(action==='group')return context.variantId||!canGroup()?[]:grouping(drawing,ids,crypto.randomUUID());
-    if(action==='ungroup')return context.variantId||!canGroup()||ids.length!==1?[]:ungrouping(drawing,ids[0]??'');
+    if(action==='group')return grouping(drawing,ids,crypto.randomUUID());
+    if(action==='ungroup')return ids.length!==1?[]:ungrouping(drawing,ids[0]??'');
     return alignment(drawing,ids,action);
   }
   function publishVisualActions(blocked:boolean){
     const ids=context.selectedIds??(context.selection?[context.selection.id]:[]),drawing=getCanvasModel(),available:VisualAction[]=[];
     if(drawing&&drawing.revision===context.revision&&ids.length){
-      if(ids.length===1)available.push('copy');
-      if(!blocked&&!ids.some(id=>inheritedLock(drawing,id)))for(const action of [...alignActions,'group','ungroup','paste'] as VisualAction[]){
+      if(ids.length===1){available.push('copy');if(drawing.nodes.get(ids[0]??'')?.kind==='Group')available.push('copy-group');}
+      if(!blocked&&!ids.some(id=>inheritedLock(drawing,id)))for(const action of [...alignActions,'group','ungroup','paste','duplicate-group','convert-group','paste-group'] as VisualAction[]){
         if(planAction(action,drawing,ids).length)available.push(action);
       }
     }
     models.visualActions.publish({visible:ids.length>0,available,run:action=>{
       const current=getContext(),drawing=getCanvasModel(),ids=current.selectedIds??[];
       if(!drawing||drawing.revision!==current.revision||current.documentId!==context.documentId)return;
+      if(action==='copy-group'){const source=ids.length===1?drawing.nodes.get(ids[0]??''):undefined;if(current.documentId&&source?.kind==='Group'){groupClipboard={documentId:current.documentId,nodeId:source.id};updateControls();}return;}
       if(action==='copy'){if(ids.length===1&&current.documentId){appearanceClipboard={documentId:current.documentId,properties:copyAppearance(drawing,ids[0]??'')};updateControls();}return;}
       if(ids.some(id=>inheritedLock(drawing,id)))return;
       const ops=planAction(action,drawing,ids);

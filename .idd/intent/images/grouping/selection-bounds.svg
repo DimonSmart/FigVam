@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="292" viewBox="0 0 800 292" role="img" aria-labelledby="title description">
+  <title id="title">Выделение группы на холсте</title>
+  <desc id="description">Геометрия прямоугольника, круга и текста не меняется; отдельные рамки заменяются общей.</desc>
+  <rect width="800" height="292" rx="12" fill="#f8fafc"/>
+  <g font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="15" fill="#172b44">
+    <text x="28" y="30" font-weight="650">До группировки</text>
+    <text x="448" y="30" font-weight="650">После группировки</text>
+    <g transform="translate(20 45)">
+      <rect width="340" height="208" rx="8" fill="#ffffff" stroke="#d0d9e4"/>
+      <rect x="36" y="30" width="132" height="90" rx="6" fill="#7c9fdb"/>
+      <circle cx="191" cy="113" r="49" fill="#d8ab66"/>
+      <text x="102" y="181" font-size="24" font-weight="600">Text</text>
+      <rect x="34" y="28" width="136" height="94" fill="none" stroke="#3279d8" stroke-width="1.6" stroke-dasharray="5 4"/><rect x="140" y="62" width="102" height="102" fill="none" stroke="#3279d8" stroke-width="1.6" stroke-dasharray="5 4"/><rect x="99" y="158" width="60" height="28" fill="none" stroke="#3279d8" stroke-width="1.6" stroke-dasharray="5 4"/>
+      
+    </g>
+    <path d="M 384 149 h 30 m -8 -8 l 8 8 -8 8" stroke="#61758c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <g transform="translate(440 45)">
+      <rect width="340" height="208" rx="8" fill="#ffffff" stroke="#d0d9e4"/>
+      <rect x="36" y="30" width="132" height="90" rx="6" fill="#7c9fdb"/>
+      <circle cx="191" cy="113" r="49" fill="#d8ab66"/>
+      <text x="102" y="181" font-size="24" font-weight="600">Text</text>
+      <rect x="34" y="28" width="208" height="158" fill="none" stroke="#3279d8" stroke-width="2" />
+      <rect x="31" y="25" width="6" height="6" fill="#ffffff" stroke="#3279d8"/><rect x="239" y="25" width="6" height="6" fill="#ffffff" stroke="#3279d8"/><rect x="31" y="183" width="6" height="6" fill="#ffffff" stroke="#3279d8"/><rect x="239" y="183" width="6" height="6" fill="#ffffff" stroke="#3279d8"/>
+    </g>
+    <text x="190" y="274" font-size="13" text-anchor="middle" fill="#52667c">Отдельные элементы</text>
+    <text x="610" y="274" font-size="13" text-anchor="middle" fill="#52667c">Единая группа</text>
+  </g>
+</svg>

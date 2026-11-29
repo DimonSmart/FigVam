@@ -19,6 +19,9 @@ public readonly record struct LayoutPadding(double Left, double Top, double Righ
 // ChildIds is both flow order and back-to-front paint order. Coordinates are parent-content-relative.
 public sealed record LayoutNode(Guid Id, LayoutDimension Width, LayoutDimension Height, IReadOnlyList<Guid> ChildIds)
 {
+    public bool IsGroup { get; init; }
+    public double Rotation { get; init; }
+    public double TransformScale { get; init; } = 1;
     public LayoutFlow Flow { get; init; } = LayoutFlow.Free;
     public LayoutPadding Padding { get; init; }
     public double Gap { get; init; }
@@ -35,7 +38,12 @@ public sealed record LayoutInput(Guid RootId, IReadOnlyList<LayoutNode> Nodes, L
 // A null available width requests intrinsic, unwrapped measurement in logical uiUnits.
 public delegate LayoutSize MeasureLayoutText(LayoutNode node, double? availableWidth);
 public sealed record LayoutDiagnostic(string Code, Guid ObjectId, string Property, string Message);
-public sealed record LayoutBox(Guid ObjectId, LayoutRect Bounds, LayoutRect? Clip);
+public sealed record LayoutBox(Guid ObjectId, LayoutRect Bounds, LayoutRect? Clip)
+{
+    // Logical transform origin relative to the top-left of the intrinsic bounds.
+    public double? OriginX { get; init; }
+    public double? OriginY { get; init; }
+}
 public sealed record LayoutResult(IReadOnlyList<LayoutBox> Boxes, IReadOnlyList<LayoutDiagnostic> Diagnostics)
 {
     public bool IsSuccess => Diagnostics.Count == 0;

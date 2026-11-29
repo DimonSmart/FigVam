@@ -3,7 +3,7 @@ import type { CanvasModel, CanvasNode, Bounds, PropertyDefinitions } from './can
 import { closestSnap, proportionalSize, selectionRoots, inheritedLock, type GridSettings } from './visual-geometry';
 
 type Axis = keyof Bounds;
-type Geometry = Partial<Record<Axis, { type: 'number'; value: number }>>;
+type Geometry = Partial<Record<Axis|'transformScale', { type: 'number'; value: number }>>;
 type GeometryStyle = 'left' | 'top' | 'width' | 'height';
 interface GeometryCommand { nodeId: string; expectedParentId: string; expectedRevision: number; properties: Geometry }
 interface NodeEditorOptions {
@@ -23,7 +23,7 @@ interface NodeEditorOptions {
 interface Target { model: CanvasModel; node: CanvasNode; bounds: Bounds; parentBounds: Bounds; definitions: PropertyDefinitions; inStack: boolean }
 interface Edit extends Target {
   wrapper: HTMLElement; screenBounds:Bounds; matrix:DOMMatrixReadOnly; names: Axis[]; initial: Partial<Record<Axis, number>>; revision: number;
-  properties: Geometry; style: Partial<Record<GeometryStyle, string>>;
+  properties: Geometry; style: Partial<Record<GeometryStyle|'transform', string>>;
 }
 interface Gesture extends Edit { others:Edit[]; pointer: number; x: number; y: number; scale: number; moved: boolean }
 
@@ -67,7 +67,7 @@ export function createCanvasNodeEditor({
     const definitions = model.kinds.get(node.kind)?.properties;
     const bounds = model.boxes.get(id)?.bounds, parentBounds = model.boxes.get(node.parentId)?.bounds;
     if (!definitions || !bounds || !parentBounds) return null;
-    return { model, node, bounds, parentBounds, definitions, inStack: Boolean(parent && parentLayout !== 'Free') };
+    return { model, node, bounds, parentBounds, definitions, inStack: Boolean(parent && parent.kind !== 'Group' && parentLayout !== 'Free') };
   }
 
   function writable() {
@@ -82,7 +82,7 @@ export function createCanvasNodeEditor({
     selectedWrapper = id ? boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(id)}"]`) : null;
     const stack = writable() && selected?.inStack;
     setHint(stack ? 'Положение слоя задаёт стек. Изменить размер можно в инспекторе, порядок — в дереве слоёв.' : '');
-    if (!selectedWrapper || !selected || stack || !writable() || (getContext().selectedIds?.length??0)>1) {
+    if (!selectedWrapper || !selected || (stack && selected.node.kind!=='Group') || !writable() || (getContext().selectedIds?.length??0)>1) {
       resizeHandle.remove();
       return;
     }
@@ -99,10 +99,11 @@ export function createCanvasNodeEditor({
     const revision = getContext().revision;
     if (revision === null) return null;
     const selected = target(id);
-    if (!selected || selected.inStack || !writable() || isEditPending()) return null;
+    if (!selected || (selected.inStack && !(resize && selected.node.kind==='Group')) || !writable() || isEditPending()) return null;
     const names: Axis[] = resize ? ['width', 'height'] : ['x', 'y'];
     const initial: Edit['initial'] = {};
     for (const name of names) {
+      if(resize && selected.node.kind==='Group'){initial[name]=selected.bounds[name];continue;}
       const definition = selected.definitions[name];
       if (!definition) return null;
       const value = selected.node.properties[name] ?? definition.defaultValue;
@@ -115,7 +116,7 @@ export function createCanvasNodeEditor({
     }
     return {
       ...selected, wrapper,screenBounds:screenBounds(wrapper),matrix:localMatrix(wrapper,resize), names, initial, revision, properties: {},
-      style: Object.fromEntries(names.map(name => [geometryStyles[name], wrapper.style[geometryStyles[name]]]))
+      style: {...Object.fromEntries(names.map(name => [geometryStyles[name], wrapper.style[geometryStyles[name]]])),transform:wrapper.style.transform}
     };
   }
 
@@ -166,6 +167,16 @@ export function createCanvasNodeEditor({
     const ratio=resizing&&(keepRatio||edit.node.properties.aspectRatioLocked?.type==='boolean'&&edit.node.properties.aspectRatioLocked.value);
     [deltaX,deltaY]=transform(edit.matrix.inverse(),deltaX,deltaY);
     const width=edit.initial.width??0,height=edit.initial.height??0;
+    if(resizing && edit.node.kind==='Group'){
+      const scale=edit.node.properties.transformScale,rotation=edit.node.properties.rotation;
+      const old=scale?.type==='number'?scale.value:1,angle=rotation?.type==='number'?rotation.value:0;
+      const def=edit.definitions.transformScale;
+      const delta=(width*deltaX+height*deltaY)/Math.max(width*width+height*height,1e-10);
+      const value=Math.max(def?.minimum??0.000001,Math.min(def?.maximum??1e6,old*(1+delta)));
+      edit.properties=value===old?{}:{transformScale:{type:'number',value}};
+      edit.wrapper.style.transform=value===old?(edit.style.transform??''):`rotate(${angle}deg) scale(${value})`;
+      return;
+    }
     const range=(name:Axis)=>({min:edit.definitions[name]?.minimum??0,max:edit.definitions[name]?.maximum??Infinity});
     if(ratio){
       const size=proportionalSize(width,height,deltaX,deltaY,range('width'),range('height'));
@@ -235,18 +246,35 @@ export function createCanvasNodeEditor({
     if (gesture) {const edit=release(gesture);[edit,...edit.others].forEach(restore);}
   }
 
+  function groupPath(wrapper:HTMLElement):HTMLElement[]{
+    const path=[wrapper];
+    for(let parent=wrapper.parentElement;parent&&parent!==boundary;parent=parent.parentElement)
+      if(parent.hasAttribute('data-group'))path.push(parent);
+    return path;
+  }
+  viewport.addEventListener('dblclick',event=>{
+    const wrapper=document.elementFromPoint(event.clientX,event.clientY)?.closest<HTMLElement>('[data-visual-node]')??null;
+    if(!wrapper||!boundary.contains(wrapper))return;
+    const path=groupPath(wrapper),index=path.findIndex(item=>item.dataset.visualNode===getContext().selection?.id);
+    const next=target((path[Math.max(0,index-1)]??wrapper).dataset.visualNode);
+    if(path.length>1&&next){event.preventDefault();selectLayer(next.node,next.model.orderedNodes,'replace');}
+  },{signal});
   viewport.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0 || event.altKey) return;
-    const wrapper = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-visual-node]') : null;
+    if (!event.isPrimary || (event.button !== 0 && event.button !== 2) || event.altKey) return;
+    let wrapper = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-visual-node]') : null;
     if (!wrapper || !boundary.contains(wrapper)) {
+      if(event.button!==0)return;
       const model=getModel();
       if(model&&event.shiftKey&&!(event.target instanceof Element&&event.target.closest('[data-guide-id]'))){event.preventDefault();viewport.focus({preventScroll:true});region={pointer:event.pointerId,x:event.clientX,y:event.clientY,model,scale:getScale(),add:event.ctrlKey||event.metaKey};viewport.setPointerCapture(event.pointerId);}
       return;
     }
     event.preventDefault();
     viewport.focus({ preventScroll: true });
+    const chain=groupPath(wrapper),active=getContext().selection?.id;
+    wrapper=chain.find(item=>item.dataset.visualNode===active)??chain.at(-1)??wrapper;
     const id = wrapper.dataset.visualNode, selected = target(id);
     if (!selected || gesture) return;
+    if(event.button===2){if(!(getContext().selectedIds??[]).includes(selected.node.id))selectLayer(selected.node,selected.model.orderedNodes,'replace');return;}
     const resize=event.target===resizeHandle;
     if(!resize&&(event.shiftKey||event.ctrlKey||event.metaKey)){selectLayer(selected.node,selected.model.orderedNodes,'toggle');return;}
     const ids=getContext().selectedIds??[];

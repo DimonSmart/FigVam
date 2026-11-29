@@ -530,14 +530,14 @@ export function createLayers({
     return initialExpansion.size === layerExpanded.size && [...initialExpansion].every(id => layerExpanded.has(id));
   }
 
-  function applySnapshot({screen,roots,children,expanded}:Snapshot,selection:{id:string}|null|undefined) {
+  function applySnapshot({screen,roots,children,expanded}:Snapshot,selection:{id:string;ids?:readonly string[]}|null|undefined) {
     drag.cancel();
     layerController?.abort();
     layerGeneration++;
     layerRoots = roots; layerChildren = children; layerExpanded = expanded;
     layerController = new AbortController();
     const selected = selection && findLayer(selection.id);
-    if (selected) {selectedIds=new Set([...selectedIds].filter(id=>!!findLayer(id)));selectLayer(selected,selectedIds.has(selected.id));}
+    if (selected) {selectedIds=new Set((selection?.ids??[...selectedIds]).filter(id=>!!findLayer(id)));selectLayer(selected,selectedIds.has(selected.id));}
     else if (layerSelection) {
       layerSelection = null; selectedIds.clear();
       layerSelectionEpoch++;

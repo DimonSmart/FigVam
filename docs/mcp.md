@@ -243,3 +243,13 @@ Shadow принимает прежний прямой RGBA или вложенн
 ```
 
 Вместо поля color у точки можно передать tokenId существующего цветового токена. Позиции нормализованы от 0 до 1; угол соответствует CSS linear-gradient. Наконечники: None, Open, Filled. Типы границы: Solid, Dashed, Dotted. SVG загружается через upload_asset с contentType image/svg+xml и используется как обычный ресурс Image. Допустимо только безопасное статическое подмножество SVG.
+
+
+## Структурные группы
+
+- `group_nodes`: nodeIds (два или более ID с общим родителем), expectedRevision, необязательные groupId и commandId.
+- `ungroup_nodes`: groupId, expectedRevision, необязательный commandId.
+- `duplicate_group`: groupId, expectedRevision, необязательные newGroupId и commandId.
+- `convert_legacy_group`: groupId, expectedRevision, необязательный commandId; только для совместимого старого Frame с editorGroup.
+
+Операции используют общую транзакцию с REST `edit-nodes`, меняют структуру во всех вариантах экрана и занимают один шаг истории. Group также доступен как обычный kind для create_node; его свойства: x, y, rotation, transformScale, visible, editorLocked. Размер вычисляется сервером. transformScale=1 соответствует исходному размеру; x/y — логическое начало координат, layout box содержит originX/originY относительно своих границ. Не задавайте Group width/height, фон или layout.

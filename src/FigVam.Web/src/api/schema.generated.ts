@@ -14119,6 +14119,10 @@ export interface components {
             clip: null | components["schemas"]["LayoutRect"];
             /** Format: uuid */
             objectId: string;
+            /** Format: double */
+            originX?: null | number | string;
+            /** Format: double */
+            originY?: null | number | string;
         };
         LayoutDiagnostic: {
             code: string;
@@ -14169,6 +14173,7 @@ export interface components {
             name?: null | string;
             /** Format: uuid */
             nodeId: string;
+            nodeIds?: null | string[];
             /** Format: uuid */
             parentId?: null | string;
             /** Format: int32 */

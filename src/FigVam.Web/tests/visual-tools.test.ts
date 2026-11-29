@@ -37,40 +37,21 @@ describe('visual edit planning',()=>{
     // Child's transformed screen bounds begin at x=60, so left alignment changes its local y by +60.
     expect(alignment(m,['a','b'],'left')).toEqual([{action:'set',nodeId:'a',expectedParentId:'p',properties:{y:number(180)}}]);
   });
-  it('groups contiguous siblings and keeps their ids and relative positions',()=>{
-    const m=model([make('a',10,20,30,40),make('b',50,60,20,10),make('c',100,100,10,10)]);
-    const ops=grouping(m,['a','b'],'group');
-    expect(ops).toHaveLength(6);expect(ops[0]?.properties).toMatchObject({x:number(10),y:number(20),width:number(60),height:number(50),editorGroup:bool(true)});
-    expect(ops[3]).toMatchObject({nodeId:'a',properties:{x:number(0),y:number(0)}});
-    expect(ops[5]).toMatchObject({nodeId:'b',properties:{x:number(40),y:number(40)}});
-    expect(grouping(m,['a','c'],'group')).toHaveLength(6);
+  it('groups overlapping noncontiguous siblings at one atomic server command',()=>{
+    const m=model([make('a',10,20,30,40),make('b',20,20,40,40),make('c',25,25,10,10)]);
+    expect(grouping(m,['c','a'],'group')).toEqual([{action:'group',nodeId:'group',nodeIds:['a','c'],parentId:'screen'}]);
   });
-  it('only crosses non-selected layers when their paint bounds cannot overlap',()=>{
-    const separate=model([make('a',0,0,20,20),make('b',50,0,20,20),make('c',100,0,20,20)]);
-    expect(grouping(separate,['a','c'],'group')[1]).toMatchObject({action:'move',position:0});
-    const overlapping=model([make('a',0,0,20,20),make('b',50,0,40,20),make('c',60,0,20,20)]);
-    expect(grouping(overlapping,['a','c'],'group')).toEqual([]);
-    const nested=model([make('a',0,0,20,20),make('b',50,0,20,20),make('c',100,0,20,20),make('child',0,0,20,20,'b')]);
-    expect(grouping(nested,['a','c'],'group')).toEqual([]);
-    const shadow=model([make('a',0,0,20,20),make('b',50,0,20,20),make('c',100,0,20,20,'screen',{shadow:{type:'token',tokenId:'shadow'}})]);
-    expect(grouping(shadow,['a','c'],'group')).toEqual([]);
-  });
-  it('rejects structural edits in automatic layout',()=>{
+  it('allows grouping in automatic layout, but not aligning stack children',()=>{
     const m=model([make('p',0,0,200,100,'screen',{layout:option('Vertical')}),make('a',10,10,20,20,'p'),make('b',20,20,20,20,'p')]);
-    expect(grouping(m,['a','b'],'group')).toEqual([]);expect(alignment(m,['a','b'],'left')).toEqual([]);
+    expect(grouping(m,['a','b'],'group')).toEqual([{action:'group',nodeId:'group',nodeIds:['a','b'],parentId:'p'}]);
+    expect(alignment(m,['a','b'],'left')).toEqual([]);
+    expect(grouping(m,['p','a'],'group')).toEqual([]);
   });
-  it('ungroups a free frame without changing child identities',()=>{
-    const m=model([make('g',30,40,100,100,'screen',{editorGroup:bool(true)}),make('a',5,7,10,10,'g'),make('b',20,25,10,10,'g')]);
-    const ops=ungrouping(m,'g');expect(ops).toHaveLength(5);
-    expect(ops[1]).toMatchObject({nodeId:'a',properties:{x:number(35),y:number(47)}});
-    expect(ops[3]).toMatchObject({nodeId:'b',properties:{x:number(50),y:number(65)}});
-    expect(ops[4]).toEqual({action:'delete',nodeId:'g'});
-  });
-  it('uses rotated visual bounds for groups and preserves rotation on ungroup',()=>{
-    const m=model([make('a',10,20,40,20,'screen',{rotation:number(90)}),make('b',50,60,20,10)]);
-    expect(grouping(m,['a','b'],'group')[0]?.properties).toMatchObject({x:number(-10),y:number(20),width:number(80),height:number(50)});
-    const g=model([make('g',30,40,100,100,'screen',{editorGroup:bool(true),rotation:number(90)}),make('a',5,7,10,10,'g',{rotation:number(30)})]);
-    expect(ungrouping(g,'g')[1]?.properties).toEqual({x:number(23),y:number(45),rotation:number(120)});
+  it('ungroups one structural group or a legacy marked Frame',()=>{
+    const m=model([make('g',30,40,100,100,'screen',{},'Group'),make('nested',5,7,10,10,'g',{},'Group'),make('old',0,0,20,20,'screen',{editorGroup:bool(true)}),make('frame',0,0,20,20)]);
+    expect(ungrouping(m,'g')).toEqual([{action:'ungroup',nodeId:'g',parentId:'screen'}]);
+    expect(ungrouping(m,'old')).toHaveLength(1);
+    expect(ungrouping(m,'frame')).toEqual([]);
   });
   it('preserves token and style references but never transfers text or geometry',()=>{
     const token={type:'token' as const,tokenId:'color'},style={type:'style' as const,styleId:'border'};

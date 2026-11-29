@@ -16,6 +16,7 @@ public static class ReferenceLayoutEngine
         private readonly HashSet<(Guid, bool)> active = [];
         private readonly List<LayoutDiagnostic> errors = [];
         private readonly List<LayoutBox> boxes = [];
+        private readonly Dictionary<Guid, LayoutRect> groupExtents = [];
         private sealed class InvalidLayout : Exception;
 
         private void Fail(string code, Guid id, string property, string message)
@@ -66,6 +67,9 @@ public static class ReferenceLayoutEngine
                         Fail("impossible-constraint", node.Id, property, "Fixed size violates its limits.");
                 }
                 Number(node.X, node.Id, "X", false); Number(node.Y, node.Id, "Y", false);
+                Number(node.Rotation, node.Id, "Rotation", false);
+                Number(node.TransformScale, node.Id, "TransformScale");
+                if (node.TransformScale <= 0) Fail("invalid-number", node.Id, "TransformScale", "Scale must be positive.");
                 Number(node.Gap, node.Id, "Gap");
                 Number(node.Padding.Left, node.Id, "Padding.Left"); Number(node.Padding.Top, node.Id, "Padding.Top");
                 Number(node.Padding.Right, node.Id, "Padding.Right"); Number(node.Padding.Bottom, node.Id, "Padding.Bottom");
@@ -118,7 +122,12 @@ public static class ReferenceLayoutEngine
             if (sizes.TryGetValue(key, out var cached)) return cached;
             if (!active.Add(key)) Fail("cyclic-constraint", id, Axis(horizontal), "Size depends on itself through Content/Fill constraints.");
             var node = nodes[id]; var d = Dimension(node, horizontal); double value;
-            if (d.Mode == LayoutSizeMode.Fixed) value = d.Value;
+            if (node.IsGroup)
+            {
+                var extent = GroupExtent(node);
+                value = horizontal ? extent.Width : extent.Height;
+            }
+            else if (d.Mode == LayoutSizeMode.Fixed) value = d.Value;
             else if (d.Mode == LayoutSizeMode.Fill)
             {
                 if (parents.TryGetValue(id, out var parent) && Main(nodes[parent], horizontal) && !node.OutOfFlow)
@@ -140,8 +149,8 @@ public static class ReferenceLayoutEngine
                     var children = node.ChildIds.Select(child => nodes[child]).ToArray();
                     var flow = children.Where(child => !child.OutOfFlow).ToArray();
                     value = Main(node, horizontal)
-                        ? flow.Sum(child => Size(child.Id, horizontal)) + Math.Max(0, flow.Length - 1) * node.Gap
-                        : flow.Select(child => Size(child.Id, horizontal) + (node.Flow == LayoutFlow.Free ? horizontal ? child.X : child.Y : 0)).DefaultIfEmpty(0).Max();
+                        ? flow.Sum(child => OccupiedSize(child, horizontal)) + Math.Max(0, flow.Length - 1) * node.Gap
+                        : flow.Select(child => OccupiedSize(child, horizontal) + (node.Flow == LayoutFlow.Free ? horizontal ? child.X : child.Y : 0)).DefaultIfEmpty(0).Max();
                     foreach (var child in children.Where(child => child.OutOfFlow))
                         value = Math.Max(value, Size(child.Id, horizontal) + (horizontal ? child.X : child.Y));
                     value = Math.Max(0, value) + Padding(node, horizontal);
@@ -152,12 +161,53 @@ public static class ReferenceLayoutEngine
             active.Remove(key); sizes[key] = value; return value;
         }
 
+        // A group's intrinsic rectangle is the union of its children's transformed
+        // rectangles in its own coordinate system. Its logical origin never drifts.
+        private LayoutRect GroupExtent(LayoutNode node)
+        {
+            if (groupExtents.TryGetValue(node.Id, out var cached)) return cached;
+            LayoutRect? extent = null;
+            foreach (var childId in node.ChildIds)
+            {
+                var child = nodes[childId];
+                var r = TransformedExtent(child);
+                r = r with { X = r.X + child.X, Y = r.Y + child.Y };
+                if (extent is not { } old) extent = r;
+                else
+                {
+                    var x = Math.Min(old.X, r.X); var y = Math.Min(old.Y, r.Y);
+                    extent = new(x, y, Math.Max(old.X + old.Width, r.X + r.Width) - x,
+                        Math.Max(old.Y + old.Height, r.Y + r.Height) - y);
+                }
+            }
+            return groupExtents[node.Id] = extent ?? new(0, 0, 0, 0);
+        }
+
+        private LayoutRect TransformedExtent(LayoutNode node)
+        {
+            var r = node.IsGroup ? GroupExtent(node) : new LayoutRect(0, 0, Size(node.Id, true), Size(node.Id, false));
+            var angle = node.Rotation * Math.PI / 180;
+            var c = Math.Cos(angle) * node.TransformScale;
+            var s = Math.Sin(angle) * node.TransformScale;
+            var points = new[] { (r.X, r.Y), (r.X + r.Width, r.Y), (r.X, r.Y + r.Height), (r.X + r.Width, r.Y + r.Height) }
+                .Select(p => (X: p.Item1 * c - p.Item2 * s, Y: p.Item1 * s + p.Item2 * c)).ToArray();
+            var x = points.Min(p => p.X); var y = points.Min(p => p.Y);
+            return new(x, y, points.Max(p => p.X) - x, points.Max(p => p.Y) - y);
+        }
+
+        private double OccupiedSize(LayoutNode node, bool horizontal)
+        {
+            if (!node.IsGroup && node.TransformScale == 1) return Size(node.Id, horizontal);
+            var r = TransformedExtent(node);
+            return horizontal ? r.Width : r.Height;
+        }
+
         private Dictionary<Guid, double> AllocateFill(LayoutNode parent, bool horizontal)
         {
             var children = parent.ChildIds.Select(id => nodes[id]).Where(n => !n.OutOfFlow).ToArray();
             var fill = children.Where(n => Dimension(n, horizontal).Mode == LayoutSizeMode.Fill).ToList();
             var budget = Math.Max(0, Inner(parent.Id, horizontal) - Math.Max(0, children.Length - 1) * parent.Gap
-                - children.Where(n => Dimension(n, horizontal).Mode != LayoutSizeMode.Fill).Sum(n => Size(n.Id, horizontal)));
+                - children.Where(n => Dimension(n, horizontal).Mode != LayoutSizeMode.Fill).Sum(n => OccupiedSize(n, horizontal)));
             var result = new Dictionary<Guid, double>();
             if (fill.Sum(n => Dimension(n, horizontal).Min) >= budget)
                 return fill.ToDictionary(n => n.Id, n => Dimension(n, horizontal).Min);
@@ -201,23 +251,30 @@ public static class ReferenceLayoutEngine
 
         private void Place(Guid id, double x, double y, LayoutRect? inheritedClip)
         {
-            var n = nodes[id]; var bounds = new LayoutRect(x, y, Size(id, true), Size(id, false));
-            Number(x, id, "Bounds.X", false); Number(y, id, "Bounds.Y", false);
-            Number(x + bounds.Width, id, "Bounds.Right", false); Number(y + bounds.Height, id, "Bounds.Bottom", false);
+            var n = nodes[id];
+            var extent = n.IsGroup ? GroupExtent(n) : new LayoutRect(0, 0, Size(id, true), Size(id, false));
+            var bounds = extent with { X = x + extent.X, Y = y + extent.Y };
+            Number(bounds.X, id, "Bounds.X", false); Number(bounds.Y, id, "Bounds.Y", false);
+            Number(bounds.X + bounds.Width, id, "Bounds.Right", false); Number(bounds.Y + bounds.Height, id, "Bounds.Bottom", false);
             var clip = n.Overflow == LayoutOverflow.Clip ? inheritedClip is { } ancestor ? Intersect(ancestor, bounds) : bounds : inheritedClip;
-            boxes.Add(new(id, bounds, clip));
+            boxes.Add(new(id, bounds, clip) { OriginX = n.IsGroup ? -extent.X : null, OriginY = n.IsGroup ? -extent.Y : null });
             var horizontal = n.Flow == LayoutFlow.Horizontal;
             var flow = n.ChildIds.Select(child => nodes[child]).Where(child => !child.OutOfFlow).ToArray();
-            var used = flow.Sum(child => Size(child.Id, horizontal)) + Math.Max(0, flow.Length - 1) * n.Gap;
+            var used = flow.Sum(child => OccupiedSize(child, horizontal)) + Math.Max(0, flow.Length - 1) * n.Gap;
             var cursor = Offset(n.MainAlignment, Inner(id, horizontal) - used);
             foreach (var childId in n.ChildIds)
             {
                 var child = nodes[childId]; double cx = child.X; double cy = child.Y;
                 if (n.Flow != LayoutFlow.Free && !child.OutOfFlow)
                 {
-                    var cross = Offset(n.CrossAlignment, Inner(id, !horizontal) - Size(childId, !horizontal));
+                    var cross = Offset(n.CrossAlignment, Inner(id, !horizontal) - OccupiedSize(child, !horizontal));
                     cx = horizontal ? cursor : cross; cy = horizontal ? cross : cursor;
-                    cursor += Size(childId, horizontal) + n.Gap;
+                    cursor += OccupiedSize(child, horizontal) + n.Gap;
+                    if (child.IsGroup || child.TransformScale != 1)
+                    {
+                        var paint = TransformedExtent(child);
+                        cx -= paint.X; cy -= paint.Y;
+                    }
                 }
                 Place(childId, x + n.Padding.Left + cx, y + n.Padding.Top + cy, clip);
             }
