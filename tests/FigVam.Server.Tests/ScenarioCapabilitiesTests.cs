@@ -143,7 +143,9 @@ public sealed class ScenarioCapabilitiesTests
             (await query.ReadAsync(doc, 4, source, null, screen, null, null, slider, value, actor)).Response!;
 
         Assert.Contains("setDemoValue", (await Read(null)).Actions);
-        Assert.Contains("setDemoValue", (await Read("4.5")).Actions);
+        Assert.Contains("setDemoValue", (await Read("5")).Actions);
+        Assert.DoesNotContain("setDemoValue", (await Read("4.5")).Actions);
+        Assert.DoesNotContain("setDemoValue", (await Read("101")).Actions);
         Assert.DoesNotContain("setDemoValue", (await Read("abc")).Actions);
     }
 
