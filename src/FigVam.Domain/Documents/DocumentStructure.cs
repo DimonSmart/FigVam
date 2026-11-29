@@ -460,7 +460,7 @@ public static class DocumentStructureValidator
                     if (!nodeIndex.TryGetValue(id, out var radio) || radio.Kind != "RadioButton") continue;
                     NodePropertyValue? Effective(string property) =>
                         overrides?.LastOrDefault(item => item.NodeId == radio.Id && item.Property == property)?.Value
-                        ?? radio.Properties.GetValueOrDefault(property) ?? profile.GetProperty(radio.Kind, property)?.DefaultValue;
+                        ?? radio.Properties?.GetValueOrDefault(property) ?? profile.GetProperty(radio.Kind, property)?.DefaultValue;
                     if (Effective("checked") is not NodeBooleanValue { Value: true }) continue;
                     var group = (Effective("group") as NodeStringValue)?.Value ?? "group";
                     if (selectedGroups.TryGetValue(group, out var previous))
