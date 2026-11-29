@@ -437,6 +437,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     if (options.preview && !rotated.has(id) && !intersects(box)) surface.inert = true;
     if (!enabled) setDisabled(surface, true);
     if (!options.preview) {
+      if (customInteractiveKinds.has(node.kind)) surface.inert = true;
       if (formControl(surface)) surface.tabIndex = -1;
       for (const child of surface.querySelectorAll('input,select,button,textarea')) if (formControl(child)) child.tabIndex = -1;
     }
