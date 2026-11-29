@@ -70,8 +70,24 @@ public static class DocumentScenarioValidator
                         if (!document.Screens.Any(s => (context.NavigationScreen is null || s.Id == context.NavigationScreen) && s.Variants.Any(v => v.Id == id))) Error(id, "Variant must belong to the navigation screen at this action.");
                         break;
                     case SetDemoValue a:
-                        if (!(context.DemoScreen is Guid active ? Members(active).Contains(a.NodeId) : document.Screens.Any(s => Members(s.Id).Contains(a.NodeId))) || !nodes.TryGetValue(a.NodeId, out var target) || !profile.SupportsDemoValue(target.Kind)) Error(a.NodeId, "Demo value target must be an eligible node on the active screen.");
+                        if (!(context.DemoScreen is Guid active ? Members(active).Contains(a.NodeId) : document.Screens.Any(s => Members(s.Id).Contains(a.NodeId))) ||
+                            !nodes.TryGetValue(a.NodeId, out var target) || !profile.SupportsDemoValue(target.Kind))
+                        {
+                            Error(a.NodeId, "Demo value target must be an eligible node on the active screen.");
+                            break;
+                        }
                         if (a.Value?.Length > 4096) Error(a.NodeId, "Demo values are limited to 4096 characters.");
+                        else
+                        {
+                            try
+                            {
+                                _ = PreviewDemoValues.Parse(PreviewDemoValues.KindForNode(target.Kind) ?? PreviewValueKind.String, a.Value);
+                            }
+                            catch (InvalidOperationException error)
+                            {
+                                Error(a.NodeId, error.Message);
+                            }
+                        }
                         break;
                     case SelectDataset { DatasetId: Guid id }:
                         if (!document.Datasets.Any(d => d.Id == id)) Error(id, "Dataset must exist."); break;
