@@ -1,5 +1,6 @@
 interface Point { x: number; y: number }
-interface Screen { id: string; dimensions: { width: number; height: number } }
+interface Screen { id: string; dimensions: { width: number; height: number }; guides?: readonly Guide[] }
+export type GuideAction = 'create' | 'move' | 'delete' | 'import';
 import type { CanvasChromeSink as CanvasChrome } from './chrome-contracts';
 import { clampGuide, decodeGuides, defaultGridSettings, validGridStep, type Guide, type GuideAxis, type GridSettings } from './visual-geometry';
 interface ViewportOptions {
@@ -8,11 +9,14 @@ interface ViewportOptions {
   getScreen: () => Screen | null | undefined;
   getSelectedScreen: () => string | null;
   getDocumentId: () => string | null;
+  getRevision: () => number | null;
+  canEditGuides: () => boolean;
+  editGuides: (screenId: string, action: GuideAction, guides: readonly Guide[], revision: number, onAccepted?: () => void) => void;
   onViewportChange: () => void;
   setPresenceCursor: (point: Point | null, screenId: string | null) => void;
 }
 
-export function createCanvasViewport({ chrome, element: lookup, getScreen, getSelectedScreen, getDocumentId, onViewportChange, setPresenceCursor }: ViewportOptions) {
+export function createCanvasViewport({ chrome, element: lookup, getScreen, getSelectedScreen, getDocumentId, getRevision, canEditGuides, editGuides, onViewportChange, setPresenceCursor }: ViewportOptions) {
   const lifetime = new AbortController();
   const element = (id: string): HTMLElement => {
     const result = lookup(id);
@@ -25,13 +29,37 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
   let displayedScreen: string | null = null;
   let settings = {...defaultGridSettings};
   let guideScope:string|null=null;
-  let guideDrag:{id:string;pointer:number;original:number;scope:string;scale:number}|null=null;
+  let guideDrag:{id:string;pointer:number;original:number;scope:string;scale:number;revision:number}|null=null;
+  const attemptedMigration=new Map<string,number>();
   const guideElements=new Map<string,HTMLButtonElement>();
   const guideHost=element('canvas-manual-guides');
   const scope=()=>{const documentId=getDocumentId(),screenId=getSelectedScreen();return documentId&&screenId?`figvam:guides:${documentId}:${screenId}`:null;};
-  function persistGuides(){if(guideScope)try{localStorage.setItem(guideScope,JSON.stringify(settings.guides));}catch{/* Storage is optional for editor preferences. */}}
-  function publishGuides(guides:readonly Guide[],persist=true){settings={...settings,guides};if(persist)persistGuides();chrome.patch({grid:settings});paintGuides();}
+  function publishGuides(guides:readonly Guide[]){settings={...settings,guides};chrome.patch({grid:settings});paintGuides();}
+  function submit(action:GuideAction,guides:readonly Guide[],revision=getRevision(),onAccepted?:()=>void){
+    const screen=getScreen();if(screen&&revision!==null&&canEditGuides())editGuides(screen.id,action,guides,revision,onAccepted);
+  }
+  function migrateLegacy(key:string,revision:number){
+    if(attemptedMigration.get(key)===revision)return;
+    queueMicrotask(()=>{
+      if(signal.aborted||scope()!==key||getRevision()!==revision||!canEditGuides()||attemptedMigration.get(key)===revision)return;
+      const screen=getScreen();if(!screen)return;
+      let raw:string|null;
+      try{raw=localStorage.getItem(key);}catch{return;}
+      if(raw===null)return;
+      let legacy:Guide[];
+      try{legacy=decodeGuides(JSON.parse(raw));}catch{return;}
+      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      legacy=legacy.filter(g=>uuid.test(g.id)&&g.id!=='00000000-0000-0000-0000-000000000000');
+      const accepted=()=>{try{if(localStorage.getItem(key)===raw)localStorage.removeItem(key);}catch{/* Keep the legacy data if storage is unavailable. */}};
+      if(!legacy.length)return;
+      const missing=legacy.filter(g=>!screen.guides?.some(existing=>existing.id===g.id||existing.axis===g.axis&&existing.position===g.position));
+      if(!missing.length){accepted();return;}
+      attemptedMigration.set(key,revision);
+      submit('import',missing,revision,accepted);
+    });
+  }
   function paintGuides(){
+    guideHost.hidden=settings.guidesVisible===false;
     const live=new Set(settings.guides.map(guide=>guide.id));
     for(const [id,line] of guideElements)if(!live.has(id)){line.remove();guideElements.delete(id);}
     const screen=getScreen();
@@ -39,43 +67,51 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
       let line=guideElements.get(guide.id);
       if(!line){line=document.createElement('button');line.type='button';line.className='canvas-manual-guide';line.dataset.guideId=guide.id;line.dataset.axis=guide.axis;guideHost.append(line);guideElements.set(guide.id,line);}
       const limit=screen?(guide.axis==='x'?screen.dimensions.width:screen.dimensions.height):0;
-      const position=clampGuide(guide.position,limit);
+      const position=guide.position;
+      line.hidden=position>limit;
+      line.disabled=!canEditGuides();
       line.style[guide.axis==='x'?'left':'top']=position+'px';
       line.title=(guide.axis==='x'?'Вертикальная':'Горизонтальная')+' направляющая: '+position+' (Delete — удалить)';
       line.setAttribute('aria-label',line.title);
     }
   }
-  function updateGuide(id:string,position:number,persist=true){const screen=getScreen();if(!screen)return;
-    publishGuides(settings.guides.map(guide=>guide.id===id?{...guide,position:clampGuide(position,guide.axis==='x'?screen.dimensions.width:screen.dimensions.height)}:guide),persist);
+  function movedGuide(guide:Guide,position:number):Guide{
+    const screen=getScreen();return screen?{...guide,position:clampGuide(position,guide.axis==='x'?screen.dimensions.width:screen.dimensions.height)}:guide;
   }
-  function addGuide(axis:GuideAxis){const screen=getScreen();if(!screen||settings.guides.length>=128)return;
+  function updateGuide(id:string,position:number){
+    publishGuides(settings.guides.map(guide=>guide.id===id?movedGuide(guide,position):guide));
+  }
+  function addGuide(axis:GuideAxis){const screen=getScreen();if(!screen||settings.guides.length>=128||!canEditGuides())return;
     const position=(axis==='x'?screen.dimensions.width:screen.dimensions.height)/2;
-    const id=crypto.randomUUID();publishGuides([...settings.guides,{id,axis,position}]);guideElements.get(id)?.focus({preventScroll:true});
+    const id=crypto.randomUUID();submit('create',[{id,axis,position}],getRevision(),()=>guideElements.get(id)?.focus({preventScroll:true}));
   }
   function guideFromEvent(event:Event){const id=event.target instanceof HTMLElement?event.target.closest<HTMLElement>('[data-guide-id]')?.dataset.guideId:undefined;return settings.guides.find(guide=>guide.id===id);}
   guideHost.addEventListener('pointerdown',event=>{
-    const guide=guideFromEvent(event);if(!guide||!event.isPrimary||event.button!==0||event.altKey||!guideScope)return;
+    const guide=guideFromEvent(event);const revision=getRevision();if(!guide||!event.isPrimary||event.button!==0||event.altKey||!guideScope||!canEditGuides()||revision===null)return;
     event.preventDefault();event.stopPropagation();const line=guideElements.get(guide.id);if(!line)return;
-    line.focus({preventScroll:true});line.setPointerCapture(event.pointerId);guideDrag={id:guide.id,pointer:event.pointerId,original:guide.position,scope:guideScope,scale:viewport.scale};
+    line.focus({preventScroll:true});line.setPointerCapture(event.pointerId);guideDrag={id:guide.id,pointer:event.pointerId,original:guide.position,scope:guideScope,scale:viewport.scale,revision};
   },{signal});
   guideHost.addEventListener('pointermove',event=>{
     const current=guideDrag;if(!current||current.pointer!==event.pointerId||current.scope!==guideScope||current.scale!==viewport.scale)return;
     const guide=settings.guides.find(item=>item.id===current.id);if(!guide)return;
     const bounds=element('screen-boundary').getBoundingClientRect();const position=guide.axis==='x'?(event.clientX-bounds.left)/viewport.scale:(event.clientY-bounds.top)/viewport.scale;
-    updateGuide(guide.id,position,false);
+    updateGuide(guide.id,position);
   },{signal});
   function finishGuide(event:PointerEvent,commit:boolean){const current=guideDrag;if(!current||current.pointer!==event.pointerId)return;guideDrag=null;
-    if(current.scope!==guideScope)return;if(commit)persistGuides();else updateGuide(current.id,current.original,false);
+    if(current.scope!==guideScope)return;
+    const guide=settings.guides.find(g=>g.id===current.id);
+    publishGuides(getScreen()?.guides??[]);
+    if(commit&&guide&&guide.position!==current.original&&current.scale===viewport.scale)submit('move',[guide],current.revision);
   }
   guideHost.addEventListener('pointerup',event=>finishGuide(event,true),{signal});
   guideHost.addEventListener('pointercancel',event=>finishGuide(event,false),{signal});
   guideHost.addEventListener('lostpointercapture',event=>finishGuide(event,false),{signal});
   guideHost.addEventListener('keydown',event=>{
-    const guide=guideFromEvent(event);if(!guide)return;
+    const guide=guideFromEvent(event);if(!guide||!canEditGuides())return;
     const delta=guide.axis==='x'?(event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:0):(event.key==='ArrowUp'?-1:event.key==='ArrowDown'?1:0);
-    if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();event.stopPropagation();publishGuides(settings.guides.filter(item=>item.id!==guide.id));element('viewport').focus({preventScroll:true});}
-    else if(event.key.startsWith('Arrow')){event.preventDefault();event.stopPropagation();if(delta)updateGuide(guide.id,guide.position+delta*(event.shiftKey?10:1));}
-    else if(event.key==='Escape'&&guideDrag){event.preventDefault();event.stopPropagation();const current=guideDrag;guideDrag=null;updateGuide(current.id,current.original,false);const line=guideElements.get(current.id);if(line?.hasPointerCapture(current.pointer))line.releasePointerCapture(current.pointer);}
+    if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();event.stopPropagation();submit('delete',[guide]);element('viewport').focus({preventScroll:true});}
+    else if(event.key.startsWith('Arrow')){event.preventDefault();event.stopPropagation();if(delta){const moved=movedGuide(guide,guide.position+delta*(event.shiftKey?10:1));if(moved.position!==guide.position)submit('move',[moved]);}}
+    else if(event.key==='Escape'&&guideDrag){event.preventDefault();event.stopPropagation();const current=guideDrag;guideDrag=null;publishGuides(getScreen()?.guides??[]);const line=guideElements.get(current.id);if(line?.hasPointerCapture(current.pointer))line.releasePointerCapture(current.pointer);}
   },{signal});
 
   function paintViewport() {
@@ -115,12 +151,11 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
     const screen = getScreen();
     const boundary = element('screen-boundary');
     boundary.hidden = !screen;
-    chrome.patch({available:!!screen});
-    const nextScope=scope();
-    if(nextScope!==guideScope){guideDrag=null;guideScope=nextScope;let guides:Guide[]=[];
-      if(guideScope)try{guides=decodeGuides(JSON.parse(localStorage.getItem(guideScope)??'[]'));}catch{/* Ignore corrupted/unavailable local editor settings. */}
-      publishGuides(guides,false);
-    }
+    chrome.patch({available:!!screen,canEditGuides:!!screen&&canEditGuides()});
+    const nextScope=scope(), revision=getRevision();
+    if(nextScope!==guideScope||guideDrag&&(!canEditGuides()||guideDrag.revision!==revision)){guideDrag=null;guideScope=nextScope;}
+    if(!guideDrag)publishGuides(screen?.guides??[]);
+    if(nextScope&&screen&&revision!==null&&canEditGuides())migrateLegacy(nextScope,revision);
     if (!screen) {
       displayedScreen = null;
       chrome.patch({caption:'Выберите экран, чтобы показать его на холсте.'});
@@ -209,7 +244,7 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
     addGuide,
     setGrid(next: Partial<GridSettings>) {
       if (next.step !== undefined && !validGridStep(next.step)) return;
-      settings = {...settings, ...next};
+      settings = {...settings, ...next, guides:settings.guides};
       chrome.patch({grid:settings});
       paintViewport();
     },

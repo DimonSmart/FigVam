@@ -78,8 +78,9 @@ function CanvasToolbar({shell}:{shell:EditorShellController}){const state=useSyn
   <label>Шаг сетки <select id="grid-step" aria-label="Шаг сетки" value={state.grid.step} disabled={!state.available} onChange={event=>shell.setGrid({step:Number(event.currentTarget.value)})}>{[5,10,20,25,50,100].map(step=><option key={step} value={step}>{step}</option>)}</select></label>
   <IconButton id="snap-objects" icon={Magnet} label="Привязка к объектам и направляющим" aria-pressed={state.grid.snapObjects} disabled={!state.available} onClick={()=>shell.setGrid({snapObjects:!state.grid.snapObjects})}/>
   <Button id="snap-grid" type="button" aria-pressed={state.grid.snap} disabled={!state.available} onClick={()=>shell.setGrid({snap:!state.grid.snap})}>К сетке</Button>
-  <IconButton id="guide-vertical" icon={MoveHorizontal} label="Добавить вертикальную направляющую" disabled={!state.available} onClick={()=>shell.addGuide('x')}/>
-  <IconButton id="guide-horizontal" icon={MoveVertical} label="Добавить горизонтальную направляющую" disabled={!state.available} onClick={()=>shell.addGuide('y')}/></div>;}
+  <button id="guides-visible" type="button" aria-pressed={state.grid.guidesVisible!==false} disabled={!state.available} onClick={()=>shell.setGrid({guidesVisible:state.grid.guidesVisible===false})}>Направляющие</button>
+  <IconButton id="guide-vertical" icon={MoveHorizontal} label="Добавить вертикальную направляющую" disabled={!state.canEditGuides} onClick={()=>shell.addGuide('x')}/>
+  <IconButton id="guide-horizontal" icon={MoveVertical} label="Добавить горизонтальную направляющую" disabled={!state.canEditGuides} onClick={()=>shell.addGuide('y')}/></div>;}
 export function EditorShell({shell,views}:{shell:EditorShellController;views:ApplicationViews}){
   const state=useSyncExternalStore(shell.document.subscribe,shell.document.getSnapshot);
   const activeMenu=useSyncExternalStore(shell.menu.subscribe,shell.menu.getSnapshot);
