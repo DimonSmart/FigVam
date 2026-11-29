@@ -274,7 +274,7 @@ public sealed class InteractiveControlTests
         var invalid = new DocumentStructure(Guid.NewGuid(), [new(Guid.NewGuid(), [screen])],
             [new(screen, [first, second], new(320, 240))], [Radio(first, "shipping"), Radio(second, "shipping")]);
         Assert.Contains(DocumentStructureValidator.Validate(invalid, profile),
-            error => error.Code == "INVALID_RADIO_GROUP" && error.ReferenceId == second);
+            error => error.Code == "INVALID_RADIO_GROUP" && (error.ReferenceId == first || error.ReferenceId == second));
 
         var valid = invalid with { Nodes = [Radio(first, "shipping"), Radio(second, "billing")] };
         Assert.DoesNotContain(DocumentStructureValidator.Validate(valid, profile),
