@@ -1,5 +1,6 @@
 const { test, expect, bearer } = require('./fixtures');
 const { randomUUID } = require('node:crypto');
+const { show } = require('./ui-panels');
 
 const text = value => ({ type: 'string', value });
 const number = value => ({ type: 'number', value });
@@ -167,4 +168,21 @@ test('interactive controls share Design rendering and native Preview behavior', 
   await expect(time).toHaveValue('17:30');
   await expect(rgb).toHaveValue('#336699');
   await expect(alpha).toHaveValue('128');
+
+  await page.getByRole('button', { name: 'Вернуться в Design', exact: true }).click();
+  await show(page, 'palette');
+  const kind = page.getByLabel('Вид элемента');
+  for (const name of ['Checkbox','RadioButton','Switch','Select','ComboBox','Slider','NumericInput','ProgressBar','DatePicker','TimePicker','ColorPicker'])
+    await expect(kind.locator(`option[value="${name}"]`)).toHaveCount(1);
+  await kind.selectOption('Checkbox');
+  const added = page.waitForResponse(response => response.url().endsWith('/commands/add-node'));
+  await page.getByRole('button', { name: 'Добавить элемент', exact: true }).click();
+  const addedResponse = await added;
+  expect(addedResponse.ok(), await addedResponse.text()).toBeTruthy();
+  const { nodeId } = await addedResponse.json();
+  await expect(page.locator(`#layers [data-id="${nodeId}"]`)).toHaveCount(1);
+  await page.getByRole('button', { name: 'Отменить действие', exact: true }).click();
+  await expect(page.locator(`#layers [data-id="${nodeId}"]`)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Повторить действие', exact: true }).click();
+  await expect(page.locator(`#layers [data-id="${nodeId}"]`)).toHaveCount(1);
 });
