@@ -197,7 +197,7 @@ public static class ReferenceLayoutEngine
 
         private double OccupiedSize(LayoutNode node, bool horizontal)
         {
-            if (!node.IsGroup) return Size(node.Id, horizontal);
+            if (!node.IsGroup && node.TransformScale == 1) return Size(node.Id, horizontal);
             var r = TransformedExtent(node);
             return horizontal ? r.Width : r.Height;
         }
@@ -270,7 +270,7 @@ public static class ReferenceLayoutEngine
                     var cross = Offset(n.CrossAlignment, Inner(id, !horizontal) - OccupiedSize(child, !horizontal));
                     cx = horizontal ? cursor : cross; cy = horizontal ? cross : cursor;
                     cursor += OccupiedSize(child, horizontal) + n.Gap;
-                    if (child.IsGroup)
+                    if (child.IsGroup || child.TransformScale != 1)
                     {
                         var paint = TransformedExtent(child);
                         cx -= paint.X; cy -= paint.Y;

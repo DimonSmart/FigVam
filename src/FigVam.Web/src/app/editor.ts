@@ -465,7 +465,7 @@ function renderCanvas(nodeEdit = false) {
 const fitScreen = canvasViewport.fit;
 
 function selectionAfterCommand(change?: SelectionChange) {
-  return change && layers.selection?.id === change.previousId ? { id: change.nodeId } : layers.selection;
+  return change && layers.selection?.id === change.previousId ? { id: change.nodeId, ids: change.nodeIds } : layers.selection;
 }
 
 function renderRevision() {

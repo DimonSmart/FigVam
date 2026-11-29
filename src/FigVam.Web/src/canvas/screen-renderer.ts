@@ -301,7 +301,6 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     childHost.className = 'visual-children';
     childHost.style.overflow = value('overflow') === 'Clip' ? 'clip' : 'visible';
     if (kind.canContainChildren) wrapper.append(childHost);
-    if (options.preview && node.kind === 'Group') childHost.style.pointerEvents = 'auto';
     elements.set(id, kind.canContainChildren ? childHost : wrapper);
   }
   return { root, images };

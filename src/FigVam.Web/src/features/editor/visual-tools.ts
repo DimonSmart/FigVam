@@ -17,19 +17,20 @@ function bounds(model:CanvasModel,node:CanvasNode,screenSpace=false):Bounds|null
   const visited=new Set<string>();
   for(let current:CanvasNode|undefined=node;current&&!visited.has(current.id);current=screenSpace?model.nodes.get(current.parentId):undefined){
     visited.add(current.id);
-    const pivot=model.boxes.get(current.id)?.bounds;if(!pivot)return null;
-    const angle=rotation(model,current);
-    corners=corners.map(([x,y])=>{const [dx,dy]=rotate(x-pivot.x,y-pivot.y,angle);return [pivot.x+dx,pivot.y+dy];}) as typeof corners;
+    const box=model.boxes.get(current.id);if(!box)return null;
+    const pivot={x:box.bounds.x+(box.originX??0),y:box.bounds.y+(box.originY??0)};
+    const angle=rotation(model,current),scale=Number(scalar(model,current,'transformScale')??1);
+    corners=corners.map(([x,y])=>{const [dx,dy]=rotate((x-pivot.x)*scale,(y-pivot.y)*scale,angle);return [pivot.x+dx,pivot.y+dy];}) as typeof corners;
   }
   const xs=corners.map(p=>p[0]),ys=corners.map(p=>p[1]);
   return {x:Math.min(...xs),y:Math.min(...ys),width:Math.max(...xs)-Math.min(...xs),height:Math.max(...ys)-Math.min(...ys)};
 }
-function parentRotation(model:CanvasModel,node:CanvasNode){
-  let angle=0;const visited=new Set<string>();
+function parentTransform(model:CanvasModel,node:CanvasNode){
+  let angle=0,scale=1;const visited=new Set<string>();
   for(let parent=model.nodes.get(node.parentId);parent&&!visited.has(parent.id);parent=model.nodes.get(parent.parentId)){
-    visited.add(parent.id);angle+=rotation(model,parent);
+    visited.add(parent.id);angle+=rotation(model,parent);scale*=Number(scalar(model,parent,'transformScale')??1);
   }
-  return angle;
+  return {angle,scale};
 }
 function selection(model:CanvasModel,ids:readonly string[]):CanvasNode[]{
   const roots=new Set(selectionRoots(model,ids));
@@ -52,7 +53,8 @@ export function alignment(model:CanvasModel,ids:readonly string[],action:AlignAc
   let invalid=false;
   const push=(item:typeof first,delta:number)=>{
     if(Math.abs(delta)<=1e-7)return;
-    const [dx,dy]=rotate(horizontal?delta:0,horizontal?0:delta,screenSpace?-parentRotation(model,item.node):0);
+    const {angle,scale}=screenSpace?parentTransform(model,item.node):{angle:0,scale:1};
+    const [dx,dy]=rotate(horizontal?delta/scale:0,horizontal?0:delta/scale,-angle);
     const properties:NodeProperties={},defs=model.kinds.get(item.node.kind)?.properties;
     for(const [name,change] of [['x',dx],['y',dy]] as const){
       if(Math.abs(change)<=1e-7)continue;

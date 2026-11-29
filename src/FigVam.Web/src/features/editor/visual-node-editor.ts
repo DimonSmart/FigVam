@@ -13,7 +13,7 @@ import type { RawValue, PropertyModel, ControlDefinition } from '../../ui/proper
 interface Context {documentId:string|null;documentRole:string|null;revision:number|null;screen:string|null;variantId:string|null;selection?:{id:string;name?:string|null;kind:string}|null;selectedIds?:readonly string[];navigationEpoch:number;token:string|null}
 interface Target extends Context {documentId:string;screen:string;revision:number;nodeId:string}
 interface Model extends PropertyModel {nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind & {kind:string}>;overridden?:ReadonlyMap<string,ReadonlySet<string>>}
-interface Selection {nodeId:string;previousId?:string}
+interface Selection {nodeId:string;previousId?:string;nodeIds?:string[]}
 interface Options {models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;refreshDocument(revision:number,isCurrent:()=>boolean,reveal:string[],selection?:Selection,resourcesChanged?:boolean):Promise<boolean>;closeInaccessibleDocument(status:number):void;stopLive():void;startLive():void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void}
 interface Draft {values:Map<string,RawValue>;error:string;status:string;coordinateParentId?:string}
 interface Palette extends Draft {kind:string;parent:string|null|undefined;selectionId?:string;uploadStatus?:string;uploadError?:string}
@@ -571,9 +571,12 @@ export function createVisualNodeEditor({
         validate:ack=>{if(op.command==='edit-nodes' ? ack.revision!==Number(op.body.expectedRevision)+1 : ack.nodeId!==op.body.nodeId)throw new TypeError('Некорректное подтверждение элемента');},
         synchronize:async ack=>{
           const group=op.command==='edit-nodes'?op.body.operations?.find(item=>item.action==='group'):undefined;
-          const parentId=adding?op.body.parentId:group?.parentId;
+          const ungroup=op.command==='edit-nodes'?op.body.operations?.find(item=>item.action==='ungroup'):undefined;
+          const children=ungroup?getCanvasModel()?.orderedNodes.filter(n=>n.parentId===ungroup.nodeId).map(n=>n.id)??[]:[];
+          const parentId=adding?op.body.parentId:group?.parentId??ungroup?.parentId;
           const reveal=parentId&&parentId!==op.screen?[parentId]:[];
-          const selection=adding||group?{nodeId:group?.nodeId??op.body.nodeId,previousId:op.selectionId}:undefined;
+          const lastChild=children.at(-1);
+          const selection=adding||group?{nodeId:group?.nodeId??op.body.nodeId,previousId:op.selectionId}:lastChild?{nodeId:lastChild,nodeIds:children,previousId:op.selectionId}:undefined;
           const view=getContext();
           const activeDocument=view.documentId===op.documentId&&canEdit(view.documentRole);
           const activeSync=()=>current()&&getContext().documentId===op.documentId&&getContext().navigationEpoch===view.navigationEpoch;

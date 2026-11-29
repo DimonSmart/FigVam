@@ -147,7 +147,7 @@ public static class DocumentGroupEditing
         // Later siblings paint on top. Replace the uppermost selected sibling,
         // dropping the remaining selected entries, without any intersection test.
         var top = ordered[^1];
-        var newSiblings = siblings.SelectMany(id => id == top
+        var newSiblings = siblings.SelectMany<Guid, Guid>(id => id == top
             ? grouping ? new[] { groupId } : group.ChildIds
             : selected.Contains(id) ? Array.Empty<Guid>() : new[] { id }).ToArray();
         var baseValues = geometry[0];
@@ -209,7 +209,7 @@ public static class DocumentGroupEditing
         if (node.Kind != "Frame" || node.Properties.GetValueOrDefault("editorGroup") is not NodeBooleanValue { Value: true } ||
             node.Repeater is not null || node.DataBindings.Count != 0) return false;
         bool Safe(string property, NodePropertyValue value) =>
-            profile.GetProperty("Group", property) is not null || property is "width" or "height" or "editorGroup" ||
+            profile.GetProperty("Group", property) is not null || ((property is "width" or "height") && value is NodeNumberValue) || property == "editorGroup" ||
             Equals(profile.GetProperty("Frame", property)?.DefaultValue, value);
         return node.Properties.All(p => Safe(p.Key, p.Value)) &&
             screen.Variants.SelectMany(v => v.Overrides).Where(o => o.NodeId == node.Id).All(o => Safe(o.Property, o.Value));
