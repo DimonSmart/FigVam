@@ -79,8 +79,8 @@ test('interactive controls share Design rendering and native Preview behavior', 
   const design = page.locator('#screen-boundary');
   for (const id of [f.checkbox,f.radioA,f.radioB,f.toggle,f.select,f.combo,f.slider,f.numeric,f.progress,f.indeterminate,f.date,f.time,f.color,f.disabled,f.invalid])
     await expect(design.locator(visual(id))).toHaveCount(1);
-  await expect(design.locator(visual(f.checkbox)).getByRole('checkbox')).toHaveAttribute('aria-checked', 'false');
-  await expect(design.locator(visual(f.disabled)).getByRole('switch')).toBeDisabled();
+  await expect(design.locator(visual(f.checkbox)).locator('[role=checkbox]')).toHaveAttribute('aria-checked', 'false');
+  await expect(design.locator(visual(f.disabled)).locator('[role=switch]')).toBeDisabled();
   await expect(design.locator(visual(f.invalid)).locator('.visual-surface')).toHaveAttribute('data-invalid', 'true');
 
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
@@ -171,6 +171,7 @@ test('interactive controls share Design rendering and native Preview behavior', 
   await expect(alpha).toHaveValue('128');
 
   await page.getByRole('button', { name: 'Вернуться в Design', exact: true }).click();
+  await show(page, 'layers');
   await show(page, 'palette');
   const kind = page.getByLabel('Вид элемента');
   for (const name of ['Checkbox','RadioButton','Switch','Select','ComboBox','Slider','NumericInput','ProgressBar','DatePicker','TimePicker','ColorPicker'])
