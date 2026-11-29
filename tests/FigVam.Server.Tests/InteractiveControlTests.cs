@@ -132,6 +132,22 @@ public sealed class InteractiveControlTests
     }
 
     [Fact]
+    public void ScenarioValidationRejectsTypedDemoValueMismatchBeforePreview()
+    {
+        var screen = Guid.NewGuid();
+        var slider = Guid.NewGuid();
+        DocumentStructure Document(string value) => new(Guid.NewGuid(), [], [new(screen, [slider], new(320, 240))],
+            [new(slider, "Slider", [])])
+        {
+            Scenarios = [new(Guid.NewGuid(), screen, slider, PreviewEvent.Change, [new SetDemoValue(slider, value)])]
+        };
+
+        Assert.Contains(DocumentScenarioValidator.Validate(Document("not-a-number"), profile),
+            error => error.Code == "INVALID_SCENARIO" && error.ReferenceId == slider);
+        Assert.Empty(DocumentScenarioValidator.Validate(Document("4.5"), profile));
+    }
+
+    [Fact]
     public void SetDemoValueUsesTheTypedTargetKindAndResetRestoresInitialState()
     {
         var screen = Guid.NewGuid();
