@@ -35,11 +35,12 @@ public sealed record CloseOverlay : PreviewAction;
 public sealed record ResetPreview : PreviewAction;
 public sealed record PreviewViewport(double Width, double Height);
 public sealed record PreviewSelection(Guid ScreenId, Guid? VariantId, Guid? DatasetId, TokenTheme Theme, PreviewViewport Viewport);
-public enum PreviewValueKind { String, Number, Boolean, OptionId, Date, Time, Color }
+public enum PreviewValueKind { String, Number, Boolean, Checkbox, OptionId, Date, Time, Color }
 public abstract record PreviewDemoValue;
 public sealed record PreviewStringValue(string Value) : PreviewDemoValue;
 public sealed record PreviewNumberValue(double Value) : PreviewDemoValue;
 public sealed record PreviewBooleanValue(bool Value) : PreviewDemoValue;
+public sealed record PreviewCheckboxValue(bool? Value) : PreviewDemoValue;
 public sealed record PreviewOptionValue(string Id) : PreviewDemoValue;
 public sealed record PreviewDateValue(string Value) : PreviewDemoValue;
 public sealed record PreviewTimeValue(string Value) : PreviewDemoValue;
@@ -50,7 +51,8 @@ public static class PreviewDemoValues
     public static PreviewValueKind? KindForNode(string kind) => kind switch
     {
         "TextInput" or "ComboBox" => PreviewValueKind.String,
-        "Checkbox" or "RadioButton" or "Switch" => PreviewValueKind.Boolean,
+        "Checkbox" => PreviewValueKind.Checkbox,
+        "RadioButton" or "Switch" => PreviewValueKind.Boolean,
         "Select" => PreviewValueKind.OptionId,
         "Slider" or "NumericInput" or "ProgressBar" => PreviewValueKind.Number,
         "DatePicker" => PreviewValueKind.Date,
@@ -72,6 +74,10 @@ public static class PreviewDemoValues
                 ? new PreviewNumberValue(number) : throw new InvalidOperationException("Demo value must be a finite number."),
             PreviewValueKind.Boolean => bool.TryParse(value, out var flag)
                 ? new PreviewBooleanValue(flag) : throw new InvalidOperationException("Demo value must be true or false."),
+            PreviewValueKind.Checkbox => value.Equals("indeterminate", StringComparison.OrdinalIgnoreCase)
+                ? new PreviewCheckboxValue(null)
+                : bool.TryParse(value, out var checkbox) ? new PreviewCheckboxValue(checkbox)
+                : throw new InvalidOperationException("Checkbox demo value must be true, false or indeterminate."),
             PreviewValueKind.Date => DateOnly.TryParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.None, out _) ? new PreviewDateValue(value) :
                 throw new InvalidOperationException("Demo value must be a calendar date in yyyy-MM-dd format."),
@@ -91,6 +97,8 @@ public static class PreviewDemoValues
         PreviewStringValue item => item.Value,
         PreviewNumberValue item => item.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
         PreviewBooleanValue item => item.Value ? "true" : "false",
+        PreviewCheckboxValue { Value: null } => "indeterminate",
+        PreviewCheckboxValue item => item.Value == true ? "true" : "false",
         PreviewOptionValue item => item.Id,
         PreviewDateValue item => item.Value,
         PreviewTimeValue item => item.Value,
