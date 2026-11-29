@@ -70,6 +70,21 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             }
             return new(screen.Id, members);
         }
+        var valueConstraints = document.Nodes
+            .Select(node => (node.Id, Constraint: VisualNodeProfile.DemoValueConstraint(profile, node)))
+            .Where(item => item.Constraint is not null)
+            .ToDictionary(item => item.Id, item => item.Constraint!);
+        var variantConstraints = new Dictionary<Guid, IReadOnlyDictionary<Guid, PreviewValueConstraint>>();
+        foreach (var screen in document.Screens)
+        {
+            var memberIds = Screen(screen).NodeIds.ToHashSet();
+            foreach (var variant in screen.Variants)
+                variantConstraints[variant.Id] = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueConstraint>(
+                    document.Nodes.Where(node => memberIds.Contains(node.Id))
+                        .Select(node => (node.Id, Constraint: VisualNodeProfile.DemoValueConstraint(profile, node, variant.Overrides)))
+                        .Where(item => item.Constraint is not null)
+                        .ToDictionary(item => item.Id, item => item.Constraint!));
+        }
         var definition = new PreviewDefinition(document.Screens.Select(Screen).ToArray(),
             document.Screens.SelectMany(s => s.Variants.Select(v => new PreviewVariant(v.Id, s.Id))).ToArray(),
             document.Datasets.Select(d => d.Id).ToArray(), document.Scenarios, selection)
@@ -77,7 +92,9 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             ValueKinds = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueKind>(
                 document.Nodes.Select(node => (node.Id, Kind: PreviewDemoValues.KindForNode(node.Kind)))
                     .Where(item => item.Kind is not null)
-                    .ToDictionary(item => item.Id, item => item.Kind!.Value))
+                    .ToDictionary(item => item.Id, item => item.Kind!.Value)),
+            ValueConstraints = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueConstraint>(valueConstraints),
+            VariantValueConstraints = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, PreviewValueConstraint>>(variantConstraints)
         };
         var diagnostics = PreviewValidator.Validate(definition);
         if (diagnostics.Count > 0) return new("INVALID_PREVIEW", PreviewDiagnostics: diagnostics);
