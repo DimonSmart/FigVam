@@ -258,6 +258,30 @@ public sealed class InteractiveControlTests
     }
 
     [Fact]
+    public void DocumentRejectsMultipleInitiallyCheckedRadiosInTheSameGroup()
+    {
+        var screen = Guid.NewGuid();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        NodeStructure Radio(Guid id, string group) => new(id, "RadioButton", [])
+        {
+            Properties = new Dictionary<string, NodePropertyValue>
+            {
+                ["group"] = new NodeStringValue(group),
+                ["checked"] = new NodeBooleanValue(true)
+            }.ToImmutableSortedDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
+        };
+        var invalid = new DocumentStructure(Guid.NewGuid(), [new(Guid.NewGuid(), [screen])],
+            [new(screen, [first, second], new(320, 240))], [Radio(first, "shipping"), Radio(second, "shipping")]);
+        Assert.Contains(DocumentStructureValidator.Validate(invalid, profile),
+            error => error.Code == "INVALID_RADIO_GROUP" && error.ReferenceId == second);
+
+        var valid = invalid with { Nodes = [Radio(first, "shipping"), Radio(second, "billing")] };
+        Assert.DoesNotContain(DocumentStructureValidator.Validate(valid, profile),
+            error => error.Code == "INVALID_RADIO_GROUP");
+    }
+
+    [Fact]
     public void RadioGroupSelectionIsExclusiveForProgrammaticDemoChanges()
     {
         var screen = Guid.NewGuid();
