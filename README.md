@@ -66,7 +66,7 @@ dotnet test FigVam.sln --no-build --no-restore
 
 Все серверные экземпляры **обязаны использовать один и тот же абсолютный каталог на локальном диске одного хоста**. Разные каталоги для одного набора документов и файловые сетевые шары не поддерживаются. Несколько хостов потребуют общего транзакционного хранилища перед развёртыванием. `Storage:Directory` (`Storage__Directory` в окружении) задаёт durable каталог. Headless Production должен задавать абсолютный путь явно. Относительный путь разрешается относительно content root сервера; appsettings использует `data/documents`. Aspire передаёт абсолютный путь `src/FigVam.Server/data/documents`; переопределить его можно через `Storage:Directory` AppHost. Каталог не очищается при остановке сервера. `InitializeAsync` остаётся внутренней точкой начального импорта.
 
-Все новые документы сразу используют единственный Portable UI Profile `figvam.portable-ui/5` с типами Frame, Text, Button, TextInput и Image, включая актуальные свойства, события и атомарные дизайн-токены. Старые версии профиля, команды обновления профиля и миграции не поддерживаются: проект находится в разработке, сохранённых пользовательских данных нет.
+Все новые документы сразу используют единственный Portable UI Profile `figvam.portable-ui/6` с базовыми графическими элементами и интерактивными контролами Checkbox, RadioButton, Switch, Select, ComboBox, Slider, NumericInput, ProgressBar, DatePicker, TimePicker и ColorPicker, включая актуальные свойства, состояния, события и атомарные дизайн-токены. Старые версии профиля, команды обновления профиля и миграции не поддерживаются: проект находится в разработке, сохранённых пользовательских данных нет.
 
 ## Локальный запуск
 
@@ -467,8 +467,7 @@ of `schemaVersion`, draft revision and saved-version ID. There is exactly one
 supported production profile for import, persistence, recovery and export.
 Unknown IDs produce `PROFILE_UNAVAILABLE`; any other profile version produces
 `UNSUPPORTED_PROFILE_VERSION`. Profile upgrades and migrations are not implemented.
-The profile defines Frame, Text, Button, TextInput and Image with typed properties,
-preview events and atomic design tokens.
+The profile defines the base visual nodes plus Checkbox, RadioButton, Switch, Select, ComboBox, Slider, NumericInput, ProgressBar, DatePicker, TimePicker and ColorPicker with typed properties, preview states/events and atomic design tokens.
 `document` contains all durable fields currently
 represented by DocumentStructure: ID and profile; ordered pages with names and screen IDs;
 screens, dimensions and variants; nodes with names, semantic keys, ordered children,
@@ -651,8 +650,7 @@ resizing, layer operations, datasets, tokens and scenarios, as well as undo/redo
 saved versions and restore. Owners can manage members. Owners and Editors can
 export the current document as JSON or a `.figvam` container; Viewer cannot export.
 
-Create a page and a screen, then use the palette to add a Frame, Text, Button,
-TextInput or Image. A Frame can contain other layers and arrange them freely or
+Create a page and a screen, then use the palette to add base visual nodes or interactive controls such as Button, TextInput, Checkbox, Select, Slider, DatePicker and ColorPicker. A Frame can contain other layers and arrange them freely or
 in a horizontal or vertical stack. Use the inspector to change geometry, text
 and appearance. On the canvas, drag freely positioned layers to move them and
 drag the resize handle to change their size. To pan, drag the empty canvas, drag
