@@ -14,7 +14,7 @@ interface Context {documentId:string|null;documentRole:string|null;revision:numb
 interface Target extends Context {documentId:string;screen:string;revision:number;nodeId:string}
 interface Model extends PropertyModel {nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind & {kind:string}>;overridden?:ReadonlyMap<string,ReadonlySet<string>>}
 interface Selection {nodeId:string;previousId?:string}
-interface Options {models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup():boolean;refreshDocument(revision:number,isCurrent:()=>boolean,reveal:string[],selection?:Selection,resourcesChanged?:boolean):Promise<boolean>;closeInaccessibleDocument(status:number):void;stopLive():void;startLive():void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void}
+interface Options {models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;refreshDocument(revision:number,isCurrent:()=>boolean,reveal:string[],selection?:Selection,resourcesChanged?:boolean):Promise<boolean>;closeInaccessibleDocument(status:number):void;stopLive():void;startLive():void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void}
 interface Draft {values:Map<string,RawValue>;error:string;status:string;coordinateParentId?:string}
 interface Palette extends Draft {kind:string;parent:string|null|undefined;selectionId?:string;uploadStatus?:string;uploadError?:string}
 interface Field extends ValueField {baseline:RawValue;signature:string;valueSignature?:string;hasValue?:boolean;lastRaw?:RawValue}
@@ -41,7 +41,7 @@ const scopeKey = (context:Context) => context.documentId && context.screen && Nu
   `${context.documentId}:${context.screen}` : null;
 
 export function createVisualNodeEditor({
-  models, request, getContext, readModel, getCanvasModel,canGroup,refreshDocument, closeInaccessibleDocument, stopLive, startLive, previewProperties = () => {}, onDrawingToolsChanged = () => {}
+  models, request, getContext, readModel, getCanvasModel,refreshDocument, closeInaccessibleDocument, stopLive, startLive, previewProperties = () => {}, onDrawingToolsChanged = () => {}
 }:Options) {
   let assetFile:File|null=null,fileReset=0,optionalOpen=false,optionalHidden=true,addDisabled=true,paletteBlocked=true;
   function resetAssetFile(){assetFile=null;fileReset++;}
@@ -570,7 +570,7 @@ export function createVisualNodeEditor({
       const outcome=await op.mutation.execute({request,isCurrent:current,
         validate:ack=>{if(op.command==='edit-nodes' ? ack.revision!==Number(op.body.expectedRevision)+1 : ack.nodeId!==op.body.nodeId)throw new TypeError('Некорректное подтверждение элемента');},
         synchronize:async ack=>{
-          const group=op.command==='edit-nodes'?op.body.operations?.find(item=>item.action==='add'&&item.properties?.editorGroup?.type==='boolean'&&item.properties.editorGroup.value):undefined;
+          const group=op.command==='edit-nodes'?op.body.operations?.find(item=>item.action==='group'):undefined;
           const parentId=adding?op.body.parentId:group?.parentId;
           const reveal=parentId&&parentId!==op.screen?[parentId]:[];
           const selection=adding||group?{nodeId:group?.nodeId??op.body.nodeId,previousId:op.selectionId}:undefined;
@@ -681,8 +681,8 @@ export function createVisualNodeEditor({
         ?pasteVariantAppearance(drawing,ids,appearanceClipboard.properties,model?.overridden??new Map(),context.screen,context.variantId)
         :pasteAppearance(drawing,ids,appearanceClipboard.properties);
     }
-    if(action==='group')return context.variantId||!canGroup()?[]:grouping(drawing,ids,crypto.randomUUID());
-    if(action==='ungroup')return context.variantId||!canGroup()||ids.length!==1?[]:ungrouping(drawing,ids[0]??'');
+    if(action==='group')return grouping(drawing,ids,crypto.randomUUID());
+    if(action==='ungroup')return ids.length!==1?[]:ungrouping(drawing,ids[0]??'');
     return alignment(drawing,ids,action);
   }
   function publishVisualActions(blocked:boolean){

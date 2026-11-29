@@ -1,0 +1,45 @@
+using System.ComponentModel;
+using System.Text.Json;
+using FigVam.Application.Documents;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace FigVam.Server.Mcp;
+
+[McpServerToolType]
+public sealed class McpGroupTools(IHttpContextAccessor accessor, DocumentBatchExecutor executor)
+{
+    [McpServerTool(Name = "group_nodes"), Description("Atomically group sibling nodes into a structural Group in all screen variants. The new node ID may be supplied or generated.")]
+    public Task<CallToolResult> GroupNodes(Guid[] nodeIds, long expectedRevision, Guid? groupId = null,
+        Guid? commandId = null, CancellationToken ct = default) =>
+        Execute("group", groupId ?? Guid.NewGuid(), nodeIds, expectedRevision, commandId, ct);
+
+    [McpServerTool(Name = "ungroup_nodes"), Description("Atomically remove one Group level and preserve its children's transforms.")]
+    public Task<CallToolResult> UngroupNodes(Guid groupId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Execute("ungroup", groupId, null, expectedRevision, commandId, ct);
+
+    [McpServerTool(Name = "convert_legacy_group"), Description("Convert a visually neutral legacy editorGroup Frame to Group without discarding styling or user data.")]
+    public Task<CallToolResult> ConvertLegacyGroup(Guid groupId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Execute("convert-group", groupId, null, expectedRevision, commandId, ct);
+
+    private async Task<CallToolResult> Execute(string action, Guid groupId, Guid[]? nodeIds, long revision, Guid? commandId, CancellationToken ct)
+    {
+        var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
+        var id = commandId ?? Guid.NewGuid();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, grant.CaptureRevoked);
+        var result = await executor.ExecuteAsync(grant.DocumentId, id, revision,
+            new DocumentActor(grant.UserId) { Source = "MCP" }, scope =>
+            {
+                var code = scope.ApplyGroupEdit(action, groupId, nodeIds);
+                return Task.FromResult(new BatchExecution(code, JsonSerializer.Serialize(new
+                {
+                    status = code == "ACCEPTED" ? "ACCEPTED" : "REJECTED", code, commandId = id,
+                    nodeId = groupId, revision = code == "ACCEPTED" ? revision + 1 : revision
+                })));
+            }, linked.Token);
+        var payload = result.BatchResponse is { } response ? JsonSerializer.Deserialize<JsonElement>(response)
+            : JsonSerializer.SerializeToElement(new { status = "REJECTED", code = result.Code, commandId = id, revision = result.Revision });
+        return new CallToolResult { IsError = !result.Accepted, StructuredContent = payload,
+            Content = [new TextContentBlock { Text = payload.GetRawText() }] };
+    }
+}

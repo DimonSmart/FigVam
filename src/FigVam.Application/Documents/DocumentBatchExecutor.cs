@@ -43,6 +43,7 @@ public sealed class DocumentBatchExecutor(IDocumentAuthorization authorization, 
 public sealed class DocumentBatchScope : IDocumentCommandJournal, IDocumentStateReader, IDocumentCommandResultReader
 {
     private readonly DocumentActor actor;
+    private readonly INodeProfile profile;
     public DocumentState State { get; private set; }
     public IDocumentCommandHandler Handler { get; }
     public IDocumentTokenQueries TokenQueries { get; }
@@ -51,8 +52,19 @@ public sealed class DocumentBatchScope : IDocumentCommandJournal, IDocumentState
     {
         State = state;
         this.actor = actor;
+        this.profile = profile;
         Handler = new DocumentCommandHandler(authorization, this, profile);
         TokenQueries = new DocumentTokenQueries(authorization, this);
+    }
+
+    public string ApplyGroupEdit(string action, Guid groupId, IReadOnlyList<Guid>? nodeIds = null)
+    {
+        if (PortableUiProfileResolver.Resolve(State.Document.Profile, profile, out var selected) is { } error)
+            return error.Code;
+        var result = DocumentGroupEditing.Apply(State.Document, selected!, action, groupId, nodeIds);
+        if (result.Document is { } document)
+            State = new(document, checked(State.Revision + 1));
+        return result.Code;
     }
 
     public Task<DocumentStateReadResult> ReadAsync(Guid documentId, long? revision, CancellationToken cancellationToken = default)
