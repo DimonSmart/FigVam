@@ -45,6 +45,60 @@ public sealed record PreviewDateValue(string Value) : PreviewDemoValue;
 public sealed record PreviewTimeValue(string Value) : PreviewDemoValue;
 public sealed record PreviewColorValue(string Value) : PreviewDemoValue;
 
+public static class PreviewDemoValues
+{
+    public static PreviewValueKind? KindForNode(string kind) => kind switch
+    {
+        "TextInput" or "ComboBox" => PreviewValueKind.String,
+        "Checkbox" or "RadioButton" or "Switch" => PreviewValueKind.Boolean,
+        "Select" => PreviewValueKind.OptionId,
+        "Slider" or "NumericInput" or "ProgressBar" => PreviewValueKind.Number,
+        "DatePicker" => PreviewValueKind.Date,
+        "TimePicker" => PreviewValueKind.Time,
+        "ColorPicker" => PreviewValueKind.Color,
+        _ => null
+    };
+
+    public static PreviewDemoValue? Parse(PreviewValueKind kind, string? value)
+    {
+        if (value is null) return null;
+        return kind switch
+        {
+            PreviewValueKind.String => new PreviewStringValue(value),
+            PreviewValueKind.OptionId => value.Length <= 256 ? new PreviewOptionValue(value) :
+                throw new InvalidOperationException("Option IDs are limited to 256 characters."),
+            PreviewValueKind.Number => double.TryParse(value, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var number) && double.IsFinite(number)
+                ? new PreviewNumberValue(number) : throw new InvalidOperationException("Demo value must be a finite number."),
+            PreviewValueKind.Boolean => bool.TryParse(value, out var flag)
+                ? new PreviewBooleanValue(flag) : throw new InvalidOperationException("Demo value must be true or false."),
+            PreviewValueKind.Date => DateOnly.TryParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out _) ? new PreviewDateValue(value) :
+                throw new InvalidOperationException("Demo value must be a calendar date in yyyy-MM-dd format."),
+            PreviewValueKind.Time => TimeOnly.TryParse(value, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out _) ? new PreviewTimeValue(value) :
+                throw new InvalidOperationException("Demo value must be a local time value."),
+            PreviewValueKind.Color => System.Text.RegularExpressions.Regex.IsMatch(value, "^#[0-9a-fA-F]{8}$")
+                ? new PreviewColorValue(value.ToUpperInvariant()) :
+                throw new InvalidOperationException("Demo color must use #RRGGBBAA."),
+            _ => throw new InvalidOperationException("Unsupported demo value kind.")
+        };
+    }
+
+    public static string? Serialize(PreviewDemoValue? value) => value switch
+    {
+        null => null,
+        PreviewStringValue item => item.Value,
+        PreviewNumberValue item => item.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+        PreviewBooleanValue item => item.Value ? "true" : "false",
+        PreviewOptionValue item => item.Id,
+        PreviewDateValue item => item.Value,
+        PreviewTimeValue item => item.Value,
+        PreviewColorValue item => item.Value,
+        _ => throw new InvalidOperationException("Unsupported demo value.")
+    };
+}
+
 public sealed record PreviewDefinition(IReadOnlyList<PreviewScreen> Screens, IReadOnlyList<PreviewVariant> Variants,
     IReadOnlyList<Guid> DatasetIds, IReadOnlyList<PreviewScenario> Scenarios, PreviewSelection InitialSelection)
 {
@@ -125,7 +179,7 @@ public sealed class PreviewSession
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, PreviewDemoValue?> TypedValues => current.Values;
     public IReadOnlyDictionary<Guid, string?> Values => new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, string?>(
-        current.Values.ToDictionary(pair => pair.Key, pair => SerializeDemoValue(pair.Value)));
+        current.Values.ToDictionary(pair => pair.Key, pair => PreviewDemoValues.Serialize(pair.Value)));
     public IReadOnlyList<Guid> Overlays => current.Overlays;
     public bool CanGoBack => history.Count > 0;
 
@@ -209,44 +263,8 @@ public sealed class PreviewSession
             _ = ParseDemoValue(value.NodeId, value.Value);
         }
     }
-    private PreviewDemoValue? ParseDemoValue(Guid nodeId, string? value)
-    {
-        if (value is null) return null;
-        var kind = definition.ValueKinds.GetValueOrDefault(nodeId, PreviewValueKind.String);
-        return kind switch
-        {
-            PreviewValueKind.String => new PreviewStringValue(value),
-            PreviewValueKind.OptionId => value.Length <= 256 ? new PreviewOptionValue(value) :
-                throw new InvalidOperationException("Option IDs are limited to 256 characters."),
-            PreviewValueKind.Number => double.TryParse(value, System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture, out var number) && double.IsFinite(number)
-                ? new PreviewNumberValue(number) : throw new InvalidOperationException("Demo value must be a finite number."),
-            PreviewValueKind.Boolean => bool.TryParse(value, out var flag)
-                ? new PreviewBooleanValue(flag) : throw new InvalidOperationException("Demo value must be true or false."),
-            PreviewValueKind.Date => DateOnly.TryParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.None, out _) ? new PreviewDateValue(value) :
-                throw new InvalidOperationException("Demo value must be a calendar date in yyyy-MM-dd format."),
-            PreviewValueKind.Time => TimeOnly.TryParse(value, System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.None, out _) ? new PreviewTimeValue(value) :
-                throw new InvalidOperationException("Demo value must be a local time value."),
-            PreviewValueKind.Color => System.Text.RegularExpressions.Regex.IsMatch(value, "^#[0-9a-fA-F]{8}$")
-                ? new PreviewColorValue(value.ToUpperInvariant()) :
-                throw new InvalidOperationException("Demo color must use #RRGGBBAA."),
-            _ => throw new InvalidOperationException("Unsupported demo value kind.")
-        };
-    }
-    private static string? SerializeDemoValue(PreviewDemoValue? value) => value switch
-    {
-        null => null,
-        PreviewStringValue item => item.Value,
-        PreviewNumberValue item => item.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
-        PreviewBooleanValue item => item.Value ? "true" : "false",
-        PreviewOptionValue item => item.Id,
-        PreviewDateValue item => item.Value,
-        PreviewTimeValue item => item.Value,
-        PreviewColorValue item => item.Value,
-        _ => throw new InvalidOperationException("Unsupported demo value.")
-    };
+    private PreviewDemoValue? ParseDemoValue(Guid nodeId, string? value) =>
+        PreviewDemoValues.Parse(definition.ValueKinds.GetValueOrDefault(nodeId, PreviewValueKind.String), value);
     private static IReadOnlyDictionary<Guid, PreviewDemoValue?> EmptyValues() =>
         new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewDemoValue?>(new Dictionary<Guid, PreviewDemoValue?>());
     private static IReadOnlyDictionary<Guid, PreviewDemoValue?> SetValue(IReadOnlyDictionary<Guid, PreviewDemoValue?> source, Guid id, PreviewDemoValue? value)
