@@ -183,6 +183,8 @@ function appearance(surface: HTMLElement, property: Property, tokens: TokenMap, 
   const letterSpacing = scalar(resolved('letterSpacing'));
   if (finite(letterSpacing)) style.letterSpacing = px(letterSpacing);
   if (scalar(property('wrap')) === false) style.whiteSpace = 'pre';
+  const focusWidth = scalar(resolved('focusBorderWidth'));
+  if (finite(focusWidth)) style.setProperty('--figvam-focus-width', px(Math.min(focusWidth, bounds.width / 2, bounds.height / 2)));
   for (const [name, variable] of [
     ['activeColor', '--figvam-active-color'], ['trackColor', '--figvam-track-color'],
     ['hoverBackgroundColor', '--figvam-hover-bg'], ['pressedBackgroundColor', '--figvam-pressed-bg'],
@@ -206,8 +208,6 @@ function appearance(surface: HTMLElement, property: Property, tokens: TokenMap, 
       if (rgba) style.setProperty(variable, rgba);
       else report(name, 'Не удалось разрешить цветовой токен.');
     }
-    const focusWidth = scalar(resolved('focusBorderWidth'));
-    if (finite(focusWidth)) style.setProperty('--figvam-focus-width', px(Math.min(focusWidth, bounds.width / 2, bounds.height / 2)));
     if (property('focusBorderColor') || property('focusBorderWidth')) surface.dataset.customFocus = 'true';
   }
 }
