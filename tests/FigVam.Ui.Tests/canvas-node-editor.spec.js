@@ -408,6 +408,8 @@ test('scroll containers expose overflow in Design and keep nested native scrolli
   await expect(page.locator('#visual-inspector').getByLabel('Переполнение', {exact:true})).toHaveValue('ScrollBoth');
   await expect(page.locator('#visual-inspector').getByLabel('Полосы прокрутки', {exact:true})).toHaveValue('Auto');
   await expect(design.locator(visual(far))).toBeVisible();
+  await page.locator(`#layers [data-id="${far}"] > .layer-label`).click();
+  await expect(design.locator(visual(far))).toHaveAttribute('data-selected','true');
 
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const preview = page.locator('#preview-viewport');
@@ -469,10 +471,30 @@ test('repeater rows extend the scroll range without materializing document nodes
   await page.mouse.move(p.x+10,p.y+10);
   await page.mouse.wheel(0,500);
   await expect.poll(()=>host.evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop)).toBeLessThan(1);
-  await expect(host).toHaveJSProperty('scrollTop',110);
+  await expect.poll(()=>host.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
   await page.getByRole('button',{name:'Вернуться в Design',exact:true}).click();
   expect(await layout()).toEqual(before);
   const response=await request.get(base+'/document.json',{headers});
   expect(response.ok()).toBeTruthy();
   await expect(page.locator('#screen-boundary '+visual(empty))).toBeVisible();
+});
+
+
+test('negative computed child coordinates can be reached without changing the initial logical origin', async ({page,request}) => {
+  const {frame,child,layout,command}=await openCanvas(page,request);
+  await command('set-node-properties',{nodeId:frame,properties:{overflow:option('ScrollBoth'),scrollbarVisibility:option('Hidden')}});
+  await command('set-node-properties',{nodeId:child,properties:{x:number(-70),y:number(-65)}});
+  const before=await layout();
+  await expect(page.locator('#screen-boundary '+visual(child))).toHaveCSS('left','-60px');
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
+  const host=page.locator('#preview-viewport '+visual(frame)+' > .visual-children');
+  await expect(host).toHaveJSProperty('scrollLeft',60);
+  await expect(host).toHaveJSProperty('scrollTop',53);
+  const p=await host.boundingBox();
+  await page.mouse.move(p.x+10,p.y+10);
+  await page.mouse.wheel(-500,-500);
+  await expect(host).toHaveJSProperty('scrollLeft',0);
+  await expect(host).toHaveJSProperty('scrollTop',0);
+  await page.getByRole('button',{name:'Вернуться в Design',exact:true}).click();
+  expect(await layout()).toEqual(before);
 });

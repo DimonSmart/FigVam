@@ -54,7 +54,9 @@ internal static class RepeaterComponentExpansion
                 var resolvedRoot = context[definition.RootNodeId];
                 context = context.SetItem(definition.RootNodeId, resolvedRoot with
                 {
-                    ChildIds = [.. resolvedRoot.ChildIds, .. node.ChildIds.Where(id => !supplied.Contains(id))]
+                    ChildIds = [.. resolvedRoot.ChildIds, .. node.ChildIds.Where(id => !supplied.Contains(id))],
+                    Properties = resolvedRoot.Properties.SetItems(node.Properties.Where(property =>
+                        !definition.Bindings.Any(binding => binding.NodeId == resolvedRoot.Id && binding.Property == property.Key)))
                 });
                 pending.Push((definition.RootNodeId, context, [.. frame.Path, node.Id], frame.Parent, frame.Binding ?? node.Id));
                 continue;

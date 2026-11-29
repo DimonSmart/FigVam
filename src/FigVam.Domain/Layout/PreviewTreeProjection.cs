@@ -105,7 +105,8 @@ public static class PreviewTreeProjection
                 context = context.SetItem(root.Id, root with
                 {
                     ChildIds = [.. root.ChildIds, .. source.ChildIds.Where(child => !supplied.Contains(child))],
-                    Properties = root.Properties.SetItems(source.Properties)
+                    Properties = root.Properties.SetItems(source.Properties.Where(property =>
+                        !definition.Bindings.Any(binding => binding.NodeId == root.Id && binding.Property == property.Key)))
                 });
                 return Visit(root.Id, context, child => child == root.Id ? id :
                     members.Contains(child) ? Derived(id, child, 0) : map(child), depth + 1);
