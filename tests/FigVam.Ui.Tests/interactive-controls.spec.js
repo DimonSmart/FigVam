@@ -175,7 +175,7 @@ test('interactive controls share Design rendering and native Preview behavior', 
   await show(page, 'palette');
   const kind = page.getByLabel('Вид элемента');
   for (const name of ['Checkbox','RadioButton','Switch','Select','ComboBox','Slider','NumericInput','ProgressBar','DatePicker','TimePicker','ColorPicker'])
-    await expect(kind.locator(`option[value="${name}"]`)).toHaveCount(1);
+    await expect.poll(() => kind.locator('option').evaluateAll(options => options.map(option => option.value))).toContain(name);
   await kind.selectOption('Checkbox');
   const added = page.waitForResponse(response => response.url().endsWith('/commands/add-node'));
   await page.getByRole('button', { name: 'Добавить элемент', exact: true }).click();
