@@ -98,7 +98,8 @@ internal static class ScreenDuplication
             var screen = source with
             {
                 Id = screenId, Name = name ?? (title[..Math.Min(title.Length, maxBaseLength)] + " (copy)"),
-                ChildIds = source.ChildIds.Select(Local).ToArray(), Variants = variants
+                ChildIds = source.ChildIds.Select(Local).ToArray(), Variants = variants,
+                Guides = source.Guides.Select(guide => guide with { Id = Guid.NewGuid() }).ToArray()
             };
             var instances = document.ComponentInstances.Where(i => reachable.Contains(i.NodeId)).Select(instance =>
                 instance with

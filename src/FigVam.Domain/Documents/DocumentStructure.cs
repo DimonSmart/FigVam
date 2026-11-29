@@ -55,6 +55,7 @@ public sealed record ScreenStructure(Guid Id, IReadOnlyList<Guid> ChildIds,
     public string? Name { get; init; }
     [System.Text.Json.Serialization.JsonRequired]
     public IReadOnlyList<ScreenVariant> Variants { get; init; } = [];
+    public IReadOnlyList<ScreenGuide> Guides { get; init; } = [];
 }
 public sealed record NodeStructure(Guid Id, string Kind, IReadOnlyList<Guid> ChildIds)
 {
@@ -377,6 +378,9 @@ public static class DocumentStructureValidator
         {
             if (!ScreenDimensions.IsValid(screen.Dimensions)) errors.Add(new("INVALID_SCREEN_DIMENSIONS", screen.Id, null, "Screen width and height must be finite and non-negative."));
             if (screen.Name is not null && !ScreenNameValidator.IsValid(screen.Name)) errors.Add(new("INVALID_SCREEN_NAME", screen.Id, null, "Screen name is invalid.", "name"));
+            if (screen.Guides is null || screen.Guides.Count > ScreenGuide.MaxCount || screen.Guides.Any(g => !ScreenGuide.IsValid(g)))
+                errors.Add(new("INVALID_GUIDE", screen.Id, null, "Screen guides are invalid or exceed the limit.", "guides"));
+            else foreach (var guide in screen.Guides) Register(guide.Id, "guide");
             if (screen.Variants is null) { errors.Add(new("INVALID_SCREEN_VARIANT", screen.Id, null, "Screen variants are required.")); continue; }
             foreach (var variant in screen.Variants)
                 if (variant is not null) Register(variant.Id, "screen variant");

@@ -64,6 +64,10 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
     public Task<CallToolResult> ListScreens(Guid pageId, int offset = 0, int limit = 50, long? revision = null, CancellationToken ct = default) =>
         Read(new("page-screens", pageId, offset, limit, Fields: "name,dimensions,childCount", Revision: revision), ct);
 
+    [McpServerTool(Name = "list_guides", ReadOnly = true), Description("Read shared screen guides (x = vertical, y = horizontal) at the selected revision.")]
+    public Task<CallToolResult> ListGuides(Guid screenId, long? revision = null, CancellationToken ct = default) =>
+        Read(new("screen", screenId, Fields: "guides", Revision: revision), ct);
+
     [McpServerTool(Name = "get_screen"), Description("Read screen dimensions and root nodes.")]
     public Task<CallToolResult> GetScreen(Guid screenId, long? revision = null, CancellationToken ct = default) =>
         Read(new("screen", screenId, Depth: 1, Fields: "name,dimensions,kind,childCount,parentId", Revision: revision), ct);
