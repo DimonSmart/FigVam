@@ -1,0 +1,152 @@
+using System.Collections.Immutable;
+using System.Collections.ObjectModel;
+using FigVam.Domain.Documents;
+using FigVam.Domain.Preview;
+using FigVam.Domain.Tokens;
+
+namespace FigVam.Server.Tests;
+
+public sealed class InteractiveControlTests
+{
+    private readonly VisualNodeProfile profile = new();
+
+    [Fact]
+    public void RegistryContainsAllInteractiveControlsWithSharedStateStyling()
+    {
+        var kinds = new[]
+        {
+            "Checkbox", "RadioButton", "Switch", "Select", "ComboBox", "Slider",
+            "NumericInput", "ProgressBar", "DatePicker", "TimePicker", "ColorPicker"
+        };
+        foreach (var kind in kinds)
+        {
+            var definition = Assert.Single(profile.Kinds, item => item.Kind == kind);
+            Assert.True(profile.SupportsDemoValue(kind));
+            Assert.NotNull(definition.Properties["value"].DefaultValue ??
+                (kind is "Checkbox" or "RadioButton" or "Switch" ? definition.Properties["checked"].DefaultValue : null));
+        }
+
+        foreach (var kind in kinds.Where(kind => kind != "ProgressBar"))
+        {
+            Assert.NotNull(profile.GetProperty(kind, "enabled"));
+            Assert.NotNull(profile.GetProperty(kind, "invalid"));
+            Assert.NotNull(profile.GetProperty(kind, "designState"));
+            Assert.Equal(TokenType.Color, profile.GetProperty(kind, "activeColor")!.TokenType);
+            Assert.Equal(TokenType.Color, profile.GetProperty(kind, "focusBorderColor")!.TokenType);
+            Assert.Equal(TokenType.Color, profile.GetProperty(kind, "invalidBorderColor")!.TokenType);
+        }
+
+        Assert.Equal([PreviewEvent.Change], Assert.Single(profile.Kinds, k => k.Kind == "Checkbox").PreviewEvents);
+        Assert.Equal([PreviewEvent.Change, PreviewEvent.Submit], Assert.Single(profile.Kinds, k => k.Kind == "ComboBox").PreviewEvents);
+        Assert.Empty(Assert.Single(profile.Kinds, k => k.Kind == "ProgressBar").PreviewEvents);
+        Assert.Equal("group", Assert.IsType<NodeStringValue>(profile.GetProperty("RadioButton", "group")!.DefaultValue).Value);
+        Assert.Equal("Horizontal", Assert.IsType<NodeEnumValue>(profile.GetProperty("Slider", "orientation")!.DefaultValue).Value);
+        Assert.Equal("INVALID_PROPERTY_VALUE",
+            NodePropertyValidator.Validate(profile, "Select", "options", new NodeStringValue("a=One\na=Duplicate"))!.Code);
+    }
+
+    [Fact]
+    public void CombinationValidationProtectsRangesChoicesAndCalendarValues()
+    {
+        static NodeStructure Node(string kind, params (string Name, NodePropertyValue Value)[] properties) =>
+            new(Guid.NewGuid(), kind, [])
+            {
+                Properties = properties.ToImmutableSortedDictionary(item => item.Name, item => item.Value, StringComparer.Ordinal)
+            };
+
+        var badRange = Node("Slider", ("minimum", new NodeNumberValue(10)), ("maximum", new NodeNumberValue(5)));
+        var rangeError = VisualNodeProfile.ValidateControlCombination(profile, badRange)!;
+        Assert.Equal("maximum", rangeError.Property);
+
+        var badNumber = Node("NumericInput", ("minimum", new NodeNumberValue(0)), ("maximum", new NodeNumberValue(10)),
+            ("value", new NodeNumberValue(20)));
+        Assert.Equal("value", VisualNodeProfile.ValidateControlCombination(profile, badNumber)!.Property);
+
+        var badSelect = Node("Select", ("options", new NodeStringValue("one=One\ntwo=Two")),
+            ("value", new NodeStringValue("three")));
+        Assert.Equal("value", VisualNodeProfile.ValidateControlCombination(profile, badSelect)!.Property);
+
+        var badDate = Node("DatePicker", ("value", new NodeStringValue("2026-02-31")));
+        Assert.Equal("value", VisualNodeProfile.ValidateControlCombination(profile, badDate)!.Property);
+
+        var goodCombo = Node("ComboBox", ("options", new NodeStringValue("one=One")),
+            ("value", new NodeStringValue("custom")), ("allowCustom", new NodeBooleanValue(true)));
+        Assert.Null(VisualNodeProfile.ValidateControlCombination(profile, goodCombo));
+    }
+
+    [Fact]
+    public void PreviewSessionKeepsTypedValuesWithoutChangingLegacyStringContract()
+    {
+        var screen = Guid.NewGuid();
+        var text = Guid.NewGuid();
+        var number = Guid.NewGuid();
+        var boolean = Guid.NewGuid();
+        var option = Guid.NewGuid();
+        var date = Guid.NewGuid();
+        var time = Guid.NewGuid();
+        var color = Guid.NewGuid();
+        var definition = new PreviewDefinition([new(screen, [text, number, boolean, option, date, time, color])], [], [], [],
+            new(screen, null, null, TokenTheme.Light, new(800, 600)))
+        {
+            ValueKinds = new ReadOnlyDictionary<Guid, PreviewValueKind>(new Dictionary<Guid, PreviewValueKind>
+            {
+                [text] = PreviewValueKind.String,
+                [number] = PreviewValueKind.Number,
+                [boolean] = PreviewValueKind.Boolean,
+                [option] = PreviewValueKind.OptionId,
+                [date] = PreviewValueKind.Date,
+                [time] = PreviewValueKind.Time,
+                [color] = PreviewValueKind.Color
+            })
+        };
+
+        var session = PreviewSession.Start(definition)
+            .WithInput(text, "hello")
+            .WithInput(number, "1.25")
+            .WithInput(boolean, "true")
+            .WithInput(option, "stable-id")
+            .WithInput(date, "2026-11-29")
+            .WithInput(time, "17:30")
+            .WithInput(color, "#33669980");
+
+        Assert.IsType<PreviewStringValue>(session.TypedValues[text]);
+        Assert.Equal(1.25, Assert.IsType<PreviewNumberValue>(session.TypedValues[number]).Value);
+        Assert.True(Assert.IsType<PreviewBooleanValue>(session.TypedValues[boolean]).Value);
+        Assert.Equal("stable-id", Assert.IsType<PreviewOptionValue>(session.TypedValues[option]).Id);
+        Assert.IsType<PreviewDateValue>(session.TypedValues[date]);
+        Assert.IsType<PreviewTimeValue>(session.TypedValues[time]);
+        Assert.Equal("#33669980", Assert.IsType<PreviewColorValue>(session.TypedValues[color]).Value);
+        Assert.Equal("hello", session.Values[text]);
+        Assert.Equal("1.25", session.Values[number]);
+        Assert.Equal("true", session.Values[boolean]);
+
+        var absent = session.WithInput(option, null);
+        Assert.True(absent.TypedValues.ContainsKey(option));
+        Assert.Null(absent.TypedValues[option]);
+        Assert.Null(absent.Values[option]);
+        Assert.Throws<InvalidOperationException>(() => session.WithInput(number, "-"));
+        Assert.Throws<InvalidOperationException>(() => session.WithInput(date, "2026-02-31"));
+        Assert.Throws<InvalidOperationException>(() => session.WithInput(color, "#336699"));
+        Assert.Empty(session.Reset().Values);
+    }
+
+    [Fact]
+    public void SetDemoValueUsesTheTypedTargetKindAndResetRestoresInitialState()
+    {
+        var screen = Guid.NewGuid();
+        var checkbox = Guid.NewGuid();
+        var scenario = new PreviewScenario(Guid.NewGuid(), screen, checkbox, PreviewEvent.Change,
+            [new SetDemoValue(checkbox, "true")]);
+        var definition = new PreviewDefinition([new(screen, [checkbox])], [], [], [scenario],
+            new(screen, null, null, TokenTheme.Light, new(320, 240)))
+        {
+            ValueKinds = new ReadOnlyDictionary<Guid, PreviewValueKind>(
+                new Dictionary<Guid, PreviewValueKind> { [checkbox] = PreviewValueKind.Boolean })
+        };
+
+        var changed = PreviewSession.Start(definition).Trigger(checkbox, PreviewEvent.Change);
+        Assert.True(Assert.IsType<PreviewBooleanValue>(changed.TypedValues[checkbox]).Value);
+        Assert.Equal("true", changed.Values[checkbox]);
+        Assert.Empty(changed.Reset().Values);
+    }
+}
