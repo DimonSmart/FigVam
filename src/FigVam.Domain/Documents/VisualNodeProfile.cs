@@ -323,6 +323,38 @@ public sealed class VisualNodeProfile : INodeProfile
         return null;
     }
 
+    public static PreviewValueConstraint? DemoValueConstraint(INodeProfile profile, NodeStructure node,
+        IReadOnlyList<ScreenPropertyOverride>? overrides = null)
+    {
+        if (!profile.SupportsDemoValue(node.Kind)) return null;
+        NodePropertyValue? Effective(string name) =>
+            overrides?.LastOrDefault(item => item.NodeId == node.Id && item.Property == name)?.Value
+            ?? node.Properties.GetValueOrDefault(name) ?? profile.GetProperty(node.Kind, name)?.DefaultValue;
+        string TextValue(string name) => (Effective(name) as NodeStringValue)?.Value ?? "";
+        double NumberValue(string name) => (Effective(name) as NodeNumberValue)?.Value ?? 0;
+        bool FlagValue(string name) => (Effective(name) as NodeBooleanValue)?.Value == true;
+        IReadOnlySet<string> Options() => TextValue("options").Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Split('=', 2)[0].Trim()).Where(id => id.Length > 0)
+            .ToHashSet(StringComparer.Ordinal);
+
+        return node.Kind switch
+        {
+            "TextInput" => new(true),
+            "Checkbox" => new(false, FlagValue("allowIndeterminate")
+                ? new HashSet<string>(["true", "false", "indeterminate"], StringComparer.Ordinal)
+                : new HashSet<string>(["true", "false"], StringComparer.Ordinal)),
+            "RadioButton" or "Switch" => new(false,
+                new HashSet<string>(["true", "false"], StringComparer.Ordinal)),
+            "Select" => new(FlagValue("allowEmpty"), Options()),
+            "ComboBox" => new(true, FlagValue("allowCustom") ? null : Options()),
+            "Slider" or "NumericInput" => new(false, null, NumberValue("minimum"), NumberValue("maximum"), NumberValue("step")),
+            "ProgressBar" => new(false, null, NumberValue("minimum"), NumberValue("maximum")),
+            "DatePicker" or "TimePicker" => new(true),
+            "ColorPicker" => new(false),
+            _ => null
+        };
+    }
+
     private static NodeKindDefinition Kind(string name, NodeSemanticRole role, double width, double height,
         (string Name, NodePropertyDefinition Definition)[] properties,
         bool children = false, PreviewEvent[]? events = null, bool demoValue = false)
