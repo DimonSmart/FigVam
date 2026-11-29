@@ -141,6 +141,33 @@ public sealed class InteractiveControlTests
     }
 
     [Fact]
+    public void DemoValuesAreIndependentForDistinctReusableInstanceNodeIds()
+    {
+        var screen = Guid.NewGuid();
+        var firstInstance = Guid.NewGuid();
+        var secondInstance = Guid.NewGuid();
+        var definition = new PreviewDefinition([new(screen, [firstInstance, secondInstance])], [], [], [],
+            new(screen, null, null, TokenTheme.Light, new(320, 240)))
+        {
+            ValueKinds = new ReadOnlyDictionary<Guid, PreviewValueKind>(new Dictionary<Guid, PreviewValueKind>
+            {
+                [firstInstance] = PreviewValueKind.Boolean,
+                [secondInstance] = PreviewValueKind.Boolean
+            })
+        };
+
+        var session = PreviewSession.Start(definition)
+            .WithInput(firstInstance, "true")
+            .WithInput(secondInstance, "false");
+        Assert.Equal("true", session.Values[firstInstance]);
+        Assert.Equal("false", session.Values[secondInstance]);
+
+        var changed = session.WithInput(secondInstance, "true");
+        Assert.Equal("true", changed.Values[firstInstance]);
+        Assert.Equal("true", changed.Values[secondInstance]);
+    }
+
+    [Fact]
     public void ScenarioValidationRejectsTypedDemoValueMismatchBeforePreview()
     {
         var screen = Guid.NewGuid();
