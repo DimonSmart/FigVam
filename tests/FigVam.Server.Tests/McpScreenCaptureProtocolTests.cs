@@ -62,5 +62,18 @@ public sealed class McpScreenCaptureProtocolTests
         Assert.NotEqual(true, light.IsError);
         Assert.Equal("Light", light.StructuredContent!.Value.GetProperty("theme").GetString());
         Assert.NotEqual(true, (await Call("get_document")).IsError);
+
+        var scrollScreen = (await Call("create_screen", new { pageId, width = 160, height = 120, name = "Scroll" }))
+            .StructuredContent!.Value.GetProperty("screenId").GetGuid();
+        var frame = (await Call("create_node", new { parentId = scrollScreen, kind = "Frame", properties = new
+            { width = 100, height = 80, overflow = "ScrollBoth", scrollbarVisibility = "Hidden" } }))
+            .StructuredContent!.Value.GetProperty("nodeId").GetGuid();
+        var child = await Call("create_node", new { parentId = frame, kind = "Button", properties = new { x = 160, y = 140, text = "Outside" } });
+        Assert.NotEqual(true, child.IsError);
+        var scrollRevision = child.StructuredContent!.Value.GetProperty("revision").GetInt64();
+        var scrollCapture = await Call("render_screen", new { screenId = scrollScreen, revision = scrollRevision });
+        Assert.NotEqual(true, scrollCapture.IsError);
+        Assert.Single(scrollCapture.Content.OfType<ImageContentBlock>());
+        Assert.Equal(scrollRevision, (await Call("get_document")).StructuredContent!.Value.GetProperty("revision").GetInt64());
     }
 }
