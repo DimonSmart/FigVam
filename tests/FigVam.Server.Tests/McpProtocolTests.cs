@@ -46,6 +46,10 @@ public sealed class McpProtocolTests
         var tools = await mcp.ListToolsAsync();
         Assert.Contains(tools, t => t.Name == "get_document");
         Assert.Contains(tools, t => t.Name == "execute_batch");
+        Assert.Contains(tools, t => t.Name == "list_guides");
+        Assert.Contains(tools, t => t.Name == "create_guide");
+        Assert.Contains(tools, t => t.Name == "move_guide");
+        Assert.Contains(tools, t => t.Name == "delete_guide");
         Assert.Equal(tools.Count, tools.Select(t => t.Name).Distinct(StringComparer.Ordinal).Count());
         Task<JsonElement> Call(string name, object? args = null, bool error = false) => CallAsync(mcp, name, args, error);
         var doc = await Call("get_document");
@@ -93,6 +97,16 @@ public sealed class McpProtocolTests
         var screenResult = await Call("create_screen", new { pageId, width = 800, height = 600, name = "Sign in" });
         Assert.Equal(screenRevision + 1, screenResult.GetProperty("revision").GetInt64());
         var screenId = screenResult.GetProperty("screenId").GetGuid();
+        var guideRevision = (await Call("get_document")).GetProperty("revision").GetInt64();
+        var guide = await Call("create_guide", new { screenId, axis = "y", position = 25, expectedRevision = guideRevision });
+        var guideId = guide.GetProperty("guideId").GetGuid();
+        var listedGuide = (await Call("list_guides", new { screenId })).GetProperty("items")[0].GetProperty("guides")[0];
+        Assert.Equal(guideId, listedGuide.GetProperty("id").GetGuid());
+        Assert.Equal("y", listedGuide.GetProperty("axis").GetString());
+        await Call("move_guide", new { screenId, guideId, position = 50, expectedRevision = guideRevision + 1 });
+        Assert.Equal(50, (await Call("list_guides", new { screenId })).GetProperty("items")[0].GetProperty("guides")[0].GetProperty("position").GetDouble());
+        await Call("delete_guide", new { screenId, guideId, expectedRevision = guideRevision + 2 });
+        Assert.Equal(0, (await Call("list_guides", new { screenId })).GetProperty("items")[0].GetProperty("guides").GetArrayLength());
         Assert.Equal("Sign in", (await Call("get_screen", new { screenId })).GetProperty("items")[0].GetProperty("name").GetString());
         await Call("rename_screen", new { screenId, name = "Login" });
         await Call("resize_screen", new { screenId, width = 810, height = 610 });

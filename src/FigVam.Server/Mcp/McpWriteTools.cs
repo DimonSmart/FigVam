@@ -88,7 +88,7 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
 
     [McpServerTool(Name = "create_guide"), Description("Create a shared screen guide. Axis x is vertical, y is horizontal; position is in logical UI units.")]
     public Task<CallToolResult> CreateGuide(Guid screenId, string axis, double position, long expectedRevision, Guid? guideId = null, Guid? commandId = null, CancellationToken ct = default) =>
-        Run(commandId, id => handler.HandleAsync(new EditScreenGuidesCommand(DocumentId, id, screenId, expectedRevision, "create", [new(guideId ?? Guid.NewGuid(), axis, position)]), Actor, ct));
+        Run(commandId, id => handler.HandleAsync(new EditScreenGuidesCommand(DocumentId, id, screenId, expectedRevision, "create", [new(guideId ?? Guid.NewGuid(), axis, position)]), Actor, ct), "guideId");
 
     [McpServerTool(Name = "move_guide"), Description("Move a shared guide without changing its orientation.")]
     public Task<CallToolResult> MoveGuide(Guid screenId, Guid guideId, double position, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>

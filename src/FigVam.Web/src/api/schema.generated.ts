@@ -14866,6 +14866,13 @@ export interface components {
             /** Format: double */
             width: number | string;
         };
+        ScreenGuide: {
+            axis: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: double */
+            position: number | string;
+        };
         ScreenLayoutOverride: {
             /** Format: uuid */
             nodeId: string;
@@ -14890,13 +14897,6 @@ export interface components {
             screenId: string;
             /** Format: int32 */
             total: number | string;
-        };
-        ScreenGuide: {
-            axis: string;
-            /** Format: uuid */
-            id: string;
-            /** Format: double */
-            position: number | string;
         };
         ScreenPropertyOverride: {
             /** Format: uuid */

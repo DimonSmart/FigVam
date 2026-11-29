@@ -709,3 +709,7 @@ The web client owns authentication per application instance and uses prepared do
 ### Server-side Preview screenshots
 
 The MCP image tools use the pinned Microsoft.Playwright package. After building the server, install its matching Chromium once: `pwsh src/FigVam.Server/bin/Debug/net10.0/playwright.ps1 install chromium`. The same browser installation is used by Aspire. On Linux use `install --with-deps chromium` and run the application as an unprivileged user with Chromium sandbox support. See [MCP rendering configuration](docs/mcp.md).
+
+### Screen guides
+
+Manual horizontal and vertical guides are shared across collaborators and screen variants, survive reopening, and are copied with a duplicated screen. Add guides using the canvas toolbar, drag or use arrow keys to move them, and press Delete to remove them. Guide edits support Undo/Redo. Visibility and snapping are personal settings. Legacy browser guides migrate when an editor opens the screen; Preview and exported UI do not render guides.
