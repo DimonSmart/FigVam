@@ -86,6 +86,63 @@ public sealed class InteractiveControlTests
     }
 
     [Fact]
+    public void DemoValueConstraintsRespectOptionsRangesStepsAndScreenVariants()
+    {
+        var select = new NodeStructure(Guid.NewGuid(), "Select", [])
+        {
+            Properties = new Dictionary<string, NodePropertyValue>
+            {
+                ["options"] = new NodeStringValue("one=One\ntwo=Two"),
+                ["value"] = new NodeStringValue("one"),
+                ["allowEmpty"] = new NodeBooleanValue(false)
+            }.ToImmutableSortedDictionary(StringComparer.Ordinal)
+        };
+        var selectConstraint = VisualNodeProfile.DemoValueConstraint(profile, select)!;
+        Assert.IsType<PreviewOptionValue>(PreviewDemoValues.Parse(PreviewValueKind.OptionId, "two", selectConstraint));
+        Assert.Throws<InvalidOperationException>(() => PreviewDemoValues.Parse(PreviewValueKind.OptionId, "three", selectConstraint));
+        Assert.Throws<InvalidOperationException>(() => PreviewDemoValues.Parse(PreviewValueKind.OptionId, null, selectConstraint));
+
+        var slider = new NodeStructure(Guid.NewGuid(), "Slider", [])
+        {
+            Properties = new Dictionary<string, NodePropertyValue>
+            {
+                ["minimum"] = new NodeNumberValue(0),
+                ["maximum"] = new NodeNumberValue(10),
+                ["step"] = new NodeNumberValue(.5),
+                ["value"] = new NodeNumberValue(5)
+            }.ToImmutableSortedDictionary(StringComparer.Ordinal)
+        };
+        var baseConstraint = VisualNodeProfile.DemoValueConstraint(profile, slider)!;
+        Assert.Equal(4.5, Assert.IsType<PreviewNumberValue>(
+            PreviewDemoValues.Parse(PreviewValueKind.Number, "4.5", baseConstraint)).Value);
+        Assert.Throws<InvalidOperationException>(() => PreviewDemoValues.Parse(PreviewValueKind.Number, "4.25", baseConstraint));
+        Assert.Throws<InvalidOperationException>(() => PreviewDemoValues.Parse(PreviewValueKind.Number, "11", baseConstraint));
+
+        var variantId = Guid.NewGuid();
+        var variantConstraint = VisualNodeProfile.DemoValueConstraint(profile, slider,
+            [new(slider.Id, "step", new NodeNumberValue(.25))])!;
+        var screen = Guid.NewGuid();
+        var definition = new PreviewDefinition([new(screen, [slider.Id])], [new(variantId, screen)], [], [],
+            new(screen, variantId, null, TokenTheme.Light, new(320, 240)))
+        {
+            ValueKinds = new ReadOnlyDictionary<Guid, PreviewValueKind>(
+                new Dictionary<Guid, PreviewValueKind> { [slider.Id] = PreviewValueKind.Number }),
+            ValueConstraints = new ReadOnlyDictionary<Guid, PreviewValueConstraint>(
+                new Dictionary<Guid, PreviewValueConstraint> { [slider.Id] = baseConstraint }),
+            VariantValueConstraints = new ReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, PreviewValueConstraint>>(
+                new Dictionary<Guid, IReadOnlyDictionary<Guid, PreviewValueConstraint>>
+                {
+                    [variantId] = new ReadOnlyDictionary<Guid, PreviewValueConstraint>(
+                        new Dictionary<Guid, PreviewValueConstraint> { [slider.Id] = variantConstraint })
+                })
+        };
+        var variantSession = PreviewSession.Start(definition).WithInput(slider.Id, "4.25");
+        Assert.Equal("4.25", variantSession.Values[slider.Id]);
+        Assert.Throws<InvalidOperationException>(() => variantSession.Select(
+            definition.InitialSelection with { VariantId = null }).WithInput(slider.Id, "4.25"));
+    }
+
+    [Fact]
     public void PreviewSessionKeepsTypedValuesWithoutChangingLegacyStringContract()
     {
         var screen = Guid.NewGuid();
