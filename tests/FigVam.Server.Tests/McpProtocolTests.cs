@@ -552,6 +552,9 @@ public sealed class McpProtocolTests
         using var key = RSA.Create(2048);
         var config = ServerTestIdentity.Production(key);
         config["Storage__Directory"] = Path.Combine(Path.GetTempPath(), "figvam-mcp-roundtrip-" + Guid.NewGuid().ToString("N"));
+        // The expanded control catalog requires more than the production request budget.
+        // Keep rate-limit enforcement in its dedicated tests; this test verifies protocol round-trips.
+        config["RateLimiting__McpPermitLimit"] = "300";
         await using var server = new ServerProcess(config);
         await server.WaitUntilReadyAsync();
         using var user = server.CreateClient();
@@ -649,7 +652,7 @@ public sealed class McpProtocolTests
             }
         };
         var composite = await Token("type.fields", "Typography", fields, fields);
-        // Keep the two independent protocol cases below the production MCP rate limit.
+        // Keep token-expression and node-property protocol cases independent.
         if (tokenExpressionsOnly)
         {
             foreach (var id in new[] { color, width, family, weight, opacity, spacing, geometry, legacySpacing, alias, typography, composite })
