@@ -86,7 +86,7 @@ function bounds(value:unknown):Bounds {
   const v=requiredRecord(value);return{x:number(v.x),y:number(v.y),width:number(v.width),height:number(v.height)};
 }
 export function box(value:unknown):LayoutBox & {objectId:string} {
-  const v=requiredRecord(value);return{objectId:text(v.objectId),bounds:bounds(v.bounds),clip:v.clip==null?null:bounds(v.clip)};
+  const v=requiredRecord(value);return{objectId:text(v.objectId),bounds:bounds(v.bounds),clip:v.clip==null?null:bounds(v.clip),originX:v.originX==null?null:number(v.originX),originY:v.originY==null?null:number(v.originY)};
 }
 export function node(value:unknown):CanvasNode {
   const v=requiredRecord(value);

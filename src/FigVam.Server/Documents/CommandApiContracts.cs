@@ -74,6 +74,7 @@ public sealed class NodeEditOperation
 {
     public required string Action { get; init; }
     public required Guid NodeId { get; init; }
+    public Guid[]? NodeIds { get; init; }
     public Guid? ExpectedParentId { get; init; }
     public Guid? ParentId { get; init; }
     public int? Position { get; init; }

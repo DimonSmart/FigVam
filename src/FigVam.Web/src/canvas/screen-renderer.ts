@@ -193,10 +193,10 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     const parentBox = boxes.get(node.parentId);
     if (!parentBox) throw new Error('Отсутствует геометрия родительского слоя.');
     // A node's own clip is for descendants; only the inherited clip may clip its effect.
-    const rotation = value('rotation');
-    if (finite(rotation) && rotation % 360 !== 0) {
-      wrapper.style.transformOrigin = '0 0';
-      wrapper.style.transform = `rotate(${rotation}deg)`;
+    const rotation = value('rotation'), scale = value('transformScale');
+    wrapper.style.transformOrigin = `${box.originX ?? 0}px ${box.originY ?? 0}px`;
+    if ((finite(rotation) && rotation % 360 !== 0) || (finite(scale) && scale !== 1)) {
+      wrapper.style.transform = `rotate(${finite(rotation) ? rotation : 0}deg) scale(${finite(scale) ? scale : 1})`;
       rotated.add(id);
     }
     if (rotated.has(node.parentId)) rotated.add(id);
@@ -289,13 +289,19 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
           ' rgba(' + [rgba.red, rgba.green, rgba.blue, rgba.alpha / 255].join(', ') + ')';
       }
     }
-    wrapper.append(surface);
+    if (node.kind !== 'Group') wrapper.append(surface);
+    else {
+      wrapper.dataset.group = '';
+      // A structural wrapper must not intercept clicks in the gaps in Preview.
+      if (options.preview) wrapper.style.pointerEvents = 'none';
+    }
     parent.append(wrapper);
     // Clip descendants on a square host, independently of the rounded shadow caster.
     const childHost = document.createElement('div');
     childHost.className = 'visual-children';
     childHost.style.overflow = value('overflow') === 'Clip' ? 'clip' : 'visible';
     if (kind.canContainChildren) wrapper.append(childHost);
+    if (options.preview && node.kind === 'Group') childHost.style.pointerEvents = 'auto';
     elements.set(id, kind.canContainChildren ? childHost : wrapper);
   }
   return { root, images };
