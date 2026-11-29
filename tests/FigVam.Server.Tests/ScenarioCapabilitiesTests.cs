@@ -131,6 +131,22 @@ public sealed class ScenarioCapabilitiesTests
         var production = new ScenarioCapabilitiesQuery(new Access(), new Reader(state), new EmptyNodeProfile());
         Assert.Empty((await production.ReadAsync(doc, 4, source, null, screen, null, null, target, null, actor)).Response!.Actions);
     }
+    [Fact]
+    public async Task ProductionCapabilitiesRejectInvalidTypedDemoValues()
+    {
+        var doc = Guid.NewGuid(); var source = Guid.NewGuid(); var slider = Guid.NewGuid(); var screen = Guid.NewGuid();
+        var state = new DocumentState(new(doc, [], [new(screen, [source, slider], new(320, 240))],
+            [new(source, "Button", []), new(slider, "Slider", [])]), 4);
+        var query = new ScenarioCapabilitiesQuery(new Access(), new Reader(state), new VisualNodeProfile());
+        var actor = new DocumentActor("owner");
+        async Task<ScenarioCapabilitiesResponse> Read(string? value) =>
+            (await query.ReadAsync(doc, 4, source, null, screen, null, null, slider, value, actor)).Response!;
+
+        Assert.Contains("setDemoValue", (await Read(null)).Actions);
+        Assert.Contains("setDemoValue", (await Read("4.5")).Actions);
+        Assert.DoesNotContain("setDemoValue", (await Read("abc")).Actions);
+    }
+
     private sealed class DemoProfile(Guid target) : INodeProfile
     {
         public PortableUiProfileReference Identity => PortableUiProfileReference.Current;
