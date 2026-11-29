@@ -55,7 +55,8 @@ public sealed class ScenarioCapabilitiesQuery(IDocumentAuthorization authorizati
             {
                 try
                 {
-                    _ = PreviewDemoValues.Parse(PreviewDemoValues.KindForNode(demoNode.Kind) ?? PreviewValueKind.String, demoValue);
+                    _ = PreviewDemoValues.Parse(PreviewDemoValues.KindForNode(demoNode.Kind) ?? PreviewValueKind.String,
+                        demoValue, VisualNodeProfile.DemoValueConstraint(profile, demoNode));
                     actions.Add("setDemoValue");
                 }
                 catch (InvalidOperationException) { }
