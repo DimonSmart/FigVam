@@ -271,10 +271,10 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       button.type = 'button';
       button.dataset.controlKind = node.kind;
       const fallback = Boolean(value('checked'));
-      const initial: DemoValue = node.kind === 'Checkbox' && value('indeterminate') === true ? null : fallback;
+      const triState = node.kind === 'Checkbox' && value('allowIndeterminate') === true;
+      const initial: DemoValue = triState && value('indeterminate') === true ? null : fallback;
       const current = demo(options, id, initial);
-      let checked: boolean | null = node.kind === 'Checkbox' && current === null
-        ? null : demoBoolean(current, fallback);
+      let checked: boolean | null = triState && current === null ? null : demoBoolean(current, fallback);
       const group = string(value('group'));
       if (node.kind === 'RadioButton') {
         button.dataset.radioGroup = group;
@@ -304,7 +304,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
                 const otherId = other.dataset.controlNode; if (otherId) options.setDemo?.(otherId, false);
               }
             }
-          } else if (node.kind === 'Checkbox' && value('allowIndeterminate') === true)
+          } else if (triState)
             checked = checked === false ? true : checked === true ? null : false;
           else checked = !checked;
           paint(); options.setDemo?.(id, checked); triggerChange(options, kind, id);
