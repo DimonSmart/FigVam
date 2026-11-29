@@ -152,7 +152,8 @@ test('interactive controls share Design rendering and native Preview behavior', 
   await expect(time).toHaveValue('18:45');
   await expect(rgb).toHaveValue('#ff0000');
   await expect(alpha).toHaveValue('128');
-  await expect(toggle).toHaveCSS('background-color', 'rgb(96, 165, 250)');
+  await expect.poll(() => toggle.evaluate(element => getComputedStyle(element).getPropertyValue('--figvam-active-color').trim()))
+    .toBe('rgba(96, 165, 250, 1)');
 
   await page.getByRole('button', { name: 'Сбросить Preview', exact: true }).click();
   await expect(checkbox).toHaveAttribute('aria-checked', 'false');
