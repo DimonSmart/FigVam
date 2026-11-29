@@ -32,7 +32,8 @@ function formControl(element: Element): element is HTMLInputElement | HTMLTextAr
   return element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ||
     element instanceof HTMLSelectElement || element instanceof HTMLButtonElement;
 }
-const interactiveKinds = new Set(['Checkbox','RadioButton','Switch','Select','ComboBox','Slider','NumericInput','ProgressBar','DatePicker','TimePicker','ColorPicker']);
+const customInteractiveKinds = new Set(['Checkbox','RadioButton','Switch','Select','ComboBox','Slider','NumericInput','ProgressBar','DatePicker','TimePicker','ColorPicker']);
+const statefulKinds = new Set(['Button','TextInput',...customInteractiveKinds]);
 interface ChoiceOption { id: string; label: string }
 function choices(raw: unknown): ChoiceOption[] {
   if (typeof raw !== 'string') return [];
@@ -425,10 +426,10 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       surface = document.createElement('div');
       if (role === 'Text') surface.textContent = string(value('text'));
     }
-    if (options.preview && !interactiveKinds.has(node.kind) && (isInput(surface) || surface instanceof HTMLButtonElement))
+    if (options.preview && !customInteractiveKinds.has(node.kind) && (isInput(surface) || surface instanceof HTMLButtonElement))
       bindInteraction(surface, { id, events: kind.previewEvents, options });
     surface.className = 'visual-surface';
-    if (interactiveKinds.has(node.kind)) {
+    if (statefulKinds.has(node.kind)) {
       wrapper.dataset.control = node.kind;
       surface.dataset.designState = options.preview ? 'Default' : string(value('designState')) || 'Default';
       if (value('invalid') === true) surface.dataset.invalid = 'true';
