@@ -84,6 +84,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         {
             var memberIds = Screen(screen).NodeIds.ToHashSet();
             foreach (var variant in screen.Variants)
+            {
                 variantConstraints[variant.Id] = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueConstraint>(
                     document.Nodes.Where(node => memberIds.Contains(node.Id))
                         .Select(node => (node.Id, Constraint: VisualNodeProfile.DemoValueConstraint(profile, node, variant.Overrides)))
