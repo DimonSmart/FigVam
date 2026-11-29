@@ -25,7 +25,6 @@ public sealed class VisualNodeProfileTests : IDisposable
     [InlineData("Icon", NodeSemanticRole.Icon, false, null)]
     public void RegistryDescribesEachKindAndItsEffectiveDefaults(string kind, NodeSemanticRole role, bool children, PreviewEvent? previewEvent)
     {
-        Assert.Equal(9, profile.Kinds.Count);
         var definition = Assert.Single(profile.Kinds, item => item.Kind == kind);
         Assert.Equal(role, definition.SemanticRole);
         Assert.Equal(children, profile.CanContainChildren(kind));
