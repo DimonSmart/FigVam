@@ -70,7 +70,7 @@ public sealed class VisualNodeProfile : INodeProfile
             .. Typography(14, White),
             ("lineHeight", Number(1.25, 0.1, 10) with { DefaultValue = null }),
             .. Decoration(new(47, 87, 191), 0, Transparent, 6),
-            .. ControlState(new(47, 87, 191))
+            .. ControlState(new(47, 87, 191), new(40, 76, 168), new(33, 64, 143))
         ]),
         Kind("TextInput", NodeSemanticRole.TextInput, 220, 40, events: [PreviewEvent.Change, PreviewEvent.Submit], demoValue: true, properties:
         [
@@ -349,14 +349,15 @@ public sealed class VisualNodeProfile : INodeProfile
             Array.AsReadOnly(events ?? []), demoValue);
     }
 
-    private static (string, NodePropertyDefinition)[] ControlState(NodeColorValue active, bool focusByDefault = true) =>
+    private static (string, NodePropertyDefinition)[] ControlState(NodeColorValue active,
+        NodeColorValue? hover = null, NodeColorValue? pressed = null, bool focusByDefault = true) =>
     [
         ("enabled", Boolean(true)),
         ("invalid", Boolean(false)),
         ("designState", Options("Default", "Hover", "Pressed", "Focused", "Disabled", "Selected", "Invalid")),
         ("activeColor", Color(active)),
-        ("hoverBackgroundColor", Color(new(239, 243, 250))),
-        ("pressedBackgroundColor", Color(new(225, 232, 244))),
+        ("hoverBackgroundColor", Color(hover ?? new(239, 243, 250))),
+        ("pressedBackgroundColor", Color(pressed ?? new(225, 232, 244))),
         ("focusBorderColor", focusByDefault ? Color(active) : Color(active) with { DefaultValue = null }),
         ("focusBorderWidth", focusByDefault ? Length(2) : Length(2) with { DefaultValue = null }),
         ("invalidBorderColor", Color(new(190, 55, 55)))
