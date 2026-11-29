@@ -266,16 +266,59 @@ public sealed class VisualNodeProfile : INodeProfile
 
     private static NodeKindDefinition? Find(string? kind) => kind is null ? null : Registry.GetValueOrDefault(kind);
 
-    public static NodePropertyError? ValidateTextInputCombination(INodeProfile profile, NodeStructure node,
+    public sealed record ControlCombinationError(string Code, string Property, string Reason);
+
+    public static ControlCombinationError? ValidateControlCombination(INodeProfile profile, NodeStructure node,
         IReadOnlyList<ScreenPropertyOverride>? overrides = null)
     {
-        if (node.Kind != "TextInput") return null;
         NodePropertyValue? Effective(string name) =>
             overrides?.LastOrDefault(item => item.NodeId == node.Id && item.Property == name)?.Value
             ?? node.Properties.GetValueOrDefault(name) ?? profile.GetProperty(node.Kind, name)?.DefaultValue;
-        return Effective("inputType") is NodeEnumValue { Value: "Password" }
-            && Effective("multiline") is NodeBooleanValue { Value: true }
-            ? new("INVALID_PROPERTY_VALUE", "Password input cannot be multiline.") : null;
+        string Text(string name) => (Effective(name) as NodeStringValue)?.Value ?? "";
+        double NumberValue(string name) => (Effective(name) as NodeNumberValue)?.Value ?? 0;
+        bool Flag(string name) => (Effective(name) as NodeBooleanValue)?.Value == true;
+
+        if (node.Kind == "TextInput" && Effective("inputType") is NodeEnumValue { Value: "Password" }
+            && Effective("multiline") is NodeBooleanValue { Value: true })
+            return new("INVALID_PROPERTY_VALUE", "inputType", "Password input cannot be multiline.");
+
+        if (node.Kind is "Slider" or "NumericInput" or "ProgressBar")
+        {
+            var minimum = NumberValue("minimum");
+            var maximum = NumberValue("maximum");
+            var current = NumberValue("value");
+            if (!(minimum < maximum))
+                return new("INVALID_PROPERTY_VALUE", "maximum", "Maximum must be greater than minimum.");
+            if (current < minimum || current > maximum)
+                return new("INVALID_PROPERTY_VALUE", "value", "Initial value must be inside the configured range.");
+        }
+
+        if (node.Kind is "Select" or "ComboBox")
+        {
+            var options = Text("options").Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => line.Split('=', 2)[0].Trim()).Where(id => id.Length > 0).ToHashSet(StringComparer.Ordinal);
+            var selected = Text("value");
+            if (node.Kind == "Select" && selected.Length == 0 && !Flag("allowEmpty"))
+                return new("INVALID_PROPERTY_VALUE", "value", "Select requires an initial option when empty selection is disabled.");
+            if (selected.Length > 0 && !options.Contains(selected) && (node.Kind == "Select" || !Flag("allowCustom")))
+                return new("INVALID_PROPERTY_VALUE", "value", "Initial value must reference a declared option ID.");
+        }
+
+        if (node.Kind == "DatePicker")
+        {
+            var date = Text("value");
+            if (date.Length > 0 && !DateOnly.TryParseExact(date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out _))
+                return new("INVALID_PROPERTY_VALUE", "value", "Date value must be a valid calendar date in yyyy-MM-dd format.");
+        }
+        if (node.Kind == "TimePicker")
+        {
+            var time = Text("value");
+            if (time.Length > 0 && !TimeOnly.TryParse(time, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out _))
+                return new("INVALID_PROPERTY_VALUE", "value", "Time value must be a valid local time.");
+        }
+        return null;
     }
 
     private static NodeKindDefinition Kind(string name, NodeSemanticRole role, double width, double height,
