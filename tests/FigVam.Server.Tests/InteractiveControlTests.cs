@@ -110,7 +110,7 @@ public sealed class InteractiveControlTests
                 ["maximum"] = new NodeNumberValue(10),
                 ["step"] = new NodeNumberValue(.5),
                 ["value"] = new NodeNumberValue(5)
-            }.ToImmutableSortedDictionary(StringComparer.Ordinal)
+            }.ToImmutableSortedDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
         };
         var baseConstraint = VisualNodeProfile.DemoValueConstraint(profile, slider)!;
         Assert.Equal(4.5, Assert.IsType<PreviewNumberValue>(
