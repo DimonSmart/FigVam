@@ -42,7 +42,8 @@ public sealed record ScreenLayoutOverride(Guid NodeId, IReadOnlyDictionary<strin
 public sealed record ScreenLayoutResponse(Guid DocumentId, long Revision, Guid ScreenId,
     [property: System.ComponentModel.Description("Screen-local bounds and accumulated clipping rectangles in tree order, beginning with the screen itself.")]
     IReadOnlyList<LayoutBox> Boxes, IReadOnlyList<LayoutDiagnostic> Diagnostics, int Offset, int Limit, int Total,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ScreenLayoutOverride>? Overrides = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ScreenLayoutOverride>? Overrides = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<StructureItem>? RenderNodes = null);
 public sealed record ScreenLayoutQueryResult(string Code, ScreenLayoutResponse? Response = null);
 
 public interface IDocumentStructureQueries
@@ -82,13 +83,36 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 return new(invalid.Code);
             document = ScreenLayoutPreview.Project(document, screen, variant, query.DatasetId, selected!, overrides, diagnostics, query.Theme);
         }
+        IReadOnlyDictionary<Guid, NodeStructure>? renderNodes = null;
+        Dictionary<Guid, Guid>? renderParents = null;
+        if (query.Viewport is not null)
+        {
+            var projected = PreviewTreeProjection.Expand(document, query.ScreenId, profile, query.DatasetId, query.Theme, diagnostics);
+            if (!ReferenceEquals(projected, document))
+            {
+                document = projected;
+                renderNodes = document.Nodes.ToDictionary(n => n.Id);
+                renderParents = document.Screens.SelectMany(s => s.ChildIds.Select(id => (Child: id, Parent: s.Id)))
+                    .Concat(document.Nodes.SelectMany(n => n.ChildIds.Select(id => (Child: id, Parent: n.Id))))
+                    .ToDictionary(pair => pair.Child, pair => pair.Parent);
+                // Projected nodes already carry all effective values, including component and item overrides.
+                overrides.Clear();
+            }
+        }
         var layout = DocumentScreenLayout.Calculate(document, query.ScreenId, profile, query.Viewport, query.Theme);
         if (layout.Diagnostics is [{ Code: "SCREEN_NOT_FOUND" }]) return new("SCREEN_NOT_FOUND");
         var boxes = layout.Boxes.Skip(query.Offset).Take(query.Limit).ToArray();
         return new("OK", new(documentId, state.Revision, query.ScreenId, boxes,
             [.. layout.Diagnostics, .. diagnostics], query.Offset, query.Limit, layout.Boxes.Count,
             boxes.Where(box => overrides.ContainsKey(box.ObjectId))
-                .Select(box => new ScreenLayoutOverride(box.ObjectId, overrides[box.ObjectId])).ToArray()));
+                .Select(box => new ScreenLayoutOverride(box.ObjectId, overrides[box.ObjectId])).ToArray(),
+            renderNodes is null ? null : boxes.Where(box => renderNodes.ContainsKey(box.ObjectId)).Select(box =>
+            {
+                var node = renderNodes[box.ObjectId];
+                return new StructureItem(node.Id, "node", Kind: node.Kind, Properties: node.Properties,
+                    ChildCount: node.ChildIds.Count, Name: node.Name, ParentId: renderParents![node.Id],
+                    CanContainChildren: profile.CanContainChildren(node.Kind));
+            }).ToArray()));
     }
 
     public async Task<DocumentProfileQueryResult> ReadProfileAsync(Guid documentId, long? revision, DocumentActor actor,

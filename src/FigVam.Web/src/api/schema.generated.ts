@@ -14889,6 +14889,7 @@ export interface components {
             /** Format: int32 */
             offset: number | string;
             overrides?: null | components["schemas"]["ScreenLayoutOverride"][];
+            renderNodes?: null | components["schemas"]["StructureItem"][];
             /** Format: int64 */
             revision: number | string;
             /** Format: uuid */

@@ -29,7 +29,7 @@ interface InputContext {documentId:string|null;revision:number|null;screen?:Scre
 type Context=Omit<InputContext,'documentId'|'revision'|'screen'>&{documentId:string;revision:number;screen:Screen};
 interface Options {chrome:PreviewChrome;publishMode(next:boolean):void;element(id:string):HTMLElement;request:ApiClient;getContext():InputContext;closeInaccessibleDocument(status:number):void;onDesignChange():void}
 type Query=Record<string,string|number>;
-interface Page<T>{items:T[];diagnostics:Diagnostic[];overrides:{nodeId:string;properties:NodeProperties}[]}
+interface Page<T>{items:T[];diagnostics:Diagnostic[];overrides:{nodeId:string;properties:NodeProperties}[];renderNodes?:CanvasNode[]}
 function diagnostic(value:unknown):Diagnostic{const d=requiredRecord(value);return{objectId:text(d.objectId),property:text(d.property),message:text(d.message),code:text(d.code)};}
 function scenario(value:unknown):Scenario{const v=requiredRecord(value);return{nodeId:text(v.nodeId),event:number(v.event),actions:array(v.actions,a=>{const x=requiredRecord(a);return x.type==='setDemoValue'?{type:'setDemoValue',nodeId:text(x.nodeId)}:x.type==='resetPreview'?{type:'resetPreview'}:{type:'other'};})};}
 function playbackValue(value:unknown):Playback{const p=requiredRecord(value),selection=requiredRecord(p.selection);return{selection:{screenId:text(selection.screenId),datasetId:selection.datasetId==null?null:text(selection.datasetId),variantId:selection.variantId==null?null:text(selection.variantId)},overlays:array(p.overlays,text),values:Object.fromEntries(Object.entries(requiredRecord(p.values)).map(([id,v])=>[id,v==null?null:text(v)])),canGoBack:p.canGoBack===true};}
@@ -207,6 +207,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
 
   async function readPages<T>(path:string, params:Query, field:string, signal:AbortSignal,decode:(v:unknown)=>T):Promise<Page<T>> {
     let total:number;
+    let renderNodes:CanvasNode[]|undefined;
     const items:T[] = [], diagnostics:Diagnostic[] = [], overrides:Page<T>['overrides'] = [];
     do {
       const page = await readPath(path, { ...params, limit: 100, offset: items.length }, signal);
@@ -217,9 +218,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         throw new Error('Сервер вернул неполный список компонентов или геометрии.');
       if (!items.length) diagnostics.push(...array(page.diagnostics??[],diagnostic));
       items.push(...values.map(decode));
+      if (page.renderNodes != null) (renderNodes ??= []).push(...array(page.renderNodes,node));
       overrides.push(...array(page.overrides??[],value=>{const o=requiredRecord(value);return{nodeId:text(o.nodeId),properties:properties(o.properties)};}));
     } while (items.length < total);
-    return { items, diagnostics, overrides };
+    return { items, diagnostics, overrides, renderNodes };
   }
 
   function readResources() {
@@ -293,10 +295,11 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       readPages(`screens/${screen}/layout`, parameters ?? {}, 'boxes', signal,box),
       parameters ? readCached(screenScenarios, screen, () => readPages('scenarios', { screenId: screen }, 'items', currentSignal,scenario)) : null
     ]);
+    const orderedNodes = layout.renderNodes ?? structure.items;
     return {
       ...shared, screen, revision: currentContext().revision, scenarios: scenarios?.items ?? [], diagnostics: layout.diagnostics,
-      orderedNodes: structure.items,
-      nodes: new Map(structure.items.map(node => [node.id, {
+      orderedNodes,
+      nodes: new Map(orderedNodes.map(node => [node.id, {
         ...node, properties: { ...node.properties,
           ...(layout.overrides ?? []).find(item => item.nodeId === node.id)?.properties }
       }])),

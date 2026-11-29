@@ -73,6 +73,7 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                 var nodes = new List<StructureItem>();
                 var boxes = new List<LayoutBox>();
                 var overrides = new List<ScreenLayoutOverride>();
+                List<StructureItem>? renderNodes = null;
                 do
                 {
                     var page = await queries.QueryAsync(grant.DocumentId, new("nodes", Offset: nodes.Count, Limit: 100,
@@ -89,9 +90,11 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                     if (page.Response is not { } response) return new(page.Code);
                     boxes.AddRange(response.Boxes);
                     overrides.AddRange(response.Overrides ?? []);
+                    if (response.RenderNodes is not null) (renderNodes ??= []).AddRange(response.RenderNodes);
                     total = response.Total;
                     if (!response.Boxes.Any() && boxes.Count < total) return new("CAPTURE_FAILED");
                 } while (boxes.Count < total);
+                if (renderNodes is not null) nodes = renderNodes;
                 referenced.UnionWith(nodes.SelectMany(n => n.Properties?.Values ?? Enumerable.Empty<NodePropertyValue>())
                     .Concat(overrides.SelectMany(o => o.Properties.Values)).OfType<NodeAssetValue>().Select(v => v.AssetId));
                 surfaces.Add(new { screen = id, theme = theme.ToString(), nodes, boxes, overrides });
