@@ -27,7 +27,7 @@ async function connect(request, endpoint, token) {
   const toolNames = tools.map(t => t.name);
   expect(new Set(toolNames).size).toBe(toolNames.length);
   expect(toolNames).toEqual(expect.arrayContaining(['create_screen_variant', 'set_screen_variant_properties', 'remove_screen_variant_override',
-    'render_screen', 'get_node', 'get_screen_tree', 'simulate_preview']));
+    'render_screen', 'get_node', 'get_screen_tree', 'simulate_preview', 'list_guides', 'create_guide', 'move_guide', 'delete_guide']));
   const renderSchema = tools.find(t => t.name === 'render_screen').inputSchema;
   expect(renderSchema.properties.theme.anyOf[0].enum).toEqual(['Light', 'Dark']);
   expect(renderSchema.required).not.toContain('theme');

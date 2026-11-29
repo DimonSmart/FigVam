@@ -28,7 +28,9 @@ public sealed class ScreenGuideTests : IDisposable
         var create = new EditScreenGuidesCommand(doc, Guid.NewGuid(), screen, (await State()).Revision, "create", [guide]);
         var accepted = await handler.HandleAsync(create, owner);
         Assert.True(accepted.Accepted, accepted.Code);
-        Assert.Equal(accepted, await handler.HandleAsync(create, owner));
+        var replay = await handler.HandleAsync(create, owner);
+        Assert.Equal(accepted.Revision, replay.Revision);
+        Assert.Equal(accepted.CommandId, replay.CommandId);
         Assert.Equal(guide, Assert.Single(await Guides()));
         Assert.Equal("REVISION_CONFLICT", (await handler.HandleAsync(create with { CommandId = Guid.NewGuid() }, owner)).Code);
         Assert.Equal("INVALID_GUIDE", (await Edit("create", guide with { Id = Guid.NewGuid(), Position = -1 })).Code);

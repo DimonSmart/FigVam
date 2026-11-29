@@ -83,7 +83,7 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
   }
   function addGuide(axis:GuideAxis){const screen=getScreen();if(!screen||settings.guides.length>=128||!canEditGuides())return;
     const position=(axis==='x'?screen.dimensions.width:screen.dimensions.height)/2;
-    const id=crypto.randomUUID();submit('create',[{id,axis,position}],getRevision(),()=>guideElements.get(id)?.focus({preventScroll:true}));
+    const id=crypto.randomUUID();submit('create',[{id,axis,position}],getRevision(),()=>queueMicrotask(()=>guideElements.get(id)?.focus({preventScroll:true})));
   }
   function guideFromEvent(event:Event){const id=event.target instanceof HTMLElement?event.target.closest<HTMLElement>('[data-guide-id]')?.dataset.guideId:undefined;return settings.guides.find(guide=>guide.id===id);}
   guideHost.addEventListener('pointerdown',event=>{

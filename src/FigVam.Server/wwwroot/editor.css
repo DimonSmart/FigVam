@@ -156,3 +156,5 @@ p { line-height: 1.6; }
 .visual-node[data-group][data-selected] { outline: 1px solid #5288ff; }
 
 .group-context-menu { position:fixed; z-index:1000; display:grid; min-width:200px; padding:6px; background:var(--ui-base-background); border:1px solid var(--ui-base-accent); border-radius:5px; }
+
+#canvas-manual-guides[hidden],#canvas-manual-guides .canvas-manual-guide[hidden] {display:none;}

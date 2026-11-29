@@ -89,6 +89,7 @@ public sealed class McpTunnelProtocolTests
             Assert.Contains(discoveredTools, t => t.Name == "remove_screen_variant_override");
             Assert.Contains(discoveredTools, t => t.Name == "get_document");
             Assert.Contains(discoveredTools, t => t.Name == "create_page");
+            Assert.Contains(discoveredTools, t => t.Name == "list_guides");
             await Denied(mcp);
             var status = await alice.GetFromJsonAsync<JsonElement>(PathFor(a));
             Assert.True(status.GetProperty("tunnel").GetProperty("configured").GetBoolean());
@@ -171,6 +172,7 @@ public sealed class McpTunnelProtocolTests
             Assert.Contains(discoveredTools, t => t.Name == "remove_screen_variant_override");
             Assert.Contains(discoveredTools, t => t.Name == "get_document");
             Assert.Contains(discoveredTools, t => t.Name == "create_page");
+            Assert.Contains(discoveredTools, t => t.Name == "list_guides");
             await Denied(mcp);
             using var alice = AsUser(restarted, "alice");
             var status = await alice.GetFromJsonAsync<JsonElement>(PathFor(a));
