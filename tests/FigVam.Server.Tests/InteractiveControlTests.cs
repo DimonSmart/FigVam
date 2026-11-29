@@ -95,7 +95,7 @@ public sealed class InteractiveControlTests
                 ["options"] = new NodeStringValue("one=One\ntwo=Two"),
                 ["value"] = new NodeStringValue("one"),
                 ["allowEmpty"] = new NodeBooleanValue(false)
-            }.ToImmutableSortedDictionary(StringComparer.Ordinal)
+            }.ToImmutableSortedDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
         };
         var selectConstraint = VisualNodeProfile.DemoValueConstraint(profile, select)!;
         Assert.IsType<PreviewOptionValue>(PreviewDemoValues.Parse(PreviewValueKind.OptionId, "two", selectConstraint));
