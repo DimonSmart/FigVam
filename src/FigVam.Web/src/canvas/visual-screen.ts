@@ -2,7 +2,7 @@ import { inheritedLock } from './visual-geometry';
 import { DocumentFontRegistry } from './document-font-registry';
 import { loadPreviewFonts } from './preview-fonts';
 import { previewSurface } from './preview-surface';
-import { reconcileScreen, renderScreen, type RenderModel } from './screen-renderer.js';
+import { reconcileScreen, renderScreen, type DemoValue, type RenderModel } from './screen-renderer.js';
 import { resolvePropertyToken } from '../core/tokens/token-resolution';
 import { number, node, kind, box, properties, token, nodeProperty } from './render-model';
 import { requiredRecord, text, array, errorMessage, aborted } from '../api/decode';
@@ -53,7 +53,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   let context:Context|null=null,contextKey:string|null=null,controller:AbortController|null=null;
   let isPreview=false,triggers:PreviewTrigger[]=[],playback:Playback|null=null,playbackRequest:AbortController|null=null,resizeTimer:ReturnType<typeof setTimeout>|undefined;
   let activeScenarios:Scenario[]=[];
-  const inputValues=new Map<string,string>();
+  const inputValues=new Map<string,DemoValue>();
   const screenNodes=new Map<string,Promise<Page<CanvasNode>>>(),screenScenarios=new Map<string,Promise<Page<Scenario>>>(),assetUrls=new Map<string,Promise<string>>();
   let resources:Promise<Resources>|null=null,loadedResources:Resources|null=null;
   const fonts = new DocumentFontRegistry(async () => { throw new Error('No font asset loader'); });
@@ -312,9 +312,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     });
   }
 
-  function displayInput(id:string, initial:string) {
-    const entered=inputValues.get(id);if(entered!==undefined)return entered;
-    return playback && Object.hasOwn(playback.values, id) ? playback.values[id] ?? '' : initial;
+  function displayDemo(id:string, initial:DemoValue):DemoValue {
+    if(inputValues.has(id))return inputValues.get(id)??null;
+    return playback && Object.hasOwn(playback.values, id) ? playback.values[id] ?? null : initial;
   }
 
   function sizePreview() {
@@ -369,8 +369,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         if (!boxes.has(screen)) continue;
         const drawing = renderScreen({ ...(previewMode ? model : projected(model)), theme }, {
           preview: previewMode, trigger: (id, event) => acceptsInteraction() && trigger(id, event),
-          getInput: previewMode ? displayInput : undefined,
-          setInput: (id, value) => { if (acceptsInteraction()) inputValues.set(id, value); },
+          getDemo: previewMode ? displayDemo : undefined,
+          setDemo: (id, value) => { if (acceptsInteraction()) inputValues.set(id, value); },
           report: (node, property, message) => diagnostics.add(`${node.name || node.id} · ${property}: ${message}`)
         });
         if (previewMode) {
