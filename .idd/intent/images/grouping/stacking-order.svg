@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="352" viewBox="0 0 800 352" role="img" aria-labelledby="title description">
+  <title id="title">Порядок наложения несмежных слоёв</title>
+  <desc id="description">Group занимает место B, D перемещается выше C; остальные слои сохраняют относительный порядок.</desc>
+  <rect width="800" height="352" rx="12" fill="#f8fafc"/>
+  <g font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="15" fill="#172b44">
+    <text x="28" y="30" font-weight="650">До</text>
+    <text x="448" y="30" font-weight="650">После</text>
+    <path d="M 384 166 h 30 m -8 -8 l 8 8 -8 8" stroke="#61758c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <rect x="20" y="46" width="340" height="40" rx="7" fill="#fff" stroke="#d0d9e4"/>
+    <text x="40" y="71" >Layer A</text>
+    <rect x="20" y="94" width="340" height="40" rx="7" fill="#e2edff" stroke="#91b5ef"/>
+    <text x="40" y="119" font-weight="600">Layer B — выбран</text>
+    <rect x="20" y="142" width="340" height="40" rx="7" fill="#fff" stroke="#d0d9e4"/>
+    <text x="40" y="167" >Layer C</text>
+    <rect x="20" y="190" width="340" height="40" rx="7" fill="#e2edff" stroke="#91b5ef"/>
+    <text x="40" y="215" font-weight="600">Layer D — выбран</text>
+    <rect x="20" y="238" width="340" height="40" rx="7" fill="#fff" stroke="#d0d9e4"/>
+    <text x="40" y="263" >Layer E</text>
+    <rect x="440" y="46" width="340" height="40" rx="7" fill="#ffffff" stroke="#d0d9e4"/>
+    <text x="460" y="71" >Layer A</text>
+    <rect x="440" y="94" width="340" height="104" rx="7" fill="#e2edff" stroke="#91b5ef"/>
+<path d="M458 106 h6 l3 3 h10 v12 h-19 z" fill="none" stroke="#3268b2" stroke-width="1.5" stroke-linejoin="round"/>
+    <text x="487" y="123" font-weight="650">Group</text>
+    <path d="M476 135 v42 m0 -30 h14 m-14 30 h14" stroke="#8ba9d4" fill="none"/>
+    <text x="499" y="153" >Layer B</text>
+    <text x="499" y="183" >Layer D</text>
+    <rect x="440" y="206" width="340" height="40" rx="7" fill="#ffffff" stroke="#d0d9e4"/>
+    <text x="460" y="231" >Layer C</text>
+    <rect x="440" y="254" width="340" height="40" rx="7" fill="#ffffff" stroke="#d0d9e4"/>
+    <text x="460" y="279" >Layer E</text>
+    <text x="28" y="326" font-size="13" fill="#52667c">Верхние слои рисуются поверх нижних.</text>
+    <text x="448" y="326" font-size="13" fill="#52667c">D теперь находится выше C.</text>
+  </g>
+</svg>
