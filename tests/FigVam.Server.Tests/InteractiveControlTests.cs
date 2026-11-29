@@ -213,7 +213,11 @@ public sealed class InteractiveControlTests
 
         Assert.Contains(DocumentScenarioValidator.Validate(Document("not-a-number"), profile),
             error => error.Code == "INVALID_SCENARIO" && error.ReferenceId == slider);
-        Assert.Empty(DocumentScenarioValidator.Validate(Document("4.5"), profile));
+        Assert.Empty(DocumentScenarioValidator.Validate(Document("5"), profile));
+        Assert.Contains(DocumentScenarioValidator.Validate(Document("4.5"), profile),
+            error => error.Code == "INVALID_SCENARIO" && error.ReferenceId == slider);
+        Assert.Contains(DocumentScenarioValidator.Validate(Document("101"), profile),
+            error => error.Code == "INVALID_SCENARIO" && error.ReferenceId == slider);
     }
 
     [Fact]
