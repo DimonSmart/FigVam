@@ -258,6 +258,39 @@ public sealed class InteractiveControlTests
     }
 
     [Fact]
+    public void RadioGroupSelectionIsExclusiveForProgrammaticDemoChanges()
+    {
+        var screen = Guid.NewGuid();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var definition = new PreviewDefinition([new(screen, [first, second, other])], [], [], [],
+            new(screen, null, null, TokenTheme.Light, new(320, 240)))
+        {
+            ValueKinds = new ReadOnlyDictionary<Guid, PreviewValueKind>(new Dictionary<Guid, PreviewValueKind>
+            {
+                [first] = PreviewValueKind.Boolean,
+                [second] = PreviewValueKind.Boolean,
+                [other] = PreviewValueKind.Boolean
+            }),
+            RadioGroups = new ReadOnlyDictionary<Guid, string>(new Dictionary<Guid, string>
+            {
+                [first] = "shipping",
+                [second] = "shipping",
+                [other] = "billing"
+            })
+        };
+
+        var session = PreviewSession.Start(definition)
+            .WithInput(first, "true")
+            .WithInput(other, "true")
+            .WithInput(second, "true");
+        Assert.Equal("false", session.Values[first]);
+        Assert.Equal("true", session.Values[second]);
+        Assert.Equal("true", session.Values[other]);
+    }
+
+    [Fact]
     public void ScenarioValidationRejectsTypedDemoValueMismatchBeforePreview()
     {
         var screen = Guid.NewGuid();
