@@ -117,6 +117,12 @@ test('interactive controls share Design rendering and native Preview behavior', 
   await page.keyboard.press('ArrowDown');
   await expect(radioA).toHaveAttribute('aria-checked', 'false');
   await expect(radioB).toHaveAttribute('aria-checked', 'true');
+  await radioA.click();
+  await expect(radioA).toHaveAttribute('aria-checked', 'true');
+  await expect(radioB).toHaveAttribute('aria-checked', 'false');
+  await radioB.click();
+  await expect(radioB).toHaveAttribute('aria-checked', 'true');
+  await expect(radioA).toHaveAttribute('aria-checked', 'false');
 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
@@ -177,6 +183,8 @@ test('interactive controls share Design rendering and native Preview behavior', 
   for (const name of ['Checkbox','RadioButton','Switch','Select','ComboBox','Slider','NumericInput','ProgressBar','DatePicker','TimePicker','ColorPicker'])
     await expect.poll(() => kind.locator('option').evaluateAll(options => options.map(option => option.value))).toContain(name);
   await kind.selectOption('Checkbox');
+  await page.locator('#visual-parent').selectOption(f.screenId);
+  await expect(page.locator('#visual-add')).toBeEnabled();
   const added = page.waitForResponse(response => response.url().endsWith('/commands/add-node'));
   await page.getByRole('button', { name: 'Добавить элемент', exact: true }).click();
   const addedResponse = await added;
