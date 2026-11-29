@@ -223,6 +223,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
   const elements = new Map<string, DocumentFragment | HTMLElement>([[screen, root]]);
   const images: RenderImage[] = [];
   const rotated = new Set<string>();
+  const selectedRadioGroups = new Set<string>();
   for (const [id, node] of nodes) {
     const kind = kinds.get(node.kind);
     const box = boxes.get(id);
@@ -272,7 +273,13 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       let checked: boolean | null = demoBoolean(demo(options, id, fallback), fallback);
       if (node.kind === 'Checkbox' && value('indeterminate') === true && options.getDemo?.(id, null) == null) checked = null;
       const group = string(value('group'));
-      if (node.kind === 'RadioButton') button.dataset.radioGroup = group;
+      if (node.kind === 'RadioButton') {
+        button.dataset.radioGroup = group;
+        if (checked === true) {
+          if (selectedRadioGroups.has(group)) checked = false;
+          else selectedRadioGroups.add(group);
+        }
+      }
       const paint = () => {
         button.dataset.checked = checked === true ? 'true' : checked === null ? 'mixed' : 'false';
         button.setAttribute('aria-checked', checked === null ? 'mixed' : checked ? 'true' : 'false');
