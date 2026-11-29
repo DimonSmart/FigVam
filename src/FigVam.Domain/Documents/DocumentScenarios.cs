@@ -81,7 +81,8 @@ public static class DocumentScenarioValidator
                         {
                             try
                             {
-                                _ = PreviewDemoValues.Parse(PreviewDemoValues.KindForNode(target.Kind) ?? PreviewValueKind.String, a.Value);
+                                _ = PreviewDemoValues.Parse(PreviewDemoValues.KindForNode(target.Kind) ?? PreviewValueKind.String,
+                                    a.Value, VisualNodeProfile.DemoValueConstraint(profile, target));
                             }
                             catch (InvalidOperationException error)
                             {
