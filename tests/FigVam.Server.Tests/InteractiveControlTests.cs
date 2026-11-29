@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
+using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
 using FigVam.Domain.Preview;
 using FigVam.Domain.Tokens;
@@ -138,6 +139,38 @@ public sealed class InteractiveControlTests
         Assert.Throws<InvalidOperationException>(() => session.WithInput(date, "2026-02-31"));
         Assert.Throws<InvalidOperationException>(() => session.WithInput(color, "#336699"));
         Assert.Empty(session.Reset().Values);
+    }
+
+    [Fact]
+    public void InteractiveControlPropertiesWorkWithComponentParametersVariantsAndIndependentInstances()
+    {
+        var root = Guid.NewGuid();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var screen = Guid.NewGuid();
+        var parameter = new ComponentParameter(Guid.NewGuid(), "Checked", ComponentParameterType.Bool, new ComponentBool(false));
+        var selected = new ComponentVariant(Guid.NewGuid(), "Selected", ComponentVariantKind.Selected, null,
+            new Dictionary<Guid, ComponentValue> { [parameter.Id] = new ComponentBool(true) });
+        var definition = new ComponentDefinition(Guid.NewGuid(), "Reusable checkbox", "", root, [parameter], [], [selected])
+        {
+            Bindings = [new(parameter.Id, root, "checked")]
+        };
+        var document = new DocumentStructure(Guid.NewGuid(), [new(Guid.NewGuid(), [screen])],
+            [new(screen, [root, first, second], new(320, 240))],
+            [new(root, "Checkbox", []), new(first, "Checkbox", []), new(second, "Checkbox", [])]);
+        var model = new ComponentModel(document, [definition],
+            [
+                new(first, definition.Id, selected.Id, new Dictionary<Guid, ComponentValue>(),
+                    new Dictionary<Guid, IReadOnlyList<Guid>>()),
+                new(second, definition.Id, null, new Dictionary<Guid, ComponentValue>(),
+                    new Dictionary<Guid, IReadOnlyList<Guid>>())
+            ], [], []);
+
+        Assert.Empty(ComponentValidator.Validate(model, profile));
+        Assert.Equal(new NodeBooleanValue(true),
+            ComponentOperations.Resolve(model, first, profile).Nodes.Single().Properties["checked"]);
+        Assert.Equal(new NodeBooleanValue(false),
+            ComponentOperations.Resolve(model, second, profile).Nodes.Single().Properties["checked"]);
     }
 
     [Fact]
