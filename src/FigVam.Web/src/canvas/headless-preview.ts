@@ -26,7 +26,7 @@ try {
     const model = readRenderModel({ ...surface, assets: snapshot.assets, tokens: snapshot.tokens, kinds: snapshot.kinds });
     const drawing = renderScreen({ ...model, fontFamilies }, {
       preview: true, report() {},
-      getInput: (id, fallback) => Object.hasOwn(values, id) ? (values[id] == null ? '' : text(values[id])) : fallback
+      getDemo: (id, fallback) => Object.hasOwn(values, id) ? (values[id] == null ? null : text(values[id])) : fallback
     });
     host.append(previewSurface(model, drawing.root, index === surfaces.length - 1));
     for (const { assetId, surface } of drawing.images) {
