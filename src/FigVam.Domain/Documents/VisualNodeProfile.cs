@@ -93,6 +93,107 @@ public sealed class VisualNodeProfile : INodeProfile
             ("lineHeight", Number(1.25, 0.1, 10) with { DefaultValue = null }),
             .. Decoration(White, 1, Outline, 6)
         ]),
+        Kind("Checkbox", NodeSemanticRole.Button, 180, 36, events: [PreviewEvent.Change], demoValue: true, properties:
+        [
+            ("text", String("Checkbox")),
+            ("checked", Boolean(false)),
+            ("allowIndeterminate", Boolean(false)),
+            ("indeterminate", Boolean(false)),
+            .. Typography(14, Ink),
+            .. Decoration(White, 1, Outline, 6),
+            .. ControlState(new(47, 87, 191))
+        ]),
+        Kind("RadioButton", NodeSemanticRole.Button, 180, 36, events: [PreviewEvent.Change], demoValue: true, properties:
+        [
+            ("text", String("Radio option")),
+            ("group", String("group") with { Pattern = @"^[^\s].{0,127}$" }),
+            ("checked", Boolean(false)),
+            .. Typography(14, Ink),
+            .. Decoration(White, 1, Outline, 18),
+            .. ControlState(new(47, 87, 191))
+        ]),
+        Kind("Switch", NodeSemanticRole.Button, 72, 36, events: [PreviewEvent.Change], demoValue: true, properties:
+        [
+            ("text", String("")),
+            ("checked", Boolean(false)),
+            .. Typography(14, Ink),
+            .. Decoration(new(220, 224, 230), 1, Outline, 18),
+            .. ControlState(new(47, 87, 191))
+        ]),
+        Kind("Select", NodeSemanticRole.TextInput, 220, 40, events: [PreviewEvent.Change], demoValue: true, properties:
+        [
+            ("options", ChoiceOptions()),
+            ("value", String("")),
+            ("placeholder", String("Select…")),
+            ("allowEmpty", Boolean(true)),
+            .. Typography(14, Ink),
+            .. Decoration(White, 1, Outline, 6),
+            .. ControlState(new(47, 87, 191))
+        ]),
+        Kind("ComboBox", NodeSemanticRole.TextInput, 220, 40, events: [PreviewEvent.Change, PreviewEvent.Submit], demoValue: true, properties:
+        [
+            ("options", ChoiceOptions()),
+            ("value", String("")),
+            ("placeholder", String("Search…")),
+            ("allowCustom", Boolean(false)),
+            .. Typography(14, Ink),
+            .. Decoration(White, 1, Outline, 6),
+            .. ControlState(new(47, 87, 191))
+        ]),
+        Kind("Slider", NodeSemanticRole.TextInput, 220, 36, events: [PreviewEvent.Change], demoValue: true, properties:
+        [
+            ("minimum", Number(0, -MaxGeometry, MaxGeometry)),
+            ("maximum", Number(100, -MaxGeometry, MaxGeometry)),
+            ("step", Number(1, 0.000001, MaxGeometry)),
+            ("value", Number(50, -MaxGeometry, MaxGeometry)),
+            ("orientation", Options("Horizontal", "Vertical")),
+            ("trackColor", Color(new(214, 220, 230))),
+            .. ControlState(new(47, 87, 191))
+        ]),
+        Kind("NumericInput", NodeSemanticRole.TextInput, 160, 40, events: [PreviewEvent.Change, PreviewEvent.Submit], demoValue: true, properties:
+        [
+            ("minimum", Number(0, -MaxGeometry, MaxGeometry)),
+            ("maximum", Number(100, -MaxGeometry, MaxGeometry)),
+            ("step", Number(1, 0.000001, MaxGeometry)),
+            ("value", Number(0, -MaxGeometry, MaxGeometry)),
+            ("placeholder", String("")),
+            .. Typography(14, Ink),
+            .. Decoration(White, 1, Outline, 6),
+            .. ControlState(new(47, 87, 191))
+        ]),
+        Kind("ProgressBar", NodeSemanticRole.Container, 220, 16, demoValue: true, properties:
+        [
+            ("minimum", Number(0, -MaxGeometry, MaxGeometry)),
+            ("maximum", Number(100, -MaxGeometry, MaxGeometry)),
+            ("value", Number(50, -MaxGeometry, MaxGeometry)),
+            ("indeterminate", Boolean(false)),
+            ("trackColor", Color(new(214, 220, 230))),
+            ("activeColor", Color(new(47, 87, 191))),
+            ("invalid", Boolean(false)),
+            ("designState", Options("Default", "Invalid"))
+        ]),
+        Kind("DatePicker", NodeSemanticRole.TextInput, 180, 40, events: [PreviewEvent.Change], demoValue: true, properties:
+        [
+            ("value", String("") with { Pattern = @"^(?:|\d{4}-\d{2}-\d{2})$" }),
+            .. Typography(14, Ink),
+            .. Decoration(White, 1, Outline, 6),
+            .. ControlState(new(47, 87, 191))
+        ]),
+        Kind("TimePicker", NodeSemanticRole.TextInput, 160, 40, events: [PreviewEvent.Change], demoValue: true, properties:
+        [
+            ("value", String("") with { Pattern = @"^(?:|\d{2}:\d{2}(?::\d{2}(?:\.\d{1,7})?)?)$" }),
+            .. Typography(14, Ink),
+            .. Decoration(White, 1, Outline, 6),
+            .. ControlState(new(47, 87, 191))
+        ]),
+        Kind("ColorPicker", NodeSemanticRole.TextInput, 190, 40, events: [PreviewEvent.Change], demoValue: true, properties:
+        [
+            ("value", String("#2F57BFFF") with { Pattern = "^#[0-9A-Fa-f]{8}$" }),
+            ("showAlpha", Boolean(true)),
+            .. Typography(14, Ink),
+            .. Decoration(White, 1, Outline, 6),
+            .. ControlState(new(47, 87, 191))
+        ]),
         Kind("Image", NodeSemanticRole.Image, 160, 120, properties:
         [
             ("asset", new(NodePropertyType.Asset) { Required = true }),
@@ -202,6 +303,37 @@ public sealed class VisualNodeProfile : INodeProfile
         return new(name, role, children, all.ToFrozenDictionary(pair => pair.Name, pair => pair.Definition, StringComparer.Ordinal),
             Array.AsReadOnly(events ?? []), demoValue);
     }
+
+    private static (string, NodePropertyDefinition)[] ControlState(NodeColorValue active) =>
+    [
+        ("enabled", Boolean(true)),
+        ("invalid", Boolean(false)),
+        ("designState", Options("Default", "Hover", "Pressed", "Focused", "Disabled", "Selected", "Invalid")),
+        ("activeColor", Color(active)),
+        ("hoverBackgroundColor", Color(new(239, 243, 250))),
+        ("pressedBackgroundColor", Color(new(225, 232, 244))),
+        ("focusBorderColor", Color(active)),
+        ("invalidBorderColor", Color(new(190, 55, 55)))
+    ];
+
+    private static NodePropertyDefinition ChoiceOptions() =>
+        String("one=Option 1\ntwo=Option 2") with
+        {
+            ValidateValue = value =>
+            {
+                var text = ((NodeStringValue)value).Value;
+                if (text.Length == 0) return null;
+                var ids = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var line in text.Split('\n'))
+                {
+                    var separator = line.IndexOf('=');
+                    if (separator <= 0 || separator == line.Length - 1) return "Each option must use id=Label on its own line.";
+                    var id = line[..separator].Trim();
+                    if (id.Length is < 1 or > 128 || !ids.Add(id)) return "Option IDs must be unique and 1-128 characters.";
+                }
+                return null;
+            }
+        };
 
     private static (string, NodePropertyDefinition)[] Decoration(NodeColorValue background, double borderWidth,
         NodeColorValue border, double radius) =>
