@@ -6,7 +6,7 @@ const option = value => ({ type: 'enum', value });
 const geometry = (x, y, width, height) => ({ x: number(x), y: number(y), width: number(width), height: number(height) });
 const visual = id => `[data-visual-node="${id}"]`;
 
-async function openCanvas(page, request, extraNodes = 0) {
+async function openCanvas(page, request, extraNodes = 0, emptyVariant = false) {
   const documentId = randomUUID(), pageId = randomUUID(), screen = randomUUID();
   const base = `/api/v1/documents/${documentId}`, headers = { Authorization: `Bearer ${bearer}` };
   async function post(path, data) {
@@ -31,8 +31,10 @@ async function openCanvas(page, request, extraNodes = 0) {
     await node(screen, 'Text', geometry(390 + (i % 8) * 12, 110 + Math.floor(i / 8) * 15, 9, 9));
   const stack = await node(screen, 'Frame', { ...geometry(250, 35, 110, 120), layout: option('Vertical') });
   const stackChild = await node(stack, 'Text', geometry(20, 18, 80, 30));
-  const layout = async () => {
-    const response = await request.get(`${base}/screens/${screen}/layout`, { headers });
+  const variantId = emptyVariant ? randomUUID() : null;
+  if (variantId) await command('add-screen-variant', { screenId: screen, variantId, name: 'Empty variant' });
+  const layout = async (variant = null) => {
+    const response = await request.get(`${base}/screens/${screen}/layout${variant ? '?variantId=' + variant : ''}`, { headers });
     expect(response.ok(), await response.text()).toBeTruthy();
     return response.json();
   };
@@ -44,7 +46,7 @@ async function openCanvas(page, request, extraNodes = 0) {
   await expect(page.locator(`#screen-boundary ${visual(child)}`)).toBeVisible();
   await page.locator('#actual-size').click();
   await expect(page.locator('#connection-status')).toContainText('Подключено', { timeout: 15000 });
-  return { frame, child, cover, stack, stackChild, layout, command, path: '**/commands/set-node-properties' };
+  return { frame, child, cover, stack, stackChild, variantId, layout, command, base, headers, path: '**/commands/set-node-properties' };
 }
 
 async function point(locator, fractionX = 0.5, fractionY = 0.5) {
@@ -311,4 +313,73 @@ test('moving one layer in a populated screen never recreates unrelated nodes', a
         `#screen-boundary [data-visual-node="${el.dataset.visualNode}"]`) !== el).length
     };
   })).toEqual({ count: 41, detached: 0 });
+});
+
+test('atomic node edit batch moves two nodes, rolls back on failure, and supports undo and redo', async ({ page, request }) => {
+  const { frame, child, cover, layout, command, base, headers } = await openCanvas(page, request);
+  const original = await layout();
+  const edits = [
+    { action: 'set', nodeId: child, expectedParentId: frame, properties: { x: number(35) } },
+    { action: 'set', nodeId: cover, expectedParentId: frame, properties: { x: number(45) } }
+  ];
+  await command('edit-nodes', { expectedRevision: original.revision, operations: edits });
+  const moved = await layout();
+  expect(moved.revision).toBe(original.revision + 1);
+  expect(nodeBounds(moved, child).x).toBe(nodeBounds(original, child).x + 15);
+  expect(nodeBounds(moved, cover).x).toBe(nodeBounds(original, cover).x + 25);
+  const rejected = await request.post(base + '/commands/edit-nodes', { headers, data: {
+    commandId: randomUUID(), expectedRevision: moved.revision, operations: [
+      { ...edits[0], properties: { x: number(99) } },
+      { ...edits[1], nodeId: randomUUID() }
+    ]
+  }});
+  expect(rejected.ok()).toBeFalsy();
+  expect(await layout()).toEqual(moved);
+  await command('undo', {});
+  const undone = await layout();
+  expect(nodeBounds(undone, child)).toEqual(nodeBounds(original, child));
+  expect(nodeBounds(undone, cover)).toEqual(nodeBounds(original, cover));
+  await command('redo', {});
+  const redone = await layout();
+  expect(nodeBounds(redone, child)).toEqual(nodeBounds(moved, child));
+  expect(nodeBounds(redone, cover)).toEqual(nodeBounds(moved, cover));
+});
+
+test('modifier selection on canvas is mirrored in the layer tree', async ({ page, request }) => {
+  const { child, cover } = await openCanvas(page, request);
+  const a = await point(page.locator(visual(child)), 0.75, 0.75);
+  const b = await point(page.locator(visual(cover)));
+  await page.mouse.click(a.x, a.y);
+  await page.keyboard.down('Control');
+  await page.mouse.click(b.x, b.y);
+  await page.keyboard.up('Control');
+  for (const id of [child, cover]) {
+    await expect(page.locator(visual(id))).toHaveAttribute('data-selected', 'true');
+    await expect(page.locator('#layers [data-id="' + id + '"]')).toHaveAttribute('aria-selected', 'true');
+  }
+});
+
+test('grouping with an empty saved variant preserves base and inherited geometry in one revision', async ({ page, request }) => {
+  const { child, cover, variantId, layout, command } = await openCanvas(page, request, 0, true);
+  const before = await layout(), variantBefore = await layout(variantId);
+  const a = await point(page.locator(visual(child)), 0.75, 0.75);
+  const b = await point(page.locator(visual(cover)));
+  await page.mouse.click(a.x, a.y);
+  await page.keyboard.down('Control');
+  await page.mouse.click(b.x, b.y);
+  await page.keyboard.up('Control');
+  const group = page.getByRole('button', { name: 'Сгруппировать', exact: true });
+  await expect(group).toBeEnabled();
+  await group.click();
+  await expect(page.locator('#canvas-edit-status')).toHaveText('Геометрия сохранена.');
+  const grouped = await layout(), variantGrouped = await layout(variantId);
+  expect(grouped.revision).toBe(before.revision + 1);
+  expect(grouped.boxes).toHaveLength(before.boxes.length + 1);
+  for (const id of [child, cover]) {
+    expect(nodeBounds(grouped, id)).toEqual(nodeBounds(before, id));
+    expect(nodeBounds(variantGrouped, id)).toEqual(nodeBounds(variantBefore, id));
+  }
+  await command('undo', {});
+  expect((await layout()).boxes).toEqual(before.boxes);
+  expect((await layout(variantId)).boxes).toEqual(variantBefore.boxes);
 });

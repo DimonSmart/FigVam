@@ -24,7 +24,8 @@ async function connect(request, endpoint, token) {
   protocolVersion = initialized.protocolVersion;
   await rpc('notifications/initialized', {}, true);
   const tools = (await rpc('tools/list', {})).tools;
-  expect(tools).toHaveLength(42);
+  expect(tools.map(t => t.name)).toEqual(expect.arrayContaining(['create_screen_variant', 'set_screen_variant_properties', 'remove_screen_variant_override']));
+  expect(tools).toHaveLength(45);
   const renderSchema = tools.find(t => t.name === 'render_screen').inputSchema;
   expect(renderSchema.properties.theme.anyOf[0].enum).toEqual(['Light', 'Dark']);
   expect(renderSchema.required).not.toContain('theme');
@@ -71,9 +72,9 @@ async function grant(page) {
       return config.mcpServers.figvam.url === endpoint && config.mcpServers.figvam.headers.Authorization === 'Bearer ' + token;
     } catch { return false; }
   }).toBe(true);
-  await page.getByRole('button', { name: 'Показать', exact: true }).click();
+  await page.locator('#mcp-access-menu').getByRole('button', { name: 'Показать', exact: true }).click();
   await expect(secret).toHaveAttribute('type', 'text');
-  await page.getByRole('button', { name: 'Скрыть', exact: true }).click();
+  await page.locator('#mcp-access-menu').getByRole('button', { name: 'Скрыть', exact: true }).click();
   await page.locator('#mcp-access-menu summary').click();
   await expect(secret).toHaveCount(0);
   return { token, endpoint };

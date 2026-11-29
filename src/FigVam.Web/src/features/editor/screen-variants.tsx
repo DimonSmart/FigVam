@@ -8,9 +8,9 @@ import type { ApiClient } from '../../api/api-client';
 import { requiredRecord, text, page, aborted, errorMessage } from '../../api/decode';
 import type { components } from '../../api/schema.generated';
 type VariantCommand=components['schemas']['AddScreenVariantRequest'];
-interface Variant {id:string;name:string}
+interface Variant {id:string;name:string;empty:boolean}
 interface Workspace { isEditorVisible(): boolean; documentId:string|null;documentRole:string|null;selectedScreen:string|null;revision:number|null;catalogRevision:number|null;token:string|null;navigationEpoch:number}
-interface Options {model:ReturnType<typeof createScreenVariantsModel>;element(id:string):HTMLElement;request:ApiClient;refreshPages():Promise<unknown>;onSelectionChanged?():void;pageSize:number;workspace:Workspace}
+interface Options {model:ReturnType<typeof createScreenVariantsModel>;element(id:string):HTMLElement;request:ApiClient;refreshPages():Promise<unknown>;onSelectionChanged?():void;onStructureAvailabilityChanged?():void;pageSize:number;workspace:Workspace}
 interface Operation {body:VariantCommand;mutation:DocumentCommandOperation;selectionEpoch:number;state:'ready'|'pending'|'uncertain'|'sync'}
 interface State {items:Variant[];status:string;error:string;retry:boolean;offset:number;total:number;formKey:number;hasBase:boolean}
 const initial=():State=>({items:[],status:'Выберите экран.',error:'',retry:false,offset:0,total:0,formKey:0,hasBase:false});
@@ -30,9 +30,10 @@ function View({state,selected,editable,enabled,op,pageSize,select,create,retry,r
   </>;
 }
 export function createScreenVariantsModel(){return createViewModel(View);}
-export function createScreenVariants({model,element,request,refreshPages,onSelectionChanged,pageSize,workspace}:Options){
+export function createScreenVariants({model,element,request,refreshPages,onSelectionChanged,onStructureAvailabilityChanged,pageSize,workspace}:Options){
   const operations=new Map<string,Operation>();
   let readController:AbortController|null=null,selectionEpoch=0;
+  let checkedRevision:number|null=null,structureSafe=false;
   let state=initial(),generation=0,screenId:string|null=null,selected:string|null=null,commandError:{key:string;message:string}|null=null;
   const key=(doc:string|null,screen:string|null)=>doc+'/'+screen;
   const currentKey=()=>key(workspace.documentId,workspace.selectedScreen);
@@ -45,12 +46,14 @@ export function createScreenVariants({model,element,request,refreshPages,onSelec
       move:delta=>{state.offset=Math.max(0,state.offset+delta*pageSize);void load();}});
   }
   function selectVariant(id:string|null){if(id===selected)return;selectionEpoch++;selected=id;render();onSelectionChanged?.();}
-  function reset(){readController?.abort();readController=null;generation++;selectionEpoch++;screenId=null;commandError=null;state={...initial(),formKey:state.formKey+1};if(selected!==null)selectVariant(null);else render();}
+  function reset(){checkedRevision=null;structureSafe=false;readController?.abort();readController=null;generation++;selectionEpoch++;screenId=null;commandError=null;state={...initial(),formKey:state.formKey+1};if(selected!==null)selectVariant(null);else render();}
   async function load():Promise<void>{
     readController?.abort();const controller=new AbortController();readController=controller;
     const screen=workspace.selectedScreen,doc=workspace.documentId,revision=workspace.revision,catalogRevision=workspace.catalogRevision,current=++generation;
     if(screenId!==screen){state.offset=state.total=0;screenId=screen;commandError=null;selectVariant(null);}
+    checkedRevision=null;structureSafe=false;
     render({items:[],hasBase:false,error:'',retry:false});
+    onStructureAvailabilityChanged?.();
     if(!screen||!doc||revision===null||!Number.isSafeInteger(revision)){render({status:'Выберите экран.'});return;}
     const valid=()=>!controller.signal.aborted&&current===generation&&doc===workspace.documentId&&screen===workspace.selectedScreen&&catalogRevision===workspace.catalogRevision;
     render({status:'Загрузка вариантов…'});
@@ -58,9 +61,12 @@ export function createScreenVariants({model,element,request,refreshPages,onSelec
       const response=requiredRecord(await request('/api/v1/documents/'+encodeURIComponent(doc)+'/screens/'+encodeURIComponent(screen)+'/variants?revision='+revision+'&offset='+state.offset+'&limit='+pageSize,{},controller.signal,valid));
       if(!valid())return;
       if(response.revision!==revision||text(response.screenId).toLowerCase()!==screen.toLowerCase()||text(response.documentId).toLowerCase()!==doc.toLowerCase())throw new TypeError('Некорректный ответ');
-      const result=page(response,v=>{const item=requiredRecord(v);return{id:text(item.id),name:text(item.name)};});
+      const result=page(response,v=>{const item=requiredRecord(v);return{id:text(item.id),name:text(item.name),empty:Array.isArray(item.overrides)&&item.overrides.length===0};});
       if(state.offset&&!result.items.length){state.offset=Math.max(0,state.offset-pageSize);return load();}
+      checkedRevision=revision;
+      structureSafe=result.total===0||(state.offset===0&&result.items.length===result.total&&result.items.every(item=>item.empty));
       render({items:result.items,total:result.total,hasBase:true,status:'Сохранённых вариантов: '+result.total+' · ревизия '+revision});
+      onStructureAvailabilityChanged?.();
     }catch(error){if(valid()&&!aborted(error))render({status:'',error:errorMessage(error),retry:true});}
   }
   async function send(doc:string,screen:string,op:Operation){
@@ -92,5 +98,5 @@ export function createScreenVariants({model,element,request,refreshPages,onSelec
     const op:Operation={body,mutation:prepareDocumentCommand(doc,'add-screen-variant',body),selectionEpoch,state:'ready'};
     operations.set(k,op);await send(doc,screen,op);
   }
-  render();return{reset,load,clearCommands:()=>operations.clear(),discardDocument(doc:string){for(const id of operations.keys())if(id.startsWith(doc+'/'))operations.delete(id);},get selectedVariantId(){return selected;}};
+  render();return{reset,load,clearCommands:()=>operations.clear(),discardDocument(doc:string){for(const id of operations.keys())if(id.startsWith(doc+'/'))operations.delete(id);},get selectedVariantId(){return selected;},get canChangeStructure(){return state.hasBase&&screenId===workspace.selectedScreen&&checkedRevision===workspace.revision&&structureSafe;}};
 }

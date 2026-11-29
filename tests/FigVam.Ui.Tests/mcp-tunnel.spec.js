@@ -32,7 +32,9 @@ test('ChatGPT tunnel can be granted, revoked and switched without copying tokens
   version = (await rpc('initialize', { protocolVersion: '2025-11-25', capabilities: {},
     clientInfo: { name: 'FigVam tunnel test', version: '1' } })).protocolVersion;
   await rpc('notifications/initialized', {}, true);
-  expect((await rpc('tools/list', {})).tools).toHaveLength(42);
+  const discoveredTools = (await rpc('tools/list', {})).tools;
+  expect(discoveredTools.map(t => t.name)).toEqual(expect.arrayContaining(['create_screen_variant', 'set_screen_variant_properties', 'remove_screen_variant_override']));
+  expect(discoveredTools).toHaveLength(45);
   const call = (name, args = {}) => rpc('tools/call', { name, arguments: args });
   expect((await call('get_document')).structuredContent.code).toBe('MCP_TUNNEL_ACCESS_REQUIRED');
 
