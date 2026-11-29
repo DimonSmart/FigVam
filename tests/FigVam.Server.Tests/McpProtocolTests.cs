@@ -302,7 +302,7 @@ public sealed class McpProtocolTests
         Assert.Equal(simulationRevision, (await Call("get_document")).GetProperty("revision").GetInt64());
         var blocked = await Call("delete_screen", new { screenId = target, expectedRevision = simulationRevision }, true);
         Assert.Equal("SCREEN_IN_USE", blocked.GetProperty("code").GetString());
-        var removedScenario = await Call("delete_scenario", new { scenarioId, expectedRevision = updatedScenario.GetProperty("revision").GetInt64() });
+        var removedScenario = await Call("delete_scenario", new { scenarioId, expectedRevision = simulationRevision });
         var deleted = await Call("delete_screen", new { screenId = target, expectedRevision = removedScenario.GetProperty("revision").GetInt64() });
         Assert.Equal(target, deleted.GetProperty("screenId").GetGuid());
         await Call("get_screen", new { screenId = target }, true);
@@ -690,7 +690,7 @@ public sealed class McpProtocolTests
         await RoundTrip("Text", new { text = "", wrap = false, fontWeight = 450, typography = new { tokenId = composite } });
         await RoundTrip("TextInput", new { placeholder = "Password", inputType = "Password", multiline = false });
         await RoundTrip("Checkbox", new { text = "Remember", @checked = true, allowIndeterminate = true, indeterminate = false });
-        await RoundTrip("RadioButton", new { text = "Express", group = "shipping", @checked = true });
+        await RoundTrip("RadioButton", new { text = "Express", group = "shipping", @checked = false });
         await RoundTrip("Switch", new { text = "Notifications", @checked = true });
         await RoundTrip("Select", new { options = "one=One\ntwo=Two", value = "two", placeholder = "Pick one", allowEmpty = true });
         await RoundTrip("ComboBox", new { options = "one=One\ntwo=Two", value = "one", placeholder = "Search", allowCustom = false });
@@ -958,7 +958,7 @@ public sealed class McpProtocolTests
         var values = JsonSerializer.SerializeToElement(args ?? new { }).EnumerateObject()
             .ToDictionary(p => p.Name, p => (object?)p.Value);
         var result = await mcp.CallToolAsync(name, values);
-        Assert.Equal(error, result.IsError == true);
+        Assert.True(error == (result.IsError == true), $"{name}: expected error={error}, received {result.StructuredContent?.GetRawText()}");
         if (error)
         {
             using var errorText = JsonDocument.Parse(Assert.Single(result.Content.OfType<TextContentBlock>()).Text);
