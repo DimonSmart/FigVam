@@ -560,7 +560,8 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
       if (!fresh) continue;
       const id = fresh.dataset.visualNode;
       let node = existing.get(id);
-      if (node && node.dataset.semanticRole === fresh.dataset.semanticRole && !fresh.dataset.control) update(node, fresh);
+      if (node && node.dataset.semanticRole === fresh.dataset.semanticRole &&
+          !customInteractiveKinds.has(fresh.dataset.control ?? '')) update(node, fresh);
       else node = fresh;
       if (node.parentNode !== parent || node.nextElementSibling !== nextSibling)
         parent.insertBefore(node, nextSibling);
