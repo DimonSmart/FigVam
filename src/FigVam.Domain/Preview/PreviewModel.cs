@@ -105,9 +105,10 @@ public static class PreviewDemoValues
             throw new InvalidOperationException("Demo value is not allowed by this control.");
         if (parsed is PreviewNumberValue numeric)
         {
-            if (numeric.Value < constraint?.Minimum || numeric.Value > constraint?.Maximum)
+            if (constraint?.Minimum is double minimum && numeric.Value < minimum ||
+                constraint?.Maximum is double maximum && numeric.Value > maximum)
                 throw new InvalidOperationException("Demo value is outside the configured range.");
-            if (constraint?.Step is > 0 and var step)
+            if (constraint?.Step is double step && step > 0)
             {
                 var origin = constraint.Minimum ?? 0;
                 var q = (numeric.Value - origin) / step;
