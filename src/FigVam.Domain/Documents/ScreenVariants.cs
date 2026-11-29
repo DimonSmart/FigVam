@@ -50,8 +50,8 @@ public static class ScreenVariantValidator
             }
             foreach (var id in reachable)
                 if (nodes.TryGetValue(id, out var node) &&
-                    VisualNodeProfile.ValidateTextInputCombination(profile, node, variant.Overrides) is { } invalid)
-                    errors.Add(new(invalid.Code, variant.Id, id, invalid.Reason, "inputType"));
+                    VisualNodeProfile.ValidateControlCombination(profile, node, variant.Overrides) is { } invalid)
+                    errors.Add(new(invalid.Code, variant.Id, id, invalid.Reason, invalid.Property));
         }
         return errors;
     }

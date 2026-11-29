@@ -1,0 +1,198 @@
+const { test, expect, bearer } = require('./fixtures');
+const { randomUUID } = require('node:crypto');
+const { show } = require('./ui-panels');
+
+const text = value => ({ type: 'string', value });
+const number = value => ({ type: 'number', value });
+const flag = value => ({ type: 'boolean', value });
+const option = value => ({ type: 'enum', value });
+const rgba = (red, green, blue, alpha = 255) => ({ type: 'color', red, green, blue, alpha });
+const geometry = (x, y, width, height) => ({ x: number(x), y: number(y), width: number(width), height: number(height) });
+const visual = id => `[data-visual-node="${id}"]`;
+
+async function seed(request) {
+  const documentId = randomUUID(), pageId = randomUUID(), screenId = randomUUID();
+  const base = `/api/v1/documents/${documentId}`;
+  const headers = { Authorization: `Bearer ${bearer}` };
+  async function post(path, data) {
+    const response = await request.post(path, { headers, data });
+    expect(response.ok(), `${path}: ${await response.text()}`).toBeTruthy();
+    return response.json();
+  }
+  const command = (name, data) => post(`${base}/commands/${name}`, { commandId: randomUUID(), ...data });
+  async function node(kind, y, properties, name = kind) {
+    const nodeId = randomUUID();
+    await command('add-node', { nodeId, parentId: screenId, kind, properties: { ...geometry(30, y, 240, 40), ...properties } });
+    await command('set-node-name', { nodeId, name });
+    return nodeId;
+  }
+
+  await post('/api/v1/documents', { documentId, name: 'Control Gallery E2E' });
+  await command('add-page', { pageId });
+  await command('add-screen', { pageId, screenId, dimensions: { width: 900, height: 900 } });
+
+  const accent = randomUUID();
+  await command('add-token', { tokenId: accent, name: 'control.accent', type: 0, values: {
+    Light: { expression: 'literal', value: rgba(47, 87, 191) },
+    Dark: { expression: 'literal', value: rgba(96, 165, 250) }
+  } });
+  const active = { type: 'token', tokenId: accent };
+
+  const checkbox = await node('Checkbox', 20, { text: text('Tri-state'), allowIndeterminate: flag(true), checked: flag(false), activeColor: active });
+  const radioA = await node('RadioButton', 70, { text: text('Standard'), group: text('shipping'), checked: flag(true), activeColor: active });
+  const radioB = await node('RadioButton', 120, { text: text('Express'), group: text('shipping'), checked: flag(false), activeColor: active });
+  const toggle = await node('Switch', 170, { text: text('Notifications'), checked: flag(false), activeColor: active });
+  const select = await node('Select', 220, { options: text('one=One\ntwo=Two'), value: text('one'), placeholder: text('Choose'), activeColor: active });
+  const combo = await node('ComboBox', 270, { options: text('one=One\ntwo=Two'), value: text('one'), placeholder: text('Search'), allowCustom: flag(true), activeColor: active });
+  const slider = await node('Slider', 320, { minimum: number(0), maximum: number(10), step: number(.5), value: number(5), activeColor: active });
+  const numeric = await node('NumericInput', 370, { minimum: number(-10), maximum: number(10), step: number(.25), value: number(2.5), activeColor: active });
+  const progress = await node('ProgressBar', 420, { ...geometry(30, 420, 240, 18), minimum: number(0), maximum: number(100), value: number(30), activeColor: active });
+  const indeterminate = await node('ProgressBar', 455, { ...geometry(30, 455, 240, 18), minimum: number(0), maximum: number(100), value: number(20), indeterminate: flag(true), activeColor: active }, 'Loading');
+  const date = await node('DatePicker', 500, { value: text('2026-11-29'), activeColor: active });
+  const time = await node('TimePicker', 550, { value: text('17:30'), activeColor: active });
+  const color = await node('ColorPicker', 600, { value: text('#33669980'), showAlpha: flag(true), activeColor: active });
+  const disabled = await node('Switch', 650, { text: text('Disabled'), checked: flag(false), enabled: flag(false), designState: option('Disabled'), activeColor: active });
+  const invalid = await node('Select', 700, { options: text('one=One\ntwo=Two'), value: text('one'), invalid: flag(true), designState: option('Invalid'), activeColor: active }, 'Invalid select');
+  const advance = await node('Button', 750, { text: text('Advance progress') }, 'Advance progress');
+
+  await command('create-scenario', { scenario: { id: randomUUID(), screenId, nodeId: toggle, event: 1,
+    actions: [{ type: 'setDemoValue', nodeId: select, value: 'two' }] } });
+  await command('create-scenario', { scenario: { id: randomUUID(), screenId, nodeId: advance, event: 0,
+    actions: [{ type: 'setDemoValue', nodeId: progress, value: '75' }] } });
+
+  return { documentId, screenId, checkbox, radioA, radioB, toggle, select, combo, slider, numeric, progress,
+    indeterminate, date, time, color, disabled, invalid, advance };
+}
+
+async function open(page, documentId) {
+  await page.goto(`/documents/${documentId}`);
+  await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer);
+  await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
+  await page.locator('#screens button.screen-select').first().click();
+}
+
+test('interactive controls share Design rendering and native Preview behavior', async ({ page, request }) => {
+  const f = await seed(request);
+  await page.setViewportSize({ width: 1500, height: 1000 });
+  await open(page, f.documentId);
+
+  const design = page.locator('#screen-boundary');
+  for (const id of [f.checkbox,f.radioA,f.radioB,f.toggle,f.select,f.combo,f.slider,f.numeric,f.progress,f.indeterminate,f.date,f.time,f.color,f.disabled,f.invalid])
+    await expect(design.locator(visual(id))).toHaveCount(1);
+  await expect(design.locator(visual(f.checkbox)).locator('[role=checkbox]')).toHaveAttribute('aria-checked', 'false');
+  await expect(design.locator(visual(f.disabled)).locator('[role=switch]')).toBeDisabled();
+  await expect(design.locator(visual(f.invalid)).locator('.visual-surface')).toHaveAttribute('data-invalid', 'true');
+
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  const preview = page.locator(`#preview-viewport [data-preview-screen="${f.screenId}"]`);
+  const checkbox = preview.locator(visual(f.checkbox)).getByRole('checkbox');
+  const radioA = preview.locator(visual(f.radioA)).getByRole('radio');
+  const radioB = preview.locator(visual(f.radioB)).getByRole('radio');
+  const toggle = preview.locator(visual(f.toggle)).getByRole('switch');
+  const select = preview.locator(visual(f.select)).locator('select');
+  const combo = preview.locator(visual(f.combo)).locator('input');
+  const slider = preview.locator(visual(f.slider)).locator('input[type=range]');
+  const numeric = preview.locator(visual(f.numeric)).locator('input[type=number]');
+  const date = preview.locator(visual(f.date)).locator('input[type=date]');
+  const time = preview.locator(visual(f.time)).locator('input[type=time]');
+  const colorRoot = preview.locator(visual(f.color));
+  const rgb = colorRoot.locator('input[type=color]');
+  const alpha = colorRoot.locator('input[type=range]');
+  const progress = preview.locator(visual(f.progress)).getByRole('progressbar');
+  const loading = preview.locator(visual(f.indeterminate)).getByRole('progressbar');
+  const disabled = preview.locator(visual(f.disabled)).getByRole('switch');
+
+  await checkbox.focus();
+  await page.keyboard.press('Tab');
+  await expect(radioA).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(checkbox).toBeFocused();
+
+  await page.keyboard.press('Space');
+  await expect(checkbox).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Space');
+  await expect(checkbox).toHaveAttribute('aria-checked', 'mixed');
+
+  await radioA.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(radioA).toHaveAttribute('aria-checked', 'false');
+  await expect(radioB).toHaveAttribute('aria-checked', 'true');
+  await radioA.click();
+  await expect(radioA).toHaveAttribute('aria-checked', 'true');
+  await expect(radioB).toHaveAttribute('aria-checked', 'false');
+  await radioB.click();
+  await expect(radioB).toHaveAttribute('aria-checked', 'true');
+  await expect(radioA).toHaveAttribute('aria-checked', 'false');
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect(select).toHaveValue('two');
+
+  await select.selectOption('one');
+  await expect(select).toHaveValue('one');
+  await combo.fill('Custom value');
+  await combo.press('Enter');
+  await expect(combo).toHaveValue('Custom value');
+
+  await slider.fill('7.5');
+  await expect(slider).toHaveValue('7.5');
+  await numeric.fill('');
+  await expect(numeric).toHaveValue('');
+
+  await date.fill('2026-12-01');
+  await time.fill('18:45');
+  await rgb.fill('#ff0000');
+  await alpha.fill('128');
+  await expect(disabled).toBeDisabled();
+  await expect(disabled).toHaveAttribute('aria-checked', 'false');
+
+  await preview.locator(visual(f.advance)).getByRole('button', { name: 'Advance progress' }).click();
+  await expect(progress).toHaveAttribute('aria-valuenow', '75');
+  await expect(loading).not.toHaveAttribute('aria-valuenow', /.*/);
+
+  await page.getByRole('button', { name: 'Тёмная тема', exact: true }).click();
+  await expect(numeric).toHaveValue('2.5');
+  await expect(combo).toHaveValue('Custom value');
+  await expect(slider).toHaveValue('7.5');
+  await expect(date).toHaveValue('2026-12-01');
+  await expect(time).toHaveValue('18:45');
+  await expect(rgb).toHaveValue('#ff0000');
+  await expect(alpha).toHaveValue('128');
+  await expect.poll(() => toggle.evaluate(element => getComputedStyle(element).getPropertyValue('--figvam-active-color').trim()))
+    .toBe('rgba(96, 165, 250, 1)');
+
+  await page.getByRole('button', { name: 'Сбросить Preview', exact: true }).click();
+  await expect(checkbox).toHaveAttribute('aria-checked', 'false');
+  await expect(radioA).toHaveAttribute('aria-checked', 'true');
+  await expect(radioB).toHaveAttribute('aria-checked', 'false');
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(select).toHaveValue('one');
+  await expect(combo).toHaveValue('One');
+  await expect(slider).toHaveValue('5');
+  await expect(numeric).toHaveValue('2.5');
+  await expect(progress).toHaveAttribute('aria-valuenow', '30');
+  await expect(date).toHaveValue('2026-11-29');
+  await expect(time).toHaveValue('17:30');
+  await expect(rgb).toHaveValue('#336699');
+  await expect(alpha).toHaveValue('128');
+
+  await page.getByRole('button', { name: 'Вернуться в Design', exact: true }).click();
+  await show(page, 'layers');
+  await show(page, 'palette');
+  const kind = page.getByLabel('Вид элемента');
+  for (const name of ['Checkbox','RadioButton','Switch','Select','ComboBox','Slider','NumericInput','ProgressBar','DatePicker','TimePicker','ColorPicker'])
+    await expect.poll(() => kind.locator('option').evaluateAll(options => options.map(option => option.value))).toContain(name);
+  await kind.selectOption('Checkbox');
+  await page.locator('#visual-parent').selectOption(f.screenId);
+  await expect(page.locator('#visual-add')).toBeEnabled();
+  const added = page.waitForResponse(response => response.url().endsWith('/commands/add-node'));
+  await page.getByRole('button', { name: 'Добавить элемент', exact: true }).click();
+  const addedResponse = await added;
+  expect(addedResponse.ok(), await addedResponse.text()).toBeTruthy();
+  const { nodeId } = await addedResponse.json();
+  await expect(page.locator(`#layers [data-id="${nodeId}"]`)).toHaveCount(1);
+  await page.getByRole('button', { name: 'Отменить действие', exact: true }).click();
+  await expect(page.locator(`#layers [data-id="${nodeId}"]`)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Повторить действие', exact: true }).click();
+  await expect(page.locator(`#layers [data-id="${nodeId}"]`)).toHaveCount(1);
+});

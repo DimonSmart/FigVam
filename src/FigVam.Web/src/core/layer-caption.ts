@@ -21,6 +21,12 @@ export function layerDisplayName(item: LayerCaptionSource): LayerCaption {
       ['placeholder', 'Подсказка поля'],
       ...(props.inputType?.value === 'Password' ? [] : [['value', 'Значение поля'] as const])
     ],
+    Checkbox: [['text', 'Подпись флажка']],
+    RadioButton: [['text', 'Подпись варианта']],
+    Switch: [['text', 'Подпись переключателя']],
+    Select: [['placeholder', 'Подсказка выбора']],
+    ComboBox: [['placeholder', 'Подсказка комбобокса']],
+    NumericInput: [['placeholder', 'Подсказка числового поля']],
     Image: [['altText', 'Альтернативный текст']]
   };
   for (const [key, origin] of keys[item.kind] ?? []) {

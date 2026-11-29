@@ -50,7 +50,17 @@ public sealed class ScenarioCapabilitiesQuery(IDocumentAuthorization authorizati
             while (pending.TryPop(out var member))
                 if (members.Add(member) && nodes.TryGetValue(member, out var child))
                     foreach (var childId in child.ChildIds) pending.Push(childId);
-            if (members.Contains(demoId) && nodes.TryGetValue(demoId, out var demoNode) && profile.SupportsDemoValue(demoNode.Kind) && profile.SupportsPreviewAction(new SetDemoValue(demoId, demoValue))) actions.Add("setDemoValue");
+            if (members.Contains(demoId) && nodes.TryGetValue(demoId, out var demoNode) && profile.SupportsDemoValue(demoNode.Kind) &&
+                profile.SupportsPreviewAction(new SetDemoValue(demoId, demoValue)))
+            {
+                try
+                {
+                    _ = PreviewDemoValues.Parse(PreviewDemoValues.KindForNode(demoNode.Kind) ?? PreviewValueKind.String,
+                        demoValue, VisualNodeProfile.DemoValueConstraint(profile, demoNode));
+                    actions.Add("setDemoValue");
+                }
+                catch (InvalidOperationException) { }
+            }
         }
         if (profile.SupportsPreviewAction(new SelectDataset(datasetId))) actions.Add("selectDataset");
         if (screen is not null && profile.SupportsPreviewAction(new ShowVariant(variantId))) actions.Add("showVariant");

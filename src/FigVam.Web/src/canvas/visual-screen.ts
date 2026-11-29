@@ -2,7 +2,7 @@ import { inheritedLock } from './visual-geometry';
 import { DocumentFontRegistry } from './document-font-registry';
 import { loadPreviewFonts } from './preview-fonts';
 import { previewSurface } from './preview-surface';
-import { reconcileScreen, renderScreen, type RenderModel } from './screen-renderer.js';
+import { reconcileScreen, renderScreen, type DemoValue, type RenderModel } from './screen-renderer.js';
 import { resolvePropertyToken } from '../core/tokens/token-resolution';
 import { number, node, kind, box, properties, token, nodeProperty } from './render-model';
 import { requiredRecord, text, array, errorMessage, aborted } from '../api/decode';
@@ -53,7 +53,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   let context:Context|null=null,contextKey:string|null=null,controller:AbortController|null=null;
   let isPreview=false,triggers:PreviewTrigger[]=[],playback:Playback|null=null,playbackRequest:AbortController|null=null,resizeTimer:ReturnType<typeof setTimeout>|undefined;
   let activeScenarios:Scenario[]=[];
-  const inputValues=new Map<string,string>();
+  const inputValues=new Map<string,DemoValue>();
   const screenNodes=new Map<string,Promise<Page<CanvasNode>>>(),screenScenarios=new Map<string,Promise<Page<Scenario>>>(),assetUrls=new Map<string,Promise<string>>();
   let resources:Promise<Resources>|null=null,loadedResources:Resources|null=null;
   const fonts = new DocumentFontRegistry(async () => { throw new Error('No font asset loader'); });
@@ -62,7 +62,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   function documentSignal():AbortSignal{if(!controller)throw new Error('No active screen request');return controller.signal;}
   let previewFrame = 0;
   const previewKey = (documentId:string|null, screen:string, variantId:string|null|undefined) => JSON.stringify([documentId, screen, variantId ?? null]);
-  const visualProperties = new Set(['visible', 'opacity', 'text', 'textColor', 'textAlignment', 'fontSize', 'fontFamily', 'fontFallback', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wrap', 'enabled', 'placeholder', 'value', 'multiline', 'inputType', 'backgroundColor', 'borderColor', 'borderWidth', 'cornerRadius', 'shadow', 'altText', 'fit', 'overflow', 'rotation', 'transformScale', 'iconName', 'strokeColor', 'strokeWidth', 'lineDirection', 'startArrow', 'endArrow', 'borderPattern', 'imageClip', 'linearGradient', 'radiusTopLeft', 'radiusTopRight', 'radiusBottomRight', 'radiusBottomLeft']);
+  const visualProperties = new Set(['visible', 'opacity', 'text', 'textColor', 'textAlignment', 'fontSize', 'fontFamily', 'fontFallback', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wrap', 'enabled', 'placeholder', 'value', 'multiline', 'inputType', 'backgroundColor', 'borderColor', 'borderWidth', 'cornerRadius', 'shadow', 'altText', 'fit', 'overflow', 'rotation', 'transformScale', 'iconName', 'strokeColor', 'strokeWidth', 'lineDirection', 'startArrow', 'endArrow', 'borderPattern', 'imageClip', 'linearGradient', 'radiusTopLeft', 'radiusTopRight', 'radiusBottomRight', 'radiusBottomLeft',
+    'checked', 'allowIndeterminate', 'indeterminate', 'group', 'options', 'allowEmpty', 'allowCustom', 'minimum', 'maximum', 'step',
+    'orientation', 'trackColor', 'activeColor', 'invalid', 'designState', 'hoverBackgroundColor', 'pressedBackgroundColor',
+    'invalidBorderColor', 'showAlpha']);
 
   function projected(model:DrawingModel):DrawingModel {
     if (!context || !model) return model;
@@ -312,9 +315,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     });
   }
 
-  function displayInput(id:string, initial:string) {
-    const entered=inputValues.get(id);if(entered!==undefined)return entered;
-    return playback && Object.hasOwn(playback.values, id) ? playback.values[id] ?? '' : initial;
+  function displayDemo(id:string, initial:DemoValue):DemoValue {
+    if(inputValues.has(id))return inputValues.get(id)??null;
+    return playback && Object.hasOwn(playback.values, id) ? playback.values[id] ?? null : initial;
   }
 
   function sizePreview() {
@@ -369,8 +372,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         if (!boxes.has(screen)) continue;
         const drawing = renderScreen({ ...(previewMode ? model : projected(model)), theme }, {
           preview: previewMode, trigger: (id, event) => acceptsInteraction() && trigger(id, event),
-          getInput: previewMode ? displayInput : undefined,
-          setInput: (id, value) => { if (acceptsInteraction()) inputValues.set(id, value); },
+          getDemo: previewMode ? displayDemo : undefined,
+          setDemo: (id, value) => { if (acceptsInteraction()) inputValues.set(id, value); },
           report: (node, property, message) => diagnostics.add(`${node.name || node.id} · ${property}: ${message}`)
         });
         if (previewMode) {
@@ -418,7 +421,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           ?.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(focusedNode)}"] > .visual-surface`);
         if (control && !control.inert && !(('disabled' in control)&&control.disabled)) {
           if (document.activeElement !== control) control.focus({ preventScroll: true });
-          if (selection && inputControl(control)) control.setSelectionRange(selection[0],selection[1],selection[2]??undefined);
+          if (selection && selection[0] !== null && selection[1] !== null && inputControl(control) && control.selectionStart !== null) control.setSelectionRange(selection[0],selection[1],selection[2]??undefined);
         } else if (previewMode) document.getElementById('close-preview')?.focus({ preventScroll: true });
       }
       // Existing image nodes retain their loaded asset and do not fetch it again.

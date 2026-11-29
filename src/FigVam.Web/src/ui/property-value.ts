@@ -26,7 +26,13 @@ const labels:Record<string,string> = {
   borderPattern: 'Тип линии', imageClip: 'Форма обрезки', linearGradient: 'Линейный градиент',
   radiusTopLeft: 'Верхний левый радиус', radiusTopRight: 'Верхний правый радиус',
   radiusBottomRight: 'Нижний правый радиус', radiusBottomLeft: 'Нижний левый радиус',
-  asset: 'Ассет', altText: 'Альтернативное описание', fit: 'Режим отображения'
+  asset: 'Ассет', altText: 'Альтернативное описание', fit: 'Режим отображения',
+  checked: 'Выбран', allowIndeterminate: 'Разрешить неопределённое состояние', indeterminate: 'Неопределённое состояние',
+  group: 'Группа выбора', options: 'Варианты (id=подпись)', allowEmpty: 'Разрешить отсутствие выбора', allowCustom: 'Разрешить произвольный ввод',
+  minimum: 'Минимум', maximum: 'Максимум', step: 'Шаг', orientation: 'Ориентация',
+  trackColor: 'Цвет дорожки', activeColor: 'Активный цвет', invalid: 'Некорректное состояние', designState: 'Состояние в Design',
+  hoverBackgroundColor: 'Фон при наведении', pressedBackgroundColor: 'Фон при нажатии', invalidBorderColor: 'Цвет рамки ошибки',
+  showAlpha: 'Редактировать прозрачность'
 };
 
 export const propertyLabel = (name:string) => labels[name] ?? name;

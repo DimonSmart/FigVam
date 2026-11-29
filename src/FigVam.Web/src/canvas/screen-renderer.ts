@@ -9,12 +9,13 @@ export interface RenderModel {
   tokens: TokenMap; theme: Theme; assets: ReadonlyMap<string, unknown>;
   fontFamilies?: ReadonlyMap<string, string>;
 }
+export type DemoValue = string | number | boolean | null;
 interface RenderOptions {
   preview: boolean;
   report(node: CanvasNode, name: string, message: string): void;
   trigger?(id: string, event: number): void;
-  getInput?(id: string, fallback: string): string;
-  setInput?(id: string, value: string): void;
+  getDemo?(id: string, fallback: DemoValue): DemoValue;
+  setDemo?(id: string, value: DemoValue): void;
 }
 type Property = (name: string) => NodePropertyValue | null | undefined;
 type Reporter = (name: string, message: string) => void;
@@ -26,6 +27,46 @@ function string(value: unknown): string { return typeof value === 'string' ? val
 function finite(value: unknown): value is number { return typeof value === 'number' && Number.isFinite(value); }
 function isInput(element: HTMLElement): element is HTMLInputElement | HTMLTextAreaElement {
   return element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement;
+}
+function formControl(element: Element): element is HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement {
+  return element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ||
+    element instanceof HTMLSelectElement || element instanceof HTMLButtonElement;
+}
+const customInteractiveKinds = new Set(['Checkbox','RadioButton','Switch','Select','ComboBox','Slider','NumericInput','ProgressBar','DatePicker','TimePicker','ColorPicker']);
+const statefulKinds = new Set(['Button','TextInput',...customInteractiveKinds]);
+interface ChoiceOption { id: string; label: string }
+function choices(raw: unknown): ChoiceOption[] {
+  if (typeof raw !== 'string') return [];
+  const ids = new Set<string>();
+  return raw.split(/\r?\n/).flatMap(line => {
+    const separator = line.indexOf('=');
+    if (separator <= 0) return [];
+    const id = line.slice(0, separator).trim(), label = line.slice(separator + 1).trim();
+    if (!id || !label || ids.has(id)) return [];
+    ids.add(id); return [{ id, label }];
+  });
+}
+function demo(options: RenderOptions, id: string, fallback: DemoValue): DemoValue {
+  const value = options.getDemo?.(id, fallback);
+  return value === undefined ? fallback : value;
+}
+function demoBoolean(value: DemoValue, fallback = false) {
+  return typeof value === 'boolean' ? value : typeof value === 'string' ? value.toLowerCase() === 'true' : fallback;
+}
+function demoNumber(value: DemoValue, fallback = 0) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))) return Number(value);
+  return fallback;
+}
+function demoString(value: DemoValue, fallback = '') { return typeof value === 'string' ? value : value == null ? '' : String(value); }
+function triggerChange(options: RenderOptions, kind: CanvasKind, id: string) {
+  if (kind.previewEvents.includes(1)) options.trigger?.(id, 1);
+}
+function setDisabled(surface: HTMLElement, disabled: boolean) {
+  if (formControl(surface)) surface.disabled = disabled;
+  for (const child of surface.querySelectorAll('input,select,button,textarea'))
+    if (formControl(child)) child.disabled = disabled;
+  surface.toggleAttribute('data-disabled', disabled);
 }
 
 // Reconciled Preview surfaces keep their DOM identity. Dispatch through the
@@ -44,7 +85,7 @@ function bindInteraction(surface: HTMLElement, interaction: Interaction | undefi
   if (isInput(surface)) {
     surface.addEventListener('input', () => {
       const current = interactions.get(surface);
-      if (current) current.options.setInput?.(current.id, surface.value);
+      if (current) current.options.setDemo?.(current.id, surface.value);
     });
     surface.addEventListener('change', () => trigger(1));
     if (surface instanceof HTMLInputElement) surface.addEventListener('keydown', event => {
@@ -143,6 +184,19 @@ function appearance(surface: HTMLElement, property: Property, tokens: TokenMap, 
   const letterSpacing = scalar(resolved('letterSpacing'));
   if (finite(letterSpacing)) style.letterSpacing = px(letterSpacing);
   if (scalar(property('wrap')) === false) style.whiteSpace = 'pre';
+  const focusWidth = scalar(resolved('focusBorderWidth'));
+  if (finite(focusWidth)) style.setProperty('--figvam-focus-width', px(Math.min(focusWidth, bounds.width / 2, bounds.height / 2)));
+  for (const [name, variable] of [
+    ['activeColor', '--figvam-active-color'], ['trackColor', '--figvam-track-color'],
+    ['hoverBackgroundColor', '--figvam-hover-bg'], ['pressedBackgroundColor', '--figvam-pressed-bg'],
+    ['focusBorderColor', '--figvam-focus-color'], ['invalidBorderColor', '--figvam-invalid-color']
+  ] as const) {
+    const raw = property(name);
+    if (!raw) continue;
+    const rgba = color(raw, tokens, theme);
+    if (rgba) style.setProperty(variable, rgba);
+    else report(name, 'Не удалось разрешить цветовой токен.');
+  }
   if (isInput(surface)) {
     for (const name of ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'] as const) {
       const value = scalar(resolved(name));
@@ -155,8 +209,6 @@ function appearance(surface: HTMLElement, property: Property, tokens: TokenMap, 
       if (rgba) style.setProperty(variable, rgba);
       else report(name, 'Не удалось разрешить цветовой токен.');
     }
-    const focusWidth = scalar(resolved('focusBorderWidth'));
-    if (finite(focusWidth)) style.setProperty('--figvam-focus-width', px(Math.min(focusWidth, bounds.width / 2, bounds.height / 2)));
     if (property('focusBorderColor') || property('focusBorderWidth')) surface.dataset.customFocus = 'true';
   }
 }
@@ -173,6 +225,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
   const elements = new Map<string, DocumentFragment | HTMLElement>([[screen, root]]);
   const images: RenderImage[] = [];
   const rotated = new Set<string>();
+  const selectedRadioGroups = new Set<string>();
   for (const [id, node] of nodes) {
     const kind = kinds.get(node.kind);
     const box = boxes.get(id);
@@ -212,7 +265,131 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     wrapper.style.isolation = 'isolate';
 
     let surface: HTMLElement;
-    if (role === 'Button') {
+    const support: HTMLElement[] = [];
+    const enabled = value('enabled') !== false;
+    if (node.kind === 'Checkbox' || node.kind === 'RadioButton' || node.kind === 'Switch') {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.controlKind = node.kind;
+      const fallback = Boolean(value('checked'));
+      const triState = node.kind === 'Checkbox' && value('allowIndeterminate') === true;
+      const initial: DemoValue = triState && value('indeterminate') === true ? 'indeterminate' : fallback;
+      const current = demo(options, id, initial);
+      let checked: boolean | null = triState && current === 'indeterminate' ? null : demoBoolean(current, fallback);
+      const group = string(value('group'));
+      if (node.kind === 'RadioButton') {
+        button.dataset.radioGroup = group;
+        if (checked === true) {
+          if (selectedRadioGroups.has(group)) checked = false;
+          else selectedRadioGroups.add(group);
+        }
+      }
+      const paint = () => {
+        button.dataset.checked = checked === true ? 'true' : checked === null ? 'mixed' : 'false';
+        button.setAttribute('aria-checked', checked === null ? 'mixed' : checked ? 'true' : 'false');
+        if (node.kind === 'Switch' && !string(value('text'))) button.textContent = checked ? 'On' : 'Off';
+      };
+      button.setAttribute('role', node.kind === 'Switch' ? 'switch' : node.kind === 'RadioButton' ? 'radio' : 'checkbox');
+      button.textContent = string(value('text')) || (node.kind === 'Switch' ? (checked ? 'On' : 'Off') : node.name || node.kind);
+      paint();
+      if (options.preview) {
+        button.addEventListener('click', () => {
+          if (!enabled) return;
+          if (node.kind === 'RadioButton') {
+            if (button.dataset.checked === 'true') return;
+            checked = true;
+            const host = button.closest('.preview-screen');
+            for (const other of host?.querySelectorAll<HTMLButtonElement>('[data-control-kind="RadioButton"]') ?? []) {
+              if (other === button || other.dataset.radioGroup !== group) continue;
+              if (other.getAttribute('aria-checked') === 'true') {
+                other.setAttribute('aria-checked', 'false'); other.dataset.checked = 'false';
+                const otherId = other.dataset.controlNode; if (otherId) options.setDemo?.(otherId, false);
+              }
+            }
+          } else if (triState)
+            checked = checked === false ? true : checked === true ? null : false;
+          else checked = !checked;
+          paint(); options.setDemo?.(id, checked === null ? 'indeterminate' : checked); triggerChange(options, kind, id);
+        });
+        if (node.kind === 'RadioButton') button.addEventListener('keydown', event => {
+          if (!['ArrowLeft','ArrowUp','ArrowRight','ArrowDown'].includes(event.key)) return;
+          const radios = [...(button.closest('.preview-screen')?.querySelectorAll<HTMLButtonElement>('[data-control-kind="RadioButton"]') ?? [])]
+            .filter(item => item.dataset.radioGroup === group && !item.disabled);
+          if (!radios.length) return;
+          const current = radios.indexOf(button), delta = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
+          const next = radios[(current + delta + radios.length) % radios.length];
+          if (next) { event.preventDefault(); next.focus(); next.click(); }
+        });
+      }
+      button.dataset.controlNode = id;
+      surface = button;
+    } else if (node.kind === 'Select') {
+      const select = document.createElement('select');
+      const list = choices(value('options'));
+      if (value('allowEmpty') !== false) {
+        const empty = document.createElement('option'); empty.value = ''; empty.textContent = string(value('placeholder')) || 'Select…';
+        select.append(empty);
+      }
+      for (const item of list) { const option=document.createElement('option');option.value=item.id;option.textContent=item.label;select.append(option); }
+      const fallback=string(value('value')), current=demoString(demo(options,id,fallback),fallback);
+      select.value=list.some(item=>item.id===current)||current===''?current:'';
+      select.setAttribute('aria-label',node.name||string(value('placeholder'))||'Select');
+      if(options.preview) select.addEventListener('change',()=>{options.setDemo?.(id,select.value||null);triggerChange(options,kind,id);});
+      surface=select;
+    } else if (node.kind === 'ComboBox') {
+      const input=document.createElement('input');input.type='text';input.placeholder=string(value('placeholder'));
+      const list=choices(value('options')),fallback=string(value('value')),current=demoString(demo(options,id,fallback),fallback);
+      const selected=list.find(item=>item.id===current);input.value=selected?.label??current;
+      const datalist=document.createElement('datalist');datalist.id='figvam-options-'+id;
+      for(const item of list){const option=document.createElement('option');option.value=item.label;option.dataset.optionId=item.id;datalist.append(option);}
+      input.setAttribute('list',datalist.id);support.push(datalist);input.setAttribute('aria-label',node.name||input.placeholder||'Combo box');
+      if(options.preview){
+        let committed=current;
+        const commit=()=>{const match=list.find(item=>item.label===input.value||item.id===input.value);let next:string|undefined;
+          if(match){input.value=match.label;next=match.id;}
+          else if(value('allowCustom')===true)next=input.value;
+          else {input.value=list.find(item=>item.id===committed)?.label??committed;return;}
+          if(next!==committed){committed=next;options.setDemo?.(id,next);triggerChange(options,kind,id);}
+        };
+        input.addEventListener('change',commit);
+        input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing&&kind.previewEvents.includes(4)){commit();options.trigger?.(id,4);}});
+      } else input.readOnly=true;
+      surface=input;
+    } else if (node.kind === 'Slider') {
+      const input=document.createElement('input');input.type='range';
+      const min=finite(value('minimum'))?value('minimum') as number:0,max=finite(value('maximum'))?value('maximum') as number:100,step=finite(value('step'))?value('step') as number:1;
+      input.min=String(min);input.max=String(max);input.step=String(step);
+      const fallback=finite(value('value'))?value('value') as number:min;input.value=String(Math.min(max,Math.max(min,demoNumber(demo(options,id,fallback),fallback))));
+      input.dataset.orientation=string(value('orientation'));input.setAttribute('aria-label',node.name||'Slider');
+      if(options.preview){input.addEventListener('input',()=>{if(Number.isFinite(input.valueAsNumber))options.setDemo?.(id,input.valueAsNumber);});input.addEventListener('change',()=>triggerChange(options,kind,id));}
+      surface=input;
+    } else if (node.kind === 'NumericInput') {
+      const input=document.createElement('input');input.type='number';
+      const min=value('minimum'),max=value('maximum'),step=value('step');if(finite(min))input.min=String(min);if(finite(max))input.max=String(max);if(finite(step))input.step=String(step);
+      input.placeholder=string(value('placeholder'));const fallback=finite(value('value'))?value('value') as number:0;input.value=String(demoNumber(demo(options,id,fallback),fallback));
+      input.setAttribute('aria-label',node.name||input.placeholder||'Numeric input');
+      if(options.preview){let committed=input.valueAsNumber;input.addEventListener('input',()=>{if(Number.isFinite(input.valueAsNumber))options.setDemo?.(id,input.valueAsNumber);});
+        input.addEventListener('change',()=>{if(Number.isFinite(input.valueAsNumber)&&input.valueAsNumber!==committed){committed=input.valueAsNumber;triggerChange(options,kind,id);}});
+        input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing&&kind.previewEvents.includes(4)&&Number.isFinite(input.valueAsNumber))options.trigger?.(id,4);});}
+      else input.readOnly=true;surface=input;
+    } else if (node.kind === 'ProgressBar') {
+      const progress=document.createElement('progress');const min=finite(value('minimum'))?value('minimum') as number:0,max=finite(value('maximum'))?value('maximum') as number:100,fallback=finite(value('value'))?value('value') as number:min;
+      const current=demoNumber(demo(options,id,fallback),fallback);progress.max=100;
+      if(value('indeterminate')!==true)progress.value=max===min?100:Math.min(100,Math.max(0,(current-min)/(max-min)*100));
+      progress.setAttribute('role','progressbar');progress.setAttribute('aria-valuemin',String(min));progress.setAttribute('aria-valuemax',String(max));
+      if(value('indeterminate')!==true)progress.setAttribute('aria-valuenow',String(current));surface=progress;
+    } else if (node.kind === 'DatePicker' || node.kind === 'TimePicker') {
+      const input=document.createElement('input');input.type=node.kind==='DatePicker'?'date':'time';const fallback=string(value('value'));input.value=demoString(demo(options,id,fallback),fallback);
+      input.setAttribute('aria-label',node.name||node.kind);if(options.preview)input.addEventListener('change',()=>{options.setDemo?.(id,input.value||null);triggerChange(options,kind,id);});else input.readOnly=true;surface=input;
+    } else if (node.kind === 'ColorPicker') {
+      const picker=document.createElement('div');picker.dataset.compositeControl='color';picker.setAttribute('role','group');picker.setAttribute('aria-label',node.name||'Color picker');
+      const fallback=string(value('value'))||'#000000FF',current=demoString(demo(options,id,fallback),fallback);let colorValue=/^#[0-9a-f]{8}$/i.test(current)?current.toUpperCase():fallback.toUpperCase();
+      const rgb=document.createElement('input');rgb.type='color';rgb.value=colorValue.slice(0,7);rgb.setAttribute('aria-label','RGB');
+      const alpha=document.createElement('input');alpha.type='range';alpha.min='0';alpha.max='255';alpha.step='1';alpha.value=String(parseInt(colorValue.slice(7,9),16));alpha.setAttribute('aria-label','Alpha');
+      const commit=()=>{colorValue=rgb.value.toUpperCase()+Number(alpha.value).toString(16).padStart(2,'0').toUpperCase();options.setDemo?.(id,colorValue);};
+      if(options.preview){rgb.addEventListener('input',commit);alpha.addEventListener('input',commit);rgb.addEventListener('change',()=>triggerChange(options,kind,id));alpha.addEventListener('change',()=>triggerChange(options,kind,id));}
+      else {rgb.disabled=true;alpha.disabled=true;}picker.append(rgb);if(value('showAlpha')!==false)picker.append(alpha);surface=picker;
+    } else if (role === 'Button') {
       const button = document.createElement('button');
       button.type = 'button';
       surface = button;
@@ -224,7 +401,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       if (input instanceof HTMLInputElement) input.type = value('inputType') === 'Password' ? 'password' : 'text';
       input.placeholder = string(value('placeholder'));
       const fallback = string(value('value'));
-      input.value = options.getInput?.(id, fallback) ?? fallback;
+      input.value = demoString(demo(options, id, fallback), fallback);
       const maxLength = kind.properties.value?.maxLength;
       if (finite(maxLength) && Number.isInteger(maxLength)) input.maxLength = maxLength;
       input.setAttribute('aria-label', node.name || input.placeholder || 'Поле ввода');
@@ -250,16 +427,21 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       surface = document.createElement('div');
       if (role === 'Text') surface.textContent = string(value('text'));
     }
-    if (options.preview && (isInput(surface) || surface instanceof HTMLButtonElement))
+    if (options.preview && !customInteractiveKinds.has(node.kind) && (isInput(surface) || surface instanceof HTMLButtonElement))
       bindInteraction(surface, { id, events: kind.previewEvents, options });
     surface.className = 'visual-surface';
-    if (options.preview && !rotated.has(id) && !intersects(box)) surface.inert = true;
-    if (value('enabled') === false) {
-      if (options.preview) {
-        if (isInput(surface) || surface instanceof HTMLButtonElement) surface.disabled = true;
-      } else surface.dataset.disabled = 'true';
+    if (statefulKinds.has(node.kind)) {
+      wrapper.dataset.control = node.kind;
+      surface.dataset.designState = options.preview ? 'Default' : string(value('designState')) || 'Default';
+      if (value('invalid') === true) surface.dataset.invalid = 'true';
     }
-    if (!options.preview && surface.matches('input, textarea, button')) surface.tabIndex = -1;
+    if (options.preview && !rotated.has(id) && !intersects(box)) surface.inert = true;
+    if (!enabled) setDisabled(surface, true);
+    if (!options.preview) {
+      if (customInteractiveKinds.has(node.kind)) surface.inert = true;
+      if (formControl(surface)) surface.tabIndex = -1;
+      for (const child of surface.querySelectorAll('input,select,button,textarea')) if (formControl(child)) child.tabIndex = -1;
+    }
     appearance(surface, property, tokens, theme, box.bounds, report, kind.properties, model.fontFamilies);
     if (role === 'Ellipse' || role === 'Image' && value('imageClip') === 'Ellipse') surface.style.borderRadius = '50%';
     else if (role === 'Image' && value('imageClip') !== 'RoundedRectangle') surface.style.borderRadius = '0';
@@ -289,7 +471,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
           ' rgba(' + [rgba.red, rgba.green, rgba.blue, rgba.alpha / 255].join(', ') + ')';
       }
     }
-    if (node.kind !== 'Group') wrapper.append(surface);
+    if (node.kind !== 'Group') { wrapper.append(surface); for (const item of support) wrapper.append(item); }
     else {
       wrapper.dataset.group = '';
       // A structural wrapper must not intercept clicks in the gaps in Preview.
@@ -379,8 +561,21 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
       if (!fresh) continue;
       const id = fresh.dataset.visualNode;
       let node = existing.get(id);
-      if (node && node.dataset.semanticRole === fresh.dataset.semanticRole) update(node, fresh);
-      else node = fresh;
+      if (node && node.dataset.semanticRole === fresh.dataset.semanticRole &&
+          !customInteractiveKinds.has(fresh.dataset.control ?? '')) update(node, fresh);
+      else if (node) {
+        const active = document.activeElement;
+        const focusables = [...node.querySelectorAll<HTMLElement>('button,input,select,textarea,[tabindex]')];
+        const focusIndex = active instanceof HTMLElement ? focusables.indexOf(active) : -1;
+        node.replaceWith(fresh);
+        node = fresh;
+        existing.set(id, node);
+        if (focusIndex >= 0)
+          [...node.querySelectorAll<HTMLElement>('button,input,select,textarea,[tabindex]')][focusIndex]?.focus();
+      } else {
+        node = fresh;
+        existing.set(id, node);
+      }
       if (node.parentNode !== parent || node.nextElementSibling !== nextSibling)
         parent.insertBefore(node, nextSibling);
       nextSibling = node;

@@ -443,6 +443,39 @@ public static class DocumentStructureValidator
             if (parents.GetValueOrDefault(node.Id) != 1)
                 errors.Add(new("node-ownership", node.Id, null, "Node must have exactly one structural parent."));
 
+        var nodeIndex = document.Nodes.DistinctBy(node => node.Id).ToDictionary(node => node.Id);
+        foreach (var screen in document.Screens)
+        {
+            var reachable = new HashSet<Guid>();
+            var pending = new Stack<Guid>(screen.ChildIds);
+            while (pending.TryPop(out var id))
+                if (reachable.Add(id) && nodeIndex.TryGetValue(id, out var member))
+                    foreach (var child in member.ChildIds) pending.Push(child);
+
+            void ValidateRadioGroups(IReadOnlyList<ScreenPropertyOverride>? overrides, Guid owner)
+            {
+                var selectedGroups = new Dictionary<string, Guid>(StringComparer.Ordinal);
+                foreach (var id in reachable)
+                {
+                    if (!nodeIndex.TryGetValue(id, out var radio) || radio.Kind != "RadioButton") continue;
+                    NodePropertyValue? Effective(string property) =>
+                        overrides?.LastOrDefault(item => item.NodeId == radio.Id && item.Property == property)?.Value
+                        ?? radio.Properties?.GetValueOrDefault(property) ?? profile.GetProperty(radio.Kind, property)?.DefaultValue;
+                    if (Effective("checked") is not NodeBooleanValue { Value: true }) continue;
+                    var group = (Effective("group") as NodeStringValue)?.Value ?? "group";
+                    if (selectedGroups.TryGetValue(group, out var previous))
+                        errors.Add(new("INVALID_RADIO_GROUP", owner, radio.Id,
+                            "Only one RadioButton may be initially checked in a group on the same screen.", "checked")
+                            { Expected = previous.ToString(), Actual = radio.Id.ToString() });
+                    else selectedGroups[group] = radio.Id;
+                }
+            }
+
+            ValidateRadioGroups(null, screen.Id);
+            foreach (var variant in screen.Variants ?? [])
+                if (variant is not null) ValidateRadioGroups(variant.Overrides, variant.Id);
+        }
+
         // Check every component, including disconnected cycles, without recursive stack growth.
         var color = new Dictionary<Guid, int>();
         foreach (var start in edges.Keys)
@@ -492,8 +525,8 @@ public static class DocumentStructureValidator
             else if (NodePropertyValidator.ValidateReference(document, tokens, profile.GetProperty(node.Kind, property), property, value, theme) is { } reference)
                 yield return new(reference.Code, node.Id, reference.Id, reference.Reason, property);
         }
-        if (VisualNodeProfile.ValidateTextInputCombination(profile, node) is { } combination)
-            yield return new(combination.Code, node.Id, null, combination.Reason, "inputType");
+        if (VisualNodeProfile.ValidateControlCombination(profile, node) is { } combination)
+            yield return new(combination.Code, node.Id, null, combination.Reason, combination.Property);
     }
 }
 

@@ -141,7 +141,8 @@ public sealed class McpProtocolTests
         Assert.Equal(new[] { "Text", "Password" }, inputSchema.GetProperty("anyOf")[0].GetProperty("enum").EnumerateArray().Select(v => v.GetString()).ToArray());
         var imageSchema = (await Call("get_node_schema", new { kind = "Image" })).GetProperty("properties");
         Assert.True(imageSchema.GetProperty("asset").GetProperty("inputSchema").GetProperty("properties").TryGetProperty("assetId", out _));
-        foreach (var kind in new[] { "Frame", "Text", "TextInput" })
+        foreach (var kind in new[] { "Frame", "Text", "TextInput", "Checkbox", "RadioButton", "Switch", "Select",
+                     "ComboBox", "Slider", "NumericInput", "ProgressBar", "DatePicker", "TimePicker", "ColorPicker" })
             Assert.All((await Call("get_node_schema", new { kind })).GetProperty("properties").EnumerateObject(),
                 p => Assert.True(p.Value.TryGetProperty("inputSchema", out _), p.Name));
 
@@ -272,6 +273,14 @@ public sealed class McpProtocolTests
         var scenarioId = scenario.GetProperty("scenarioId").GetGuid();
         var updatedScenario = await Call("update_scenario", new { scenarioId, screenId, nodeId, @event = "Click", actions, expectedRevision = scenario.GetProperty("revision").GetInt64() });
         await Call("list_scenarios", new { screenId });
+        var previewCheckbox = (await Call("create_node", new { parentId = screenId, kind = "Checkbox",
+            properties = new { text = "Remember", @checked = false } })).GetProperty("nodeId").GetGuid();
+        var typedSimulation = await Call("simulate_preview", new
+        {
+            screenId,
+            events = new[] { new { nodeId = previewCheckbox, @event = "Change", value = "true" } }
+        });
+        Assert.Equal("true", typedSimulation.GetProperty("demoValues").GetProperty(previewCheckbox.ToString()).GetString());
         var simulationRevision = (await Call("get_document")).GetProperty("revision").GetInt64();
         foreach (var theme in new[] { "Light", "Dark" })
         {
@@ -293,7 +302,7 @@ public sealed class McpProtocolTests
         Assert.Equal(simulationRevision, (await Call("get_document")).GetProperty("revision").GetInt64());
         var blocked = await Call("delete_screen", new { screenId = target, expectedRevision = simulationRevision }, true);
         Assert.Equal("SCREEN_IN_USE", blocked.GetProperty("code").GetString());
-        var removedScenario = await Call("delete_scenario", new { scenarioId, expectedRevision = updatedScenario.GetProperty("revision").GetInt64() });
+        var removedScenario = await Call("delete_scenario", new { scenarioId, expectedRevision = simulationRevision });
         var deleted = await Call("delete_screen", new { screenId = target, expectedRevision = removedScenario.GetProperty("revision").GetInt64() });
         Assert.Equal(target, deleted.GetProperty("screenId").GetGuid());
         await Call("get_screen", new { screenId = target }, true);
@@ -543,6 +552,9 @@ public sealed class McpProtocolTests
         using var key = RSA.Create(2048);
         var config = ServerTestIdentity.Production(key);
         config["Storage__Directory"] = Path.Combine(Path.GetTempPath(), "figvam-mcp-roundtrip-" + Guid.NewGuid().ToString("N"));
+        // The expanded control catalog requires more than the production request budget.
+        // Keep rate-limit enforcement in its dedicated tests; this test verifies protocol round-trips.
+        config["RateLimiting__McpPermitLimit"] = "300";
         await using var server = new ServerProcess(config);
         await server.WaitUntilReadyAsync();
         using var user = server.CreateClient();
@@ -640,7 +652,7 @@ public sealed class McpProtocolTests
             }
         };
         var composite = await Token("type.fields", "Typography", fields, fields);
-        // Keep the two independent protocol cases below the production MCP rate limit.
+        // Keep token-expression and node-property protocol cases independent.
         if (tokenExpressionsOnly)
         {
             foreach (var id in new[] { color, width, family, weight, opacity, spacing, geometry, legacySpacing, alias, typography, composite })
@@ -680,6 +692,17 @@ public sealed class McpProtocolTests
                     color = new { type = "color", red = 15, green = 23, blue = 42, alpha = 28 } } });
         await RoundTrip("Text", new { text = "", wrap = false, fontWeight = 450, typography = new { tokenId = composite } });
         await RoundTrip("TextInput", new { placeholder = "Password", inputType = "Password", multiline = false });
+        await RoundTrip("Checkbox", new { text = "Remember", @checked = true, allowIndeterminate = true, indeterminate = false });
+        await RoundTrip("RadioButton", new { text = "Express", group = "shipping", @checked = false });
+        await RoundTrip("Switch", new { text = "Notifications", @checked = true });
+        await RoundTrip("Select", new { options = "one=One\ntwo=Two", value = "two", placeholder = "Pick one", allowEmpty = true });
+        await RoundTrip("ComboBox", new { options = "one=One\ntwo=Two", value = "one", placeholder = "Search", allowCustom = false });
+        await RoundTrip("Slider", new { minimum = 0, maximum = 10, step = .5, value = 4.5, orientation = "Vertical" });
+        await RoundTrip("NumericInput", new { minimum = -10, maximum = 10, step = .25, value = 2.5 });
+        await RoundTrip("ProgressBar", new { minimum = 0, maximum = 100, value = 35, indeterminate = false });
+        await RoundTrip("DatePicker", new { value = "2026-11-29" });
+        await RoundTrip("TimePicker", new { value = "17:30" });
+        await RoundTrip("ColorPicker", new { value = "#33669980", showAlpha = true });
         await RoundTrip("Image", new { asset = new { assetId }, fit = "Cover", altText = "Icon" }, new { asset = new { assetId } });
 
         // Mixed representations are equivalent to compact forms, including independently
@@ -938,7 +961,7 @@ public sealed class McpProtocolTests
         var values = JsonSerializer.SerializeToElement(args ?? new { }).EnumerateObject()
             .ToDictionary(p => p.Name, p => (object?)p.Value);
         var result = await mcp.CallToolAsync(name, values);
-        Assert.Equal(error, result.IsError == true);
+        Assert.True(error == (result.IsError == true), $"{name}: expected error={error}, received {result.StructuredContent?.GetRawText()}");
         if (error)
         {
             using var errorText = JsonDocument.Parse(Assert.Single(result.Content.OfType<TextContentBlock>()).Text);

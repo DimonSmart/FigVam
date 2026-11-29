@@ -70,9 +70,46 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             }
             return new(screen.Id, members);
         }
+        var valueConstraints = document.Nodes
+            .Select(node => (node.Id, Constraint: VisualNodeProfile.DemoValueConstraint(profile, node)))
+            .Where(item => item.Constraint is not null)
+            .ToDictionary(item => item.Id, item => item.Constraint!);
+        var radioGroups = document.Nodes.Where(node => node.Kind == "RadioButton")
+            .ToDictionary(node => node.Id, node =>
+                (node.Properties.GetValueOrDefault("group") as NodeStringValue)?.Value ??
+                (profile.GetProperty(node.Kind, "group")?.DefaultValue as NodeStringValue)?.Value ?? "group");
+        var variantConstraints = new Dictionary<Guid, IReadOnlyDictionary<Guid, PreviewValueConstraint>>();
+        var variantRadioGroups = new Dictionary<Guid, IReadOnlyDictionary<Guid, string>>();
+        foreach (var screen in document.Screens)
+        {
+            var memberIds = Screen(screen).NodeIds.ToHashSet();
+            foreach (var variant in screen.Variants)
+            {
+                variantConstraints[variant.Id] = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueConstraint>(
+                    document.Nodes.Where(node => memberIds.Contains(node.Id))
+                        .Select(node => (node.Id, Constraint: VisualNodeProfile.DemoValueConstraint(profile, node, variant.Overrides)))
+                        .Where(item => item.Constraint is not null)
+                        .ToDictionary(item => item.Id, item => item.Constraint!));
+                variantRadioGroups[variant.Id] = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, string>(
+                    document.Nodes.Where(node => memberIds.Contains(node.Id) && node.Kind == "RadioButton")
+                        .ToDictionary(node => node.Id, node =>
+                            (variant.Overrides.LastOrDefault(item => item.NodeId == node.Id && item.Property == "group")?.Value as NodeStringValue)?.Value ??
+                            radioGroups.GetValueOrDefault(node.Id, "group")));
+            }
+        }
         var definition = new PreviewDefinition(document.Screens.Select(Screen).ToArray(),
             document.Screens.SelectMany(s => s.Variants.Select(v => new PreviewVariant(v.Id, s.Id))).ToArray(),
-            document.Datasets.Select(d => d.Id).ToArray(), document.Scenarios, selection);
+            document.Datasets.Select(d => d.Id).ToArray(), document.Scenarios, selection)
+        {
+            ValueKinds = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueKind>(
+                document.Nodes.Select(node => (node.Id, Kind: PreviewDemoValues.KindForNode(node.Kind)))
+                    .Where(item => item.Kind is not null)
+                    .ToDictionary(item => item.Id, item => item.Kind!.Value)),
+            ValueConstraints = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueConstraint>(valueConstraints),
+            VariantValueConstraints = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, PreviewValueConstraint>>(variantConstraints),
+            RadioGroups = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, string>(radioGroups),
+            VariantRadioGroups = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, string>>(variantRadioGroups)
+        };
         var diagnostics = PreviewValidator.Validate(definition);
         if (diagnostics.Count > 0) return new("INVALID_PREVIEW", PreviewDiagnostics: diagnostics);
         return new("OK", new(documentId, state.Revision, PreviewSession.Start(definition),

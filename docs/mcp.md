@@ -190,7 +190,7 @@ npx playwright test mcp-login-flow.spec.js
 
 `get_token_schema(type, compact: true)` использует общие форматы compactAlias, canonicalAlias и canonicalLiteral. literalSchema (либо literalSchemaByCategory) задаёт ограничения непосредственного значения; canonicalTag и payloadField определяют каноническую оболочку скалярного значения. Для Color/Shadow имеется canonicalValueSchema, а для Typography — ограничения плоского литерала и типы, категории, ограничения и обязательность вложенных полей typographyFields. Полная JSON-схема по-прежнему доступна без compact.
 
-Для TextInput доступны paddingTop/paddingRight/paddingBottom/paddingLeft (Dimension/Spacing), placeholderColor и focusBorderColor (Color), focusBorderWidth (Dimension/BorderWidth), в том числе ссылки на токены. lineHeight доступен Text, TextInput и Button. Без явной настройки фокуса и placeholder сохраняется штатное оформление; фокус не записывается в документ.
+Button, TextInput и интерактивные контролы используют общий набор визуальных состояний Default/Hover/Pressed/Focused/Disabled/Selected/Invalid там, где состояние применимо. Для state-оформления доступны activeColor, hoverBackgroundColor, pressedBackgroundColor, focusBorderColor/focusBorderWidth и invalidBorderColor с поддержкой токенов. Для TextInput дополнительно доступны paddingTop/paddingRight/paddingBottom/paddingLeft (Dimension/Spacing) и placeholderColor. lineHeight доступен Text, TextInput и Button. Текущее состояние Preview не записывается в документ.
 
 
 ### Варианты экрана
@@ -220,6 +220,10 @@ Shadow принимает прежний прямой RGBA или вложенн
 ### Полный Login Prototype
 
 Готовый JSON: [examples/login-prototype-batch.json](examples/login-prototype-batch.json). Перед вызовом `execute_batch` замените `expectedRevision` на ревизию из `get_document`. Пример используется непосредственно в Playwright-сценарии автономного MCP-рендеринга. Повторный вызов с тем же `commandId` возвращает исходные идентификаторы.
+
+### Control Gallery
+
+Готовый JSON: [examples/control-gallery-batch.json](examples/control-gallery-batch.json). Batch создаёт документ-галерею всех интерактивных контролов, Light/Dark токены, примеры визуальных состояний, determinate/indeterminate ProgressBar и сценарии SetDemoValue/ResetPreview. Для нового документа используйте `expectedRevision: 0`; для уже созданного — текущую ревизию из `get_document`.
 
 ### Пользовательские шрифты
 

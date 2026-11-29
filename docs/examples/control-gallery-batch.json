@@ -1,0 +1,1480 @@
+{
+  "expectedRevision": 0,
+  "operations": [
+    {
+      "id": "page",
+      "command": "create_page",
+      "arguments": {
+        "name": "Control Gallery"
+      }
+    },
+    {
+      "id": "screen",
+      "command": "create_screen",
+      "arguments": {
+        "pageId": {
+          "$ref": "page.pageId"
+        },
+        "width": 1280,
+        "height": 1000,
+        "name": "Interactive Controls"
+      }
+    },
+    {
+      "id": "accent",
+      "command": "create_token",
+      "arguments": {
+        "name": "controls.accent",
+        "type": "Color",
+        "light": "#2F57BF",
+        "dark": "#60A5FA"
+      }
+    },
+    {
+      "id": "surface",
+      "command": "create_token",
+      "arguments": {
+        "name": "controls.surface",
+        "type": "Color",
+        "light": "#FFFFFF",
+        "dark": "#18212F"
+      }
+    },
+    {
+      "id": "text",
+      "command": "create_token",
+      "arguments": {
+        "name": "controls.text",
+        "type": "Color",
+        "light": "#1C2028",
+        "dark": "#E7EDF7"
+      }
+    },
+    {
+      "id": "border",
+      "command": "create_token",
+      "arguments": {
+        "name": "controls.border",
+        "type": "Color",
+        "light": "#7A828E",
+        "dark": "#8B97AA"
+      }
+    },
+    {
+      "id": "hover",
+      "command": "create_token",
+      "arguments": {
+        "name": "controls.hover",
+        "type": "Color",
+        "light": "#EFF3FA",
+        "dark": "#243249"
+      }
+    },
+    {
+      "id": "pressed",
+      "command": "create_token",
+      "arguments": {
+        "name": "controls.pressed",
+        "type": "Color",
+        "light": "#E1E8F4",
+        "dark": "#2E405E"
+      }
+    },
+    {
+      "id": "invalid",
+      "command": "create_token",
+      "arguments": {
+        "name": "controls.invalid",
+        "type": "Color",
+        "light": "#BE3737",
+        "dark": "#FB7185"
+      }
+    },
+    {
+      "id": "title",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "Text",
+        "properties": {
+          "x": 40,
+          "y": 28,
+          "width": 600,
+          "height": 44,
+          "text": "Control Gallery",
+          "fontSize": 30,
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "subtitle",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "Text",
+        "properties": {
+          "x": 40,
+          "y": 75,
+          "width": 720,
+          "height": 30,
+          "text": "Interactive controls · Light/Dark tokens · Preview behavior",
+          "fontSize": 15,
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "checkbox",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "Checkbox",
+        "properties": {
+          "x": 40,
+          "y": 130,
+          "width": 240,
+          "height": 40,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "surface.tokenId"
+            }
+          },
+          "borderColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          },
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "hoverBackgroundColor": {
+            "tokenId": {
+              "$ref": "hover.tokenId"
+            }
+          },
+          "pressedBackgroundColor": {
+            "tokenId": {
+              "$ref": "pressed.tokenId"
+            }
+          },
+          "focusBorderColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "invalidBorderColor": {
+            "tokenId": {
+              "$ref": "invalid.tokenId"
+            }
+          },
+          "text": "Tri-state checkbox",
+          "checked": false,
+          "allowIndeterminate": true
+        }
+      }
+    },
+    {
+      "id": "radio1",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "RadioButton",
+        "properties": {
+          "x": 40,
+          "y": 185,
+          "width": 240,
+          "height": 40,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "surface.tokenId"
+            }
+          },
+          "borderColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          },
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "hoverBackgroundColor": {
+            "tokenId": {
+              "$ref": "hover.tokenId"
+            }
+          },
+          "pressedBackgroundColor": {
+            "tokenId": {
+              "$ref": "pressed.tokenId"
+            }
+          },
+          "focusBorderColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "invalidBorderColor": {
+            "tokenId": {
+              "$ref": "invalid.tokenId"
+            }
+          },
+          "text": "Standard shipping",
+          "group": "shipping",
+          "checked": true
+        }
+      }
+    },
+    {
+      "id": "radio2",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "RadioButton",
+        "properties": {
+          "x": 40,
+          "y": 230,
+          "width": 240,
+          "height": 40,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "surface.tokenId"
+            }
+          },
+          "borderColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          },
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "hoverBackgroundColor": {
+            "tokenId": {
+              "$ref": "hover.tokenId"
+            }
+          },
+          "pressedBackgroundColor": {
+            "tokenId": {
+              "$ref": "pressed.tokenId"
+            }
+          },
+          "focusBorderColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "invalidBorderColor": {
+            "tokenId": {
+              "$ref": "invalid.tokenId"
+            }
+          },
+          "text": "Express shipping",
+          "group": "shipping",
+          "checked": false
+        }
+      }
+    },
+    {
+      "id": "switch",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "Switch",
+        "properties": {
+          "x": 40,
+          "y": 285,
+          "width": 240,
+          "height": 40,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "surface.tokenId"
+            }
+          },
+          "borderColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          },
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "hoverBackgroundColor": {
+            "tokenId": {
+              "$ref": "hover.tokenId"
+            }
+          },
+          "pressedBackgroundColor": {
+            "tokenId": {
+              "$ref": "pressed.tokenId"
+            }
+          },
+          "focusBorderColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "invalidBorderColor": {
+            "tokenId": {
+              "$ref": "invalid.tokenId"
+            }
+          },
+          "text": "Notifications",
+          "checked": true
+        }
+      }
+    },
+    {
+      "id": "select",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "Select",
+        "properties": {
+          "x": 40,
+          "y": 340,
+          "width": 240,
+          "height": 40,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "surface.tokenId"
+            }
+          },
+          "borderColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          },
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "hoverBackgroundColor": {
+            "tokenId": {
+              "$ref": "hover.tokenId"
+            }
+          },
+          "pressedBackgroundColor": {
+            "tokenId": {
+              "$ref": "pressed.tokenId"
+            }
+          },
+          "focusBorderColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "invalidBorderColor": {
+            "tokenId": {
+              "$ref": "invalid.tokenId"
+            }
+          },
+          "options": "one=Option One\ntwo=Option Two\nthree=Option Three",
+          "value": "one",
+          "placeholder": "Choose option",
+          "allowEmpty": true
+        }
+      }
+    },
+    {
+      "id": "combo",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "ComboBox",
+        "properties": {
+          "x": 40,
+          "y": 395,
+          "width": 240,
+          "height": 40,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "surface.tokenId"
+            }
+          },
+          "borderColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          },
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "hoverBackgroundColor": {
+            "tokenId": {
+              "$ref": "hover.tokenId"
+            }
+          },
+          "pressedBackgroundColor": {
+            "tokenId": {
+              "$ref": "pressed.tokenId"
+            }
+          },
+          "focusBorderColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "invalidBorderColor": {
+            "tokenId": {
+              "$ref": "invalid.tokenId"
+            }
+          },
+          "options": "alpha=Alpha\nbeta=Beta\ngamma=Gamma",
+          "value": "alpha",
+          "placeholder": "Search or type",
+          "allowCustom": true
+        }
+      }
+    },
+    {
+      "id": "slider",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "Slider",
+        "properties": {
+          "x": 40,
+          "y": 450,
+          "width": 240,
+          "height": 40,
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "hoverBackgroundColor": {
+            "tokenId": {
+              "$ref": "hover.tokenId"
+            }
+          },
+          "pressedBackgroundColor": {
+            "tokenId": {
+              "$ref": "pressed.tokenId"
+            }
+          },
+          "focusBorderColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "invalidBorderColor": {
+            "tokenId": {
+              "$ref": "invalid.tokenId"
+            }
+          },
+          "minimum": 0,
+          "maximum": 10,
+          "step": 0.5,
+          "value": 4.5,
+          "orientation": "Horizontal",
+          "trackColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "vertical",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "Slider",
+        "properties": {
+          "x": 315,
+          "y": 130,
+          "width": 48,
+          "height": 180,
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "hoverBackgroundColor": {
+            "tokenId": {
+              "$ref": "hover.tokenId"
+            }
+          },
+          "pressedBackgroundColor": {
+            "tokenId": {
+              "$ref": "pressed.tokenId"
+            }
+          },
+          "focusBorderColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "invalidBorderColor": {
+            "tokenId": {
+              "$ref": "invalid.tokenId"
+            }
+          },
+          "minimum": 0,
+          "maximum": 100,
+          "step": 5,
+          "value": 65,
+          "orientation": "Vertical",
+          "trackColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "numeric",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "NumericInput",
+        "properties": {
+          "x": 40,
+          "y": 505,
+          "width": 180,
+          "height": 40,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "surface.tokenId"
+            }
+          },
+          "borderColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          },
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "hoverBackgroundColor": {
+            "tokenId": {
+              "$ref": "hover.tokenId"
+            }
+          },
+          "pressedBackgroundColor": {
+            "tokenId": {
+              "$ref": "pressed.tokenId"
+            }
+          },
+          "focusBorderColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "invalidBorderColor": {
+            "tokenId": {
+              "$ref": "invalid.tokenId"
+            }
+          },
+          "minimum": -10,
+          "maximum": 10,
+          "step": 0.25,
+          "value": 2.5,
+          "placeholder": "Number"
+        }
+      }
+    },
+    {
+      "id": "progress",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "ProgressBar",
+        "properties": {
+          "x": 40,
+          "y": 565,
+          "width": 240,
+          "height": 18,
+          "minimum": 0,
+          "maximum": 100,
+          "value": 42,
+          "indeterminate": false,
+          "trackColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "loading",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "ProgressBar",
+        "properties": {
+          "x": 40,
+          "y": 600,
+          "width": 240,
+          "height": 18,
+          "minimum": 0,
+          "maximum": 100,
+          "value": 0,
+          "indeterminate": true,
+          "trackColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "date",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "DatePicker",
+        "properties": {
+          "x": 40,
+          "y": 645,
+          "width": 200,
+          "height": 40,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "surface.tokenId"
+            }
+          },
+          "borderColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          },
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "hoverBackgroundColor": {
+            "tokenId": {
+              "$ref": "hover.tokenId"
+            }
+          },
+          "pressedBackgroundColor": {
+            "tokenId": {
+              "$ref": "pressed.tokenId"
+            }
+          },
+          "focusBorderColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "invalidBorderColor": {
+            "tokenId": {
+              "$ref": "invalid.tokenId"
+            }
+          },
+          "value": ""
+        }
+      }
+    },
+    {
+      "id": "time",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "TimePicker",
+        "properties": {
+          "x": 40,
+          "y": 700,
+          "width": 180,
+          "height": 40,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "surface.tokenId"
+            }
+          },
+          "borderColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          },
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "hoverBackgroundColor": {
+            "tokenId": {
+              "$ref": "hover.tokenId"
+            }
+          },
+          "pressedBackgroundColor": {
+            "tokenId": {
+              "$ref": "pressed.tokenId"
+            }
+          },
+          "focusBorderColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "invalidBorderColor": {
+            "tokenId": {
+              "$ref": "invalid.tokenId"
+            }
+          },
+          "value": "17:30"
+        }
+      }
+    },
+    {
+      "id": "color",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "ColorPicker",
+        "properties": {
+          "x": 40,
+          "y": 755,
+          "width": 240,
+          "height": 44,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "surface.tokenId"
+            }
+          },
+          "borderColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          },
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "hoverBackgroundColor": {
+            "tokenId": {
+              "$ref": "hover.tokenId"
+            }
+          },
+          "pressedBackgroundColor": {
+            "tokenId": {
+              "$ref": "pressed.tokenId"
+            }
+          },
+          "focusBorderColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "invalidBorderColor": {
+            "tokenId": {
+              "$ref": "invalid.tokenId"
+            }
+          },
+          "value": "#33669980",
+          "showAlpha": true
+        }
+      }
+    },
+    {
+      "id": "statesTitle",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "Text",
+        "properties": {
+          "x": 430,
+          "y": 130,
+          "width": 400,
+          "height": 36,
+          "text": "Design state previews",
+          "fontSize": 22,
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "stateDefault",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "Checkbox",
+        "properties": {
+          "x": 430,
+          "y": 180,
+          "width": 250,
+          "height": 40,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "surface.tokenId"
+            }
+          },
+          "borderColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          },
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "hoverBackgroundColor": {
+            "tokenId": {
+              "$ref": "hover.tokenId"
+            }
+          },
+          "pressedBackgroundColor": {
+            "tokenId": {
+              "$ref": "pressed.tokenId"
+            }
+          },
+          "focusBorderColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "invalidBorderColor": {
+            "tokenId": {
+              "$ref": "invalid.tokenId"
+            }
+          },
+          "text": "Default state",
+          "checked": false,
+          "enabled": true,
+          "invalid": false,
+          "designState": "Default"
+        }
+      }
+    },
+    {
+      "id": "stateHover",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "Checkbox",
+        "properties": {
+          "x": 430,
+          "y": 230,
+          "width": 250,
+          "height": 40,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "surface.tokenId"
+            }
+          },
+          "borderColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          },
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "hoverBackgroundColor": {
+            "tokenId": {
+              "$ref": "hover.tokenId"
+            }
+          },
+          "pressedBackgroundColor": {
+            "tokenId": {
+              "$ref": "pressed.tokenId"
+            }
+          },
+          "focusBorderColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "invalidBorderColor": {
+            "tokenId": {
+              "$ref": "invalid.tokenId"
+            }
+          },
+          "text": "Hover state",
+          "checked": false,
+          "enabled": true,
+          "invalid": false,
+          "designState": "Hover"
+        }
+      }
+    },
+    {
+      "id": "statePressed",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "Checkbox",
+        "properties": {
+          "x": 430,
+          "y": 280,
+          "width": 250,
+          "height": 40,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "surface.tokenId"
+            }
+          },
+          "borderColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          },
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "hoverBackgroundColor": {
+            "tokenId": {
+              "$ref": "hover.tokenId"
+            }
+          },
+          "pressedBackgroundColor": {
+            "tokenId": {
+              "$ref": "pressed.tokenId"
+            }
+          },
+          "focusBorderColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "invalidBorderColor": {
+            "tokenId": {
+              "$ref": "invalid.tokenId"
+            }
+          },
+          "text": "Pressed state",
+          "checked": false,
+          "enabled": true,
+          "invalid": false,
+          "designState": "Pressed"
+        }
+      }
+    },
+    {
+      "id": "stateFocused",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "Checkbox",
+        "properties": {
+          "x": 430,
+          "y": 330,
+          "width": 250,
+          "height": 40,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "surface.tokenId"
+            }
+          },
+          "borderColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          },
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "hoverBackgroundColor": {
+            "tokenId": {
+              "$ref": "hover.tokenId"
+            }
+          },
+          "pressedBackgroundColor": {
+            "tokenId": {
+              "$ref": "pressed.tokenId"
+            }
+          },
+          "focusBorderColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "invalidBorderColor": {
+            "tokenId": {
+              "$ref": "invalid.tokenId"
+            }
+          },
+          "text": "Focused state",
+          "checked": false,
+          "enabled": true,
+          "invalid": false,
+          "designState": "Focused"
+        }
+      }
+    },
+    {
+      "id": "stateDisabled",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "Checkbox",
+        "properties": {
+          "x": 430,
+          "y": 380,
+          "width": 250,
+          "height": 40,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "surface.tokenId"
+            }
+          },
+          "borderColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          },
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "hoverBackgroundColor": {
+            "tokenId": {
+              "$ref": "hover.tokenId"
+            }
+          },
+          "pressedBackgroundColor": {
+            "tokenId": {
+              "$ref": "pressed.tokenId"
+            }
+          },
+          "focusBorderColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "invalidBorderColor": {
+            "tokenId": {
+              "$ref": "invalid.tokenId"
+            }
+          },
+          "text": "Disabled state",
+          "checked": true,
+          "enabled": false,
+          "invalid": false,
+          "designState": "Disabled"
+        }
+      }
+    },
+    {
+      "id": "stateSelected",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "Checkbox",
+        "properties": {
+          "x": 430,
+          "y": 430,
+          "width": 250,
+          "height": 40,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "surface.tokenId"
+            }
+          },
+          "borderColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          },
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "hoverBackgroundColor": {
+            "tokenId": {
+              "$ref": "hover.tokenId"
+            }
+          },
+          "pressedBackgroundColor": {
+            "tokenId": {
+              "$ref": "pressed.tokenId"
+            }
+          },
+          "focusBorderColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "invalidBorderColor": {
+            "tokenId": {
+              "$ref": "invalid.tokenId"
+            }
+          },
+          "text": "Selected state",
+          "checked": true,
+          "enabled": true,
+          "invalid": false,
+          "designState": "Selected"
+        }
+      }
+    },
+    {
+      "id": "stateInvalid",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "Checkbox",
+        "properties": {
+          "x": 430,
+          "y": 480,
+          "width": 250,
+          "height": 40,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "surface.tokenId"
+            }
+          },
+          "borderColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          },
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "hoverBackgroundColor": {
+            "tokenId": {
+              "$ref": "hover.tokenId"
+            }
+          },
+          "pressedBackgroundColor": {
+            "tokenId": {
+              "$ref": "pressed.tokenId"
+            }
+          },
+          "focusBorderColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "invalidBorderColor": {
+            "tokenId": {
+              "$ref": "invalid.tokenId"
+            }
+          },
+          "text": "Invalid state",
+          "checked": true,
+          "enabled": true,
+          "invalid": true,
+          "designState": "Invalid"
+        }
+      }
+    },
+    {
+      "id": "actionsTitle",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "Text",
+        "properties": {
+          "x": 430,
+          "y": 550,
+          "width": 400,
+          "height": 36,
+          "text": "Preview actions",
+          "fontSize": 22,
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "progressButton",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "Button",
+        "properties": {
+          "x": 430,
+          "y": 605,
+          "width": 200,
+          "height": 40,
+          "text": "Set progress to 75%",
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "textColor": "#FFFFFF"
+        }
+      }
+    },
+    {
+      "id": "resetButton",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "Button",
+        "properties": {
+          "x": 430,
+          "y": 660,
+          "width": 200,
+          "height": 40,
+          "text": "Reset Preview",
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "surface.tokenId"
+            }
+          },
+          "borderColor": {
+            "tokenId": {
+              "$ref": "border.tokenId"
+            }
+          },
+          "textColor": {
+            "tokenId": {
+              "$ref": "text.tokenId"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "switchChange",
+      "command": "create_scenario",
+      "arguments": {
+        "screenId": {
+          "$ref": "screen.screenId"
+        },
+        "nodeId": {
+          "$ref": "switch.nodeId"
+        },
+        "event": "Change",
+        "actions": [
+          {
+            "type": "setDemoValue",
+            "nodeId": {
+              "$ref": "select.nodeId"
+            },
+            "value": "two"
+          }
+        ]
+      }
+    },
+    {
+      "id": "progressAction",
+      "command": "create_scenario",
+      "arguments": {
+        "screenId": {
+          "$ref": "screen.screenId"
+        },
+        "nodeId": {
+          "$ref": "progressButton.nodeId"
+        },
+        "event": "Click",
+        "actions": [
+          {
+            "type": "setDemoValue",
+            "nodeId": {
+              "$ref": "progress.nodeId"
+            },
+            "value": "75"
+          }
+        ]
+      }
+    },
+    {
+      "id": "resetAction",
+      "command": "create_scenario",
+      "arguments": {
+        "screenId": {
+          "$ref": "screen.screenId"
+        },
+        "nodeId": {
+          "$ref": "resetButton.nodeId"
+        },
+        "event": "Click",
+        "actions": [
+          {
+            "type": "resetPreview"
+          }
+        ]
+      }
+    }
+  ]
+}
