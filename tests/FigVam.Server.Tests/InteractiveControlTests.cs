@@ -22,8 +22,9 @@ public sealed class InteractiveControlTests
         {
             var definition = Assert.Single(profile.Kinds, item => item.Kind == kind);
             Assert.True(profile.SupportsDemoValue(kind));
-            Assert.NotNull(definition.Properties["value"].DefaultValue ??
-                (kind is "Checkbox" or "RadioButton" or "Switch" ? definition.Properties["checked"].DefaultValue : null));
+            var initial = definition.Properties.TryGetValue("value", out var valueProperty)
+                ? valueProperty.DefaultValue : definition.Properties.GetValueOrDefault("checked")?.DefaultValue;
+            Assert.NotNull(initial);
         }
 
         foreach (var kind in kinds.Where(kind => kind != "ProgressBar"))
