@@ -504,21 +504,6 @@
           "y": 450,
           "width": 240,
           "height": 40,
-          "backgroundColor": {
-            "tokenId": {
-              "$ref": "surface.tokenId"
-            }
-          },
-          "borderColor": {
-            "tokenId": {
-              "$ref": "border.tokenId"
-            }
-          },
-          "textColor": {
-            "tokenId": {
-              "$ref": "text.tokenId"
-            }
-          },
           "activeColor": {
             "tokenId": {
               "$ref": "accent.tokenId"
@@ -570,21 +555,6 @@
           "y": 130,
           "width": 48,
           "height": 180,
-          "backgroundColor": {
-            "tokenId": {
-              "$ref": "surface.tokenId"
-            }
-          },
-          "borderColor": {
-            "tokenId": {
-              "$ref": "border.tokenId"
-            }
-          },
-          "textColor": {
-            "tokenId": {
-              "$ref": "text.tokenId"
-            }
-          },
           "activeColor": {
             "tokenId": {
               "$ref": "accent.tokenId"
@@ -697,46 +667,6 @@
           "y": 565,
           "width": 240,
           "height": 18,
-          "backgroundColor": {
-            "tokenId": {
-              "$ref": "surface.tokenId"
-            }
-          },
-          "borderColor": {
-            "tokenId": {
-              "$ref": "border.tokenId"
-            }
-          },
-          "textColor": {
-            "tokenId": {
-              "$ref": "text.tokenId"
-            }
-          },
-          "activeColor": {
-            "tokenId": {
-              "$ref": "accent.tokenId"
-            }
-          },
-          "hoverBackgroundColor": {
-            "tokenId": {
-              "$ref": "hover.tokenId"
-            }
-          },
-          "pressedBackgroundColor": {
-            "tokenId": {
-              "$ref": "pressed.tokenId"
-            }
-          },
-          "focusBorderColor": {
-            "tokenId": {
-              "$ref": "accent.tokenId"
-            }
-          },
-          "invalidBorderColor": {
-            "tokenId": {
-              "$ref": "invalid.tokenId"
-            }
-          },
           "minimum": 0,
           "maximum": 100,
           "value": 42,
@@ -744,6 +674,11 @@
           "trackColor": {
             "tokenId": {
               "$ref": "border.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
             }
           }
         }
@@ -762,46 +697,6 @@
           "y": 600,
           "width": 240,
           "height": 18,
-          "backgroundColor": {
-            "tokenId": {
-              "$ref": "surface.tokenId"
-            }
-          },
-          "borderColor": {
-            "tokenId": {
-              "$ref": "border.tokenId"
-            }
-          },
-          "textColor": {
-            "tokenId": {
-              "$ref": "text.tokenId"
-            }
-          },
-          "activeColor": {
-            "tokenId": {
-              "$ref": "accent.tokenId"
-            }
-          },
-          "hoverBackgroundColor": {
-            "tokenId": {
-              "$ref": "hover.tokenId"
-            }
-          },
-          "pressedBackgroundColor": {
-            "tokenId": {
-              "$ref": "pressed.tokenId"
-            }
-          },
-          "focusBorderColor": {
-            "tokenId": {
-              "$ref": "accent.tokenId"
-            }
-          },
-          "invalidBorderColor": {
-            "tokenId": {
-              "$ref": "invalid.tokenId"
-            }
-          },
           "minimum": 0,
           "maximum": 100,
           "value": 0,
@@ -809,6 +704,11 @@
           "trackColor": {
             "tokenId": {
               "$ref": "border.tokenId"
+            }
+          },
+          "activeColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
             }
           }
         }
@@ -1472,43 +1372,13 @@
           "y": 605,
           "width": 200,
           "height": 40,
+          "text": "Set progress to 75%",
           "backgroundColor": {
             "tokenId": {
               "$ref": "accent.tokenId"
             }
           },
-          "borderColor": {
-            "tokenId": {
-              "$ref": "border.tokenId"
-            }
-          },
-          "textColor": "#FFFFFF",
-          "activeColor": {
-            "tokenId": {
-              "$ref": "accent.tokenId"
-            }
-          },
-          "hoverBackgroundColor": {
-            "tokenId": {
-              "$ref": "hover.tokenId"
-            }
-          },
-          "pressedBackgroundColor": {
-            "tokenId": {
-              "$ref": "pressed.tokenId"
-            }
-          },
-          "focusBorderColor": {
-            "tokenId": {
-              "$ref": "accent.tokenId"
-            }
-          },
-          "invalidBorderColor": {
-            "tokenId": {
-              "$ref": "invalid.tokenId"
-            }
-          },
-          "text": "Set progress to 75%"
+          "textColor": "#FFFFFF"
         }
       }
     },
@@ -1525,6 +1395,7 @@
           "y": 660,
           "width": 200,
           "height": 40,
+          "text": "Reset Preview",
           "backgroundColor": {
             "tokenId": {
               "$ref": "surface.tokenId"
@@ -1539,33 +1410,7 @@
             "tokenId": {
               "$ref": "text.tokenId"
             }
-          },
-          "activeColor": {
-            "tokenId": {
-              "$ref": "accent.tokenId"
-            }
-          },
-          "hoverBackgroundColor": {
-            "tokenId": {
-              "$ref": "hover.tokenId"
-            }
-          },
-          "pressedBackgroundColor": {
-            "tokenId": {
-              "$ref": "pressed.tokenId"
-            }
-          },
-          "focusBorderColor": {
-            "tokenId": {
-              "$ref": "accent.tokenId"
-            }
-          },
-          "invalidBorderColor": {
-            "tokenId": {
-              "$ref": "invalid.tokenId"
-            }
-          },
-          "text": "Reset Preview"
+          }
         }
       }
     },
