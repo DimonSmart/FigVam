@@ -239,7 +239,7 @@ public sealed class VisualNodeProfile : INodeProfile
     }.Select(kind => kind with
     {
         Properties = kind.Properties.Where(entry => kind.Kind != "Group" ||
-            entry.Key is "x" or "y" or "rotation" or "transformScale" or "visible" or "editorLocked" or "gridRow" or "gridColumn")
+            entry.Key is "x" or "y" or "rotation" or "transformScale" or "visible" or "editorLocked" or "gridRow" or "gridColumn" or "gridRowSpan" or "gridColumnSpan")
             .ToDictionary(entry => entry.Key, entry => TokenizedProperty(entry.Key, entry.Value))
             .ToFrozenDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal)
     }).ToArray());
@@ -392,6 +392,8 @@ public sealed class VisualNodeProfile : INodeProfile
             ("aspectRatioLocked", Boolean(false)),
             ("gridRow", GridIndex()),
             ("gridColumn", GridIndex()),
+            ("gridRowSpan", GridSpan()),
+            ("gridColumnSpan", GridSpan()),
             .. (role == NodeSemanticRole.Text ? Array.Empty<(string, NodePropertyDefinition)>() :
                 new (string, NodePropertyDefinition)[] { ("shadow", new(NodePropertyType.Shadow)) }),
             .. properties
@@ -471,6 +473,11 @@ public sealed class VisualNodeProfile : INodeProfile
         Pattern = GridTrackDefinitions.Pattern,
         ValidateValue = v => v is NodeStringValue s && GridTrackDefinitions.TryParse(s.Value, out _)
             ? null : GridTrackDefinitions.FormatError
+    };
+    private static NodePropertyDefinition GridSpan() => Number(1, 1, GridTrackDefinitions.MaxTracks) with
+    {
+        ValidateValue = v => v is NodeNumberValue n && n.Value == Math.Truncate(n.Value)
+            ? null : "Grid span must be an integer from 1 to 128."
     };
     private static NodePropertyDefinition GridIndex() => Number(0, 0, GridTrackDefinitions.MaxTracks) with
     {

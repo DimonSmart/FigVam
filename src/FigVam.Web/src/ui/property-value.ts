@@ -15,6 +15,7 @@ const labels:Record<string,string> = {
   paddingBottom: 'Отступ снизу', paddingLeft: 'Отступ слева', gap: 'Между элементами', layoutWrap: 'Перенос элементов', lineGap: 'Между рядами',
   gridColumns: 'Столбцы Grid', gridRows: 'Строки Grid', gridColumnGap: 'Между столбцами', gridRowGap: 'Между строками',
   gridRow: 'Строка (0 — авто)', gridColumn: 'Столбец (0 — авто)',
+  gridRowSpan: 'Занимаемые строки', gridColumnSpan: 'Занимаемые столбцы',
   gridHorizontalAlignment: 'По горизонтали в ячейке', gridVerticalAlignment: 'По вертикали в ячейке',
   mainAlignment: 'Выравнивание вдоль оси', crossAlignment: 'Выравнивание поперёк оси',
   overflow: 'Переполнение', scrollbarVisibility: 'Полосы прокрутки', text: 'Текст', textColor: 'Цвет текста', textAlignment: 'Выравнивание текста',
@@ -181,7 +182,7 @@ function scalarSpec(name:string,definition:ControlDefinition,model:PropertyModel
     validate(raw){
       if(type==='Number'){
         const n=finite(raw,definition.minimum??undefined,definition.maximum??undefined);
-        if(n!==null&&(name==='gridRow'||name==='gridColumn')&&!Number.isInteger(n))return invalid('Введите целый номер ячейки (0 — авто).');
+        if(n!==null&&(['gridRow','gridColumn','gridRowSpan','gridColumnSpan'].includes(name))&&!Number.isInteger(n))return invalid('Введите целое число.');
         return n===null?invalid(`Введите число от ${definition.minimum??'−∞'} до ${definition.maximum??'∞'}.`):{value:{type:'number',value:compactGeometry?Number(n.toFixed(2)):n}};
       }
       const v=rawText(raw);

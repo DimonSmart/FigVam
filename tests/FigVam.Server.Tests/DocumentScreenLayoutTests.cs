@@ -300,6 +300,37 @@ public sealed class DocumentScreenLayoutTests
     public void GridTrackSyntaxIsValidatedByPortableProfile(string value) =>
         Assert.NotNull(NodePropertyValidator.Validate(Profile, "Frame", "gridColumns", new NodeStringValue(value)));
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(129)]
+    [InlineData(1.5)]
+    public void GridSpanRequiresAnIntegerWithinRange(double value)
+    {
+        foreach (var name in new[] { "gridRowSpan", "gridColumnSpan" })
+            Assert.NotNull(NodePropertyValidator.Validate(Profile, "Frame", name, new NodeNumberValue(value)));
+    }
+
+    [Fact]
+    public void GridSpanProjectsAndPublishesTrackGeometry()
+    {
+        var child = Node("Frame", properties: [("gridColumnSpan", new NodeNumberValue(2)), ("gridRowSpan", new NodeNumberValue(2)),
+            ("widthMode", new NodeEnumValue("Fill")), ("heightMode", new NodeEnumValue("Fill"))]);
+        var frame = Node("Frame", [child.Id], ("layout", new NodeEnumValue("Grid")),
+            ("width", new NodeNumberValue(100)), ("height", new NodeNumberValue(100)),
+            ("gridColumns", new NodeStringValue("Fixed:20, Fill:1")), ("gridRows", new NodeStringValue("Fixed:30")),
+            ("gridColumnGap", new NodeNumberValue(10)), ("gridRowGap", new NodeNumberValue(5)));
+        var result = Calculate(Document([frame.Id], frame, child));
+        Assert.Empty(result.Diagnostics);
+        var parentBox = Assert.Single(result.Boxes, b => b.ObjectId == frame.Id);
+        var childBox = Assert.Single(result.Boxes, b => b.ObjectId == child.Id);
+        Assert.Equal(2, parentBox.GridColumnBounds!.Count);
+        Assert.Equal(2, parentBox.GridRowBounds!.Count);
+        Assert.Equal(100, childBox.Bounds.Width);
+        Assert.Equal(35, childBox.Bounds.Height);
+        Assert.Equal(1, childBox.GridRow);
+        Assert.Equal(1, childBox.GridColumn);
+    }
+
     private static NodeStructure Node(string kind, Guid[]? children = null, params (string Name, NodePropertyValue Value)[] properties) =>
         new(Guid.NewGuid(), kind, children ?? [])
         {

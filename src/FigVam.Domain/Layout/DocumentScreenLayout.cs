@@ -105,6 +105,8 @@ public static class DocumentScreenLayout
             IsGroup = group,
             GridRow = (int)OptionalNumber("gridRow", 0),
             GridColumn = (int)OptionalNumber("gridColumn", 0),
+            GridRowSpan = (int)OptionalNumber("gridRowSpan", 1),
+            GridColumnSpan = (int)OptionalNumber("gridColumnSpan", 1),
             Rotation = profile.GetProperty(node.Kind, "rotation") is null ? 0 : Number("rotation"),
             TransformScale = profile.GetProperty(node.Kind, "transformScale") is null ? 1 : Number("transformScale")
         };

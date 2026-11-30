@@ -1,4 +1,5 @@
 import { useSyncExternalStore, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { parseTracks, type GridAxis, type TrackChange } from '../canvas/grid-edit';
 import { Button } from './Button';
 import { FieldValue } from './property-value-editor';
 import { isGeometryField, propertyLabel, type ValueField } from './property-value';
@@ -65,22 +66,61 @@ function SizeModeFields({mode,weight,minimum,maximum}:{mode:FieldPresentation;we
     </details>
   </section>;
 }
+interface GridEditorActions {
+  rowCount:number;
+  columnCount:number;
+  rowSizes:number[];
+  columnSizes:number[];
+  change(axis:GridAxis,change:TrackChange):boolean;
+  canChange(axis:GridAxis,change:TrackChange):boolean;
+  resetCell():void;
+}
+function GridAutoButton({entry,actions}:{entry:FieldPresentation;actions?:GridEditorActions}){
+  const state=useSyncExternalStore(entry.field.store.subscribe,entry.field.store.getSnapshot);
+  return <Button type="button" disabled={!actions||state.actionsDisabled} onClick={()=>actions?.resetCell()}>Автоматическое размещение</Button>;
+}
+function GridTrackEditor({entry,axis,actions}:{entry:FieldPresentation;axis:GridAxis;actions:GridEditorActions|undefined}){
+  const state=useSyncExternalStore(entry.field.store.subscribe,entry.field.store.getSnapshot);
+  const tracks=parseTracks(state.raw),declared=tracks.length;
+  const count=Math.max(declared,axis==='row'?actions?.rowCount??0:actions?.columnCount??0);
+  const disabled=state.actionsDisabled||!actions;
+  const title=axis==='row'?'Строки Grid':'Столбцы Grid';
+  return <section aria-label={title}><strong>{title}</strong>
+    {Array.from({length:Math.min(count,128)},(_,index)=>{
+      const track=tracks[index]??{mode:'Content' as const,value:0};
+      return <div key={index} data-grid-track={axis+'-'+index}>
+        <small>{index+1}{index>=declared?' (авто)':''}</small>
+        <select aria-label={title+' '+(index+1)+' режим'} value={track.mode} disabled={disabled}
+          onChange={event=>{const mode=event.currentTarget.value as typeof track.mode;actions?.change(axis,{kind:'set',index,track:{mode,value:mode==='Fixed'?Math.min(1000000,(axis==='row'?actions?.rowSizes:actions?.columnSizes)?.[index]??100):mode==='Fill'?1:0}});}}>
+          <option value="Fixed">Fixed</option><option value="Content">Content</option><option value="Fill">Fill</option>
+        </select>
+        {track.mode!=='Content'&&<input key={track.value} type="number" aria-label={title+' '+(index+1)+' размер/вес'} defaultValue={track.value} min={0} max={1000000} step="any" disabled={disabled}
+          onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();}}
+          onBlur={event=>{const value=event.currentTarget.valueAsNumber;if(value!==track.value&&!actions?.change(axis,{kind:'set',index,track:{...track,value}}))event.currentTarget.value=String(track.value);}}/>}
+        {index>=declared&&<Button type="button" disabled={disabled||!actions?.canChange(axis,{kind:'set',index,track})} onClick={()=>actions?.change(axis,{kind:'set',index,track})}>Объявить</Button>}
+        <Button type="button" aria-label={title+' вставить после '+(index+1)} disabled={disabled||!actions?.canChange(axis,{kind:'insert',index:index+1})} onClick={()=>actions?.change(axis,{kind:'insert',index:index+1})}>+</Button>
+        <Button type="button" aria-label={title+' удалить '+(index+1)} disabled={disabled||!actions?.canChange(axis,{kind:'delete',index})} onClick={()=>actions?.change(axis,{kind:'delete',index})}>−</Button>
+      </div>;
+    })}
+    <Button type="button" disabled={disabled||!actions?.canChange(axis,{kind:'insert',index:0})} onClick={()=>actions?.change(axis,{kind:'insert',index:0})}>Добавить в начало</Button>
+  </section>;
+}
 const gridFields=['gridColumns','gridRows','gridColumnGap','gridRowGap','gridHorizontalAlignment','gridVerticalAlignment'] as const;
-function WrapLayoutFields({layout,wrap,lineGap,fields}:{layout:FieldPresentation;wrap:FieldPresentation;lineGap:FieldPresentation;fields:ReadonlyMap<string,FieldPresentation>}){
+function WrapLayoutFields({layout,wrap,lineGap,fields,gridActions}:{layout:FieldPresentation;wrap:FieldPresentation;lineGap:FieldPresentation;fields:ReadonlyMap<string,FieldPresentation>;gridActions?:GridEditorActions}){
   const flow=useSyncExternalStore(layout.field.store.subscribe,layout.field.store.getSnapshot);
   const wrapped=useSyncExternalStore(wrap.field.store.subscribe,wrap.field.store.getSnapshot);
   return <><PropertyRow entry={layout}/>
     {(flow.raw==='Horizontal'||flow.raw==='Vertical')&&<><PropertyRow entry={wrap}/>
       {wrapped.raw===true&&<PropertyRow entry={lineGap}/>}</>}
     {flow.raw==='Grid'&&<section aria-label="Grid Layout">
-      <small>Строки и столбцы: через запятую, например Fixed:120, Content, Fill:2. Размеры в uiUnits; Fill задаёт вес.</small>
-      {gridFields.map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
+      {(['column','row'] as const).map(axis=>{const entry=fields.get(axis==='row'?'gridRows':'gridColumns');return entry&&<GridTrackEditor key={axis} entry={entry} axis={axis} actions={gridActions}/>;})}
+      {gridFields.slice(2).map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
       <small>Количество записей определяет число дорожек. Дополнительные строки создаются автоматически.</small>
     </section>}
     {flow.raw!=='Grid'&&['mainAlignment','crossAlignment'].map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
   </>;
 }
-export function PropertyFields({entries,inspector,gridChild=false}:{entries:FieldPresentation[];inspector:boolean;gridChild?:boolean}){
+export function PropertyFields({entries,inspector,gridChild=false,gridActions}:{entries:FieldPresentation[];inspector:boolean;gridChild?:boolean;gridActions?:GridEditorActions}){
   if(!inspector)return <>{entries.map(entry=><PropertyRow key={entry.name} entry={entry}/>)}</>;
   const fields=new Map(entries.map(entry=>[entry.name,entry])),grouped=new Set<string>(),layout:ReactNode[]=[];
   for(const names of [['x','y'],['width','height']] as const){
@@ -103,13 +143,15 @@ export function PropertyFields({entries,inspector,gridChild=false}:{entries:Fiel
   }
   const gridRow=fields.get('gridRow'),gridColumn=fields.get('gridColumn');
   if(gridRow&&gridColumn){
-    grouped.add('gridRow');grouped.add('gridColumn');
+    grouped.add('gridRow');grouped.add('gridColumn');grouped.add('gridRowSpan');grouped.add('gridColumnSpan');
     if(gridChild)layout.push(<details key="grid-cell" open><summary>Ячейка Grid</summary><small>0 — автоматически. Используется, если родитель имеет компоновку Grid.</small>
       <PropertyRow entry={gridRow}/><PropertyRow entry={gridColumn}/>
+      {['gridRowSpan','gridColumnSpan'].map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
+      <GridAutoButton entry={gridRow} actions={gridActions}/>
     </details>);
   }
   for(const entry of entries){
-    if(entry.name==='layout'&&flow&&wrap&&lineGap)layout.push(<WrapLayoutFields key="layout" layout={flow} wrap={wrap} lineGap={lineGap} fields={fields}/>);
+    if(entry.name==='layout'&&flow&&wrap&&lineGap)layout.push(<WrapLayoutFields key="layout" layout={flow} wrap={wrap} lineGap={lineGap} fields={fields} gridActions={gridActions}/>);
     if(entry.name===firstPadding){layout.push(<PaddingEditor key="padding" fields={fields}/>);const gap=fields.get('gap');if(gap)layout.push(<GapRow key="gap" entry={gap}/>);}
     if(!grouped.has(entry.name))layout.push(<PropertyRow key={entry.name} entry={entry}/>);
   }

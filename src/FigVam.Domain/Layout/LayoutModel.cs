@@ -35,6 +35,8 @@ public sealed record LayoutNode(Guid Id, LayoutDimension Width, LayoutDimension 
     // Zero denotes automatic placement; explicit coordinates are one-based.
     public int GridColumn { get; init; }
     public int GridRow { get; init; }
+    public int GridRowSpan { get; init; } = 1;
+    public int GridColumnSpan { get; init; } = 1;
     public LayoutAlignment GridHorizontalAlignment { get; init; }
     public LayoutAlignment GridVerticalAlignment { get; init; }
     public double X { get; init; }
@@ -56,6 +58,13 @@ public sealed record LayoutBox(Guid ObjectId, LayoutRect Bounds, LayoutRect? Cli
     // Logical transform origin relative to the top-left of the intrinsic bounds.
     public double? OriginX { get; init; }
     public double? OriginY { get; init; }
+    public IReadOnlyList<LayoutRect>? GridColumnBounds { get; init; }
+    public IReadOnlyList<LayoutRect>? GridRowBounds { get; init; }
+    // Weight-distributed length shared by each pair of adjacent Fill tracks.
+    public IReadOnlyList<double>? GridColumnFillResize { get; init; }
+    public IReadOnlyList<double>? GridRowFillResize { get; init; }
+    public int? GridColumn { get; init; }
+    public int? GridRow { get; init; }
 }
 public sealed record LayoutResult(IReadOnlyList<LayoutBox> Boxes, IReadOnlyList<LayoutDiagnostic> Diagnostics)
 {

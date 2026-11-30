@@ -212,3 +212,14 @@ p { line-height: 1.6; }
 .group-context-menu { position:fixed; z-index:1000; display:grid; min-width:200px; padding:6px; background:var(--ui-base-background); border:1px solid var(--ui-base-accent); border-radius:5px; }
 
 #canvas-manual-guides[hidden],#canvas-manual-guides .canvas-manual-guide[hidden] {display:none;}
+
+/* Grid guides are transient Design chrome, never part of Preview or exports. */
+.canvas-grid-overlay{position:absolute;inset:0;pointer-events:none;z-index:1000}
+.canvas-grid-track{position:absolute;box-sizing:border-box;border:1px dashed #5389d7;pointer-events:none}
+.canvas-grid-track-handle{position:absolute;pointer-events:auto;background:transparent;touch-action:none}
+.canvas-grid-track-handle:hover{background:#5389d766}
+.canvas-grid-drop{position:absolute;box-sizing:border-box;pointer-events:none;border:2px solid #3475ce;background:#3475ce33}
+.canvas-grid-drop[data-valid="false"]{border-color:#d23a3a;background:#d23a3a33}
+#visual-inspector [data-grid-track]{display:flex;align-items:center;gap:4px;margin:4px 0}
+#visual-inspector [data-grid-track] input{min-width:0;width:64px}
+#visual-inspector [data-grid-track] select{min-width:0;flex:1}

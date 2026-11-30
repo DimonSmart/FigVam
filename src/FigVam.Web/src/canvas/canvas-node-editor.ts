@@ -1,5 +1,7 @@
 import { resolvePropertyToken } from '../core/tokens/token-resolution.js';
 import type { CanvasModel, CanvasNode, Bounds, PropertyDefinitions } from './canvas-model';
+import { planGridDrop, planTrackResize, gridTracks, gridValue, type GridAxis } from './grid-edit';
+import type { NodeEdit } from '../features/editor/node-command';
 import { prioritizedSnap, proportionalSize, selectionRoots, inheritedLock, type GridSettings } from './visual-geometry';
 
 type Axis = keyof Bounds;
@@ -14,7 +16,7 @@ interface NodeEditorOptions {
   getGrid(): GridSettings;
   selectLayer(node: CanvasNode, orderedNodes: CanvasNode[],mode?:'replace'|'toggle'|'preserve'): boolean | void;
   selectRegion(nodes:CanvasNode[],orderedNodes:CanvasNode[],add:boolean):void;
-  editBatch(operations:({action:'set';nodeId:string;expectedParentId:string;properties:Geometry}|{action:'delete';nodeId:string})[],revision:number,settle:(confirmed:boolean)=>void):boolean;
+  editBatch(operations:NodeEdit[],revision:number,settle:(confirmed:boolean)=>void):boolean;
   editGeometry(command: GeometryCommand, settle: (confirmed: boolean) => void): boolean;
   isEditPending(): boolean;
   setHint(hint:string):void;
@@ -50,6 +52,99 @@ export function createCanvasNodeEditor({
   let region:{pointer:number;x:number;y:number;model:CanvasModel;scale:number;add:boolean}|null=null;
   function regionBounds(event:PointerEvent){if(!region)return null;return {left:Math.min(region.x,event.clientX),top:Math.min(region.y,event.clientY),right:Math.max(region.x,event.clientX),bottom:Math.max(region.y,event.clientY)};}
   function cancelRegion(){const old=region;region=null;marquee.hidden=true;if(old&&viewport.hasPointerCapture(old.pointer))viewport.releasePointerCapture(old.pointer);}
+  type GridGesture={pointer:number;model:CanvasModel;parent:CanvasNode;wrapper:HTMLElement;startX:number;startY:number;scale:number;operations:NodeEdit[]|null;kind:'resize'|'drop';axis?:GridAxis;index?:number;node?:CanvasNode;moved:boolean};
+  let gridGesture:GridGesture|null=null;
+  const gridOverlay=document.createElement('div');gridOverlay.className='canvas-grid-overlay';
+  const dropHighlight=document.createElement('div');dropHighlight.className='canvas-grid-drop';dropHighlight.hidden=true;
+  function gridWrapper(id:string){return boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(id)}"]`);}
+  function gridGeometry(model:CanvasModel,parent:CanvasNode){
+    const box=model.boxes.get(parent.id);
+    return box?.gridColumnBounds&&box.gridRowBounds?{columns:box.gridColumnBounds,rows:box.gridRowBounds}:null;
+  }
+  function drawGrid(model:CanvasModel,parent:CanvasNode,handles:boolean){
+    const geometry=gridGeometry(model,parent),wrapper=gridWrapper(parent.id);
+    if(!geometry||!wrapper){gridOverlay.remove();return;}
+    gridOverlay.replaceChildren();
+    function draw(axis:GridAxis,items:Bounds[]){
+      const tracks=gridTracks(model,parent,axis);
+      items.forEach((rect,index)=>{
+        const border=document.createElement('div');border.className='canvas-grid-track';
+        border.dataset.gridTrack=axis+'-'+index;
+        Object.assign(border.style,{left:rect.x+'px',top:rect.y+'px',width:rect.width+'px',height:rect.height+'px'});
+        gridOverlay.append(border);
+        const track=tracks[index];
+        if(!handles||!track||!planTrackResize(model,parent,axis,index,0))return;
+        const handle=document.createElement('div');handle.className='canvas-grid-track-handle';
+        handle.dataset.gridAxis=axis;handle.dataset.gridIndex=String(index);
+        handle.title=axis==='row'?'Изменить размер строки':'Изменить размер столбца';
+        const scale=getScale();
+        const thickness=8/scale;
+        Object.assign(handle.style,axis==='row'
+          ?{left:rect.x+'px',top:rect.y+rect.height-thickness/2+'px',width:Math.max(rect.width,20)+'px',height:thickness+'px',cursor:'ns-resize'}
+          :{left:rect.x+rect.width-thickness/2+'px',top:rect.y+'px',width:thickness+'px',height:Math.max(rect.height,20)+'px',cursor:'ew-resize'});
+        gridOverlay.append(handle);
+      });
+    }
+    draw('column',geometry.columns);draw('row',geometry.rows);
+    gridOverlay.append(dropHighlight);dropHighlight.hidden=true;
+    if(gridOverlay.parentElement!==wrapper)wrapper.append(gridOverlay);
+  }
+  function gridLocal(wrapper:HTMLElement,x:number,y:number,scale:number):[number,number]{
+    const rect=wrapper.getBoundingClientRect(),matrix=localMatrix(wrapper,true);
+    const width=wrapper.offsetWidth,height=wrapper.offsetHeight;
+    const points=[transform(matrix,0,0),transform(matrix,width,0),transform(matrix,0,height),transform(matrix,width,height)];
+    return transform(matrix.inverse(),(x-rect.left)/scale+Math.min(...points.map(p=>p[0])),
+      (y-rect.top)/scale+Math.min(...points.map(p=>p[1])));
+  }
+  function startGrid(event:PointerEvent,model:CanvasModel,parent:CanvasNode,details:{kind:'resize';axis:GridAxis;index:number}|{kind:'drop';node:CanvasNode}){
+    const wrapper=gridWrapper(parent.id);
+    if(!wrapper||!writable()||isEditPending()||model.revision!==getContext().revision)return false;
+    gridGesture={...details,pointer:event.pointerId,model,parent,wrapper,startX:event.clientX,startY:event.clientY,scale:getScale(),operations:null,moved:false};
+    drawGrid(model,parent,false);
+    viewport.setPointerCapture(event.pointerId);
+    return true;
+  }
+  function trackGrid(event:PointerEvent){
+    const g=gridGesture;
+    if(!g||g.pointer!==event.pointerId)return false;
+    if(g.model!==getModel()||g.scale!==getScale()||g.model.revision!==getContext().revision||!writable()){finishGrid(false);return true;}
+    if(!g.moved&&Math.hypot(event.clientX-g.startX,event.clientY-g.startY)<3)return true;
+    g.moved=true;
+    const geometry=gridGeometry(g.model,g.parent);
+    if(!geometry)return true;
+    const [x,y]=gridLocal(g.wrapper,event.clientX,event.clientY,g.scale);
+    if(g.kind==='resize'&&g.axis!==undefined&&g.index!==undefined){
+      const [sx,sy]=gridLocal(g.wrapper,g.startX,g.startY,g.scale);
+      const delta=g.axis==='row'?y-sy:x-sx;
+      g.operations=planTrackResize(g.model,g.parent,g.axis,g.index,delta);
+      const rect=(g.axis==='row'?geometry.rows:geometry.columns)[g.index];
+      if(rect){
+        dropHighlight.hidden=false;dropHighlight.dataset.valid=String(!!g.operations);
+        Object.assign(dropHighlight.style,g.axis==='row'
+          ?{left:rect.x+'px',top:Math.max(rect.y,rect.y+rect.height+delta)+'px',width:rect.width+'px',height:2/g.scale+'px'}
+          :{left:Math.max(rect.x,rect.x+rect.width+delta)+'px',top:rect.y+'px',width:2/g.scale+'px',height:rect.height+'px'});
+      }
+    }else if(g.node){
+      const r=geometry.rows.findIndex(t=>y>=t.y&&y<t.y+t.height),c=geometry.columns.findIndex(t=>x>=t.x&&x<t.x+t.width);
+      g.operations=r<0||c<0?null:planGridDrop(g.model,g.node,r+1,c+1);
+      const firstRow=geometry.rows[r],firstCol=geometry.columns[c];
+      const lastRow=geometry.rows[Math.min(geometry.rows.length-1,r+Number(gridValue(g.model,g.node,'gridRowSpan')??1)-1)];
+      const lastCol=geometry.columns[Math.min(geometry.columns.length-1,c+Number(gridValue(g.model,g.node,'gridColumnSpan')??1)-1)];
+      dropHighlight.hidden=false;dropHighlight.dataset.valid=String(!!g.operations);
+      Object.assign(dropHighlight.style,firstRow&&firstCol&&lastRow&&lastCol
+        ?{left:firstCol.x+'px',top:firstRow.y+'px',width:lastCol.x+lastCol.width-firstCol.x+'px',height:lastRow.y+lastRow.height-firstRow.y+'px'}
+        :{left:x-6+'px',top:y-6+'px',width:'12px',height:'12px'});
+    }
+    return true;
+  }
+  function finishGrid(commit:boolean){
+    const g=gridGesture;if(!g)return;
+    gridGesture=null;dropHighlight.hidden=true;gridOverlay.remove();
+    if(viewport.hasPointerCapture(g.pointer))viewport.releasePointerCapture(g.pointer);
+    if(commit&&g.moved&&g.operations?.length&&getContext().revision===g.model.revision&&g.model===getModel())
+      editBatch(g.operations,g.model.revision,()=>{});
+    sync();
+  }
   const guideX=element('canvas-snap-x'),guideY=element('canvas-snap-y');
   function guides(x?:number,y?:number) {
     guideX.hidden=x===undefined;guideY.hidden=y===undefined;
@@ -90,6 +185,8 @@ export function createCanvasNodeEditor({
     selectedWrapper?.removeAttribute('data-canvas-editable');
     selectedWrapper = id ? boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(id)}"]`) : null;
     const stack = writable() && selected?.inStack;
+    if(gridGesture&&(gridGesture.model!==getModel()||!writable())){finishGrid(false);return;}
+    if(!gridGesture){gridOverlay.remove();const model=getModel(),parent=id?model?.nodes.get(id):undefined;if(model&&parent&&gridGeometry(model,parent))drawGrid(model,parent,!!selected&&writable()&&!isEditPending());}
     setHint(stack ? 'Положение слоя задаёт стек. Изменить размер можно в инспекторе, порядок — в дереве слоёв.' : '');
     if (!selectedWrapper || !selected || (stack && selected.node.kind!=='Group') || !writable() || (getContext().selectedIds?.length??0)>1) {
       resizeHandle.remove();
@@ -293,6 +390,15 @@ export function createCanvasNodeEditor({
   },{signal});
   viewport.addEventListener('pointerdown', event => {
     if (!event.isPrimary || (event.button !== 0 && event.button !== 2) || event.altKey || event.target instanceof Element&&event.target.closest('[data-guide-id]')) return;
+    const marker=event.target instanceof HTMLElement?event.target.closest<HTMLElement>('[data-grid-axis]'):null;
+    if(marker&&event.button===0){
+      const model=getModel(),id=getContext().selection?.id,parent=id?model?.nodes.get(id):undefined;
+      const axis=marker.dataset.gridAxis,index=Number(marker.dataset.gridIndex);
+      if(model&&parent&&(axis==='row'||axis==='column')&&planTrackResize(model,parent,axis,index,0)){
+        event.preventDefault();event.stopPropagation();startGrid(event,model,parent,{kind:'resize',axis,index});
+      }
+      return;
+    }
     let wrapper = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-visual-node]') : null;
     if (!wrapper || !boundary.contains(wrapper)) {
       if(event.button!==0)return;
@@ -311,6 +417,11 @@ export function createCanvasNodeEditor({
     if(!resize&&(event.shiftKey||event.ctrlKey||event.metaKey)){selectLayer(selected.node,selected.model.orderedNodes,'toggle');return;}
     const ids=getContext().selectedIds??[];
     if (getContext().selection?.id !== id && selectLayer(selected.node, selected.model.orderedNodes,ids.includes(selected.node.id)?'preserve':'replace') === false) return;
+    const gridParent=selected.model.nodes.get(selected.node.parentId);
+    const cell=selected.model.boxes.get(selected.node.id);
+    if(!resize&&gridParent&&cell?.gridRow!==undefined&&cell.gridColumn!==undefined&&(getContext().selectedIds?.length??0)<=1){
+      startGrid(event,selected.model,gridParent,{kind:'drop',node:selected.node});return;
+    }
     const roots=selectionRoots(selected.model,getContext().selectedIds??[selected.node.id]);
     const edits=roots.map(nodeId=>{const el=boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(nodeId)}"]`);return el?begin(nodeId,el,resize):null;});
     if(edits.some(e=>!e))return;
@@ -322,6 +433,7 @@ export function createCanvasNodeEditor({
   }, { capture: true, signal });
 
   function track(event: PointerEvent) {
+    if(trackGrid(event))return;
     if(region?.pointer===event.pointerId){const b=regionBounds(event),v=viewport.getBoundingClientRect();if(b){marquee.hidden=false;Object.assign(marquee.style,{left:b.left-v.left+'px',top:b.top-v.top+'px',width:b.right-b.left+'px',height:b.bottom-b.top+'px'});}return;}
     if (gesture?.pointer !== event.pointerId) return;
     if (gesture.scale !== getScale() || gesture.revision !== getContext().revision || gesture.model !== getModel()) {
@@ -342,20 +454,23 @@ export function createCanvasNodeEditor({
   viewport.addEventListener('pointermove', track, { signal });
   viewport.addEventListener('pointerup', event => {
     track(event);
+    if(gridGesture?.pointer===event.pointerId){finishGrid(true);return;}
     if(region?.pointer===event.pointerId){const current=region,b=regionBounds(event);cancelRegion();if(b&&current.model===getModel()&&current.scale===getScale()){const items=current.model.orderedNodes.filter(node=>{const el=boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(node.id)}"]`);if(!el||inheritedLock(current.model,node.id)||getComputedStyle(el).visibility==='hidden'||!el.getClientRects().length)return false;const r=el.getBoundingClientRect();return r.left>=b.left&&r.right<=b.right&&r.top>=b.top&&r.bottom<=b.bottom;});selectRegion(items,current.model.orderedNodes,current.add);}return;}
     if (gesture?.pointer === event.pointerId) {const edit=release(gesture);commit(edit,edit.others);}
   }, { signal });
   for (const type of ['pointercancel', 'lostpointercapture'] as const) {
     viewport.addEventListener(type, event => {
+      if(gridGesture?.pointer===event.pointerId)finishGrid(false);
       if(region?.pointer===event.pointerId)cancelRegion();
       if (gesture?.pointer === event.pointerId) cancel();
     }, { signal });
   }
   viewport.addEventListener('wheel', event => {
-    if (gesture||region) event.preventDefault();
+    if (gesture||region||gridGesture) event.preventDefault();
   }, { capture: true, passive: false, signal });
   viewport.addEventListener('keydown', event => {
     if(event.target instanceof Element&&event.target.closest('[data-guide-id]'))return;
+    if(event.key==='Escape'&&gridGesture){event.preventDefault();finishGrid(false);return;}
     if(event.key==='Escape'&&region){event.preventDefault();cancelRegion();return;}
     if (event.key === 'Escape' && gesture) {
       event.preventDefault();
@@ -387,5 +502,5 @@ export function createCanvasNodeEditor({
     commit(edit);
   }, { capture: true, signal });
 
-  return { sync, dispose() { cancel();cancelRegion(); listeners.abort(); resizeHandle.remove();marquee.remove(); } };
+  return { sync, dispose() { cancel();cancelRegion();finishGrid(false); listeners.abort(); resizeHandle.remove();marquee.remove();gridOverlay.remove(); } };
 }
