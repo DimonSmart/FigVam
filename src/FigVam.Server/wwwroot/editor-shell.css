@@ -933,7 +933,8 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   background: var(--ui-surface); color: var(--ui-checkbox-mark); cursor: pointer;
   accent-color: var(--ui-accent);
 }
-.app-shell input.ui-checkbox:is(:checked,:indeterminate), #documents-view input.ui-checkbox:is(:checked,:indeterminate) {
+.app-shell input.ui-checkbox:is(:checked,:indeterminate), #documents-view input.ui-checkbox:is(:checked,:indeterminate),
+.app-shell :is(.prototype-page,.token-workspace) input.ui-checkbox:is(:checked,:indeterminate):disabled {
   background: var(--ui-accent); border-color: var(--ui-accent);
 }
 input.ui-checkbox:checked::before {
@@ -943,7 +944,7 @@ input.ui-checkbox:checked::before {
 input.ui-checkbox:indeterminate::before {
   content: ''; width: 8px; height: 2px; border: 0; border-radius: 1px; background: currentColor; transform: none;
 }
-input.ui-checkbox:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.app-shell input.ui-checkbox:focus-visible, #documents-view input.ui-checkbox:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
 .app-shell input.ui-checkbox:disabled, #documents-view input.ui-checkbox:disabled { opacity: .55; cursor: default; }
 label.ui-checkbox-row {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
