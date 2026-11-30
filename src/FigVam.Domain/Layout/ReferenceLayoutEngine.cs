@@ -24,6 +24,11 @@ public static class ReferenceLayoutEngine
         private readonly List<LayoutDiagnostic> errors = [];
         private readonly List<LayoutBox> boxes = [];
         private readonly Dictionary<Guid, LayoutRect> groupExtents = [];
+        private readonly Dictionary<Guid, GridPlan> grids = [];
+        private readonly Dictionary<(Guid, bool), double[]> gridBases = [];
+        private readonly Dictionary<(Guid, bool), double[]> gridLengths = [];
+        private sealed record GridPlan(IReadOnlyList<LayoutDimension> Columns, IReadOnlyList<LayoutDimension> Rows,
+            Dictionary<Guid, (int Row, int Column)> Cells);
         private sealed class InvalidLayout : Exception;
 
         private void Fail(string code, Guid id, string property, string message)
@@ -79,6 +84,17 @@ public static class ReferenceLayoutEngine
                 if (node.TransformScale <= 0) Fail("invalid-number", node.Id, "TransformScale", "Scale must be positive.");
                 Number(node.Gap, node.Id, "Gap");
                 Number(node.LineGap, node.Id, "LineGap");
+                Number(node.GridColumnGap, node.Id, "GridColumnGap");
+                Number(node.GridRowGap, node.Id, "GridRowGap");
+                if (node.GridRow < 0 || node.GridRow > GridTrackDefinitions.MaxTracks ||
+                    node.GridColumn < 0 || node.GridColumn > GridTrackDefinitions.MaxTracks)
+                    Fail("invalid-grid-cell", node.Id, "GridCell", "Grid coordinates must be between 0 and 128.");
+                if (node.Flow == LayoutFlow.Grid && (!GridTrackDefinitions.IsValid(node.GridColumns) ||
+                    !GridTrackDefinitions.IsValid(node.GridRows)))
+                    Fail("invalid-grid-tracks", node.Id, "Grid", GridTrackDefinitions.FormatError);
+                if (node.GridHorizontalAlignment is not (LayoutAlignment.Start or LayoutAlignment.Center or LayoutAlignment.End) ||
+                    node.GridVerticalAlignment is not (LayoutAlignment.Start or LayoutAlignment.Center or LayoutAlignment.End))
+                    Fail("invalid-grid-alignment", node.Id, "Grid", "Cell alignment supports Start, Center and End.");
                 Number(node.IntrinsicSize.Width, node.Id, "IntrinsicSize.Width");
                 Number(node.IntrinsicSize.Height, node.Id, "IntrinsicSize.Height");
                 Number(node.Padding.Left, node.Id, "Padding.Left"); Number(node.Padding.Top, node.Id, "Padding.Top");
@@ -114,7 +130,7 @@ public static class ReferenceLayoutEngine
         private static LayoutDimension Dimension(LayoutNode n, bool horizontal) => horizontal ? n.Width : n.Height;
         private static double Padding(LayoutNode n, bool horizontal) => horizontal ? n.Padding.Left + n.Padding.Right : n.Padding.Top + n.Padding.Bottom;
         private static bool Main(LayoutNode n, bool horizontal) => horizontal ? n.Flow == LayoutFlow.Horizontal : n.Flow == LayoutFlow.Vertical;
-        private static bool Wraps(LayoutNode n) => n.Wrap && n.Flow != LayoutFlow.Free;
+        private static bool Wraps(LayoutNode n) => n.Wrap && (n.Flow is LayoutFlow.Horizontal or LayoutFlow.Vertical);
         private static double Clamp(double value, LayoutDimension d) => Math.Clamp(value, d.Min, d.Max ?? double.MaxValue);
         private double Inner(Guid id, bool horizontal) => Math.Max(0, Size(id, horizontal) - Padding(nodes[id], horizontal));
         private double Available(Guid id, bool horizontal) => parents.TryGetValue(id, out var parent)
@@ -143,7 +159,13 @@ public static class ReferenceLayoutEngine
             else if (d.Mode == LayoutSizeMode.Fixed) value = d.Value;
             else if (d.Mode == LayoutSizeMode.Fill)
             {
-                if (parents.TryGetValue(id, out var parent) && !node.OutOfFlow && Wraps(nodes[parent]))
+                if (parents.TryGetValue(id, out var parent) && !node.OutOfFlow && nodes[parent].Flow == LayoutFlow.Grid)
+                {
+                    var container = nodes[parent];
+                    var cell = PlanGrid(container).Cells[id];
+                    value = Clamp(GridLengths(container, horizontal)[horizontal ? cell.Column : cell.Row], d);
+                }
+                else if (parents.TryGetValue(id, out parent) && !node.OutOfFlow && Wraps(nodes[parent]))
                 {
                     var container = nodes[parent];
                     value = Main(container, horizontal)
@@ -159,10 +181,21 @@ public static class ReferenceLayoutEngine
                 if (node.Text is not null)
                 {
                     double? width = horizontal
-                        ? parents.TryGetValue(id, out var parent) && nodes[parent].Width.Mode == LayoutSizeMode.Content ? null : Math.Max(0, Available(id, true) - Padding(node, true))
+                        ? parents.TryGetValue(id, out var parent) &&
+                            (nodes[parent].Width.Mode == LayoutSizeMode.Content || nodes[parent].Flow == LayoutFlow.Grid && !node.OutOfFlow)
+                            ? null : Math.Max(0, Available(id, true) - Padding(node, true))
                         : Math.Max(0, Size(id, true) - Padding(node, true));
                     var measured = Measure(node, width);
                     value = (horizontal ? measured.Width : measured.Height) + Padding(node, horizontal);
+                }
+                else if (node.Flow == LayoutFlow.Grid)
+                {
+                    var plan = PlanGrid(node);
+                    var tracks = horizontal ? plan.Columns : plan.Rows;
+                    value = GridBases(node, horizontal).Sum() + Math.Max(0, tracks.Count - 1) * GridGap(node, horizontal);
+                    foreach (var child in node.ChildIds.Select(child => nodes[child]).Where(child => child.OutOfFlow))
+                        value = Math.Max(value, Size(child.Id, horizontal) + (horizontal ? child.X : child.Y));
+                    value = Math.Max(0, value) + Padding(node, horizontal);
                 }
                 else if (node.ChildIds.Count == 0)
                 {
@@ -405,6 +438,125 @@ public static class ReferenceLayoutEngine
             return result;
         }
 
+        private static double GridGap(LayoutNode node, bool horizontal) => horizontal ? node.GridColumnGap : node.GridRowGap;
+
+        private GridPlan PlanGrid(LayoutNode parent)
+        {
+            if (grids.TryGetValue(parent.Id, out var cached)) return cached;
+            var columns = parent.GridColumns;
+            var rows = parent.GridRows.ToList();
+            var children = parent.ChildIds.Select(id => nodes[id]).Where(node => !node.OutOfFlow).ToArray();
+            var cells = new Dictionary<Guid, (int Row, int Column)>();
+            var occupied = new HashSet<(int Row, int Column)>();
+            foreach (var child in children)
+                if (child.GridColumn > columns.Count || child.GridRow > parent.GridRows.Count)
+                    Fail("invalid-grid-cell", child.Id, "GridCell", "Explicit coordinates must identify declared tracks.");
+
+            void Reserve(LayoutNode child, int row, int column)
+            {
+                if (!occupied.Add((row, column)))
+                    Fail("occupied-grid-cell", child.Id, "GridCell", "The cell is already occupied.");
+                while (rows.Count <= row) rows.Add(LayoutDimension.Content());
+                cells.Add(child.Id, (row, column));
+            }
+
+            // Reserve explicit cells first, independent of paint order.
+            foreach (var child in children.Where(n => n.GridRow > 0 && n.GridColumn > 0))
+                Reserve(child, child.GridRow - 1, child.GridColumn - 1);
+            foreach (var child in children.Where(n => n.GridRow > 0 && n.GridColumn == 0))
+            {
+                var row = child.GridRow - 1;
+                var column = 0;
+                while (column < columns.Count && occupied.Contains((row, column))) column++;
+                if (column == columns.Count)
+                    Fail("occupied-grid-cell", child.Id, "GridRow", "No free cell in the selected row.");
+                Reserve(child, row, column);
+            }
+            // Maintain cursors per column to avoid scanning occupied cells repeatedly.
+            var nextRows = new int[columns.Count];
+            foreach (var child in children.Where(n => n.GridColumn > 0 && n.GridRow == 0))
+            {
+                var column = child.GridColumn - 1;
+                var row = nextRows[column];
+                while (occupied.Contains((row, column))) row++;
+                Reserve(child, row, column);
+                nextRows[column] = row + 1;
+            }
+            var cursor = 0;
+            foreach (var child in children.Where(n => n.GridColumn == 0 && n.GridRow == 0))
+            {
+                while (occupied.Contains((cursor / columns.Count, cursor % columns.Count))) cursor++;
+                Reserve(child, cursor / columns.Count, cursor % columns.Count);
+                cursor++;
+            }
+            return grids[parent.Id] = new(columns, rows, cells);
+        }
+
+        private double[] GridBases(LayoutNode parent, bool horizontal)
+        {
+            var key = (parent.Id, horizontal);
+            if (gridBases.TryGetValue(key, out var cached)) return cached;
+            var plan = PlanGrid(parent);
+            var tracks = horizontal ? plan.Columns : plan.Rows;
+            var result = tracks.Select(track => track.Mode == LayoutSizeMode.Fixed ? track.Value : 0d).ToArray();
+            var intrinsicFill = Dimension(parent, horizontal).Mode == LayoutSizeMode.Content;
+            foreach (var (id, cell) in plan.Cells)
+            {
+                var index = horizontal ? cell.Column : cell.Row;
+                if (tracks[index].Mode != LayoutSizeMode.Content &&
+                    !(intrinsicFill && tracks[index].Mode == LayoutSizeMode.Fill)) continue;
+                var child = nodes[id];
+                var dimension = Dimension(child, horizontal);
+                var basis = !child.IsGroup && dimension.Mode == LayoutSizeMode.Fill
+                    ? dimension.Min : OccupiedSize(child, horizontal);
+                result[index] = Math.Max(result[index], basis);
+            }
+            return gridBases[key] = result;
+        }
+
+        private double[] GridLengths(LayoutNode parent, bool horizontal)
+        {
+            var key = (parent.Id, horizontal);
+            if (gridLengths.TryGetValue(key, out var cached)) return cached;
+            var plan = PlanGrid(parent);
+            var tracks = horizontal ? plan.Columns : plan.Rows;
+            var result = (double[])GridBases(parent, horizontal).Clone();
+            var fill = Enumerable.Range(0, tracks.Count).Where(i => tracks[i].Mode == LayoutSizeMode.Fill).ToArray();
+            if (fill.Length != 0)
+            {
+                var budget = Math.Max(0, Inner(parent.Id, horizontal) - result.Sum()
+                    - Math.Max(0, tracks.Count - 1) * GridGap(parent, horizontal));
+                var scale = fill.Max(i => tracks[i].Value);
+                var weight = fill.Sum(i => tracks[i].Value / scale);
+                foreach (var i in fill)
+                    result[i] += budget * (tracks[i].Value / scale) / weight;
+            }
+            foreach (var length in result) Number(length, parent.Id, "GridTrackSize");
+            return gridLengths[key] = result;
+        }
+
+        private Dictionary<Guid, (double X, double Y)> GridPositions(LayoutNode parent)
+        {
+            var columns = GridLengths(parent, true);
+            var rows = GridLengths(parent, false);
+            static double[] Starts(double[] lengths, double gap)
+            {
+                var starts = new double[lengths.Length];
+                for (var i = 1; i < starts.Length; i++)
+                    starts[i] = starts[i - 1] + lengths[i - 1] + gap;
+                return starts;
+            }
+            var xs = Starts(columns, parent.GridColumnGap);
+            var ys = Starts(rows, parent.GridRowGap);
+            return PlanGrid(parent).Cells.ToDictionary(pair => pair.Key, pair =>
+            {
+                var child = nodes[pair.Key];
+                var (row, column) = pair.Value;
+                return (xs[column] + Offset(parent.GridHorizontalAlignment, columns[column] - OccupiedSize(child, true)),
+                    ys[row] + Offset(parent.GridVerticalAlignment, rows[row] - OccupiedSize(child, false)));
+            });
+        }
+
         private static double Offset(LayoutAlignment alignment, double remaining) => alignment switch
         {
             LayoutAlignment.Center => remaining / 2,
@@ -462,14 +614,17 @@ public static class ReferenceLayoutEngine
             var horizontal = n.Flow == LayoutFlow.Horizontal;
             var flow = n.ChildIds.Select(child => nodes[child]).Where(child => !child.OutOfFlow).ToArray();
             var wrappedPositions = Wraps(n) ? WrappedPositions(n, horizontal) : null;
-            var used = wrappedPositions is not null ? 0 : flow.Sum(child => OccupiedSize(child, horizontal)) + Math.Max(0, flow.Length - 1) * n.Gap;
+            var gridPositions = n.Flow == LayoutFlow.Grid ? GridPositions(n) : null;
+            var used = wrappedPositions is not null || gridPositions is not null ? 0 : flow.Sum(child => OccupiedSize(child, horizontal)) + Math.Max(0, flow.Length - 1) * n.Gap;
             var (cursor, extraGap) = MainDistribution(n.MainAlignment, Inner(id, horizontal) - used, flow.Length);
             foreach (var childId in n.ChildIds)
             {
                 var child = nodes[childId]; double cx = child.X; double cy = child.Y;
                 if (n.Flow != LayoutFlow.Free && !child.OutOfFlow)
                 {
-                    if (wrappedPositions is not null)
+                    if (gridPositions is not null)
+                        (cx, cy) = gridPositions[child.Id];
+                    else if (wrappedPositions is not null)
                         (cx, cy) = wrappedPositions[child.Id];
                     else
                     {

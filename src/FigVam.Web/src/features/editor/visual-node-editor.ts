@@ -360,7 +360,9 @@ export function createVisualNodeEditor({
       }
       fields.set(name,field);entries.push(entry);
     }
-    view.publish({entries,inspector:prefix==='visual-property'});
+    const gridParent=prefix==='visual-property'&&node?model?.nodes.get(node.parentId):undefined;
+    const gridParentLayout=gridParent&&(gridParent.properties.layout??model?.kinds.get(gridParent.kind)?.properties.layout?.defaultValue);
+    view.publish({entries,inspector:prefix==='visual-property',gridChild:!!gridParentLayout&&'value' in gridParentLayout&&gridParentLayout.value==='Grid'});
     return fields;
   }
 

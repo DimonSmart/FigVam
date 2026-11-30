@@ -103,6 +103,8 @@ public static class DocumentScreenLayout
             X = Number("x"),
             Y = Number("y"),
             IsGroup = group,
+            GridRow = (int)OptionalNumber("gridRow", 0),
+            GridColumn = (int)OptionalNumber("gridColumn", 0),
             Rotation = profile.GetProperty(node.Kind, "rotation") is null ? 0 : Number("rotation"),
             TransformScale = profile.GetProperty(node.Kind, "transformScale") is null ? 1 : Number("transformScale")
         };
@@ -129,10 +131,26 @@ public static class DocumentScreenLayout
             Gap = Number("gap"),
             Wrap = profile.GetProperty(node.Kind, "layoutWrap") is not null && Read<NodeBooleanValue>("layoutWrap").Value,
             LineGap = OptionalNumber("lineGap", 0),
+            GridColumns = Tracks("gridColumns", projected.GridColumns),
+            GridRows = Tracks("gridRows", projected.GridRows),
+            GridColumnGap = OptionalNumber("gridColumnGap", 0),
+            GridRowGap = OptionalNumber("gridRowGap", 0),
+            GridHorizontalAlignment = profile.GetProperty(node.Kind, "gridHorizontalAlignment") is null
+                ? LayoutAlignment.Start : Option<LayoutAlignment>("gridHorizontalAlignment"),
+            GridVerticalAlignment = profile.GetProperty(node.Kind, "gridVerticalAlignment") is null
+                ? LayoutAlignment.Start : Option<LayoutAlignment>("gridVerticalAlignment"),
             MainAlignment = Option<LayoutAlignment>("mainAlignment"),
             CrossAlignment = Option<LayoutAlignment>("crossAlignment"),
             Overflow = Option<LayoutOverflow>("overflow")
         };
+
+        IReadOnlyList<LayoutDimension> Tracks(string property, IReadOnlyList<LayoutDimension> fallback)
+        {
+            if (profile.GetProperty(node.Kind, property) is null) return fallback;
+            if (!GridTrackDefinitions.TryParse(Read<NodeStringValue>(property).Value, out var tracks))
+                throw Invalid("invalid-grid-tracks", node.Id, property, GridTrackDefinitions.FormatError);
+            return tracks;
+        }
 
         LayoutDimension Size(string property, string modeProperty)
         {

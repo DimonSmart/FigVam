@@ -1,6 +1,6 @@
 namespace FigVam.Domain.Layout;
 
-public enum LayoutFlow { Free, Horizontal, Vertical }
+public enum LayoutFlow { Free, Horizontal, Vertical, Grid }
 public enum LayoutSizeMode { Fixed, Content, Fill }
 public enum LayoutAlignment { Start, Center, End, SpaceBetween, SpaceAround, SpaceEvenly }
 public enum LayoutOverflow { Visible, Clip, ScrollVertical, ScrollHorizontal, ScrollBoth }
@@ -28,6 +28,15 @@ public sealed record LayoutNode(Guid Id, LayoutDimension Width, LayoutDimension 
     public double Gap { get; init; }
     public bool Wrap { get; init; }
     public double LineGap { get; init; }
+    public IReadOnlyList<LayoutDimension> GridColumns { get; init; } = [LayoutDimension.Fill(), LayoutDimension.Fill()];
+    public IReadOnlyList<LayoutDimension> GridRows { get; init; } = [LayoutDimension.Content()];
+    public double GridColumnGap { get; init; }
+    public double GridRowGap { get; init; }
+    // Zero denotes automatic placement; explicit coordinates are one-based.
+    public int GridColumn { get; init; }
+    public int GridRow { get; init; }
+    public LayoutAlignment GridHorizontalAlignment { get; init; }
+    public LayoutAlignment GridVerticalAlignment { get; init; }
     public double X { get; init; }
     public double Y { get; init; }
     public bool OutOfFlow { get; init; }

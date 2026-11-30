@@ -149,5 +149,28 @@ public sealed class McpScreenCaptureProtocolTests
         Assert.NotEqual(true, wrapCapture.IsError);
         Assert.Single(wrapCapture.Content.OfType<ImageContentBlock>());
         Assert.Equal(wrapRevision, (await Call("get_document")).StructuredContent!.Value.GetProperty("revision").GetInt64());
+
+        Assert.Contains("Grid", schema.GetProperty("layout").GetProperty("enumValues").EnumerateArray().Select(v => v.GetString()));
+        Assert.True(schema.TryGetProperty("gridColumns", out _));
+        Assert.True(schema.TryGetProperty("gridRows", out _));
+        var invalidGrid = await Call("set_node_properties", new { nodeId = stack, properties = new { gridColumns = "Fill:0" } });
+        Assert.True(invalidGrid.IsError == true);
+        var configuredGrid = await Call("set_node_properties", new { nodeId = stack, properties = new
+            { layout = "Grid", width = 220, gridColumns = "Fixed:50, Fill:1", gridRows = "Fixed:30", gridColumnGap = 10, gridRowGap = 5 } });
+        Assert.NotEqual(true, configuredGrid.IsError);
+        var explicitCell = await Call("set_node_properties", new { nodeId = children[1], properties = new { gridRow = 1, gridColumn = 1 } });
+        Assert.NotEqual(true, explicitCell.IsError);
+        var gridRevision = explicitCell.StructuredContent!.Value.GetProperty("revision").GetInt64();
+        var gridLayout = await Call("get_screen_layout", new { screenId = distributionScreen, revision = gridRevision });
+        Assert.NotEqual(true, gridLayout.IsError);
+        var gridBoxes = gridLayout.StructuredContent!.Value.GetProperty("boxes").EnumerateArray().ToArray();
+        Assert.Equal(new[] { 70d, 10d, 10d }, children.Select(id => gridBoxes.Single(box => box.GetProperty("objectId").GetGuid() == id)
+            .GetProperty("bounds").GetProperty("x").GetDouble()));
+        Assert.Equal(new[] { 10d, 10d, 45d }, children.Select(id => gridBoxes.Single(box => box.GetProperty("objectId").GetGuid() == id)
+            .GetProperty("bounds").GetProperty("y").GetDouble()));
+        var gridCapture = await Call("render_screen", new { screenId = distributionScreen, revision = gridRevision });
+        Assert.NotEqual(true, gridCapture.IsError);
+        Assert.Single(gridCapture.Content.OfType<ImageContentBlock>());
+        Assert.Equal(gridRevision, (await Call("get_document")).StructuredContent!.Value.GetProperty("revision").GetInt64());
     }
 }
