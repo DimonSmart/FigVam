@@ -39,7 +39,7 @@ public sealed class VisualNodeProfile : INodeProfile
         [
             .. Decoration(Transparent, 0, Transparent, 0),
             ("borderStyle", new(NodePropertyType.StyleReference, StyleType: DesignStyleType.BorderStyle)),
-            ("layout", Options(LayoutFlow.Free, LayoutFlow.Horizontal, LayoutFlow.Vertical)),
+            ("layout", Options(LayoutFlow.Free, LayoutFlow.Horizontal, LayoutFlow.Vertical, LayoutFlow.Grid)),
             ("editorGroup", Boolean(false)),
             ("paddingTop", Spacing()),
             ("paddingRight", Spacing()),
@@ -48,6 +48,12 @@ public sealed class VisualNodeProfile : INodeProfile
             ("gap", Spacing()),
             ("layoutWrap", Boolean(false)),
             ("lineGap", Spacing()),
+            ("gridColumns", GridTracks("Fill:1, Fill:1")),
+            ("gridRows", GridTracks("Content")),
+            ("gridColumnGap", Spacing()),
+            ("gridRowGap", Spacing()),
+            ("gridHorizontalAlignment", Alignment),
+            ("gridVerticalAlignment", Alignment),
             ("mainAlignment", Options(LayoutAlignment.Start, LayoutAlignment.Center, LayoutAlignment.End,
                 LayoutAlignment.SpaceBetween, LayoutAlignment.SpaceAround, LayoutAlignment.SpaceEvenly)),
             ("crossAlignment", Alignment),
@@ -233,7 +239,7 @@ public sealed class VisualNodeProfile : INodeProfile
     }.Select(kind => kind with
     {
         Properties = kind.Properties.Where(entry => kind.Kind != "Group" ||
-            entry.Key is "x" or "y" or "rotation" or "transformScale" or "visible" or "editorLocked")
+            entry.Key is "x" or "y" or "rotation" or "transformScale" or "visible" or "editorLocked" or "gridRow" or "gridColumn")
             .ToDictionary(entry => entry.Key, entry => TokenizedProperty(entry.Key, entry.Value))
             .ToFrozenDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal)
     }).ToArray());
@@ -242,7 +248,7 @@ public sealed class VisualNodeProfile : INodeProfile
         "shadow" => old with { TokenType = TokenType.Shadow },
         "width" or "height" => old with { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.Size },
         "opacity" => old with { TokenType = TokenType.Number, TokenCategory = TokenCategory.Opacity },
-        "paddingTop" or "paddingRight" or "paddingBottom" or "paddingLeft" or "gap" or "lineGap" => old with
+        "paddingTop" or "paddingRight" or "paddingBottom" or "paddingLeft" or "gap" or "lineGap" or "gridColumnGap" or "gridRowGap" => old with
         { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.Spacing, LegacyTokenType = TokenType.Spacing },
         "cornerRadius" or "radiusTopLeft" or "radiusTopRight" or "radiusBottomRight" or "radiusBottomLeft" => old with { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.Radius,
             LegacyTokenType = TokenType.Geometry },
@@ -384,6 +390,8 @@ public sealed class VisualNodeProfile : INodeProfile
             ("visible", Boolean(true)),
             ("editorLocked", Boolean(false)),
             ("aspectRatioLocked", Boolean(false)),
+            ("gridRow", GridIndex()),
+            ("gridColumn", GridIndex()),
             .. (role == NodeSemanticRole.Text ? Array.Empty<(string, NodePropertyDefinition)>() :
                 new (string, NodePropertyDefinition)[] { ("shadow", new(NodePropertyType.Shadow)) }),
             .. properties
@@ -458,6 +466,16 @@ public sealed class VisualNodeProfile : INodeProfile
 
     private static NodePropertyDefinition Number(double value, double min, double max) =>
         new(NodePropertyType.Number) { DefaultValue = new NodeNumberValue(value), Minimum = min, Maximum = max };
+    private static NodePropertyDefinition GridTracks(string value) => String(value) with
+    {
+        ValidateValue = v => v is NodeStringValue s && GridTrackDefinitions.TryParse(s.Value, out _)
+            ? null : GridTrackDefinitions.FormatError
+    };
+    private static NodePropertyDefinition GridIndex() => Number(0, 0, GridTrackDefinitions.MaxTracks) with
+    {
+        ValidateValue = v => v is NodeNumberValue n && n.Value == Math.Truncate(n.Value)
+            ? null : "Grid coordinate must be an integer (0 = automatic)."
+    };
     private static NodePropertyDefinition Length(double value) => Number(value, 0, MaxGeometry);
     private static NodePropertyDefinition Spacing() => Length(0) with { TokenType = TokenType.Spacing };
     private static NodePropertyDefinition String(string value) => new(NodePropertyType.String) { DefaultValue = new NodeStringValue(value), MaxLength = 4096 };

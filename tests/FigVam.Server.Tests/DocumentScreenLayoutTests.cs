@@ -272,6 +272,34 @@ public sealed class DocumentScreenLayoutTests
         Assert.Equal(initial.Boxes.ToArray(), updated.Boxes.ToArray());
     }
 
+    [Fact]
+    public void GridPropertiesProjectThroughPortableProfileAndDocumentLayout()
+    {
+        var first = Node("Button", properties: [("widthMode", new NodeEnumValue("Fill")), ("height", new NodeNumberValue(20))]);
+        var second = Node("Text", properties: [("gridRow", new NodeNumberValue(1)), ("gridColumn", new NodeNumberValue(1)),
+            ("width", new NodeNumberValue(40)), ("height", new NodeNumberValue(20))]);
+        var frame = Node("Frame", [first.Id, second.Id], ("layout", new NodeEnumValue("Grid")),
+            ("width", new NodeNumberValue(200)), ("height", new NodeNumberValue(100)),
+            ("gridColumns", new NodeStringValue("Fixed:60, Fill:1")), ("gridRows", new NodeStringValue("Fixed:40")),
+            ("gridColumnGap", new NodeNumberValue(10)), ("gridVerticalAlignment", new NodeEnumValue("Center")));
+        var document = Document([frame.Id], frame, first, second);
+        var result = Calculate(document);
+        Assert.Empty(result.Diagnostics);
+        Assert.Equal(new LayoutRect(70, 10, 130, 20), Box(result, first).Bounds);
+        Assert.Equal(new LayoutRect(0, 10, 40, 20), Box(result, second).Bounds);
+        Assert.Equal(new NodeNumberValue(1), second.Properties["gridColumn"]);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Fill:0")]
+    [InlineData("Fixed:-1")]
+    [InlineData("Fixed:NaN")]
+    [InlineData("1fr")]
+    [InlineData("Content,")]
+    public void GridTrackSyntaxIsValidatedByPortableProfile(string value) =>
+        Assert.NotNull(NodePropertyValidator.Validate(Profile, "Frame", "gridColumns", new NodeStringValue(value)));
+
     private static NodeStructure Node(string kind, Guid[]? children = null, params (string Name, NodePropertyValue Value)[] properties) =>
         new(Guid.NewGuid(), kind, children ?? [])
         {

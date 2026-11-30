@@ -65,12 +65,19 @@ function SizeModeFields({mode,weight,minimum,maximum}:{mode:FieldPresentation;we
     </details>
   </section>;
 }
-function WrapLayoutFields({layout,wrap,lineGap}:{layout:FieldPresentation;wrap:FieldPresentation;lineGap:FieldPresentation}){
+const gridFields=['gridColumns','gridRows','gridColumnGap','gridRowGap','gridHorizontalAlignment','gridVerticalAlignment'] as const;
+function WrapLayoutFields({layout,wrap,lineGap,fields}:{layout:FieldPresentation;wrap:FieldPresentation;lineGap:FieldPresentation;fields:ReadonlyMap<string,FieldPresentation>}){
   const flow=useSyncExternalStore(layout.field.store.subscribe,layout.field.store.getSnapshot);
   const wrapped=useSyncExternalStore(wrap.field.store.subscribe,wrap.field.store.getSnapshot);
   return <><PropertyRow entry={layout}/>
     {(flow.raw==='Horizontal'||flow.raw==='Vertical')&&<><PropertyRow entry={wrap}/>
       {wrapped.raw===true&&<PropertyRow entry={lineGap}/>}</>}
+    {flow.raw==='Grid'&&<section aria-label="Grid Layout">
+      <small>Строки и столбцы: через запятую, например Fixed:120, Content, Fill:2. Размеры в uiUnits; Fill задаёт вес.</small>
+      {gridFields.map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
+      <small>Количество записей определяет число дорожек. Дополнительные строки создаются автоматически.</small>
+    </section>}
+    {flow.raw!=='Grid'&&['mainAlignment','crossAlignment'].map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
   </>;
 }
 export function PropertyFields({entries,inspector}:{entries:FieldPresentation[];inspector:boolean}){
@@ -91,9 +98,18 @@ export function PropertyFields({entries,inspector}:{entries:FieldPresentation[];
   const firstPadding=hasPadding?entries.find(entry=>paddingProperties.some(name=>name===entry.name))?.name:null;
   if(hasPadding){paddingProperties.forEach(name=>grouped.add(name));if(fields.has('gap'))grouped.add('gap');}
   const flow=fields.get('layout'),wrap=fields.get('layoutWrap'),lineGap=fields.get('lineGap');
-  if(flow&&wrap&&lineGap){grouped.add(flow.name);grouped.add(wrap.name);grouped.add(lineGap.name);}
+  if(flow&&wrap&&lineGap){grouped.add(flow.name);grouped.add(wrap.name);grouped.add(lineGap.name);
+    for(const name of [...gridFields,'mainAlignment','crossAlignment'])grouped.add(name);
+  }
+  const gridRow=fields.get('gridRow'),gridColumn=fields.get('gridColumn');
+  if(gridRow&&gridColumn){
+    grouped.add('gridRow');grouped.add('gridColumn');
+    layout.push(<details key="grid-cell"><summary>Ячейка Grid</summary><small>0 — автоматически. Используется, если родитель имеет компоновку Grid.</small>
+      <PropertyRow entry={gridRow}/><PropertyRow entry={gridColumn}/>
+    </details>);
+  }
   for(const entry of entries){
-    if(entry.name==='layout'&&flow&&wrap&&lineGap)layout.push(<WrapLayoutFields key="layout" layout={flow} wrap={wrap} lineGap={lineGap}/>);
+    if(entry.name==='layout'&&flow&&wrap&&lineGap)layout.push(<WrapLayoutFields key="layout" layout={flow} wrap={wrap} lineGap={lineGap} fields={fields}/>);
     if(entry.name===firstPadding){layout.push(<PaddingEditor key="padding" fields={fields}/>);const gap=fields.get('gap');if(gap)layout.push(<GapRow key="gap" entry={gap}/>);}
     if(!grouped.has(entry.name))layout.push(<PropertyRow key={entry.name} entry={entry}/>);
   }
