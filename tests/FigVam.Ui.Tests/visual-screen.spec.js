@@ -632,7 +632,12 @@ test('Grid Advanced drags spanning cells, rejects an occupied area and resizes F
   await openScreen(page,documentId);
   const layer=id=>page.locator(`#layers [data-id="${id}"] > .layer-label`);
   const canvas=id=>page.locator(`#screen-boundary ${visual(id)}`);
+  const frameRow=page.locator(`#layers [data-id="${frame}"]`);
+  await expect(frameRow).toBeVisible();
+  if(await frameRow.getAttribute('aria-expanded')==='false')await frameRow.press('ArrowRight');
+  await expect(frameRow).toHaveAttribute('aria-expanded','true');
   await layer(wide).click();
+  await expect(canvas(wide)).toHaveAttribute('data-selected','true');
   const property=async(id,name)=>(await read('document.json')).document.nodes.find(n=>n.id===id).properties[name]?.value;
   const parentRect=await canvas(frame).boundingBox();
   const scale=parentRect.width/180;
