@@ -20,7 +20,7 @@ interface Asset {id:string;width:number;height:number;contentType?:string}
 interface Style {id:string;name:string;type:number|string}
 interface Resources {fontFamilies?: ReadonlyMap<string,string>;kinds:Map<string,CanvasKind & {kind:string}>;assets:Map<string,Asset>;tokens:Map<string,DesignToken>;styles:Map<string,Style>}
 interface DrawingModel extends Omit<RenderModel,'theme'|'assets'|'kinds'|'tokens'>, Resources {
-  screen:string;revision:number;scenarios:Scenario[];diagnostics:Diagnostic[];orderedNodes:CanvasNode[];
+  screen:string;revision:number;theme:Theme;scenarios:Scenario[];diagnostics:Diagnostic[];orderedNodes:CanvasNode[];
 }
 interface Diagnostic {objectId:string;property:string;message:string;code:string}
 interface View {host:HTMLElement;feedback:RenderFeedback;controller:AbortController|null;key:string|null;model:DrawingModel|null;selected:HTMLElement|null}
@@ -43,9 +43,9 @@ function inputControl(el:Element|null):el is HTMLInputElement|HTMLTextAreaElemen
 export function createVisualScreens({ chrome, publishMode, element, request, getContext, closeInaccessibleDocument, onDesignChange }:Options) {
   const boundary = element('screen-boundary');
   const viewport = element('preview-viewport');
-  let previewTheme:Theme = 'Light';
+  let activeTheme:Theme = 'Light';
   function selectTheme(theme:Theme) {
-    previewTheme = theme;
+    activeTheme = theme;
     chrome.patch({theme});
   }
   const design=newView(boundary,chrome.design);
@@ -89,7 +89,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         const raw = properties[name];
         if (!raw) continue;
         if ((name === 'width' || name === 'height') && scalar(node.properties[name + 'Mode'] ?? definitions[name + 'Mode']?.defaultValue) !== 'Fixed') continue;
-        const value = raw.type === 'token' ? resolvePropertyToken(raw, model.tokens, 'Light', definitions[name]??{}).value : raw;
+        const value = raw.type === 'token' ? resolvePropertyToken(raw, model.tokens, model.theme, definitions[name]??{}).value : raw;
         const n=scalar(value);
         if (typeof n==='number'&&Number.isFinite(n)) bounds[name] = n + (name === 'x' || name === 'y' ? parentBounds[name] : 0);
       }
@@ -109,8 +109,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if (previewFrame) return;
     previewFrame = requestAnimationFrame(() => {
       previewFrame = 0;
-      if (!context || isPreview || !design.model || design.model.revision !== context.revision) return;
-      const drawing = renderScreen({ ...projected(design.model), theme: 'Light' }, { preview: false, report: () => {} });
+      if (!context || isPreview || !design.model || design.model.revision !== context.revision || design.model.theme !== activeTheme) return;
+      const drawing = renderScreen({ ...projected(design.model), theme: design.model.theme }, { preview: false, report: () => {} });
       reconcileScreen(design.host, drawing.root);
     });
   }
@@ -287,17 +287,17 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     };
   }
 
-  async function readScreen(screen:string, parameters:Query|null, signal:AbortSignal):Promise<DrawingModel> {
+  async function readScreen(screen:string, parameters:Query|null, theme:Theme, signal:AbortSignal):Promise<DrawingModel> {
     const currentSignal = documentSignal();
     const [shared, structure, layout, scenarios] = await Promise.all([
       readResources(),
       readNodes(screen),
       readPages(`screens/${screen}/layout`, parameters ?? {}, 'boxes', signal,box),
-      parameters ? readCached(screenScenarios, screen, () => readPages('scenarios', { screenId: screen }, 'items', currentSignal,scenario)) : null
+      parameters?.previewWidth != null ? readCached(screenScenarios, screen, () => readPages('scenarios', { screenId: screen }, 'items', currentSignal,scenario)) : null
     ]);
     const orderedNodes = layout.renderNodes ?? structure.items;
     return {
-      ...shared, screen, revision: currentContext().revision, scenarios: scenarios?.items ?? [], diagnostics: layout.diagnostics,
+      ...shared, screen, revision: currentContext().revision, theme, scenarios: scenarios?.items ?? [], diagnostics: layout.diagnostics,
       orderedNodes,
       nodes: new Map(orderedNodes.map(node => [node.id, {
         ...node, properties: { ...node.properties,
@@ -336,15 +336,15 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if (isPreview) {
       const size = sizePreview();
       const selection = playback?.selection;
-      const parameters:Query = { previewWidth: size.width, previewHeight: size.height, theme: previewTheme };
+      const parameters:Query = { previewWidth: size.width, previewHeight: size.height, theme: activeTheme };
       if (selection?.datasetId) parameters.datasetId = selection.datasetId;
       loadView(preview, [selection?.screenId ?? context.screen.id, ...(playback?.overlays ?? [])], parameters, selection ? selection.variantId : context.variantId);
-    } else loadView(design, [context.screen.id], null, context.variantId);
+    } else loadView(design, [context.screen.id], { theme: activeTheme }, context.variantId);
   }
 
   async function loadView(view:View, screens:string[], parameters:Query|null, variantId:string|null) {
     const previewMode = view === preview;
-    const theme:Theme = previewMode ? previewTheme : 'Light';
+    const theme = activeTheme;
     const key = JSON.stringify([screens, parameters, variantId, theme, playback?.values]);
     if (view.key === key) return;
     cancelView(view);
@@ -360,7 +360,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const models = await Promise.all(screens.map((screen, index) => {
         const variant = index === 0 ? variantId : null;
         const key = `${screen}:${variant ?? ''}`;
-        if (!reads.has(key)) reads.set(key, readScreen(screen, variant ? { ...(parameters ?? {}), variantId: variant } : parameters, signal));
+        if (!reads.has(key)) reads.set(key, readScreen(screen, variant ? { ...(parameters ?? {}), variantId: variant } : parameters, theme, signal));
         const read=reads.get(key);if(!read)throw new Error('Missing screen read');return read;
       }));
       if (!current()) return;
@@ -464,7 +464,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     try {
       const body:Schema['PreviewPlaybackRequest'] = {
         revision, triggers: next, selection: {
-          screenId: screen.id, variantId: context.variantId, datasetId: null, theme: previewTheme === 'Dark' ? 1 : 0,
+          screenId: screen.id, variantId: context.variantId, datasetId: null, theme: activeTheme === 'Dark' ? 1 : 0,
           viewport: { width: Math.max(1, size.width), height: Math.max(1, size.height) }
         }
       };
@@ -510,7 +510,6 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   function openPreview() {
     if (!context) return;
     if (design.feedback.getSnapshot().status === 'Загрузка экрана…') cancelView(design);
-    selectTheme('Light');
     chrome.patch({canGoBack:false});
     showMode(true);
     if (context.variantId) replay([], null);
@@ -523,9 +522,17 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     document.getElementById('open-preview')?.focus();
   }
   function changeTheme(theme:Theme) {
-    if (previewTheme === theme) return;
+    if (activeTheme === theme) return;
     selectTheme(theme);
-    renderActive();
+    cancelView(design);
+    design.model = null;
+    onDesignChange();
+    if (isPreview && (playbackRequest || triggers.length || context?.variantId)) {
+      playbackRequest?.abort();
+      playbackRequest = null;
+      cancelView(preview);
+      replay(triggers, null, true);
+    } else renderActive();
   }
   function resetPreview() {
     playbackRequest?.abort();
@@ -555,5 +562,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     for(const url of assetUrls.values())url.then(URL.revokeObjectURL,()=>{});
     assetUrls.clear();screenNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();resources=null;loadedResources=null;
   }
-  return { dispose, openPreview, closePreview, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return isPreview ? previewTheme : "Light"; }, refresh, syncSelection, readDesignModel, setPropertyPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision ? design.model : null; } };
+  return { dispose, openPreview, closePreview, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, setPropertyPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

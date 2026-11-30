@@ -2,7 +2,7 @@ import { memo, useSyncExternalStore } from 'react';
 import { Button } from '../ui/Button';
 import { RenderFeedback } from '../features/editor/render-feedback';
 import { TextInput } from '../ui/Inputs';
-import { Moon, Sun } from 'lucide-react';
+import { ThemeSwitch } from '../ui/ThemeSwitch';
 import type { ApplicationShellModel, ApplicationShellActions } from './application-shell-state';
 import type { ApplicationViews } from './application-views';
 import { EditorShell, type EditorShellController } from '../features/editor/editor-shell';
@@ -125,14 +125,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
             <Button id="preview-reset" type="button" onClick={shell.resetPreview}>{"Сбросить Preview"}</Button>
             <div className="preview-theme-control">
               <span id="preview-theme-label">{"Тема"}</span>
-              <div id="preview-theme" className="theme-segments" role="group" aria-labelledby="preview-theme-label">
-                <Button type="button" data-theme="Light" aria-pressed={preview.theme==='Light'} onClick={()=>shell.changePreviewTheme('Light')} aria-label="Светлая тема" title="Светлая тема (Light)">
-                  <Sun size={18} strokeWidth={1.8} aria-hidden="true"/>
-                </Button>
-                <Button type="button" data-theme="Dark" aria-pressed={preview.theme==='Dark'} onClick={()=>shell.changePreviewTheme('Dark')} aria-label="Тёмная тема" title="Тёмная тема (Dark)">
-                  <Moon size={18} strokeWidth={1.8} aria-hidden="true"/>
-                </Button>
-              </div>
+              <ThemeSwitch id="preview-theme" label="Тема" theme={preview.theme} onChange={shell.changePreviewTheme}/>
             </div>
           </header>
           <RenderFeedback model={shell.previewChrome.preview} mode="preview" retry={shell.retryRender}/>
