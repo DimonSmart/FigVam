@@ -640,7 +640,33 @@ public static class ReferenceLayoutEngine
             Number(bounds.X, id, "Bounds.X", false); Number(bounds.Y, id, "Bounds.Y", false);
             Number(bounds.X + bounds.Width, id, "Bounds.Right", false); Number(bounds.Y + bounds.Height, id, "Bounds.Bottom", false);
             var clip = n.Overflow != LayoutOverflow.Visible ? inheritedClip is { } ancestor ? Intersect(ancestor, bounds) : bounds : inheritedClip;
-            boxes.Add(new(id, bounds, clip) { OriginX = n.IsGroup ? -extent.X : null, OriginY = n.IsGroup ? -extent.Y : null });
+            var box = new LayoutBox(id, bounds, clip) { OriginX = n.IsGroup ? -extent.X : null, OriginY = n.IsGroup ? -extent.Y : null };
+            if (parents.TryGetValue(id, out var parentId) && nodes[parentId].Flow == LayoutFlow.Grid &&
+                PlanGrid(nodes[parentId]).Cells.TryGetValue(id, out var cell))
+                box = box with { GridColumn = cell.Column + 1, GridRow = cell.Row + 1 };
+            if (n.Flow == LayoutFlow.Grid)
+            {
+                var columns = GridLengths(n, true);
+                var rows = GridLengths(n, false);
+                var totalWidth = columns.Sum() + Math.Max(0, columns.Length - 1) * n.GridColumnGap;
+                var totalHeight = rows.Sum() + Math.Max(0, rows.Length - 1) * n.GridRowGap;
+                var columnBounds = new List<LayoutRect>();
+                var rowBounds = new List<LayoutRect>();
+                var cursorX = n.Padding.Left;
+                foreach (var length in columns)
+                {
+                    columnBounds.Add(new(cursorX, n.Padding.Top, length, totalHeight));
+                    cursorX += length + n.GridColumnGap;
+                }
+                var cursorY = n.Padding.Top;
+                foreach (var length in rows)
+                {
+                    rowBounds.Add(new(n.Padding.Left, cursorY, totalWidth, length));
+                    cursorY += length + n.GridRowGap;
+                }
+                box = box with { GridColumnBounds = columnBounds, GridRowBounds = rowBounds };
+            }
+            boxes.Add(box);
             var horizontal = n.Flow == LayoutFlow.Horizontal;
             var flow = n.ChildIds.Select(child => nodes[child]).Where(child => !child.OutOfFlow).ToArray();
             var wrappedPositions = Wraps(n) ? WrappedPositions(n, horizontal) : null;

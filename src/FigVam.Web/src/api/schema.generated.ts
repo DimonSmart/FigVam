@@ -14252,6 +14252,12 @@ export interface components {
         LayoutBox: {
             bounds: components["schemas"]["LayoutRect"];
             clip: null | components["schemas"]["LayoutRect"];
+            /** Format: int32 */
+            gridColumn?: null | number | string;
+            gridColumnBounds?: null | components["schemas"]["LayoutRect"][];
+            /** Format: int32 */
+            gridRow?: null | number | string;
+            gridRowBounds?: null | components["schemas"]["LayoutRect"][];
             /** Format: uuid */
             objectId: string;
             /** Format: double */

@@ -86,7 +86,7 @@ function bounds(value:unknown):Bounds {
   const v=requiredRecord(value);return{x:number(v.x),y:number(v.y),width:number(v.width),height:number(v.height)};
 }
 export function box(value:unknown):LayoutBox & {objectId:string} {
-  const v=requiredRecord(value);return{objectId:text(v.objectId),bounds:bounds(v.bounds),clip:v.clip==null?null:bounds(v.clip),...(v.originX==null?{}:{originX:number(v.originX)}),...(v.originY==null?{}:{originY:number(v.originY)})};
+  const v=requiredRecord(value);return{objectId:text(v.objectId),bounds:bounds(v.bounds),clip:v.clip==null?null:bounds(v.clip),...(v.originX==null?{}:{originX:number(v.originX)}),...(v.originY==null?{}:{originY:number(v.originY)}),...(v.gridColumnBounds==null?{}:{gridColumnBounds:array(v.gridColumnBounds,bounds)}),...(v.gridRowBounds==null?{}:{gridRowBounds:array(v.gridRowBounds,bounds)}),...(v.gridColumn==null?{}:{gridColumn:number(v.gridColumn)}),...(v.gridRow==null?{}:{gridRow:number(v.gridRow)})};
 }
 export function node(value:unknown):CanvasNode {
   const v=requiredRecord(value);

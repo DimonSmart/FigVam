@@ -58,6 +58,10 @@ public sealed record LayoutBox(Guid ObjectId, LayoutRect Bounds, LayoutRect? Cli
     // Logical transform origin relative to the top-left of the intrinsic bounds.
     public double? OriginX { get; init; }
     public double? OriginY { get; init; }
+    public IReadOnlyList<LayoutRect>? GridColumnBounds { get; init; }
+    public IReadOnlyList<LayoutRect>? GridRowBounds { get; init; }
+    public int? GridColumn { get; init; }
+    public int? GridRow { get; init; }
 }
 public sealed record LayoutResult(IReadOnlyList<LayoutBox> Boxes, IReadOnlyList<LayoutDiagnostic> Diagnostics)
 {
