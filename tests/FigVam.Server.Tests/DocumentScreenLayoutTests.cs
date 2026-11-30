@@ -201,6 +201,24 @@ public sealed class DocumentScreenLayoutTests
         Assert.False(a.Properties.ContainsKey("width"));
     }
 
+    [Fact]
+    public void ImageContentUsesAssetDimensionsAndTextInputContentUsesPadding()
+    {
+        var asset = new DocumentAsset(Guid.NewGuid(), "image/png", new string('0', 64), 100, 64, 32);
+        var image = Node("Image", properties: [("asset", new NodeAssetValue(asset.Id)),
+            ("widthMode", new NodeEnumValue("Content")), ("heightMode", new NodeEnumValue("Content"))]);
+        var input = Node("TextInput", properties: [("placeholder", new NodeStringValue("Name")),
+            ("heightMode", new NodeEnumValue("Content")), ("widthMode", new NodeEnumValue("Content")),
+            ("paddingTop", new NodeNumberValue(10)), ("paddingBottom", new NodeNumberValue(6))]);
+        var document = Document([image.Id, input.Id], image, input) with { Assets = [asset] };
+        var result = Calculate(document);
+        Assert.Empty(result.Diagnostics);
+        Assert.Equal(new LayoutRect(0, 0, 64, 32), Box(result, image).Bounds);
+        Assert.Equal(35.5, Box(result, input).Bounds.Height);
+        var longer = DocumentStructureEditor.SetNodeProperty(document, input.Id, "placeholder", new NodeStringValue("Full name"));
+        Assert.True(Box(Calculate(longer), input).Bounds.Width > Box(result, input).Bounds.Width);
+    }
+
     [Theory]
     [InlineData(-1)]
     [InlineData(double.NaN)]

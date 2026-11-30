@@ -98,17 +98,18 @@ public sealed class ScrollContainerTests
             ("paddingTop", new NodeNumberValue(5)), ("paddingBottom", new NodeNumberValue(5)));
         var definition = new ComponentDefinition(Guid.NewGuid(), "Card", "", root.Id, [], [], []);
         var template = Node("Frame");
+        var empty = Node("Text", null, ("text", new NodeStringValue("Empty")));
         var dataset = new DocumentDataset(Guid.NewGuid(), "Rows", "[1,2,3,4,5]");
-        var owner = Node("Frame", [template.Id], ("layout", new NodeEnumValue("Vertical")),
+        var owner = Node("Frame", [template.Id, empty.Id], ("layout", new NodeEnumValue("Vertical")),
             ("overflow", new NodeEnumValue("ScrollVertical")), ("width", new NodeNumberValue(100)),
             ("height", new NodeNumberValue(60)), ("gap", new NodeNumberValue(2)),
             ("paddingLeft", new NodeNumberValue(5)), ("paddingRight", new NodeNumberValue(5))) with
         {
-            Repeater = new(dataset.Id, new([], ExpectedType: DataExpectedType.Array), template.Id, null, [])
+            Repeater = new(dataset.Id, new([], ExpectedType: DataExpectedType.Array), template.Id, empty.Id, [])
         };
         var screen = new ScreenStructure(Guid.NewGuid(), [owner.Id], new(300, 300));
         var componentScreen = new ScreenStructure(Guid.NewGuid(), [root.Id], new(300, 300));
-        var doc = new DocumentStructure(Guid.NewGuid(), [], [screen, componentScreen], [owner, template, root, label])
+        var doc = new DocumentStructure(Guid.NewGuid(), [], [screen, componentScreen], [owner, template, empty, root, label])
         {
             Datasets = [dataset], ComponentDefinitions = [definition],
             ComponentInstances = [new(template.Id, definition.Id, null, new Dictionary<Guid, ComponentValue>(),
@@ -124,7 +125,7 @@ public sealed class ScrollContainerTests
         Assert.Equal(new LayoutRect(5, 128, 90, 30), Assert.Single(layout.Boxes, b => b.ObjectId == rows[^1]).Bounds);
         var lastLabel = projected.Nodes.Single(n => n.Id == rows[^1]).ChildIds.Single();
         Assert.Equal(new LayoutRect(5, 133, 90, 20), Assert.Single(layout.Boxes, b => b.ObjectId == lastLabel).Bounds);
-        Assert.Equal(new[] { template.Id }, owner.ChildIds);
+        Assert.Equal(new[] { template.Id, empty.Id }, owner.ChildIds);
         Assert.False(root.Properties.ContainsKey("width"));
     }
 
