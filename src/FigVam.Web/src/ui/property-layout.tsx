@@ -58,7 +58,7 @@ function SizeModeFields({mode,weight,minimum,maximum}:{mode:FieldPresentation;we
   return <section className="size-mode-fields" aria-label={propertyLabel(mode.name)}>
     <PropertyRow entry={mode}/>
     {state.raw==='Fill'&&weight&&<PropertyRow entry={weight}/>}
-    {state.raw!=='Fixed'&&<small>Размер вычисляется автоматически. Сохранённый фиксированный размер не меняется.</small>}
+    {state.raw!=='Fixed'&&<small>{mode.name==='widthMode'?'W':'H'} — сохранённый Fixed-размер. Текущий размер вычисляется автоматически.</small>}
     <details><summary>{mode.name==='widthMode'?'Ограничения ширины':'Ограничения высоты'}</summary>
       {minimum&&<PropertyRow entry={minimum}/>}
       {maximum&&<PropertyRow entry={maximum}/>}

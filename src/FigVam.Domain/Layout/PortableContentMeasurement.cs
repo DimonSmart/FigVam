@@ -78,13 +78,15 @@ internal sealed record PortableContentMeasurement(string? Text, LayoutSize Natur
         var width = 0d;
         var lineWidth = 0d;
         var lines = 1;
+        var sinceBreak = 0d;
+        var beforeBreak = 0d;
         foreach (var rune in Text.EnumerateRunes())
         {
             if (rune.Value == '\r') continue;
             if (rune.Value == '\n' && PreserveNewlines)
             {
                 width = Math.Max(width, lineWidth);
-                lineWidth = 0;
+                lineWidth = sinceBreak = beforeBreak = 0;
                 lines++;
                 continue;
             }
@@ -96,11 +98,28 @@ internal sealed record PortableContentMeasurement(string? Text, LayoutSize Natur
                 rune.Value <= 127 && "MW@%".Contains((char)rune.Value) ? 0.85 : 0.58) * WeightFactor + LetterSpacing);
             if (lineWidth > 0 && lineWidth + advance > limit)
             {
-                width = Math.Max(width, lineWidth);
-                lineWidth = 0;
+                // Prefer a whitespace boundary, falling back to breaking a word
+                // when the word itself cannot fit (overflow-wrap: anywhere).
+                if (beforeBreak > 0 && sinceBreak + advance <= limit)
+                {
+                    width = Math.Max(width, beforeBreak);
+                    lineWidth = sinceBreak;
+                }
+                else
+                {
+                    width = Math.Max(width, lineWidth);
+                    lineWidth = sinceBreak = 0;
+                }
+                beforeBreak = 0;
                 lines++;
             }
             lineWidth += advance;
+            sinceBreak += advance;
+            if (Rune.IsWhiteSpace(rune) || rune.Value is '-' or 0x2010 || rune.Value >= 0x2e80)
+            {
+                beforeBreak = lineWidth;
+                sinceBreak = 0;
+            }
         }
         width = Math.Max(width, lineWidth);
         return new(Math.Min(width, limit), lines * FontSize * LineHeight);
