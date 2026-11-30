@@ -274,7 +274,7 @@ export function createVisualNodeEditor({
             if (kind === 'color-preview') {
               scheduleApply(state, name, field, false, true); updateControls(); return;
             }
-            if((name==='width'||name==='height')&&node?.properties.aspectRatioLocked?.type==='boolean'&&node.properties.aspectRatioLocked.value&&model){
+            if((name==='width'||name==='height')&&isFixedAxis('width')&&isFixedAxis('height')&&node?.properties.aspectRatioLocked?.type==='boolean'&&node.properties.aspectRatioLocked.value&&model){
               const otherName=name==='width'?'height':'width',other=inspectorFields.get(otherName),defs=model.kinds.get(node.kind)?.properties;
               const width=node.properties.width??defs?.width?.defaultValue,height=node.properties.height??defs?.height?.defaultValue;
               const changed=propertyValue(field.validate(false).value);
@@ -369,6 +369,11 @@ export function createVisualNodeEditor({
     return id === context.screen || model?.kinds.get(model.nodes.get(id)?.kind??'')?.canContainChildren === true;
   }
 
+  function isFixedAxis(axis:string){
+    const mode=inspectorFields.get(axis+'Mode')?.read();
+    return mode===undefined||mode==='Fixed';
+  }
+
   function updateControls() {
     if (!context) return;
     const op = operations.get(scopeKey(context)??'');
@@ -385,7 +390,7 @@ export function createVisualNodeEditor({
     paletteBlocked=blocked;
     for (const field of paletteFields.values()) field.setDisabled(blocked);
     for (const field of paletteOptionalFields.values()) field.setDisabled(blocked);
-    for (const [name, field] of inspectorFields) field.setDisabled(!editable || Boolean(model&&node&&inheritedLock(model,node.id)&&name!=='editorLocked') || Boolean(op && !op.canvas && !op.auto));
+    for (const [name, field] of inspectorFields) field.setDisabled(!editable || Boolean(model&&node&&inheritedLock(model,node.id)&&name!=='editorLocked') || Boolean(op && !op.canvas && !op.auto) || ((name==='width'||name==='height')&&!isFixedAxis(name)));
     for(const [name,field] of inspectorFields)field.setActionsDisabled(blocked||!!(model&&node&&inheritedLock(model,node.id)&&name!=='editorLocked'));
     const validParent = model?.kinds.size && eligibleParent();
     const requiredReady = [...paletteFields.values()].every(field => field.validate(false).value !== undefined);

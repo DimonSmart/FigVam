@@ -160,8 +160,12 @@ export function commonPropertyEligible(model:PropertyModel,node:CanvasNode,name:
   }
   if(['x','y','width','height'].includes(name)&&effective(model,node,name)?.type==='token')return false;
   if(name==='width'||name==='height'){
+    const mode=effective(model,node,name+'Mode');
+    if(mode&&mode.type==='enum'&&mode.value!=='Fixed')return false;
     const lock=effective(model,node,'aspectRatioLocked');
     if(lock?.type==='boolean'&&lock.value){
+      const otherMode=effective(model,node,(name==='width'?'height':'width')+'Mode');
+      if(otherMode&&otherMode.type==='enum'&&otherMode.value!=='Fixed')return false;
       const w=effective(model,node,'width'),h=effective(model,node,'height');
       if(w?.type!=='number'||h?.type!=='number'||w.value<=0||h.value<=0)return false;
     }

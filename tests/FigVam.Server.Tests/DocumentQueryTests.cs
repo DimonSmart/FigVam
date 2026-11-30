@@ -134,6 +134,22 @@ public sealed class DocumentQueryTests
             Assert.Equal("INVALID_REQUEST", (await response.Content.ReadFromJsonAsync<ApiError>())!.Code);
         }
         Actor("owner");
+        Assert.Equal(200, (int)(await client.PostAsJsonAsync(root + "/commands/set-node-properties", new
+        {
+            commandId = Guid.NewGuid(), nodeId = node, properties = new
+            {
+                widthMode = new { type = "enum", value = "Fill" },
+                heightMode = new { type = "enum", value = "Content" },
+                maxWidth = new { type = "number", value = 180 },
+                widthWeight = new { type = "number", value = 2 }
+            }
+        })).StatusCode);
+        var auto = (await client.GetFromJsonAsync<ScreenLayoutResponse>(url))!;
+        Assert.Equal(5, auto.Revision);
+        Assert.Empty(auto.Diagnostics);
+        Assert.Equal(new LayoutRect(90, 0, 180, 20), auto.Boxes[1].Bounds);
+        var preview = (await client.GetFromJsonAsync<ScreenLayoutResponse>(url + "?previewWidth=200&previewHeight=150"))!;
+        Assert.Equal(auto.Boxes.ToArray(), preview.Boxes.ToArray());
         Assert.Equal(200, (int)(await client.DeleteAsync(root + "/members/viewer")).StatusCode);
         Actor("viewer");
         foreach (var route in routes) Assert.Equal(403, (int)(await client.GetAsync(root + route + "?revision=0")).StatusCode);
@@ -176,7 +192,7 @@ public sealed class DocumentQueryTests
         var doc = Guid.NewGuid();
         var screen = Guid.NewGuid();
         var node = new NodeStructure(Guid.NewGuid(), "Text", []);
-        node = node with { Properties = node.Properties.Add("widthMode", new NodeEnumValue("Content")) };
+        node = node with { Properties = node.Properties.Add("minWidth", new NodeNumberValue(200)).Add("maxWidth", new NodeNumberValue(100)) };
         var document = new DocumentStructure(doc, [], [new(screen, [node.Id], new(800, 600))], [node])
         {
             Profile = PortableUiProfileReference.Current
@@ -191,8 +207,8 @@ public sealed class DocumentQueryTests
         Assert.Equal(7, layout.Revision);
         Assert.Equal(0, layout.Total);
         Assert.Empty(layout.Boxes);
-        Assert.Equal(new LayoutDiagnostic("unsupported-size-mode", node.Id, "widthMode",
-            "Size mode 'Content' is not supported for screen geometry."), Assert.Single(layout.Diagnostics));
+        Assert.Equal(new LayoutDiagnostic("impossible-constraint", node.Id, "Width",
+            "Maximum is less than minimum."), Assert.Single(layout.Diagnostics));
     }
 
     [Fact]

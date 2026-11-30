@@ -924,3 +924,39 @@ test('shadow token can be created, edited, bound, resolved by theme, persisted a
   await expect.poll(async () => (await properties()).shadow?.type).toBe('shadow');
   expect((await properties()).shadow.blurRadius).toBe(20);
 });
+
+
+test('independent size modes update committed geometry without overwriting fixed dimensions', async ({ page, request }) => {
+  const { documentId, screenId, nodeId, base } = await seedText(request);
+  await page.goto(`/documents/${documentId}`);
+  await login(page);
+  await page.locator('#screens button.screen-select').first().click();
+  await page.locator(`[role=treeitem][data-id="${nodeId}"]`).press('Enter');
+  const panel = page.locator('#visual-inspector');
+  const width = panel.getByLabel('Ширина', { exact: true });
+  const mode = panel.getByLabel('Режим ширины', { exact: true });
+  const heightMode = panel.getByLabel('Режим высоты', { exact: true });
+  const layer = page.locator(`#screen-boundary [data-visual-node="${nodeId}"]`);
+  const saved = () => expect(panel.getByRole('status')).toHaveText('Свойства сохранены.');
+  const properties = async () => (await readNodes(request, base, screenId))[0].properties;
+  await expect(mode).toHaveValue('Fixed');
+  await width.fill('123');
+  await width.press('Enter');
+  await saved();
+  await mode.selectOption('Fill');
+  await expect.poll(async () => (await properties()).widthMode).toEqual({type:'enum',value:'Fill'});
+  await expect(layer).toHaveCSS('width', '800px');
+  await expect(width).toBeDisabled();
+  await expect(panel.getByLabel('Вес ширины', { exact: true })).toBeVisible();
+  await panel.getByText('Ограничения ширины', { exact: true }).click();
+  await panel.getByLabel('Макс. ширина', { exact: true }).fill('200');
+  await panel.getByLabel('Макс. ширина', { exact: true }).press('Enter');
+  await expect(layer).toHaveCSS('width', '200px');
+  await heightMode.selectOption('Content');
+  await expect(layer).toHaveCSS('height', '20px');
+  expect((await properties()).width).toEqual(number(123));
+  await mode.selectOption('Fixed');
+  await expect(layer).toHaveCSS('width', '123px');
+  await expect(width).toBeEnabled();
+  await expect(width).toHaveValue('123');
+});

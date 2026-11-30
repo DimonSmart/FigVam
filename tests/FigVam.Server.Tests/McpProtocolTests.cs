@@ -693,6 +693,9 @@ public sealed class McpProtocolTests
         foreach (var overflow in new[] { "ScrollVertical", "ScrollHorizontal", "ScrollBoth" })
             foreach (var scrollbarVisibility in new[] { "Auto", "Always", "Hidden" })
                 await RoundTrip("Frame", new { overflow, scrollbarVisibility });
+        await RoundTrip("Frame", new { widthMode = "Fill", heightMode = "Content", widthWeight = 2.5,
+            minWidth = 40, maxWidth = 700, minHeight = 12, maxHeight = 400 });
+        await RoundTrip("Text", new { widthMode = "Content", heightMode = "Content", text = "Auto size" });
         await RoundTrip("Text", new { text = "", wrap = false, fontWeight = 450, typography = new { tokenId = composite } });
         await RoundTrip("TextInput", new { placeholder = "Password", inputType = "Password", multiline = false });
         await RoundTrip("Checkbox", new { text = "Remember", @checked = true, allowIndeterminate = true, indeterminate = false });

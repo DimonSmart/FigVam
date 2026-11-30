@@ -59,7 +59,7 @@ function SizeModeFields({mode,weight,minimum,maximum}:{mode:FieldPresentation;we
     <PropertyRow entry={mode}/>
     {state.raw==='Fill'&&weight&&<PropertyRow entry={weight}/>}
     {state.raw!=='Fixed'&&<small>Размер вычисляется автоматически. Сохранённый фиксированный размер не меняется.</small>}
-    <details><summary>Ограничения размера</summary>
+    <details><summary>{mode.name==='widthMode'?'Ограничения ширины':'Ограничения высоты'}</summary>
       {minimum&&<PropertyRow entry={minimum}/>}
       {maximum&&<PropertyRow entry={maximum}/>}
     </details>

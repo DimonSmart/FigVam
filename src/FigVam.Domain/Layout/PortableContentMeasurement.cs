@@ -8,7 +8,7 @@ namespace FigVam.Domain.Layout;
 // these bounds rather than feeding DOM measurements back into the document.
 internal sealed record PortableContentMeasurement(string? Text, LayoutSize NaturalSize, LayoutPadding Padding,
     double FontSize = 16, double LineHeight = 1.25, double LetterSpacing = 0, bool Wrap = false,
-    bool Monospace = false)
+    bool Monospace = false, bool PreserveNewlines = false, double WeightFactor = 1)
 {
     public static PortableContentMeasurement Create(string kind, Func<string, NodePropertyValue?> value,
         LayoutSize defaultSize, IReadOnlyDictionary<Guid, DocumentAsset> assets)
@@ -51,7 +51,12 @@ internal sealed record PortableContentMeasurement(string? Text, LayoutSize Natur
         };
         return new(text, default, padding, Num("fontSize", 16), Num("lineHeight", 1.25),
             Num("letterSpacing"), kind == "Text" && Flag("wrap") || kind == "TextInput" && Flag("multiline"),
-            Option("fontFallback") == "Monospace");
+            Option("fontFallback") == "Monospace" || Str("fontFamily").Contains("Mono", StringComparison.OrdinalIgnoreCase),
+            kind == "Text" || kind == "TextInput" && Flag("multiline"),
+            1 + Math.Max(0, ((value("fontWeight") as NodeNumberValue)?.Value ?? (Option("fontWeight") switch
+            {
+                "Medium" => 500, "Semibold" => 600, "Bold" => 700, _ => 400
+            })) - 400) / 6000);
 
         string ChoiceText()
         {
@@ -76,7 +81,7 @@ internal sealed record PortableContentMeasurement(string? Text, LayoutSize Natur
         foreach (var rune in Text.EnumerateRunes())
         {
             if (rune.Value == '\r') continue;
-            if (rune.Value == '\n' && Wrap)
+            if (rune.Value == '\n' && PreserveNewlines)
             {
                 width = Math.Max(width, lineWidth);
                 lineWidth = 0;
@@ -88,7 +93,7 @@ internal sealed record PortableContentMeasurement(string? Text, LayoutSize Natur
                 continue;
             var advance = Math.Max(0, FontSize * (Monospace ? 0.6 : rune.Value >= 0x2e80 ? 1 :
                 Rune.IsWhiteSpace(rune) ? 0.33 : rune.Value <= 127 && "ilI.,'!:;|".Contains((char)rune.Value) ? 0.3 :
-                rune.Value <= 127 && "MW@%".Contains((char)rune.Value) ? 0.85 : 0.58) + LetterSpacing);
+                rune.Value <= 127 && "MW@%".Contains((char)rune.Value) ? 0.85 : 0.58) * WeightFactor + LetterSpacing);
             if (lineWidth > 0 && lineWidth + advance > limit)
             {
                 width = Math.Max(width, lineWidth);
