@@ -7,10 +7,10 @@ import { alignment, grouping, ungrouping, copyAppearance, pasteAppearance, paste
 import type { CommonField } from './visual-editor-views';
 import { proportionalSize, inheritedLock } from '../../canvas/visual-geometry';
 import type { CanvasModel, CanvasNode, CanvasKind, NodeProperties, PropertyDefinitions } from '../../canvas/canvas-model';
-import type { NodePropertyValue, ResolvableValue } from '../../core/tokens/token-model';
+import type { NodePropertyValue, ResolvableValue, Theme } from '../../core/tokens/token-model';
 import type { RawValue, PropertyModel, ControlDefinition } from '../../ui/property-control-contract';
 
-interface Context {documentId:string|null;documentRole:string|null;revision:number|null;screen:string|null;variantId:string|null;selection?:{id:string;name?:string|null;kind:string}|null;selectedIds?:readonly string[];navigationEpoch:number;token:string|null}
+interface Context {documentId:string|null;documentRole:string|null;revision:number|null;screen:string|null;variantId:string|null;selection?:{id:string;name?:string|null;kind:string}|null;selectedIds?:readonly string[];navigationEpoch:number;token:string|null;theme:Theme}
 interface Target extends Context {documentId:string;screen:string;revision:number;nodeId:string}
 interface Model extends PropertyModel {nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind & {kind:string}>;overridden?:ReadonlyMap<string,ReadonlySet<string>>}
 interface Selection {nodeId:string;previousId?:string;nodeIds?:string[]}
@@ -131,6 +131,7 @@ export function createVisualNodeEditor({
     queueMicrotask(() => {
       queued = false;
       context = getContext();
+      if(model && model.theme !== context.theme) model = {...model, theme:context.theme};
       if (uploadDocument !== context.documentId) {
         resetAssetFile();
         uploadDocument = context.documentId;
@@ -139,7 +140,7 @@ export function createVisualNodeEditor({
       const key = scope && `${scope}:${context.revision}:${context.variantId ?? "base"}:${context.navigationEpoch}`;
       const selectionId = context.selection?.id;
       // UI identity follows selection, not the document revision.
-      const renderKey = `${scope}:${context.variantId ?? "base"}:${selectionId}:${context.selectedIds?.join(',')}:${context.documentRole}:${context.navigationEpoch}`;
+      const renderKey = `${scope}:${context.variantId ?? "base"}:${selectionId}:${context.selectedIds?.join(',')}:${context.documentRole}:${context.navigationEpoch}:${context.theme}`;
       if (modelKey !== key) load(key, scope);
       if (loadedKey !== renderKey) {
         loadedKey = renderKey;
@@ -162,7 +163,7 @@ export function createVisualNodeEditor({
     // A new pinned snapshot is loaded without blanking the existing inspector.
     readModel().then(result => {
       if (modelKey !== key) return;
-      model = result;
+      model = {...result, theme:context.theme};
       resolvedModelKey = key;
       render();
     }).catch(error => {
@@ -238,7 +239,7 @@ export function createVisualNodeEditor({
       if(!model||!definition||!definition.type)continue;
       const controlDefinition:ControlDefinition={...definition,type:definition.type};
       const choices=definition.type==='Asset'?[...model.assets.values()]:definition.type==='TokenReference'||definition.type==='LinearGradient'||definition.tokenType!=null?[...model.tokens.values()]:null;
-      const signature=JSON.stringify([definition,choices,Boolean(state)]);
+      const signature=JSON.stringify([definition,choices,Boolean(state),context.theme]);
       const valueSignature=JSON.stringify(values?.[name]??definition.defaultValue);
       const previous=existing.get(name);
       let field:Field;
@@ -649,7 +650,7 @@ export function createVisualNodeEditor({
   }
 
   function publishCommonProperties(blocked:boolean){
-    const ids=context.selectedIds??[],key=[context.documentId,context.revision,context.variantId,...ids].join(':');
+    const ids=context.selectedIds??[],key=[context.documentId,context.revision,context.variantId,context.theme,...ids].join(':');
     const nodes=ids.flatMap(id=>{const n=model?.nodes.get(id);return n?[n]:[];});
     const commonBlocked=blocked||key!==commonKey&&resolvedModelKey!==modelKey||!model||nodes.length!==ids.length||nodes.some(n=>!!model&&inheritedLock(model,n.id));
     if(model&&resolvedModelKey===modelKey&&(key!==commonKey||(!commonFields.length&&nodes.length===ids.length&&ids.length>1))){

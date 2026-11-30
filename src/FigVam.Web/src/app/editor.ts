@@ -439,7 +439,7 @@ const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisual
   previewProperties: visualScreens.setPropertyPreview,
   onDrawingToolsChanged: editorShell.setDrawingTools,
   getContext: () => ({ documentId, documentRole: getDocumentRole(), revision: revisions.revision, screen: selectionState.selectedScreen,
-    variantId: screenVariants.selectedVariantId, selection: layers.selection, selectedIds:layers.selectedIds,navigationEpoch: sessionState.navigationEpoch, token: sessionState.token }),
+    variantId: screenVariants.selectedVariantId, selection: layers.selection, selectedIds:layers.selectedIds,navigationEpoch: sessionState.navigationEpoch, token: sessionState.token, theme:visualScreens.currentTheme }),
   refreshDocument: async (newRevision, isCurrent, reveal, selection, resourcesChanged = false) => {
     let synced = false;
     await runSynchronization(async (signal,current)=>{

@@ -366,6 +366,9 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .drawing-toolbar { display: flex; flex: 0 0 47px; min-height: 47px; gap: 4px;
   justify-content: center; align-items: center; padding: 5px 12px;
   border-bottom: 1px solid var(--ui-border); background: var(--ui-panel-surface); z-index: 8; }
+.drawing-toolbar::before { content: ''; flex: 1 1 0; }
+.drawing-tools { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.drawing-theme-slot { display: flex; justify-content: flex-end; flex: 1 1 0; min-width: max-content; }
 .drawing-label { margin-right: 5px; color: var(--ui-muted); font-size: 11px; }
 .app-shell .drawing-tool {
   width: 34px; height: 34px; min-height: 34px; display: grid; place-items: center;
@@ -479,6 +482,8 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   .app-header-actions { gap: 2px; }
   .app-toolbar #open-preview { font-size: 11px; padding-inline: 6px; }
   .drawing-toolbar { justify-content: flex-start; gap: 2px; padding-inline: 5px; }
+  .drawing-toolbar::before { display: none; }
+  .drawing-tools { gap: 2px; }
   .app-shell .drawing-tool { width: 32px; }
   .drawing-toolbar .palette-options > summary { font-size: 0; padding-inline: 5px; }
   .drawing-toolbar .palette-options > summary::after { font-size: 16px; content: '⋯'; }
@@ -849,7 +854,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 @media(max-width:850px) { .token-workspace-grid { grid-template-columns:minmax(110px,150px) minmax(0,1fr); grid-template-rows:minmax(180px,1fr) minmax(220px,1fr); overflow:auto; } .token-details-area { grid-column:1/-1; border-top:1px solid var(--ui-border); } .token-import-form { grid-template-columns:1fr; max-height:35vh; overflow:auto; } }
 
 
-/* Preview theme selection controls the prototype, not the editor chrome. */
+/* Document theme selection controls Design and Preview, not the editor chrome. */
 .preview-theme-control { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; font-size: 13px; color: var(--ui-text); }
 .theme-segments { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-bg); }
 .theme-segments > button { display: grid; place-items: center; width: 32px; height: 26px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--ui-muted); }

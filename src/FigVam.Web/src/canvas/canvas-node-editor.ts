@@ -109,7 +109,7 @@ export function createCanvasNodeEditor({
       const value = selected.node.properties[name] ?? definition.defaultValue;
       if(resize&&value?.type==='token')return null;
       const resolved = value?.type === 'token'
-        ? resolvePropertyToken(value, selected.model.tokens, 'Light', definition)
+        ? resolvePropertyToken(value, selected.model.tokens, selected.model.theme ?? 'Light', definition)
         : { value, error: null };
       if (resolved.error || resolved.value?.type !== (value?.type === 'token' ? 'dimension' : 'number') || !('value' in resolved.value) || typeof resolved.value.value !== 'number') return null;
       initial[name] = resolved.value.value;

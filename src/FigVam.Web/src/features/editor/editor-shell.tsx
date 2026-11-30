@@ -8,6 +8,7 @@ import { canEditDocument, type DocumentShellModel, type DeletionViewModel } from
 import type { ApplicationViews } from '../../app/application-views';
 import { DrawingTools, type DrawingToolKind } from './drawing-tools';
 import { Button } from '../../ui/Button';
+import { ThemeSwitch } from '../../ui/ThemeSwitch';
 import { RenderFeedback } from './render-feedback';
 import type { CanvasChrome } from '../../app/canvas-chrome';
 import type { PreviewChrome } from '../../app/preview-chrome';
@@ -303,11 +304,14 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
         </aside>
         <section className="canvas design-canvas" aria-labelledby="canvas-title">
           <div className="drawing-toolbar">
+            <div className="drawing-tools">
             <DrawingTools available={availableTools} onSelect={()=>document.getElementById('viewport')?.focus()} onAdd={addFromToolbar}/>
             <details className="editor-menu palette-options" ref={paletteMenu} data-editor-menu="palette" open={activeMenu==='palette'}>
               <summary className="menu-trigger" onClick={menuClick('palette')}>{"Параметры добавления"}</summary>
               <views.propertyFields.palette.Component/>
             </details>
+            </div>
+            <div className="drawing-theme-slot"><ThemeSwitch id="design-theme" label="Тема редактора" theme={preview.theme} onChange={shell.changePreviewTheme}/></div>
           </div>
           <h2 id="canvas-title" className="visually-hidden">{"Холст"}</h2>
           <CanvasCaption shell={shell}/>
