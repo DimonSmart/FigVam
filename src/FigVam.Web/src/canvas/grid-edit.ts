@@ -119,7 +119,7 @@ export function planTrackChange(model:CanvasModel,parent:CanvasNode,axis:GridAxi
 }
 export function planTrackResize(model:CanvasModel,parent:CanvasNode,axis:GridAxis,index:number,delta:number):NodeEdit[]|null{
   if(inheritedLock(model,parent.id)||!Number.isFinite(delta))return null;
-  const tracks=gridTracks(model,parent,axis),a=tracks[index],b=tracks[index+1];
+  const tracks=gridTracks(model,parent,axis),original=serializeTracks(tracks),a=tracks[index],b=tracks[index+1];
   if(!a)return null;
   if(a.mode==='Fixed')a.value=Math.max(0,Math.min(1000000,a.value+delta));
   else if(a.mode==='Fill'&&b?.mode==='Fill'&&gridValue(model,parent,axis==='row'?'heightMode':'widthMode')!=='Content'){
@@ -137,7 +137,7 @@ export function planTrackResize(model:CanvasModel,parent:CanvasNode,axis:GridAxi
   }else return null;
   if(!tracks.every(validTrack))return null;
   const value=serializeTracks(tracks);
-  return value.length<=4096?[set(parent,{[names(axis)[0]]:{type:'string',value}})]:null;
+  return value.length>4096?null:value===original?[]:[set(parent,{[names(axis)[0]]:{type:'string',value}})];
 }
 export function gridPlacementFits(model:CanvasModel,node:CanvasNode,properties:NodeProperties):boolean{
   const parent=model.nodes.get(node.parentId);
@@ -158,6 +158,7 @@ export function planGridDrop(model:CanvasModel,node:CanvasNode,row:number,column
     while(declared.length<row)declared.push({mode:'Content',value:0});
     ops.push(set(parent,{gridRows:{type:'string',value:serializeTracks(declared)}}));
   }
+  if(!ops.length&&num(model,node,'gridRow',0)===row&&num(model,node,'gridColumn',0)===column)return [];
   ops.push(set(node,{gridRow:number(row),gridColumn:number(column)}));
   return constrainedPlacementFits(model,parent,declared.length,columns.length,ops)?ops:null;
 }

@@ -614,3 +614,54 @@ test('Grid track settings and explicit placement persist and match Preview', asy
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await expectLayout(page, `#preview-viewport [data-preview-screen="${screen}"]`, layout);
 });
+
+
+test('Grid Advanced drags spanning cells, rejects an occupied area and resizes Fixed tracks', async ({page,request})=>{
+  const {documentId,screen,command,read}=await seed(request,true);
+  const frame=randomUUID(),wide=randomUUID(),blocker=randomUUID();
+  await command('add-node',{nodeId:frame,parentId:screen,kind:'Frame',properties:{
+    ...geometry(24,100,180,120),layout:option('Grid'),gridColumns:text('Fixed:60, Fixed:60, Fixed:60'),gridRows:text('Fixed:40, Fixed:40')
+  }});
+  await command('add-node',{nodeId:wide,parentId:frame,kind:'Frame',properties:{
+    ...geometry(0,0,20,20),gridRow:number(1),gridColumn:number(1),gridColumnSpan:number(2)
+  }});
+  await command('add-node',{nodeId:blocker,parentId:frame,kind:'Frame',properties:{
+    ...geometry(0,0,20,20),gridRow:number(2),gridColumn:number(1)
+  }});
+  await page.setViewportSize({width:1400,height:900});
+  await openScreen(page,documentId);
+  const layer=id=>page.locator(`#layers [data-id="${id}"] > .layer-label`);
+  const canvas=id=>page.locator(`#screen-boundary ${visual(id)}`);
+  await layer(wide).click();
+  const property=async(id,name)=>(await read('document.json')).document.nodes.find(n=>n.id===id).properties[name]?.value;
+  const parentRect=await canvas(frame).boundingBox();
+  const scale=parentRect.width/180;
+  const drag=async(row,column,valid)=>{
+    const source=await canvas(wide).boundingBox();
+    await page.mouse.move(source.x+source.width/2,source.y+source.height/2);
+    await page.mouse.down();
+    await page.mouse.move(parentRect.x+(column-.5)*60*scale,parentRect.y+(row-.5)*40*scale,{steps:10});
+    await expect(page.locator('.canvas-grid-drop')).toHaveAttribute('data-valid',String(valid));
+    await page.mouse.up();
+  };
+  await drag(2,2,true);
+  await expect.poll(()=>property(wide,'gridRow')).toBe(2);
+  await expect.poll(()=>property(wide,'gridColumn')).toBe(2);
+  await expect.poll(()=>property(wide,'gridColumnSpan')).toBe(2);
+  await expect(page.locator('#visual-inspector').getByRole('spinbutton',{name:'Столбец (0 — авто)',exact:true})).toHaveValue('2');
+  await drag(2,1,false);
+  expect(await property(wide,'gridColumn')).toBe(2);
+  await layer(frame).click();
+  const handle=canvas(frame).locator('[data-grid-axis="column"][data-grid-index="0"]');
+  await expect(handle).toBeVisible();
+  const h=await handle.boundingBox();
+  await page.mouse.move(h.x+h.width/2,h.y+h.height/4);
+  await page.mouse.down();
+  await page.mouse.move(h.x+h.width/2+10*scale,h.y+h.height/4,{steps:10});
+  await page.mouse.up();
+  await expect.poll(async()=>Number((await property(frame,'gridColumns')).split(',')[0].split(':')[1])).toBeCloseTo(70,0);
+  const layout=await read(`screens/${screen}/layout`);
+  await expectLayout(page,'#screen-boundary',layout);
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
+  await expectLayout(page,`#preview-viewport [data-preview-screen="${screen}"]`,layout);
+});

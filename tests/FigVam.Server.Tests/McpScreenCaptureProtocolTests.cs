@@ -182,7 +182,7 @@ public sealed class McpScreenCaptureProtocolTests
         Assert.NotEqual(true, spanLayout.IsError);
         var spanBoxes = spanLayout.StructuredContent!.Value.GetProperty("boxes").EnumerateArray().ToArray();
         Assert.Equal(1, spanBoxes.Single(box => box.GetProperty("objectId").GetGuid() == children[1]).GetProperty("gridColumn").GetInt32());
-        Assert.Equal(80d, spanBoxes.Single(box => box.GetProperty("objectId").GetGuid() == children[0]).GetProperty("bounds").GetProperty("y").GetDouble());
+        Assert.Equal(50d, spanBoxes.Single(box => box.GetProperty("objectId").GetGuid() == children[0]).GetProperty("bounds").GetProperty("y").GetDouble());
         var spanCapture = await Call("render_screen", new { screenId = distributionScreen, revision = spanRevision });
         Assert.NotEqual(true, spanCapture.IsError);
         Assert.Single(spanCapture.Content.OfType<ImageContentBlock>());

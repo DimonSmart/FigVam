@@ -91,7 +91,7 @@ function GridTrackEditor({entry,axis,actions}:{entry:FieldPresentation;axis:Grid
       return <div key={index} data-grid-track={axis+'-'+index}>
         <small>{index+1}{index>=declared?' (авто)':''}</small>
         <select aria-label={title+' '+(index+1)+' режим'} value={track.mode} disabled={disabled}
-          onChange={event=>{const mode=event.currentTarget.value as typeof track.mode;actions?.change(axis,{kind:'set',index,track:{mode,value:mode==='Fixed'?((axis==='row'?actions?.rowSizes:actions?.columnSizes)?.[index]??100):mode==='Fill'?1:0}});}}>
+          onChange={event=>{const mode=event.currentTarget.value as typeof track.mode;actions?.change(axis,{kind:'set',index,track:{mode,value:mode==='Fixed'?Math.min(1000000,(axis==='row'?actions?.rowSizes:actions?.columnSizes)?.[index]??100):mode==='Fill'?1:0}});}}>
           <option value="Fixed">Fixed</option><option value="Content">Content</option><option value="Fill">Fill</option>
         </select>
         {track.mode!=='Content'&&<input key={track.value} type="number" aria-label={title+' '+(index+1)+' размер/вес'} defaultValue={track.value} min={0} max={1000000} step="any" disabled={disabled}
