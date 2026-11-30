@@ -78,6 +78,8 @@ public static class ReferenceLayoutEngine
                 Number(node.Padding.Right, node.Id, "Padding.Right"); Number(node.Padding.Bottom, node.Id, "Padding.Bottom");
                 if (!Enum.IsDefined(node.Flow) || !Enum.IsDefined(node.MainAlignment) || !Enum.IsDefined(node.CrossAlignment) || !Enum.IsDefined(node.Overflow))
                     Fail("invalid-enum", node.Id, "Layout", "Unknown layout option.");
+                if (node.CrossAlignment is not (LayoutAlignment.Start or LayoutAlignment.Center or LayoutAlignment.End))
+                    Fail("invalid-enum", node.Id, "CrossAlignment", "Cross alignment supports only Start, Center and End.");
                 if (node.Text is not null && (node.ChildIds.Count != 0 || measureText is null))
                     Fail("invalid-text", node.Id, "Text", "Text requires a measurer and cannot contain children.");
             }
@@ -253,6 +255,18 @@ public static class ReferenceLayoutEngine
             _ => 0
         };
 
+        private static (double Offset, double ExtraGap) MainDistribution(LayoutAlignment alignment, double remaining, int count)
+        {
+            if (count == 0) return (0, 0);
+            return alignment switch
+            {
+                LayoutAlignment.SpaceBetween => (0, remaining > 0 && count > 1 ? remaining / (count - 1) : 0),
+                LayoutAlignment.SpaceAround => remaining > 0 ? (remaining / count / 2, remaining / count) : (0, 0),
+                LayoutAlignment.SpaceEvenly => remaining > 0 ? (remaining / (count + 1d), remaining / (count + 1d)) : (0, 0),
+                _ => (Offset(alignment, remaining), 0)
+            };
+        }
+
         private static LayoutRect Intersect(LayoutRect a, LayoutRect b)
         {
             var x = Math.Max(a.X, b.X); var y = Math.Max(a.Y, b.Y);
@@ -271,7 +285,7 @@ public static class ReferenceLayoutEngine
             var horizontal = n.Flow == LayoutFlow.Horizontal;
             var flow = n.ChildIds.Select(child => nodes[child]).Where(child => !child.OutOfFlow).ToArray();
             var used = flow.Sum(child => OccupiedSize(child, horizontal)) + Math.Max(0, flow.Length - 1) * n.Gap;
-            var cursor = Offset(n.MainAlignment, Inner(id, horizontal) - used);
+            var (cursor, extraGap) = MainDistribution(n.MainAlignment, Inner(id, horizontal) - used, flow.Length);
             foreach (var childId in n.ChildIds)
             {
                 var child = nodes[childId]; double cx = child.X; double cy = child.Y;
@@ -279,7 +293,7 @@ public static class ReferenceLayoutEngine
                 {
                     var cross = Offset(n.CrossAlignment, Inner(id, !horizontal) - OccupiedSize(child, !horizontal));
                     cx = horizontal ? cursor : cross; cy = horizontal ? cross : cursor;
-                    cursor += OccupiedSize(child, horizontal) + n.Gap;
+                    cursor += OccupiedSize(child, horizontal) + n.Gap + extraGap;
                     if (child.IsGroup || child.TransformScale != 1)
                     {
                         var paint = TransformedExtent(child);
