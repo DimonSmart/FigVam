@@ -16,6 +16,9 @@ public static class ReferenceLayoutEngine
         private readonly Dictionary<(Guid, bool), Dictionary<Guid, double>> fillAllocations = [];
         private readonly Dictionary<Guid, List<List<LayoutNode>>> wrappedLines = [];
         private readonly Dictionary<Guid, Dictionary<Guid, double>> wrappedFill = [];
+        private readonly Dictionary<Guid, List<LayoutNode>> lineByChild = [];
+        private readonly Dictionary<List<LayoutNode>, double> crossSizes = [];
+        private readonly Dictionary<(Guid, bool, double), double> constrainedMainSizes = [];
         private readonly HashSet<Guid> formingLines = [];
         private readonly HashSet<(Guid, bool)> active = [];
         private readonly List<LayoutDiagnostic> errors = [];
@@ -145,7 +148,7 @@ public static class ReferenceLayoutEngine
                     var container = nodes[parent];
                     value = Main(container, horizontal)
                         ? AllocateWrappedFill(container, horizontal)[id]
-                        : Clamp(LineCrossSize(WrapLines(container).Single(line => line.Any(child => child.Id == id)), horizontal), d);
+                        : Clamp(ResolvedLineCrossSize(WrappedLineFor(container, id), horizontal), d);
                 }
                 else if (parents.TryGetValue(id, out parent) && Main(nodes[parent], horizontal) && !node.OutOfFlow)
                     value = AllocateFill(nodes[parent], horizontal)[id];
@@ -171,8 +174,8 @@ public static class ReferenceLayoutEngine
                     var flow = children.Where(child => !child.OutOfFlow).ToArray();
                     if (Wraps(node))
                         value = Main(node, horizontal)
-                            ? flow.Sum(child => WrapBasis(child, horizontal)) + Math.Max(0, flow.Length - 1) * node.Gap
-                            : WrapLines(node).Sum(line => LineCrossSize(line, horizontal))
+                            ? LineMainSize(flow, horizontal, node.Gap)
+                            : WrapLines(node).Sum(line => ResolvedLineCrossSize(line, horizontal))
                                 + Math.Max(0, WrapLines(node).Count - 1) * node.LineGap;
                     else
                         value = Main(node, horizontal)
@@ -233,6 +236,61 @@ public static class ReferenceLayoutEngine
             !node.IsGroup && Dimension(node, horizontal).Mode == LayoutSizeMode.Fill
                 ? Dimension(node, horizontal).Min : OccupiedSize(node, horizontal);
 
+        // A vertical row's text height (and a nested container's Content main size)
+        // may depend on its eventual cross-axis Fill size. Measure these children
+        // against the candidate line, not against the parent's full viewport.
+        private static bool DependsOnLineCross(LayoutNode child, bool horizontal) =>
+            !child.IsGroup && child.TransformScale == 1
+            && Dimension(child, horizontal).Mode == LayoutSizeMode.Content
+            && Dimension(child, !horizontal).Mode == LayoutSizeMode.Fill
+            && (child.ChildIds.Count > 0 || !horizontal && child.Text is not null);
+
+        private double ConstrainedMainSize(LayoutNode child, bool horizontal, double cross)
+        {
+            var crossDimension = Dimension(child, !horizontal);
+            var fixedCross = Clamp(cross, crossDimension);
+            var key = (child.Id, horizontal, fixedCross);
+            if (constrainedMainSizes.TryGetValue(key, out var cached)) return cached;
+            double size;
+            if (child.Text is not null)
+            {
+                var measured = Measure(child, Math.Max(0, fixedCross - Padding(child, true)));
+                size = Clamp(measured.Height + Padding(child, false), child.Height);
+            }
+            else
+            {
+                // Use the same engine for a nested subtree with its candidate cross
+                // size fixed. Its temporary measurements must not pollute final sizes.
+                var fixedDimension = LayoutDimension.Fixed(fixedCross);
+                var root = horizontal ? child with { Height = fixedDimension } : child with { Width = fixedDimension };
+                var subtree = new List<LayoutNode> { root };
+                for (var index = 0; index < subtree.Count; index++)
+                    foreach (var id in subtree[index].ChildIds)
+                        subtree.Add(nodes[id]);
+                var calculation = new Calculation(new(child.Id, subtree, input.AvailableSize), measureText);
+                try
+                {
+                    calculation.Validate();
+                    size = calculation.Size(child.Id, horizontal);
+                }
+                catch (InvalidLayout)
+                {
+                    errors.AddRange(calculation.errors);
+                    throw;
+                }
+            }
+            return constrainedMainSizes[key] = size;
+        }
+
+        private double LineMainSize(IReadOnlyList<LayoutNode> line, bool horizontal, double gap)
+        {
+            var cross = line.Any(child => DependsOnLineCross(child, horizontal))
+                ? LineCrossSize(line, !horizontal) : 0;
+            return line.Sum(child => DependsOnLineCross(child, horizontal)
+                ? ConstrainedMainSize(child, horizontal, cross)
+                : WrapBasis(child, horizontal)) + Math.Max(0, line.Count - 1) * gap;
+        }
+
         private List<List<LayoutNode>> WrapLines(LayoutNode parent)
         {
             if (wrappedLines.TryGetValue(parent.Id, out var cached)) return cached;
@@ -242,25 +300,57 @@ public static class ReferenceLayoutEngine
             var available = Inner(parent.Id, horizontal);
             var lines = new List<List<LayoutNode>>();
             var used = 0d;
+            var hasCrossDependency = false;
+            const double tolerance = 1e-9;
             foreach (var child in parent.ChildIds.Select(id => nodes[id]).Where(n => !n.OutOfFlow))
             {
-                var size = WrapBasis(child, horizontal);
-                if (lines.Count == 0 || used > available || used + parent.Gap + size - available > 1e-9)
+                var dependent = DependsOnLineCross(child, horizontal);
+                if (lines.Count == 0 || used - available > tolerance)
                 {
-                    lines.Add([]);
-                    used = 0;
+                    lines.Add([child]);
+                    used = LineMainSize(lines[^1], horizontal, parent.Gap);
+                    hasCrossDependency = dependent;
+                    continue;
                 }
                 var line = lines[^1];
-                if (line.Count > 0) used += parent.Gap;
                 line.Add(child);
-                used += size;
+                var candidate = hasCrossDependency || dependent
+                    ? LineMainSize(line, horizontal, parent.Gap)
+                    : used + parent.Gap + WrapBasis(child, horizontal);
+                if (candidate - available > tolerance)
+                {
+                    line.RemoveAt(line.Count - 1);
+                    lines.Add([child]);
+                    used = LineMainSize(lines[^1], horizontal, parent.Gap);
+                    hasCrossDependency = dependent;
+                }
+                else
+                {
+                    used = candidate;
+                    hasCrossDependency |= dependent;
+                }
             }
+            foreach (var line in lines)
+                foreach (var child in line)
+                    lineByChild.Add(child.Id, line);
             formingLines.Remove(parent.Id);
             return wrappedLines[parent.Id] = lines;
         }
 
-        private double LineCrossSize(List<LayoutNode> line, bool horizontal) =>
+        private List<LayoutNode> WrappedLineFor(LayoutNode parent, Guid id)
+        {
+            WrapLines(parent);
+            return lineByChild[id];
+        }
+
+        private double LineCrossSize(IReadOnlyList<LayoutNode> line, bool horizontal) =>
             line.Select(child => WrapBasis(child, horizontal)).DefaultIfEmpty(0).Max();
+
+        private double ResolvedLineCrossSize(List<LayoutNode> line, bool horizontal)
+        {
+            if (crossSizes.TryGetValue(line, out var cached)) return cached;
+            return crossSizes[line] = LineCrossSize(line, horizontal);
+        }
 
         private Dictionary<Guid, double> AllocateWrappedFill(LayoutNode parent, bool horizontal)
         {
@@ -284,6 +374,7 @@ public static class ReferenceLayoutEngine
         private Dictionary<Guid, double> DistributeFill(LayoutNode parent, bool horizontal, IReadOnlyList<LayoutNode> children)
         {
             var fill = children.Where(n => Dimension(n, horizontal).Mode == LayoutSizeMode.Fill).ToList();
+            if (fill.Count == 0) return [];
             var budget = Math.Max(0, Inner(parent.Id, horizontal) - Math.Max(0, children.Count - 1) * parent.Gap
                 - children.Where(n => Dimension(n, horizontal).Mode != LayoutSizeMode.Fill).Sum(n => OccupiedSize(n, horizontal)));
             var result = new Dictionary<Guid, double>();
@@ -345,7 +436,7 @@ public static class ReferenceLayoutEngine
             var crossCursor = 0d;
             foreach (var line in WrapLines(parent))
             {
-                var crossSize = LineCrossSize(line, !horizontal);
+                var crossSize = ResolvedLineCrossSize(line, !horizontal);
                 var used = line.Sum(child => OccupiedSize(child, horizontal)) + Math.Max(0, line.Count - 1) * parent.Gap;
                 var (cursor, extraGap) = MainDistribution(parent.MainAlignment, Inner(parent.Id, horizontal) - used, line.Count);
                 foreach (var child in line)

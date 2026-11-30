@@ -122,6 +122,48 @@ public sealed class WrapLayoutTests
     }
 
     [Fact]
+    public void VerticalWrapMeasuresTextAndNestedContentAtFinalColumnWidth()
+    {
+        var anchor = Node(20, 40, false);
+        var text = Node(20, 10, false) with { Width = LayoutDimension.Fill(min: 10), Height = LayoutDimension.Content(), Text = "text" };
+        var inner = Node(20, 10, false) with { Width = LayoutDimension.Fill(), Height = LayoutDimension.Content(), Text = "inner" };
+        var nested = Node(20, 10, false, inner.Id) with
+        {
+            Flow = LayoutFlow.Vertical, Width = LayoutDimension.Fill(min: 10), Height = LayoutDimension.Content()
+        };
+        var root = Node(60, 100, false, anchor.Id, text.Id, nested.Id) with
+        {
+            Flow = LayoutFlow.Vertical, Wrap = true, Width = LayoutDimension.Content(),
+            Height = LayoutDimension.Content(max: 60), Gap = 5, LineGap = 7
+        };
+        var result = ReferenceLayoutEngine.Calculate(new(root.Id, [root, anchor, text, nested, inner], new(400, 400)),
+            (_, width) => new(width ?? 100, width < 40 ? 50 : 20));
+        Assert.Equal(new LayoutRect(0, 0, 57, 60), Bounds(result, root));
+        Assert.Equal(new LayoutRect(0, 25, 40, 20), Bounds(result, text));
+        Assert.Equal(new LayoutRect(47, 0, 10, 50), Bounds(result, nested));
+        Assert.Equal(new LayoutRect(47, 0, 10, 50), Bounds(result, inner));
+    }
+
+    [Fact]
+    public void FillContainerAndCrossMinimumsUseViewportAndDiagnoseUnresolvableCycles()
+    {
+        var a = Node(20, 0, true) with { Height = LayoutDimension.Fill(min: 8) };
+        var b = Node(20, 0, true) with { Height = LayoutDimension.Fill(min: 12, max: 12) };
+        var root = Node(100, 100, true, a.Id, b.Id) with
+        {
+            Flow = LayoutFlow.Horizontal, Wrap = true,
+            Width = LayoutDimension.Fill(max: 45), Height = LayoutDimension.Content(), Gap = 5
+        };
+        var result = Calculate(root, a, b);
+        Assert.Equal(new LayoutRect(0, 0, 45, 12), Bounds(result, root));
+        Assert.Equal(new LayoutRect(0, 0, 20, 12), Bounds(result, a));
+        Assert.Equal(new LayoutRect(25, 0, 20, 12), Bounds(result, b));
+        var absolute = a with { OutOfFlow = true, Width = LayoutDimension.Fill() };
+        var cyclic = Calculate(root with { Width = LayoutDimension.Content(), ChildIds = [absolute.Id] }, absolute);
+        Assert.Contains(cyclic.Diagnostics, d => d.Code == "cyclic-constraint");
+    }
+
+    [Fact]
     public void FractionalExactFitDoesNotWrap()
     {
         var a = Node(0.1, 1, true);
