@@ -273,6 +273,14 @@ test('Design and Preview use the server bounds, clipping, typed styling and loca
   await expect(preview.locator(visual(label))).toHaveText('<em>Другой датасет</em>');
   await expect(preview.locator('em')).toHaveCount(0);
   await expect(preview.locator(visual(frame))).toHaveCSS('width', '210px');
+  const replayLight = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/preview'));
+  await light.click();
+  expect((await replayLight).postDataJSON().selection.theme).toBe(0);
+  await expect(preview.locator(visual(label))).toHaveText('<em>Другой датасет</em>');
+  const replayDark = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/preview'));
+  await dark.click();
+  expect((await replayDark).postDataJSON().selection.theme).toBe(1);
+  await expect(preview.locator(`${visual(frame)} > .visual-surface`)).toHaveCSS('background-color', 'rgb(18, 60, 72)');
   await preview.getByRole('textbox', { name: 'Комментарий' }).fill('Строка 1\nСтрока 2');
   const originalRoot = await preview.locator(screenRoot).elementHandle();
   const originalInput = await preview.locator(`${visual(textarea)} textarea`).elementHandle();
@@ -295,6 +303,10 @@ test('Design and Preview use the server bounds, clipping, typed styling and loca
   await expect(preview.locator(visual(button))).toBeVisible();
   await page.getByRole('button', { name: 'Вернуться в Design' }).click();
   await expect(design.locator(visual(input))).toHaveAttribute('data-selected', 'true');
+  await expect(design.locator(`${visual(frame)} > .visual-surface`)).toHaveCSS('background-color', 'rgb(18, 60, 72)');
+  await page.locator(`#screens .screen-select[data-screen-id="${model.other}"]`).click();
+  await expect(design.locator(visual(model.otherLabel))).toBeVisible();
+  await page.locator(`#screens .screen-select[data-screen-id="${screen}"]`).click();
   await expect(design.locator(`${visual(frame)} > .visual-surface`)).toHaveCSS('background-color', 'rgb(18, 60, 72)');
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(field).toHaveValue('Пример');
