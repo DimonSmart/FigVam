@@ -36,6 +36,7 @@ interface Pending {
   nextScreen?: string;
   controller: AbortController | null;
   onAccepted?: (() => void) | undefined;
+  onSettled?: (() => void) | undefined;
 }
 
 /** One outstanding navigation mutation per document. Navigation does not cancel
@@ -82,6 +83,7 @@ export function createPageCommands(deps: Dependencies) {
       if (pending.get(id) !== entry) return;
       if (result.kind === 'confirmed' && result.synchronization === 'synced') {
         pending.delete(id);
+        entry.onSettled?.();
         if (active(context)) deps.message('Изменения подтверждены в общем черновике.');
       } else if (result.kind === 'conflict' || result.kind === 'rejected') {
         pending.delete(id);
@@ -91,6 +93,7 @@ export function createPageCommands(deps: Dependencies) {
           }
           if (active(context)) deps.message('',errorMessage(result.error));
         }
+        entry.onSettled?.();
       }
     } finally {
       entry.controller = null;
@@ -101,12 +104,12 @@ export function createPageCommands(deps: Dependencies) {
       }
     }
   }
-  async function start<K extends PageCommandName>(command: K, data: PageCommandData[K], nextPage?: string | null, nextScreen?: string, onAccepted?: () => void) {
+  async function start<K extends PageCommandName>(command: K, data: PageCommandData[K], nextPage?: string | null, nextScreen?: string, onAccepted?: () => void, onSettled?: () => void) {
     const origin = deps.context(), id = origin.documentId;
-    if (!id || !origin.canEdit) return;
+    if (!id || !origin.canEdit) { onSettled?.(); return; }
     const existing = pending.get(id);
-    if (existing) { report(existing); return; }
-    const entry: Pending = { operation: preparePageCommand(id, command, data), origin, nextPage, nextScreen, controller: null, onAccepted };
+    if (existing) { report(existing); onSettled?.(); return; }
+    const entry: Pending = { operation: preparePageCommand(id, command, data), origin, nextPage, nextScreen, controller: null, onAccepted, onSettled };
     pending.set(id, entry);
     await execute(entry);
   }
@@ -116,6 +119,7 @@ export function createPageCommands(deps: Dependencies) {
     const state = entry.operation.getSnapshot();
     if (state.kind === 'confirmed' && !entry.controller && (context.revision ?? -1) >= state.confirmation.revision) {
       pending.delete(entry.operation.documentId);
+      entry.onSettled?.();
       return;
     }
     report(entry);
@@ -124,6 +128,7 @@ export function createPageCommands(deps: Dependencies) {
     const entry = pending.get(id);
     pending.delete(id);
     entry?.controller?.abort();
+    entry?.onSettled?.();
   }
   return {start,resume,discard,clear(){for(const id of pending.keys())discard(id);}};
 }

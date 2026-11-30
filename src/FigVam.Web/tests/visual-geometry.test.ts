@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closestSnap, proportionalSize, validGridStep, clampGuide, decodeGuides } from '../src/canvas/visual-geometry';
+import { closestSnap, prioritizedSnap, defaultGridSettings, proportionalSize, validGridStep, clampGuide, decodeGuides } from '../src/canvas/visual-geometry';
 describe('visual geometry',()=>{
   it('snaps to the nearest target across edges and centers',()=>{
     expect(closestSnap([11,31,51],[10,33,55],null,6)).toEqual({delta:-1,guide:10});
@@ -7,6 +7,15 @@ describe('visual geometry',()=>{
     expect(closestSnap([-18],[],10,3)).toEqual({delta:-2,guide:-20});
     expect(closestSnap([18],[19],10,3)).toEqual({delta:1,guide:19});
     expect(closestSnap([16],[20],null,3)).toBeNull();
+  });
+  it('prioritizes manual guides, then objects, then grid inside screen-space tolerance',()=>{
+    expect(defaultGridSettings.snapGuides).toBe(true);
+    expect(prioritizedSnap([20],[25],[21],10,6)).toEqual({delta:5,guide:25,priority:0});
+    expect(prioritizedSnap([20],[27],[24],10,6)).toEqual({delta:4,guide:24,priority:1});
+    expect(prioritizedSnap([20],[27],[28],10,6)).toEqual({delta:0,guide:20,priority:2});
+    expect(prioritizedSnap([20],[24],[],null,6/2)).toBeNull();
+    expect(prioritizedSnap([20,40,60],[64,42],[],null,6)).toEqual({delta:2,guide:42,priority:0});
+    expect(prioritizedSnap([20],[],[],null,6)).toBeNull();
   });
   it('preserves aspect ratio when the dominant axis changes or either size hits a bound',()=>{
     const range={min:1,max:1000};

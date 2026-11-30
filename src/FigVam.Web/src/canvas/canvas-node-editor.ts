@@ -1,6 +1,6 @@
 import { resolvePropertyToken } from '../core/tokens/token-resolution.js';
 import type { CanvasModel, CanvasNode, Bounds, PropertyDefinitions } from './canvas-model';
-import { closestSnap, proportionalSize, selectionRoots, inheritedLock, type GridSettings } from './visual-geometry';
+import { prioritizedSnap, proportionalSize, selectionRoots, inheritedLock, type GridSettings } from './visual-geometry';
 
 type Axis = keyof Bounds;
 type Geometry = Partial<Record<Axis|'transformScale', { type: 'number'; value: number }>>;
@@ -25,7 +25,9 @@ interface Edit extends Target {
   wrapper: HTMLElement; screenBounds:Bounds; matrix:DOMMatrixReadOnly; names: Axis[]; initial: Partial<Record<Axis, number>>; revision: number;
   properties: Geometry; style: Partial<Record<GeometryStyle|'transform', string>>;
 }
-interface Gesture extends Edit { others:Edit[]; pointer: number; x: number; y: number; scale: number; moved: boolean }
+interface SnapTargets { x:number[]; y:number[] }
+interface GestureTargets { objects:SnapTargets; manual:SnapTargets; bounds:Bounds }
+interface Gesture extends Edit { others:Edit[]; pointer: number; x: number; y: number; scale: number; moved: boolean; targets:GestureTargets }
 
 
 const arrows: Record<string, [number, number] | undefined> = {
@@ -150,31 +152,41 @@ export function createCanvasNodeEditor({
   function transform(matrix:DOMMatrixReadOnly,x:number,y:number):[number,number]{
     const result=matrix.transformPoint(new DOMPoint(x,y,0,0));return [result.x,result.y];
   }
-  function snapTargets(edits:Edit[]){
-    const grid=getGrid(),x:number[]=[],y:number[]=[];
+  function collectObjectTargets(edits:Edit[]):SnapTargets{
+    const x:number[]=[],y:number[]=[];
     const excluded=new Set(edits.map(e=>e.node.id)),parents=new Set(edits.map(e=>e.node.parentId));
-    const first=edits[0];if(!first)return {x,y,step:null,tolerance:0};
+    const first=edits[0];if(!first)return {x,y};
     const add=(b:Bounds)=>{x.push(b.x,b.x+b.width/2,b.x+b.width);y.push(b.y,b.y+b.height/2,b.y+b.height);};
-    if(grid.snapObjects){
-      for(const parent of parents){const wrapper=parent===first.model.screen?boundary:boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(parent)}"]`);if(wrapper)add(screenBounds(wrapper));}
-      for(const guide of grid.guides){const limit=first.model.boxes.get(first.model.screen)?.bounds[guide.axis==='x'?'width':'height'];if(limit!==undefined&&guide.position<=limit)(guide.axis==='x'?x:y).push(guide.position);}
-      for(const node of first.model.orderedNodes){if(excluded.has(node.id)||!parents.has(node.parentId))continue;
-        const wrapper=boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(node.id)}"]`);
-        if(wrapper&&wrapper.getClientRects().length&&getComputedStyle(wrapper).visibility!=='hidden')add(screenBounds(wrapper));
-      }
+    for(const parent of parents){const wrapper=parent===first.model.screen?boundary:boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(parent)}"]`);if(wrapper)add(screenBounds(wrapper));}
+    for(const node of first.model.orderedNodes){if(excluded.has(node.id)||!parents.has(node.parentId))continue;
+      const wrapper=boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(node.id)}"]`);
+      if(wrapper&&wrapper.getClientRects().length&&getComputedStyle(wrapper).visibility!=='hidden')add(screenBounds(wrapper));
     }
-    return {x,y,step:grid.snap?grid.step:null,tolerance:6/getScale()};
+    return {x,y};
   }
-  function snapTranslation(edits:Edit[],dx:number,dy:number):[number,number]{
-    const targets=snapTargets(edits),bounds=edits.map(e=>e.screenBounds);
-    const x=Math.min(...bounds.map(b=>b.x)),right=Math.max(...bounds.map(b=>b.x+b.width));
-    const y=Math.min(...bounds.map(b=>b.y)),bottom=Math.max(...bounds.map(b=>b.y+b.height));
-    const sx=closestSnap([x+dx,(x+right)/2+dx,right+dx],targets.x,targets.step,targets.tolerance);
-    const sy=closestSnap([y+dy,(y+bottom)/2+dy,bottom+dy],targets.y,targets.step,targets.tolerance);
+  function collectTargets(edits:Edit[]):GestureTargets{
+    const edit=edits[0]!,grid=getGrid(),manual:SnapTargets={x:[],y:[]};
+    const bounds=edit.model.boxes.get(edit.model.screen)?.bounds;
+    for(const guide of grid.guides){
+      const limit=bounds?.[guide.axis==='x'?'width':'height'];
+      if(limit!==undefined&&guide.position<=limit)manual[guide.axis].push(guide.position);
+    }
+    const x=Math.min(...edits.map(e=>e.screenBounds.x)),y=Math.min(...edits.map(e=>e.screenBounds.y));
+    return {objects:collectObjectTargets(edits),manual,bounds:{x,y,width:Math.max(...edits.map(e=>e.screenBounds.x+e.screenBounds.width))-x,height:Math.max(...edits.map(e=>e.screenBounds.y+e.screenBounds.height))-y}};
+  }
+  function snapTargets(cached:GestureTargets){
+    const grid=getGrid(),step=grid.snap?grid.step:null,tolerance=6/getScale();
+    return {tolerance,find:(axis:'x'|'y',anchors:number[])=>prioritizedSnap(anchors,grid.snapGuides!==false&&grid.guidesVisible!==false?cached.manual[axis]:[],grid.snapObjects?cached.objects[axis]:[],step,tolerance)};
+  }
+  function snapTranslation(edit:Gesture,dx:number,dy:number):[number,number]{
+    const targets=snapTargets(edit.targets),{x,y,width,height}=edit.targets.bounds;
+    const right=x+width,bottom=y+height;
+    const sx=targets.find('x',[x+dx,(x+right)/2+dx,right+dx]);
+    const sy=targets.find('y',[y+dy,(y+bottom)/2+dy,bottom+dy]);
     guides(sx?.guide,sy?.guide);
     return [dx+(sx?.delta??0),dy+(sy?.delta??0)];
   }
-  function preview(edit: Edit, deltaX: number, deltaY: number, keepRatio=false, snap=false) {
+  function preview(edit: Edit, deltaX: number, deltaY: number, keepRatio=false, targets:ReturnType<typeof snapTargets>|null=null) {
     const resizing=edit.names.includes('width');
     const ratio=resizing&&(keepRatio||edit.node.properties.aspectRatioLocked?.type==='boolean'&&edit.node.properties.aspectRatioLocked.value);
     [deltaX,deltaY]=transform(edit.matrix.inverse(),deltaX,deltaY);
@@ -183,7 +195,15 @@ export function createCanvasNodeEditor({
       const scale=edit.node.properties.transformScale,rotation=edit.node.properties.rotation;
       const old=scale?.type==='number'?scale.value:1,angle=rotation?.type==='number'?rotation.value:0;
       const def=edit.definitions.transformScale;
-      const delta=(width*deltaX+height*deltaY)/Math.max(width*width+height*height,1e-10);
+      let delta=(width*deltaX+height*deltaY)/Math.max(width*width+height*height,1e-10);
+      if(targets){
+        const b=edit.screenBounds,[wx,wy]=transform(edit.matrix,width,0),[hx,hy]=transform(edit.matrix,0,height);
+        const vx=wx+hx,vy=wy+hy,anchorX=b.x-Math.min(0,wx,hx,vx)+vx,anchorY=b.y-Math.min(0,wy,hy,vy)+vy;
+        const sx=targets.find('x',[anchorX+vx*delta]),sy=targets.find('y',[anchorY+vy*delta]);
+        const fx=sx&&Math.abs(vx)>1e-8?sx.delta/vx:null,fy=sy&&Math.abs(vy)>1e-8?sy.delta/vy:null;
+        const useX=fx!==null&&(fy===null||sx!.priority<sy!.priority||sx!.priority===sy!.priority&&Math.abs(fx)<=Math.abs(fy)),f=useX?fx:fy;
+        if(f!==null&&Math.hypot(vx*f,vy*f)<=targets.tolerance){delta+=f;guides(useX?sx?.guide:undefined,useX?undefined:sy?.guide);}
+      }
       const value=Math.max(def?.minimum??0.000001,Math.min(def?.maximum??1e6,old*(1+delta)));
       edit.properties=value===old?{}:{transformScale:{type:'number',value}};
       edit.wrapper.style.transform=value===old?(edit.style.transform??''):`rotate(${angle}deg) scale(${value})`;
@@ -195,16 +215,16 @@ export function createCanvasNodeEditor({
       if(!size){restore(edit);edit.properties={};return;}
       deltaX=size[0]-width;deltaY=size[1]-height;
     }
-    if(snap&&resizing){
-      const targets=snapTargets([edit]),b=edit.screenBounds;
+    if(targets&&resizing){
+      const b=edit.screenBounds;
       const [wx,wy]=transform(edit.matrix,width,0),[hx,hy]=transform(edit.matrix,0,height);
       const anchorX=b.x-Math.min(0,wx,hx,wx+hx)+wx+hx,anchorY=b.y-Math.min(0,wy,hy,wy+hy)+wy+hy;
       const [dx,dy]=transform(edit.matrix,deltaX,deltaY);
-      const sx=closestSnap([anchorX+dx],targets.x,targets.step,targets.tolerance),sy=closestSnap([anchorY+dy],targets.y,targets.step,targets.tolerance);
+      const sx=targets.find('x',[anchorX+dx]),sy=targets.find('y',[anchorY+dy]);
       if(ratio){
         const [vx,vy]=transform(edit.matrix,width,height);
         const fx=sx&&Math.abs(vx)>1e-8?sx.delta/vx:null,fy=sy&&Math.abs(vy)>1e-8?sy.delta/vy:null;
-        const useX=fx!==null&&(fy===null||Math.abs(fx)<=Math.abs(fy)),f=useX?fx:fy;
+        const useX=fx!==null&&(fy===null||(sx!.priority<sy!.priority||sx!.priority===sy!.priority&&Math.abs(fx)<=Math.abs(fy))),f=useX?fx:fy;
         if(f!==null&&Math.hypot(vx*f,vy*f)<=targets.tolerance){
           const size=proportionalSize(width,height,deltaX+width*f,deltaY+height*f,range('width'),range('height'));
           if(size&&Math.abs(size[0]-width-deltaX-width*f)<1e-6){deltaX=size[0]-width;deltaY=size[1]-height;guides(useX?sx?.guide:undefined,useX?undefined:sy?.guide);}
@@ -272,7 +292,7 @@ export function createCanvasNodeEditor({
     if(path.length>1&&next){event.preventDefault();selectLayer(next.node,next.model.orderedNodes,'replace');}
   },{signal});
   viewport.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || (event.button !== 0 && event.button !== 2) || event.altKey) return;
+    if (!event.isPrimary || (event.button !== 0 && event.button !== 2) || event.altKey || event.target instanceof Element&&event.target.closest('[data-guide-id]')) return;
     let wrapper = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-visual-node]') : null;
     if (!wrapper || !boundary.contains(wrapper)) {
       if(event.button!==0)return;
@@ -297,14 +317,14 @@ export function createCanvasNodeEditor({
     const edit=edits.find(e=>e?.node.id===id)??edits[0];
     if (!edit) return;
     const others=edits.filter((e):e is Edit=>!!e&&e!==edit);
-    gesture = { ...edit, others, pointer: event.pointerId, x: event.clientX, y: event.clientY, scale: getScale(), moved: false };
+    gesture = { ...edit, others, pointer: event.pointerId, x: event.clientX, y: event.clientY, scale: getScale(), moved: false, targets:collectTargets([edit,...others]) };
     viewport.setPointerCapture(event.pointerId);
   }, { capture: true, signal });
 
   function track(event: PointerEvent) {
     if(region?.pointer===event.pointerId){const b=regionBounds(event),v=viewport.getBoundingClientRect();if(b){marquee.hidden=false;Object.assign(marquee.style,{left:b.left-v.left+'px',top:b.top-v.top+'px',width:b.right-b.left+'px',height:b.bottom-b.top+'px'});}return;}
     if (gesture?.pointer !== event.pointerId) return;
-    if (gesture.scale !== getScale()) {
+    if (gesture.scale !== getScale() || gesture.revision !== getContext().revision || gesture.model !== getModel()) {
       cancel();
       return;
     }
@@ -313,9 +333,9 @@ export function createCanvasNodeEditor({
     gesture.moved = true;
     guides();
     let deltaX=dx/gesture.scale,deltaY=dy/gesture.scale;
-    const grid=getGrid(),snap=(grid.snap||grid.snapObjects)&&!event.ctrlKey&&!event.metaKey;
-    if(snap&&!gesture.names.includes('width'))[deltaX,deltaY]=snapTranslation([gesture,...gesture.others],deltaX,deltaY);
-    preview(gesture,deltaX,deltaY,event.shiftKey,snap);
+    const grid=getGrid(),snap=(grid.snap||grid.snapObjects||grid.snapGuides!==false&&grid.guidesVisible!==false)&&!event.ctrlKey&&!event.metaKey;
+    if(snap&&!gesture.names.includes('width'))[deltaX,deltaY]=snapTranslation(gesture,deltaX,deltaY);
+    preview(gesture,deltaX,deltaY,event.shiftKey,snap&&gesture.names.includes('width')?snapTargets(gesture.targets):null);
     for(const edit of gesture.others)preview(edit,deltaX,deltaY);
   }
 

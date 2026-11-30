@@ -46,7 +46,7 @@ async function openCanvas(page, request, extraNodes = 0, emptyVariant = false) {
   await expect(page.locator(`#screen-boundary ${visual(child)}`)).toBeVisible();
   await page.locator('#actual-size').click();
   await expect(page.locator('#connection-status')).toContainText('Подключено', { timeout: 15000 });
-  return { frame, child, cover, stack, stackChild, variantId, layout, command, base, headers, path: '**/commands/set-node-properties' };
+  return { screen, frame, child, cover, stack, stackChild, variantId, layout, command, base, headers, path: '**/commands/set-node-properties' };
 }
 
 async function point(locator, fractionX = 0.5, fractionY = 0.5) {
@@ -511,4 +511,143 @@ test('negative computed child coordinates can be reached without changing the in
   await expect(host).toHaveJSProperty('scrollTop',0);
   await page.getByRole('button',{name:'Вернуться в Design',exact:true}).click();
   expect(await layout()).toEqual(before);
+});
+
+
+test('manual guides snap independently, are preferred over grid, and do not snap when hidden', async ({page,request})=>{
+  const {screen,child,layout,command}=await openCanvas(page,request);
+  const id=randomUUID();
+  await command('edit-screen-guides',{screenId:screen,expectedRevision:(await layout()).revision,action:'create',guides:[{id,axis:'x',position:79}]});
+  const line=page.locator('[data-guide-id="'+id+'"]'),node=page.locator(visual(child));
+  await expect(line).toBeVisible();
+  await expect(page.locator('#snap-guides')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#snap-objects')).toHaveAttribute('aria-pressed','false');
+  // Initial left edge is 54; a raw displacement of 26 would land on grid x=80.
+  await page.locator('#snap-grid').click();
+  const move=await startDrag(page,node);
+  await move(26,0);
+  await expect(node).toHaveCSS('left','55px');
+  await page.mouse.up();
+  await expect.poll(async()=>nodeBounds(await layout(),child).x).toBe(79);
+  await page.locator('#guides-visible').click();
+  await expect(line).toBeHidden();
+  await page.locator('#snap-grid').click();
+  const moveAgain=await startDrag(page,node);
+  await moveAgain(4,0);
+  await expect(node).toHaveCSS('left','59px'); // raw displacement, hidden guide ignored
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+});
+
+test('manual guide retains its drag preview and only updates one of 128 lines per frame',async({page,request})=>{
+  const {screen,layout,command}=await openCanvas(page,request);
+  const guides=Array.from({length:128},(_,i)=>({id:randomUUID(),axis:'x',position:i===0?250:i+1}));
+  await command('edit-screen-guides',{screenId:screen,expectedRevision:(await layout()).revision,action:'import',guides});
+  const lines=page.locator('.canvas-manual-guide'),line=page.locator('[data-guide-id="'+guides[0].id+'"]');
+  await expect(lines).toHaveCount(128);
+  for(const zoom of ['#zoom-out','#actual-size','#zoom-in']){
+    await page.locator(zoom).click();
+    const sizes=await line.evaluate(el=>{
+      const scale=Number(getComputedStyle(el).getPropertyValue('--canvas-scale'));
+      return {hit:el.getBoundingClientRect().width,ink:parseFloat(getComputedStyle(el,'::after').width)*scale};
+    });
+    expect(sizes.hit).toBeCloseTo(7,0);expect(sizes.ink).toBeCloseTo(1,1);
+  }
+  await page.locator('#actual-size').click();
+  const client=await page.context().newCDPSession(page);
+  await client.send('Performance.enable');
+  const metric=async name=>(await client.send('Performance.getMetrics')).metrics.find(m=>m.name===name).value;
+  const p=await point(line);
+  await line.evaluate(el=>el.addEventListener('pointerdown',event=>el.dataset.testPointer=String(event.pointerId),{once:true}));
+  await page.mouse.move(p.x+2,p.y);await page.mouse.down();
+  const startLayout=await metric('LayoutCount');
+  const result=await line.evaluate(async el=>{
+    const rect=el.getBoundingClientRect(),pointer=Number(el.dataset.testPointer);
+    let otherWrites=0, ownWrites=0;
+    const observer=new MutationObserver(records=>{for(const record of records)if(record.target===el)ownWrites++;else otherWrites++;});
+    observer.observe(el.parentElement,{attributes:true,attributeFilter:['style'],subtree:true});
+    for(let i=0;i<100;i++)el.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,isPrimary:true,pointerId:pointer,clientX:rect.x+5.5+i/10,clientY:rect.y+20}));
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    observer.disconnect();
+    return {otherWrites,ownWrites,left:parseFloat(el.style.left)};
+  });
+  expect(result.otherWrites).toBe(0);
+  expect(result.ownWrites).toBe(1);
+  expect(result.left).toBeCloseTo(259.9,0);
+  const endLayout=await metric('LayoutCount');
+  expect(endLayout-startLayout).toBeLessThan(10);
+  console.log('128-guide profile: layouts='+ (endLayout-startLayout)+', mutations='+JSON.stringify(result));
+  await page.keyboard.press('Escape');await page.mouse.up();
+  await expect(line).toHaveCSS('left','250px');
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  let sent=0;
+  await page.route('**/commands/edit-screen-guides',async route=>{sent++;await gate;await route.continue();});
+  try{
+    await page.mouse.move(p.x+2,p.y);await page.mouse.down();
+    await page.mouse.move(p.x+32,p.y);await page.mouse.up();
+    await expect.poll(()=>sent).toBe(1);
+    await expect(line).toHaveCSS('left','280px');
+  }finally{release();}
+  await expect(page.locator('#guide-vertical')).toBeEnabled();
+  await expect(line).toHaveCSS('left','280px');
+  await client.detach();
+});
+
+
+test('manual guide snaps resize edges and supports the temporary modifier',async({page,request})=>{
+  const {screen,child,layout,command}=await openCanvas(page,request);
+  const id=randomUUID(),node=page.locator(visual(child));
+  await command('edit-screen-guides',{screenId:screen,expectedRevision:(await layout()).revision,action:'create',guides:[{id,axis:'x',position:160}]});
+  await expect(page.locator('[data-guide-id="'+id+'"]')).toBeVisible();
+  await node.locator('.visual-surface').click({position:{x:50,y:25}});
+  const handle=node.locator('.canvas-resize-handle');
+  await expect(handle).toBeVisible();
+  const resize=await startDrag(page,handle);
+  await resize(20,0); // right edge 136 -> 156 -> 160
+  await expect(node).toHaveCSS('width','106px');
+  await page.keyboard.down('Control');
+  await resize(20,0);
+  await expect(node).toHaveCSS('width','102px');
+  await page.keyboard.up('Control');
+  await resize(20,0);
+  await page.mouse.up();
+  await expect.poll(async()=>nodeBounds(await layout(),child).width).toBe(106);
+});
+
+test('manual guide snaps the moving bounds of a multi-selection',async({page,request})=>{
+  const {screen,child,cover,layout,command}=await openCanvas(page,request);
+  const id=randomUUID();
+  await command('edit-screen-guides',{screenId:screen,expectedRevision:(await layout()).revision,action:'create',guides:[{id,axis:'x',position:160}]});
+  await expect(page.locator('[data-guide-id="'+id+'"]')).toBeVisible();
+  const node=page.locator(visual(child)),small=page.locator(visual(cover));
+  const a=await point(small),b=await point(node,0.75,0.75);
+  await page.mouse.click(a.x,a.y);
+  await page.keyboard.down('Control');await page.mouse.click(b.x,b.y);await page.keyboard.up('Control');
+  await expect(page.locator('#layers [data-id="'+cover+'"]')).toHaveAttribute('aria-selected','true');
+  await expect(page.locator('#layers [data-id="'+child+'"]')).toHaveAttribute('aria-selected','true');
+  const move=await startDrag(page,node);
+  await move(20,0);
+  await expect(node).toHaveCSS('left','54px');await expect(small).toHaveCSS('left','54px');
+  await page.mouse.up();
+  await expect.poll(async()=>nodeBounds(await layout(),child).x).toBe(78);
+  expect(nodeBounds(await layout(),cover).x).toBe(78);
+});
+
+test('a rejected guide move restores the latest confirmed position',async({page,request})=>{
+  const {screen,layout,command}=await openCanvas(page,request);
+  const id=randomUUID(),guide=position=>({id,axis:'x',position});
+  await command('edit-screen-guides',{screenId:screen,expectedRevision:(await layout()).revision,action:'create',guides:[guide(250)]});
+  const line=page.locator('[data-guide-id="'+id+'"]');await expect(line).toBeVisible();
+  let sent=0;
+  await page.route('**/commands/edit-screen-guides',async route=>{
+    sent++;
+    await command('edit-screen-guides',{screenId:screen,expectedRevision:(await layout()).revision,action:'move',guides:[guide(270)]});
+    await route.continue();
+  });
+  const drag=await startDrag(page,line);await drag(50,0);
+  await expect(line).toHaveCSS('left','300px');
+  await page.mouse.up();
+  await expect(line).toHaveCSS('left','270px');
+  expect(sent).toBe(1);
 });
