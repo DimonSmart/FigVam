@@ -7,6 +7,7 @@ public static class GridTrackDefinitions
 {
     public const int MaxTracks = 128;
     public const double MaxValue = 1_000_000;
+    public const string Pattern = @"^\s*(?:Content|(?:Fixed|Fill)\s*:\s*(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))(?:\s*,\s*(?:Content|(?:Fixed|Fill)\s*:\s*(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))){0,127}\s*$";
     public const string FormatError = "Use 1–128 comma-separated tracks: Content, Fixed:<size>, Fill:<positive weight> (decimal point, maximum 1000000).";
 
     public static bool TryParse(string? value, out IReadOnlyList<LayoutDimension> tracks)

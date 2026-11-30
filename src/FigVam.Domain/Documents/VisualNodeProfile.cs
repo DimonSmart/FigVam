@@ -468,6 +468,7 @@ public sealed class VisualNodeProfile : INodeProfile
         new(NodePropertyType.Number) { DefaultValue = new NodeNumberValue(value), Minimum = min, Maximum = max };
     private static NodePropertyDefinition GridTracks(string value) => String(value) with
     {
+        Pattern = GridTrackDefinitions.Pattern,
         ValidateValue = v => v is NodeStringValue s && GridTrackDefinitions.TryParse(s.Value, out _)
             ? null : GridTrackDefinitions.FormatError
     };

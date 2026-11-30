@@ -80,7 +80,7 @@ function WrapLayoutFields({layout,wrap,lineGap,fields}:{layout:FieldPresentation
     {flow.raw!=='Grid'&&['mainAlignment','crossAlignment'].map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
   </>;
 }
-export function PropertyFields({entries,inspector}:{entries:FieldPresentation[];inspector:boolean}){
+export function PropertyFields({entries,inspector,gridChild=false}:{entries:FieldPresentation[];inspector:boolean;gridChild?:boolean}){
   if(!inspector)return <>{entries.map(entry=><PropertyRow key={entry.name} entry={entry}/>)}</>;
   const fields=new Map(entries.map(entry=>[entry.name,entry])),grouped=new Set<string>(),layout:ReactNode[]=[];
   for(const names of [['x','y'],['width','height']] as const){
@@ -104,7 +104,7 @@ export function PropertyFields({entries,inspector}:{entries:FieldPresentation[];
   const gridRow=fields.get('gridRow'),gridColumn=fields.get('gridColumn');
   if(gridRow&&gridColumn){
     grouped.add('gridRow');grouped.add('gridColumn');
-    layout.push(<details key="grid-cell"><summary>Ячейка Grid</summary><small>0 — автоматически. Используется, если родитель имеет компоновку Grid.</small>
+    if(gridChild)layout.push(<details key="grid-cell" open><summary>Ячейка Grid</summary><small>0 — автоматически. Используется, если родитель имеет компоновку Grid.</small>
       <PropertyRow entry={gridRow}/><PropertyRow entry={gridColumn}/>
     </details>);
   }

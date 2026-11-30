@@ -574,3 +574,42 @@ test('wrap layout settings persist and Design and Preview use the same rows', as
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await expectLayout(page, `#preview-viewport [data-preview-screen="${screen}"]`, layout);
 });
+
+test('Grid track settings and explicit placement persist and match Preview', async ({ page, request }) => {
+  const { documentId, screen, command, read } = await seed(request, true);
+  const frame = randomUUID(), children = [randomUUID(), randomUUID(), randomUUID()];
+  await command('add-node', { nodeId: frame, parentId: screen, kind: 'Frame', properties: {
+    ...geometry(24, 24, 200, 150), layout: option('Grid'), gridColumns: text('Fixed:60, Fill:1'),
+    gridRows: text('Fixed:30'), gridColumnGap: number(10), gridRowGap: number(5)
+  } });
+  for (const nodeId of children)
+    await command('add-node', { nodeId, parentId: frame, kind: 'Frame', properties: geometry(0, 0, 20, 20) });
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await openScreen(page, documentId);
+  await page.locator(`#layers [data-id="${frame}"] > .layer-label`).click();
+  const inspector = page.locator('#visual-inspector');
+  const columns = inspector.getByRole('textbox', { name: 'Столбцы Grid', exact: true });
+  await expect(columns).toHaveValue('Fixed:60, Fill:1');
+  await columns.fill('Fixed:80, Fill:1');
+  await columns.press('Tab');
+  await expect(inspector.getByRole('status')).toHaveText('Свойства сохранены.');
+  await page.locator(`#layers [data-id="${children[1]}"] > .layer-label`).click();
+  const row = inspector.getByRole('spinbutton', { name: 'Строка (0 — авто)', exact: true });
+  await row.fill('1');
+  await row.press('Tab');
+  await expect(inspector.getByRole('status')).toHaveText('Свойства сохранены.');
+  const column = inspector.getByRole('spinbutton', { name: 'Столбец (0 — авто)', exact: true });
+  await column.fill('1');
+  await column.press('Tab');
+  await expect(inspector.getByRole('status')).toHaveText('Свойства сохранены.');
+  const layout = await read(`screens/${screen}/layout`);
+  expect(children.map(id => layout.boxes.find(box => box.objectId === id).bounds.x)).toEqual([114, 24, 24]);
+  expect(children.map(id => layout.boxes.find(box => box.objectId === id).bounds.y)).toEqual([24, 24, 59]);
+  const snapshot = await read('document.json');
+  expect(snapshot.document.nodes.find(node => node.id === frame).properties.gridColumns).toEqual(text('Fixed:80, Fill:1'));
+  expect(snapshot.document.nodes.find(node => node.id === children[1]).properties.gridRow).toEqual(number(1));
+  expect(snapshot.document.nodes.find(node => node.id === children[1]).properties.gridColumn).toEqual(number(1));
+  await expectLayout(page, '#screen-boundary', layout);
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expectLayout(page, `#preview-viewport [data-preview-screen="${screen}"]`, layout);
+});

@@ -181,6 +181,7 @@ function scalarSpec(name:string,definition:ControlDefinition,model:PropertyModel
     validate(raw){
       if(type==='Number'){
         const n=finite(raw,definition.minimum??undefined,definition.maximum??undefined);
+        if(n!==null&&(name==='gridRow'||name==='gridColumn')&&!Number.isInteger(n))return invalid('Введите целый номер ячейки (0 — авто).');
         return n===null?invalid(`Введите число от ${definition.minimum??'−∞'} до ${definition.maximum??'∞'}.`):{value:{type:'number',value:compactGeometry?Number(n.toFixed(2)):n}};
       }
       const v=rawText(raw);
