@@ -42,9 +42,11 @@ public sealed class ScrollContainerTests
     }
 
     [Theory]
-    [InlineData("Vertical", "ScrollVertical", 0, 160)]
-    [InlineData("Horizontal", "ScrollHorizontal", 160, 0)]
-    public void RepeatedComponentRowsContributeToLayoutAndHaveStableOccurrenceIds(string flow, string overflow, int lastX, int lastY)
+    [InlineData("Vertical", "ScrollVertical", false, 0, 160)]
+    [InlineData("Horizontal", "ScrollHorizontal", false, 160, 0)]
+    [InlineData("Vertical", "ScrollBoth", true, 90, 0)]
+    [InlineData("Horizontal", "ScrollBoth", true, 0, 90)]
+    public void RepeatedComponentRowsContributeToLayoutAndHaveStableOccurrenceIds(string flow, string overflow, bool wrap, int lastX, int lastY)
     {
         var label = Node("Text", null, ("width", new NodeNumberValue(40)), ("height", new NodeNumberValue(40)));
         var definitionRoot = Node("Frame", [label.Id], ("width", new NodeNumberValue(40)), ("height", new NodeNumberValue(40)));
@@ -53,7 +55,8 @@ public sealed class ScrollContainerTests
         var empty = Node("Text", null, ("text", new NodeStringValue("Empty")));
         var dataset = new DocumentDataset(Guid.NewGuid(), "Rows", "[1,2,3,4,5]");
         var owner = Node("Frame", [template.Id, empty.Id], ("layout", new NodeEnumValue(flow)),
-            ("overflow", new NodeEnumValue(overflow)), ("width", new NodeNumberValue(80)), ("height", new NodeNumberValue(80)) ) with
+            ("overflow", new NodeEnumValue(overflow)), ("width", new NodeNumberValue(80)), ("height", new NodeNumberValue(80)),
+            ("layoutWrap", new NodeBooleanValue(wrap)), ("lineGap", new NodeNumberValue(5))) with
         {
             Repeater = new(dataset.Id, new([], ExpectedType: DataExpectedType.Array), template.Id, empty.Id, [])
         };

@@ -12,7 +12,7 @@ const labels:Record<string,string> = {
   widthWeight: 'Вес ширины', heightWeight: 'Вес высоты',
   widthMode: 'Режим ширины', heightMode: 'Режим высоты', visible: 'Видимость', opacity: 'Непрозрачность',
   layout: 'Компоновка', paddingTop: 'Отступ сверху', paddingRight: 'Отступ справа',
-  paddingBottom: 'Отступ снизу', paddingLeft: 'Отступ слева', gap: 'Между элементами',
+  paddingBottom: 'Отступ снизу', paddingLeft: 'Отступ слева', gap: 'Между элементами', layoutWrap: 'Перенос элементов', lineGap: 'Между рядами',
   mainAlignment: 'Выравнивание вдоль оси', crossAlignment: 'Выравнивание поперёк оси',
   overflow: 'Переполнение', scrollbarVisibility: 'Полосы прокрутки', text: 'Текст', textColor: 'Цвет текста', textAlignment: 'Выравнивание текста',
   fontSize: 'Размер шрифта', fontFamily: 'Семейство шрифта', fontFallback: 'Запасное семейство шрифта',

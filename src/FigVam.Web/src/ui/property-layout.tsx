@@ -65,6 +65,14 @@ function SizeModeFields({mode,weight,minimum,maximum}:{mode:FieldPresentation;we
     </details>
   </section>;
 }
+function WrapLayoutFields({layout,wrap,lineGap}:{layout:FieldPresentation;wrap:FieldPresentation;lineGap:FieldPresentation}){
+  const flow=useSyncExternalStore(layout.field.store.subscribe,layout.field.store.getSnapshot);
+  const wrapped=useSyncExternalStore(wrap.field.store.subscribe,wrap.field.store.getSnapshot);
+  return <><PropertyRow entry={layout}/>
+    {(flow.raw==='Horizontal'||flow.raw==='Vertical')&&<><PropertyRow entry={wrap}/>
+      {wrapped.raw===true&&<PropertyRow entry={lineGap}/>}</>}
+  </>;
+}
 export function PropertyFields({entries,inspector}:{entries:FieldPresentation[];inspector:boolean}){
   if(!inspector)return <>{entries.map(entry=><PropertyRow key={entry.name} entry={entry}/>)}</>;
   const fields=new Map(entries.map(entry=>[entry.name,entry])),grouped=new Set<string>(),layout:ReactNode[]=[];
@@ -82,7 +90,10 @@ export function PropertyFields({entries,inspector}:{entries:FieldPresentation[];
   const hasPadding=paddingProperties.every(name=>fields.has(name));
   const firstPadding=hasPadding?entries.find(entry=>paddingProperties.some(name=>name===entry.name))?.name:null;
   if(hasPadding){paddingProperties.forEach(name=>grouped.add(name));if(fields.has('gap'))grouped.add('gap');}
+  const flow=fields.get('layout'),wrap=fields.get('layoutWrap'),lineGap=fields.get('lineGap');
+  if(flow&&wrap&&lineGap){grouped.add(flow.name);grouped.add(wrap.name);grouped.add(lineGap.name);}
   for(const entry of entries){
+    if(entry.name==='layout'&&flow&&wrap&&lineGap)layout.push(<WrapLayoutFields key="layout" layout={flow} wrap={wrap} lineGap={lineGap}/>);
     if(entry.name===firstPadding){layout.push(<PaddingEditor key="padding" fields={fields}/>);const gap=fields.get('gap');if(gap)layout.push(<GapRow key="gap" entry={gap}/>);}
     if(!grouped.has(entry.name))layout.push(<PropertyRow key={entry.name} entry={entry}/>);
   }

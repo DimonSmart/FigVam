@@ -106,6 +106,8 @@ public sealed class McpScreenCaptureProtocolTests
             schema.GetProperty("crossAlignment").GetProperty("enumValues").EnumerateArray().Select(v => v.GetString()));
         var rejected = await Call("set_node_properties", new { nodeId = stack, properties = new { crossAlignment = "SpaceBetween" } });
         Assert.True(rejected.IsError == true);
+        Assert.True(schema.TryGetProperty("layoutWrap", out _));
+        Assert.True(schema.TryGetProperty("lineGap", out _));
         byte[]? previous = null;
         foreach (var (mode, offsets) in new[]
         {
@@ -130,6 +132,22 @@ public sealed class McpScreenCaptureProtocolTests
             previous = png;
             Assert.Equal(currentRevision, (await Call("get_document")).StructuredContent!.Value.GetProperty("revision").GetInt64());
         }
-
+        var wrapped = await Call("set_node_properties", new { nodeId = stack, properties = new
+            { width = 70, layoutWrap = true, lineGap = 7, mainAlignment = "Start" } });
+        Assert.NotEqual(true, wrapped.IsError);
+        var wrapRevision = wrapped.StructuredContent!.Value.GetProperty("revision").GetInt64();
+        var savedWrap = (await Call("get_node", new { nodeId = stack })).StructuredContent!.Value
+            .GetProperty("items")[0].GetProperty("properties");
+        Assert.True(savedWrap.GetProperty("layoutWrap").GetProperty("value").GetBoolean());
+        Assert.Equal(7, savedWrap.GetProperty("lineGap").GetProperty("value").GetDouble());
+        var wrapLayout = await Call("get_screen_layout", new { screenId = distributionScreen, revision = wrapRevision });
+        Assert.NotEqual(true, wrapLayout.IsError);
+        var wrapBoxes = wrapLayout.StructuredContent!.Value.GetProperty("boxes").EnumerateArray().ToArray();
+        Assert.Equal(new[] { 10d, 10d, 37d }, children.Select(id => wrapBoxes.Single(box => box.GetProperty("objectId").GetGuid() == id)
+            .GetProperty("bounds").GetProperty("y").GetDouble()));
+        var wrapCapture = await Call("render_screen", new { screenId = distributionScreen, revision = wrapRevision });
+        Assert.NotEqual(true, wrapCapture.IsError);
+        Assert.Single(wrapCapture.Content.OfType<ImageContentBlock>());
+        Assert.Equal(wrapRevision, (await Call("get_document")).StructuredContent!.Value.GetProperty("revision").GetInt64());
     }
 }

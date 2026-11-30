@@ -540,3 +540,37 @@ test('space distribution is editable on the main axis and shared by Design and P
   await expect(page.locator(preview).locator(visual(children[0]))).toHaveCSS('top', '40px');
   await expectLayout(page, preview, layout);
 });
+
+
+test('wrap layout settings persist and Design and Preview use the same rows', async ({ page, request }) => {
+  const { documentId, screen, command, read } = await seed(request, true);
+  const frame = randomUUID(), children = [randomUUID(), randomUUID(), randomUUID()];
+  await command('add-node', { nodeId: frame, parentId: screen, kind: 'Frame', properties: {
+    ...geometry(24, 24, 110, 150), layout: option('Horizontal'), gap: number(10),
+    paddingLeft: number(5), paddingRight: number(5), paddingTop: number(5)
+  } });
+  for (const nodeId of children)
+    await command('add-node', { nodeId, parentId: frame, kind: 'Frame', properties: geometry(0, 0, 45, 20) });
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await openScreen(page, documentId);
+  await page.locator(`#layers [data-id="${frame}"] > .layer-label`).click();
+  const inspector = page.locator('#visual-inspector');
+  const wrap = inspector.getByRole('checkbox', { name: 'Перенос элементов', exact: true });
+  await expect(wrap).not.toBeChecked();
+  await wrap.check();
+  await expect(inspector.getByRole('status')).toHaveText('Свойства сохранены.');
+  const gap = inspector.getByRole('spinbutton', { name: 'Между рядами', exact: true });
+  await gap.fill('7');
+  await gap.press('Tab');
+  await expect(inspector.getByRole('status')).toHaveText('Свойства сохранены.');
+  const layout = await read(`screens/${screen}/layout`);
+  expect(children.map(id => layout.boxes.find(box => box.objectId === id).bounds.y)).toEqual([29, 29, 56]);
+  const snapshot = await read('document.json');
+  const properties = snapshot.document.nodes.find(node => node.id === frame).properties;
+  expect(properties.layoutWrap).toEqual(flag(true));
+  expect(properties.lineGap).toEqual(number(7));
+  expect(properties.width).toEqual(number(110));
+  await expectLayout(page, '#screen-boundary', layout);
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expectLayout(page, `#preview-viewport [data-preview-screen="${screen}"]`, layout);
+});

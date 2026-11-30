@@ -26,6 +26,8 @@ public sealed record LayoutNode(Guid Id, LayoutDimension Width, LayoutDimension 
     public LayoutFlow Flow { get; init; } = LayoutFlow.Free;
     public LayoutPadding Padding { get; init; }
     public double Gap { get; init; }
+    public bool Wrap { get; init; }
+    public double LineGap { get; init; }
     public double X { get; init; }
     public double Y { get; init; }
     public bool OutOfFlow { get; init; }

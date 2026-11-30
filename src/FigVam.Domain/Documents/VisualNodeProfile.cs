@@ -46,6 +46,8 @@ public sealed class VisualNodeProfile : INodeProfile
             ("paddingBottom", Spacing()),
             ("paddingLeft", Spacing()),
             ("gap", Spacing()),
+            ("layoutWrap", Boolean(false)),
+            ("lineGap", Spacing()),
             ("mainAlignment", Options(LayoutAlignment.Start, LayoutAlignment.Center, LayoutAlignment.End,
                 LayoutAlignment.SpaceBetween, LayoutAlignment.SpaceAround, LayoutAlignment.SpaceEvenly)),
             ("crossAlignment", Alignment),
@@ -240,7 +242,7 @@ public sealed class VisualNodeProfile : INodeProfile
         "shadow" => old with { TokenType = TokenType.Shadow },
         "width" or "height" => old with { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.Size },
         "opacity" => old with { TokenType = TokenType.Number, TokenCategory = TokenCategory.Opacity },
-        "paddingTop" or "paddingRight" or "paddingBottom" or "paddingLeft" or "gap" => old with
+        "paddingTop" or "paddingRight" or "paddingBottom" or "paddingLeft" or "gap" or "lineGap" => old with
         { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.Spacing, LegacyTokenType = TokenType.Spacing },
         "cornerRadius" or "radiusTopLeft" or "radiusTopRight" or "radiusBottomRight" or "radiusBottomLeft" => old with { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.Radius,
             LegacyTokenType = TokenType.Geometry },
