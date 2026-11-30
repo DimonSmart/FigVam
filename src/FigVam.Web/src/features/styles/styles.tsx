@@ -1,7 +1,7 @@
 import { definitions, typographyParts, palette, styleType, literalOf, literalText, makeTypographyDraft, typographyValue, type StyleType, type DesignStyle, type ValueDraft, type TypographyDraft, type FieldDraft, createStyleDraft, rebaseStyleDraft, sameStyleDraft, type StyleDraft } from './style-values';
 import type { ComponentType } from 'react';
 import { Button } from '../../ui/Button';
-import { TextInput } from '../../ui/Inputs';
+import { Checkbox, TextInput } from '../../ui/Inputs';
 import { createViewModel } from '../../app/view-model';
 import { ResourceUsages } from '../../ui/ResourceUsages';
 import type { ApiClient } from '../../api/api-client';
@@ -48,8 +48,8 @@ function StyleFields({rows,tokens,updateDraft,setActive}:StyleFieldProps){
   return <>{rows.map(row=>{
       const hidden=!row.active||row.mode==='alias',options=palette[row.field];
       return <div className="style-field-row" key={row.field}>
-        <label><input type="checkbox" aria-label={row.label+': переопределить'} checked={row.active}
-          onChange={event=>setActive(row.field,event.currentTarget.checked)}/> Задать {row.label}{row.fallback}</label>
+        <label className="ui-checkbox-row"><span>Задать {row.label}{row.fallback}</span><Checkbox aria-label={row.label+': переопределить'} checked={row.active}
+          onChange={event=>setActive(row.field,event.currentTarget.checked)}/></label>
         <select aria-label={row.label+': источник'} hidden={!row.active} value={row.mode} onChange={event=>updateDraft(row,'mode',event.currentTarget.value)}>
           <option value="literal">Прямое</option>{row.tokenType&&<option value="alias">Токен</option>}
         </select>

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link2 } from 'lucide-react';
 import { Button } from './Button';
-import { NumberInput, TextInput } from './Inputs';
+import { Checkbox, NumberInput, TextInput } from './Inputs';
 import type { RawValue } from './property-control-contract';
 import { rawArray, rawText } from './property-control-contract';
 import type { ValueSpec, ValueField, EditKind, ReferenceSpec, ScalarSpec, ColorSpec, GradientSpec } from './property-value';
@@ -30,12 +30,12 @@ function ScalarEditor(p:EditorProps&{spec:ScalarSpec}){
     {spec.choices?.map(([id,name])=><option key={id} value={id}>{name}</option>)}
     {value&&!spec.choices?.some(([id])=>id===value)&&<option value={value} disabled>{'Недоступен · '+value}</option>}
   </select>;
-  else if(spec.type==='checkbox')control=<input {...common} type="checkbox" aria-label={ariaLabel} checked={raw===true} onChange={e=>onEdit(e.currentTarget.checked,'discrete')}/>;
+  else if(spec.type==='checkbox')control=<Checkbox {...common} aria-label={ariaLabel} checked={raw===true} onChange={e=>onEdit(e.currentTarget.checked,'discrete')}/>;
   else if(spec.type==='number')control=<NumberInput {...common} aria-label={ariaLabel} required step="any" min={spec.minimum} max={spec.maximum} value={value}
     onChange={e=>onEdit(e.currentTarget.value,'input')} onBlur={e=>{const input=e.currentTarget;onEdit(spec.round&&Number.isFinite(input.valueAsNumber)&&input.validity.valid?String(Number(input.valueAsNumber.toFixed(2))):input.value,'commit');}}/>;
   else if(spec.type==='textarea')control=<textarea {...common} aria-label={ariaLabel} maxLength={spec.maxLength} value={value} onChange={e=>onEdit(e.currentTarget.value,'input')} onBlur={e=>onEdit(e.currentTarget.value,'commit')}/>;
   else control=<TextInput {...common} aria-label={ariaLabel} maxLength={spec.maxLength} value={value} onChange={e=>onEdit(e.currentTarget.value,'input')} onBlur={e=>onEdit(e.currentTarget.value,'commit')}/>;
-  return p.bare?control:<Labeled label={label}>{control}</Labeled>;
+  return p.bare?control:spec.type==='checkbox'?<label className="ui-checkbox-row"><span>{label}</span>{control}</label>:<Labeled label={label}>{control}</Labeled>;
 }
 function ColorEditor(p:EditorProps&{spec:ColorSpec}){
   const {spec,raw,onEdit}=p,[h,a]=rawArray(raw),hex=rawText(h),alpha=rawText(a);
