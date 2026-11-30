@@ -1,3 +1,4 @@
+import { planTrackChange, type GridAxis, type TrackChange } from '../../canvas/grid-edit';
 import { prepareNodeOperation, type Command, type Body, type NodeEdit } from './node-command';
 import { prepareAssetUpload, classifyCommandFailure, type DocumentCommandOperation, type AssetUploadOperation } from '../../api/document-commands';
 import type { ApiClient } from '../../api/api-client';
@@ -362,7 +363,21 @@ export function createVisualNodeEditor({
     }
     const gridParent=prefix==='visual-property'&&node?model?.nodes.get(node.parentId):undefined;
     const gridParentLayout=gridParent&&(gridParent.properties.layout??model?.kinds.get(gridParent.kind)?.properties.layout?.defaultValue);
-    view.publish({entries,inspector:prefix==='visual-property',gridChild:!!gridParentLayout&&'value' in gridParentLayout&&gridParentLayout.value==='Grid'});
+    const selected=prefix==='visual-property'&&state?node:undefined;
+    const drawing=getCanvasModel();
+    const geometry=selected?drawing?.boxes.get(selected.id):undefined;
+    function plan(axis:GridAxis,change:TrackChange){
+      const current=getCanvasModel(),ctx=getContext(),parent=selected&&current?.nodes.get(selected.id);
+      if(!current||!parent||ctx.revision!==current.revision||ctx.selection?.id!==parent.id)return null;
+      return planTrackChange(current,parent,axis,change);
+    }
+    const gridActions=selected&&state?{
+      rowCount:geometry?.gridRowBounds?.length??0,columnCount:geometry?.gridColumnBounds?.length??0,
+      canChange:(axis:GridAxis,change:TrackChange)=>!!plan(axis,change),
+      change:(axis:GridAxis,change:TrackChange)=>{const ops=plan(axis,change),ctx=getContext();return !!ops&&ctx.revision!==null&&editBatch(ops.map(op=>({...op,...(ctx.variantId&&ctx.screen?{variantId:ctx.variantId,screenId:ctx.screen}:{})})),ctx.revision);},
+      resetCell:()=>{const ctx=getContext();if(ctx.revision!==null&&ctx.selection?.id===selected.id)editBatch([{action:'set',nodeId:selected.id,expectedParentId:selected.parentId,properties:{gridRow:{type:'number',value:0},gridColumn:{type:'number',value:0}},...(ctx.variantId&&ctx.screen?{variantId:ctx.variantId,screenId:ctx.screen}:{})}],ctx.revision);}
+    }:undefined;
+    view.publish({entries,inspector:prefix==='visual-property',gridChild:!!gridParentLayout&&'value' in gridParentLayout&&gridParentLayout.value==='Grid',gridActions});
     return fields;
   }
 
