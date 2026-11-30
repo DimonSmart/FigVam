@@ -1,0 +1,132 @@
+using FigVam.Domain.Layout;
+
+namespace FigVam.Server.Tests;
+
+public sealed class WrapLayoutTests
+{
+    private static LayoutNode Node(double main, double cross, bool horizontal, params Guid[] children) =>
+        new(Guid.NewGuid(), LayoutDimension.Fixed(horizontal ? main : cross),
+            LayoutDimension.Fixed(horizontal ? cross : main), children);
+
+    private static LayoutResult Calculate(LayoutNode root, params LayoutNode[] children) =>
+        ReferenceLayoutEngine.Calculate(new(root.Id, [root, .. children], new(400, 400)));
+
+    private static LayoutRect Bounds(LayoutResult result, LayoutNode node)
+    {
+        Assert.Empty(result.Diagnostics);
+        return Assert.Single(result.Boxes, b => b.ObjectId == node.Id).Bounds;
+    }
+
+    private static LayoutRect Rect(bool horizontal, double main, double cross, double mainSize, double crossSize) =>
+        horizontal ? new(main, cross, mainSize, crossSize) : new(cross, main, crossSize, mainSize);
+
+    private static LayoutNode Along(LayoutNode node, bool horizontal, LayoutDimension dimension) =>
+        horizontal ? node with { Width = dimension } : node with { Height = dimension };
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExactFitResizeOverflowAndAbsoluteChildrenPreserveOrder(bool horizontal)
+    {
+        var a = Node(40, 20, horizontal);
+        var b = Node(40, 30, horizontal);
+        var c = Node(91, 10, horizontal);
+        var d = Node(30, 15, horizontal);
+        var absolute = Node(200, 200, horizontal) with { OutOfFlow = true, X = 7, Y = 8 };
+        var root = Node(100, 200, horizontal, a.Id, absolute.Id, b.Id, c.Id, d.Id) with
+        {
+            Flow = horizontal ? LayoutFlow.Horizontal : LayoutFlow.Vertical, Wrap = true,
+            Gap = 10, LineGap = 5, Padding = new(5, 5, 5, 5), CrossAlignment = LayoutAlignment.End
+        };
+        var result = Calculate(root, a, b, c, d, absolute);
+        Assert.Equal(Rect(horizontal, 5, 15, 40, 20), Bounds(result, a));
+        Assert.Equal(Rect(horizontal, 55, 5, 40, 30), Bounds(result, b));
+        Assert.Equal(Rect(horizontal, 5, 40, 91, 10), Bounds(result, c));
+        Assert.Equal(Rect(horizontal, 5, 55, 30, 15), Bounds(result, d));
+        Assert.Equal(new LayoutRect(12, 13, 200, 200), Bounds(result, absolute));
+        Assert.Equal(new[] { root.Id, a.Id, absolute.Id, b.Id, c.Id, d.Id }, result.Boxes.Select(box => box.ObjectId));
+
+        var resized = Calculate(Along(root, horizontal, LayoutDimension.Fixed(99)), a, b, c, d, absolute);
+        Assert.Equal(Rect(horizontal, 5, 30, 40, 30), Bounds(resized, b));
+        var disabled = Calculate(root with { Wrap = false }, a, b, c, d, absolute);
+        Assert.Equal(105, horizontal ? Bounds(disabled, c).X : Bounds(disabled, c).Y);
+        Assert.Single(Calculate(root with { ChildIds = [] }).Boxes);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WeightedFillIsAllocatedIndependentlyAndCrossFillUsesLineSize(bool horizontal)
+    {
+        var a = Along(Node(20, 30, horizontal), horizontal, LayoutDimension.Fill(1, 20, 35));
+        var b = Along(Node(20, 15, horizontal), horizontal, LayoutDimension.Fill(3, 20));
+        b = Along(b, !horizontal, LayoutDimension.Fill(min: 5, max: 25));
+        var c = Node(70, 10, horizontal);
+        var d = Along(Node(10, 5, horizontal), horizontal, LayoutDimension.Fill(min: 10, max: 15));
+        var root = Node(100, 100, horizontal, a.Id, b.Id, c.Id, d.Id) with
+        {
+            Flow = horizontal ? LayoutFlow.Horizontal : LayoutFlow.Vertical, Wrap = true, Gap = 10, LineGap = 7,
+            MainAlignment = LayoutAlignment.SpaceBetween, CrossAlignment = LayoutAlignment.End
+        };
+        var result = Calculate(root, a, b, c, d);
+        Assert.Equal(Rect(horizontal, 0, 0, 22.5, 30), Bounds(result, a));
+        Assert.Equal(Rect(horizontal, 32.5, 5, 67.5, 25), Bounds(result, b));
+        Assert.Equal(Rect(horizontal, 0, 37, 70, 10), Bounds(result, c));
+        Assert.Equal(Rect(horizontal, 85, 42, 15, 5), Bounds(result, d));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ContentUsesNaturalMainSizeOrMaximumAndSumOfLineSizes(bool horizontal)
+    {
+        var a = Node(40, 20, horizontal);
+        var b = Node(40, 30, horizontal);
+        var c = Node(40, 10, horizontal);
+        var root = Node(200, 200, horizontal, a.Id, b.Id, c.Id) with
+        {
+            Flow = horizontal ? LayoutFlow.Horizontal : LayoutFlow.Vertical, Wrap = true,
+            Gap = 10, LineGap = 5, Padding = new(5, 5, 5, 5)
+        };
+        root = Along(Along(root, horizontal, LayoutDimension.Content()), !horizontal, LayoutDimension.Content());
+        Assert.Equal(Rect(horizontal, 0, 0, 150, 40), Bounds(Calculate(root, a, b, c), root));
+        root = Along(root, horizontal, LayoutDimension.Content(max: 100));
+        var result = Calculate(root, a, b, c);
+        Assert.Equal(Rect(horizontal, 0, 0, 100, 55), Bounds(result, root));
+        Assert.Equal(Rect(horizontal, 5, 40, 40, 10), Bounds(result, c));
+        var empty = root with { ChildIds = [] };
+        Assert.Equal(Rect(horizontal, 0, 0, 10, 10), Bounds(Calculate(empty), empty));
+    }
+
+    [Fact]
+    public void FinalFillWidthDeterminesTextHeightAndNestedWrapUsesAllocatedSize()
+    {
+        var text = Node(20, 10, true) with { Width = LayoutDimension.Fill(min: 20), Height = LayoutDimension.Content(), Text = "text" };
+        var leaf1 = Node(40, 10, true);
+        var leaf2 = Node(40, 20, true);
+        var nested = Node(60, 10, true, leaf1.Id, leaf2.Id) with
+        {
+            Flow = LayoutFlow.Horizontal, Wrap = true, Width = LayoutDimension.Fill(min: 60),
+            Height = LayoutDimension.Content(), LineGap = 3
+        };
+        var root = Node(100, 100, true, text.Id, nested.Id) with
+        {
+            Flow = LayoutFlow.Horizontal, Wrap = true, Height = LayoutDimension.Content(), Gap = 10
+        };
+        var result = ReferenceLayoutEngine.Calculate(new(root.Id, [root, text, nested, leaf1, leaf2], new(400, 400)),
+            (_, width) => new(width ?? 100, width < 50 ? 60 : 20));
+        Assert.Equal(new LayoutRect(0, 0, 100, 60), Bounds(result, root));
+        Assert.Equal(60, Bounds(result, text).Height);
+        Assert.Equal(new LayoutRect(40, 0, 60, 33), Bounds(result, nested));
+        Assert.Equal(new LayoutRect(40, 13, 40, 20), Bounds(result, leaf2));
+    }
+
+    [Fact]
+    public void FractionalExactFitDoesNotWrap()
+    {
+        var a = Node(0.1, 1, true);
+        var b = Node(0.2, 1, true);
+        var root = Node(0.3, 10, true, a.Id, b.Id) with { Flow = LayoutFlow.Horizontal, Wrap = true };
+        Assert.Equal(0, Bounds(Calculate(root, a, b), b).Y);
+    }
+}

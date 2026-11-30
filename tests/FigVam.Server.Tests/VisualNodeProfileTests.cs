@@ -133,7 +133,7 @@ public sealed class VisualNodeProfileTests : IDisposable
         var properties = Assert.Single(profile.Kinds, kind => kind.Kind == "Frame").Properties;
         var spacing = properties.Where(item => item.Value.TokenType == TokenType.Dimension &&
             item.Value.TokenCategory == TokenCategory.Spacing).ToArray();
-        Assert.Equal(new[] { "gap", "paddingBottom", "paddingLeft", "paddingRight", "paddingTop" },
+        Assert.Equal(new[] { "gap", "lineGap", "paddingBottom", "paddingLeft", "paddingRight", "paddingTop" },
             spacing.Select(item => item.Key).Order());
         var token = new NodeTokenValue(Guid.NewGuid());
         foreach (var (name, definition) in spacing)

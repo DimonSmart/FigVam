@@ -245,7 +245,7 @@ public static class ReferenceLayoutEngine
             foreach (var child in parent.ChildIds.Select(id => nodes[id]).Where(n => !n.OutOfFlow))
             {
                 var size = WrapBasis(child, horizontal);
-                if (lines.Count == 0 || used > available || used + parent.Gap + size > available)
+                if (lines.Count == 0 || used > available || used + parent.Gap + size - available > 1e-9)
                 {
                     lines.Add([]);
                     used = 0;
