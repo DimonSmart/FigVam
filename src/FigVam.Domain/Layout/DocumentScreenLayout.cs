@@ -127,6 +127,8 @@ public static class DocumentScreenLayout
             Flow = Option<LayoutFlow>("layout"),
             Padding = new(Number("paddingLeft"), Number("paddingTop"), Number("paddingRight"), Number("paddingBottom")),
             Gap = Number("gap"),
+            Wrap = profile.GetProperty(node.Kind, "layoutWrap") is not null && Read<NodeBooleanValue>("layoutWrap").Value,
+            LineGap = OptionalNumber("lineGap", 0),
             MainAlignment = Option<LayoutAlignment>("mainAlignment"),
             CrossAlignment = Option<LayoutAlignment>("crossAlignment"),
             Overflow = Option<LayoutOverflow>("overflow")
