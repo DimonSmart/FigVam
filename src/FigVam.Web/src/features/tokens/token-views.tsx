@@ -3,7 +3,7 @@ import { Ellipsis, ChevronDown, ChevronRight, CornerDownRight, Pencil, Check, X 
 import type { ReactElement, ComponentType } from 'react';
 import { createViewModel } from '../../app/view-model';
 import { Button } from '../../ui/Button';
-import { TextInput } from '../../ui/Inputs';
+import { Checkbox, TextInput } from '../../ui/Inputs';
 import { ResourceUsages } from '../../ui/ResourceUsages';
 import type { DesignToken, TokenType, Theme } from '../../core/tokens/token-model';
 import type { TokenGroup } from '../../core/tokens/token-groups';
@@ -97,8 +97,8 @@ function TokenMenu({editable,selectedTypes,toggleAll,toggleType,create,importTok
       <Button id="token-export-dark" disabled={!editable} onClick={()=>run(()=>exportTokens('Dark'))}>Экспорт Dark</Button><hr/>
       <div id="token-type-filter" className="token-type-filter" role="group" aria-label="Отображаемые типы">
         <div className="token-filter-heading" aria-hidden="true">Отображаемые типы</div>
-        <label><input ref={all} type="checkbox" value="" checked={allSelected} onChange={toggleAll}/>Все типы</label>
-        {types.map(type=><label key={type}><input type="checkbox" value={type} checked={selectedTypes.has(type)} onChange={event=>toggleType(type,event.currentTarget.checked)}/>{type}</label>)}
+        <label><Checkbox ref={all} value="" checked={allSelected} onChange={toggleAll}/>Все типы</label>
+        {types.map(type=><label key={type}><Checkbox value={type} checked={selectedTypes.has(type)} onChange={event=>toggleType(type,event.currentTarget.checked)}/>{type}</label>)}
       </div>
     </div>
   </>;

@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom';
 import { createViewModel } from '../../app/view-model';
 import { ArrowUp, ArrowDown } from 'lucide-react';
 import { Button } from '../../ui/Button';
-import { TextInput } from '../../ui/Inputs';
+import { Checkbox, TextInput } from '../../ui/Inputs';
 import type { ApiClient } from '../../api/api-client';
 import { requiredRecord, array, text } from '../../api/decode';
 import type { Catalog } from './interaction-catalog';
@@ -77,7 +77,7 @@ function InteractionRows({actions,rows,catalog,moveAction,removeAction,changeTyp
             </select></label>
           </>}
           {action.type==='setDemoValue'&&<>
-            <label>Значение null<input type="checkbox" aria-label="Значение null" checked={action.value===null}
+            <label className="ui-checkbox-row"><span>Значение null</span><Checkbox aria-label="Значение null" checked={action.value===null}
               onChange={event=>set('value',event.currentTarget.checked?null:row.valueDraft)}/></label>
             <label>Демонстрационное значение{secret?
               <TextInput type="password" maxLength={4096} value={row.valueDraft} disabled={action.value===null}

@@ -9,3 +9,8 @@ export function TextInput({ type = 'text', ...props }: ComponentProps<typeof Bas
 export function NumberInput(props: Omit<ComponentProps<'input'>, 'type'>) {
   return <input type="number" {...props}/>;
 }
+
+/** Native checkbox semantics, including indeterminate state and keyboard focus. */
+export function Checkbox({ className, ...props }: Omit<ComponentProps<'input'>, 'type'>) {
+  return <input {...props} type="checkbox" className={className ? 'ui-checkbox ' + className : 'ui-checkbox'}/>;
+}
