@@ -82,13 +82,15 @@ internal sealed class ServerProcess : IAsyncDisposable
 
     public HttpClient CreateClient(TimeSpan? timeout = null) => new(new DiagnosticHandler(this))
     {
-        // Bound the complete request, including cold endpoint activation and response buffering.
-        BaseAddress = new Uri($"http://127.0.0.1:{port}"), Timeout = timeout ?? TimeSpan.FromSeconds(15)
+        // Allow cold endpoint activation and SQLite's 30-second busy timeout on slow CI runners.
+        // This is a test deadline, not a production latency requirement. Explicit overrides still apply.
+        BaseAddress = new Uri($"http://127.0.0.1:{port}"), Timeout = timeout ?? TimeSpan.FromSeconds(60)
     };
 
     public async Task WaitUntilReadyAsync(TimeSpan? timeout = null)
     {
-        using var client = CreateClient();
+        // Readiness probes use their own short timeout and the existing overall startup deadline.
+        using var client = CreateClient(TimeSpan.FromSeconds(3));
         using var deadline = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(45));
         try
         {
