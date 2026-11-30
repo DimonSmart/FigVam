@@ -134,22 +134,6 @@ public sealed class DocumentQueryTests
             Assert.Equal("INVALID_REQUEST", (await response.Content.ReadFromJsonAsync<ApiError>())!.Code);
         }
         Actor("owner");
-        Assert.Equal(200, (int)(await client.PostAsJsonAsync(root + "/commands/set-node-properties", new
-        {
-            commandId = Guid.NewGuid(), nodeId = node, properties = new
-            {
-                widthMode = new { type = "enum", value = "Fill" },
-                heightMode = new { type = "enum", value = "Content" },
-                maxWidth = new { type = "number", value = 180 },
-                widthWeight = new { type = "number", value = 2 }
-            }
-        })).StatusCode);
-        var auto = (await client.GetFromJsonAsync<ScreenLayoutResponse>(url))!;
-        Assert.Equal(5, auto.Revision);
-        Assert.Empty(auto.Diagnostics);
-        Assert.Equal(new LayoutRect(90, 0, 180, 20), auto.Boxes[1].Bounds);
-        var preview = (await client.GetFromJsonAsync<ScreenLayoutResponse>(url + "?previewWidth=200&previewHeight=150"))!;
-        Assert.Equal(auto.Boxes.ToArray(), preview.Boxes.ToArray());
         Assert.Equal(200, (int)(await client.DeleteAsync(root + "/members/viewer")).StatusCode);
         Actor("viewer");
         foreach (var route in routes) Assert.Equal(403, (int)(await client.GetAsync(root + route + "?revision=0")).StatusCode);
@@ -255,6 +239,22 @@ public sealed class DocumentQueryTests
         var contract = JsonSchema.Build(schema.RootElement.Clone());
         Assert.True(contract.EvaluateNode(JsonNode.Parse(await client.GetStringAsync(url))!).IsValid);
 
+        Assert.Equal(200, (int)(await client.PostAsJsonAsync(root + "/commands/set-node-properties", new
+        {
+            commandId = Guid.NewGuid(), nodeId = node, properties = new
+            {
+                widthMode = new { type = "enum", value = "Fill" },
+                heightMode = new { type = "enum", value = "Content" },
+                maxWidth = new { type = "number", value = 180 },
+                widthWeight = new { type = "number", value = 2 }
+            }
+        })).StatusCode);
+        var auto = (await client.GetFromJsonAsync<ScreenLayoutResponse>(url))!;
+        Assert.Equal(5, auto.Revision);
+        Assert.Empty(auto.Diagnostics);
+        Assert.Equal(new LayoutRect(90, 0, 180, 20), auto.Boxes[1].Bounds);
+        var preview = (await client.GetFromJsonAsync<ScreenLayoutResponse>(url + "?previewWidth=200&previewHeight=150"))!;
+        Assert.Equal(auto.Boxes.ToArray(), preview.Boxes.ToArray());
         Assert.Equal(200, (int)(await client.DeleteAsync(root + "/members/viewer")).StatusCode);
         Actor("viewer");
         Assert.Equal(403, (int)(await client.GetAsync(url + "?revision=3")).StatusCode);
