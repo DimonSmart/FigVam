@@ -491,3 +491,49 @@ test('basic graphics use the same visual surface in Design and Preview', async (
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await check(page.locator(`#preview-viewport [data-preview-screen="${screen}"]`));
 });
+
+
+test('space distribution is editable on the main axis and shared by Design and Preview', async ({ page, request }) => {
+  const { base, documentId, screen, command, read } = await seed(request, true);
+  const frame = randomUUID(), children = [randomUUID(), randomUUID(), randomUUID()];
+  await command('add-node', { nodeId: frame, parentId: screen, kind: 'Frame', properties: {
+    ...geometry(24, 24, 220, 220), layout: option('Horizontal'), mainAlignment: option('Start'), crossAlignment: option('Start'),
+    paddingLeft: number(10), paddingRight: number(10), paddingTop: number(10), paddingBottom: number(10), gap: number(10)
+  } });
+  for (const nodeId of children)
+    await command('add-node', { nodeId, parentId: frame, kind: 'Frame', properties: geometry(0, 0, 20, 20) });
+  const denied = await request.post(base + '/commands/set-node-property', {
+    headers: { Authorization: `Bearer ${bearer}` },
+    data: { commandId: randomUUID(), nodeId: frame, property: 'crossAlignment', value: option('SpaceBetween') }
+  });
+  expect(denied.status()).toBe(400);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await openScreen(page, documentId);
+  const design = page.locator('#screen-boundary');
+  await page.locator(`#layers [data-id="${frame}"] > .layer-label`).click();
+  const inspector = page.locator('#visual-inspector');
+  const main = inspector.getByRole('combobox', { name: 'Выравнивание вдоль оси', exact: true });
+  const cross = inspector.getByRole('combobox', { name: 'Выравнивание поперёк оси', exact: true });
+  await expect(main.locator('option')).toHaveText(['Start', 'Center', 'End', 'SpaceBetween', 'SpaceAround', 'SpaceEvenly']);
+  await expect(cross.locator('option')).toHaveText(['Start', 'Center', 'End']);
+  const layoutPath = `screens/${screen}/layout`;
+  for (const [mode, offsets] of [['SpaceBetween', [10, 100, 190]], ['SpaceAround', [30, 100, 170]], ['SpaceEvenly', [40, 100, 160]]]) {
+    await main.selectOption(mode);
+    await expect(inspector.getByRole('status')).toHaveText('Свойства сохранены.');
+    for (const [i, id] of children.entries())
+      await expect(design.locator(visual(id))).toHaveCSS('left', offsets[i] + 'px');
+    const layout = await read(layoutPath);
+    expect(children.map(id => layout.boxes.find(box => box.objectId === id).bounds.x)).toEqual(offsets.map(x => x + 24));
+    await expectLayout(page, '#screen-boundary', layout);
+  }
+  await inspector.getByRole('combobox', { name: 'Компоновка', exact: true }).selectOption('Vertical');
+  await expect(inspector.getByRole('status')).toHaveText('Свойства сохранены.');
+  await expect(design.locator(visual(children[0]))).toHaveCSS('top', '40px');
+  const layout = await read(layoutPath);
+  expect(children.map(id => layout.boxes.find(box => box.objectId === id).bounds.y)).toEqual([64, 124, 184]);
+  await expectLayout(page, '#screen-boundary', layout);
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  const preview = `#preview-viewport [data-preview-screen="${screen}"]`;
+  await expect(page.locator(preview).locator(visual(children[0]))).toHaveCSS('top', '40px');
+  await expectLayout(page, preview, layout);
+});

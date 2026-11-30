@@ -85,5 +85,51 @@ public sealed class McpScreenCaptureProtocolTests
         Assert.NotEqual(true, scrollCapture.IsError);
         Assert.Single(scrollCapture.Content.OfType<ImageContentBlock>());
         Assert.Equal(scrollRevision, (await Call("get_document")).StructuredContent!.Value.GetProperty("revision").GetInt64());
+
+        var distributionScreen = (await Call("create_screen", new { pageId, width = 220, height = 220, name = "Distribution" }))
+            .StructuredContent!.Value.GetProperty("screenId").GetGuid();
+        var stack = (await Call("create_node", new { parentId = distributionScreen, kind = "Frame", properties = new
+            { width = 220, height = 220, layout = "Horizontal", paddingLeft = 10, paddingRight = 10,
+                paddingTop = 10, paddingBottom = 10, gap = 10 } })).StructuredContent!.Value.GetProperty("nodeId").GetGuid();
+        var children = new List<Guid>();
+        foreach (var color in new[] { "#FF0000", "#00FF00", "#0000FF" })
+        {
+            var createdChild = await Call("create_node", new { parentId = stack, kind = "Frame",
+                properties = new { width = 20, height = 20, backgroundColor = color } });
+            Assert.NotEqual(true, createdChild.IsError);
+            children.Add(createdChild.StructuredContent!.Value.GetProperty("nodeId").GetGuid());
+        }
+        var schema = (await Call("get_node_schema", new { kind = "Frame", compact = true })).StructuredContent!.Value.GetProperty("properties");
+        Assert.Equal(new[] { "Start", "Center", "End", "SpaceBetween", "SpaceAround", "SpaceEvenly" },
+            schema.GetProperty("mainAlignment").GetProperty("enumValues").EnumerateArray().Select(v => v.GetString()));
+        Assert.Equal(new[] { "Start", "Center", "End" },
+            schema.GetProperty("crossAlignment").GetProperty("enumValues").EnumerateArray().Select(v => v.GetString()));
+        var rejected = await Call("set_node_properties", new { nodeId = stack, properties = new { crossAlignment = "SpaceBetween" } });
+        Assert.True(rejected.IsError == true);
+        byte[]? previous = null;
+        foreach (var (mode, offsets) in new[]
+        {
+            ("SpaceBetween", new[] { 10d, 100d, 190d }),
+            ("SpaceAround", new[] { 30d, 100d, 170d }),
+            ("SpaceEvenly", new[] { 40d, 100d, 160d })
+        })
+        {
+            var changed = await Call("set_node_properties", new { nodeId = stack, properties = new { mainAlignment = mode } });
+            Assert.NotEqual(true, changed.IsError);
+            var currentRevision = changed.StructuredContent!.Value.GetProperty("revision").GetInt64();
+            var distributed = await Call("get_screen_layout", new { screenId = distributionScreen, revision = currentRevision });
+            Assert.NotEqual(true, distributed.IsError);
+            var boxes = distributed.StructuredContent!.Value.GetProperty("boxes").EnumerateArray().ToArray();
+            Assert.Equal(offsets, children.Select(id => boxes.Single(box => box.GetProperty("objectId").GetGuid() == id)
+                .GetProperty("bounds").GetProperty("x").GetDouble()));
+            var capture = await Call("render_screen", new { screenId = distributionScreen, revision = currentRevision });
+            Assert.NotEqual(true, capture.IsError);
+            var png = Assert.Single(capture.Content.OfType<ImageContentBlock>()).DecodedData.ToArray();
+            Assert.Equal("OK", FigVam.Server.Mcp.ScreenCaptureResult.FromPng(png).Code);
+            if (previous is not null) Assert.False(previous.SequenceEqual(png));
+            previous = png;
+            Assert.Equal(currentRevision, (await Call("get_document")).StructuredContent!.Value.GetProperty("revision").GetInt64());
+        }
+
     }
 }
