@@ -8,6 +8,7 @@ Application chrome only; not the component catalog or design tokens of user docu
 | IconButton | `src/ui/IconButton.tsx` | `<IconButton icon={Trash2} label="Удалить" onClick={remove}/>`. Lucide icon, required accessible name, native title; do not use an unlabeled icon. |
 | TextInput | `src/ui/Inputs.tsx` | `<TextInput id="name" value={draft} onChange={change}/>`. Base UI Input, native ref and validation; associate a label. |
 | NumberInput | `src/ui/Inputs.tsx` | `<NumberInput min={0} step="any" value={draft} onChange={change}/>`. Native number field for browser numeric semantics; caller owns validation and commit policy. |
+| Checkbox | `src/ui/Inputs.tsx` | `<Checkbox checked={value} onChange={change}/>`. Native input with a shared 16px indicator, focus, disabled and indeterminate states. Use a wrapping `label.ui-checkbox-row` with the caption first for full-width property rows; keep inline lists and menus in their existing layout. |
 | InlineError | `src/ui/Feedback.tsx` | `<InlineError id="save-error">{error}</InlineError>`. Alert for an error, not routine progress. |
 | StatusMessage | `src/ui/Feedback.tsx` | `<StatusMessage id="save-status">{status}</StatusMessage>`. Polite live status. |
 | ResourceUsages | `src/ui/ResourceUsages.tsx` | Group direct/indirect usages and select a layer from either tokens or styles. Caller owns navigation and resource names. |

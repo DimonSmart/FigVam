@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { createViewModel } from '../../app/view-model';
 import type { AuthPolicy } from '../../api/auth-client';
 import { Button } from '../../ui/Button';
+import { Checkbox } from '../../ui/Inputs';
 
 interface User {
   id: string; email: string; name?: string | null; isBound: boolean; enabled: boolean; isAdmin: boolean;
@@ -47,9 +48,9 @@ function UserRow({ user, save }: { user: User; save: Props['save'] }) {
       <span className="user-row-details">{user.name ? user.email : 'Имя не указано'}</span>
       <span className="user-row-binding">{user.isBound ? 'Google подключён' : 'Ожидает первого входа'}</span>
     </div>
-    <label>Доступ<input type="checkbox" checked={draft?.enabled ?? user.enabled} disabled={pending}
+    <label>Доступ<Checkbox checked={draft?.enabled ?? user.enabled} disabled={pending}
       onChange={event => void change(event.target.checked, user.isAdmin)} /></label>
-    <label>Администратор<input type="checkbox" checked={draft?.admin ?? user.isAdmin} disabled={pending}
+    <label>Администратор<Checkbox checked={draft?.admin ?? user.isAdmin} disabled={pending}
       onChange={event => void change(user.enabled, event.target.checked)} /></label>
   </li>;
 }

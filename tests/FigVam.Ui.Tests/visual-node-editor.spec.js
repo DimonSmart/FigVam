@@ -984,3 +984,36 @@ test('independent size modes update committed geometry without overwriting fixed
   await expect(width).toBeEnabled();
   await expect(width).toHaveValue('123');
 });
+
+
+test('inspector boolean properties use compact right-aligned native checkboxes', async ({ page, request }) => {
+  const { documentId, nodeId } = await seedText(request);
+  await page.goto(`/documents/${documentId}`);
+  await login(page);
+  await page.locator('#screens button.screen-select').first().click();
+  await page.locator(`[role=treeitem][data-id="${nodeId}"]`).press('Enter');
+  const panel = page.locator('#visual-inspector');
+  const wrap = panel.getByRole('checkbox', { name: 'Перенос строк' });
+  await expect(wrap).toBeVisible();
+  const metrics = await wrap.evaluate(input => {
+    const label = input.closest('label');
+    const caption = label.querySelector('span');
+    const box = input.getBoundingClientRect(), row = label.getBoundingClientRect(), text = caption.getBoundingClientRect();
+    return { width: box.width, height: box.height, rowHeight: row.height, rightGap: row.right - box.right,
+      centerDelta: Math.abs((box.top + box.bottom - text.top - text.bottom) / 2), textBefore: text.right <= box.left };
+  });
+  expect(metrics.width).toBe(16);
+  expect(metrics.height).toBe(16);
+  expect(metrics.rowHeight).toBeLessThanOrEqual(32);
+  expect(Math.abs(metrics.rightGap)).toBeLessThanOrEqual(1);
+  expect(metrics.centerDelta).toBeLessThanOrEqual(1);
+  expect(metrics.textBefore).toBe(true);
+  await expect(wrap).toBeChecked();
+  await wrap.locator('..').locator('span').click();
+  await expect(wrap).not.toBeChecked();
+  await expect(panel.getByRole('status')).toHaveText('Свойства сохранены.');
+  await wrap.focus();
+  await wrap.press('Space');
+  await expect(wrap).toBeChecked();
+  await expect(panel.getByRole('status')).toHaveText('Свойства сохранены.');
+});
