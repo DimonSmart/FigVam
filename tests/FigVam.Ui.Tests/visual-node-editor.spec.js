@@ -933,29 +933,51 @@ test('independent size modes update committed geometry without overwriting fixed
   await page.locator('#screens button.screen-select').first().click();
   await page.locator(`[role=treeitem][data-id="${nodeId}"]`).press('Enter');
   const panel = page.locator('#visual-inspector');
-  const width = panel.getByLabel('Ширина', { exact: true });
-  const mode = panel.getByLabel('Режим ширины', { exact: true });
-  const heightMode = panel.getByLabel('Режим высоты', { exact: true });
+  const width = panel.getByRole('spinbutton', { name: 'Ширина', exact: true });
+  const mode = panel.getByRole('combobox', { name: 'Режим ширины', exact: true });
+  const heightMode = panel.getByRole('combobox', { name: 'Режим высоты', exact: true });
+  const maxWidth = panel.getByRole('spinbutton', { name: 'Макс. ширина', exact: true });
   const layer = page.locator(`#screen-boundary [data-visual-node="${nodeId}"]`);
-  const saved = () => expect(panel.getByRole('status')).toHaveText('Свойства сохранены.');
-  const properties = async () => (await readNodes(request, base, screenId))[0].properties;
+  const properties = async () => (await readNodes(request, base, screenId)).find(node => node.id === nodeId).properties;
+  const committed = async (name, value) => {
+    await expect.poll(async () => (await properties())[name]).toEqual(value);
+  };
+  const geometry = async () => {
+    const response = await request.get(`${base}/screens/${screenId}/layout`, { headers });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    const layout = await response.json();
+    expect(layout.diagnostics).toEqual([]);
+    return layout.boxes.find(box => box.objectId === nodeId).bounds;
+  };
   await expect(mode).toHaveValue('Fixed');
   await width.fill('123');
   await width.press('Enter');
-  await saved();
+  await committed('width', number(123));
+  await expect(layer).toHaveCSS('width', '123px');
   await mode.selectOption('Fill');
-  await expect.poll(async () => (await properties()).widthMode).toEqual({type:'enum',value:'Fill'});
+  await committed('widthMode', {type:'enum',value:'Fill'});
   await expect(layer).toHaveCSS('width', '800px');
   await expect(width).toBeDisabled();
-  await expect(panel.getByLabel('Вес ширины', { exact: true })).toBeVisible();
-  await panel.getByText('Ограничения ширины', { exact: true }).click();
-  await panel.getByLabel('Макс. ширина', { exact: true }).fill('200');
-  await panel.getByLabel('Макс. ширина', { exact: true }).press('Enter');
+  await expect(panel.getByRole('spinbutton', { name: 'Вес ширины', exact: true })).toBeVisible();
+  await panel.getByRole('region', { name: 'Режим ширины', exact: true })
+    .getByText('Ограничения ширины', { exact: true }).click();
+  await maxWidth.fill('200');
+  await maxWidth.press('Enter');
+  await committed('maxWidth', number(200));
   await expect(layer).toHaveCSS('width', '200px');
+  const fixedHeight = (await geometry()).height;
   await heightMode.selectOption('Content');
-  await expect(layer).toHaveCSS('height', '20px');
+  await committed('heightMode', {type:'enum',value:'Content'});
+  // Content metrics are covered by domain tests. Here verify recalculation and
+  // agreement between the committed layout and the browser, not a font-specific height.
+  const contentHeight = (await geometry()).height;
+  expect(contentHeight).toBeGreaterThan(0);
+  expect(contentHeight).not.toBe(fixedHeight);
+  await expect.poll(async () => parseFloat(await layer.evaluate(el => getComputedStyle(el).height)))
+    .toBeCloseTo(contentHeight, 1);
   expect((await properties()).width).toEqual(number(123));
   await mode.selectOption('Fixed');
+  await committed('widthMode', {type:'enum',value:'Fixed'});
   await expect(layer).toHaveCSS('width', '123px');
   await expect(width).toBeEnabled();
   await expect(width).toHaveValue('123');
