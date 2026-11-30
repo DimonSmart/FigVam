@@ -60,9 +60,13 @@ public sealed class SpaceDistributionTests
     }
 
     [Theory]
-    [MemberData(nameof(Cases))]
-    public void EmptySingleExactFitOverflowAndUncappedFill(
-        LayoutFlow flow, LayoutAlignment alignment, double first, double middle, double last)
+    [InlineData(LayoutFlow.Horizontal, LayoutAlignment.SpaceBetween)]
+    [InlineData(LayoutFlow.Horizontal, LayoutAlignment.SpaceAround)]
+    [InlineData(LayoutFlow.Horizontal, LayoutAlignment.SpaceEvenly)]
+    [InlineData(LayoutFlow.Vertical, LayoutAlignment.SpaceBetween)]
+    [InlineData(LayoutFlow.Vertical, LayoutAlignment.SpaceAround)]
+    [InlineData(LayoutFlow.Vertical, LayoutAlignment.SpaceEvenly)]
+    public void EmptySingleExactFitOverflowAndUncappedFill(LayoutFlow flow, LayoutAlignment alignment)
     {
         var a = Node();
         var b = Node();
@@ -95,6 +99,27 @@ public sealed class SpaceDistributionTests
         Assert.Equal(40, Position(Bounds(overflow, b), flow));
         bounds = Bounds(overflow, b);
         Assert.Equal(65, flow == LayoutFlow.Horizontal ? bounds.Width : bounds.Height);
+    }
+
+    [Theory]
+    [InlineData(LayoutAlignment.SpaceBetween, 5d, 70.5d, 146d)]
+    [InlineData(LayoutAlignment.SpaceAround, 21.8333333333333d, 70.5d, 129.166666666667d)]
+    [InlineData(LayoutAlignment.SpaceEvenly, 30.25d, 70.5d, 120.75d)]
+    public void UnequalChildrenKeepFractionalSpaceAndAsymmetricPadding(
+        LayoutAlignment alignment, double first, double middle, double last)
+    {
+        var a = Node(15);
+        var b = Node(25);
+        var c = Node(35);
+        var root = Node(190, a.Id, b.Id, c.Id) with
+        {
+            Flow = LayoutFlow.Horizontal, MainAlignment = alignment,
+            Padding = new(5, 2, 9, 3), Gap = 0
+        };
+        var result = Calculate(root, a, b, c);
+        Assert.Equal(first, Bounds(result, a).X, 10);
+        Assert.Equal(middle, Bounds(result, b).X, 10);
+        Assert.Equal(last, Bounds(result, c).X, 10);
     }
 
     [Theory]

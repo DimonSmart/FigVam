@@ -507,6 +507,9 @@ test('space distribution is editable on the main axis and shared by Design and P
     data: { commandId: randomUUID(), nodeId: frame, property: 'crossAlignment', value: option('SpaceBetween') }
   });
   expect(denied.status()).toBe(400);
+  await command('set-node-property', { nodeId: frame, property: 'mainAlignment', value: option('SpaceEvenly') });
+  const apiLayout = await read(`screens/${screen}/layout`);
+  expect(children.map(id => apiLayout.boxes.find(box => box.objectId === id).bounds.x)).toEqual([64, 124, 184]);
   await page.setViewportSize({ width: 1400, height: 900 });
   await openScreen(page, documentId);
   const design = page.locator('#screen-boundary');
