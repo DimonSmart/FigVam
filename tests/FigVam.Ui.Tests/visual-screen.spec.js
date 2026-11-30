@@ -565,6 +565,11 @@ test('wrap layout settings persist and Design and Preview use the same rows', as
   await expect(inspector.getByRole('status')).toHaveText('Свойства сохранены.');
   const layout = await read(`screens/${screen}/layout`);
   expect(children.map(id => layout.boxes.find(box => box.objectId === id).bounds.y)).toEqual([29, 29, 56]);
+  const snapshot = await read('document.json');
+  const properties = snapshot.document.nodes.find(node => node.id === frame).properties;
+  expect(properties.layoutWrap).toEqual(flag(true));
+  expect(properties.lineGap).toEqual(number(7));
+  expect(properties.width).toEqual(number(110));
   await expectLayout(page, '#screen-boundary', layout);
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await expectLayout(page, `#preview-viewport [data-preview-screen="${screen}"]`, layout);

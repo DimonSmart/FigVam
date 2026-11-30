@@ -98,6 +98,35 @@ public sealed class WrapLayoutTests
         Assert.Equal(Rect(horizontal, 0, 0, 10, 10), Bounds(Calculate(empty), empty));
     }
 
+    [Theory]
+    [InlineData(LayoutAlignment.Start, 0, 50, 0)]
+    [InlineData(LayoutAlignment.Center, 5, 55, 30)]
+    [InlineData(LayoutAlignment.End, 10, 60, 60)]
+    [InlineData(LayoutAlignment.SpaceBetween, 0, 60, 0)]
+    [InlineData(LayoutAlignment.SpaceAround, 2.5, 57.5, 30)]
+    [InlineData(LayoutAlignment.SpaceEvenly, 10d / 3, 50 + 20d / 3, 30)]
+    public void MainAlignmentIsIndependentInEachLine(LayoutAlignment alignment, double first, double second, double last)
+    {
+        foreach (var horizontal in new[] { true, false })
+        {
+            var a = Node(40, 20, horizontal);
+            var b = Node(40, 30, horizontal);
+            var c = Node(40, 10, horizontal);
+            var root = Node(100, 100, horizontal, a.Id, b.Id, c.Id) with
+            {
+                Flow = horizontal ? LayoutFlow.Horizontal : LayoutFlow.Vertical, Wrap = true,
+                MainAlignment = alignment, CrossAlignment = LayoutAlignment.Center, Gap = 10, LineGap = 5
+            };
+            var result = Calculate(root, a, b, c);
+            foreach (var (child, main, cross) in new[] { (a, first, 5d), (b, second, 0d), (c, last, 35d) })
+            {
+                var bounds = Bounds(result, child);
+                Assert.Equal(main, horizontal ? bounds.X : bounds.Y, 9);
+                Assert.Equal(cross, horizontal ? bounds.Y : bounds.X, 9);
+            }
+        }
+    }
+
     [Fact]
     public void FinalFillWidthDeterminesTextHeightAndNestedWrapUsesAllocatedSize()
     {
