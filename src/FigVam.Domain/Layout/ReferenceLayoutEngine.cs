@@ -13,6 +13,7 @@ public static class ReferenceLayoutEngine
         private readonly Dictionary<Guid, LayoutNode> nodes = [];
         private readonly Dictionary<Guid, Guid> parents = [];
         private readonly Dictionary<(Guid, bool), double> sizes = [];
+        private readonly Dictionary<(Guid, bool), Dictionary<Guid, double>> fillAllocations = [];
         private readonly HashSet<(Guid, bool)> active = [];
         private readonly List<LayoutDiagnostic> errors = [];
         private readonly List<LayoutBox> boxes = [];
@@ -71,6 +72,8 @@ public static class ReferenceLayoutEngine
                 Number(node.TransformScale, node.Id, "TransformScale");
                 if (node.TransformScale <= 0) Fail("invalid-number", node.Id, "TransformScale", "Scale must be positive.");
                 Number(node.Gap, node.Id, "Gap");
+                Number(node.IntrinsicSize.Width, node.Id, "IntrinsicSize.Width");
+                Number(node.IntrinsicSize.Height, node.Id, "IntrinsicSize.Height");
                 Number(node.Padding.Left, node.Id, "Padding.Left"); Number(node.Padding.Top, node.Id, "Padding.Top");
                 Number(node.Padding.Right, node.Id, "Padding.Right"); Number(node.Padding.Bottom, node.Id, "Padding.Bottom");
                 if (!Enum.IsDefined(node.Flow) || !Enum.IsDefined(node.MainAlignment) || !Enum.IsDefined(node.CrossAlignment) || !Enum.IsDefined(node.Overflow))
@@ -144,6 +147,10 @@ public static class ReferenceLayoutEngine
                     var measured = Measure(node, width);
                     value = (horizontal ? measured.Width : measured.Height) + Padding(node, horizontal);
                 }
+                else if (node.ChildIds.Count == 0)
+                {
+                    value = (horizontal ? node.IntrinsicSize.Width : node.IntrinsicSize.Height) + Padding(node, horizontal);
+                }
                 else
                 {
                     var children = node.ChildIds.Select(child => nodes[child]).ToArray();
@@ -204,13 +211,16 @@ public static class ReferenceLayoutEngine
 
         private Dictionary<Guid, double> AllocateFill(LayoutNode parent, bool horizontal)
         {
+            var key = (parent.Id, horizontal);
+            if (fillAllocations.TryGetValue(key, out var cached)) return cached;
+            // Inner uses the viewport's resolved size even when the parent scrolls.
             var children = parent.ChildIds.Select(id => nodes[id]).Where(n => !n.OutOfFlow).ToArray();
             var fill = children.Where(n => Dimension(n, horizontal).Mode == LayoutSizeMode.Fill).ToList();
             var budget = Math.Max(0, Inner(parent.Id, horizontal) - Math.Max(0, children.Length - 1) * parent.Gap
                 - children.Where(n => Dimension(n, horizontal).Mode != LayoutSizeMode.Fill).Sum(n => OccupiedSize(n, horizontal)));
             var result = new Dictionary<Guid, double>();
             if (fill.Sum(n => Dimension(n, horizontal).Min) >= budget)
-                return fill.ToDictionary(n => n.Id, n => Dimension(n, horizontal).Min);
+                return fillAllocations[key] = fill.ToDictionary(n => n.Id, n => Dimension(n, horizontal).Min);
             while (fill.Count > 0)
             {
                 // Scale weights first to avoid overflow when several finite weights are very large.
@@ -233,7 +243,7 @@ public static class ReferenceLayoutEngine
                     budget -= value; result[n.Id] = value; fill.Remove(n);
                 }
             }
-            return result;
+            return fillAllocations[key] = result;
         }
 
         private static double Offset(LayoutAlignment alignment, double remaining) => alignment switch

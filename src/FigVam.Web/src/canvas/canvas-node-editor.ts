@@ -70,6 +70,13 @@ export function createCanvasNodeEditor({
     return { model, node, bounds, parentBounds, definitions, inStack: Boolean(parent && parent.kind !== 'Group' && parentLayout !== 'Free') };
   }
 
+  function fixedSize(selected:Target) {
+    return ['widthMode','heightMode'].every(name=>{
+      const value=selected.node.properties[name]??selected.definitions[name]?.defaultValue;
+      return !value||value.type==='enum'&&value.value==='Fixed';
+    });
+  }
+
   function writable() {
     return ['Owner', 'Editor'].includes(getContext().documentRole ?? '');
   }
@@ -88,6 +95,10 @@ export function createCanvasNodeEditor({
     }
     selectedWrapper.dataset.canvasEditable = '';
     if (resizeHandle.parentElement !== selectedWrapper) selectedWrapper.append(resizeHandle);
+    if(selected.node.kind!=='Group'&&!fixedSize(selected)){
+      resizeHandle.remove();
+      return;
+    }
     const tokenSized = ['width', 'height'].filter(name =>
       selected.node.properties[name]?.type === 'token');
     resizeHandle.title = tokenSized.length
@@ -100,6 +111,7 @@ export function createCanvasNodeEditor({
     if (revision === null) return null;
     const selected = target(id);
     if (!selected || (selected.inStack && !(resize && selected.node.kind==='Group')) || !writable() || isEditPending()) return null;
+    if(resize&&selected.node.kind!=='Group'&&!fixedSize(selected))return null;
     const names: Axis[] = resize ? ['width', 'height'] : ['x', 'y'];
     const initial: Edit['initial'] = {};
     for (const name of names) {

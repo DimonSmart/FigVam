@@ -53,12 +53,31 @@ export function PaddingEditor({fields}:{fields:ReadonlyMap<string,FieldPresentat
 function GapRow({entry}:{entry:FieldPresentation}){
   return <div className="padding-gap-row"><span className="padding-gap-icon" aria-hidden="true"><i/><i/></span><PropertyRow entry={entry}/></div>;
 }
+function SizeModeFields({mode,weight,minimum,maximum}:{mode:FieldPresentation;weight?:FieldPresentation;minimum?:FieldPresentation;maximum?:FieldPresentation}){
+  const state=useSyncExternalStore(mode.field.store.subscribe,mode.field.store.getSnapshot);
+  return <section className="size-mode-fields" aria-label={propertyLabel(mode.name)}>
+    <PropertyRow entry={mode}/>
+    {state.raw==='Fill'&&weight&&<PropertyRow entry={weight}/>}
+    {state.raw!=='Fixed'&&<small>{mode.name==='widthMode'?'W':'H'} — сохранённый Fixed-размер. Текущий размер вычисляется автоматически.</small>}
+    <details><summary>{mode.name==='widthMode'?'Ограничения ширины':'Ограничения высоты'}</summary>
+      {minimum&&<PropertyRow entry={minimum}/>}
+      {maximum&&<PropertyRow entry={maximum}/>}
+    </details>
+  </section>;
+}
 export function PropertyFields({entries,inspector}:{entries:FieldPresentation[];inspector:boolean}){
   if(!inspector)return <>{entries.map(entry=><PropertyRow key={entry.name} entry={entry}/>)}</>;
   const fields=new Map(entries.map(entry=>[entry.name,entry])),grouped=new Set<string>(),layout:ReactNode[]=[];
   for(const names of [['x','y'],['width','height']] as const){
     const geometry=names.map(name=>fields.get(name)).filter((entry):entry is FieldPresentation=>!!entry&&isGeometryField(entry.name,entry.field.spec));
     if(geometry.length){geometry.forEach(entry=>grouped.add(entry.name));layout.push(<div key={names[0]} className="node-geometry-row" data-geometry-group={names[0]}>{geometry.map(entry=><PropertyRow key={entry.name} entry={entry}/>)}</div>);}
+  }
+  for(const axis of ['width','height'] as const){
+    const mode=fields.get(axis+'Mode');
+    if(!mode)continue;
+    const suffix=axis==='width'?'Width':'Height',weight=fields.get(axis+'Weight'),minimum=fields.get('min'+suffix),maximum=fields.get('max'+suffix);
+    for(const field of [mode,weight,minimum,maximum])if(field)grouped.add(field.name);
+    layout.push(<SizeModeFields key={mode.name} mode={mode} weight={weight} minimum={minimum} maximum={maximum}/>);
   }
   const hasPadding=paddingProperties.every(name=>fields.has(name));
   const firstPadding=hasPadding?entries.find(entry=>paddingProperties.some(name=>name===entry.name))?.name:null;

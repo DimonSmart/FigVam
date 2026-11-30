@@ -70,7 +70,17 @@ public sealed class McpScreenCaptureProtocolTests
             .StructuredContent!.Value.GetProperty("nodeId").GetGuid();
         var child = await Call("create_node", new { parentId = frame, kind = "Button", properties = new { x = 160, y = 140, text = "Outside" } });
         Assert.NotEqual(true, child.IsError);
-        var scrollRevision = child.StructuredContent!.Value.GetProperty("revision").GetInt64();
+        var auto = await Call("create_node", new { parentId = frame, kind = "Text", properties = new
+            { widthMode = "Fill", heightMode = "Content", text = "Auto", maxWidth = 90 } });
+        Assert.NotEqual(true, auto.IsError);
+        var autoId = auto.StructuredContent!.Value.GetProperty("nodeId").GetGuid();
+        var scrollRevision = auto.StructuredContent!.Value.GetProperty("revision").GetInt64();
+        var layout = await Call("get_screen_layout", new { screenId = scrollScreen, revision = scrollRevision });
+        Assert.NotEqual(true, layout.IsError);
+        var bounds = layout.StructuredContent!.Value.GetProperty("boxes").EnumerateArray()
+            .Single(box => box.GetProperty("objectId").GetGuid() == autoId).GetProperty("bounds");
+        Assert.Equal(90, bounds.GetProperty("width").GetDouble());
+        Assert.Equal(20, bounds.GetProperty("height").GetDouble());
         var scrollCapture = await Call("render_screen", new { screenId = scrollScreen, revision = scrollRevision });
         Assert.NotEqual(true, scrollCapture.IsError);
         Assert.Single(scrollCapture.Content.OfType<ImageContentBlock>());
