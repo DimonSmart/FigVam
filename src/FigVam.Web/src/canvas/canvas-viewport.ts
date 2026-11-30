@@ -11,7 +11,7 @@ interface ViewportOptions {
   getDocumentId: () => string | null;
   getRevision: () => number | null;
   canEditGuides: () => boolean;
-  editGuides: (screenId: string, action: GuideAction, guides: readonly Guide[], revision: number, onAccepted?: () => void) => void;
+  editGuides: (screenId: string, action: GuideAction, guides: readonly Guide[], revision: number, onAccepted?: () => void, onSettled?: () => void) => void;
   onViewportChange: () => void;
   setPresenceCursor: (point: Point | null, screenId: string | null) => void;
 }
@@ -29,14 +29,16 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
   let displayedScreen: string | null = null;
   let settings = {...defaultGridSettings};
   let guideScope:string|null=null;
-  let guideDrag:{id:string;pointer:number;original:number;scope:string;scale:number;revision:number}|null=null;
+  let guideDrag:{guide:Guide;line:HTMLButtonElement;pointer:number;start:number;position:number;scope:string;scale:number;limit:number;revision:number}|null=null;
+  let guideFrame=0;
+  const pendingGuides=new Map<string,Guide>();
   const attemptedMigration=new Map<string,number>();
   const guideElements=new Map<string,HTMLButtonElement>();
   const guideHost=element('canvas-manual-guides');
   const scope=()=>{const documentId=getDocumentId(),screenId=getSelectedScreen();return documentId&&screenId?`figvam:guides:${documentId}:${screenId}`:null;};
   function publishGuides(guides:readonly Guide[]){settings={...settings,guides};chrome.patch({grid:settings});paintGuides();}
-  function submit(action:GuideAction,guides:readonly Guide[],revision=getRevision(),onAccepted?:()=>void){
-    const screen=getScreen();if(screen&&revision!==null&&canEditGuides())editGuides(screen.id,action,guides,revision,onAccepted);
+  function submit(action:GuideAction,guides:readonly Guide[],revision=getRevision(),onAccepted?:()=>void,onSettled?:()=>void){
+    const screen=getScreen();if(screen&&revision!==null&&canEditGuides())editGuides(screen.id,action,guides,revision,onAccepted,onSettled);else onSettled?.();
   }
   function migrateLegacy(key:string,revision:number){
     if(attemptedMigration.get(key)===revision)return;
@@ -59,17 +61,18 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
     });
   }
   function paintGuides(){
+    if(guideDrag)return;
     guideHost.hidden=settings.guidesVisible===false;
     const live=new Set(settings.guides.map(guide=>guide.id));
     for(const [id,line] of guideElements)if(!live.has(id)){line.remove();guideElements.delete(id);}
-    const screen=getScreen();
+    const screen=getScreen(),pending=guideScope?pendingGuides.get(guideScope):undefined;
     for(const guide of settings.guides){
       let line=guideElements.get(guide.id);
       if(!line){line=document.createElement('button');line.type='button';line.className='canvas-manual-guide';line.dataset.guideId=guide.id;line.dataset.axis=guide.axis;guideHost.append(line);guideElements.set(guide.id,line);}
       const limit=screen?(guide.axis==='x'?screen.dimensions.width:screen.dimensions.height):0;
-      const position=guide.position;
+      const position=pending?.id===guide.id?pending.position:guide.position;
       line.hidden=position>limit;
-      line.disabled=!canEditGuides();
+      line.disabled=!canEditGuides()||!!pending;
       line.style[guide.axis==='x'?'left':'top']=position+'px';
       line.title=(guide.axis==='x'?'Вертикальная':'Горизонтальная')+' направляющая: '+position+' (Delete — удалить)';
       line.setAttribute('aria-label',line.title);
@@ -78,40 +81,63 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
   function movedGuide(guide:Guide,position:number):Guide{
     const screen=getScreen();return screen?{...guide,position:clampGuide(position,guide.axis==='x'?screen.dimensions.width:screen.dimensions.height)}:guide;
   }
-  function updateGuide(id:string,position:number){
-    publishGuides(settings.guides.map(guide=>guide.id===id?movedGuide(guide,position):guide));
+  function paintDraggedGuide(current:NonNullable<typeof guideDrag>){
+    current.line.style[current.guide.axis==='x'?'left':'top']=current.position+'px';
   }
-  function addGuide(axis:GuideAxis){const screen=getScreen();if(!screen||settings.guides.length>=128||!canEditGuides())return;
+  function updateDragPosition(current:NonNullable<typeof guideDrag>,event:PointerEvent){
+    const coordinate=current.guide.axis==='x'?event.clientX:event.clientY;
+    current.position=clampGuide(current.guide.position+(coordinate-current.start)/current.scale,current.limit);
+  }
+  function cancelGuideDrag(){
+    const current=guideDrag;guideDrag=null;cancelAnimationFrame(guideFrame);guideFrame=0;
+    if(current?.line.hasPointerCapture(current.pointer))current.line.releasePointerCapture(current.pointer);
+  }
+  function addGuide(axis:GuideAxis){const screen=getScreen();if(!screen||settings.guides.length>=128||!canEditGuides()||guideDrag||guideScope&&pendingGuides.has(guideScope))return;
     const position=(axis==='x'?screen.dimensions.width:screen.dimensions.height)/2;
     const id=crypto.randomUUID();submit('create',[{id,axis,position}],getRevision(),()=>queueMicrotask(()=>guideElements.get(id)?.focus({preventScroll:true})));
   }
   function guideFromEvent(event:Event){const id=event.target instanceof HTMLElement?event.target.closest<HTMLElement>('[data-guide-id]')?.dataset.guideId:undefined;return settings.guides.find(guide=>guide.id===id);}
   guideHost.addEventListener('pointerdown',event=>{
-    const guide=guideFromEvent(event);const revision=getRevision();if(!guide||!event.isPrimary||event.button!==0||event.altKey||!guideScope||!canEditGuides()||revision===null)return;
+    const guide=guideFromEvent(event);const revision=getRevision();if(!guide||guideDrag||!event.isPrimary||event.button!==0||event.altKey||!guideScope||pendingGuides.has(guideScope)||!canEditGuides()||revision===null)return;
     event.preventDefault();event.stopPropagation();const line=guideElements.get(guide.id);if(!line)return;
-    line.focus({preventScroll:true});line.setPointerCapture(event.pointerId);guideDrag={id:guide.id,pointer:event.pointerId,original:guide.position,scope:guideScope,scale:viewport.scale,revision};
+    const screen=getScreen();if(!screen)return;
+    line.focus({preventScroll:true});line.setPointerCapture(event.pointerId);
+    guideDrag={guide,line,pointer:event.pointerId,start:guide.axis==='x'?event.clientX:event.clientY,position:guide.position,scope:guideScope,scale:viewport.scale,limit:guide.axis==='x'?screen.dimensions.width:screen.dimensions.height,revision};
   },{signal});
   guideHost.addEventListener('pointermove',event=>{
-    const current=guideDrag;if(!current||current.pointer!==event.pointerId||current.scope!==guideScope||current.scale!==viewport.scale)return;
-    const guide=settings.guides.find(item=>item.id===current.id);if(!guide)return;
-    const bounds=element('screen-boundary').getBoundingClientRect();const position=guide.axis==='x'?(event.clientX-bounds.left)/viewport.scale:(event.clientY-bounds.top)/viewport.scale;
-    updateGuide(guide.id,position);
+    const current=guideDrag;if(!current||current.pointer!==event.pointerId||current.scope!==guideScope)return;
+    event.stopPropagation();
+    if(current.scale!==viewport.scale){cancelGuideDrag();paintGuides();return;}
+    updateDragPosition(current,event);
+    if(!guideFrame)guideFrame=requestAnimationFrame(()=>{guideFrame=0;if(guideDrag===current)paintDraggedGuide(current);});
   },{signal});
-  function finishGuide(event:PointerEvent,commit:boolean){const current=guideDrag;if(!current||current.pointer!==event.pointerId)return;guideDrag=null;
-    if(current.scope!==guideScope)return;
-    const guide=settings.guides.find(g=>g.id===current.id);
-    publishGuides(getScreen()?.guides??[]);
-    if(commit&&guide&&guide.position!==current.original&&current.scale===viewport.scale)submit('move',[guide],current.revision);
+  function finishGuide(event:PointerEvent,commit:boolean){
+    const current=guideDrag;if(!current||current.pointer!==event.pointerId)return;
+    event.stopPropagation();
+    const valid=commit&&current.scope===guideScope&&current.scale===viewport.scale&&current.revision===getRevision()&&canEditGuides();
+    if(valid)updateDragPosition(current,event);
+    cancelGuideDrag();
+    if(valid&&current.position!==current.guide.position){
+      const guide={...current.guide,position:current.position};
+      pendingGuides.set(current.scope,guide);
+      paintDraggedGuide(current);
+      submit('move',[guide],current.revision,undefined,()=>{
+        if(pendingGuides.get(current.scope)!==guide)return;
+        pendingGuides.delete(current.scope);
+        if(!signal.aborted&&guideScope===current.scope)publishGuides(getScreen()?.guides??[]);
+      });
+    }else paintGuides();
   }
   guideHost.addEventListener('pointerup',event=>finishGuide(event,true),{signal});
   guideHost.addEventListener('pointercancel',event=>finishGuide(event,false),{signal});
   guideHost.addEventListener('lostpointercapture',event=>finishGuide(event,false),{signal});
   guideHost.addEventListener('keydown',event=>{
-    const guide=guideFromEvent(event);if(!guide||!canEditGuides())return;
+    const guide=guideFromEvent(event);if(!guide||!canEditGuides()||guideScope&&pendingGuides.has(guideScope))return;
     const delta=guide.axis==='x'?(event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:0):(event.key==='ArrowUp'?-1:event.key==='ArrowDown'?1:0);
+    if(guideDrag&&event.key!=='Escape'){event.preventDefault();event.stopPropagation();return;}
     if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();event.stopPropagation();submit('delete',[guide]);element('viewport').focus({preventScroll:true});}
     else if(event.key.startsWith('Arrow')){event.preventDefault();event.stopPropagation();if(delta){const moved=movedGuide(guide,guide.position+delta*(event.shiftKey?10:1));if(moved.position!==guide.position)submit('move',[moved]);}}
-    else if(event.key==='Escape'&&guideDrag){event.preventDefault();event.stopPropagation();const current=guideDrag;guideDrag=null;publishGuides(getScreen()?.guides??[]);const line=guideElements.get(current.id);if(line?.hasPointerCapture(current.pointer))line.releasePointerCapture(current.pointer);}
+    else if(event.key==='Escape'&&guideDrag){event.preventDefault();event.stopPropagation();cancelGuideDrag();publishGuides(getScreen()?.guides??[]);}
   },{signal});
 
   function paintViewport() {
@@ -137,7 +163,7 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
 
   function fitScreen() {
     const screen = getScreen();
-    if (!screen) return;
+    if (!screen||guideDrag) return;
     const area = element('viewport'), { width, height } = screen.dimensions;
     if (!area.clientWidth || !area.clientHeight) return;
     const scale = Math.min(width ? (area.clientWidth - 48) / width : 4, height ? (area.clientHeight - 48) / height : 4, 4);
@@ -153,7 +179,7 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
     boundary.hidden = !screen;
     chrome.patch({available:!!screen,canEditGuides:!!screen&&canEditGuides()});
     const nextScope=scope(), revision=getRevision();
-    if(nextScope!==guideScope||guideDrag&&(!canEditGuides()||guideDrag.revision!==revision)){guideDrag=null;guideScope=nextScope;}
+    if(nextScope!==guideScope||guideDrag&&(!canEditGuides()||guideDrag.revision!==revision)){cancelGuideDrag();guideScope=nextScope;}
     if(!guideDrag)publishGuides(screen?.guides??[]);
     if(nextScope&&screen&&revision!==null&&canEditGuides())migrateLegacy(nextScope,revision);
     if (!screen) {
@@ -173,7 +199,7 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
   }
 
   function zoomAt(scale: number, x: number, y: number) {
-    if (!getSelectedScreen()) return;
+    if (!getSelectedScreen()||guideDrag) return;
     const next = Math.max(0.05, Math.min(4, scale));
     const factor = next / viewport.scale;
     viewport.x = x - (x - viewport.x) * factor;
@@ -192,6 +218,7 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
     const { width, height } = entry.contentRect;
     if (width > 0 && height > 0) {
       if (previousWidth > 0 && previousHeight > 0 && displayedScreen) {
+        if(guideDrag)cancelGuideDrag();
         viewport.x += (width - previousWidth) / 2;
         viewport.y += (height - previousHeight) / 2;
         paintViewport();
@@ -208,7 +235,7 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
     zoomAt(viewport.scale * Math.exp(-event.deltaY * 0.001), event.clientX - rect.left, event.clientY - rect.top);
   }, { passive: false, signal });
   canvasArea.addEventListener('keydown', event => {
-    if (!getSelectedScreen() || event.defaultPrevented) return;
+    if (!getSelectedScreen() || event.defaultPrevented || guideDrag) return;
     const moves: Readonly<Partial<Record<string, readonly [number, number]>>> = { ArrowLeft: [30, 0], ArrowRight: [-30, 0], ArrowUp: [0, 30], ArrowDown: [0, -30] };
     const move = moves[event.key];
     if (!move) return;
@@ -216,7 +243,7 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
   }, { signal });
   let drag: { id: number; x: number; y: number } | null = null;
   canvasArea.addEventListener('pointerdown', event => {
-    if (!getSelectedScreen() || event.defaultPrevented || !event.isPrimary || (event.button !== 0 && event.button !== 1)) return;
+    if (guideDrag || !getSelectedScreen() || event.defaultPrevented || !event.isPrimary || (event.button !== 0 && event.button !== 1)) return;
     if (event.button === 0 && !event.altKey && event.target instanceof Element && event.target.closest('[data-visual-node]')) return;
     event.preventDefault();
     canvasArea.focus({ preventScroll: true });
@@ -244,11 +271,12 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
     addGuide,
     setGrid(next: Partial<GridSettings>) {
       if (next.step !== undefined && !validGridStep(next.step)) return;
+      if(next.guidesVisible===false&&guideDrag)cancelGuideDrag();
       settings = {...settings, ...next, guides:settings.guides};
       chrome.patch({grid:settings});
       paintViewport();
     },
     toViewportPoint: (point: Point): Point => ({ x: viewport.x + point.x * viewport.scale, y: viewport.y + point.y * viewport.scale }),
-    dispose() { lifetime.abort(); observer.disconnect(); cancelAnimationFrame(fitFrame); drag = null;guideDrag=null;for(const line of guideElements.values())line.remove();guideElements.clear(); }
+    dispose() { lifetime.abort(); observer.disconnect(); cancelAnimationFrame(fitFrame); drag = null;cancelGuideDrag();pendingGuides.clear();for(const line of guideElements.values())line.remove();guideElements.clear(); }
   };
 }

@@ -413,7 +413,8 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .app-shell .canvas-resize-handle { background: var(--ui-accent); }
 .app-shell .viewport-controls {
   position: absolute; bottom: 18px; right: 17px; z-index: 7;
-  display: flex; gap: 2px; flex-wrap: nowrap; align-items: center;
+  display: flex; gap: 2px; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+  max-width: calc(100% - 34px);
   padding: 4px; background: var(--ui-surface); box-shadow: 0 2px 10px #1b273822;
   border: 1px solid var(--ui-border); border-radius: 9px;
 }

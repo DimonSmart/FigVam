@@ -39,6 +39,14 @@ describe('page mutation controller',()=>{
     expect(f.refresh).toHaveBeenCalledTimes(2);
     expect(f.setBusy).toHaveBeenLastCalledWith(false);
   });
+  it('settles a preview only after confirmed synchronization',async()=>{
+    const f=setup(),settled=vi.fn();f.refresh.mockRejectedValueOnce(new Error('refresh failed'));
+    await f.commands.start('rename-page',{pageId:'p',name:'Renamed'},undefined,undefined,undefined,settled);
+    expect(settled).not.toHaveBeenCalled();
+    await f.retry();
+    expect(settled).toHaveBeenCalledTimes(1);
+    expect(f.send).toHaveBeenCalledTimes(1);
+  });
   it('preserves the original command across a lost response',async()=>{
     const f=setup();f.send.mockRejectedValueOnce(new TypeError('network'));
     await f.commands.start('delete-page',{pageId:'p',expectedRevision:6});

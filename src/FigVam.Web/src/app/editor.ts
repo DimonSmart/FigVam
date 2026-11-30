@@ -423,7 +423,7 @@ const canvasViewport: ReturnType<typeof createCanvasViewport> = createCanvasView
   getDocumentId:()=>documentId,
   getRevision:()=>revisions.revision,
   canEditGuides:()=>canEditDocument(getDocumentRole())&&!documentShell.getSnapshot().pageBusy,
-  editGuides:(screenId,action,guides,expectedRevision,onAccepted)=>{void pageCommand('edit-screen-guides',{screenId,action,guides:[...guides],expectedRevision},undefined,undefined,onAccepted);},
+  editGuides:(screenId,action,guides,expectedRevision,onAccepted,onSettled)=>{void pageCommand('edit-screen-guides',{screenId,action,guides:[...guides],expectedRevision},undefined,undefined,onAccepted,onSettled);},
   onViewportChange: presence.render,
   setPresenceCursor: presence.setCursor
 });

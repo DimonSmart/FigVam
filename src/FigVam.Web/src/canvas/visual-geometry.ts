@@ -1,7 +1,7 @@
 export type GuideAxis = 'x' | 'y';
 export interface Guide { id: string; axis: GuideAxis; position: number }
-export interface GridSettings { visible: boolean; step: number; snap: boolean; snapObjects: boolean; guidesVisible?: boolean; guides: readonly Guide[] }
-export const defaultGridSettings: GridSettings = { visible: false, step: 20, snap: false, snapObjects: false, guidesVisible:true, guides: [] };
+export interface GridSettings { visible: boolean; step: number; snap: boolean; snapObjects: boolean; snapGuides?: boolean; guidesVisible?: boolean; guides: readonly Guide[] }
+export const defaultGridSettings: GridSettings = { visible: false, step: 20, snap: false, snapObjects: false, snapGuides:true, guidesVisible:true, guides: [] };
 export function clampGuide(position:number, limit:number) { return Math.max(0,Math.min(limit,Math.round(position*1000)/1000)); }
 export function decodeGuides(value:unknown): Guide[] {
   if(!Array.isArray(value))return [];
@@ -24,6 +24,15 @@ export function closestSnap(anchors: readonly number[], targets: readonly number
     }
   }
   return best;
+}
+/** Prefer manual guides over object anchors over the grid, regardless of distance. */
+export function prioritizedSnap(anchors: readonly number[], manual: readonly number[], objects: readonly number[], step: number | null, tolerance: number): (Snap & { priority: number }) | null {
+  const manualSnap=closestSnap(anchors,manual,null,tolerance);
+  if(manualSnap)return {...manualSnap,priority:0};
+  const objectSnap=closestSnap(anchors,objects,null,tolerance);
+  if(objectSnap)return {...objectSnap,priority:1};
+  const gridSnap=closestSnap(anchors,[],step,tolerance);
+  return gridSnap?{...gridSnap,priority:2}:null;
 }
 interface Range { min: number; max: number }
 export function proportionalSize(width: number, height: number, dx: number, dy: number, horizontal: Range, vertical: Range): [number, number] | null {

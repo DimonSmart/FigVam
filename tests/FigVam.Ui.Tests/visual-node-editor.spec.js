@@ -920,9 +920,11 @@ test('shadow token can be created, edited, bound, resolved by theme, persisted a
   await show(page, 'design');
   await effects.getByRole('button', { name: 'Изменить привязку токена' }).click();
   await effects.getByRole('button', { name: 'Отвязать токен' }).click();
-  await expect(effects.getByLabel('Drop shadow Blur', { exact: true })).toHaveValue('20');
+  // Design and Preview share the selected theme, so detaching after switching
+  // Preview to Dark preserves the currently resolved Dark value.
+  await expect(effects.getByLabel('Drop shadow Blur', { exact: true })).toHaveValue('32');
   await expect.poll(async () => (await properties()).shadow?.type).toBe('shadow');
-  expect((await properties()).shadow.blurRadius).toBe(20);
+  expect((await properties()).shadow.blurRadius).toBe(32);
 });
 
 
