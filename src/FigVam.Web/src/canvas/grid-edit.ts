@@ -8,14 +8,21 @@ export type TrackChange = {kind:'insert'|'delete';index:number}|{kind:'set';inde
 export function parseTracks(raw:unknown):GridTrack[]{
   if(typeof raw!=='string')return [];
   return raw.split(',').map(part=>{
-    const [mode,value]=part.trim().split(':');
+    const [mode,value]=part.trim().split(':').map(p=>p.trim());
     if(mode==='Content')return {mode,value:0};
     if(mode==='Fixed'||mode==='Fill')return {mode,value:Number(value)};
     throw new Error('Invalid grid track');
   });
 }
+function decimal(value:number):string{
+  const raw=String(value),[mantissa,exponent]=raw.split('e');
+  if(exponent===undefined||mantissa===undefined)return raw;
+  const [whole='',fraction='']=mantissa.split('.');
+  const digits=whole+fraction,point=whole.length+Number(exponent);
+  return point<=0?'0.'+'0'.repeat(-point)+digits:point>=digits.length?digits+'0'.repeat(point-digits.length):digits.slice(0,point)+'.'+digits.slice(point);
+}
 export function serializeTracks(tracks:readonly GridTrack[]):string{
-  return tracks.map(t=>t.mode==='Content'?'Content':t.mode+':'+t.value.toFixed(8).replace(/\.?0+$/,'')).join(', ');
+  return tracks.map(t=>t.mode==='Content'?'Content':t.mode+':'+decimal(t.value)).join(', ');
 }
 export function gridValue(model:CanvasModel,node:CanvasNode,name:string):unknown{
   const v=node.properties[name]??model.kinds.get(node.kind)?.properties[name]?.defaultValue;
@@ -26,9 +33,41 @@ const num=(model:CanvasModel,node:CanvasNode,name:string,fallback:number)=>Numbe
 const number=(value:number)=>({type:'number' as const,value});
 const set=(node:CanvasNode,properties:NodeProperties):NodeEdit=>({action:'set',nodeId:node.id,expectedParentId:node.parentId,properties});
 function children(model:CanvasModel,parent:CanvasNode){return model.orderedNodes.filter(n=>n.parentId===parent.id);}
-function validTrack(t:GridTrack){return t.mode==='Content'||Number.isFinite(t.value)&&t.value<=1000000&&(t.mode==='Fill'?t.value>=0.00000001:t.value>=0);}
+function validTrack(t:GridTrack){return t.mode==='Content'||Number.isFinite(t.value)&&t.value<=1000000&&(t.mode==='Fill'?t.value>0:t.value>=0);}
 export function gridTracks(model:CanvasModel,parent:CanvasNode,axis:GridAxis):GridTrack[]{
   return parseTracks(gridValue(model,parent,names(axis)[0]));
+}
+// Only constrained placement can fail: column-only and automatic children can
+// always obtain additional implicit rows. Geometry remains server-authored.
+function constrainedPlacementFits(model:CanvasModel,parent:CanvasNode,rows:number,columns:number,ops:readonly NodeEdit[]):boolean{
+  const edits=new Map(ops.map(op=>[op.nodeId,op.properties]));
+  const read=(child:CanvasNode,name:string,fallback:number)=>{
+    const edited=edits.get(child.id)?.[name];
+    return edited?.type==='number'?edited.value:num(model,child,name,fallback);
+  };
+  const geometry=model.boxes.get(parent.id);
+  const items=children(model,parent).filter(child=>!geometry?.gridRowBounds||model.boxes.get(child.id)?.gridRow!==undefined)
+    .map(child=>({row:read(child,'gridRow',0),column:read(child,'gridColumn',0),rs:read(child,'gridRowSpan',1),cs:read(child,'gridColumnSpan',1)}));
+  if(items.some(i=>i.row>rows||i.column>columns||i.cs>columns||i.column>0&&i.column+i.cs-1>columns||i.rs<1||i.rs>128||i.cs<1||i.cs>128))return false;
+  const occupied=new Set<number>();
+  const free=(i:typeof items[number],column:number)=>{
+    for(let r=i.row;r<i.row+i.rs;r++)for(let c=column;c<column+i.cs;c++)if(occupied.has(r*128+c-1))return false;
+    return true;
+  };
+  const reserve=(i:typeof items[number],column:number)=>{
+    for(let r=i.row;r<i.row+i.rs;r++)for(let c=column;c<column+i.cs;c++)occupied.add(r*128+c-1);
+  };
+  for(const i of items.filter(i=>i.row>0&&i.column>0)){
+    if(!free(i,i.column))return false;
+    reserve(i,i.column);
+  }
+  for(const i of items.filter(i=>i.row>0&&i.column===0)){
+    let c=1;
+    while(c+i.cs-1<=columns&&!free(i,c))c++;
+    if(c+i.cs-1>columns)return false;
+    reserve(i,c);
+  }
+  return true;
 }
 export function planTrackChange(model:CanvasModel,parent:CanvasNode,axis:GridAxis,change:TrackChange):NodeEdit[]|null{
   if(inheritedLock(model,parent.id))return null;
@@ -70,26 +109,34 @@ export function planTrackChange(model:CanvasModel,parent:CanvasNode,axis:GridAxi
     }
     if(Object.keys(properties).length){if(inheritedLock(model,child.id))return null;ops.push(set(child,properties));}
   }
-  return [set(parent,{[property]:{type:'string',value:serializeTracks(tracks)}}),...ops];
+  const value=serializeTracks(tracks);
+  if(value.length>4096||ops.length>=128)return null;
+  const rows=axis==='row'?tracks.length:gridTracks(model,parent,'row').length;
+  const columns=axis==='column'?tracks.length:gridTracks(model,parent,'column').length;
+  if(!constrainedPlacementFits(model,parent,rows,columns,ops))return null;
+  return [set(parent,{[property]:{type:'string',value}}),...ops];
 }
 export function planTrackResize(model:CanvasModel,parent:CanvasNode,axis:GridAxis,index:number,delta:number):NodeEdit[]|null{
   if(inheritedLock(model,parent.id)||!Number.isFinite(delta))return null;
   const tracks=gridTracks(model,parent,axis),a=tracks[index],b=tracks[index+1];
   if(!a)return null;
   if(a.mode==='Fixed')a.value=Math.max(0,Math.min(1000000,a.value+delta));
-  else if(a.mode==='Fill'&&b?.mode==='Fill'){
+  else if(a.mode==='Fill'&&b?.mode==='Fill'&&gridValue(model,parent,axis==='row'?'heightMode':'widthMode')!=='Content'){
     const box=model.boxes.get(parent.id),bounds=axis==='row'?box?.gridRowBounds:box?.gridColumnBounds;
     const first=bounds?.[index],second=bounds?.[index+1];
     if(!first||!second)return null;
     const size=axis==='row'?first.height:first.width,other=axis==='row'?second.height:second.width;
     const total=size+other,weight=a.value+b.value;
-    if(total<=0||weight<=0.00000002)return null;
-    const min=Math.max(0.00000001,weight-1000000),max=Math.min(1000000,weight-0.00000001);
+    if(total<=0||weight<=0)return null;
+    const epsilon=Math.max(Number.MIN_VALUE,weight*Number.EPSILON);
+    const min=Math.max(epsilon,weight-1000000),max=Math.min(1000000,weight-epsilon);
+    if(min>=max)return null;
     a.value=Math.min(max,Math.max(min,(size+delta)/total*weight));
     b.value=weight-a.value;
   }else return null;
   if(!tracks.every(validTrack))return null;
-  return [set(parent,{[names(axis)[0]]:{type:'string',value:serializeTracks(tracks)}})];
+  const value=serializeTracks(tracks);
+  return value.length<=4096?[set(parent,{[names(axis)[0]]:{type:'string',value}})]:null;
 }
 export function planGridDrop(model:CanvasModel,node:CanvasNode,row:number,column:number):NodeEdit[]|null{
   const parent=model.nodes.get(node.parentId);
@@ -98,14 +145,6 @@ export function planGridDrop(model:CanvasModel,node:CanvasNode,row:number,column
   const rowSpan=num(model,node,'gridRowSpan',1),columnSpan=num(model,node,'gridColumnSpan',1);
   const columns=box?.gridColumnBounds,rows=box?.gridRowBounds;
   if(!columns||!rows||row<1||column<1||row>rows.length||column+columnSpan-1>columns.length||row>128)return null;
-  for(const other of children(model,parent)){
-    if(other.id===node.id)continue;
-    const b=model.boxes.get(other.id);
-    // An actual occupied rectangle (including automatically placed children) is not a drop target.
-    if(b?.gridRow===undefined||b.gridColumn===undefined)continue;
-    if(row<b.gridRow+num(model,other,'gridRowSpan',1)&&b.gridRow<row+rowSpan&&
-      column<b.gridColumn+num(model,other,'gridColumnSpan',1)&&b.gridColumn<column+columnSpan)return null;
-  }
   const ops:NodeEdit[]=[];
   const declared=gridTracks(model,parent,'row');
   if(row>declared.length){
@@ -113,5 +152,6 @@ export function planGridDrop(model:CanvasModel,node:CanvasNode,row:number,column
     while(declared.length<row)declared.push({mode:'Content',value:0});
     ops.push(set(parent,{gridRows:{type:'string',value:serializeTracks(declared)}}));
   }
-  return [...ops,set(node,{gridRow:number(row),gridColumn:number(column)})];
+  ops.push(set(node,{gridRow:number(row),gridColumn:number(column)}));
+  return constrainedPlacementFits(model,parent,declared.length,columns.length,ops)?ops:null;
 }

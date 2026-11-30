@@ -1,4 +1,5 @@
 import { useSyncExternalStore, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { parseTracks, type GridAxis, type TrackChange } from '../canvas/grid-edit';
 import { Button } from './Button';
 import { FieldValue } from './property-value-editor';
 import { isGeometryField, propertyLabel, type ValueField } from './property-value';
@@ -65,13 +66,16 @@ function SizeModeFields({mode,weight,minimum,maximum}:{mode:FieldPresentation;we
     </details>
   </section>;
 }
-import { parseTracks, type GridAxis, type TrackChange } from '../canvas/grid-edit';
 interface GridEditorActions {
   rowCount:number;
   columnCount:number;
   change(axis:GridAxis,change:TrackChange):boolean;
   canChange(axis:GridAxis,change:TrackChange):boolean;
   resetCell():void;
+}
+function GridAutoButton({entry,actions}:{entry:FieldPresentation;actions?:GridEditorActions}){
+  const state=useSyncExternalStore(entry.field.store.subscribe,entry.field.store.getSnapshot);
+  return <Button type="button" disabled={!actions||state.actionsDisabled} onClick={()=>actions?.resetCell()}>Автоматическое размещение</Button>;
 }
 function GridTrackEditor({entry,axis,actions}:{entry:FieldPresentation;axis:GridAxis;actions:GridEditorActions|undefined}){
   const state=useSyncExternalStore(entry.field.store.subscribe,entry.field.store.getSnapshot);
@@ -88,7 +92,7 @@ function GridTrackEditor({entry,axis,actions}:{entry:FieldPresentation;axis:Grid
           onChange={event=>{const mode=event.currentTarget.value as typeof track.mode;actions?.change(axis,{kind:'set',index,track:{mode,value:mode==='Fixed'?100:mode==='Fill'?1:0}});}}>
           <option value="Fixed">Fixed</option><option value="Content">Content</option><option value="Fill">Fill</option>
         </select>
-        {track.mode!=='Content'&&<input key={track.value} type="number" aria-label={title+' '+(index+1)+' размер/вес'} defaultValue={track.value} min={track.mode==='Fill'?0.00000001:0} max={1000000} step="any" disabled={disabled}
+        {track.mode!=='Content'&&<input key={track.value} type="number" aria-label={title+' '+(index+1)+' размер/вес'} defaultValue={track.value} min={0} max={1000000} step="any" disabled={disabled}
           onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();}}
           onBlur={event=>{const value=event.currentTarget.valueAsNumber;if(value!==track.value&&!actions?.change(axis,{kind:'set',index,track:{...track,value}}))event.currentTarget.value=String(track.value);}}/>}
         <Button type="button" aria-label={title+' вставить после '+(index+1)} disabled={disabled||!actions?.canChange(axis,{kind:'insert',index:index+1})} onClick={()=>actions?.change(axis,{kind:'insert',index:index+1})}>+</Button>
@@ -140,7 +144,7 @@ export function PropertyFields({entries,inspector,gridChild=false,gridActions}:{
     if(gridChild)layout.push(<details key="grid-cell" open><summary>Ячейка Grid</summary><small>0 — автоматически. Используется, если родитель имеет компоновку Grid.</small>
       <PropertyRow entry={gridRow}/><PropertyRow entry={gridColumn}/>
       {['gridRowSpan','gridColumnSpan'].map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
-      <Button type="button" disabled={!gridActions} onClick={()=>gridActions?.resetCell()}>Автоматическое размещение</Button>
+      <GridAutoButton entry={gridRow} actions={gridActions}/>
     </details>);
   }
   for(const entry of entries){

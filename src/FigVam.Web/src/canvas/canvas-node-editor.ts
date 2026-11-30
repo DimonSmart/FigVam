@@ -80,8 +80,8 @@ export function createCanvasNodeEditor({
         const scale=getScale();
         const thickness=8/scale;
         Object.assign(handle.style,axis==='row'
-          ?{left:rect.x+'px',top:rect.y+rect.height-thickness/2+'px',width:rect.width+'px',height:thickness+'px',cursor:'ns-resize'}
-          :{left:rect.x+rect.width-thickness/2+'px',top:rect.y+'px',width:thickness+'px',height:rect.height+'px',cursor:'ew-resize'});
+          ?{left:rect.x+'px',top:rect.y+rect.height-thickness/2+'px',width:Math.max(rect.width,20)+'px',height:thickness+'px',cursor:'ns-resize'}
+          :{left:rect.x+rect.width-thickness/2+'px',top:rect.y+'px',width:thickness+'px',height:Math.max(rect.height,20)+'px',cursor:'ew-resize'});
         gridOverlay.append(handle);
       });
     }
@@ -186,7 +186,7 @@ export function createCanvasNodeEditor({
     selectedWrapper = id ? boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(id)}"]`) : null;
     const stack = writable() && selected?.inStack;
     if(gridGesture&&(gridGesture.model!==getModel()||!writable())){finishGrid(false);return;}
-    if(!gridGesture){gridOverlay.remove();if(selected&&gridGeometry(selected.model,selected.node))drawGrid(selected.model,selected.node,writable()&&!isEditPending());}
+    if(!gridGesture){gridOverlay.remove();const model=getModel(),parent=id?model?.nodes.get(id):undefined;if(model&&parent&&gridGeometry(model,parent))drawGrid(model,parent,!!selected&&writable()&&!isEditPending());}
     setHint(stack ? 'Положение слоя задаёт стек. Изменить размер можно в инспекторе, порядок — в дереве слоёв.' : '');
     if (!selectedWrapper || !selected || (stack && selected.node.kind!=='Group') || !writable() || (getContext().selectedIds?.length??0)>1) {
       resizeHandle.remove();

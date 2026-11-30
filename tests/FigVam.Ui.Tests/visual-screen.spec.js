@@ -588,11 +588,12 @@ test('Grid track settings and explicit placement persist and match Preview', asy
   await openScreen(page, documentId);
   await page.locator(`#layers [data-id="${frame}"] > .layer-label`).click();
   const inspector = page.locator('#visual-inspector');
-  const columns = inspector.getByRole('textbox', { name: 'Столбцы Grid', exact: true });
-  await expect(columns).toHaveValue('Fixed:60, Fill:1');
-  await columns.fill('Fixed:80, Fill:1');
+  const columns = inspector.getByRole('spinbutton', { name: 'Столбцы Grid 1 размер/вес', exact: true });
+  await expect(columns).toHaveValue('60');
+  await columns.fill('80');
   await columns.press('Tab');
-  await expect(inspector.getByRole('status')).toHaveText('Свойства сохранены.');
+  await expect.poll(async()=> (await read('document.json')).document.nodes.find(n=>n.id===frame).properties.gridColumns.value).toBe('Fixed:80, Fill:1');
+  await expect(page.locator(`#screen-boundary ${visual(frame)} .canvas-grid-track`)).toHaveCount(4);
   await page.locator(`#layers [data-id="${children[1]}"] > .layer-label`).click();
   const row = inspector.getByRole('spinbutton', { name: 'Строка (0 — авто)', exact: true });
   await row.fill('1');

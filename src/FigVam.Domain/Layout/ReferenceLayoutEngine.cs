@@ -497,18 +497,24 @@ public static class ReferenceLayoutEngine
                     Fail("occupied-grid-cell", child.Id, "GridRow", "No free area in the selected row.");
                 Reserve(child, row, column);
             }
+            var nextRows = new Dictionary<(int Column, int RowSpan, int ColumnSpan), int>();
             foreach (var child in children.Where(n => n.GridColumn > 0 && n.GridRow == 0))
             {
                 var column = child.GridColumn - 1;
-                var row = 0;
+                var key = (column, child.GridRowSpan, child.GridColumnSpan);
+                var row = nextRows.GetValueOrDefault(key);
                 while (!Free(child, row, column)) row++;
                 Reserve(child, row, column);
+                nextRows[key] = row + 1;
             }
+            var cursors = new Dictionary<(int RowSpan, int ColumnSpan), int>();
             foreach (var child in children.Where(n => n.GridColumn == 0 && n.GridRow == 0))
             {
-                var cursor = 0;
+                var key = (child.GridRowSpan, child.GridColumnSpan);
+                var cursor = cursors.GetValueOrDefault(key);
                 while (!Free(child, cursor / columns.Count, cursor % columns.Count)) cursor++;
                 Reserve(child, cursor / columns.Count, cursor % columns.Count);
+                cursors[key] = cursor + 1;
             }
             return grids[parent.Id] = new(columns, rows, cells);
         }
