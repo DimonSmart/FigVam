@@ -32,7 +32,7 @@ const names=(axis:GridAxis)=>axis==='row'?['gridRows','gridRow','gridRowSpan'] a
 const num=(model:CanvasModel,node:CanvasNode,name:string,fallback:number)=>Number(gridValue(model,node,name)??fallback);
 const number=(value:number)=>({type:'number' as const,value});
 const set=(node:CanvasNode,properties:NodeProperties):NodeEdit=>({action:'set',nodeId:node.id,expectedParentId:node.parentId,properties});
-function children(model:CanvasModel,parent:CanvasNode){return model.orderedNodes.filter(n=>n.parentId===parent.id);}
+function children(model:CanvasModel,parent:CanvasNode){return model.orderedNodes.filter(n=>n.parentId===parent.id).map(n=>model.nodes.get(n.id)??n);}
 function validTrack(t:GridTrack){return t.mode==='Content'||Number.isFinite(t.value)&&t.value<=1000000&&(t.mode==='Fill'?t.value>0:t.value>=0);}
 export function gridTracks(model:CanvasModel,parent:CanvasNode,axis:GridAxis):GridTrack[]{
   return parseTracks(gridValue(model,parent,names(axis)[0]));
@@ -122,17 +122,18 @@ export function planTrackResize(model:CanvasModel,parent:CanvasNode,axis:GridAxi
   const tracks=gridTracks(model,parent,axis),original=serializeTracks(tracks),a=tracks[index],b=tracks[index+1];
   if(!a)return null;
   if(a.mode==='Fixed')a.value=Math.max(0,Math.min(1000000,a.value+delta));
-  else if(a.mode==='Fill'&&b?.mode==='Fill'&&gridValue(model,parent,axis==='row'?'heightMode':'widthMode')!=='Content'){
+  else if(a.mode==='Fill'&&b?.mode==='Fill'){
     const box=model.boxes.get(parent.id),bounds=axis==='row'?box?.gridRowBounds:box?.gridColumnBounds;
     const first=bounds?.[index],second=bounds?.[index+1];
     if(!first||!second)return null;
     const size=axis==='row'?first.height:first.width,other=axis==='row'?second.height:second.width;
-    const total=size+other,weight=a.value+b.value;
+    const shared=(axis==='row'?box?.gridRowFillResize:box?.gridColumnFillResize)?.[index];
+    const total=shared??(gridValue(model,parent,axis==='row'?'heightMode':'widthMode')==='Content'?0:size+other),weight=a.value+b.value;
     if(total<=0||weight<=0)return null;
     const epsilon=Math.max(Number.MIN_VALUE,weight*Number.EPSILON);
     const min=Math.max(epsilon,weight-1000000),max=Math.min(1000000,weight-epsilon);
     if(min>=max)return null;
-    a.value=Math.min(max,Math.max(min,(size+delta)/total*weight));
+    a.value=Math.min(max,Math.max(min,a.value+delta/total*weight));
     b.value=weight-a.value;
   }else return null;
   if(!tracks.every(validTrack))return null;

@@ -220,6 +220,6 @@ p { line-height: 1.6; }
 .canvas-grid-track-handle:hover{background:#5389d766}
 .canvas-grid-drop{position:absolute;box-sizing:border-box;pointer-events:none;border:2px solid #3475ce;background:#3475ce33}
 .canvas-grid-drop[data-valid="false"]{border-color:#d23a3a;background:#d23a3a33}
-[data-grid-track]{display:flex;align-items:center;gap:4px;margin:4px 0}
-[data-grid-track] input{min-width:0;width:64px}
-[data-grid-track] select{min-width:0;flex:1}
+#visual-inspector [data-grid-track]{display:flex;align-items:center;gap:4px;margin:4px 0}
+#visual-inspector [data-grid-track] input{min-width:0;width:64px}
+#visual-inspector [data-grid-track] select{min-width:0;flex:1}

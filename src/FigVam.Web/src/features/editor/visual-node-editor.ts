@@ -63,6 +63,16 @@ export function createVisualNodeEditor({
 
   // Each entry owns a captured target and validated snapshots, not DOM references.
   // New input remains editable while a previous snapshot awaits acknowledgement.
+  function gridEditModel():CanvasModel|null {
+    const current=getContext(),drawing=getCanvasModel();
+    if(drawing&&drawing.revision===current.revision)return drawing;
+    // The inspector remains usable for repairing a document whose layout has
+    // diagnostics and therefore no drawable reference boxes.
+    if(!model||resolvedModelKey!==modelKey||current.revision===null||!current.screen||
+      current.documentId!==context.documentId||current.revision!==context.revision||current.screen!==context.screen||current.variantId!==context.variantId)return null;
+    return {screen:current.screen,revision:current.revision,theme:current.theme,nodes:model.nodes,
+      orderedNodes:[...model.nodes.values()],kinds:model.kinds,boxes:new Map(),tokens:model.tokens};
+  }
   function scheduleApply(state:Draft,name:string,field:Field|undefined,immediate=false,previewOnly=false) {
     if(!field||!node)return;
     let entry=automatic.get(state);
@@ -103,7 +113,7 @@ export function createVisualNodeEditor({
       const sent = new Map(entry.fields);
       const properties = Object.fromEntries([...sent].map(([name, item]) => [name, item.value]));
       if(['gridRow','gridColumn','gridRowSpan','gridColumnSpan'].some(name=>Object.hasOwn(properties,name))){
-        const drawing=getCanvasModel(),selected=drawing?.nodes.get(target.nodeId);
+        const drawing=gridEditModel(),selected=drawing?.nodes.get(target.nodeId);
         if(current.documentId!==target.documentId||!drawing||drawing.revision!==current.revision||!selected||!gridPlacementFits(drawing,selected,properties)){
           entry.rejected=true;state.error='Недопустимая область Grid или устаревшая геометрия.';updateControls();continue;
         }
@@ -373,7 +383,7 @@ export function createVisualNodeEditor({
     const drawing=getCanvasModel();
     const geometry=selected?drawing?.boxes.get(selected.id):undefined;
     function plan(axis:GridAxis,change:TrackChange){
-      const current=getCanvasModel(),ctx=getContext(),parent=selected&&current?.nodes.get(selected.id);
+      const current=gridEditModel(),ctx=getContext(),parent=selected&&current?.nodes.get(selected.id);
       if(!current||!parent||ctx.revision!==current.revision||ctx.selection?.id!==parent.id)return null;
       return planTrackChange(current,parent,axis,change);
     }

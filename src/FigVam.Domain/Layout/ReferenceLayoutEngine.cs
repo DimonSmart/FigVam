@@ -27,6 +27,7 @@ public static class ReferenceLayoutEngine
         private readonly Dictionary<Guid, GridPlan> grids = [];
         private readonly Dictionary<(Guid, bool), double[]> gridBases = [];
         private readonly Dictionary<(Guid, bool), double[]> gridLengths = [];
+        private readonly Dictionary<(Guid, bool), double[]> gridFillResize = [];
         private sealed record GridPlan(IReadOnlyList<LayoutDimension> Columns, IReadOnlyList<LayoutDimension> Rows,
             Dictionary<Guid, (int Row, int Column)> Cells);
         private sealed class InvalidLayout : Exception;
@@ -527,6 +528,7 @@ public static class ReferenceLayoutEngine
             var tracks = horizontal ? plan.Columns : plan.Rows;
             var result = tracks.Select(track => track.Mode == LayoutSizeMode.Fixed ? track.Value : 0d).ToArray();
             var intrinsicFill = Dimension(parent, horizontal).Mode == LayoutSizeMode.Content;
+            var resize = new double[tracks.Count];
             foreach (var id in parent.ChildIds.Where(plan.Cells.ContainsKey).OrderBy(id => Span(nodes[id], horizontal)))
             {
                 var child = nodes[id];
@@ -545,8 +547,13 @@ public static class ReferenceLayoutEngine
                 if (deficit <= 0) continue;
                 var weight = flexible.Sum(i => weighted ? tracks[i].Value : 1);
                 foreach (var i in flexible)
+                {
                     result[i] += deficit * (weighted ? tracks[i].Value : 1) / weight;
+                    if (weighted && i + 1 < index + count && tracks[i + 1].Mode == LayoutSizeMode.Fill)
+                        resize[i] += deficit * (tracks[i].Value + tracks[i + 1].Value) / weight;
+                }
             }
+            gridFillResize[key] = resize;
             return gridBases[key] = result;
         }
 
@@ -565,7 +572,11 @@ public static class ReferenceLayoutEngine
                 var scale = fill.Max(i => tracks[i].Value);
                 var weight = fill.Sum(i => tracks[i].Value / scale);
                 foreach (var i in fill)
+                {
                     result[i] += budget * (tracks[i].Value / scale) / weight;
+                    if (i + 1 < tracks.Count && tracks[i + 1].Mode == LayoutSizeMode.Fill)
+                        gridFillResize[key][i] += budget * ((tracks[i].Value + tracks[i + 1].Value) / scale) / weight;
+                }
             }
             foreach (var length in result) Number(length, parent.Id, "GridTrackSize");
             return gridLengths[key] = result;
@@ -670,7 +681,8 @@ public static class ReferenceLayoutEngine
                     rowBounds.Add(new(n.Padding.Left, cursorY, totalWidth, length));
                     cursorY += length + n.GridRowGap;
                 }
-                box = box with { GridColumnBounds = columnBounds, GridRowBounds = rowBounds };
+                box = box with { GridColumnBounds = columnBounds, GridRowBounds = rowBounds,
+                    GridColumnFillResize = gridFillResize[(id, true)], GridRowFillResize = gridFillResize[(id, false)] };
             }
             boxes.Add(box);
             var horizontal = n.Flow == LayoutFlow.Horizontal;

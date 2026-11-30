@@ -41,6 +41,16 @@ describe('Grid editing',()=>{
     expect(planTrackResize(model,parent,'column',2,10)).toBeNull();
     expect(planTrackResize(model,parent,'row',1,10)).toBeNull();
   });
+  it('uses the authoritative shared weight allocation even in a Content grid',()=>{
+    const {model,parent}=fixture();
+    parent.properties.widthMode={type:'enum',value:'Content'};
+    const geometry=model.boxes.get(parent.id)!;
+    geometry.gridColumnFillResize=[0,60,0];
+    const resized=planTrackResize(model,parent,'column',1,10)?.[0]?.properties?.gridColumns;
+    expect(resized).toEqual(text('Fixed:40, Fill:1.5, Fill:1.5'));
+    geometry.gridColumnFillResize=[0,0,0];
+    expect(planTrackResize(model,parent,'column',1,10)).toBeNull();
+  });
   it('rejects overlaps with explicit cells and allows automatic reflow',()=>{
     const {model,child,other}=fixture();
     expect(planGridDrop(model,other,1,2)).toBeNull();

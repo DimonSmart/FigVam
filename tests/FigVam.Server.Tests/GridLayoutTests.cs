@@ -70,6 +70,7 @@ public sealed class GridLayoutTests
         var box = Assert.Single(result.Boxes, b => b.ObjectId == root.Id);
         Assert.Equal(20, box.GridColumnBounds![0].Width);
         Assert.Equal(60, box.GridColumnBounds![1].Width);
+        Assert.Equal(80, box.GridColumnFillResize![0]);
     }
 
     [Fact]

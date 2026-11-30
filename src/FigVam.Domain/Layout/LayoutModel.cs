@@ -60,6 +60,9 @@ public sealed record LayoutBox(Guid ObjectId, LayoutRect Bounds, LayoutRect? Cli
     public double? OriginY { get; init; }
     public IReadOnlyList<LayoutRect>? GridColumnBounds { get; init; }
     public IReadOnlyList<LayoutRect>? GridRowBounds { get; init; }
+    // Weight-distributed length shared by each pair of adjacent Fill tracks.
+    public IReadOnlyList<double>? GridColumnFillResize { get; init; }
+    public IReadOnlyList<double>? GridRowFillResize { get; init; }
     public int? GridColumn { get; init; }
     public int? GridRow { get; init; }
 }
