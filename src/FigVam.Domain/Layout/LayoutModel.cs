@@ -35,6 +35,8 @@ public sealed record LayoutNode(Guid Id, LayoutDimension Width, LayoutDimension 
     // Zero denotes automatic placement; explicit coordinates are one-based.
     public int GridColumn { get; init; }
     public int GridRow { get; init; }
+    public int GridRowSpan { get; init; } = 1;
+    public int GridColumnSpan { get; init; } = 1;
     public LayoutAlignment GridHorizontalAlignment { get; init; }
     public LayoutAlignment GridVerticalAlignment { get; init; }
     public double X { get; init; }

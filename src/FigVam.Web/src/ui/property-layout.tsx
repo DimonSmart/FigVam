@@ -103,9 +103,10 @@ export function PropertyFields({entries,inspector,gridChild=false}:{entries:Fiel
   }
   const gridRow=fields.get('gridRow'),gridColumn=fields.get('gridColumn');
   if(gridRow&&gridColumn){
-    grouped.add('gridRow');grouped.add('gridColumn');
+    grouped.add('gridRow');grouped.add('gridColumn');grouped.add('gridRowSpan');grouped.add('gridColumnSpan');
     if(gridChild)layout.push(<details key="grid-cell" open><summary>Ячейка Grid</summary><small>0 — автоматически. Используется, если родитель имеет компоновку Grid.</small>
       <PropertyRow entry={gridRow}/><PropertyRow entry={gridColumn}/>
+      {['gridRowSpan','gridColumnSpan'].map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
     </details>);
   }
   for(const entry of entries){

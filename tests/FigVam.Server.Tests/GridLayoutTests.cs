@@ -17,6 +17,45 @@ public sealed class GridLayoutTests
     }
 
     [Fact]
+    public void SpansReserveRectanglesAndIncludeGaps()
+    {
+        var a = Node(0, 0) with { GridRow = 1, GridColumn = 1, GridColumnSpan = 2,
+            GridRowSpan = 2, Width = LayoutDimension.Fill(), Height = LayoutDimension.Fill() };
+        var b = Node(10, 10);
+        var root = Node(100, 100, b.Id, a.Id) with
+        {
+            Flow = LayoutFlow.Grid, GridColumns = [LayoutDimension.Fixed(30), LayoutDimension.Fixed(40)],
+            GridRows = [LayoutDimension.Fixed(20)], GridColumnGap = 5, GridRowGap = 3
+        };
+        var result = Calculate(root, a, b);
+        Assert.Equal(new LayoutRect(0, 0, 75, 23), Bounds(result, a));
+        Assert.Equal(new LayoutRect(0, 26, 10, 10), Bounds(result, b));
+        Assert.Contains(Calculate(root, a, b with { GridRow = 1, GridColumn = 2 }).Diagnostics,
+            d => d.Code == "occupied-grid-cell");
+        Assert.Contains(Calculate(root, a with { GridColumn = 2 }, b).Diagnostics,
+            d => d.Code == "invalid-grid-cell");
+        Assert.Contains(Calculate(root, a with { GridRowSpan = 0 }, b).Diagnostics,
+            d => d.Code == "invalid-grid-span");
+    }
+
+    [Fact]
+    public void SpanningContentDistributesDeficitAfterSingleTrackRequirements()
+    {
+        var a = Node(30, 10) with { GridRow = 1, GridColumn = 1 };
+        var b = Node(90, 10) with { GridRow = 2, GridColumn = 1, GridColumnSpan = 2 };
+        var c = Node(0, 10) with { GridRow = 1, GridColumn = 2, Width = LayoutDimension.Fill() };
+        var root = Node(100, 100, b.Id, a.Id, c.Id) with
+        {
+            Flow = LayoutFlow.Grid, Width = LayoutDimension.Content(),
+            GridColumns = [LayoutDimension.Content(), LayoutDimension.Content()],
+            GridRows = [LayoutDimension.Content(), LayoutDimension.Content()], GridColumnGap = 10
+        };
+        var result = Calculate(root, a, b, c);
+        Assert.Equal(90, Bounds(result, root).Width);
+        Assert.Equal(new LayoutRect(65, 0, 25, 10), Bounds(result, c));
+    }
+
+    [Fact]
     public void MixedTracksResizeAndAlignInsideCells()
     {
         var a = Node(20, 10);
