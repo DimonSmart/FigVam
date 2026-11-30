@@ -276,6 +276,7 @@ test('Design and Preview use the server bounds, clipping, typed styling and loca
   const replayLight = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/preview'));
   await light.click();
   expect((await replayLight).postDataJSON().selection.theme).toBe(0);
+  await expect(preview.locator(`${visual(frame)} > .visual-surface`)).toHaveCSS('background-color', 'rgb(211, 239, 224)');
   await expect(preview.locator(visual(label))).toHaveText('<em>Другой датасет</em>');
   const replayDark = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/preview'));
   await dark.click();
