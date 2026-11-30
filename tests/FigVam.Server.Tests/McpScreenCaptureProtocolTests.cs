@@ -153,6 +153,8 @@ public sealed class McpScreenCaptureProtocolTests
         Assert.Contains("Grid", schema.GetProperty("layout").GetProperty("enumValues").EnumerateArray().Select(v => v.GetString()));
         Assert.True(schema.TryGetProperty("gridColumns", out _));
         Assert.True(schema.TryGetProperty("gridRows", out _));
+        Assert.True(schema.TryGetProperty("gridRowSpan", out _));
+        Assert.True(schema.TryGetProperty("gridColumnSpan", out _));
         var invalidGrid = await Call("set_node_properties", new { nodeId = stack, properties = new { gridColumns = "Fill:0" } });
         Assert.True(invalidGrid.IsError == true);
         var configuredGrid = await Call("set_node_properties", new { nodeId = stack, properties = new
@@ -172,5 +174,17 @@ public sealed class McpScreenCaptureProtocolTests
         Assert.NotEqual(true, gridCapture.IsError);
         Assert.Single(gridCapture.Content.OfType<ImageContentBlock>());
         Assert.Equal(gridRevision, (await Call("get_document")).StructuredContent!.Value.GetProperty("revision").GetInt64());
+        Assert.True((await Call("set_node_properties", new { nodeId = children[1], properties = new { gridColumnSpan = 1.5 } })).IsError == true);
+        var span = await Call("set_node_properties", new { nodeId = children[1], properties = new { gridColumnSpan = 2, gridRowSpan = 2 } });
+        Assert.NotEqual(true, span.IsError);
+        var spanRevision = span.StructuredContent!.Value.GetProperty("revision").GetInt64();
+        var spanLayout = await Call("get_screen_layout", new { screenId = distributionScreen, revision = spanRevision });
+        Assert.NotEqual(true, spanLayout.IsError);
+        var spanBoxes = spanLayout.StructuredContent!.Value.GetProperty("boxes").EnumerateArray().ToArray();
+        Assert.Equal(1, spanBoxes.Single(box => box.GetProperty("objectId").GetGuid() == children[1]).GetProperty("gridColumn").GetInt32());
+        Assert.Equal(80d, spanBoxes.Single(box => box.GetProperty("objectId").GetGuid() == children[0]).GetProperty("bounds").GetProperty("y").GetDouble());
+        var spanCapture = await Call("render_screen", new { screenId = distributionScreen, revision = spanRevision });
+        Assert.NotEqual(true, spanCapture.IsError);
+        Assert.Single(spanCapture.Content.OfType<ImageContentBlock>());
     }
 }

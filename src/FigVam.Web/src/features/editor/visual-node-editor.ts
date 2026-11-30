@@ -1,4 +1,4 @@
-import { planTrackChange, type GridAxis, type TrackChange } from '../../canvas/grid-edit';
+import { gridPlacementFits, planTrackChange, type GridAxis, type TrackChange } from '../../canvas/grid-edit';
 import { prepareNodeOperation, type Command, type Body, type NodeEdit } from './node-command';
 import { prepareAssetUpload, classifyCommandFailure, type DocumentCommandOperation, type AssetUploadOperation } from '../../api/document-commands';
 import type { ApiClient } from '../../api/api-client';
@@ -102,6 +102,12 @@ export function createVisualNodeEditor({
       if (current.documentId === target.documentId && !canEdit(current.documentRole)) continue;
       const sent = new Map(entry.fields);
       const properties = Object.fromEntries([...sent].map(([name, item]) => [name, item.value]));
+      if(['gridRow','gridColumn','gridRowSpan','gridColumnSpan'].some(name=>Object.hasOwn(properties,name))){
+        const drawing=getCanvasModel(),selected=drawing?.nodes.get(target.nodeId);
+        if(current.documentId!==target.documentId||!drawing||drawing.revision!==current.revision||!selected||!gridPlacementFits(drawing,selected,properties)){
+          entry.rejected=true;state.error='Недопустимая область Grid или устаревшая геометрия.';updateControls();continue;
+        }
+      }
       const expectedRevision = current.documentId === target.documentId && Number.isSafeInteger(current.revision)
         ? current.revision : target.revision;
       const body = target.variantId
@@ -373,6 +379,7 @@ export function createVisualNodeEditor({
     }
     const gridActions=selected&&state?{
       rowCount:geometry?.gridRowBounds?.length??0,columnCount:geometry?.gridColumnBounds?.length??0,
+      rowSizes:geometry?.gridRowBounds?.map(b=>b.height)??[],columnSizes:geometry?.gridColumnBounds?.map(b=>b.width)??[],
       canChange:(axis:GridAxis,change:TrackChange)=>!!plan(axis,change),
       change:(axis:GridAxis,change:TrackChange)=>{const ops=plan(axis,change),ctx=getContext();return !!ops&&ctx.revision!==null&&editBatch(ops.map(op=>({...op,...(ctx.variantId&&ctx.screen?{variantId:ctx.variantId,screenId:ctx.screen}:{})})),ctx.revision);},
       resetCell:()=>{const ctx=getContext();if(ctx.revision!==null&&ctx.selection?.id===selected.id)editBatch([{action:'set',nodeId:selected.id,expectedParentId:selected.parentId,properties:{gridRow:{type:'number',value:0},gridColumn:{type:'number',value:0}},...(ctx.variantId&&ctx.screen?{variantId:ctx.variantId,screenId:ctx.screen}:{})}],ctx.revision);}

@@ -94,6 +94,7 @@ export function planTrackChange(model:CanvasModel,parent:CanvasNode,axis:GridAxi
     tracks.splice(index,1);
   }
   for(const child of children(model,parent)){
+    if(geometry?.gridRowBounds&&model.boxes.get(child.id)?.gridRow===undefined)continue;
     const start=num(model,child,coordinate,0),size=num(model,child,span,1);
     const properties:NodeProperties={};
     if(change.kind==='delete'){
@@ -138,11 +139,16 @@ export function planTrackResize(model:CanvasModel,parent:CanvasNode,axis:GridAxi
   const value=serializeTracks(tracks);
   return value.length<=4096?[set(parent,{[names(axis)[0]]:{type:'string',value}})]:null;
 }
+export function gridPlacementFits(model:CanvasModel,node:CanvasNode,properties:NodeProperties):boolean{
+  const parent=model.nodes.get(node.parentId);
+  if(!parent||gridValue(model,parent,'layout')!=='Grid')return true;
+  return constrainedPlacementFits(model,parent,gridTracks(model,parent,'row').length,gridTracks(model,parent,'column').length,[set(node,properties)]);
+}
 export function planGridDrop(model:CanvasModel,node:CanvasNode,row:number,column:number):NodeEdit[]|null{
   const parent=model.nodes.get(node.parentId);
   if(!parent||inheritedLock(model,node.id))return null;
   const box=model.boxes.get(parent.id);
-  const rowSpan=num(model,node,'gridRowSpan',1),columnSpan=num(model,node,'gridColumnSpan',1);
+  const columnSpan=num(model,node,'gridColumnSpan',1);
   const columns=box?.gridColumnBounds,rows=box?.gridRowBounds;
   if(!columns||!rows||row<1||column<1||row>rows.length||column+columnSpan-1>columns.length||row>128)return null;
   const ops:NodeEdit[]=[];

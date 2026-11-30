@@ -56,6 +56,39 @@ public sealed class GridLayoutTests
     }
 
     [Fact]
+    public void ContentSizedGridDistributesSpanningDeficitToFillWeights()
+    {
+        var child = Node(100, 10) with { GridColumnSpan = 2 };
+        var root = Node(0, 40, child.Id) with
+        {
+            Flow = LayoutFlow.Grid, Width = LayoutDimension.Content(),
+            GridColumns = [LayoutDimension.Fill(1), LayoutDimension.Fill(3)],
+            GridRows = [LayoutDimension.Fixed(40)], GridColumnGap = 20
+        };
+        var result = Calculate(root, child);
+        Assert.Equal(100, Bounds(result, root).Width);
+        var box = Assert.Single(result.Boxes, b => b.ObjectId == root.Id);
+        Assert.Equal(20, box.GridColumnBounds![0].Width);
+        Assert.Equal(60, box.GridColumnBounds![1].Width);
+    }
+
+    [Fact]
+    public void FirstFreeAreaSearchDoesNotSkipEarlierHolesForSmallerSpans()
+    {
+        var blocked = Node(10, 10) with { GridRow = 1, GridColumn = 2 };
+        var wide = Node(10, 10) with { GridColumnSpan = 2 };
+        var narrow = Node(10, 10);
+        var root = Node(90, 90, wide.Id, narrow.Id, blocked.Id) with
+        {
+            Flow = LayoutFlow.Grid, GridColumns = [LayoutDimension.Fixed(30), LayoutDimension.Fixed(30), LayoutDimension.Fixed(30)],
+            GridRows = [LayoutDimension.Fixed(30)]
+        };
+        var result = Calculate(root, wide, narrow, blocked);
+        Assert.Equal(new LayoutRect(0, 30, 10, 10), Bounds(result, wide));
+        Assert.Equal(new LayoutRect(0, 0, 10, 10), Bounds(result, narrow));
+    }
+
+    [Fact]
     public void MixedTracksResizeAndAlignInsideCells()
     {
         var a = Node(20, 10);

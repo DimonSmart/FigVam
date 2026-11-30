@@ -69,6 +69,8 @@ function SizeModeFields({mode,weight,minimum,maximum}:{mode:FieldPresentation;we
 interface GridEditorActions {
   rowCount:number;
   columnCount:number;
+  rowSizes:number[];
+  columnSizes:number[];
   change(axis:GridAxis,change:TrackChange):boolean;
   canChange(axis:GridAxis,change:TrackChange):boolean;
   resetCell():void;
@@ -89,12 +91,13 @@ function GridTrackEditor({entry,axis,actions}:{entry:FieldPresentation;axis:Grid
       return <div key={index} data-grid-track={axis+'-'+index}>
         <small>{index+1}{index>=declared?' (авто)':''}</small>
         <select aria-label={title+' '+(index+1)+' режим'} value={track.mode} disabled={disabled}
-          onChange={event=>{const mode=event.currentTarget.value as typeof track.mode;actions?.change(axis,{kind:'set',index,track:{mode,value:mode==='Fixed'?100:mode==='Fill'?1:0}});}}>
+          onChange={event=>{const mode=event.currentTarget.value as typeof track.mode;actions?.change(axis,{kind:'set',index,track:{mode,value:mode==='Fixed'?((axis==='row'?actions?.rowSizes:actions?.columnSizes)?.[index]??100):mode==='Fill'?1:0}});}}>
           <option value="Fixed">Fixed</option><option value="Content">Content</option><option value="Fill">Fill</option>
         </select>
         {track.mode!=='Content'&&<input key={track.value} type="number" aria-label={title+' '+(index+1)+' размер/вес'} defaultValue={track.value} min={0} max={1000000} step="any" disabled={disabled}
           onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();}}
           onBlur={event=>{const value=event.currentTarget.valueAsNumber;if(value!==track.value&&!actions?.change(axis,{kind:'set',index,track:{...track,value}}))event.currentTarget.value=String(track.value);}}/>}
+        {index>=declared&&<Button type="button" disabled={disabled||!actions?.canChange(axis,{kind:'set',index,track})} onClick={()=>actions?.change(axis,{kind:'set',index,track})}>Объявить</Button>}
         <Button type="button" aria-label={title+' вставить после '+(index+1)} disabled={disabled||!actions?.canChange(axis,{kind:'insert',index:index+1})} onClick={()=>actions?.change(axis,{kind:'insert',index:index+1})}>+</Button>
         <Button type="button" aria-label={title+' удалить '+(index+1)} disabled={disabled||!actions?.canChange(axis,{kind:'delete',index})} onClick={()=>actions?.change(axis,{kind:'delete',index})}>−</Button>
       </div>;
