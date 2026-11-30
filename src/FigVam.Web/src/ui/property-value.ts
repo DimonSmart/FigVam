@@ -8,6 +8,8 @@ import { rawArray, rawText } from './property-control-contract';
 const labels:Record<string,string> = {
   editorLocked:'Заблокирован', aspectRatioLocked:'Сохранять пропорции', editorGroup:'Группа',
   x: 'X', y: 'Y', width: 'Ширина', height: 'Высота',
+  minWidth: 'Мин. ширина', maxWidth: 'Макс. ширина', minHeight: 'Мин. высота', maxHeight: 'Макс. высота',
+  widthWeight: 'Вес ширины', heightWeight: 'Вес высоты',
   widthMode: 'Режим ширины', heightMode: 'Режим высоты', visible: 'Видимость', opacity: 'Непрозрачность',
   layout: 'Компоновка', paddingTop: 'Отступ сверху', paddingRight: 'Отступ справа',
   paddingBottom: 'Отступ снизу', paddingLeft: 'Отступ слева', gap: 'Между элементами',

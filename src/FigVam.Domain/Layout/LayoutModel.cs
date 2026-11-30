@@ -33,6 +33,7 @@ public sealed record LayoutNode(Guid Id, LayoutDimension Width, LayoutDimension 
     public LayoutAlignment CrossAlignment { get; init; }
     public LayoutOverflow Overflow { get; init; }
     public string? Text { get; init; }
+    public LayoutSize IntrinsicSize { get; init; }
 }
 
 public sealed record LayoutInput(Guid RootId, IReadOnlyList<LayoutNode> Nodes, LayoutSize AvailableSize);

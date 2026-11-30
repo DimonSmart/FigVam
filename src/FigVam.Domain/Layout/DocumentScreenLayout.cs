@@ -31,6 +31,8 @@ public static class DocumentScreenLayout
             var tokens = new DesignTokenResolver(document.Tokens);
             var styles = new DesignStyleResolver(document, profile!);
             var layoutNodes = new List<LayoutNode> { root };
+            var measures = new Dictionary<Guid, PortableContentMeasurement>();
+            var assets = document.Assets.GroupBy(asset => asset.Id).ToDictionary(group => group.Key, group => group.First());
             var visited = new HashSet<Guid> { screen.Id };
             var pending = new Stack<(Guid ParentId, Guid ChildId, int Depth)>();
             AddChildren(root, 0);
@@ -49,7 +51,7 @@ public static class DocumentScreenLayout
                 var source = matches[0];
                 var effective = styles.EffectiveNode(source, theme);
                 var projectedSource = source with { Properties = source.Properties.SetItems(effective) };
-                var node = ProjectNode(projectedSource, profile!, tokens, theme);
+                var node = ProjectNode(projectedSource, profile!, tokens, theme, assets, measures);
                 if (DocumentStructureValidator.ValidateNodeProperties(document, source, profile!, tokens, theme).FirstOrDefault() is { } error)
                     throw Invalid(error.Code, error.ObjectId, error.Property ?? "properties", error.Message);
                 layoutNodes.Add(node);
@@ -64,7 +66,8 @@ public static class DocumentScreenLayout
                 if (visited.Contains(childId) && !owned.Add(childId))
                     throw Invalid("multiple-parents", childId, "childIds", "Each child must occur exactly once.");
 
-            return ReferenceLayoutEngine.Calculate(new(screenId, layoutNodes, size));
+            return ReferenceLayoutEngine.Calculate(new(screenId, layoutNodes, size),
+                (node, width) => measures[node.Id].Measure(width));
 
             void AddChildren(LayoutNode parent, int depth)
             {
@@ -82,7 +85,8 @@ public static class DocumentScreenLayout
         }
     }
 
-    private static LayoutNode ProjectNode(NodeStructure node, INodeProfile profile, DesignTokenResolver tokens, TokenTheme theme)
+    private static LayoutNode ProjectNode(NodeStructure node, INodeProfile profile, DesignTokenResolver tokens, TokenTheme theme,
+        IReadOnlyDictionary<Guid, DocumentAsset> assets, Dictionary<Guid, PortableContentMeasurement> measures)
     {
         if (!profile.IsKnownKind(node.Kind))
             throw Invalid("unknown-node-kind", node.Id, "kind", $"Node kind '{node.Kind}' is not in the profile.");
@@ -102,6 +106,19 @@ public static class DocumentScreenLayout
             Rotation = profile.GetProperty(node.Kind, "rotation") is null ? 0 : Number("rotation"),
             TransformScale = profile.GetProperty(node.Kind, "transformScale") is null ? 1 : Number("transformScale")
         };
+        if (!group && (projected.Width.Mode == LayoutSizeMode.Content || projected.Height.Mode == LayoutSizeMode.Content) &&
+            profile.GetProperty(node.Kind, "layout") is null)
+        {
+            var intrinsic = PortableContentMeasurement.Create(node.Kind, EffectiveValue,
+                new(DefaultNumber("width"), DefaultNumber("height")), assets);
+            if (intrinsic.Text is not null)
+            {
+                measures[node.Id] = intrinsic;
+                projected = projected with { Text = intrinsic.Text, Padding = intrinsic.Padding };
+            }
+            else
+                projected = projected with { IntrinsicSize = intrinsic.Measure(null) };
+        }
         if (profile.GetProperty(node.Kind, "layout") is null)
             return projected;
 
@@ -117,12 +134,24 @@ public static class DocumentScreenLayout
 
         LayoutDimension Size(string property, string modeProperty)
         {
-            if (EffectiveValue(modeProperty) is NodeEnumValue { Value: nameof(LayoutSizeMode.Content) or nameof(LayoutSizeMode.Fill) } mode)
-                throw Invalid("unsupported-size-mode", node.Id, modeProperty, $"Size mode '{mode.Value}' is not supported for screen geometry.");
-            if (Option<LayoutSizeMode>(modeProperty) != LayoutSizeMode.Fixed)
-                throw Invalid("unsupported-size-mode", node.Id, modeProperty, "Screen geometry requires a fixed size.");
-            return LayoutDimension.Fixed(Number(property));
+            var mode = Option<LayoutSizeMode>(modeProperty);
+            var suffix = char.ToUpperInvariant(property[0]) + property[1..];
+            var min = OptionalNumber("min" + suffix, 0);
+            var max = profile.GetProperty(node.Kind, "max" + suffix) is null ? (double?)null : Number("max" + suffix);
+            return mode switch
+            {
+                LayoutSizeMode.Fixed => new(mode, Number(property), min, max),
+                LayoutSizeMode.Content => LayoutDimension.Content(min, max),
+                LayoutSizeMode.Fill => LayoutDimension.Fill(OptionalNumber(property + "Weight", 1), min, max),
+                _ => throw Invalid("unsupported-size-mode", node.Id, modeProperty, "Unknown size mode.")
+            };
         }
+
+        double OptionalNumber(string property, double fallback) =>
+            profile.GetProperty(node.Kind, property) is null ? fallback : Number(property);
+
+        double DefaultNumber(string property) =>
+            profile.GetProperty(node.Kind, property)?.DefaultValue is NodeNumberValue number ? number.Value : 0;
 
         double Number(string property)
         {

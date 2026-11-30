@@ -130,19 +130,75 @@ public sealed class DocumentScreenLayoutTests
         Assert.Equal(new LayoutRect(clipX, clipY, clipWidth, clipHeight), Box(layout, child).Clip);
     }
 
-    [Theory]
-    [InlineData("Fill")]
-    [InlineData("Content")]
-    public void UnsupportedSizeModesDoNotProducePartialGeometry(string mode)
+    [Fact]
+    public void NestedContentAndWeightedFillUseViewportPaddingAndGap()
     {
-        var valid = Node("Text");
-        var invalid = Node("Text", properties: [("heightMode", new NodeEnumValue(mode))]);
-        var result = Calculate(Document([valid.Id, invalid.Id], valid, invalid));
+        var text = Node("Text", properties: [("width", new NodeNumberValue(30)), ("height", new NodeNumberValue(12))]);
+        var content = Node("Frame", [text.Id], ("widthMode", new NodeEnumValue("Content")),
+            ("heightMode", new NodeEnumValue("Content")), ("layout", new NodeEnumValue("Vertical")),
+            ("paddingLeft", new NodeNumberValue(5)), ("paddingRight", new NodeNumberValue(5)));
+        var first = Node("Button", properties: [("widthMode", new NodeEnumValue("Fill")), ("widthWeight", new NodeNumberValue(1))]);
+        var second = Node("Button", properties: [("widthMode", new NodeEnumValue("Fill")), ("widthWeight", new NodeNumberValue(3))]);
+        var root = Node("Frame", [content.Id, first.Id, second.Id], ("width", new NodeNumberValue(260)),
+            ("height", new NodeNumberValue(100)), ("layout", new NodeEnumValue("Horizontal")),
+            ("paddingLeft", new NodeNumberValue(10)), ("paddingRight", new NodeNumberValue(10)),
+            ("gap", new NodeNumberValue(10)), ("overflow", new NodeEnumValue("ScrollHorizontal")));
+        var doc = Document([root.Id], root, content, text, first, second);
+        var result = Calculate(doc);
+        Assert.Empty(result.Diagnostics);
+        Assert.Equal(40, Box(result, content).Bounds.Width);
+        Assert.Equal(45, Box(result, first).Bounds.Width);
+        Assert.Equal(135, Box(result, second).Bounds.Width);
+        var resized = DocumentStructureEditor.SetNodeProperty(doc, root.Id, "width", new NodeNumberValue(340));
+        Assert.Equal(65, Box(Calculate(resized), first).Bounds.Width);
+        Assert.Equal(195, Box(Calculate(resized), second).Bounds.Width);
+        Assert.False(first.Properties.ContainsKey("width"));
+    }
+
+    [Fact]
+    public void TextContentReflowsOnParentResizeAndContentChanges()
+    {
+        var text = Node("Text", properties: [("text", new NodeStringValue("abcdefghij")),
+            ("widthMode", new NodeEnumValue("Fill")), ("heightMode", new NodeEnumValue("Content"))]);
+        var root = Node("Frame", [text.Id], ("width", new NodeNumberValue(120)),
+            ("layout", new NodeEnumValue("Vertical")));
+        var doc = Document([root.Id], root, text);
+        var original = Calculate(doc);
+        Assert.Empty(original.Diagnostics);
+        Assert.Equal(20, Box(original, text).Bounds.Height);
+        var resized = DocumentStructureEditor.SetNodeProperty(doc, root.Id, "width", new NodeNumberValue(40));
+        Assert.True(Box(Calculate(resized), text).Bounds.Height > Box(original, text).Bounds.Height);
+        var updated = DocumentStructureEditor.SetNodeProperty(doc, text.Id, "text", new NodeStringValue(new string('W', 40)));
+        Assert.True(Box(Calculate(updated), text).Bounds.Height > Box(original, text).Bounds.Height);
+        Assert.False(text.Properties.ContainsKey("height"));
+    }
+
+    [Theory]
+    [InlineData("Content", "Fill", "cyclic-constraint")]
+    [InlineData("Fixed", "Fixed", "impossible-constraint")]
+    public void SizeConflictsHaveAddressedDiagnostics(string parentMode, string childMode, string expected)
+    {
+        var child = Node("Frame", properties: [("widthMode", new NodeEnumValue(childMode))]);
+        var parent = Node("Frame", [child.Id], ("widthMode", new NodeEnumValue(parentMode)));
+        if (expected == "impossible-constraint")
+            child = child with { Properties = child.Properties.SetItem("minWidth", new NodeNumberValue(100))
+                .SetItem("maxWidth", new NodeNumberValue(50)) };
+        var result = Calculate(Document([parent.Id], parent, child));
         Assert.Empty(result.Boxes);
-        var diagnostic = Assert.Single(result.Diagnostics);
-        Assert.Equal("unsupported-size-mode", diagnostic.Code);
-        Assert.Equal(invalid.Id, diagnostic.ObjectId);
-        Assert.Equal("heightMode", diagnostic.Property);
+        Assert.Equal(expected, Assert.Single(result.Diagnostics).Code);
+    }
+
+    [Fact]
+    public void FillMinimumAndMaximumRedistributeWithoutChangingProperties()
+    {
+        var a = Node("Button", properties: [("widthMode", new NodeEnumValue("Fill")), ("maxWidth", new NodeNumberValue(30))]);
+        var b = Node("Button", properties: [("widthMode", new NodeEnumValue("Fill")), ("minWidth", new NodeNumberValue(60))]);
+        var parent = Node("Frame", [a.Id, b.Id], ("width", new NodeNumberValue(150)), ("layout", new NodeEnumValue("Horizontal")));
+        var result = Calculate(Document([parent.Id], parent, a, b));
+        Assert.Empty(result.Diagnostics);
+        Assert.Equal(30, Box(result, a).Bounds.Width);
+        Assert.Equal(120, Box(result, b).Bounds.Width);
+        Assert.False(a.Properties.ContainsKey("width"));
     }
 
     [Theory]

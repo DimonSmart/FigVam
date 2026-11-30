@@ -79,7 +79,10 @@ public sealed class VisualNodeProfileTests : IDisposable
         Valid("Image", "fit", new NodeEnumValue("Cover"));
         Invalid("INVALID_PROPERTY_VALUE", "Frame", "width", new NodeNumberValue(-1));
         Invalid("INVALID_PROPERTY_VALUE", "Frame", "gap", new NodeNumberValue(double.NaN));
-        Invalid("INVALID_PROPERTY_VALUE", "Frame", "heightMode", new NodeEnumValue("Fill"));
+        Valid("Frame", "heightMode", new NodeEnumValue("Fill"));
+        Valid("Frame", "widthMode", new NodeEnumValue("Content"));
+        Invalid("INVALID_PROPERTY_VALUE", "Frame", "widthMode", new NodeEnumValue("Unknown"));
+        Invalid("INVALID_PROPERTY_VALUE", "Frame", "heightWeight", new NodeNumberValue(0));
         Invalid("INVALID_PROPERTY_VALUE", "Text", "fontFamily", new NodeStringValue("arial;display:none"));
         Invalid("INVALID_PROPERTY_VALUE", "Text", "fontFamily", new NodeStringValue("Arial\n"));
         Invalid("INVALID_PROPERTY_TYPE", "Button", "enabled", new NodeStringValue("yes"));
