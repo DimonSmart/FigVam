@@ -156,7 +156,7 @@ function ConstraintEditor({fields,actions}:{fields:ReadonlyMap<string,FieldPrese
   const axis=(field:'horizontalConstraint'|'verticalConstraint',active:Anchor)=>{
     const horizontal=field==='horizontalConstraint',choices=constraintChoices[field];
     return <label className="constraint-axis-select"><span>{horizontal?'Горизонталь':'Вертикаль'}</span>
-      <select value={active} disabled={disabled} onChange={event=>actions.change(field,event.currentTarget.value)}>
+      <select aria-label={horizontal?'Горизонталь':'Вертикаль'} value={active} disabled={disabled} onChange={event=>actions.change(field,event.currentTarget.value)}>
         {choices.map(([value,label])=><option key={value} value={value} disabled={unavailable(value)}>{label}</option>)}
       </select>
     </label>;

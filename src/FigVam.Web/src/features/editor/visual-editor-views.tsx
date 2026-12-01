@@ -118,7 +118,7 @@ function VisualActions(p:VisualActionsProps){
     <IconButton ref={trigger} className="selection-actions-trigger" icon={Ellipsis} label="Действия с выделением" aria-haspopup="menu" aria-expanded={Boolean(menu)}
       disabled={!hasMenu} onClick={event=>{if(menu?.source==='trigger'){close();return;}const rect=event.currentTarget.getBoundingClientRect();place(rect.right-232,rect.bottom+4,'trigger');}}/>
     {menu&&<div ref={menuElement} role="menu" aria-label="Действия с выделением" className="selection-context-menu" style={{left:menu.x,top:menu.y}}>
-      {menuActions.map(action=><Button key={action} role="menuitem" onClick={()=>{setMenu(null);p.run(action);}}><span>{actionLabels[action]}</span>{actionShortcuts[action]&&<kbd>{actionShortcuts[action]}</kbd>}</Button>)}
+      {menuActions.map(action=><Button key={action} role="menuitem" aria-label={actionLabels[action]} onClick={()=>{setMenu(null);p.run(action);}}><span>{actionLabels[action]}</span>{actionShortcuts[action]&&<kbd>{actionShortcuts[action]}</kbd>}</Button>)}
       {p.selectionId&&<><div className="selection-menu-id" role="group" aria-label="Идентификатор"><span>ID</span><code title={p.selectionId}>{p.selectionId}</code></div>
         <Button role="menuitem" onClick={()=>{const id=p.selectionId;setMenu(null);if(id)void navigator.clipboard?.writeText(id).catch(()=>{});}}>Копировать ID</Button></>}
       {p.canDelete&&<Button role="menuitem" className="selection-menu-danger" onClick={()=>{setMenu(null);p.remove();}}>Удалить</Button>}

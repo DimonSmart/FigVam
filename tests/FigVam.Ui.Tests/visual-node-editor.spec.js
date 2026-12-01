@@ -1025,8 +1025,8 @@ test('parent constraints diagram and selectors stay synchronized', async ({ page
   await page.locator('#screens button.screen-select').first().click();
   await page.locator(`[role=treeitem][data-id="${nodeId}"]`).press('Enter');
   const constraints = page.locator('#visual-inspector .parent-constraints');
-  const horizontal = constraints.getByLabel('Горизонталь');
-  const vertical = constraints.getByLabel('Вертикаль');
+  const horizontal = constraints.getByRole('combobox', { name: 'Горизонталь', exact: true });
+  const vertical = constraints.getByRole('combobox', { name: 'Вертикаль', exact: true });
   const horizontalDiagram = constraints.getByRole('group', { name: 'Горизонтальная привязка на схеме' });
   const verticalDiagram = constraints.getByRole('group', { name: 'Вертикальная привязка на схеме' });
   const properties = async () => (await readNodes(request, base, screenId)).find(node => node.id === nodeId).properties;
