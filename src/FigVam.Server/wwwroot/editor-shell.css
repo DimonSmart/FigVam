@@ -422,6 +422,35 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   border: 1px solid var(--ui-border); border-radius: 9px;
 }
 .app-shell .viewport-controls button { white-space: nowrap; border-color: transparent; }
+.canvas-snapping-controls { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; }
+.canvas-snap-group {
+  display: flex; align-items: center; gap: 1px; padding: 2px;
+  border: 1px solid var(--ui-border); border-radius: var(--ui-radius);
+  background: var(--ui-muted-surface);
+}
+.canvas-snapping-controls::before {
+  content: ''; order: 1; width: 1px; height: 22px; background: var(--ui-border);
+}
+.canvas-snapping-controls > #guides-visible { order: 2; }
+.app-shell .viewport-controls .canvas-snapping-controls button {
+  display: grid; place-items: center; flex: 0 0 auto;
+  width: var(--ui-control); height: var(--ui-control); min-height: var(--ui-control);
+  padding: 0; border: 1px solid transparent; background: transparent;
+  border-radius: 4px; color: var(--ui-text); outline: none;
+}
+.app-shell .viewport-controls .canvas-snapping-controls button:hover:not(:disabled) {
+  background: var(--ui-hover); border-color: var(--ui-border);
+}
+.app-shell .viewport-controls .canvas-snapping-controls button[aria-pressed=true]:not(:disabled) {
+  background: var(--ui-selected); color: var(--ui-selected-text);
+}
+.app-shell .viewport-controls .canvas-snapping-controls button:focus-visible {
+  outline: 2px solid var(--ui-accent); outline-offset: 1px; z-index: 1;
+}
+.app-shell .viewport-controls .canvas-snapping-controls button:disabled {
+  color: var(--ui-control-disabled-text); outline: none;
+}
+
 .app-shell #zoom-level { min-width: 48px; font-size: 12px; font-weight: 650; color: #34425a; }
 .app-shell .canvas-blank {
   position: absolute; top: 51%; left: 50%; transform: translate(-50%, -50%);
