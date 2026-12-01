@@ -1003,7 +1003,7 @@ label.ui-checkbox-row:has(input:disabled) { cursor: default; }
 
 /* Inspector chrome follows the OS dark scheme while document rendering stays independent. */
 @media (prefers-color-scheme: dark) {
-  .app-shell .properties-sidebar {
+  .app-shell .properties-sidebar, .app-shell .selection-context-menu {
     color-scheme:dark;
     --ui-bg:#181e29; --ui-surface:#202836; --ui-text:#e2e8f4; --ui-muted:#aab6ca;
     --ui-border:#465164; --ui-accent:#a9baff; --ui-selected:#344263;

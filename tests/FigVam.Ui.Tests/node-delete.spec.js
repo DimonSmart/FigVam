@@ -24,8 +24,10 @@ test('compact selection actions hide IDs and open from inspector, tree and canva
  await expect(page.locator('#inspector-selection')).toHaveText('Слой: Parent · Frame');
  await expect(page.locator('#inspector-selection')).not.toContainText('11111111-1111-1111-1111-111111111111');
  await expect(page.getByRole('group',{name:'Выравнивание и распределение'}).getByRole('button')).toHaveCount(8);
+ await page.setViewportSize({width:1200,height:900});
  const sidebar=page.locator('.properties-sidebar');
- expect(await sidebar.evaluate(element=>element.scrollWidth<=element.clientWidth)).toBe(true);
+ await expect(sidebar).toHaveCSS('width','283px');
+ expect(await page.locator('#shell-design').evaluate(element=>element.scrollWidth<=element.clientWidth)).toBe(true);
  await page.emulateMedia({colorScheme:'dark'});
  expect(await sidebar.evaluate(element=>getComputedStyle(element).colorScheme)).toContain('dark');
  await page.emulateMedia({colorScheme:'light'});
@@ -41,6 +43,8 @@ test('compact selection actions hide IDs and open from inspector, tree and canva
  await page.getByRole('treeitem').first().click({button:'right'});
  await expect(page.getByRole('menu',{name:'Действия с выделением'})).toBeVisible();
  await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:'Показать или скрыть инспектор'}).click();
+ await expect(sidebar).toBeHidden();
  await page.locator('#viewport').click({button:'right',position:{x:12,y:12}});
  await expect(page.getByRole('menu',{name:'Действия с выделением'})).toBeVisible();
 });

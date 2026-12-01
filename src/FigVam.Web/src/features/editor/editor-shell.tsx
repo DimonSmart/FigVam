@@ -358,6 +358,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
             </div>
           </div>
         </aside>
+        <views.propertyFields.visualActions.MenuComponent/>
       </div>
       <TokenWorkspace active={tokensMode} views={views}/>
     </div>

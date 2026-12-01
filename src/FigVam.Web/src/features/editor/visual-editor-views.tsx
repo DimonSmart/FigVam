@@ -2,6 +2,7 @@ import { useEffect,useRef,useState,useSyncExternalStore,type ComponentType } fro
 import { FieldValue } from '../../ui/property-value-editor';
 import type { ValueField } from '../../ui/property-value';
 import { createViewModel } from '../../app/view-model';
+import { createPanelStore } from '../../app/panel-store';
 import type { VisualAction } from './visual-tools';
 import { Button } from '../../ui/Button';
 import { IconButton } from '../../ui/IconButton';
@@ -73,59 +74,86 @@ const alignmentActions:readonly {action:VisualAction;icon:LucideIcon}[]=[
 const contextActions:readonly VisualAction[]=['group','ungroup','duplicate-group','copy-group','paste-group','copy','paste','convert-group'];
 const actionShortcuts:Partial<Record<VisualAction,string>>={group:'Ctrl+G',ungroup:'Ctrl+Shift+G','duplicate-group':'Ctrl+D','copy-group':'Ctrl+C','paste-group':'Ctrl+V'};
 interface VisualActionsProps {
-  visible:boolean;available:readonly VisualAction[];selectionId?:string;canDelete:boolean;
+  visible:boolean;available:readonly VisualAction[];selectedIds:readonly string[];canDelete:boolean;
   run(action:VisualAction):void;remove():void;
 }
-function VisualActions(p:VisualActionsProps){
-  const [menu,setMenu]=useState<{x:number;y:number;source:'trigger'|'context'}|null>(null);
-  const trigger=useRef<HTMLButtonElement|null>(null),menuElement=useRef<HTMLDivElement|null>(null);
-  const menuActions=contextActions.filter(action=>p.available.includes(action));
-  const hasMenu=menuActions.length>0||Boolean(p.selectionId)||p.canDelete;
-  const place=(x:number,y:number,source:'trigger'|'context')=>setMenu({x:Math.max(8,Math.min(x,window.innerWidth-248)),y:Math.max(8,Math.min(y,window.innerHeight-340)),source});
-  const close=(restore=false)=>{setMenu(null);if(restore)requestAnimationFrame(()=>trigger.current?.focus());};
-  useEffect(()=>{
-    const key=(event:KeyboardEvent)=>{
-      if(event.key==='Escape'&&menu){event.preventDefault();close(menu.source==='trigger');return;}
-      if(menu&&['ArrowDown','ArrowUp','Home','End'].includes(event.key)){
-        const items=[...menuElement.current?.querySelectorAll<HTMLElement>('[role=menuitem]:not(:disabled)')??[]];
-        if(items.length){
-          event.preventDefault();
-          const current=items.indexOf(document.activeElement as HTMLElement);
-          const next=event.key==='Home'?0:event.key==='End'?items.length-1:event.key==='ArrowDown'?(current+1+items.length)%items.length:(current-1+items.length)%items.length;
-          items[next]?.focus();
+interface SelectionMenuPosition {x:number;y:number;origin:HTMLElement|null}
+function createSelectionActionsModel(){
+  const view=createPanelStore<VisualActionsProps|null>(null);
+  const position=createPanelStore<SelectionMenuPosition|null>(null);
+  const useView=()=>useSyncExternalStore(view.subscribe,view.getSnapshot);
+  const usePosition=()=>useSyncExternalStore(position.subscribe,position.getSnapshot);
+  const hasMenu=(p:VisualActionsProps)=>p.selectedIds.length===1||p.canDelete||contextActions.some(action=>p.available.includes(action));
+  function place(x:number,y:number,origin:HTMLElement|null){
+    position.publish({x:Math.max(8,Math.min(x,window.innerWidth-248)),y:Math.max(8,Math.min(y,window.innerHeight-340)),origin});
+  }
+  function close(restore=false){
+    const origin=position.getSnapshot()?.origin;position.publish(null);
+    if(restore&&origin?.isConnected)requestAnimationFrame(()=>origin.focus({preventScroll:true}));
+  }
+  function Toolbar(){
+    const p=useView(),menu=usePosition();
+    if(!p?.visible)return null;
+    return <section className="visual-actions" aria-label="Визуальное редактирование">
+      <div className="alignment-toolbar" role="group" aria-label="Выравнивание и распределение">
+        {alignmentActions.map(({action,icon})=><IconButton key={action} icon={icon} label={actionLabels[action]} disabled={!p.available.includes(action)} onClick={()=>p.run(action)}/>)}
+      </div>
+      <IconButton className="selection-actions-trigger" icon={Ellipsis} label="Действия с выделением" aria-haspopup="menu" aria-expanded={Boolean(menu)}
+        disabled={!hasMenu(p)} onClick={event=>{if(menu){close();return;}const rect=event.currentTarget.getBoundingClientRect();place(rect.right-232,rect.bottom+4,event.currentTarget);}}/>
+    </section>;
+  }
+  function Menu(){
+    const p=useView(),menu=usePosition(),menuElement=useRef<HTMLDivElement|null>(null);
+    useEffect(()=>{
+      const key=(event:KeyboardEvent)=>{
+        if(event.key==='Escape'&&menu){event.preventDefault();close(true);return;}
+        if(menu&&['ArrowDown','ArrowUp','Home','End'].includes(event.key)){
+          const items=[...menuElement.current?.querySelectorAll<HTMLElement>('[role=menuitem]:not(:disabled)')??[]];
+          if(items.length){
+            event.preventDefault();
+            const current=items.indexOf(document.activeElement as HTMLElement);
+            const next=event.key==='Home'?0:event.key==='End'?items.length-1:event.key==='ArrowDown'?(current+1+items.length)%items.length:(current-1+items.length)%items.length;
+            items[next]?.focus();
+          }
+          return;
         }
-        return;
-      }
-      if(!p.visible||event.defaultPrevented||event.altKey||!(event.ctrlKey||event.metaKey)||(event.target instanceof Element&&event.target.closest('input,textarea,select,[contenteditable=true]')))return;
-      const letter=event.key.toLowerCase();
-      const action=letter==='g'?(event.shiftKey?'ungroup':'group'):letter==='d'?'duplicate-group':letter==='c'?'copy-group':letter==='v'?'paste-group':null;
-      if(action&&p.available.includes(action)){event.preventDefault();p.run(action);}
-    };
-    const context=(event:MouseEvent)=>{
-      if(!p.visible||!hasMenu||!(event.target instanceof Element)||!event.target.closest('#viewport,#layers'))return;
-      event.preventDefault();place(event.clientX,event.clientY,'context');
-    };
-    const pointer=(event:PointerEvent)=>{if(!(event.target instanceof Element)||!event.target.closest('.selection-context-menu,.selection-actions-trigger'))setMenu(null);};
-    document.addEventListener('keydown',key);document.addEventListener('contextmenu',context);document.addEventListener('pointerdown',pointer);
-    return ()=>{document.removeEventListener('keydown',key);document.removeEventListener('contextmenu',context);document.removeEventListener('pointerdown',pointer);};
-  },[p,menu,hasMenu]);
-  useEffect(()=>{if(menu)requestAnimationFrame(()=>menuElement.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus());},[menu]);
-  if(!p.visible)return <section hidden aria-label="Визуальное редактирование"/>;
-  return <section className="visual-actions" aria-label="Визуальное редактирование">
-    <div className="alignment-toolbar" role="group" aria-label="Выравнивание и распределение">
-      {alignmentActions.map(({action,icon})=><IconButton key={action} icon={icon} label={actionLabels[action]} disabled={!p.available.includes(action)} onClick={()=>p.run(action)}/>)}
-    </div>
-    <IconButton ref={trigger} className="selection-actions-trigger" icon={Ellipsis} label="Действия с выделением" aria-haspopup="menu" aria-expanded={Boolean(menu)}
-      disabled={!hasMenu} onClick={event=>{if(menu?.source==='trigger'){close();return;}const rect=event.currentTarget.getBoundingClientRect();place(rect.right-232,rect.bottom+4,'trigger');}}/>
-    {menu&&<div ref={menuElement} role="menu" aria-label="Действия с выделением" className="selection-context-menu" style={{left:menu.x,top:menu.y}}>
-      {menuActions.map(action=><Button key={action} role="menuitem" aria-label={actionLabels[action]} onClick={()=>{setMenu(null);p.run(action);}}><span>{actionLabels[action]}</span>{actionShortcuts[action]&&<kbd>{actionShortcuts[action]}</kbd>}</Button>)}
-      {p.selectionId&&<><div className="selection-menu-id" role="group" aria-label="Идентификатор"><span>ID</span><code title={p.selectionId}>{p.selectionId}</code></div>
-        <Button role="menuitem" onClick={()=>{const id=p.selectionId;setMenu(null);if(id)void navigator.clipboard?.writeText(id).catch(()=>{});}}>Копировать ID</Button></>}
-      {p.canDelete&&<Button role="menuitem" className="selection-menu-danger" onClick={()=>{setMenu(null);p.remove();}}>Удалить</Button>}
-    </div>}
-  </section>;
+        if(!p?.visible||event.defaultPrevented||event.altKey||!(event.ctrlKey||event.metaKey)||(event.target instanceof Element&&event.target.closest('input,textarea,select,[contenteditable=true]')))return;
+        const letter=event.key.toLowerCase();
+        const action=letter==='g'?(event.shiftKey?'ungroup':'group'):letter==='d'?'duplicate-group':letter==='c'?'copy-group':letter==='v'?'paste-group':null;
+        if(action&&p.available.includes(action)){event.preventDefault();p.run(action);}
+      };
+      const context=(event:MouseEvent)=>{
+        if(!p?.visible||!hasMenu(p)||!(event.target instanceof Element))return;
+        const surface=event.target.closest<HTMLElement>('#viewport,#layers');
+        if(!surface)return;
+        // Never offer destructive commands for a different layer than the selection.
+        const layer=event.target.closest<HTMLElement>('[role=treeitem][data-id],[data-visual-node]');
+        const targetId=layer?.dataset.id??layer?.dataset.visualNode;
+        if(targetId&&!p.selectedIds.includes(targetId)){close();return;}
+        event.preventDefault();
+        place(event.clientX,event.clientY,surface.id==='layers'?layer??surface:surface);
+      };
+      const pointer=(event:PointerEvent)=>{if(!(event.target instanceof Element)||!event.target.closest('.selection-context-menu,.selection-actions-trigger'))close();};
+      document.addEventListener('keydown',key);document.addEventListener('contextmenu',context);document.addEventListener('pointerdown',pointer);
+      return ()=>{document.removeEventListener('keydown',key);document.removeEventListener('contextmenu',context);document.removeEventListener('pointerdown',pointer);};
+    },[p,menu]);
+    useEffect(()=>{if(menu)requestAnimationFrame(()=>menuElement.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus());},[menu]);
+    if(!p?.visible||!menu||!hasMenu(p))return null;
+    const selectionId=p.selectedIds.length===1?p.selectedIds[0]:undefined;
+    return <div ref={menuElement} role="menu" aria-label="Действия с выделением" className="selection-context-menu" style={{left:menu.x,top:menu.y}}>
+      {contextActions.filter(action=>p.available.includes(action)).map(action=><Button key={action} role="menuitem" aria-label={actionLabels[action]} onClick={()=>{close(true);p.run(action);}}><span>{actionLabels[action]}</span>{actionShortcuts[action]&&<kbd aria-hidden="true">{actionShortcuts[action]}</kbd>}</Button>)}
+      {selectionId&&<><div className="selection-menu-id" role="group" aria-label="Идентификатор"><span>ID</span><code title={selectionId}>{selectionId}</code></div>
+        <Button role="menuitem" onClick={()=>{close(true);void navigator.clipboard?.writeText(selectionId).catch(()=>{});}}>Копировать ID</Button></>}
+      {p.canDelete&&<Button role="menuitem" className="selection-menu-danger" onClick={()=>{close(true);p.remove();}}>Удалить</Button>}
+    </div>;
+  }
+  return {Component:Toolbar,MenuComponent:Menu,publish(next:VisualActionsProps){
+    const old=view.getSnapshot();
+    if(!next.visible||!old||old.selectedIds.length!==next.selectedIds.length||old.selectedIds.some((id,i)=>id!==next.selectedIds[i]))close();
+    view.publish(next);
+  },clear(){close();view.publish(null);}};
 }
 export interface CommonField {name:string;field:ValueField;mixed:boolean;apply():void}
 function CommonProperty({entry,blocked}:{entry:CommonField;blocked:boolean}){const [open,setOpen]=useState(!entry.mixed);const state=useSyncExternalStore(entry.field.store.subscribe,entry.field.store.getSnapshot);return <div className="node-property"><div>{entry.mixed&&<span className="mixed-value">{entry.field.spec.label}: Mixed</span>}{!open&&<Button disabled={blocked} onClick={()=>setOpen(true)}>Изменить</Button>}</div>{open&&<><FieldValue field={entry.field}/><p role="alert" className="node-property-error">{state.validation.error??''}</p><Button disabled={blocked} onClick={entry.apply}>Применить</Button></>}</div>;}
 function CommonProperties(p:{keyValue:string;fields:CommonField[];visible:boolean;blocked:boolean}){return <section id="common-properties" hidden={!p.visible}><h3>Общие свойства</h3>{p.fields.map(entry=><CommonProperty key={p.keyValue+':'+entry.name} entry={entry} blocked={p.blocked}/>)}</section>;}
-export function createVisualEditorViews(){return {commonProperties:createViewModel(CommonProperties),visualActions:createViewModel(VisualActions),asset:createViewModel(AssetView),palette:createViewModel(PaletteView),inspectorPanel:createViewModel(InspectorView),canvasFeedback:createViewModel(CanvasFeedback)};}
+export function createVisualEditorViews(){return {commonProperties:createViewModel(CommonProperties),visualActions:createSelectionActionsModel(),asset:createViewModel(AssetView),palette:createViewModel(PaletteView),inspectorPanel:createViewModel(InspectorView),canvasFeedback:createViewModel(CanvasFeedback)};}

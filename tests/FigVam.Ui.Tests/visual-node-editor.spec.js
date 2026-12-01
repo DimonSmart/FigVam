@@ -1031,7 +1031,10 @@ test('parent constraints diagram and selectors stay synchronized', async ({ page
   const verticalDiagram = constraints.getByRole('group', { name: 'Вертикальная привязка на схеме' });
   const properties = async () => (await readNodes(request, base, screenId)).find(node => node.id === nodeId).properties;
 
+  await page.setViewportSize({width:1200,height:900});
+  await expect(page.locator('.properties-sidebar')).toHaveCSS('width','283px');
   await expect(constraints).toBeVisible();
+  expect(await constraints.evaluate(element=>element.scrollWidth<=element.clientWidth)).toBe(true);
   await expect(constraints.getByRole('group', { name: 'Режим позиционирования' })).toHaveCount(0);
   await expect(horizontal).toHaveValue('Start');
   await expect(vertical).toHaveValue('Start');

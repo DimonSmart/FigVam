@@ -784,7 +784,7 @@ export function createVisualNodeEditor({
         if(planAction(action,drawing,ids).length)available.push(action);
       }
     }
-    models.visualActions.publish({visible:ids.length>0,available,selectionId:ids.length===1?ids[0]:undefined,
+    models.visualActions.publish({visible:ids.length>0,available,selectedIds:ids,
       canDelete:Boolean(removeSelection)&&!blocked&&ids.length>0&&(!drawing||!ids.some(id=>inheritedLock(drawing,id))),remove:()=>removeSelection?.(),run:action=>{
       const current=getContext(),drawing=getCanvasModel(),ids=current.selectedIds??[];
       if(!drawing||drawing.revision!==current.revision||current.documentId!==context.documentId)return;
