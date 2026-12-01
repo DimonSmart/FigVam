@@ -46,7 +46,7 @@ function constrainedPlacementFits(model:CanvasModel,parent:CanvasNode,rows:numbe
     return edited?.type==='number'?edited.value:num(model,child,name,fallback);
   };
   const geometry=model.boxes.get(parent.id);
-  const items=children(model,parent).filter(child=>!geometry?.gridRowBounds||model.boxes.get(child.id)?.gridRow!==undefined)
+  const items=children(model,parent).filter(child=>gridValue(model,child,'positionMode')!=='Absolute'&&(!geometry?.gridRowBounds||model.boxes.get(child.id)?.gridRow!==undefined))
     .map(child=>({row:read(child,'gridRow',0),column:read(child,'gridColumn',0),rs:read(child,'gridRowSpan',1),cs:read(child,'gridColumnSpan',1)}));
   if(items.some(i=>i.row>rows||i.column>columns||i.cs>columns||i.column>0&&i.column+i.cs-1>columns||i.rs<1||i.rs>128||i.cs<1||i.cs>128))return false;
   const occupied=new Set<number>();
@@ -94,7 +94,7 @@ export function planTrackChange(model:CanvasModel,parent:CanvasNode,axis:GridAxi
     tracks.splice(index,1);
   }
   for(const child of children(model,parent)){
-    if(geometry?.gridRowBounds&&model.boxes.get(child.id)?.gridRow===undefined)continue;
+    if(gridValue(model,child,'positionMode')==='Absolute'||geometry?.gridRowBounds&&model.boxes.get(child.id)?.gridRow===undefined)continue;
     const start=num(model,child,coordinate,0),size=num(model,child,span,1);
     const properties:NodeProperties={};
     if(change.kind==='delete'){
@@ -142,7 +142,7 @@ export function planTrackResize(model:CanvasModel,parent:CanvasNode,axis:GridAxi
 }
 export function gridPlacementFits(model:CanvasModel,node:CanvasNode,properties:NodeProperties):boolean{
   const parent=model.nodes.get(node.parentId);
-  if(!parent||gridValue(model,parent,'layout')!=='Grid')return true;
+  if(!parent||gridValue(model,parent,'layout')!=='Grid'||gridValue(model,node,'positionMode')==='Absolute')return true;
   return constrainedPlacementFits(model,parent,gridTracks(model,parent,'row').length,gridTracks(model,parent,'column').length,[set(node,properties)]);
 }
 export function planGridDrop(model:CanvasModel,node:CanvasNode,row:number,column:number):NodeEdit[]|null{

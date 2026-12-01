@@ -60,6 +60,91 @@ public class ReferenceLayoutTests
     }
 
     [Theory]
+    [InlineData(LayoutAnchor.Start, 17, 17)]
+    [InlineData(LayoutAnchor.End, 97, 197)]
+    [InlineData(LayoutAnchor.Center, 64, 114)]
+    [InlineData(LayoutAnchor.Stretch, 17, 17)]
+    public void AnchorsRecalculateAgainstPaddedParent(LayoutAnchor anchor, double first, double second)
+    {
+        var child = Node(20, 10) with { X = 7, Y = 4, HorizontalAnchor = anchor,
+            VerticalAnchor = LayoutAnchor.End, RightOffset = 13 };
+        var root = Node(140, 80, child.Id) with { Padding = new(10, 5, 16, 8), Overflow = LayoutOverflow.ScrollBoth };
+        var initial = Bounds(Calculate(root, child), child);
+        var resized = Bounds(Calculate(root with { Width = LayoutDimension.Fixed(240) }, child), child);
+        Assert.Equal(first, initial.X);
+        Assert.Equal(second, resized.X);
+        Assert.Equal(58, initial.Y);
+        Assert.Equal(anchor == LayoutAnchor.Stretch ? 94 : 20, initial.Width);
+        Assert.Equal(anchor == LayoutAnchor.Stretch ? 194 : 20, resized.Width);
+        Assert.Equal(initial, Bounds(Calculate(root, child), child));
+    }
+
+    [Theory]
+    [InlineData(LayoutFlow.Horizontal, false)]
+    [InlineData(LayoutFlow.Vertical, false)]
+    [InlineData(LayoutFlow.Horizontal, true)]
+    [InlineData(LayoutFlow.Vertical, true)]
+    [InlineData(LayoutFlow.Grid, false)]
+    public void AbsoluteChildrenDoNotAffectAutoContent(LayoutFlow flow, bool wrap)
+    {
+        var child = Node(20, 10);
+        var overlay = Node(200, 150) with { OutOfFlow = true, X = 50, Y = 30 };
+        var root = Node(children: [child.Id, overlay.Id]) with { Flow = flow, Wrap = wrap,
+            Width = wrap && flow == LayoutFlow.Horizontal ? LayoutDimension.Fixed(100) : LayoutDimension.Content(),
+            Height = wrap && flow == LayoutFlow.Vertical ? LayoutDimension.Fixed(100) : LayoutDimension.Content(),
+            GridColumns = [LayoutDimension.Content()], GridRows = [LayoutDimension.Content()] };
+        var original = Calculate(root with { ChildIds = [child.Id] }, child);
+        var result = Calculate(root, child, overlay);
+        Assert.Equal(Bounds(original, root), Bounds(result, root));
+        Assert.Equal(Bounds(original, child), Bounds(result, child));
+        Assert.Equal(new LayoutRect(50, 30, 200, 150), Bounds(result, overlay));
+        Assert.Null(result.Boxes.Single(box => box.ObjectId == overlay.Id).GridRow);
+    }
+
+    [Fact]
+    public void AllAnchorPairsWorkIndependentlyInNestedScrollingContainers()
+    {
+        foreach (var horizontal in Enum.GetValues<LayoutAnchor>())
+        foreach (var vertical in Enum.GetValues<LayoutAnchor>())
+        {
+            var child = Node(20, 10) with { OutOfFlow = true, HorizontalAnchor = horizontal,
+                VerticalAnchor = vertical, X = 6, Y = 4, RightOffset = 8, BottomOffset = 9,
+                GridRow = 1, GridColumn = 1 };
+            var flow = Node(30, 20) with { GridRow = 1, GridColumn = 1 };
+            var container = Node(100, 80, child.Id, flow.Id) with { X = 10, Y = 15,
+                Flow = LayoutFlow.Grid, Overflow = LayoutOverflow.ScrollBoth, Padding = new(3, 5, 7, 5) };
+            var root = Node(200, 200, container.Id) with { Overflow = LayoutOverflow.Clip };
+            var result = Calculate(root, container, child, flow);
+            var (x, w) = Expected(horizontal, 90, 20, 6, 8);
+            var (y, h) = Expected(vertical, 70, 10, 4, 9);
+            Assert.Equal(new LayoutRect(13 + x, 20 + y, w, h), Bounds(result, child));
+            Assert.Equal(new LayoutRect(13, 20, 30, 20), Bounds(result, flow));
+            var childBox = Assert.Single(result.Boxes, b => b.ObjectId == child.Id);
+            Assert.Null(childBox.GridRow);
+            Assert.Equal(new LayoutRect(10, 15, 100, 80), childBox.Clip);
+            Assert.Equal(new[] { root.Id, container.Id, child.Id, flow.Id }, result.Boxes.Select(b => b.ObjectId));
+        }
+        static (double Position, double Size) Expected(LayoutAnchor anchor, double available, double size, double start, double end) =>
+            anchor switch
+            {
+                LayoutAnchor.End => (available - size - start, size),
+                LayoutAnchor.Center => ((available - size) / 2 + start, size),
+                LayoutAnchor.Stretch => (start, available - start - end),
+                _ => (start, size)
+            };
+    }
+
+    [Fact]
+    public void StretchRejectsIncompatibleLimitsAndFreeContentDependencies()
+    {
+        var child = Node() with { HorizontalAnchor = LayoutAnchor.Stretch, X = 20, RightOffset = 20,
+            Width = LayoutDimension.Fill(min: 80) };
+        var root = Node(100, 100, child.Id);
+        Assert.Equal("impossible-constraint", Assert.Single(Calculate(root, child).Diagnostics).Code);
+        Assert.Equal("cyclic-constraint", Assert.Single(Calculate(root with { Width = LayoutDimension.Content() }, child).Diagnostics).Code);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void WeightedFillDistributesSpaceAfterFixedSizesPaddingAndGap(bool horizontal)

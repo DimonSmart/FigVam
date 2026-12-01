@@ -223,3 +223,8 @@ p { line-height: 1.6; }
 #visual-inspector [data-grid-track]{display:flex;align-items:center;gap:4px;margin:4px 0}
 #visual-inspector [data-grid-track] input{min-width:0;width:64px}
 #visual-inspector [data-grid-track] select{min-width:0;flex:1}
+
+.parent-constraints { display:grid; gap:.35rem; padding:.45rem; border:1px solid var(--ui-base-border); border-radius:6px; }
+.parent-constraints [role=group] { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:.25rem; }
+.parent-constraints button { min-width:0; padding:.25rem; }
+.parent-constraints button[aria-pressed=true] { outline:2px solid var(--ui-base-accent); outline-offset:-2px; font-weight:700; }

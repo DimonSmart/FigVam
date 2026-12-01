@@ -239,7 +239,7 @@ public sealed class VisualNodeProfile : INodeProfile
     }.Select(kind => kind with
     {
         Properties = kind.Properties.Where(entry => kind.Kind != "Group" ||
-            entry.Key is "x" or "y" or "rotation" or "transformScale" or "visible" or "editorLocked" or "gridRow" or "gridColumn" or "gridRowSpan" or "gridColumnSpan")
+            entry.Key is "x" or "y" or "rotation" or "transformScale" or "visible" or "editorLocked" or "gridRow" or "gridColumn" or "gridRowSpan" or "gridColumnSpan" or "positionMode" or "horizontalConstraint" or "verticalConstraint" or "rightOffset" or "bottomOffset")
             .ToDictionary(entry => entry.Key, entry => TokenizedProperty(entry.Key, entry.Value))
             .ToFrozenDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal)
     }).ToArray());
@@ -390,6 +390,11 @@ public sealed class VisualNodeProfile : INodeProfile
             ("visible", Boolean(true)),
             ("editorLocked", Boolean(false)),
             ("aspectRatioLocked", Boolean(false)),
+            ("positionMode", Options(LayoutPosition.Auto, LayoutPosition.Absolute)),
+            ("horizontalConstraint", Options(LayoutAnchor.Start, LayoutAnchor.End, LayoutAnchor.Center, LayoutAnchor.Stretch)),
+            ("verticalConstraint", Options(LayoutAnchor.Start, LayoutAnchor.End, LayoutAnchor.Center, LayoutAnchor.Stretch)),
+            ("rightOffset", Number(0, -MaxGeometry, MaxGeometry)),
+            ("bottomOffset", Number(0, -MaxGeometry, MaxGeometry)),
             ("gridRow", GridIndex()),
             ("gridColumn", GridIndex()),
             ("gridRowSpan", GridSpan()),

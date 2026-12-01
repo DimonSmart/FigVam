@@ -10,6 +10,7 @@ const labels:Record<string,string> = {
   x: 'X', y: 'Y', width: 'Ширина', height: 'Высота',
   minWidth: 'Мин. ширина', maxWidth: 'Макс. ширина', minHeight: 'Мин. высота', maxHeight: 'Макс. высота',
   widthWeight: 'Вес ширины', heightWeight: 'Вес высоты',
+  positionMode: 'Позиционирование', horizontalConstraint: 'Горизонтальная привязка', verticalConstraint: 'Вертикальная привязка', rightOffset: 'Отступ справа', bottomOffset: 'Отступ снизу',
   widthMode: 'Режим ширины', heightMode: 'Режим высоты', visible: 'Видимость', opacity: 'Непрозрачность',
   layout: 'Компоновка', paddingTop: 'Отступ сверху', paddingRight: 'Отступ справа',
   paddingBottom: 'Отступ снизу', paddingLeft: 'Отступ слева', gap: 'Между элементами', layoutWrap: 'Перенос элементов', lineGap: 'Между рядами',

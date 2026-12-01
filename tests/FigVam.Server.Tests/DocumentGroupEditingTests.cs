@@ -106,6 +106,29 @@ public sealed class DocumentGroupEditingTests
     }
 
     [Fact]
+    public void GroupingAndUngroupingAnchoredAbsoluteChildrenPreservesVisualBounds()
+    {
+        var a = Frame(12, 8, 30, 20);
+        a = a with { Properties = a.Properties.Add("positionMode", new NodeEnumValue("Absolute"))
+            .Add("horizontalConstraint", new NodeEnumValue("End")) };
+        var b = Frame(10, 15, 20, 20);
+        b = b with { Properties = b.Properties.Add("positionMode", new NodeEnumValue("Absolute")) };
+        var parent = Frame(10, 10, 400, 200);
+        parent = parent with { ChildIds = [a.Id, b.Id], Properties = parent.Properties
+            .Add("layout", new NodeEnumValue("Horizontal")).Add("paddingLeft", new NodeNumberValue(8)) };
+        var doc = Make(parent) with { Nodes = [parent, a, b] };
+        var expectedA = Box(doc, a.Id).Bounds;
+        var expectedB = Box(doc, b.Id).Bounds;
+        var id = Guid.NewGuid();
+        var grouped = Edit(doc, "group", id, a.Id, b.Id);
+        Assert.Equal(expectedA, Box(grouped, a.Id).Bounds);
+        Assert.Equal(expectedB, Box(grouped, b.Id).Bounds);
+        var ungrouped = Edit(grouped, "ungroup", id);
+        Assert.Equal(expectedA, Box(ungrouped, a.Id).Bounds);
+        Assert.Equal(expectedB, Box(ungrouped, b.Id).Bounds);
+    }
+
+    [Fact]
     public void StackTreatsGroupAsOneItemAndCanUngroup()
     {
         var a = Frame(0, 0); var b = Frame(0, 0); var c = Frame(0, 0);

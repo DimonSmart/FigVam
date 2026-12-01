@@ -103,6 +103,14 @@ public static class DocumentScreenLayout
             X = Number("x"),
             Y = Number("y"),
             IsGroup = group,
+            OutOfFlow = profile.GetProperty(node.Kind, "positionMode") is not null &&
+                Option<LayoutPosition>("positionMode") == LayoutPosition.Absolute,
+            HorizontalAnchor = profile.GetProperty(node.Kind, "horizontalConstraint") is null
+                ? LayoutAnchor.Start : Option<LayoutAnchor>("horizontalConstraint"),
+            VerticalAnchor = profile.GetProperty(node.Kind, "verticalConstraint") is null
+                ? LayoutAnchor.Start : Option<LayoutAnchor>("verticalConstraint"),
+            RightOffset = OptionalNumber("rightOffset", 0),
+            BottomOffset = OptionalNumber("bottomOffset", 0),
             GridRow = (int)OptionalNumber("gridRow", 0),
             GridColumn = (int)OptionalNumber("gridColumn", 0),
             GridRowSpan = (int)OptionalNumber("gridRowSpan", 1),

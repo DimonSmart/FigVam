@@ -26,6 +26,26 @@ public sealed class DocumentScreenLayoutTests
     }
 
     [Fact]
+    public void AbsoluteOverlayUsesDocumentPropertiesAndResizesWithPaddedParent()
+    {
+        var flow = Node("Button", properties: [("width", new NodeNumberValue(40)), ("height", new NodeNumberValue(20))]);
+        var overlay = Node("Button", properties: [("positionMode", new NodeEnumValue("Absolute")),
+            ("horizontalConstraint", new NodeEnumValue("Stretch")), ("verticalConstraint", new NodeEnumValue("End")),
+            ("x", new NodeNumberValue(8)), ("y", new NodeNumberValue(6)), ("rightOffset", new NodeNumberValue(12)),
+            ("height", new NodeNumberValue(20))]);
+        var parent = Node("Frame", [flow.Id, overlay.Id], ("layout", new NodeEnumValue("Horizontal")),
+            ("width", new NodeNumberValue(160)), ("height", new NodeNumberValue(100)),
+            ("paddingLeft", new NodeNumberValue(10)), ("paddingRight", new NodeNumberValue(10)),
+            ("paddingTop", new NodeNumberValue(4)), ("paddingBottom", new NodeNumberValue(6)));
+        var document = Document([parent.Id], parent, flow, overlay);
+        Assert.Equal(new LayoutRect(10, 4, 40, 20), Box(Calculate(document), flow).Bounds);
+        Assert.Equal(new LayoutRect(18, 68, 120, 20), Box(Calculate(document), overlay).Bounds);
+        var resized = DocumentStructureEditor.SetNodeProperties(document, parent.Id,
+            [new("width", new NodeNumberValue(200)), new("height", new NodeNumberValue(130))]);
+        Assert.Equal(new LayoutRect(18, 98, 160, 20), Box(Calculate(resized), overlay).Bounds);
+    }
+
+    [Fact]
     public void NestedStacksUseBothAlignmentsPaddingGapAndCurrentParentSize()
     {
         var first = Node("Text", properties: [("width", new NodeNumberValue(20)), ("height", new NodeNumberValue(10)), ("x", new NodeNumberValue(900))]);

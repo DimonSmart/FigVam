@@ -1,4 +1,5 @@
-import { gridPlacementFits, planTrackChange, type GridAxis, type TrackChange } from '../../canvas/grid-edit';
+import { anchor, automaticParent, positioned, planConstraintChange, type ConstraintField } from '../../canvas/parent-constraints';
+import { gridValue, gridPlacementFits, planTrackChange, type GridAxis, type TrackChange } from '../../canvas/grid-edit';
 import { prepareNodeOperation, type Command, type Body, type NodeEdit } from './node-command';
 import { prepareAssetUpload, classifyCommandFailure, type DocumentCommandOperation, type AssetUploadOperation } from '../../api/document-commands';
 import type { ApiClient } from '../../api/api-client';
@@ -394,7 +395,26 @@ export function createVisualNodeEditor({
       change:(axis:GridAxis,change:TrackChange)=>{const ops=plan(axis,change),ctx=getContext();return !!ops&&ctx.revision!==null&&editBatch(ops.map(op=>({...op,...(ctx.variantId&&ctx.screen?{variantId:ctx.variantId,screenId:ctx.screen}:{})})),ctx.revision);},
       resetCell:()=>{const ctx=getContext();if(ctx.revision!==null&&ctx.selection?.id===selected.id)editBatch([{action:'set',nodeId:selected.id,expectedParentId:selected.parentId,properties:{gridRow:{type:'number',value:0},gridColumn:{type:'number',value:0}},...(ctx.variantId&&ctx.screen?{variantId:ctx.variantId,screenId:ctx.screen}:{})}],ctx.revision);}
     }:undefined;
-    view.publish({entries,inspector:prefix==='visual-property',gridChild:!!gridParentLayout&&'value' in gridParentLayout&&gridParentLayout.value==='Grid',gridActions});
+    const constraintModel=selected?gridEditModel():null;
+    const constraintNode=selected&&constraintModel?.nodes.get(selected.id);
+    const constraintActions=constraintNode&&constraintModel?{
+      automaticParent:automaticParent(constraintModel,constraintNode),positioned:positioned(constraintModel,constraintNode),
+      absolute:gridValue(constraintModel,constraintNode,'positionMode')==='Absolute',
+      horizontal:anchor(constraintModel,constraintNode,true),vertical:anchor(constraintModel,constraintNode,false),
+      group:constraintNode.kind==='Group',groupParent:constraintModel.nodes.get(constraintNode.parentId)?.kind==='Group',
+      change:(field:ConstraintField,value:string)=>{
+        const current=gridEditModel(),ctx=getContext(),n=current?.nodes.get(constraintNode.id);
+        if(!current||!n||ctx.selection?.id!==n.id||ctx.revision!==current.revision||inheritedLock(current,n.id))return false;
+        const properties=planConstraintChange(current,n,field,value);
+        if(!properties)return false;
+        if(field==='positionMode'&&value==='Auto'&&gridValue(current,current.nodes.get(n.parentId)??n,'layout')==='Grid'){
+          properties.gridRow={type:'number',value:0};properties.gridColumn={type:'number',value:0};
+        }
+        return editBatch([{action:'set',nodeId:n.id,expectedParentId:n.parentId,properties,
+          ...(ctx.variantId&&ctx.screen?{variantId:ctx.variantId,screenId:ctx.screen}:{})}],current.revision);
+      }
+    }:undefined;
+    view.publish({entries,inspector:prefix==='visual-property',gridChild:!!gridParentLayout&&'value' in gridParentLayout&&gridParentLayout.value==='Grid'&&!constraintActions?.absolute,gridActions,constraintActions});
     return fields;
   }
 
@@ -406,6 +426,9 @@ export function createVisualNodeEditor({
 
   function isFixedAxis(axis:string){
     const mode=inspectorFields.get(axis+'Mode')?.read();
+    const a=inspectorFields.get(axis==='width'?'horizontalConstraint':'verticalConstraint')?.read();
+    const drawing=gridEditModel();
+    if(a==='Stretch'&&drawing&&node&&positioned(drawing,node))return false;
     return mode===undefined||mode==='Fixed';
   }
 
