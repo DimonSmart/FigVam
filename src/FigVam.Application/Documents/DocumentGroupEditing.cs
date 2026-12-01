@@ -86,7 +86,39 @@ public static class DocumentGroupEditing
             double Number(NodeStructure n, string property, double fallback = 0) =>
                 Value(n, property) is NodeNumberValue number ? number.Value : fallback;
             bool free = parentId == screenId || nodes[parentId].Kind == "Group" ||
-                Value(nodes[parentId], "layout") is not NodeEnumValue { Value: "Horizontal" or "Vertical" };
+                Value(nodes[parentId], "layout") is not NodeEnumValue { Value: "Horizontal" or "Vertical" or "Grid" };
+            bool Absolute(NodeStructure n) => Value(n, "positionMode") is NodeEnumValue { Value: "Absolute" };
+            bool Anchored(NodeStructure n) =>
+                Value(n, "horizontalConstraint") is NodeEnumValue { Value: not "Start" } ||
+                Value(n, "verticalConstraint") is NodeEnumValue { Value: not "Start" };
+            double Padding(string property)
+            {
+                if (parentId == screenId || nodes[parentId].Kind == "Group") return 0;
+                return Value(nodes[parentId], property) switch
+                {
+                    NodeNumberValue number => number.Value,
+                    NodeTokenValue reference => DesignTokenValidator.Resolve(document.Tokens, reference.TokenId, TokenTheme.Light).Value switch
+                    {
+                        DimensionValue dimension => dimension.Value,
+                        SpacingValue spacing => spacing.Value,
+                        _ => 0
+                    },
+                    _ => 0
+                };
+            }
+            Dictionary<Guid, LayoutBox>? CurrentBoxes()
+            {
+                var projected = variant is null ? document : document with
+                {
+                    Nodes = document.Nodes.Select(n => n with
+                    {
+                        Properties = n.Properties.SetItems(variant.Overrides.Where(o => o.NodeId == n.Id)
+                            .Select(o => KeyValuePair.Create(o.Property, o.Value)))
+                    }).ToArray()
+                };
+                var layout = DocumentScreenLayout.Calculate(projected, screenId, profile);
+                return layout.IsSuccess ? layout.Boxes.ToDictionary(b => b.ObjectId) : null;
+            }
             var values = new Dictionary<Guid, Dictionary<string, NodePropertyValue>>();
             void Set(Guid id, string property, NodePropertyValue value)
             {
@@ -99,39 +131,64 @@ public static class DocumentGroupEditing
             if (grouping)
             {
                 var positions = children.ToDictionary(n => n.Id, n => (X: Number(n, "x"), Y: Number(n, "y")));
-                if (!free)
+                if (!free || children.Any(Anchored))
                 {
-                    // Preserve the existing stack arrangement inside the new free group.
-                    var projected = variant is null ? document : document with
-                    {
-                        Nodes = document.Nodes.Select(n => n with
-                        {
-                            Properties = n.Properties.SetItems(variant.Overrides.Where(o => o.NodeId == n.Id)
-                                .Select(o => KeyValuePair.Create(o.Property, o.Value)))
-                        }).ToArray()
-                    };
-                    var layout = DocumentScreenLayout.Calculate(projected, screenId, profile);
-                    if (layout.Diagnostics.Count != 0) return new("INVALID_LAYOUT_CONTEXT");
-                    var boxes = layout.Boxes.ToDictionary(b => b.ObjectId);
-                    var parent = boxes[parentId].Bounds;
+                    var boxes = CurrentBoxes();
+                    if (boxes is null) return new("INVALID_LAYOUT_CONTEXT");
+                    var parent = boxes[parentId];
+                    var originX = parent.Bounds.X + (parent.OriginX ?? 0) + Padding("paddingLeft");
+                    var originY = parent.Bounds.Y + (parent.OriginY ?? 0) + Padding("paddingTop");
                     foreach (var child in children)
                     {
                         var box = boxes[child.Id];
-                        positions[child.Id] = (box.Bounds.X + (box.OriginX ?? 0) - parent.X,
-                            box.Bounds.Y + (box.OriginY ?? 0) - parent.Y);
+                        positions[child.Id] = (box.Bounds.X + (box.OriginX ?? 0) - originX,
+                            box.Bounds.Y + (box.OriginY ?? 0) - originY);
+                        if (child.Kind != "Group")
+                        {
+                            // A new Group has no independent fixed extent from which to
+                            // resolve stretch/Fill; freeze the current affected dimensions.
+                            foreach (var (axis, constraint, size) in new[]
+                            {
+                                ("width", "horizontalConstraint", box.Bounds.Width),
+                                ("height", "verticalConstraint", box.Bounds.Height)
+                            })
+                            {
+                                if (Value(child, constraint) is NodeEnumValue { Value: "Stretch" } ||
+                                    Value(child, axis + "Mode") is NodeEnumValue { Value: "Fill" or "Content" })
+                                {
+                                    Set(child.Id, axis + "Mode", new NodeEnumValue("Fixed"));
+                                    N(child.Id, axis, size);
+                                }
+                            }
+                        }
                     }
                 }
+                if (!free && children.All(Absolute))
+                    Set(groupId, "positionMode", new NodeEnumValue("Absolute"));
                 var x = positions.Values.Min(p => p.X); var y = positions.Values.Min(p => p.Y);
                 N(groupId, "x", x); N(groupId, "y", y);
                 foreach (var child in children)
                 {
                     N(child.Id, "x", positions[child.Id].X - x);
                     N(child.Id, "y", positions[child.Id].Y - y);
+                    if (Anchored(child))
+                    {
+                        Set(child.Id, "horizontalConstraint", new NodeEnumValue("Start"));
+                        Set(child.Id, "verticalConstraint", new NodeEnumValue("Start"));
+                    }
                 }
             }
             else
             {
                 var x = Number(group, "x"); var y = Number(group, "y");
+                if (Anchored(group) && (free || Absolute(group)))
+                {
+                    var boxes = CurrentBoxes();
+                    if (boxes is null) return new("INVALID_LAYOUT_CONTEXT");
+                    var parent = boxes[parentId]; var box = boxes[group.Id];
+                    x = box.Bounds.X + (box.OriginX ?? 0) - parent.Bounds.X - (parent.OriginX ?? 0) - Padding("paddingLeft");
+                    y = box.Bounds.Y + (box.OriginY ?? 0) - parent.Bounds.Y - (parent.OriginY ?? 0) - Padding("paddingTop");
+                }
                 var rotation = Number(group, "rotation");
                 var scale = Number(group, "transformScale", 1);
                 var angle = rotation * Math.PI / 180;
@@ -141,6 +198,8 @@ public static class DocumentGroupEditing
                     var cx = Number(child, "x"); var cy = Number(child, "y");
                     N(child.Id, "x", x + c * cx - s * cy);
                     N(child.Id, "y", y + s * cx + c * cy);
+                    if (!free)
+                        Set(child.Id, "positionMode", new NodeEnumValue(Absolute(group) ? "Absolute" : "Auto"));
                     if (rotation != 0) N(child.Id, "rotation", rotation + Number(child, "rotation"));
                     if (scale != 1) N(child.Id, "transformScale", scale * Number(child, "transformScale", 1));
                     if (Value(group, "visible") is NodeBooleanValue { Value: false })
