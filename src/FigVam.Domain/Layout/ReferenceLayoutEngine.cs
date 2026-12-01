@@ -802,6 +802,8 @@ public static class ReferenceLayoutEngine
                     SplitterBounds = isHorizontal
                         ? new(n.Padding.Left + split.First, n.Padding.Top, split.Thickness, Inner(id, false))
                         : new(n.Padding.Left, n.Padding.Top + split.First, Inner(id, true), split.Thickness),
+                    SplitAvailableLength = split.First + split.Second,
+                    SplitActualRatio = split.First + split.Second > 0 ? split.First / (split.First + split.Second) : n.SplitRatio,
                     SplitMinimumRatio = split.MinRatio,
                     SplitMaximumRatio = split.MaxRatio
                 };

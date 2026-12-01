@@ -75,6 +75,8 @@ public sealed record LayoutBox(Guid ObjectId, LayoutRect Bounds, LayoutRect? Cli
     public IReadOnlyList<double>? GridRowFillResize { get; init; }
     // Container-local separator geometry and permitted first-panel shares.
     public LayoutRect? SplitterBounds { get; init; }
+    public double? SplitAvailableLength { get; init; }
+    public double? SplitActualRatio { get; init; }
     public double? SplitMinimumRatio { get; init; }
     public double? SplitMaximumRatio { get; init; }
     public int? GridColumn { get; init; }

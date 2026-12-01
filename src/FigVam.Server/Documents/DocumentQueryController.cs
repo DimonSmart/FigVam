@@ -42,19 +42,28 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries) :
     public async Task<IActionResult> ScreenLayout(Guid documentId, Guid screenId, CancellationToken ct,
         [FromQuery] long? revision, [FromQuery] int offset = 0, [FromQuery] int limit = 100,
         [FromQuery] double? previewWidth = null, [FromQuery] double? previewHeight = null,
-        [FromQuery] Guid? variantId = null, [FromQuery] Guid? datasetId = null, [FromQuery] TokenTheme theme = TokenTheme.Light)
+        [FromQuery] Guid? variantId = null, [FromQuery] Guid? datasetId = null, [FromQuery] TokenTheme theme = TokenTheme.Light,
+        [FromQuery] string? splitRatios = null)
     {
         if (Request.Query.TryGetValue("revision", out var revisions) && (revisions.Count != 1 || revision is null))
             return BadRequest(ApiErrors.Create(400, "INVALID_REVISION"));
         if (previewWidth.HasValue != previewHeight.HasValue || Request.Query.Any(parameter =>
-                !new[] { "revision", "offset", "limit", "previewWidth", "previewHeight", "variantId", "datasetId", "theme" }
+                !new[] { "revision", "offset", "limit", "previewWidth", "previewHeight", "variantId", "datasetId", "theme", "splitRatios" }
                     .Contains(parameter.Key, StringComparer.OrdinalIgnoreCase) ||
                 parameter.Value.Count != 1))
             return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
         var viewport = previewWidth is { } width && previewHeight is { } height
             ? new FigVam.Domain.Documents.ScreenDimensions(width, height) : null;
+        Dictionary<Guid, double>? ratios = null;
+        if (splitRatios is not null)
+        {
+            if (splitRatios.Length > 4096) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+            try { ratios = System.Text.Json.JsonSerializer.Deserialize<Dictionary<Guid, double>>(splitRatios); }
+            catch (System.Text.Json.JsonException) { return BadRequest(ApiErrors.Create(400, "INVALID_QUERY")); }
+            if (ratios is null) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+        }
         var result = await queries.ReadScreenLayoutAsync(documentId,
-            new(screenId, revision, offset, limit, viewport, variantId, datasetId, theme), User.GetDocumentActor(), ct);
+            new(screenId, revision, offset, limit, viewport, variantId, datasetId, theme) { SplitRatios = ratios }, User.GetDocumentActor(), ct);
         if (result.Response is { } response) return Ok(response);
         var status = result.Code switch { "FORBIDDEN" => 403, "REVISION_UNAVAILABLE" or "DOCUMENT_NOT_FOUND" or
             "SCREEN_NOT_FOUND" or "SCREEN_VARIANT_NOT_FOUND" or "DATASET_NOT_FOUND" => 404, _ => 400 };
