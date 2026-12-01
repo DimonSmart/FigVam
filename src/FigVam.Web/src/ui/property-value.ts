@@ -14,6 +14,7 @@ const labels:Record<string,string> = {
   widthMode: 'Режим ширины', heightMode: 'Режим высоты', visible: 'Видимость', opacity: 'Непрозрачность',
   layout: 'Компоновка', paddingTop: 'Отступ сверху', paddingRight: 'Отступ справа',
   paddingBottom: 'Отступ снизу', paddingLeft: 'Отступ слева', gap: 'Между элементами', layoutWrap: 'Перенос элементов', lineGap: 'Между рядами',
+  splitOrientation: 'Ориентация Split', splitRatio: 'Пропорция панелей', splitterThickness: 'Толщина разделителя', splitterColor: 'Цвет разделителя',
   gridColumns: 'Столбцы Grid', gridRows: 'Строки Grid', gridColumnGap: 'Между столбцами', gridRowGap: 'Между строками',
   gridRow: 'Строка (0 — авто)', gridColumn: 'Столбец (0 — авто)',
   gridRowSpan: 'Занимаемые строки', gridColumnSpan: 'Занимаемые столбцы',

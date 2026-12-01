@@ -106,6 +106,7 @@ function GridTrackEditor({entry,axis,actions}:{entry:FieldPresentation;axis:Grid
     <Button type="button" disabled={disabled||!actions?.canChange(axis,{kind:'insert',index:0})} onClick={()=>actions?.change(axis,{kind:'insert',index:0})}>Добавить в начало</Button>
   </section>;
 }
+const splitFields=['splitOrientation','splitRatio','splitterThickness','splitterColor'] as const;
 const gridFields=['gridColumns','gridRows','gridColumnGap','gridRowGap','gridHorizontalAlignment','gridVerticalAlignment'] as const;
 function WrapLayoutFields({layout,wrap,lineGap,fields,gridActions}:{layout:FieldPresentation;wrap:FieldPresentation;lineGap:FieldPresentation;fields:ReadonlyMap<string,FieldPresentation>;gridActions?:GridEditorActions}){
   const flow=useSyncExternalStore(layout.field.store.subscribe,layout.field.store.getSnapshot);
@@ -118,7 +119,11 @@ function WrapLayoutFields({layout,wrap,lineGap,fields,gridActions}:{layout:Field
       {gridFields.slice(2).map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
       <small>Количество записей определяет число дорожек. Дополнительные строки создаются автоматически.</small>
     </section>}
-    {flow.raw!=='Grid'&&['mainAlignment','crossAlignment'].map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
+    {flow.raw==='Split'&&<section aria-label="Split Layout">
+      {splitFields.map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
+      <small>Добавьте две дочерние панели Frame. Их размеры управляются разделителем.</small>
+    </section>}
+    {flow.raw!=='Grid'&&flow.raw!=='Split'&&['mainAlignment','crossAlignment'].map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
   </>;
 }
 interface ConstraintActions {
@@ -148,30 +153,34 @@ function ConstraintEditor({fields,actions}:{fields:ReadonlyMap<string,FieldPrese
     </>}
   </section>;
 }
-export function PropertyFields({entries,inspector,gridChild=false,gridActions,constraintActions}:{entries:FieldPresentation[];inspector:boolean;gridChild?:boolean;gridActions?:GridEditorActions;constraintActions?:ConstraintActions}){
+export function PropertyFields({entries,inspector,gridChild=false,splitChild=false,gridActions,constraintActions}:{entries:FieldPresentation[];inspector:boolean;gridChild?:boolean;splitChild?:boolean;gridActions?:GridEditorActions;constraintActions?:ConstraintActions}){
   if(!inspector)return <>{entries.map(entry=><PropertyRow key={entry.name} entry={entry}/>)}</>;
   const fields=new Map(entries.map(entry=>[entry.name,entry])),grouped=new Set<string>(),layout:ReactNode[]=[];
   if(constraintActions&&fields.has('positionMode')){
     ['positionMode','horizontalConstraint','verticalConstraint','rightOffset','bottomOffset'].forEach(name=>grouped.add(name));
-    layout.push(<ConstraintEditor key="constraints" fields={fields} actions={constraintActions}/>);
+    if(!splitChild)layout.push(<ConstraintEditor key="constraints" fields={fields} actions={constraintActions}/>);
   }
   for(const names of [['x','y'],['width','height']] as const){
     const geometry=names.map(name=>fields.get(name)).filter((entry):entry is FieldPresentation=>!!entry&&isGeometryField(entry.name,entry.field.spec));
-    if(geometry.length){geometry.forEach(entry=>grouped.add(entry.name));layout.push(<div key={names[0]} className="node-geometry-row" data-geometry-group={names[0]}>{geometry.map(entry=><PropertyRow key={entry.name} entry={entry} displayLabel={entry.name==='x'&&constraintActions?.positioned&&constraintActions.horizontal==='End'?'Right':entry.name==='y'&&constraintActions?.positioned&&constraintActions.vertical==='End'?'Bottom':entry.name==='x'&&constraintActions?.positioned&&constraintActions.horizontal==='Center'?'Center X':entry.name==='y'&&constraintActions?.positioned&&constraintActions.vertical==='Center'?'Center Y':undefined}/>)}</div>);}
+    if(geometry.length){geometry.forEach(entry=>grouped.add(entry.name));if(splitChild)continue;layout.push(<div key={names[0]} className="node-geometry-row" data-geometry-group={names[0]}>{geometry.map(entry=><PropertyRow key={entry.name} entry={entry} displayLabel={entry.name==='x'&&constraintActions?.positioned&&constraintActions.horizontal==='End'?'Right':entry.name==='y'&&constraintActions?.positioned&&constraintActions.vertical==='End'?'Bottom':entry.name==='x'&&constraintActions?.positioned&&constraintActions.horizontal==='Center'?'Center X':entry.name==='y'&&constraintActions?.positioned&&constraintActions.vertical==='Center'?'Center Y':undefined}/>)}</div>);}
   }
   for(const axis of ['width','height'] as const){
     const mode=fields.get(axis+'Mode');
     if(!mode)continue;
     const suffix=axis==='width'?'Width':'Height',weight=fields.get(axis+'Weight'),minimum=fields.get('min'+suffix),maximum=fields.get('max'+suffix);
     for(const field of [mode,weight,minimum,maximum])if(field)grouped.add(field.name);
-    layout.push(<SizeModeFields key={mode.name} mode={mode} weight={weight} minimum={minimum} maximum={maximum}/>);
+    if(splitChild)layout.push(<details key={mode.name}><summary>{axis==='width'?'Ограничения ширины':'Ограничения высоты'}</summary>
+      {minimum&&<PropertyRow entry={minimum}/>}
+      {maximum&&<PropertyRow entry={maximum}/>}
+    </details>);
+    else layout.push(<SizeModeFields key={mode.name} mode={mode} weight={weight} minimum={minimum} maximum={maximum}/>);
   }
   const hasPadding=paddingProperties.every(name=>fields.has(name));
   const firstPadding=hasPadding?entries.find(entry=>paddingProperties.some(name=>name===entry.name))?.name:null;
   if(hasPadding){paddingProperties.forEach(name=>grouped.add(name));if(fields.has('gap'))grouped.add('gap');}
   const flow=fields.get('layout'),wrap=fields.get('layoutWrap'),lineGap=fields.get('lineGap');
   if(flow&&wrap&&lineGap){grouped.add(flow.name);grouped.add(wrap.name);grouped.add(lineGap.name);
-    for(const name of [...gridFields,'mainAlignment','crossAlignment'])grouped.add(name);
+    for(const name of [...gridFields,...splitFields,'mainAlignment','crossAlignment'])grouped.add(name);
   }
   const gridRow=fields.get('gridRow'),gridColumn=fields.get('gridColumn');
   if(gridRow&&gridColumn){

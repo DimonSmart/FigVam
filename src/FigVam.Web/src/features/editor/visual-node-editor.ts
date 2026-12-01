@@ -414,7 +414,7 @@ export function createVisualNodeEditor({
           ...(ctx.variantId&&ctx.screen?{variantId:ctx.variantId,screenId:ctx.screen}:{})}],current.revision);
       }
     }:undefined;
-    view.publish({entries,inspector:prefix==='visual-property',gridChild:!!gridParentLayout&&'value' in gridParentLayout&&gridParentLayout.value==='Grid'&&!constraintActions?.absolute,gridActions,constraintActions});
+    view.publish({entries,inspector:prefix==='visual-property',splitChild:!!gridParentLayout&&'value' in gridParentLayout&&gridParentLayout.value==='Split',gridChild:!!gridParentLayout&&'value' in gridParentLayout&&gridParentLayout.value==='Grid'&&!constraintActions?.absolute,gridActions,constraintActions});
     return fields;
   }
 

@@ -1,4 +1,5 @@
 import { renderLine, renderIcon } from './graphics';
+import { bindPreviewSplitter, previewSplitterInteraction } from './split-interaction';
 import { resolveTokenValue, resolvePropertyToken } from '../core/tokens/token-resolution.js';
 import type { NodePropertyValue, ResolvableValue, Theme, TokenMap } from '../core/tokens/token-model';
 import type { Bounds, CanvasNode, CanvasKind, LayoutBox, NodeProperties, PropertyDefinitions } from './canvas-model';
@@ -16,6 +17,7 @@ interface RenderOptions {
   trigger?(id: string, event: number): void;
   getDemo?(id: string, fallback: DemoValue): DemoValue;
   setDemo?(id: string, value: DemoValue): void;
+  setSplit?(id: string, ratio: number): void;
 }
 type Property = (name: string) => NodePropertyValue | null | undefined;
 type Reporter = (name: string, message: string) => void;
@@ -560,6 +562,36 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       }
     }
     if (kind.canContainChildren) wrapper.append(childHost);
+    if (box.splitterBounds) {
+      const rect = box.splitterBounds, splitHorizontal = value('splitOrientation') !== 'Vertical';
+      const handle = document.createElement('div'), paint = document.createElement('div');
+      handle.className = 'visual-splitter';
+      handle.dataset.splitter = id;
+      const hitWidth = splitHorizontal ? Math.max(8, rect.width) : rect.width;
+      const hitHeight = splitHorizontal ? rect.height : Math.max(8, rect.height);
+      Object.assign(handle.style, {position:'absolute', left:px(rect.x-(hitWidth-rect.width)/2),
+        top:px(rect.y-(hitHeight-rect.height)/2), width:px(hitWidth),height:px(hitHeight),
+        zIndex:'1',pointerEvents:'auto',touchAction:'none',cursor:splitHorizontal?'ew-resize':'ns-resize'});
+      Object.assign(paint.style, {position:'absolute',left:px((hitWidth-rect.width)/2),top:px((hitHeight-rect.height)/2),
+        width:px(rect.width),height:px(rect.height),pointerEvents:'none'});
+      const raw = property('splitterColor'), rgba = raw && color(raw, tokens, theme);
+      if (rgba) paint.style.backgroundColor = rgba;
+      else report('splitterColor','Не удалось разрешить цвет разделителя.');
+      handle.append(paint);
+      handle.setAttribute('role','separator');
+      handle.setAttribute('aria-label',node.name ? node.name+' splitter' : 'Splitter');
+      handle.setAttribute('aria-orientation',splitHorizontal?'vertical':'horizontal');
+      handle.setAttribute('aria-valuemin',String((box.splitMinimumRatio??0)*100));
+      handle.setAttribute('aria-valuemax',String((box.splitMaximumRatio??1)*100));
+      handle.setAttribute('aria-valuenow',String((box.splitActualRatio??0.5)*100));
+      if (options.preview && options.setSplit) {
+        handle.tabIndex=0;
+        const change=options.setSplit;
+        const stored=value('splitRatio');
+        bindPreviewSplitter(handle,{box,horizontal:splitHorizontal,savedRatio:finite(stored)?stored:0.5,change:ratio=>change(id,ratio)});
+      }
+      wrapper.append(handle);
+    }
     elements.set(id, kind.canContainChildren ? childHost : wrapper);
   }
   return { root, images };
@@ -619,6 +651,15 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
       } else if (before.tagName !== 'IMG' && before.textContent !== after.textContent)
         before.textContent = after.textContent;
     }
+    const oldSplitter = current.querySelector<HTMLElement>(':scope > .visual-splitter');
+    const newSplitter = target.querySelector<HTMLElement>(':scope > .visual-splitter');
+    if (oldSplitter && newSplitter) {
+      attributes(oldSplitter,newSplitter);
+      const oldPaint=oldSplitter.firstElementChild, newPaint=newSplitter.firstElementChild;
+      if(oldPaint instanceof HTMLElement && newPaint instanceof HTMLElement) attributes(oldPaint,newPaint);
+      bindPreviewSplitter(oldSplitter,previewSplitterInteraction(newSplitter));
+    } else if (oldSplitter) oldSplitter.remove();
+    else if (newSplitter) current.append(newSplitter);
     const beforeChildren = current.querySelector<HTMLElement>(':scope > .visual-children');
     const afterChildren = target.querySelector<HTMLElement>(':scope > .visual-children');
     if (beforeChildren && afterChildren) {
