@@ -701,3 +701,62 @@ test('absolute and parent constraints preserve bounds and respond to parent resi
   await command('set-node-properties',{nodeId:stack,properties:{width:number(180)}});
   await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual({...original,x:original.x+50,width:original.width+20});
 });
+
+test('nested splitters resize atomically in Design and independently in Preview', async ({page,request}) => {
+  const {screen,frame,layout,command} = await openCanvas(page,request);
+  // Reuse an existing empty location on the screen, not an existing container.
+  await command('set-node-properties',{nodeId:frame,properties:{x:number(0),y:number(0),width:number(1),height:number(1),overflow:option('Clip')}});
+  const outer=randomUUID(),left=randomUUID(),right=randomUUID(),top=randomUUID(),bottom=randomUUID(),label=randomUUID();
+  const add= (nodeId,parentId,kind,properties) => command('add-node',{nodeId,parentId,kind,properties});
+  await add(outer,screen,'Frame',{...geometry(20,170,400,160),layout:option('Split'),splitRatio:number(0.5)});
+  await add(left,outer,'Frame',{minWidth:number(50),layout:option('Vertical')});
+  await add(right,outer,'Frame',{minWidth:number(100),layout:option('Split'),splitOrientation:option('Vertical')});
+  await add(top,right,'Frame',{minHeight:number(30),layout:option('Vertical')});
+  await add(bottom,right,'Frame',{minHeight:number(30)});
+  await add(label,left,'Text',{widthMode:option('Fill'),height:number(20)});
+  const design=page.locator('#screen-boundary'), handle=(scope,id)=>scope.locator('[data-splitter="'+id+'"]');
+  const first=handle(design,outer);
+  const before=await layout();
+  // The first splitter already exists in earlier live revisions. Wait for the
+  // final fixture node and its authoritative geometry before starting a gesture.
+  // A concurrent revision must cancel a gesture rather than overwrite newer work.
+  await expect(page.locator('#revision')).toHaveText('Общий черновик · ревизия '+before.revision);
+  await expect(design.locator(visual(label))).toBeVisible();
+  await expect(design.locator(visual(label))).toHaveCSS('width','197px');
+  await expect(handle(design,right)).toBeVisible();
+  await expect(first).toBeVisible();
+  const move=await startDrag(page,first);
+  await move(40,0);
+  await expect(design.locator(visual(left))).toHaveCSS('width','237px');
+  expect((await layout()).revision).toBe(before.revision);
+  await page.mouse.up();
+  await expect.poll(async()=>nodeBounds(await layout(),left).width).toBeCloseTo(237,0);
+  const committed=await layout();
+  expect(committed.revision).toBe(before.revision+1);
+  expect(nodeBounds(committed,label).width).toBe(237);
+  await expect(page.locator('#canvas-edit-status')).toHaveText('Геометрия сохранена.');
+  await expect(design.locator(visual(label))).toHaveCSS('width','237px');
+  await command('undo',{});
+  await expect(design.locator(visual(left))).toHaveCSS('width','197px');
+  await command('redo',{});
+  await expect(design.locator(visual(left))).toHaveCSS('width','237px');
+  const saved=await layout();
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
+  const preview=page.locator('#preview-viewport');
+  const outerHandle=handle(preview,outer),innerHandle=handle(preview,right);
+  await expect(outerHandle).toBeVisible();
+  const originalHeight=await preview.locator(visual(top)).evaluate(el=>el.offsetHeight);
+  await outerHandle.focus();
+  await outerHandle.press('ArrowLeft');
+  await expect(preview.locator(visual(left))).toHaveCSS('width','227px');
+  await expect(preview.locator(visual(top))).toHaveCSS('height',originalHeight+'px');
+  const innerMove=await startDrag(page,innerHandle);
+  await innerMove(0,-20);
+  await page.mouse.up();
+  await expect(preview.locator(visual(top))).toHaveCSS('height',(originalHeight-20)+'px');
+  expect(await layout()).toEqual(saved);
+  await page.getByRole('button',{name:'Вернуться в Design',exact:true}).click();
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
+  await expect(preview.locator(visual(left))).toHaveCSS('width','237px');
+  await expect(preview.locator(visual(top))).toHaveCSS('height',originalHeight+'px');
+});

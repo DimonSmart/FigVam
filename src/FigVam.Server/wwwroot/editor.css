@@ -228,3 +228,5 @@ p { line-height: 1.6; }
 .parent-constraints [role=group] { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:.25rem; }
 .parent-constraints button { min-width:0; padding:.25rem; }
 .parent-constraints button[aria-pressed=true] { outline:2px solid var(--ui-base-accent); outline-offset:-2px; font-weight:700; }
+
+.visual-splitter:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }

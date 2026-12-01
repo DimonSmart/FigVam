@@ -54,6 +54,9 @@ public static class DocumentScreenLayout
                 var node = ProjectNode(projectedSource, profile!, tokens, theme, assets, measures);
                 if (DocumentStructureValidator.ValidateNodeProperties(document, source, profile!, tokens, theme).FirstOrDefault() is { } error)
                     throw Invalid(error.Code, error.ObjectId, error.Property ?? "properties", error.Message);
+                if (node.Flow == LayoutFlow.Split && source.ChildIds.Any(id =>
+                    nodes[id].Any(panel => panel.Kind != "Frame")))
+                    throw Invalid("INVALID_SPLIT_PANELS", node.Id, "layout", "Split accepts only direct Frame panels.");
                 layoutNodes.Add(node);
                 AddChildren(node, depth);
             }
@@ -137,6 +140,10 @@ public static class DocumentScreenLayout
         return projected with
         {
             Flow = Option<LayoutFlow>("layout"),
+            SplitOrientation = profile.GetProperty(node.Kind, "splitOrientation") is null
+                ? SplitOrientation.Horizontal : Option<SplitOrientation>("splitOrientation"),
+            SplitRatio = OptionalNumber("splitRatio", 0.5),
+            SplitterThickness = OptionalNumber("splitterThickness", 6),
             Padding = new(Number("paddingLeft"), Number("paddingTop"), Number("paddingRight"), Number("paddingBottom")),
             Gap = Number("gap"),
             Wrap = profile.GetProperty(node.Kind, "layoutWrap") is not null && Read<NodeBooleanValue>("layoutWrap").Value,
