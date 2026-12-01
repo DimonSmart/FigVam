@@ -261,6 +261,58 @@ public sealed class DocumentQueryTests
     }
 
     [Fact]
+    public async Task SplitLayoutTransientRatiosNeverChangeTheCommittedRevision()
+    {
+        using var key = RSA.Create(2048);
+        await using var server = new ServerProcess(Production(key));
+        await server.WaitUntilReadyAsync();
+        using var client = server.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", Token(key, subject: "owner"));
+        var doc = Guid.NewGuid(); var page = Guid.NewGuid(); var screen = Guid.NewGuid();
+        var split = Guid.NewGuid(); var left = Guid.NewGuid(); var right = Guid.NewGuid();
+        var root = $"/api/v1/documents/{doc}";
+        async Task Command(string name, object body) =>
+            Assert.Equal(200, (int)(await client.PostAsJsonAsync(root + "/commands/" + name, body)).StatusCode);
+        Assert.Equal(201, (int)(await client.PostAsJsonAsync("/api/v1/documents", new { documentId = doc })).StatusCode);
+        await Command("add-page", new { commandId = Guid.NewGuid(), pageId = page });
+        await Command("add-screen", new { commandId = Guid.NewGuid(), pageId = page, screenId = screen, dimensions = new { width = 400, height = 300 } });
+        await Command("add-node", new
+        {
+            commandId = Guid.NewGuid(), parentId = screen, nodeId = split, kind = "Frame",
+            properties = new { width = new { type = "number", value = 206 }, height = new { type = "number", value = 100 },
+                layout = new { type = "enum", value = "Split" } }
+        });
+        foreach (var panel in new[] { left, right })
+            await Command("add-node", new { commandId = Guid.NewGuid(), parentId = split, nodeId = panel, kind = "Frame" });
+        var url = root + $"/screens/{screen}/layout";
+        async Task<ScreenLayoutResponse> Layout(string query = "") =>
+            (await client.GetFromJsonAsync<ScreenLayoutResponse>(url + query))!;
+        string Transient(Guid id, double ratio) => "?splitRatios=" + Uri.EscapeDataString(
+            System.Text.Json.JsonSerializer.Serialize(new Dictionary<Guid, double> { [id] = ratio }));
+        var original = await Layout();
+        Assert.Empty(original.Diagnostics);
+        Assert.Equal(100, original.Boxes.Single(b => b.ObjectId == left).Bounds.Width);
+        var temporary = await Layout(Transient(split, 0.75));
+        Assert.Empty(temporary.Diagnostics);
+        Assert.Equal(original.Revision, temporary.Revision);
+        Assert.Equal(150, temporary.Boxes.Single(b => b.ObjectId == left).Bounds.Width);
+        Assert.Equal(50, temporary.Boxes.Single(b => b.ObjectId == right).Bounds.Width);
+        Assert.Equal(0.75, temporary.Boxes.Single(b => b.ObjectId == split).SplitActualRatio);
+        Assert.Equal(original.Boxes.ToArray(), (await Layout()).Boxes.ToArray());
+        Assert.Equal(400, (int)(await client.GetAsync(url + Transient(split, 1.1))).StatusCode);
+        Assert.Equal(400, (int)(await client.GetAsync(url + Transient(left, 0.5))).StatusCode);
+        Assert.Equal(400, (int)(await client.PostAsJsonAsync(root + "/commands/add-node",
+            new { commandId = Guid.NewGuid(), parentId = split, nodeId = Guid.NewGuid(), kind = "Frame" })).StatusCode);
+        await Command("set-node-properties", new { commandId = Guid.NewGuid(), nodeId = split,
+            properties = new { splitRatio = new { type = "number", value = 0.25 } } });
+        Assert.Equal(50, (await Layout()).Boxes.Single(b => b.ObjectId == left).Bounds.Width);
+        await Command("undo", new { commandId = Guid.NewGuid() });
+        Assert.Equal(100, (await Layout()).Boxes.Single(b => b.ObjectId == left).Bounds.Width);
+        await Command("redo", new { commandId = Guid.NewGuid() });
+        Assert.Equal(50, (await Layout()).Boxes.Single(b => b.ObjectId == left).Bounds.Width);
+    }
+
+    [Fact]
     public async Task HttpReadsCommittedRevisionAndPublishesContracts()
     {
         using var key = RSA.Create(2048); await using var server = new ServerProcess(Production(key)); await server.WaitUntilReadyAsync();

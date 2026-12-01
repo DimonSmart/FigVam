@@ -110,9 +110,9 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             var byId = document.Nodes.ToDictionary(n => n.Id);
             var pending = new Stack<Guid>(document.Screens.Single(s => s.Id == query.ScreenId).ChildIds);
             var reachable = new HashSet<Guid>();
-            while (pending.TryPop(out var id))
-                if (reachable.Add(id) && byId.TryGetValue(id, out var node))
-                    foreach (var child in node.ChildIds) pending.Push(child);
+            while (pending.TryPop(out var pendingId))
+                if (reachable.Add(pendingId) && byId.TryGetValue(pendingId, out var pendingNode))
+                    foreach (var child in pendingNode.ChildIds) pending.Push(child);
             foreach (var id in splitRatios.Keys)
                 if (!reachable.Contains(id) || !byId.TryGetValue(id, out var node) ||
                     node.Kind != "Frame" || node.Properties.GetValueOrDefault("layout") is not NodeEnumValue { Value: "Split" })
