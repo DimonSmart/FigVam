@@ -15,7 +15,18 @@ async function setup(request) {
     expect((await request.post(`/api/v1/documents/${id}/commands/${name}`, { headers, data: { commandId: randomUUID(), ...data } })).ok()).toBeTruthy();
   return { id, pageId, screenId };
 }
-async function select(page) { await page.locator('#screens button.screen-select').first().click(); await expect(page.locator('#screen-size-saved')).toContainText('640 × 480'); }
+const width = page => page.locator('#screen-resize').getByLabel('Ширина', { exact: true });
+const height = page => page.locator('#screen-resize').getByLabel('Высота', { exact: true });
+const selectedScreen = page => page.locator('#screens button.screen-select[aria-pressed="true"]');
+async function expectConfirmed(page, widthValue, heightValue) {
+  await expect(selectedScreen(page)).toContainText(`${widthValue} × ${heightValue}`);
+}
+async function select(page) {
+  await page.locator('#screens button.screen-select').first().click();
+  await expectConfirmed(page, 640, 480);
+  await expect(width(page)).toHaveValue('640');
+  await expect(height(page)).toHaveValue('480');
+}
 test('version errors remain independent of resize errors', async ({ page, request }) => {
   const { id } = await setup(request); await open(page, id); await select(page);
   await show(page, 'document'); await page.getByLabel('Имя версии (необязательно)').fill('Исходная');
@@ -23,7 +34,7 @@ test('version errors remain independent of resize errors', async ({ page, reques
   const restore = page.getByRole('button', { name: /Восстановить версию Исходная/ });
   await expect(restore).toBeVisible();
   await page.locator('.document-menu > summary').click();
-  await page.getByLabel('Ширина выбранного экрана').fill('-1');
+  await width(page).fill('-1');
   await page.locator('#resize-width').press('Enter');
   await expect(page.locator('#screen-size-error')).toContainText('неотрицательные');
   await page.route('**/commands/save', route => route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } }), { times: 1 });
@@ -37,18 +48,18 @@ test('version errors remain independent of resize errors', async ({ page, reques
 test('edits dimensions and receives a second client resize', async ({ page, context, request }) => {
   const { id } = await setup(request), second = await context.newPage();
   await open(page, id); await open(second, id); await select(page); await select(second);
-  await page.getByLabel('Ширина выбранного экрана').fill('800');
-  await page.getByLabel('Высота выбранного экрана').fill('600');
+  await width(page).fill('800');
+  await height(page).fill('600');
   await page.locator('#resize-width').press('Enter');
-  await expect(page.locator('#screen-size-saved')).toContainText('800 × 600');
-  await expect(second.locator('#screen-size-saved')).toContainText('800 × 600');
-  await second.getByLabel('Ширина выбранного экрана').fill('900');
+  await expectConfirmed(page, 800, 600);
+  await expectConfirmed(second, 800, 600);
+  await width(second).fill('900');
   await second.locator('#resize-width').press('Enter');
-  await expect(page.locator('#screen-size-saved')).toContainText('900 × 600');
+  await expectConfirmed(page, 900, 600);
 });
 test('validates and retries the same uncertain command', async ({ page, request }) => {
   const { id } = await setup(request); await open(page, id); await select(page);
-  await page.getByLabel('Ширина выбранного экрана').fill('-1');
+  await width(page).fill('-1');
   await page.locator('#resize-width').press('Enter');
   await expect(page.locator('#screen-size-error')).toContainText('неотрицательные');
   const bodies = [];
@@ -57,24 +68,26 @@ test('validates and retries the same uncertain command', async ({ page, request 
     if (bodies.length === 1) { await route.abort(); return; }
     await route.continue();
   });
-  await page.getByLabel('Ширина выбранного экрана').fill('700');
+  await width(page).fill('700');
   await page.locator('#resize-width').press('Enter');
-  await expect(page.locator('#screen-size-saved')).toContainText('640 × 480');
-  await page.getByRole('button', { name: 'Повторить команду' }).click();
-  await expect(page.locator('#screen-size-saved')).toContainText('700 × 480');
+  await expectConfirmed(page, 640, 480);
+  await page.locator('#resize-retry').click();
+  await expectConfirmed(page, 700, 480);
   expect(bodies[0]).toBe(bodies[1]);
 });
 test('refusal leaves confirmed dimensions unchanged and Viewer sees read-only values', async ({ page, context, request }) => {
   const { id } = await setup(request); await open(page, id); await select(page);
   await page.route('**/commands/resize-screen', route => route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } }));
-  await page.getByLabel('Ширина выбранного экрана').fill('999');
+  await width(page).fill('999');
   await page.locator('#resize-width').press('Enter');
   await expect(page.locator('#screen-size-error')).toContainText('Нет доступа');
-  await expect(page.locator('#screen-size-saved')).toContainText('640 × 480');
+  await expectConfirmed(page, 640, 480);
   const viewer = await context.newPage();
   await viewer.route('**/api/v1/documents?*', async route => { const response = await route.fetch(), body = await response.json(); for (const item of body.items) item.role = 'Viewer'; await route.fulfill({ response, json: body }); });
   await open(viewer, id); await select(viewer);
-  await expect(viewer.locator('#screen-resize')).toBeHidden();
+  await expect(viewer.locator('#screen-resize')).toBeVisible();
+  await expect(width(viewer)).not.toBeEditable();
+  await expect(height(viewer)).not.toBeEditable();
 });
 test('keeps a refusal visible when an overlapping state refresh redraws the screen', async ({ page, request }) => {
   const { id } = await setup(request); await open(page, id); await select(page);
@@ -92,15 +105,15 @@ test('keeps a refusal visible when an overlapping state refresh redraws the scre
     expect(added.ok()).toBeTruthy();
     await held;
     await page.route('**/commands/resize-screen', route => route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } }));
-    await page.getByLabel('Ширина выбранного экрана').fill('999');
+    await width(page).fill('999');
     await page.locator('#resize-width').press('Enter');
     await expect(page.locator('#screen-size-error')).toContainText('Нет доступа');
     release();
     await page.unrouteAll({ behavior: 'wait' });
     await expect(page.locator('#pages > li > .page-select')).toHaveCount(2);
     await expect(page.locator('#screen-size-error')).toContainText('Нет доступа');
-    await expect(page.locator('#screen-size-saved')).toContainText('640 × 480');
-    await page.getByLabel('Ширина выбранного экрана').fill('700');
+    await expectConfirmed(page, 640, 480);
+    await width(page).fill('700');
     await expect(page.locator('#screen-size-error')).toBeEmpty();
   } finally {
     release();
@@ -117,17 +130,17 @@ test('retains a local draft while a remote resize updates the confirmed size', a
     entered(route.request().postDataJSON()); await gate; await route.continue();
   });
   try {
-    await page.getByLabel('Ширина выбранного экрана').fill('750');
+    await width(page).fill('750');
     const body = await held;
     expect(body).toMatchObject({ dimensions: { width: 750, height: 480 }, updateWidth: true, updateHeight: false });
-    await second.getByLabel('Высота выбранного экрана').fill('500');
+    await height(second).fill('500');
     await second.locator('#resize-height').press('Enter');
-    await expect(page.locator('#screen-size-saved')).toContainText('640 × 500');
-    await expect(page.getByLabel('Ширина выбранного экрана')).toHaveValue('750');
-    await expect(page.getByLabel('Высота выбранного экрана')).toHaveValue('500');
+    await expectConfirmed(page, 640, 500);
+    await expect(width(page)).toHaveValue('750');
+    await expect(height(page)).toHaveValue('500');
     release();
-    await expect(page.locator('#screen-size-saved')).toContainText('750 × 500');
-    await expect(second.locator('#screen-size-saved')).toContainText('750 × 500');
+    await expectConfirmed(page, 750, 500);
+    await expectConfirmed(second, 750, 500);
   } finally { release(); }
 });
 test('ignores a delayed resize response after logout', async ({ page, request }) => {
@@ -136,14 +149,14 @@ test('ignores a delayed resize response after logout', async ({ page, request })
   const gate = new Promise(resolve => { release = resolve; });
   const held = new Promise(resolve => { entered = resolve; });
   await page.route('**/commands/resize-screen', async route => { const response = await route.fetch(); entered(); await gate; await route.fulfill({ response }).catch(() => {}); });
-  await page.getByLabel('Ширина выбранного экрана').fill('710');
+  await width(page).fill('710');
   await page.locator('#resize-width').press('Enter'); await held;
   await page.locator('#editor-signout').click();
   release(); await page.unroute('**/commands/resize-screen');
   await expect(page.locator('#editor-view')).toBeHidden();
   await expect(page.locator('#authentication')).toBeVisible();
   await open(page, id); await page.locator('#screens button.screen-select').first().click();
-  await expect(page.locator('#screen-size-saved')).toContainText('710 × 480');
+  await expectConfirmed(page, 710, 480);
   await expect(page.locator('#resize-retry')).toBeHidden();
 });
 test('delayed resize response does not replace the newly selected screen', async ({ page, request }) => {
@@ -162,16 +175,16 @@ test('delayed resize response does not replace the newly selected screen', async
     const result = await route.fetch(); entered(); await gate;
     await route.fulfill({ response: result }).catch(() => {}); finished();
   });
-  await page.getByLabel('Ширина выбранного экрана').fill('710');
+  await width(page).fill('710');
   await page.locator('#resize-width').press('Enter'); await held;
   await page.locator('#screens button.screen-select[data-screen-id="' + otherScreen + '"]').click();
-  await expect(page.locator('#screen-size-saved')).toContainText('320 × 240');
+  await expectConfirmed(page, 320, 240);
   const delivered = page.waitForResponse(response => response.url().endsWith('/commands/resize-screen'));
   release(); await completed; await (await delivered).finished();
   await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
   await expect(page.locator('#screens button.screen-select[data-screen-id="' + otherScreen + '"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('#screen-size-saved')).toContainText('320 × 240');
-  await expect(page.getByLabel('Ширина выбранного экрана')).toHaveValue('320');
+  await expectConfirmed(page, 320, 240);
+  await expect(width(page)).toHaveValue('320');
   await expect(page.locator('#resize-retry')).toBeHidden();
 });
 test('delayed resize response does not alter another document', async ({ page, request }) => {
@@ -185,7 +198,7 @@ test('delayed resize response does not alter another document', async ({ page, r
     const result = await route.fetch(); entered(); await gate;
     await route.fulfill({ response: result }).catch(() => {}); finished();
   });
-  await page.getByLabel('Ширина выбранного экрана').fill('710');
+  await width(page).fill('710');
   await page.locator('#resize-width').press('Enter'); await held;
   await page.getByRole('link', { name: '← Документы' }).click();
   await page.locator(`#document-list a[href="/documents/${second.id}"]`).click();
@@ -194,7 +207,7 @@ test('delayed resize response does not alter another document', async ({ page, r
   release(); await completed; await (await delivered).finished();
   await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
   await expect(page).toHaveURL(new RegExp(second.id));
-  await expect(page.locator('#screen-size-saved')).toContainText('640 × 480');
-  await expect(page.getByLabel('Ширина выбранного экрана')).toHaveValue('640');
+  await expectConfirmed(page, 640, 480);
+  await expect(width(page)).toHaveValue('640');
   await expect(page.locator('#resize-retry')).toBeHidden();
 });
