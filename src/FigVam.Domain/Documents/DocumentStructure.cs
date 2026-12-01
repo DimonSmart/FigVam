@@ -444,6 +444,19 @@ public static class DocumentStructureValidator
                 errors.Add(new("node-ownership", node.Id, null, "Node must have exactly one structural parent."));
 
         var nodeIndex = document.Nodes.DistinctBy(node => node.Id).ToDictionary(node => node.Id);
+        void ValidateSplit(NodeStructure node, IReadOnlyList<ScreenPropertyOverride>? overrides = null)
+        {
+            NodePropertyValue? Effective(NodeStructure target, string property) =>
+                overrides?.LastOrDefault(item => item.NodeId == target.Id && item.Property == property)?.Value
+                ?? target.Properties?.GetValueOrDefault(property) ?? profile.GetProperty(target.Kind, property)?.DefaultValue;
+            if (Effective(node, "layout") is not NodeEnumValue { Value: "Split" }) return;
+            if (node.ChildIds.Count > 2 || node.ChildIds.Any(id =>
+                nodeIndex.TryGetValue(id, out var panel) &&
+                (panel.Kind != "Frame" || Effective(panel, "positionMode") is NodeEnumValue { Value: "Absolute" })))
+                errors.Add(new("INVALID_SPLIT_PANELS", node.Id, null,
+                    "Split accepts at most two direct Frame panels in automatic position mode.", "layout"));
+        }
+        foreach (var node in document.Nodes) ValidateSplit(node);
         foreach (var screen in document.Screens)
         {
             var reachable = new HashSet<Guid>();
@@ -473,7 +486,12 @@ public static class DocumentStructureValidator
 
             ValidateRadioGroups(null, screen.Id);
             foreach (var variant in screen.Variants ?? [])
-                if (variant is not null) ValidateRadioGroups(variant.Overrides, variant.Id);
+                if (variant is not null)
+                {
+                    ValidateRadioGroups(variant.Overrides, variant.Id);
+                    foreach (var id in reachable)
+                        if (nodeIndex.TryGetValue(id, out var member)) ValidateSplit(member, variant.Overrides);
+                }
         }
 
         // Check every component, including disconnected cycles, without recursive stack growth.

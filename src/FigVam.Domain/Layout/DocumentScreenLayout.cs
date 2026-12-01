@@ -137,6 +137,10 @@ public static class DocumentScreenLayout
         return projected with
         {
             Flow = Option<LayoutFlow>("layout"),
+            SplitOrientation = profile.GetProperty(node.Kind, "splitOrientation") is null
+                ? SplitOrientation.Horizontal : Option<SplitOrientation>("splitOrientation"),
+            SplitRatio = OptionalNumber("splitRatio", 0.5),
+            SplitterThickness = OptionalNumber("splitterThickness", 6),
             Padding = new(Number("paddingLeft"), Number("paddingTop"), Number("paddingRight"), Number("paddingBottom")),
             Gap = Number("gap"),
             Wrap = profile.GetProperty(node.Kind, "layoutWrap") is not null && Read<NodeBooleanValue>("layoutWrap").Value,
