@@ -203,12 +203,12 @@ p { line-height: 1.6; }
 .visual-action-buttons {display:flex;gap:3px;flex-wrap:wrap;}
 .visual-action-buttons button {font-size:11px;padding:3px 6px;}
 .inspector-selection-header {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;padding:2px 0 8px;border-bottom:1px solid var(--ui-border,var(--ui-base-border));min-width:0;}
-#inspector-selection {min-width:0;margin:0;overflow-wrap:anywhere;}
+#inspector-selection {grid-column:1;grid-row:1;min-width:0;margin:0;overflow-wrap:anywhere;}
 .visual-actions {display:contents;}
-.alignment-toolbar {grid-column:1/-1;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px;min-width:0;}
+.alignment-toolbar {grid-column:1/-1;grid-row:2;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px;min-width:0;}
 .app-shell .alignment-toolbar button {width:100%;min-width:0;min-height:28px;height:28px;padding:0;display:grid;place-items:center;}
 .alignment-toolbar svg {width:15px;height:15px;}
-.app-shell .selection-actions-trigger {grid-column:2;width:30px;min-width:30px;height:30px;padding:0;display:grid;place-items:center;}
+.app-shell .selection-actions-trigger {grid-column:2;grid-row:1;width:30px;min-width:30px;height:30px;padding:0;display:grid;place-items:center;}
 .selection-context-menu {position:fixed;z-index:1000;display:grid;gap:1px;width:232px;max-width:calc(100vw - 16px);max-height:min(420px,calc(100vh - 16px));overflow:auto;padding:5px;background:var(--ui-surface,var(--ui-base-background));color:var(--ui-text,var(--ui-base-text));border:1px solid var(--ui-border,var(--ui-base-border));border-radius:7px;box-shadow:0 10px 24px #0002;}
 .app-shell .selection-context-menu > button {display:flex;width:100%;min-height:28px;align-items:center;justify-content:space-between;gap:8px;padding:4px 7px;text-align:left;border-color:transparent;background:transparent;color:inherit;}
 .selection-context-menu kbd {font:inherit;font-size:10px;color:var(--ui-muted,#687487);white-space:nowrap;}
