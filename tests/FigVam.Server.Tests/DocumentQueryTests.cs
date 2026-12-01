@@ -310,6 +310,39 @@ public sealed class DocumentQueryTests
         Assert.Equal(100, (await Layout()).Boxes.Single(b => b.ObjectId == left).Bounds.Width);
         await Command("redo", new { commandId = Guid.NewGuid() });
         Assert.Equal(50, (await Layout()).Boxes.Single(b => b.ObjectId == left).Bounds.Width);
+
+        var variant = Guid.NewGuid();
+        await Command("add-screen-variant", new { commandId = Guid.NewGuid(), screenId = screen, variantId = variant, name = "Wide explorer" });
+        await Command("set-screen-variant-override", new { commandId = Guid.NewGuid(), screenId = screen, variantId = variant,
+            nodeId = split, property = "splitRatio", value = new { type = "number", value = 0.6 } });
+        var alternate = await Layout("?variantId=" + variant);
+        Assert.Equal(120, alternate.Boxes.Single(b => b.ObjectId == left).Bounds.Width);
+        Assert.Equal(50, (await Layout()).Boxes.Single(b => b.ObjectId == left).Bounds.Width);
+        var alternatePreview = await Layout(Transient(split, 0.3) + "&variantId=" + variant);
+        Assert.Equal(60, alternatePreview.Boxes.Single(b => b.ObjectId == left).Bounds.Width);
+        Assert.Equal(alternate.Boxes.ToArray(), (await Layout("?variantId=" + variant)).Boxes.ToArray());
+
+        // Preview expands two occurrences with independent stable IDs. A ratio
+        // change targets one occurrence, never the source or its sibling.
+        var component = Guid.NewGuid();
+        await Command("add-component-definition", new { commandId = Guid.NewGuid(), componentId = component,
+            rootNodeId = split, name = "Split component", description = "" });
+        var instance1 = Guid.NewGuid(); var instance2 = Guid.NewGuid();
+        foreach (var instance in new[] { instance1, instance2 })
+            await Command("insert-component-instance", new { commandId = Guid.NewGuid(), nodeId = instance,
+                definitionId = component, parentId = screen, position = 0 });
+        const string viewport = "previewWidth=400&previewHeight=300";
+        var expanded = await Layout("?" + viewport);
+        Assert.Empty(expanded.Diagnostics);
+        var secondRatio = expanded.Boxes.Single(b => b.ObjectId == instance2).SplitActualRatio;
+        Assert.NotNull(secondRatio);
+        var changed = await Layout(Transient(instance1, 0.8) + "&" + viewport);
+        Assert.Empty(changed.Diagnostics);
+        Assert.Equal(0.8, changed.Boxes.Single(b => b.ObjectId == instance1).SplitActualRatio);
+        Assert.Equal(secondRatio, changed.Boxes.Single(b => b.ObjectId == instance2).SplitActualRatio);
+        Assert.Equal(0.25, changed.Boxes.Single(b => b.ObjectId == split).SplitActualRatio);
+        Assert.Equal(expanded.Revision, changed.Revision);
+        Assert.Equal(expanded.Boxes.ToArray(), (await Layout("?" + viewport)).Boxes.ToArray());
     }
 
     [Fact]

@@ -414,14 +414,29 @@ export function createVisualNodeEditor({
           ...(ctx.variantId&&ctx.screen?{variantId:ctx.variantId,screenId:ctx.screen}:{})}],current.revision);
       }
     }:undefined;
-    view.publish({entries,inspector:prefix==='visual-property',splitChild:!!gridParentLayout&&'value' in gridParentLayout&&gridParentLayout.value==='Split',gridChild:!!gridParentLayout&&'value' in gridParentLayout&&gridParentLayout.value==='Grid'&&!constraintActions?.absolute,gridActions,constraintActions});
+    const splitActions=selected&&model&&state&&selected.kind==='Frame'?{
+      count:[...model.nodes.values()].filter(n=>n.parentId===selected.id).length,
+      addPanels:()=>{
+        const ctx=getContext(),current=gridEditModel(),parent=current?.nodes.get(selected.id);
+        if(!current||!parent||ctx.selection?.id!==parent.id||ctx.revision!==current.revision||inheritedLock(current,parent.id)||gridValue(current,parent,'layout')!=='Split')return;
+        const children=current.orderedNodes.filter(n=>n.parentId===parent.id);
+        if(children.length>=2||children.some(n=>n.kind!=='Frame'))return;
+        editBatch(Array.from({length:2-children.length},(_,i):NodeEdit=>({action:'add',nodeId:crypto.randomUUID(),parentId:parent.id,kind:'Frame',name:'Panel '+(children.length+i+1)})),current.revision);
+      }
+    }:undefined;
+    view.publish({entries,inspector:prefix==='visual-property',splitActions,splitChild:!!gridParentLayout&&'value' in gridParentLayout&&gridParentLayout.value==='Split',gridChild:!!gridParentLayout&&'value' in gridParentLayout&&gridParentLayout.value==='Grid'&&!constraintActions?.absolute,gridActions,constraintActions});
     return fields;
   }
 
   function currentParent(){return node&&palette?.parent===node.id?node.id:context.screen??'';}
   function eligibleParent() {
     const id = currentParent();
-    return id === context.screen || model?.kinds.get(model.nodes.get(id)?.kind??'')?.canContainChildren === true;
+    if(id===context.screen)return true;
+    const parent=model?.nodes.get(id);
+    if(!model||!parent||!model.kinds.get(parent.kind)?.canContainChildren)return false;
+    const layout=parent.properties.layout??model.kinds.get(parent.kind)?.properties.layout?.defaultValue;
+    return !(layout&&'value' in layout&&layout.value==='Split')||
+      (palette?.kind==='Frame'&&[...model.nodes.values()].filter(n=>n.parentId===id).length<2);
   }
 
   function isFixedAxis(axis:string){

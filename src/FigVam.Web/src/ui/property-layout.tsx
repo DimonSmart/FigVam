@@ -52,7 +52,9 @@ export function PaddingEditor({fields}:{fields:ReadonlyMap<string,FieldPresentat
     </div>
   </section>;
 }
-function GapRow({entry}:{entry:FieldPresentation}){
+function GapRow({entry,flow}:{entry:FieldPresentation;flow?:FieldPresentation}){
+  const mode=useSyncExternalStore(flow?.field.store.subscribe??(()=>()=>{}),flow?.field.store.getSnapshot??(()=>null));
+  if(mode?.raw==='Split')return null;
   return <div className="padding-gap-row"><span className="padding-gap-icon" aria-hidden="true"><i/><i/></span><PropertyRow entry={entry}/></div>;
 }
 function SizeModeFields({mode,weight,minimum,maximum}:{mode:FieldPresentation;weight?:FieldPresentation;minimum?:FieldPresentation;maximum?:FieldPresentation}){
@@ -108,7 +110,8 @@ function GridTrackEditor({entry,axis,actions}:{entry:FieldPresentation;axis:Grid
 }
 const splitFields=['splitOrientation','splitRatio','splitterThickness','splitterColor'] as const;
 const gridFields=['gridColumns','gridRows','gridColumnGap','gridRowGap','gridHorizontalAlignment','gridVerticalAlignment'] as const;
-function WrapLayoutFields({layout,wrap,lineGap,fields,gridActions}:{layout:FieldPresentation;wrap:FieldPresentation;lineGap:FieldPresentation;fields:ReadonlyMap<string,FieldPresentation>;gridActions?:GridEditorActions}){
+interface SplitEditorActions {count:number;addPanels():void}
+function WrapLayoutFields({layout,wrap,lineGap,fields,gridActions,splitActions}:{layout:FieldPresentation;wrap:FieldPresentation;lineGap:FieldPresentation;fields:ReadonlyMap<string,FieldPresentation>;gridActions?:GridEditorActions;splitActions?:SplitEditorActions}){
   const flow=useSyncExternalStore(layout.field.store.subscribe,layout.field.store.getSnapshot);
   const wrapped=useSyncExternalStore(wrap.field.store.subscribe,wrap.field.store.getSnapshot);
   return <><PropertyRow entry={layout}/>
@@ -122,6 +125,7 @@ function WrapLayoutFields({layout,wrap,lineGap,fields,gridActions}:{layout:Field
     {flow.raw==='Split'&&<section aria-label="Split Layout">
       {splitFields.map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
       <small>Добавьте две дочерние панели Frame. Их размеры управляются разделителем.</small>
+      {splitActions&&splitActions.count<2&&<Button type="button" disabled={flow.actionsDisabled} onClick={splitActions.addPanels}>Добавить недостающие панели</Button>}
     </section>}
     {flow.raw!=='Grid'&&flow.raw!=='Split'&&['mainAlignment','crossAlignment'].map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
   </>;
@@ -153,13 +157,14 @@ function ConstraintEditor({fields,actions}:{fields:ReadonlyMap<string,FieldPrese
     </>}
   </section>;
 }
-export function PropertyFields({entries,inspector,gridChild=false,splitChild=false,gridActions,constraintActions}:{entries:FieldPresentation[];inspector:boolean;gridChild?:boolean;splitChild?:boolean;gridActions?:GridEditorActions;constraintActions?:ConstraintActions}){
+export function PropertyFields({entries,inspector,gridChild=false,splitChild=false,gridActions,constraintActions,splitActions}:{entries:FieldPresentation[];inspector:boolean;gridChild?:boolean;splitChild?:boolean;gridActions?:GridEditorActions;constraintActions?:ConstraintActions;splitActions?:SplitEditorActions}){
   if(!inspector)return <>{entries.map(entry=><PropertyRow key={entry.name} entry={entry}/>)}</>;
   const fields=new Map(entries.map(entry=>[entry.name,entry])),grouped=new Set<string>(),layout:ReactNode[]=[];
-  if(constraintActions&&fields.has('positionMode')){
+  if((constraintActions||splitChild)&&fields.has('positionMode')){
     ['positionMode','horizontalConstraint','verticalConstraint','rightOffset','bottomOffset'].forEach(name=>grouped.add(name));
-    if(!splitChild)layout.push(<ConstraintEditor key="constraints" fields={fields} actions={constraintActions}/>);
+    if(!splitChild&&constraintActions)layout.push(<ConstraintEditor key="constraints" fields={fields} actions={constraintActions}/>);
   }
+  if(splitChild)for(const name of ['x','y','width','height','aspectRatioLocked'])grouped.add(name);
   for(const names of [['x','y'],['width','height']] as const){
     const geometry=names.map(name=>fields.get(name)).filter((entry):entry is FieldPresentation=>!!entry&&isGeometryField(entry.name,entry.field.spec));
     if(geometry.length){geometry.forEach(entry=>grouped.add(entry.name));if(splitChild)continue;layout.push(<div key={names[0]} className="node-geometry-row" data-geometry-group={names[0]}>{geometry.map(entry=><PropertyRow key={entry.name} entry={entry} displayLabel={entry.name==='x'&&constraintActions?.positioned&&constraintActions.horizontal==='End'?'Right':entry.name==='y'&&constraintActions?.positioned&&constraintActions.vertical==='End'?'Bottom':entry.name==='x'&&constraintActions?.positioned&&constraintActions.horizontal==='Center'?'Center X':entry.name==='y'&&constraintActions?.positioned&&constraintActions.vertical==='Center'?'Center Y':undefined}/>)}</div>);}
@@ -192,8 +197,8 @@ export function PropertyFields({entries,inspector,gridChild=false,splitChild=fal
     </details>);
   }
   for(const entry of entries){
-    if(entry.name==='layout'&&flow&&wrap&&lineGap)layout.push(<WrapLayoutFields key="layout" layout={flow} wrap={wrap} lineGap={lineGap} fields={fields} gridActions={gridActions}/>);
-    if(entry.name===firstPadding){layout.push(<PaddingEditor key="padding" fields={fields}/>);const gap=fields.get('gap');if(gap)layout.push(<GapRow key="gap" entry={gap}/>);}
+    if(entry.name==='layout'&&flow&&wrap&&lineGap)layout.push(<WrapLayoutFields key="layout" layout={flow} wrap={wrap} lineGap={lineGap} fields={fields} gridActions={gridActions} splitActions={splitActions}/>);
+    if(entry.name===firstPadding){layout.push(<PaddingEditor key="padding" fields={fields}/>);const gap=fields.get('gap');if(gap)layout.push(<GapRow key="gap" entry={gap} flow={flow}/>);}
     if(!grouped.has(entry.name))layout.push(<PropertyRow key={entry.name} entry={entry}/>);
   }
   return <>{layout}</>;

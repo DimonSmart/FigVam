@@ -64,6 +64,7 @@ export function createCanvasNodeEditor({
     if(!model||!parent||!wrapper||!box?.splitAvailableLength||!writable()||isEditPending()||
       model.revision!==getContext().revision||inheritedLock(model,id))return;
     const [x,y]=gridLocal(wrapper,event.clientX,event.clientY,getScale());
+    viewport.focus({preventScroll:true});
     splitGesture={pointer:event.pointerId,model,parent,wrapper,x,y,scale:getScale(),
       horizontal:gridValue(model,parent,'splitOrientation')!=='Vertical',ratio:null};
     viewport.setPointerCapture(event.pointerId);

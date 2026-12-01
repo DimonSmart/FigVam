@@ -47,7 +47,11 @@ export function bindPreviewSplitter(handle: HTMLElement, interaction: PreviewSpl
     if (!drag.moved && Math.abs(displacement) < 1) return;
     drag.moved = true;
     const ratio = splitRatioAfterDelta(drag.interaction.box, displacement);
-    if (ratio !== null && ratio !== drag.last) { drag.last = ratio; drag.interaction.change(ratio); }
+    if (ratio !== null && ratio !== drag.last) {
+      if(drag.last===null&&ratio===drag.interaction.box.splitActualRatio)return;
+      drag.last = ratio;
+      drag.interaction.change(ratio===drag.interaction.box.splitActualRatio?drag.interaction.savedRatio:ratio);
+    }
   }
   handle.addEventListener('pointermove', move);
   handle.addEventListener('pointerup', event => {
@@ -60,7 +64,7 @@ export function bindPreviewSplitter(handle: HTMLElement, interaction: PreviewSpl
     if (drag?.pointer !== event.pointerId) return;
     const old = drag;
     drag = null;
-    if (old.moved) old.interaction.change(old.interaction.savedRatio);
+    if (old.last!==null) old.interaction.change(old.interaction.savedRatio);
   }
   handle.addEventListener('pointercancel', cancel);
   handle.addEventListener('lostpointercapture', cancel);

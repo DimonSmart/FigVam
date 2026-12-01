@@ -115,6 +115,17 @@
       }
     },
     {
+      "id": "dividerSize",
+      "command": "create_token",
+      "arguments": {
+        "name": "split.divider.size",
+        "type": "Dimension",
+        "category": "BorderWidth",
+        "light": 6,
+        "dark": 8
+      }
+    },
+    {
       "id": "outer",
       "command": "create_node",
       "arguments": {
@@ -130,7 +141,11 @@
           "layout": "Split",
           "splitOrientation": "Horizontal",
           "splitRatio": 0.24,
-          "splitterThickness": 8,
+          "splitterThickness": {
+            "tokenId": {
+              "$ref": "dividerSize.tokenId"
+            }
+          },
           "splitterColor": {
             "tokenId": {
               "$ref": "line.tokenId"
@@ -176,7 +191,11 @@
           "layout": "Split",
           "splitOrientation": "Vertical",
           "splitRatio": 0.7,
-          "splitterThickness": 8,
+          "splitterThickness": {
+            "tokenId": {
+              "$ref": "dividerSize.tokenId"
+            }
+          },
           "splitterColor": {
             "tokenId": {
               "$ref": "line.tokenId"

@@ -629,7 +629,7 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
   }
 
   function update(current: HTMLElement, target: HTMLElement) {
-    attributes(current, target, new Set(['data-selected', 'data-canvas-editable']));
+    attributes(current, target, new Set(['data-selected', 'data-canvas-editable', 'data-editor-locked']));
     const before = current.querySelector<HTMLElement>(':scope > .visual-surface');
     const after = target.querySelector<HTMLElement>(':scope > .visual-surface');
     if (!before || !after || before.tagName !== after.tagName) {
