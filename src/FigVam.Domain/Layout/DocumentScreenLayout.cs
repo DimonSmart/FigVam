@@ -54,6 +54,9 @@ public static class DocumentScreenLayout
                 var node = ProjectNode(projectedSource, profile!, tokens, theme, assets, measures);
                 if (DocumentStructureValidator.ValidateNodeProperties(document, source, profile!, tokens, theme).FirstOrDefault() is { } error)
                     throw Invalid(error.Code, error.ObjectId, error.Property ?? "properties", error.Message);
+                if (node.Flow == LayoutFlow.Split && source.ChildIds.Any(id =>
+                    nodes[id].Any(panel => panel.Kind != "Frame")))
+                    throw Invalid("INVALID_SPLIT_PANELS", node.Id, "layout", "Split accepts only direct Frame panels.");
                 layoutNodes.Add(node);
                 AddChildren(node, depth);
             }

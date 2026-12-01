@@ -1,0 +1,590 @@
+{
+  "expectedRevision": 0,
+  "operations": [
+    {
+      "id": "page",
+      "command": "create_page",
+      "arguments": {
+        "name": "SplitView Demo"
+      }
+    },
+    {
+      "id": "screen",
+      "command": "create_screen",
+      "arguments": {
+        "pageId": {
+          "$ref": "page.pageId"
+        },
+        "width": 1000,
+        "height": 680,
+        "name": "IDE — nested Split"
+      }
+    },
+    {
+      "id": "base",
+      "command": "create_token",
+      "arguments": {
+        "name": "split.base",
+        "type": "Color",
+        "light": "#F4F6FA",
+        "dark": "#111827"
+      }
+    },
+    {
+      "id": "panel",
+      "command": "create_token",
+      "arguments": {
+        "name": "split.panel",
+        "type": "Color",
+        "light": "#FFFFFF",
+        "dark": "#1E293B"
+      }
+    },
+    {
+      "id": "line",
+      "command": "create_token",
+      "arguments": {
+        "name": "split.line",
+        "type": "Color",
+        "light": "#CBD5E1",
+        "dark": "#475569"
+      }
+    },
+    {
+      "id": "ink",
+      "command": "create_token",
+      "arguments": {
+        "name": "split.ink",
+        "type": "Color",
+        "light": "#172033",
+        "dark": "#E2E8F0"
+      }
+    },
+    {
+      "id": "accent",
+      "command": "create_token",
+      "arguments": {
+        "name": "split.accent",
+        "type": "Color",
+        "light": "#2457C5",
+        "dark": "#93C5FD"
+      }
+    },
+    {
+      "id": "background",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "screen.screenId"
+        },
+        "kind": "Frame",
+        "properties": {
+          "x": 0,
+          "y": 0,
+          "width": 1000,
+          "height": 680,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "base.tokenId"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "heading",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "background.nodeId"
+        },
+        "kind": "Text",
+        "properties": {
+          "x": 24,
+          "y": 12,
+          "width": 900,
+          "height": 40,
+          "text": "WORKSPACE  /  SplitView demo",
+          "fontSize": 24,
+          "textColor": {
+            "tokenId": {
+              "$ref": "ink.tokenId"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "outer",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "background.nodeId"
+        },
+        "kind": "Frame",
+        "properties": {
+          "x": 24,
+          "y": 64,
+          "width": 952,
+          "height": 592,
+          "layout": "Split",
+          "splitOrientation": "Horizontal",
+          "splitRatio": 0.24,
+          "splitterThickness": 8,
+          "splitterColor": {
+            "tokenId": {
+              "$ref": "line.tokenId"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "explorer",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "outer.nodeId"
+        },
+        "kind": "Frame",
+        "properties": {
+          "minWidth": 140,
+          "maxWidth": 360,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "panel.tokenId"
+            }
+          },
+          "layout": "Vertical",
+          "paddingLeft": 14,
+          "paddingRight": 14,
+          "paddingTop": 14,
+          "gap": 8
+        }
+      }
+    },
+    {
+      "id": "right",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "outer.nodeId"
+        },
+        "kind": "Frame",
+        "properties": {
+          "minWidth": 320,
+          "layout": "Split",
+          "splitOrientation": "Vertical",
+          "splitRatio": 0.7,
+          "splitterThickness": 8,
+          "splitterColor": {
+            "tokenId": {
+              "$ref": "line.tokenId"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "editor",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "right.nodeId"
+        },
+        "kind": "Frame",
+        "properties": {
+          "minHeight": 180,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "panel.tokenId"
+            }
+          },
+          "layout": "Vertical",
+          "paddingLeft": 20,
+          "paddingTop": 14,
+          "gap": 10
+        }
+      }
+    },
+    {
+      "id": "output",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "right.nodeId"
+        },
+        "kind": "Frame",
+        "properties": {
+          "minHeight": 100,
+          "backgroundColor": {
+            "tokenId": {
+              "$ref": "panel.tokenId"
+            }
+          },
+          "layout": "Vertical",
+          "paddingLeft": 20,
+          "paddingTop": 14,
+          "gap": 6
+        }
+      }
+    },
+    {
+      "id": "explorerText0",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "explorer.nodeId"
+        },
+        "kind": "Text",
+        "properties": {
+          "widthMode": "Fill",
+          "height": 26,
+          "text": "EXPLORER",
+          "textColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "fontSize": 18
+        }
+      }
+    },
+    {
+      "id": "explorerText1",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "explorer.nodeId"
+        },
+        "kind": "Text",
+        "properties": {
+          "widthMode": "Fill",
+          "height": 26,
+          "text": "src",
+          "textColor": {
+            "tokenId": {
+              "$ref": "ink.tokenId"
+            }
+          },
+          "fontSize": 14
+        }
+      }
+    },
+    {
+      "id": "explorerText2",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "explorer.nodeId"
+        },
+        "kind": "Text",
+        "properties": {
+          "widthMode": "Fill",
+          "height": 26,
+          "text": "  Program.cs",
+          "textColor": {
+            "tokenId": {
+              "$ref": "ink.tokenId"
+            }
+          },
+          "fontSize": 14
+        }
+      }
+    },
+    {
+      "id": "explorerText3",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "explorer.nodeId"
+        },
+        "kind": "Text",
+        "properties": {
+          "widthMode": "Fill",
+          "height": 26,
+          "text": "  Layout.cs",
+          "textColor": {
+            "tokenId": {
+              "$ref": "ink.tokenId"
+            }
+          },
+          "fontSize": 14
+        }
+      }
+    },
+    {
+      "id": "explorerText4",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "explorer.nodeId"
+        },
+        "kind": "Text",
+        "properties": {
+          "widthMode": "Fill",
+          "height": 26,
+          "text": "  SplitView.cs",
+          "textColor": {
+            "tokenId": {
+              "$ref": "ink.tokenId"
+            }
+          },
+          "fontSize": 14
+        }
+      }
+    },
+    {
+      "id": "explorerText5",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "explorer.nodeId"
+        },
+        "kind": "Text",
+        "properties": {
+          "widthMode": "Fill",
+          "height": 26,
+          "text": "tests",
+          "textColor": {
+            "tokenId": {
+              "$ref": "ink.tokenId"
+            }
+          },
+          "fontSize": 14
+        }
+      }
+    },
+    {
+      "id": "explorerText6",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "explorer.nodeId"
+        },
+        "kind": "Text",
+        "properties": {
+          "widthMode": "Fill",
+          "height": 26,
+          "text": "  SplitTests.cs",
+          "textColor": {
+            "tokenId": {
+              "$ref": "ink.tokenId"
+            }
+          },
+          "fontSize": 14
+        }
+      }
+    },
+    {
+      "id": "editorText0",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "editor.nodeId"
+        },
+        "kind": "Text",
+        "properties": {
+          "widthMode": "Fill",
+          "height": 26,
+          "text": "Program.cs",
+          "textColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "fontSize": 18
+        }
+      }
+    },
+    {
+      "id": "editorText1",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "editor.nodeId"
+        },
+        "kind": "Text",
+        "properties": {
+          "widthMode": "Fill",
+          "height": 26,
+          "text": "namespace Workspace;",
+          "textColor": {
+            "tokenId": {
+              "$ref": "ink.tokenId"
+            }
+          },
+          "fontSize": 14
+        }
+      }
+    },
+    {
+      "id": "editorText2",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "editor.nodeId"
+        },
+        "kind": "Text",
+        "properties": {
+          "widthMode": "Fill",
+          "height": 26,
+          "text": "",
+          "textColor": {
+            "tokenId": {
+              "$ref": "ink.tokenId"
+            }
+          },
+          "fontSize": 14
+        }
+      }
+    },
+    {
+      "id": "editorText3",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "editor.nodeId"
+        },
+        "kind": "Text",
+        "properties": {
+          "widthMode": "Fill",
+          "height": 26,
+          "text": "public class Editor",
+          "textColor": {
+            "tokenId": {
+              "$ref": "ink.tokenId"
+            }
+          },
+          "fontSize": 14
+        }
+      }
+    },
+    {
+      "id": "editorText4",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "editor.nodeId"
+        },
+        "kind": "Text",
+        "properties": {
+          "widthMode": "Fill",
+          "height": 26,
+          "text": "{",
+          "textColor": {
+            "tokenId": {
+              "$ref": "ink.tokenId"
+            }
+          },
+          "fontSize": 14
+        }
+      }
+    },
+    {
+      "id": "editorText5",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "editor.nodeId"
+        },
+        "kind": "Text",
+        "properties": {
+          "widthMode": "Fill",
+          "height": 26,
+          "text": "    // Drag either separator to resize.",
+          "textColor": {
+            "tokenId": {
+              "$ref": "ink.tokenId"
+            }
+          },
+          "fontSize": 14
+        }
+      }
+    },
+    {
+      "id": "editorText6",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "editor.nodeId"
+        },
+        "kind": "Text",
+        "properties": {
+          "widthMode": "Fill",
+          "height": 26,
+          "text": "}",
+          "textColor": {
+            "tokenId": {
+              "$ref": "ink.tokenId"
+            }
+          },
+          "fontSize": 14
+        }
+      }
+    },
+    {
+      "id": "outputText0",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "output.nodeId"
+        },
+        "kind": "Text",
+        "properties": {
+          "widthMode": "Fill",
+          "height": 26,
+          "text": "OUTPUT",
+          "textColor": {
+            "tokenId": {
+              "$ref": "accent.tokenId"
+            }
+          },
+          "fontSize": 18
+        }
+      }
+    },
+    {
+      "id": "outputText1",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "output.nodeId"
+        },
+        "kind": "Text",
+        "properties": {
+          "widthMode": "Fill",
+          "height": 26,
+          "text": "Build succeeded.",
+          "textColor": {
+            "tokenId": {
+              "$ref": "ink.tokenId"
+            }
+          },
+          "fontSize": 14
+        }
+      }
+    },
+    {
+      "id": "outputText2",
+      "command": "create_node",
+      "arguments": {
+        "parentId": {
+          "$ref": "output.nodeId"
+        },
+        "kind": "Text",
+        "properties": {
+          "widthMode": "Fill",
+          "height": 26,
+          "text": "Drag the horizontal separator to resize.",
+          "textColor": {
+            "tokenId": {
+              "$ref": "ink.tokenId"
+            }
+          },
+          "fontSize": 14
+        }
+      }
+    }
+  ]
+}

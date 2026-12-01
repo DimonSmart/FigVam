@@ -56,6 +56,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   let activeScenarios:Scenario[]=[];
   const inputValues=new Map<string,DemoValue>();
   let splitPreviewTimer:ReturnType<typeof setTimeout>|undefined;
+  let previewLayoutRequest:AbortSignal|null=null;
+  let splitPreviewDirty=false;
   const splitPrefix=(screen:string,variant:string|null)=>'split:'+screen+':'+(variant??'base')+':';
   function splitParameters(screen:string,variant:string|null):Query {
     const prefix=splitPrefix(screen,variant);
@@ -69,12 +71,17 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const prefix=splitPrefix(screen,variant);
     if(!inputValues.has(key)&&[...inputValues.keys()].filter(k=>k.startsWith(prefix)).length>=64)return;
     inputValues.set(key,ratio);
-    if(splitPreviewTimer===undefined)splitPreviewTimer=setTimeout(()=>{
-      splitPreviewTimer=undefined;
-      if(isPreview)renderActive();
-    },80);
+    splitPreviewDirty=true;
+    scheduleSplitPreview();
   }
-  function clearSplitPreviewTimer(){clearTimeout(splitPreviewTimer);splitPreviewTimer=undefined;}
+  function scheduleSplitPreview(){
+    if(!isPreview||!splitPreviewDirty||previewLayoutRequest||splitPreviewTimer!==undefined)return;
+    splitPreviewTimer=setTimeout(()=>{
+      splitPreviewTimer=undefined;
+      if(isPreview&&!previewLayoutRequest&&splitPreviewDirty){splitPreviewDirty=false;renderActive();}
+    },40);
+  }
+  function clearSplitPreviewTimer(){clearTimeout(splitPreviewTimer);splitPreviewTimer=undefined;splitPreviewDirty=false;previewLayoutRequest=null;}
   let splitDesignRequest:AbortController|null=null;
   let splitDesignTarget:{id:string;ratio:number}|null=null;
   // Keep the accepted design model immutable until the atomic command succeeds.
@@ -416,6 +423,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     cancelView(view);
     view.key = key;
     const signal = (view.controller = new AbortController()).signal;
+    if(previewMode)previewLayoutRequest=signal;
     const current = () => !signal.aborted && isPreview === previewMode;
     const drawingContext = context;
     const acceptsInteraction = () => context === drawingContext && isPreview === previewMode &&
@@ -522,6 +530,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       view.key = null;
       view.feedback.patch({ ...(!view.host.hasChildNodes() ? {diagnostics:[]} : {}),status:`Не удалось показать экран. ${errorMessage(error)}`,canRetry:true });
       if (previewMode) onDesignChange();
+    } finally {
+      if(previewLayoutRequest===signal){previewLayoutRequest=null;scheduleSplitPreview();}
     }
   }
 

@@ -30,8 +30,8 @@ public sealed class SplitLayoutTests
         };
         var result = Calculate(root, a, b);
         var horizontal = orientation == SplitOrientation.Horizontal;
-        Assert.Equal(horizontal ? new(10, 10, 48, 200) : new LayoutRect(10, 10, 200, 48), Bounds(result, a));
-        Assert.Equal(horizontal ? new(66, 10, 144, 200) : new LayoutRect(10, 66, 200, 144), Bounds(result, b));
+        Assert.Equal(horizontal ? new LayoutRect(10, 10, 48, 200) : new LayoutRect(10, 10, 200, 48), Bounds(result, a));
+        Assert.Equal(horizontal ? new LayoutRect(66, 10, 144, 200) : new LayoutRect(10, 66, 200, 144), Bounds(result, b));
         var box = Assert.Single(result.Boxes, x => x.ObjectId == root.Id);
         Assert.Equal(horizontal ? new LayoutRect(58, 10, 8, 200) : new LayoutRect(10, 58, 200, 8), box.SplitterBounds);
     }
@@ -63,5 +63,20 @@ public sealed class SplitLayoutTests
         Assert.Equal(new LayoutRect(0, 0, 100, 100), Bounds(Calculate(root, a), a));
         Assert.Contains(Calculate(root with { ChildIds = [a.Id, b.Id, c.Id] }, a, b, c).Diagnostics,
             diagnostic => diagnostic.Code == "invalid-split-panels");
+    }
+    [Fact]
+    public void BothPanelLimitsConstrainTheActualRatio()
+    {
+        var a = Node(1, 1) with { Width = new(LayoutSizeMode.Fixed, 1, 20, 100) };
+        var b = Node(1, 1) with { Width = new(LayoutSizeMode.Fixed, 1, 40, 120) };
+        var root = Node(166, 100, a.Id, b.Id) with { Flow = LayoutFlow.Split, SplitRatio = 0 };
+        var result = Calculate(root, a, b);
+        Assert.Equal(40, Bounds(result, a).Width);
+        var box = Assert.Single(result.Boxes, x => x.ObjectId == root.Id);
+        Assert.Equal(0.25, box.SplitMinimumRatio);
+        Assert.Equal(0.625, box.SplitMaximumRatio);
+        Assert.Equal(0.25, box.SplitActualRatio);
+        Assert.Equal(160, box.SplitAvailableLength);
+        Assert.Equal(100, Bounds(Calculate(root with { SplitRatio = 1 }, a, b), a).Width);
     }
 }

@@ -14,13 +14,14 @@ interface PreviewSplitter {
   change(ratio: number): void;
 }
 const interactions = new WeakMap<HTMLElement, PreviewSplitter | undefined>();
+const listeners = new WeakSet<HTMLElement>();
 
 // Geometry is server-authored. The gesture supplies only a proposed ratio.
 export function bindPreviewSplitter(handle: HTMLElement, interaction: PreviewSplitter | undefined) {
-  const bound = interactions.has(handle);
   interactions.set(handle, interaction);
-  if (bound || !interaction) return;
-  let drag: {pointer:number; x:number; y:number; matrix:DOMMatrixReadOnly; interaction:PreviewSplitter} | null = null;
+  if (listeners.has(handle) || !interaction) return;
+  listeners.add(handle);
+  let drag: {pointer:number; x:number; y:number; matrix:DOMMatrixReadOnly; interaction:PreviewSplitter; moved:boolean; last:number|null} | null = null;
   function localMatrix() {
     let matrix = new DOMMatrixReadOnly();
     for (let element:HTMLElement|null = handle.parentElement; element; element = element.parentElement) {
@@ -35,15 +36,18 @@ export function bindPreviewSplitter(handle: HTMLElement, interaction: PreviewSpl
     event.preventDefault();
     event.stopPropagation();
     handle.focus({preventScroll:true});
-    drag = {pointer:event.pointerId,x:event.clientX,y:event.clientY,matrix:localMatrix(),interaction:current};
+    drag = {pointer:event.pointerId,x:event.clientX,y:event.clientY,matrix:localMatrix(),interaction:current,moved:false,last:null};
     handle.setPointerCapture(event.pointerId);
   });
   function move(event:PointerEvent) {
     if (!drag || drag.pointer !== event.pointerId) return;
     const origin = drag.matrix.transformPoint(new DOMPoint(0,0));
     const delta = drag.matrix.transformPoint(new DOMPoint(event.clientX-drag.x,event.clientY-drag.y));
-    const ratio = splitRatioAfterDelta(drag.interaction.box, drag.interaction.horizontal ? delta.x-origin.x : delta.y-origin.y);
-    if (ratio !== null) drag.interaction.change(ratio);
+    const displacement = drag.interaction.horizontal ? delta.x-origin.x : delta.y-origin.y;
+    if (!drag.moved && Math.abs(displacement) < 1) return;
+    drag.moved = true;
+    const ratio = splitRatioAfterDelta(drag.interaction.box, displacement);
+    if (ratio !== null && ratio !== drag.last) { drag.last = ratio; drag.interaction.change(ratio); }
   }
   handle.addEventListener('pointermove', move);
   handle.addEventListener('pointerup', event => {
@@ -56,7 +60,7 @@ export function bindPreviewSplitter(handle: HTMLElement, interaction: PreviewSpl
     if (drag?.pointer !== event.pointerId) return;
     const old = drag;
     drag = null;
-    old.interaction.change(old.interaction.savedRatio);
+    if (old.moved) old.interaction.change(old.interaction.savedRatio);
   }
   handle.addEventListener('pointercancel', cancel);
   handle.addEventListener('lostpointercapture', cancel);

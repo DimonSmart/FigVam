@@ -21,7 +21,7 @@ interface NodeEditorOptions {
   editBatch(operations:NodeEdit[],revision:number,settle:(confirmed:boolean)=>void):boolean;
   editGeometry(command: GeometryCommand, settle: (confirmed: boolean) => void): boolean;
   isEditPending(): boolean;
-  previewSplit(id:string,ratio:number|null):void;
+  previewSplit?(id:string,ratio:number|null):void;
   setHint(hint:string):void;
   deleteSelected():void;
 }
@@ -41,7 +41,7 @@ const arrows: Record<string, [number, number] | undefined> = {
 const geometryStyles: Record<Axis, GeometryStyle> = { x: 'left', y: 'top', width: 'width', height: 'height' };
 
 export function createCanvasNodeEditor({
-  element, getContext, getModel, getScale, getGrid, selectLayer, selectRegion, editGeometry, editBatch, isEditPending, previewSplit, setHint, deleteSelected
+  element, getContext, getModel, getScale, getGrid, selectLayer, selectRegion, editGeometry, editBatch, isEditPending, previewSplit=()=>{}, setHint, deleteSelected
 }: NodeEditorOptions) {
   const listeners = new AbortController();
   const signal = listeners.signal;
