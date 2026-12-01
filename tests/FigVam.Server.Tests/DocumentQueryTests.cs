@@ -301,7 +301,7 @@ public sealed class DocumentQueryTests
         Assert.Equal(original.Boxes.ToArray(), (await Layout()).Boxes.ToArray());
         Assert.Equal(400, (int)(await client.GetAsync(url + Transient(split, 1.1))).StatusCode);
         Assert.Equal(400, (int)(await client.GetAsync(url + Transient(left, 0.5))).StatusCode);
-        Assert.Equal(400, (int)(await client.PostAsJsonAsync(root + "/commands/add-node",
+        Assert.Equal(409, (int)(await client.PostAsJsonAsync(root + "/commands/add-node",
             new { commandId = Guid.NewGuid(), parentId = split, nodeId = Guid.NewGuid(), kind = "Frame" })).StatusCode);
         await Command("set-node-properties", new { commandId = Guid.NewGuid(), nodeId = split,
             properties = new { splitRatio = new { type = "number", value = 0.25 } } });
