@@ -311,8 +311,13 @@ test('reads paginated nested layers and clears selection on failures and page ch
   await first.focus(); await page.keyboard.press('ArrowRight');
   await expect(tree.getByRole('treeitem')).toHaveCount(102);
   await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
-  await expect(page.locator('#inspector-selection')).toContainText('Nested · Text · ID: child');
+  await expect(page.locator('#inspector-selection')).toHaveText('Слой: Nested · Text');
+  await expect(page.locator('#inspector-selection')).not.toContainText('child');
+  await page.getByRole('button', { name: 'Действия с выделением' }).click();
+  await expect(page.getByRole('menu', { name: 'Действия с выделением' }).getByText('child', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(tree.locator('[data-id="child"]')).toHaveAttribute('aria-selected', 'true');
+  await tree.locator('[data-id="child"]').focus();
   await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft');
   await expect(tree.getByRole('treeitem')).toHaveCount(101);
   mode = 'missing'; await page.getByRole('button', { name: 'Обновить страницы' }).click();

@@ -134,24 +134,53 @@ interface ConstraintActions {
   automaticParent:boolean;positioned:boolean;absolute:boolean;horizontal:Anchor;vertical:Anchor;group:boolean;groupParent:boolean;
   change(field:ConstraintField,value:string):boolean;
 }
+const constraintChoices={
+  horizontalConstraint:[['Start','Слева','←'],['Center','По центру','◆'],['End','Справа','→'],['Stretch','К обоим краям','↔']],
+  verticalConstraint:[['Start','Сверху','↑'],['Center','По центру','◆'],['End','Снизу','↓'],['Stretch','К обоим краям','↕']]
+} as const;
+function ConstraintTies({horizontal,vertical}:{horizontal:Anchor;vertical:Anchor}){
+  const ties:string[]=[];
+  if(horizontal==='Start'||horizontal==='Stretch')ties.push('h-start');
+  if(horizontal==='End'||horizontal==='Stretch')ties.push('h-end');
+  if(horizontal==='Center')ties.push('h-center');
+  if(vertical==='Start'||vertical==='Stretch')ties.push('v-start');
+  if(vertical==='End'||vertical==='Stretch')ties.push('v-end');
+  if(vertical==='Center')ties.push('v-center');
+  return <>{ties.map(tie=><span key={tie} className={'constraint-tie constraint-tie--'+tie} aria-hidden="true"/>)}</>;
+}
 function ConstraintEditor({fields,actions}:{fields:ReadonlyMap<string,FieldPresentation>;actions:ConstraintActions}){
   const entry=fields.get('positionMode')!;
   const state=useSyncExternalStore(entry.field.store.subscribe,entry.field.store.getSnapshot);
   const disabled=state.actionsDisabled;
+  const unavailable=(value:Anchor)=>actions.group&&value==='Stretch'||actions.groupParent&&value!=='Start';
+  const axis=(field:'horizontalConstraint'|'verticalConstraint',active:Anchor)=>{
+    const horizontal=field==='horizontalConstraint',choices=constraintChoices[field];
+    return <label className="constraint-axis-select"><span>{horizontal?'Горизонталь':'Вертикаль'}</span>
+      <select aria-label={horizontal?'Горизонталь':'Вертикаль'} value={active} disabled={disabled} onChange={event=>actions.change(field,event.currentTarget.value)}>
+        {choices.map(([value,label])=><option key={value} value={value} disabled={unavailable(value)}>{label}</option>)}
+      </select>
+    </label>;
+  };
   return <section aria-label="Привязки к родителю" className="parent-constraints">
-    <strong>Позиционирование</strong>
-    {actions.automaticParent&&<div role="group" aria-label="Режим позиционирования">
-      {(['Auto','Absolute'] as const).map(value=><Button key={value} aria-pressed={actions.absolute===(value==='Absolute')} disabled={disabled} onClick={()=>actions.change('positionMode',value)}>{value}</Button>)}
-    </div>}
+    <div className="constraint-mode-row"><strong>Позиционирование</strong>
+      {actions.automaticParent&&<div className="constraint-mode-toggle" role="group" aria-label="Режим позиционирования">
+        {(['Auto','Absolute'] as const).map(value=><Button key={value} aria-pressed={actions.absolute===(value==='Absolute')} disabled={disabled} onClick={()=>actions.change('positionMode',value)}>{value}</Button>)}
+      </div>}
+    </div>
     {actions.positioned&&<>
-      {([['horizontalConstraint',actions.horizontal,['←','→','↔ центр','← →']],['verticalConstraint',actions.vertical,['↑','↓','↕ центр','↑ ↓']]] as const).map(([field,active,labels])=>
-        <div key={field} role="group" aria-label={field==='horizontalConstraint'?'Горизонтальная привязка':'Вертикальная привязка'}>
-          {(['Start','End','Center','Stretch'] as const).map((value,index)=><Button key={value}
-            aria-label={(field==='horizontalConstraint'?['Left','Right','Horizontal Center','Left + Right']:['Top','Bottom','Vertical Center','Top + Bottom'])[index]}
-            title={(field==='horizontalConstraint'?['Left','Right','Center','Left + Right']:['Top','Bottom','Center','Top + Bottom'])[index]}
-            aria-pressed={active===value} disabled={disabled||actions.group&&value==='Stretch'||actions.groupParent&&value!=='Start'}
-            onClick={()=>actions.change(field,value)}>{labels[index]}</Button>)}
-        </div>)}
+      <div className="constraint-diagram" aria-label="Схема привязок к родителю">
+        <span className="constraint-parent-shape" aria-hidden="true"/><span className="constraint-child-shape" aria-hidden="true"/>
+        <ConstraintTies horizontal={actions.horizontal} vertical={actions.vertical}/>
+        <div className="constraint-diagram-controls constraint-diagram-controls--horizontal" role="group" aria-label="Горизонтальная привязка на схеме">
+          {constraintChoices.horizontalConstraint.map(([value,label,glyph])=><Button key={value} aria-label={label} title={label} aria-pressed={actions.horizontal===value}
+            disabled={disabled||unavailable(value)} onClick={()=>actions.change('horizontalConstraint',value)}>{glyph}</Button>)}
+        </div>
+        <div className="constraint-diagram-controls constraint-diagram-controls--vertical" role="group" aria-label="Вертикальная привязка на схеме">
+          {constraintChoices.verticalConstraint.map(([value,label,glyph])=><Button key={value} aria-label={label} title={label} aria-pressed={actions.vertical===value}
+            disabled={disabled||unavailable(value)} onClick={()=>actions.change('verticalConstraint',value)}>{glyph}</Button>)}
+        </div>
+      </div>
+      <div className="constraint-axis-selects">{axis('horizontalConstraint',actions.horizontal)}{axis('verticalConstraint',actions.vertical)}</div>
       {actions.horizontal==='Stretch'&&fields.get('rightOffset')&&<PropertyRow entry={fields.get('rightOffset')!}/>}
       {actions.vertical==='Stretch'&&fields.get('bottomOffset')&&<PropertyRow entry={fields.get('bottomOffset')!}/>}
     </>}

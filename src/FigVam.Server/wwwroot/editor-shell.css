@@ -999,3 +999,22 @@ label.ui-checkbox-row:has(input:disabled) { cursor: default; }
   .app-shell input.ui-checkbox, #documents-view input.ui-checkbox { appearance: auto; }
   input.ui-checkbox::before { display: none; }
 }
+
+
+/* Inspector chrome follows the OS dark scheme while document rendering stays independent. */
+@media (prefers-color-scheme: dark) {
+  .app-shell .properties-sidebar, .app-shell .selection-context-menu {
+    color-scheme:dark;
+    --ui-bg:#181e29; --ui-surface:#202836; --ui-text:#e2e8f4; --ui-muted:#aab6ca;
+    --ui-border:#465164; --ui-accent:#a9baff; --ui-selected:#344263;
+    --ui-hover:var(--ui-selected); --ui-selected-text:var(--ui-accent);
+    --ui-control-disabled-bg:var(--ui-bg); --ui-field-disabled-bg:var(--ui-bg);
+    --ui-control-disabled-text:var(--ui-muted); --ui-border-hover:var(--ui-border);
+    --ui-checkbox-border:var(--ui-muted); --ui-checkbox-mark:var(--ui-bg);
+    --ui-base-background:var(--ui-surface); --ui-base-text:var(--ui-text);
+    --ui-base-control-border:var(--ui-border); --ui-base-border:var(--ui-border);
+    --ui-base-accent:var(--ui-accent); --ui-base-error:#ff9ca7;
+    --ui-destructive-text:#ff9ca7;
+    background:var(--ui-surface); color:var(--ui-text);
+  }
+}
