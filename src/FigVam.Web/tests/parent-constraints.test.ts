@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+import { planConstraintChange, translateOffsets } from '../src/canvas/parent-constraints';
+import type { CanvasModel, CanvasNode, LayoutBox } from '../src/canvas/canvas-model';
+
+const number=(value:number)=>({type:'number' as const,value});
+const option=(value:string)=>({type:'enum' as const,value});
+function fixture(){
+  const parent:CanvasNode={id:'parent',parentId:'screen',kind:'Frame',properties:{layout:option('Horizontal'),paddingLeft:number(10),paddingRight:number(20),paddingTop:number(5),paddingBottom:number(15)}};
+  const node:CanvasNode={id:'child',parentId:'parent',kind:'Button',properties:{widthMode:option('Fixed'),heightMode:option('Fixed')}};
+  const boxes=new Map<string,LayoutBox>([['parent',{bounds:{x:20,y:30,width:200,height:100}}],['child',{bounds:{x:50,y:45,width:40,height:20}}]]);
+  const model:CanvasModel={screen:'screen',revision:1,nodes:new Map([[parent.id,parent],[node.id,node]]),orderedNodes:[parent,node],boxes,kinds:new Map(),tokens:new Map()};
+  return {model,node};
+}
+describe('parent constraints',()=>{
+  it('converts from automatic placement using current padded geometry',()=>{
+    const {model,node}=fixture();
+    expect(planConstraintChange(model,node,'positionMode','Absolute')).toEqual({positionMode:option('Absolute'),x:number(20),y:number(10)});
+  });
+  it('converts anchors without moving the child',()=>{
+    const {model,node}=fixture();node.properties.positionMode=option('Absolute');
+    expect(planConstraintChange(model,node,'horizontalConstraint','End')).toEqual({horizontalConstraint:option('End'),x:number(110)});
+    expect(planConstraintChange(model,node,'verticalConstraint','Center')).toEqual({verticalConstraint:option('Center'),y:number(-20)});
+    expect(planConstraintChange(model,node,'horizontalConstraint','Stretch')).toEqual({horizontalConstraint:option('Stretch'),x:number(20),rightOffset:number(110)});
+  });
+  it('moves an end anchor and both stretch margins without changing constraints',()=>{
+    const {model,node}=fixture();Object.assign(node.properties,{positionMode:option('Absolute'),horizontalConstraint:option('Stretch'),verticalConstraint:option('End')});
+    expect(translateOffsets(model,node,5,7)).toEqual({x:number(25),rightOffset:number(105),y:number(43)});
+  });
+});

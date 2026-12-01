@@ -1,5 +1,6 @@
 import type { NodePropertyValue } from '../../core/tokens/token-model';
 import type { CanvasModel, CanvasNode, Bounds, NodeProperties, PropertyDefinitions } from '../../canvas/canvas-model';
+import { positioned, translateOffsets } from '../../canvas/parent-constraints';
 import { inheritedLock, selectionRoots, proportionalSize } from '../../canvas/visual-geometry';
 import type { NodeEdit } from './node-command';
 export type AlignAction='left'|'right'|'top'|'bottom'|'centerX'|'centerY'|'distributeX'|'distributeY';
@@ -42,7 +43,7 @@ function eligible(model:CanvasModel,nodes:CanvasNode[]){
 }
 export function alignment(model:CanvasModel,ids:readonly string[],action:AlignAction):NodeEdit[]{
   const nodes=selection(model,ids);
-  if(!nodes.length||nodes.some(n=>!free(model,n.parentId)||inheritedLock(model,n.id)||!model.boxes.get(n.id)))return [];
+  if(!nodes.length||nodes.some(n=>!positioned(model,n)||inheritedLock(model,n.id)||!model.boxes.get(n.id)))return [];
   const screenSpace=nodes.length>1;
   const horizontal=['left','right','centerX','distributeX'].includes(action);
   const axis=horizontal?'x':'y',size=horizontal?'width':'height';
@@ -55,12 +56,11 @@ export function alignment(model:CanvasModel,ids:readonly string[],action:AlignAc
     if(Math.abs(delta)<=1e-7)return;
     const {angle,scale}=screenSpace?parentTransform(model,item.node):{angle:0,scale:1};
     const [dx,dy]=rotate(horizontal?delta/scale:0,horizontal?0:delta/scale,-angle);
-    const properties:NodeProperties={},defs=model.kinds.get(item.node.kind)?.properties;
-    for(const [name,change] of [['x',dx],['y',dy]] as const){
-      if(Math.abs(change)<=1e-7)continue;
-      const value=Math.round((item[name]+change)*1e6)/1e6;
-      if(value<(defs?.[name]?.minimum??-Infinity)||value>(defs?.[name]?.maximum??Infinity)){invalid=true;return;}
-      properties[name]=num(value);
+    const properties=translateOffsets(model,item.node,Math.abs(dx)<=1e-7?0:dx,Math.abs(dy)<=1e-7?0:dy);
+    const defs=model.kinds.get(item.node.kind)?.properties;
+    if(!properties){invalid=true;return;}
+    for(const [name,value] of Object.entries(properties)){
+      if(value?.type!=='number'||value.value<(defs?.[name]?.minimum??-Infinity)||value.value>(defs?.[name]?.maximum??Infinity)){invalid=true;return;}
     }
     if(Object.keys(properties).length)edits.push({action:'set',nodeId:item.node.id,expectedParentId:item.node.parentId,properties});
   };
@@ -153,13 +153,17 @@ function effective(model:PropertyModel,node:CanvasNode,name:string){
   return node.properties[name]??model.kinds.get(node.kind)?.properties[name]?.defaultValue;
 }
 export function commonPropertyEligible(model:PropertyModel,node:CanvasNode,name:string):boolean {
-  if(['editorGroup','editorLocked'].includes(name))return false;
+  if(['editorGroup','editorLocked','positionMode','horizontalConstraint','verticalConstraint','rightOffset','bottomOffset'].includes(name))return false;
   if(name==='x'||name==='y'){
+    const constraint=effective(model,node,name==='x'?'horizontalConstraint':'verticalConstraint');
+    if(constraint?.type==='enum'&&constraint.value!=='Start')return false;
     const parent=model.nodes.get(node.parentId);
     if(parent&&parent.kind!=='Group'){const layout=effective(model,parent,'layout');if(layout?.type!=='enum'||layout.value!=='Free')return false;}
   }
   if(['x','y','width','height'].includes(name)&&effective(model,node,name)?.type==='token')return false;
   if(name==='width'||name==='height'){
+    const constraint=effective(model,node,name==='width'?'horizontalConstraint':'verticalConstraint');
+    if(constraint?.type==='enum'&&constraint.value!=='Start')return false;
     const mode=effective(model,node,name+'Mode');
     if(mode&&mode.type==='enum'&&mode.value!=='Fixed')return false;
     const lock=effective(model,node,'aspectRatioLocked');

@@ -1,11 +1,12 @@
 import { resolvePropertyToken } from '../core/tokens/token-resolution.js';
+import { anchor, positioned, offsetsForBounds } from './parent-constraints';
 import type { CanvasModel, CanvasNode, Bounds, PropertyDefinitions } from './canvas-model';
 import { planGridDrop, planTrackResize, gridTracks, gridValue, type GridAxis } from './grid-edit';
 import type { NodeEdit } from '../features/editor/node-command';
 import { prioritizedSnap, proportionalSize, selectionRoots, inheritedLock, type GridSettings } from './visual-geometry';
 
 type Axis = keyof Bounds;
-type Geometry = Partial<Record<Axis|'transformScale', { type: 'number'; value: number }>>;
+type Geometry = Partial<Record<Axis|'transformScale'|'rightOffset'|'bottomOffset', { type: 'number'; value: number }>>;
 type GeometryStyle = 'left' | 'top' | 'width' | 'height';
 interface GeometryCommand { nodeId: string; expectedParentId: string; expectedRevision: number; properties: Geometry }
 interface NodeEditorOptions {
@@ -158,17 +159,15 @@ export function createCanvasNodeEditor({
     if (!id || !model) return null;
     const node = model.nodes.get(id);
     if (!node || inheritedLock(model,id)) return null;
-    const parent = model.nodes.get(node.parentId);
-    const layout = parent && (parent.properties.layout ?? model.kinds.get(parent.kind)?.properties.layout?.defaultValue);
-    const parentLayout = layout && 'value' in layout ? layout.value : undefined;
     const definitions = model.kinds.get(node.kind)?.properties;
     const bounds = model.boxes.get(id)?.bounds, parentBounds = model.boxes.get(node.parentId)?.bounds;
     if (!definitions || !bounds || !parentBounds) return null;
-    return { model, node, bounds, parentBounds, definitions, inStack: Boolean(parent && parent.kind !== 'Group' && parentLayout !== 'Free') };
+    return { model, node, bounds, parentBounds, definitions, inStack: !positioned(model,node) };
   }
 
   function fixedSize(selected:Target) {
     return ['widthMode','heightMode'].every(name=>{
+      if(!selected.inStack&&anchor(selected.model,selected.node,name==='widthMode')==='Stretch')return true;
       const value=selected.node.properties[name]??selected.definitions[name]?.defaultValue;
       return !value||value.type==='enum'&&value.value==='Fixed';
     });
@@ -214,7 +213,7 @@ export function createCanvasNodeEditor({
     const names: Axis[] = resize ? ['width', 'height'] : ['x', 'y'];
     const initial: Edit['initial'] = {};
     for (const name of names) {
-      if(resize && selected.node.kind==='Group'){initial[name]=selected.bounds[name];continue;}
+      if(resize && (selected.node.kind==='Group'||anchor(selected.model,selected.node,name==='width')==='Stretch')){initial[name]=selected.bounds[name];continue;}
       const definition = selected.definitions[name];
       if (!definition) return null;
       const value = selected.node.properties[name] ?? definition.defaultValue;
@@ -347,6 +346,26 @@ export function createCanvasNodeEditor({
       edit.properties[name] = { type: 'number', value };
       const parentOrigin = name === 'x' || name === 'y' ? edit.parentBounds[name] : 0;
       edit.wrapper.style[style] = `${edit.bounds[name] - parentOrigin + value - initial}px`;
+    }
+    if(!edit.inStack){
+      // Convert the visual gesture to the existing anchors, never to a new mode.
+      const desired={...edit.bounds};
+      for(const name of edit.names){
+        const change=edit.properties[name],initial=edit.initial[name];
+        if(change&&initial!==undefined)desired[name]+=change.value-initial;
+      }
+      for(const horizontal of [true,false]){
+        const coordinate=horizontal?'x':'y',size=horizontal?'width':'height';
+        if(!edit.properties[coordinate]&&!edit.properties[size])continue;
+        const mode=anchor(edit.model,edit.node,horizontal);
+        if(mode==='Start')continue;
+        const offsets=offsetsForBounds(edit.model,edit.node,desired,horizontal,mode);
+        if(!offsets){restore(edit);edit.properties={};return;}
+        for(const [name,value] of Object.entries(offsets)){
+          if(value?.type==='number'&&(name==='x'||name==='y'||name==='rightOffset'||name==='bottomOffset'))edit.properties[name]=value;
+        }
+        if(mode==='Stretch')delete edit.properties[size];
+      }
     }
   }
 

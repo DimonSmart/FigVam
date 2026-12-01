@@ -1,6 +1,7 @@
 import { useSyncExternalStore, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { parseTracks, type GridAxis, type TrackChange } from '../canvas/grid-edit';
 import { Button } from './Button';
+import type { Anchor, ConstraintField } from '../canvas/parent-constraints';
 import { FieldValue } from './property-value-editor';
 import { isGeometryField, propertyLabel, type ValueField } from './property-value';
 import { createViewModel } from '../app/view-model';
@@ -120,12 +121,43 @@ function WrapLayoutFields({layout,wrap,lineGap,fields,gridActions}:{layout:Field
     {flow.raw!=='Grid'&&['mainAlignment','crossAlignment'].map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
   </>;
 }
-export function PropertyFields({entries,inspector,gridChild=false,gridActions}:{entries:FieldPresentation[];inspector:boolean;gridChild?:boolean;gridActions?:GridEditorActions}){
+interface ConstraintActions {
+  automaticParent:boolean;positioned:boolean;absolute:boolean;horizontal:Anchor;vertical:Anchor;group:boolean;groupParent:boolean;
+  change(field:ConstraintField,value:string):boolean;
+}
+function ConstraintEditor({fields,actions}:{fields:ReadonlyMap<string,FieldPresentation>;actions:ConstraintActions}){
+  const entry=fields.get('positionMode')!;
+  const state=useSyncExternalStore(entry.field.store.subscribe,entry.field.store.getSnapshot);
+  const disabled=state.actionsDisabled;
+  return <section aria-label="Привязки к родителю" className="parent-constraints">
+    <strong>Позиционирование</strong>
+    {actions.automaticParent&&<div role="group" aria-label="Режим позиционирования">
+      {(['Auto','Absolute'] as const).map(value=><Button key={value} aria-pressed={actions.absolute===(value==='Absolute')} disabled={disabled} onClick={()=>actions.change('positionMode',value)}>{value}</Button>)}
+    </div>}
+    {actions.positioned&&<>
+      {([['horizontalConstraint',actions.horizontal,['←','→','↔ центр','← →']],['verticalConstraint',actions.vertical,['↑','↓','↕ центр','↑ ↓']]] as const).map(([field,active,labels])=>
+        <div key={field} role="group" aria-label={field==='horizontalConstraint'?'Горизонтальная привязка':'Вертикальная привязка'}>
+          {(['Start','End','Center','Stretch'] as const).map((value,index)=><Button key={value}
+            aria-label={(field==='horizontalConstraint'?['Left','Right','Horizontal Center','Left + Right']:['Top','Bottom','Vertical Center','Top + Bottom'])[index]}
+            title={(field==='horizontalConstraint'?['Left','Right','Center','Left + Right']:['Top','Bottom','Center','Top + Bottom'])[index]}
+            aria-pressed={active===value} disabled={disabled||actions.group&&value==='Stretch'||actions.groupParent&&value!=='Start'}
+            onClick={()=>actions.change(field,value)}>{labels[index]}</Button>)}
+        </div>)}
+      {actions.horizontal==='Stretch'&&fields.get('rightOffset')&&<PropertyRow entry={fields.get('rightOffset')!}/>}
+      {actions.vertical==='Stretch'&&fields.get('bottomOffset')&&<PropertyRow entry={fields.get('bottomOffset')!}/>}
+    </>}
+  </section>;
+}
+export function PropertyFields({entries,inspector,gridChild=false,gridActions,constraintActions}:{entries:FieldPresentation[];inspector:boolean;gridChild?:boolean;gridActions?:GridEditorActions;constraintActions?:ConstraintActions}){
   if(!inspector)return <>{entries.map(entry=><PropertyRow key={entry.name} entry={entry}/>)}</>;
   const fields=new Map(entries.map(entry=>[entry.name,entry])),grouped=new Set<string>(),layout:ReactNode[]=[];
+  if(constraintActions&&fields.has('positionMode')){
+    ['positionMode','horizontalConstraint','verticalConstraint','rightOffset','bottomOffset'].forEach(name=>grouped.add(name));
+    layout.push(<ConstraintEditor key="constraints" fields={fields} actions={constraintActions}/>);
+  }
   for(const names of [['x','y'],['width','height']] as const){
     const geometry=names.map(name=>fields.get(name)).filter((entry):entry is FieldPresentation=>!!entry&&isGeometryField(entry.name,entry.field.spec));
-    if(geometry.length){geometry.forEach(entry=>grouped.add(entry.name));layout.push(<div key={names[0]} className="node-geometry-row" data-geometry-group={names[0]}>{geometry.map(entry=><PropertyRow key={entry.name} entry={entry}/>)}</div>);}
+    if(geometry.length){geometry.forEach(entry=>grouped.add(entry.name));layout.push(<div key={names[0]} className="node-geometry-row" data-geometry-group={names[0]}>{geometry.map(entry=><PropertyRow key={entry.name} entry={entry} displayLabel={entry.name==='x'&&constraintActions?.positioned&&constraintActions.horizontal==='End'?'Right':entry.name==='y'&&constraintActions?.positioned&&constraintActions.vertical==='End'?'Bottom':entry.name==='x'&&constraintActions?.positioned&&constraintActions.horizontal==='Center'?'Center X':entry.name==='y'&&constraintActions?.positioned&&constraintActions.vertical==='Center'?'Center Y':undefined}/>)}</div>);}
   }
   for(const axis of ['width','height'] as const){
     const mode=fields.get(axis+'Mode');
