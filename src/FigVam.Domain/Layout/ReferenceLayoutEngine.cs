@@ -28,6 +28,7 @@ public static class ReferenceLayoutEngine
         private readonly Dictionary<(Guid, bool), double[]> gridBases = [];
         private readonly Dictionary<(Guid, bool), double[]> gridLengths = [];
         private readonly Dictionary<(Guid, bool), double[]> gridFillResize = [];
+        private readonly Dictionary<Guid, (double First, double Second, double Thickness, double MinRatio, double MaxRatio)> splits = [];
         private sealed record GridPlan(IReadOnlyList<LayoutDimension> Columns, IReadOnlyList<LayoutDimension> Rows,
             Dictionary<Guid, (int Row, int Column)> Cells);
         private sealed class InvalidLayout : Exception;
@@ -88,6 +89,14 @@ public static class ReferenceLayoutEngine
                 if (node.TransformScale <= 0) Fail("invalid-number", node.Id, "TransformScale", "Scale must be positive.");
                 Number(node.Gap, node.Id, "Gap");
                 Number(node.LineGap, node.Id, "LineGap");
+                if (node.Flow == LayoutFlow.Split)
+                {
+                    if (!Enum.IsDefined(node.SplitOrientation) || !double.IsFinite(node.SplitRatio) || node.SplitRatio is < 0 or > 1)
+                        Fail("invalid-split", node.Id, "splitRatio", "Split requires a valid orientation and ratio from zero to one.");
+                    Number(node.SplitterThickness, node.Id, "splitterThickness");
+                    if (node.ChildIds.Count > 2)
+                        Fail("invalid-split-panels", node.Id, "childIds", "Split accepts at most two panels.");
+                }
                 Number(node.GridColumnGap, node.Id, "GridColumnGap");
                 Number(node.GridRowGap, node.Id, "GridRowGap");
                 if (node.GridRow < 0 || node.GridRow > GridTrackDefinitions.MaxTracks ||
@@ -121,6 +130,9 @@ public static class ReferenceLayoutEngine
                     if (!parents.TryAdd(child, node.Id)) Fail("multiple-parents", child, "ChildIds", "Each child must occur exactly once.");
                 }
             foreach (var node in input.Nodes)
+                if (SplitParent(node) is not null && (node.OutOfFlow || node.IsGroup))
+                    Fail("invalid-split-panels", node.Id, "positionMode", "Split panels must participate in layout.");
+            foreach (var node in input.Nodes)
                 foreach (var horizontal in new[] { true, false })
                 {
                     var d = Dimension(node, horizontal);
@@ -133,7 +145,7 @@ public static class ReferenceLayoutEngine
                         if (node.IsGroup && anchor == LayoutAnchor.Stretch)
                             Fail("impossible-constraint", node.Id, Axis(horizontal), "Group has computed bounds and cannot stretch.");
                     }
-                    if (d.Mode == LayoutSizeMode.Fixed && !(Positioned(node) && anchor == LayoutAnchor.Stretch) &&
+                    if (SplitParent(node) is null && d.Mode == LayoutSizeMode.Fixed && !(Positioned(node) && anchor == LayoutAnchor.Stretch) &&
                         (d.Value < d.Min || d.Value > (d.Max ?? double.MaxValue)))
                         Fail("impossible-constraint", node.Id, Axis(horizontal), "Fixed size violates its limits.");
                 }
@@ -150,10 +162,52 @@ public static class ReferenceLayoutEngine
                 if (node.Id != input.RootId && !parents.ContainsKey(node.Id)) Fail("disconnected-node", node.Id, "ChildIds", "Node is outside the root tree.");
         }
 
+        private LayoutNode? SplitParent(LayoutNode node) =>
+            parents.TryGetValue(node.Id, out var id) && nodes[id].Flow == LayoutFlow.Split ? nodes[id] : null;
+        private static bool SplitHorizontal(LayoutNode node) => node.SplitOrientation == SplitOrientation.Horizontal;
+
+        private (double First, double Second, double Thickness, double MinRatio, double MaxRatio) SplitSizes(LayoutNode parent)
+        {
+            if (splits.TryGetValue(parent.Id, out var cached)) return cached;
+            var horizontal = SplitHorizontal(parent);
+            var extent = Inner(parent.Id, horizontal);
+            var first = Dimension(nodes[parent.ChildIds[0]], horizontal);
+            if (parent.ChildIds.Count == 1)
+            {
+                if (extent < first.Min || extent > (first.Max ?? double.MaxValue))
+                    Fail("impossible-constraint", parent.Id, "splitRatio", "Single panel cannot fill the split extent within its limits.");
+                return splits[parent.Id] = (extent, 0, 0, 0, 1);
+            }
+            var second = Dimension(nodes[parent.ChildIds[1]], horizontal);
+            var thickness = Math.Min(extent, parent.SplitterThickness);
+            var budget = extent - thickness;
+            var lower = Math.Max(first.Min, budget - (second.Max ?? double.MaxValue));
+            var upper = Math.Min(first.Max ?? double.MaxValue, budget - second.Min);
+            if (lower > upper)
+                Fail("impossible-constraint", parent.Id, "splitRatio", "Panel size limits cannot fit the available split extent.");
+            var share = Math.Clamp(budget * parent.SplitRatio, lower, upper);
+            return splits[parent.Id] = (share, budget - share, thickness,
+                budget > 0 ? lower / budget : 0, budget > 0 ? upper / budget : 1);
+        }
+
+        private double SplitPanelSize(LayoutNode parent, LayoutNode child, bool horizontal)
+        {
+            if (horizontal == SplitHorizontal(parent))
+            {
+                var split = SplitSizes(parent);
+                return parent.ChildIds[0] == child.Id ? split.First : split.Second;
+            }
+            var available = Inner(parent.Id, horizontal);
+            var d = Dimension(child, horizontal);
+            if (available < d.Min || available > (d.Max ?? double.MaxValue))
+                Fail("impossible-constraint", child.Id, Axis(horizontal), "Split panel cannot fill the cross axis within its limits.");
+            return available;
+        }
+
         private bool Positioned(LayoutNode node) => parents.TryGetValue(node.Id, out var parent) &&
             (node.OutOfFlow || nodes[parent].Flow == LayoutFlow.Free);
         private LayoutSizeMode EffectiveMode(LayoutNode node, bool horizontal) =>
-            Positioned(node) && Anchor(node, horizontal) == LayoutAnchor.Stretch
+            SplitParent(node) is not null || Positioned(node) && Anchor(node, horizontal) == LayoutAnchor.Stretch
                 ? LayoutSizeMode.Fixed : Dimension(node, horizontal).Mode;
         private static LayoutAnchor Anchor(LayoutNode node, bool horizontal) => horizontal ? node.HorizontalAnchor : node.VerticalAnchor;
         private static double StartOffset(LayoutNode node, bool horizontal) => horizontal ? node.X : node.Y;
@@ -195,7 +249,9 @@ public static class ReferenceLayoutEngine
             if (sizes.TryGetValue(key, out var cached)) return cached;
             if (!active.Add(key)) Fail("cyclic-constraint", id, Axis(horizontal), "Size depends on itself through Content/Fill constraints.");
             var node = nodes[id]; var d = Dimension(node, horizontal); double value;
-            if (node.IsGroup)
+            if (SplitParent(node) is { } splitParent)
+                value = SplitPanelSize(splitParent, node, horizontal);
+            else if (node.IsGroup)
             {
                 var extent = GroupExtent(node);
                 value = horizontal ? extent.Width : extent.Height;
@@ -237,6 +293,14 @@ public static class ReferenceLayoutEngine
                         : Math.Max(0, Size(id, true) - Padding(node, true));
                     var measured = Measure(node, width);
                     value = (horizontal ? measured.Width : measured.Height) + Padding(node, horizontal);
+                }
+                else if (node.Flow == LayoutFlow.Split)
+                {
+                    var minimums = node.ChildIds.Select(child => Dimension(nodes[child], horizontal).Min).ToArray();
+                    value = horizontal == SplitHorizontal(node)
+                        ? minimums.Sum() + (minimums.Length == 2 ? node.SplitterThickness : 0)
+                        : minimums.DefaultIfEmpty(0).Max();
+                    value += Padding(node, horizontal);
                 }
                 else if (node.Flow == LayoutFlow.Grid)
                 {
@@ -729,7 +793,32 @@ public static class ReferenceLayoutEngine
                 box = box with { GridColumnBounds = columnBounds, GridRowBounds = rowBounds,
                     GridColumnFillResize = gridFillResize[(id, true)], GridRowFillResize = gridFillResize[(id, false)] };
             }
+            if (n.Flow == LayoutFlow.Split && n.ChildIds.Count == 2)
+            {
+                var split = SplitSizes(n);
+                var isHorizontal = SplitHorizontal(n);
+                box = box with
+                {
+                    SplitterBounds = isHorizontal
+                        ? new(n.Padding.Left + split.First, n.Padding.Top, split.Thickness, Inner(id, false))
+                        : new(n.Padding.Left, n.Padding.Top + split.First, Inner(id, true), split.Thickness),
+                    SplitAvailableLength = split.First + split.Second,
+                    SplitActualRatio = split.First + split.Second > 0 ? split.First / (split.First + split.Second) : n.SplitRatio,
+                    SplitMinimumRatio = split.MinRatio,
+                    SplitMaximumRatio = split.MaxRatio
+                };
+            }
             boxes.Add(box);
+            if (n.Flow == LayoutFlow.Split)
+            {
+                for (var index = 0; index < n.ChildIds.Count; index++)
+                {
+                    var offset = index == 0 ? 0 : SplitSizes(n).First + SplitSizes(n).Thickness;
+                    Place(n.ChildIds[index], x + n.Padding.Left + (SplitHorizontal(n) ? offset : 0),
+                        y + n.Padding.Top + (SplitHorizontal(n) ? 0 : offset), clip);
+                }
+                return;
+            }
             var horizontal = n.Flow == LayoutFlow.Horizontal;
             var flow = n.ChildIds.Select(child => nodes[child]).Where(child => !child.OutOfFlow).ToArray();
             var wrappedPositions = Wraps(n) ? WrappedPositions(n, horizontal) : null;

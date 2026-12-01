@@ -14,7 +14,7 @@ export function anchor(model:CanvasModel,node:CanvasNode,horizontal:boolean):Anc
 }
 export function automaticParent(model:CanvasModel,node:CanvasNode):boolean {
   const parent=model.nodes.get(node.parentId);
-  return !!parent&&parent.kind!=='Group'&&['Horizontal','Vertical','Grid'].includes(String(gridValue(model,parent,'layout')));
+  return !!parent&&parent.kind!=='Group'&&['Horizontal','Vertical','Grid','Split'].includes(String(gridValue(model,parent,'layout')));
 }
 export function positioned(model:CanvasModel,node:CanvasNode):boolean {
   return !automaticParent(model,node)||gridValue(model,node,'positionMode')==='Absolute';
@@ -48,6 +48,7 @@ export function planConstraintChange(model:CanvasModel,node:CanvasNode,field:Con
   const bounds=model.boxes.get(node.id)?.bounds;
   const parent=model.nodes.get(node.parentId);
   if(gridValue(model,node,field)===value)return null;
+  if(parent&&gridValue(model,parent,'layout')==='Split')return null;
   if(field==='positionMode'&&value==='Auto')return {positionMode:option('Auto')};
   if(field==='positionMode'&&value!=='Absolute')return null;
   if(field!=='positionMode'&&!positioned(model,node))return null;

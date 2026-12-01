@@ -55,6 +55,71 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   let isPreview=false,triggers:PreviewTrigger[]=[],playback:Playback|null=null,playbackRequest:AbortController|null=null,resizeTimer:ReturnType<typeof setTimeout>|undefined;
   let activeScenarios:Scenario[]=[];
   const inputValues=new Map<string,DemoValue>();
+  let splitPreviewTimer:ReturnType<typeof setTimeout>|undefined;
+  let previewLayoutRequest:AbortSignal|null=null;
+  let splitPreviewDirty=false;
+  const splitPrefix=(screen:string,variant:string|null)=>'split:'+screen+':'+(variant??'base')+':';
+  function splitParameters(screen:string,variant:string|null):Query {
+    const prefix=splitPrefix(screen,variant);
+    const entries=[...inputValues].flatMap(([key,value])=>key.startsWith(prefix)&&typeof value==='number'
+      ?[[key.slice(prefix.length),value] as const]:[]);
+    return entries.length?{splitRatios:JSON.stringify(Object.fromEntries(entries))}:{};
+  }
+  function changePreviewSplit(screen:string,variant:string|null,id:string,ratio:number) {
+    const key=splitPrefix(screen,variant)+id;
+    if(inputValues.get(key)===ratio)return;
+    const prefix=splitPrefix(screen,variant);
+    if(!inputValues.has(key)&&[...inputValues.keys()].filter(k=>k.startsWith(prefix)).length>=64)return;
+    inputValues.set(key,ratio);
+    splitPreviewDirty=true;
+    scheduleSplitPreview();
+  }
+  function scheduleSplitPreview(){
+    if(!isPreview||!splitPreviewDirty||previewLayoutRequest||splitPreviewTimer!==undefined)return;
+    splitPreviewTimer=setTimeout(()=>{
+      splitPreviewTimer=undefined;
+      if(isPreview&&!previewLayoutRequest&&splitPreviewDirty){splitPreviewDirty=false;renderActive();}
+    },40);
+  }
+  function clearSplitPreviewTimer(){clearTimeout(splitPreviewTimer);splitPreviewTimer=undefined;splitPreviewDirty=false;previewLayoutRequest=null;}
+  let splitDesignRequest:AbortController|null=null;
+  let splitDesignTarget:{id:string;ratio:number}|null=null;
+  // Keep the accepted design model immutable until the atomic command succeeds.
+  function setDesignSplitPreview(id:string,ratio:number|null) {
+    if(ratio===null){
+      splitDesignTarget=null;splitDesignRequest?.abort();splitDesignRequest=null;
+      if(!isPreview&&design.model&&design.model.revision===context?.revision){
+        const drawing=renderScreen(projected(design.model),{preview:false,report:()=>{}});
+        reconcileScreen(design.host,drawing.root);
+      }
+      return;
+    }
+    if(!context||isPreview||!design.model)return;
+    splitDesignTarget={id,ratio};
+    if(!splitDesignRequest)void drawDesignSplit();
+  }
+  async function drawDesignSplit() {
+    const target=splitDesignTarget,ctx=context,baseline=design.model;
+    if(!target||!ctx||!baseline||isPreview)return;
+    const active=splitDesignRequest=new AbortController();
+    try {
+      const parameters:Query={theme:activeTheme,splitRatios:JSON.stringify({[target.id]:target.ratio})};
+      if(ctx.variantId)parameters.variantId=ctx.variantId;
+      const model=await readScreen(ctx.screen.id,parameters,activeTheme,active.signal);
+      if(active.signal.aborted||context!==ctx||design.model!==baseline||isPreview||!splitDesignTarget)return;
+      if(model.boxes.has(model.screen)){
+        const drawing=renderScreen(projected(model),{preview:false,report:()=>{}});
+        reconcileScreen(design.host,drawing.root);
+      }
+    } catch { /* The committed command and normal layout refresh remain authoritative. */ }
+    finally {
+      if(splitDesignRequest===active){
+        splitDesignRequest=null;
+        if(splitDesignTarget&&splitDesignTarget!==target)void drawDesignSplit();
+      }
+    }
+  }
+  function cancelDesignSplit(){splitDesignTarget=null;splitDesignRequest?.abort();splitDesignRequest=null;}
   const screenNodes=new Map<string,Promise<Page<CanvasNode>>>(),screenScenarios=new Map<string,Promise<Page<Scenario>>>(),assetUrls=new Map<string,Promise<string>>();
   let resources:Promise<Resources>|null=null,loadedResources:Resources|null=null;
   const fonts = new DocumentFontRegistry(async () => { throw new Error('No font asset loader'); });
@@ -136,6 +201,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
 
   function showMode(next:boolean) {
+    cancelDesignSplit();clearSplitPreviewTimer();
     isPreview = next;
     publishMode(next);
     onDesignChange();
@@ -170,6 +236,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const sameScreen = next.documentId === context?.documentId && next.screen?.id === context?.screen.id;
     if (!nextContext || nextContext.documentId !== context?.documentId) fonts.dispose();
     contextKey = key;
+    cancelDesignSplit();clearSplitPreviewTimer();
+    if(nextContext?.revision!==context?.revision)for(const id of inputValues.keys())if(id.startsWith('split:'))inputValues.delete(id);
     controller?.abort();
     controller = new AbortController();
     playbackRequest?.abort();
@@ -350,11 +418,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   async function loadView(view:View, screens:string[], parameters:Query|null, variantId:string|null) {
     const previewMode = view === preview;
     const theme = activeTheme;
-    const key = JSON.stringify([screens, parameters, variantId, theme, playback?.values]);
+    const key = JSON.stringify([screens, parameters, variantId, theme, playback?.values, previewMode?screens.map((screen,index)=>splitParameters(screen,index===0?variantId:null)):null]);
     if (view.key === key) return;
     cancelView(view);
     view.key = key;
     const signal = (view.controller = new AbortController()).signal;
+    if(previewMode)previewLayoutRequest=signal;
     const current = () => !signal.aborted && isPreview === previewMode;
     const drawingContext = context;
     const acceptsInteraction = () => context === drawingContext && isPreview === previewMode &&
@@ -365,7 +434,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const models = await Promise.all(screens.map((screen, index) => {
         const variant = index === 0 ? variantId : null;
         const key = `${screen}:${variant ?? ''}`;
-        if (!reads.has(key)) reads.set(key, readScreen(screen, variant ? { ...(parameters ?? {}), variantId: variant } : parameters, theme, signal));
+        const ratioParameters=previewMode?splitParameters(screen,variant):{};
+        if (!reads.has(key)) reads.set(key, readScreen(screen, {...(parameters??{}),...(variant?{variantId:variant}:{}),...ratioParameters},theme,signal));
         const read=reads.get(key);if(!read)throw new Error('Missing screen read');return read;
       }));
       if (!current()) return;
@@ -382,6 +452,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           preview: previewMode, trigger: (id, event) => acceptsInteraction() && trigger(id, event),
           getDemo: previewMode ? displayDemo : undefined,
           setDemo: (id, value) => { if (acceptsInteraction()) inputValues.set(id, value); },
+          setSplit: previewMode?(id,ratio)=>{if(acceptsInteraction())changePreviewSplit(screen,index===0?variantId:null,id,ratio);}:undefined,
           report: (node, property, message) => diagnostics.add(`${node.name || node.id} · ${property}: ${message}`)
         });
         if (previewMode) {
@@ -394,6 +465,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const focus = view.host.contains(document.activeElement) ? document.activeElement : null;
       const focusedNode = focus?.closest<HTMLElement>('[data-visual-node]')?.dataset.visualNode;
       const focusedScrollHost = focus instanceof HTMLElement && focus.hasAttribute('data-scroll-container');
+      const focusedSplitter = focus instanceof HTMLElement && focus.hasAttribute('data-splitter');
       const selection = inputControl(focus) ? [focus.selectionStart, focus.selectionEnd, focus.selectionDirection] as const : null;
       if (!previewMode && view.host.hasChildNodes()) reconcileScreen(view.host, content);
       else if (previewMode) {
@@ -428,7 +500,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       }
       if (focusedNode) {
         const control = (previewMode ? view.host.lastElementChild : view.host)
-          ?.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(focusedNode)}"] > ${focusedScrollHost ? '.visual-children[data-scroll-container]' : '.visual-surface'}`);
+          ?.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(focusedNode)}"] > ${focusedSplitter ? '.visual-splitter' : focusedScrollHost ? '.visual-children[data-scroll-container]' : '.visual-surface'}`);
         if (control && !control.inert && !(('disabled' in control)&&control.disabled)) {
           if (document.activeElement !== control) control.focus({ preventScroll: true });
           if (selection && selection[0] !== null && selection[1] !== null && inputControl(control) && control.selectionStart !== null) control.setSelectionRange(selection[0],selection[1],selection[2]??undefined);
@@ -458,6 +530,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       view.key = null;
       view.feedback.patch({ ...(!view.host.hasChildNodes() ? {diagnostics:[]} : {}),status:`Не удалось показать экран. ${errorMessage(error)}`,canRetry:true });
       if (previewMode) onDesignChange();
+    } finally {
+      if(previewLayoutRequest===signal){previewLayoutRequest=null;scheduleSplitPreview();}
     }
   }
 
@@ -481,7 +555,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       for (const scenario of matchingScenarios ?? []) {
         for (const action of scenario.actions) {
           if (action.type === 'setDemoValue' && inputValues.delete(action.nodeId)) preview.key = null;
-          if (action.type === 'resetPreview') { inputValues.clear(); initializeScrollContainers(preview.host, true); preview.key = null; }
+          if (action.type === 'resetPreview') { clearSplitPreviewTimer();inputValues.clear(); initializeScrollContainers(preview.host, true); preview.key = null; }
         }
       }
       triggers = next;
@@ -540,6 +614,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     } else renderActive();
   }
   function resetPreview() {
+    clearSplitPreviewTimer();
     playbackRequest?.abort();
     playbackRequest = null;
     triggers = [];
@@ -560,6 +635,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   });
   observer.observe(viewport);
   function dispose() {
+    cancelDesignSplit();clearSplitPreviewTimer();
     fonts.dispose();
     observer.disconnect(); clearTimeout(resizeTimer); cancelAnimationFrame(previewFrame);
     controller?.abort(); controller=null; playbackRequest?.abort(); playbackRequest=null;
@@ -567,5 +643,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     for(const url of assetUrls.values())url.then(URL.revokeObjectURL,()=>{});
     assetUrls.clear();screenNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();resources=null;loadedResources=null;
   }
-  return { dispose, openPreview, closePreview, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, setPropertyPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { dispose, openPreview, closePreview, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

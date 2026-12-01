@@ -37,7 +37,10 @@ public sealed record DocumentProfileResponse(Guid DocumentId, long Revision, Por
     IReadOnlyList<NodeKindDefinition> Kinds, IReadOnlyList<string> PreviewActions);
 public sealed record DocumentProfileQueryResult(string Code, DocumentProfileResponse? Response = null);
 public sealed record ScreenLayoutQuery(Guid ScreenId, long? Revision = null, int Offset = 0, int Limit = 100,
-    ScreenDimensions? Viewport = null, Guid? VariantId = null, Guid? DatasetId = null, TokenTheme Theme = TokenTheme.Light);
+    ScreenDimensions? Viewport = null, Guid? VariantId = null, Guid? DatasetId = null, TokenTheme Theme = TokenTheme.Light)
+{
+    public IReadOnlyDictionary<Guid, double>? SplitRatios { get; init; }
+}
 public sealed record ScreenLayoutOverride(Guid NodeId, IReadOnlyDictionary<string, NodePropertyValue> Properties);
 public sealed record ScreenLayoutResponse(Guid DocumentId, long Revision, Guid ScreenId,
     [property: System.ComponentModel.Description("Screen-local bounds and accumulated clipping rectangles in tree order, beginning with the screen itself.")]
@@ -65,6 +68,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         if (query.Revision < 0) return new("INVALID_REVISION");
         if (query.Offset < 0 || query.Limit is < 1 or > 100 || !Enum.IsDefined(query.Theme) ||
             (query.Viewport is null ? query.DatasetId is not null : !ScreenDimensions.IsValid(query.Viewport)))
+            return new("INVALID_QUERY");
+        if (query.SplitRatios is { } ratios && (ratios.Count > 64 || ratios.Any(pair => pair.Key == Guid.Empty || !double.IsFinite(pair.Value) || pair.Value is < 0 or > 1)))
             return new("INVALID_QUERY");
         var read = await reader.ReadAsync(documentId, query.Revision, cancellationToken);
         if (read.State is not { } state) return new(read.Code);
@@ -98,6 +103,31 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 // Projected nodes already carry all effective values, including component and item overrides.
                 overrides.Clear();
             }
+        }
+        // Apply occurrence-local, transient values after variant, data and component expansion.
+        if (query.SplitRatios is { Count: > 0 } splitRatios)
+        {
+            var byId = document.Nodes.ToDictionary(n => n.Id);
+            var pending = new Stack<Guid>(document.Screens.Single(s => s.Id == query.ScreenId).ChildIds);
+            var reachable = new HashSet<Guid>();
+            while (pending.TryPop(out var pendingId))
+                if (reachable.Add(pendingId) && byId.TryGetValue(pendingId, out var pendingNode))
+                    foreach (var child in pendingNode.ChildIds) pending.Push(child);
+            foreach (var id in splitRatios.Keys)
+                if (!reachable.Contains(id) || !byId.TryGetValue(id, out var node) ||
+                    node.Kind != "Frame" || node.Properties.GetValueOrDefault("layout") is not NodeEnumValue { Value: "Split" })
+                    return new("INVALID_QUERY");
+            document = document with
+            {
+                Nodes = document.Nodes.Select(node => splitRatios.TryGetValue(node.Id, out var ratio)
+                    ? node with { Properties = node.Properties.SetItem("splitRatio", new NodeNumberValue(ratio)) } : node).ToArray()
+            };
+            foreach (var (id, ratio) in splitRatios)
+            {
+                if (!overrides.TryGetValue(id, out var values)) overrides[id] = values = new(StringComparer.Ordinal);
+                values["splitRatio"] = new NodeNumberValue(ratio);
+            }
+            if (renderNodes is not null) renderNodes = document.Nodes.ToDictionary(n => n.Id);
         }
         var layout = DocumentScreenLayout.Calculate(document, query.ScreenId, profile, query.Viewport, query.Theme);
         if (layout.Diagnostics is [{ Code: "SCREEN_NOT_FOUND" }]) return new("SCREEN_NOT_FOUND");

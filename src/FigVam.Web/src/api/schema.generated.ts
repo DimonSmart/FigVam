@@ -11823,6 +11823,7 @@ export interface paths {
                     previewHeight?: number | string;
                     previewWidth?: number | string;
                     revision?: number | string;
+                    splitRatios?: string;
                     theme?: components["schemas"]["TokenTheme"];
                     variantId?: string;
                 };
@@ -14266,6 +14267,15 @@ export interface components {
             originX?: null | number | string;
             /** Format: double */
             originY?: null | number | string;
+            /** Format: double */
+            splitActualRatio?: null | number | string;
+            /** Format: double */
+            splitAvailableLength?: null | number | string;
+            /** Format: double */
+            splitMaximumRatio?: null | number | string;
+            /** Format: double */
+            splitMinimumRatio?: null | number | string;
+            splitterBounds?: null | components["schemas"]["LayoutRect"];
         };
         LayoutDiagnostic: {
             code: string;
