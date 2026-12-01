@@ -163,8 +163,7 @@ public static class DocumentGroupEditing
                         }
                     }
                 }
-                if (!free && children.All(Absolute))
-                    Set(groupId, "positionMode", new NodeEnumValue("Absolute"));
+                Set(groupId, "positionMode", new NodeEnumValue(!free && children.All(Absolute) ? "Absolute" : "Auto"));
                 var x = positions.Values.Min(p => p.X); var y = positions.Values.Min(p => p.Y);
                 N(groupId, "x", x); N(groupId, "y", y);
                 foreach (var child in children)

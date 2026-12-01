@@ -102,6 +102,39 @@ public class ReferenceLayoutTests
     }
 
     [Fact]
+    public void AllAnchorPairsWorkIndependentlyInNestedScrollingContainers()
+    {
+        foreach (var horizontal in Enum.GetValues<LayoutAnchor>())
+        foreach (var vertical in Enum.GetValues<LayoutAnchor>())
+        {
+            var child = Node(20, 10) with { OutOfFlow = true, HorizontalAnchor = horizontal,
+                VerticalAnchor = vertical, X = 6, Y = 4, RightOffset = 8, BottomOffset = 9,
+                GridRow = 1, GridColumn = 1 };
+            var flow = Node(30, 20) with { GridRow = 1, GridColumn = 1 };
+            var container = Node(100, 80, child.Id, flow.Id) with { X = 10, Y = 15,
+                Flow = LayoutFlow.Grid, Overflow = LayoutOverflow.ScrollBoth, Padding = new(3, 5, 7, 5) };
+            var root = Node(200, 200, container.Id) with { Overflow = LayoutOverflow.Clip };
+            var result = Calculate(root, container, child, flow);
+            var (x, w) = Expected(horizontal, 90, 20, 6, 8);
+            var (y, h) = Expected(vertical, 70, 10, 4, 9);
+            Assert.Equal(new LayoutRect(13 + x, 20 + y, w, h), Bounds(result, child));
+            Assert.Equal(new LayoutRect(13, 20, 30, 20), Bounds(result, flow));
+            var childBox = Assert.Single(result.Boxes, b => b.ObjectId == child.Id);
+            Assert.Null(childBox.GridRow);
+            Assert.Equal(new LayoutRect(10, 15, 100, 80), childBox.Clip);
+            Assert.Equal(new[] { root.Id, container.Id, child.Id, flow.Id }, result.Boxes.Select(b => b.ObjectId));
+        }
+        static (double Position, double Size) Expected(LayoutAnchor anchor, double available, double size, double start, double end) =>
+            anchor switch
+            {
+                LayoutAnchor.End => (available - size - start, size),
+                LayoutAnchor.Center => ((available - size) / 2 + start, size),
+                LayoutAnchor.Stretch => (start, available - start - end),
+                _ => (start, size)
+            };
+    }
+
+    [Fact]
     public void StretchRejectsIncompatibleLimitsAndFreeContentDependencies()
     {
         var child = Node() with { HorizontalAnchor = LayoutAnchor.Stretch, X = 20, RightOffset = 20,

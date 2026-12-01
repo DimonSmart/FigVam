@@ -47,6 +47,7 @@ export function offsetsForBounds(model:CanvasModel,node:CanvasNode,bounds:Bounds
 export function planConstraintChange(model:CanvasModel,node:CanvasNode,field:ConstraintField,value:string):NodeProperties|null {
   const bounds=model.boxes.get(node.id)?.bounds;
   const parent=model.nodes.get(node.parentId);
+  if(gridValue(model,node,field)===value)return null;
   if(field==='positionMode'&&value==='Auto')return {positionMode:option('Auto')};
   if(field==='positionMode'&&value!=='Absolute')return null;
   if(field!=='positionMode'&&!positioned(model,node))return null;
