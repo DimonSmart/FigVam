@@ -948,7 +948,17 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 /* Preserve the existing sidebar grid/flex layout around the React tree host. */
 .navigator-tree-host { display: contents; }
 
-.resize-field { display: contents; }
+.app-shell #screen-resize:not([hidden]) { display: grid; gap: 8px; }
+.app-shell .screen-size-fields {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: end;
+}
+.app-shell .screen-size-field { display: grid; gap: 3px; min-width: 0; }
+.app-shell .screen-size-field > span { color: var(--ui-muted); font-size: 11px; }
+.app-shell .screen-size-field input {
+  width: 100%; min-width: 0; margin: 0; font-variant-numeric: tabular-nums;
+}
+.app-shell #screen-size-empty { margin: 0; color: var(--ui-muted); }
+.app-shell :is(#screen-size-status,#screen-size-error):empty { display: none; }
 
 /* The React root preserves the shell's existing layout boxes. */
 #figvam-app { display: contents; }
