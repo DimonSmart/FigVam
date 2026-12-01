@@ -53,10 +53,23 @@ test('retries a lost acknowledgement with the same command ID', async ({ page, r
 });
 test('shortcuts avoid text fields and work on the editor', async ({ page, request }) => {
   const id = await setup(request); await open(page, id); let calls = 0;
+  const pages = page.locator('#pages > li > .page-select');
+  const undo = page.locator('#undo'), redo = page.locator('#redo');
+  await expect(pages).toHaveCount(1);
+  await expect(undo).toBeEnabled();
   await page.route('**/commands/undo', async route => { calls++; await route.continue(); });
   await show(page, 'document'); await page.locator('#version-name').focus(); await page.keyboard.press('Control+z'); expect(calls).toBe(0);
-  await page.locator('#content').focus(); await page.keyboard.press('Control+z'); await expect(page.locator('#pages > li > .page-select')).toHaveCount(0);
-  await page.keyboard.press('Control+Shift+z'); await expect(page.locator('#pages > li > .page-select')).toHaveCount(1);
+  await page.locator('#content').focus();
+  await page.keyboard.press('Control+z');
+  await expect(pages).toHaveCount(0);
+  expect(calls).toBe(1);
+  // The page list can update before the history operation finishes synchronizing.
+  // Shortcuts are intentionally blocked while a history command is pending.
+  await expect(redo).toBeEnabled();
+  await page.locator('#content').focus();
+  await page.keyboard.press('Control+Shift+z');
+  await expect(pages).toHaveCount(1);
+  await expect(undo).toBeEnabled();
 });
 test('delayed response cannot overwrite another document', async ({ page, request }) => {
   const id = await setup(request), other = await setup(request, 'Второй'); await open(page, id);
