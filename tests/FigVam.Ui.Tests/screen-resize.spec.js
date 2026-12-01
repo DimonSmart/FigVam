@@ -19,7 +19,9 @@ const width = page => page.locator('#screen-resize').getByLabel('Ширина', 
 const height = page => page.locator('#screen-resize').getByLabel('Высота', { exact: true });
 const selectedScreen = page => page.locator('#screens button.screen-select[aria-pressed="true"]');
 async function expectConfirmed(page, widthValue, heightValue) {
-  await expect(selectedScreen(page)).toContainText(`${widthValue} × ${heightValue}`);
+  const screen = selectedScreen(page);
+  await expect(screen).toBeVisible();
+  await expect(screen).toContainText(`${widthValue} × ${heightValue}`);
 }
 async function select(page) {
   await page.locator('#screens button.screen-select').first().click();
