@@ -79,7 +79,7 @@ export function createLayers({
       nodeMetadata.name = item.name??'';
       renderNodeMetadata();
     }
-    const caption = `Слой: ${item.name?.trim() || 'Без имени'} · ${item.kind} · ID: ${item.id}`;
+    const caption = `Слой: ${item.name?.trim() || 'Без имени'} · ${item.kind}`;
     setCaption(selectedIds.size>1?'Выбрано слоёв: '+selectedIds.size:caption);
     renderNodeOrder();
     renderLayers();
@@ -423,7 +423,7 @@ export function createLayers({
     if(!selectedIds.has(item.id)){selectLayer(item,true);return;}
     selectedIds.delete(item.id);
     const next=findLayer([...selectedIds].at(-1));
-    if(next){selectLayer(next,true);onLayerSelected();setCaption(selectedIds.size>1?'Выбрано слоёв: '+selectedIds.size:'Слой: '+(next.name??next.kind));}
+    if(next){selectLayer(next,true);onLayerSelected();setCaption(selectedIds.size>1?'Выбрано слоёв: '+selectedIds.size:`Слой: ${next.name?.trim()||'Без имени'} · ${next.kind}`);}
     else {layerSelection=null;nodeReadGeneration++;nodeMetadata=null;renderNodeMetadata();setCaption('Выберите слой.');onSelectionCleared();renderLayers();}
   }
 

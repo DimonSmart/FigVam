@@ -66,8 +66,8 @@ function MetadataView(p:MetadataViewProps) {
   </div>;
 }
 function LayerDeletion(p:{hidden:boolean;disabled:boolean;retryHidden:boolean;status:string;remove():void;retry():void}) {
-  return <><Button id="node-delete" type="button" hidden={p.hidden} disabled={p.disabled} onClick={p.remove}>Удалить слой</Button>
-    <p id="node-delete-status" role="alert">{p.status}</p><Button id="node-delete-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>Повторить удаление слоя</Button></>;
+  return <><p id="node-delete-status" role="alert">{p.status}</p>
+    <Button id="node-delete-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>Повторить удаление слоя</Button></>;
 }
 function LayerOrder(p:{retryHidden:boolean;status:string;retry():void;up:boolean;down:boolean;move(delta:number,extreme:boolean):void}) {
   return <><div className="visual-action-buttons"><IconButton icon={ArrowUp} label="На один слой назад" disabled={!p.up} onClick={()=>p.move(-1,false)}/><IconButton icon={ArrowDown} label="На один слой вперёд" disabled={!p.down} onClick={()=>p.move(1,false)}/><IconButton icon={ArrowUpToLine} label="На задний план" disabled={!p.up} onClick={()=>p.move(-1,true)}/><IconButton icon={ArrowDownToLine} label="На передний план" disabled={!p.down} onClick={()=>p.move(1,true)}/></div><p id="node-order-status" role="status" tabIndex={-1}>{p.status}</p>
