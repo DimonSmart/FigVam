@@ -520,8 +520,31 @@ test('manual guides snap independently, are preferred over grid, and do not snap
   await command('edit-screen-guides',{screenId:screen,expectedRevision:(await layout()).revision,action:'create',guides:[{id,axis:'x',position:79}]});
   const line=page.locator('[data-guide-id="'+id+'"]'),node=page.locator(visual(child));
   await expect(line).toBeVisible();
-  await expect(page.locator('#snap-guides')).toHaveAttribute('aria-pressed','true');
-  await expect(page.locator('#snap-objects')).toHaveAttribute('aria-pressed','false');
+  const group=page.getByRole('group',{name:'Привязка',exact:true});
+  const objects=group.getByRole('button',{name:'Привязка к объектам',exact:true});
+  const grid=group.getByRole('button',{name:'Привязка к сетке',exact:true});
+  const guides=group.getByRole('button',{name:'Привязка к направляющим',exact:true});
+  const visibility=page.getByRole('button',{name:'Показать направляющие',exact:true});
+  await expect(group).toBeVisible();
+  for(const control of [objects,grid,guides,visibility]){
+    await expect(control.locator('svg')).toBeVisible();
+    await expect(control).toHaveAttribute('title',await control.getAttribute('aria-label'));
+  }
+  await expect(guides).toHaveAttribute('aria-pressed','true');
+  await expect(objects).toHaveAttribute('aria-pressed','false');
+  await expect(grid).toHaveAttribute('aria-pressed','false');
+  await expect(visibility).toHaveAttribute('aria-pressed','true');
+  await objects.click();
+  await expect(objects).toHaveAttribute('aria-pressed','true');
+  await expect(guides).toHaveAttribute('aria-pressed','true');
+  await expect(grid).toHaveAttribute('aria-pressed','false');
+  await objects.click();
+  await guides.focus();
+  await guides.press('Space');
+  await expect(guides).toHaveAttribute('aria-pressed','false');
+  await guides.press('Space');
+  await expect(guides).toHaveAttribute('aria-pressed','true');
+  await expect(visibility).toHaveAttribute('aria-pressed','true');
   // Initial left edge is 54; a raw displacement of 26 would land on grid x=80.
   await page.locator('#snap-grid').click();
   const move=await startDrag(page,node);
@@ -529,7 +552,9 @@ test('manual guides snap independently, are preferred over grid, and do not snap
   await expect(node).toHaveCSS('left','55px');
   await page.mouse.up();
   await expect.poll(async()=>nodeBounds(await layout(),child).x).toBe(79);
-  await page.locator('#guides-visible').click();
+  await visibility.click();
+  await expect(visibility).toHaveAttribute('aria-pressed','false');
+  await expect(guides).toHaveAttribute('aria-pressed','true');
   await expect(line).toBeHidden();
   await page.locator('#snap-grid').click();
   const moveAgain=await startDrag(page,node);
