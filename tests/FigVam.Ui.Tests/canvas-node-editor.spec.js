@@ -651,3 +651,28 @@ test('a rejected guide move restores the latest confirmed position',async({page,
   await expect(line).toHaveCSS('left','270px');
   expect(sent).toBe(1);
 });
+
+
+test('absolute and parent constraints preserve bounds and respond to parent resizing', async ({page,request}) => {
+  const {stack,stackChild,layout,command}=await openCanvas(page,request);
+  const original=nodeBounds(await layout(),stackChild);
+  const layer=page.locator(visual(stackChild));
+  await layer.click();
+  const absolute=page.getByRole('button',{name:'Absolute',exact:true});
+  await absolute.click();
+  await expect(absolute).toHaveAttribute('aria-pressed','true');
+  await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual(original);
+  const right=page.getByRole('button',{name:'Right',exact:true});
+  await right.click();
+  await expect(right).toHaveAttribute('aria-pressed','true');
+  await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual(original);
+  await command('set-node-properties',{nodeId:stack,properties:{width:number(160)}});
+  await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual({...original,x:original.x+50});
+  await expect(layer).toHaveCSS('left','50px');
+  const stretch=page.getByRole('button',{name:'Left + Right',exact:true});
+  await stretch.click();
+  await expect(stretch).toHaveAttribute('aria-pressed','true');
+  await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual({...original,x:original.x+50});
+  await command('set-node-properties',{nodeId:stack,properties:{width:number(180)}});
+  await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual({...original,x:original.x+50,width:original.width+20});
+});

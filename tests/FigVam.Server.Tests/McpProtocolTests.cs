@@ -696,6 +696,8 @@ public sealed class McpProtocolTests
         await RoundTrip("Frame", new { widthMode = "Fill", heightMode = "Content", widthWeight = 2.5,
             minWidth = 40, maxWidth = 700, minHeight = 12, maxHeight = 400 });
         await RoundTrip("Text", new { widthMode = "Content", heightMode = "Content", text = "Auto size" });
+        await RoundTrip("Button", new { positionMode = "Absolute", horizontalConstraint = "Stretch",
+            verticalConstraint = "End", x = 12, y = 8, rightOffset = 14 });
         await RoundTrip("Text", new { text = "", wrap = false, fontWeight = 450, typography = new { tokenId = composite } });
         await RoundTrip("TextInput", new { placeholder = "Password", inputType = "Password", multiline = false });
         await RoundTrip("Checkbox", new { text = "Remember", @checked = true, allowIndeterminate = true, indeterminate = false });

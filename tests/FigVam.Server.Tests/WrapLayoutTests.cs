@@ -188,8 +188,11 @@ public sealed class WrapLayoutTests
         Assert.Equal(new LayoutRect(0, 0, 20, 12), Bounds(result, a));
         Assert.Equal(new LayoutRect(25, 0, 20, 12), Bounds(result, b));
         var absolute = a with { OutOfFlow = true, Width = LayoutDimension.Fill() };
-        var cyclic = Calculate(root with { Width = LayoutDimension.Content(), ChildIds = [absolute.Id] }, absolute);
-        Assert.Contains(cyclic.Diagnostics, d => d.Code == "cyclic-constraint");
+        // An absolute Fill child consumes the final available size but cannot
+        // feed that size back into its automatic Content parent.
+        var overlay = Calculate(root with { Width = LayoutDimension.Content(), ChildIds = [absolute.Id] }, absolute);
+        Assert.Equal(new LayoutRect(0, 0, 0, 0), Bounds(overlay, root));
+        Assert.Equal(new LayoutRect(0, 0, 0, 8), Bounds(overlay, absolute));
     }
 
     [Fact]

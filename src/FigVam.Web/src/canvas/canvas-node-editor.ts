@@ -165,12 +165,18 @@ export function createCanvasNodeEditor({
     return { model, node, bounds, parentBounds, definitions, inStack: !positioned(model,node) };
   }
 
+  function resizeAxis(selected:Target,horizontal:boolean) {
+    if(!selected.inStack&&anchor(selected.model,selected.node,horizontal)==='Stretch')return true;
+    const name=horizontal?'widthMode':'heightMode';
+    const value=selected.node.properties[name]??selected.definitions[name]?.defaultValue;
+    return !value||value.type==='enum'&&value.value==='Fixed';
+  }
   function fixedSize(selected:Target) {
-    return ['widthMode','heightMode'].every(name=>{
-      if(!selected.inStack&&anchor(selected.model,selected.node,name==='widthMode')==='Stretch')return true;
-      const value=selected.node.properties[name]??selected.definitions[name]?.defaultValue;
-      return !value||value.type==='enum'&&value.value==='Fixed';
-    });
+    return resizeAxis(selected,true)&&resizeAxis(selected,false);
+  }
+  function canResize(selected:Target){
+    return fixedSize(selected)||!selected.inStack&&
+      (anchor(selected.model,selected.node,true)==='Stretch'||anchor(selected.model,selected.node,false)==='Stretch');
   }
 
   function writable() {
@@ -193,7 +199,7 @@ export function createCanvasNodeEditor({
     }
     selectedWrapper.dataset.canvasEditable = '';
     if (resizeHandle.parentElement !== selectedWrapper) selectedWrapper.append(resizeHandle);
-    if(selected.node.kind!=='Group'&&!fixedSize(selected)){
+    if(selected.node.kind!=='Group'&&!canResize(selected)){
       resizeHandle.remove();
       return;
     }
@@ -209,11 +215,11 @@ export function createCanvasNodeEditor({
     if (revision === null) return null;
     const selected = target(id);
     if (!selected || (selected.inStack && !(resize && selected.node.kind==='Group')) || !writable() || isEditPending()) return null;
-    if(resize&&selected.node.kind!=='Group'&&!fixedSize(selected))return null;
+    if(resize&&selected.node.kind!=='Group'&&!canResize(selected))return null;
     const names: Axis[] = resize ? ['width', 'height'] : ['x', 'y'];
     const initial: Edit['initial'] = {};
     for (const name of names) {
-      if(resize && (selected.node.kind==='Group'||anchor(selected.model,selected.node,name==='width')==='Stretch')){initial[name]=selected.bounds[name];continue;}
+      if(resize && (selected.node.kind==='Group'||!resizeAxis(selected,name==='width')||anchor(selected.model,selected.node,name==='width')==='Stretch')){initial[name]=selected.bounds[name];continue;}
       const definition = selected.definitions[name];
       if (!definition) return null;
       const value = selected.node.properties[name] ?? definition.defaultValue;
@@ -284,7 +290,7 @@ export function createCanvasNodeEditor({
   }
   function preview(edit: Edit, deltaX: number, deltaY: number, keepRatio=false, targets:ReturnType<typeof snapTargets>|null=null) {
     const resizing=edit.names.includes('width');
-    const ratio=resizing&&(keepRatio||edit.node.properties.aspectRatioLocked?.type==='boolean'&&edit.node.properties.aspectRatioLocked.value);
+    const ratio=resizing&&(edit.node.kind==='Group'||fixedSize(edit))&&(keepRatio||edit.node.properties.aspectRatioLocked?.type==='boolean'&&edit.node.properties.aspectRatioLocked.value);
     [deltaX,deltaY]=transform(edit.matrix.inverse(),deltaX,deltaY);
     const width=edit.initial.width??0,height=edit.initial.height??0;
     if(resizing && edit.node.kind==='Group'){
@@ -332,12 +338,15 @@ export function createCanvasNodeEditor({
     }
     edit.properties = {};
     for (const [index, name] of edit.names.entries()) {
+      if(resizing&&!resizeAxis(edit,name==='width'))continue;
       const { minimum = -Infinity, maximum = Infinity } = edit.definitions[name] ?? {};
       // Ignore subpixel noise introduced by the inverse viewport transform.
       const delta = Math.round((index ? deltaY : deltaX) * 1000) / 1000;
       const initial = edit.initial[name];
       if (initial === undefined) continue;
-      const value = Math.max(minimum ?? -Infinity, Math.min(maximum ?? Infinity, initial + delta));
+      const axisMinimum=resizing?Number(gridValue(edit.model,edit.node,name==='width'?'minWidth':'minHeight')??0):-Infinity;
+      const axisMaximum=resizing?Number(gridValue(edit.model,edit.node,name==='width'?'maxWidth':'maxHeight')??Infinity):Infinity;
+      const value = Math.max(minimum ?? -Infinity,axisMinimum, Math.min(maximum ?? Infinity,axisMaximum, initial + delta));
       const style = geometryStyles[name];
       if (value === initial) {
         edit.wrapper.style[style] = edit.style[style] ?? '';

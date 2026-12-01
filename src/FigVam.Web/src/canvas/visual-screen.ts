@@ -1,4 +1,5 @@
 import { inheritedLock } from './visual-geometry';
+import { anchor } from './parent-constraints';
 import { DocumentFontRegistry } from './document-font-registry';
 import { loadPreviewFonts } from './preview-fonts';
 import { previewSurface } from './preview-surface';
@@ -86,7 +87,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         const mode=scalar(item.properties[name]??model.kinds.get(item.kind)?.properties[name]?.defaultValue);
         return mode==='Content'||mode==='Fill';
       });
-      if (autoSized(node) || (parent && (parent.kind === 'Group' || parentLayout !== 'Free' || autoSized(parent))) || model.kinds.get(node.kind)?.canContainChildren || !boxes.has(node.parentId)) continue;
+      if (anchor(model,node,true)!=='Start'||anchor(model,node,false)!=='Start'||autoSized(node) || (parent && (parent.kind === 'Group' || parentLayout !== 'Free' || autoSized(parent))) || model.kinds.get(node.kind)?.canContainChildren || !boxes.has(node.parentId)) continue;
       const parentBounds = boxes.get(node.parentId)?.bounds, bounds = { ...box.bounds };
       if(!parentBounds)continue;
       for (const name of ['x', 'y', 'width', 'height'] as const) {

@@ -128,7 +128,7 @@ public static class ReferenceLayoutEngine
                     if (Positioned(node) && anchor != LayoutAnchor.Start)
                     {
                         var parent = nodes[parents[node.Id]];
-                        if (parent.IsGroup || parent.Flow == LayoutFlow.Free && Dimension(parent, horizontal).Mode == LayoutSizeMode.Content)
+                        if (parent.IsGroup || parent.Flow == LayoutFlow.Free && EffectiveMode(parent, horizontal) == LayoutSizeMode.Content)
                             Fail("cyclic-constraint", node.Id, Axis(horizontal), "Parent extent depends on its freely positioned child.");
                         if (node.IsGroup && anchor == LayoutAnchor.Stretch)
                             Fail("impossible-constraint", node.Id, Axis(horizontal), "Group has computed bounds and cannot stretch.");
@@ -152,6 +152,9 @@ public static class ReferenceLayoutEngine
 
         private bool Positioned(LayoutNode node) => parents.TryGetValue(node.Id, out var parent) &&
             (node.OutOfFlow || nodes[parent].Flow == LayoutFlow.Free);
+        private LayoutSizeMode EffectiveMode(LayoutNode node, bool horizontal) =>
+            Positioned(node) && Anchor(node, horizontal) == LayoutAnchor.Stretch
+                ? LayoutSizeMode.Fixed : Dimension(node, horizontal).Mode;
         private static LayoutAnchor Anchor(LayoutNode node, bool horizontal) => horizontal ? node.HorizontalAnchor : node.VerticalAnchor;
         private static double StartOffset(LayoutNode node, bool horizontal) => horizontal ? node.X : node.Y;
         private static double EndOffset(LayoutNode node, bool horizontal) => horizontal ? node.RightOffset : node.BottomOffset;
@@ -229,7 +232,7 @@ public static class ReferenceLayoutEngine
                 {
                     double? width = horizontal
                         ? parents.TryGetValue(id, out var parent) &&
-                            (nodes[parent].Width.Mode == LayoutSizeMode.Content || nodes[parent].Flow == LayoutFlow.Grid && !node.OutOfFlow)
+                            (EffectiveMode(nodes[parent], true) == LayoutSizeMode.Content || nodes[parent].Flow == LayoutFlow.Grid && !node.OutOfFlow)
                             ? null : Math.Max(0, Available(id, true) - Padding(node, true))
                         : Math.Max(0, Size(id, true) - Padding(node, true));
                     var measured = Measure(node, width);
@@ -569,7 +572,7 @@ public static class ReferenceLayoutEngine
             var plan = PlanGrid(parent);
             var tracks = horizontal ? plan.Columns : plan.Rows;
             var result = tracks.Select(track => track.Mode == LayoutSizeMode.Fixed ? track.Value : 0d).ToArray();
-            var intrinsicFill = Dimension(parent, horizontal).Mode == LayoutSizeMode.Content;
+            var intrinsicFill = EffectiveMode(parent, horizontal) == LayoutSizeMode.Content;
             var resize = new double[tracks.Count];
             foreach (var id in parent.ChildIds.Where(plan.Cells.ContainsKey).OrderBy(id => Span(nodes[id], horizontal)))
             {

@@ -79,7 +79,19 @@ export function translateOffsets(model:CanvasModel,node:CanvasNode,dx:number,dy:
   if(!box)return null;
   const bounds={...box.bounds,x:box.bounds.x+dx,y:box.bounds.y+dy};
   const result:NodeProperties={};
-  if(dx!==0){const props=offsetsForBounds(model,node,bounds,true,anchor(model,node,true));if(!props)return null;Object.assign(result,props);}
-  if(dy!==0){const props=offsetsForBounds(model,node,bounds,false,anchor(model,node,false));if(!props)return null;Object.assign(result,props);}
+  for(const [horizontal,delta] of [[true,dx],[false,dy]] as const){
+    if(delta===0)continue;
+    const mode=anchor(model,node,horizontal),coordinate=horizontal?'x':'y';
+    if(mode==='Start'){
+      // Existing free/Group coordinates are relative to the logical origin.
+      const current=gridValue(model,node,coordinate);
+      if(typeof current!=='number')return null;
+      result[coordinate]=number(Math.round((current+delta)*1e6)/1e6);
+    }else{
+      const props=offsetsForBounds(model,node,bounds,horizontal,mode);
+      if(!props)return null;
+      Object.assign(result,props);
+    }
+  }
   return result;
 }

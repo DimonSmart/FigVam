@@ -7,7 +7,6 @@ export type AlignAction='left'|'right'|'top'|'bottom'|'centerX'|'centerY'|'distr
 export type VisualAction=AlignAction|'group'|'ungroup'|'copy'|'paste'|'duplicate-group'|'convert-group'|'copy-group'|'paste-group';
 const num=(value:number)=>({type:'number' as const,value});
 const scalar=(model:CanvasModel,node:CanvasNode,name:string)=>{const v=node.properties[name]??model.kinds.get(node.kind)?.properties[name]?.defaultValue;return v&&'value' in v?v.value:undefined;};
-function free(model:CanvasModel,id:string){const parent=model.nodes.get(id);return !parent||parent.kind==='Group'||scalar(model,parent,'layout')==='Free';}
 function rotation(model:CanvasModel,node:CanvasNode){return Number(scalar(model,node,'rotation')??0)*Math.PI/180;}
 function rotate(x:number,y:number,angle:number):[number,number]{
   return [x*Math.cos(angle)-y*Math.sin(angle),x*Math.sin(angle)+y*Math.cos(angle)];
