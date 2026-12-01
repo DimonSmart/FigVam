@@ -716,8 +716,15 @@ test('nested splitters resize atomically in Design and independently in Preview'
   await add(label,left,'Text',{widthMode:option('Fill'),height:number(20)});
   const design=page.locator('#screen-boundary'), handle=(scope,id)=>scope.locator('[data-splitter="'+id+'"]');
   const first=handle(design,outer);
-  await expect(first).toBeVisible();
   const before=await layout();
+  // The first splitter already exists in earlier live revisions. Wait for the
+  // final fixture node and its authoritative geometry before starting a gesture.
+  // A concurrent revision must cancel a gesture rather than overwrite newer work.
+  await expect(page.locator('#revision')).toHaveText('Общий черновик · ревизия '+before.revision);
+  await expect(design.locator(visual(label))).toBeVisible();
+  await expect(design.locator(visual(label))).toHaveCSS('width','197px');
+  await expect(handle(design,right)).toBeVisible();
+  await expect(first).toBeVisible();
   const move=await startDrag(page,first);
   await move(40,0);
   await expect(design.locator(visual(left))).toHaveCSS('width','237px');
@@ -727,6 +734,8 @@ test('nested splitters resize atomically in Design and independently in Preview'
   const committed=await layout();
   expect(committed.revision).toBe(before.revision+1);
   expect(nodeBounds(committed,label).width).toBe(237);
+  await expect(page.locator('#canvas-edit-status')).toHaveText('Геометрия сохранена.');
+  await expect(design.locator(visual(label))).toHaveCSS('width','237px');
   await command('undo',{});
   await expect(design.locator(visual(left))).toHaveCSS('width','197px');
   await command('redo',{});
