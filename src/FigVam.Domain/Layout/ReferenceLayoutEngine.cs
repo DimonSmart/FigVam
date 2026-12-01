@@ -76,10 +76,13 @@ public static class ReferenceLayoutEngine
                     }
                     if (d.Mode == LayoutSizeMode.Fill && d.Value <= 0)
                         Fail("invalid-weight", node.Id, property + ".Value", "Fill weight must be positive.");
-                    if (d.Mode == LayoutSizeMode.Fixed && (d.Value < d.Min || d.Value > (d.Max ?? double.MaxValue)))
-                        Fail("impossible-constraint", node.Id, property, "Fixed size violates its limits.");
+                    // Fixed limits are checked after parent relationships are known.
                 }
                 Number(node.X, node.Id, "X", false); Number(node.Y, node.Id, "Y", false);
+                Number(node.RightOffset, node.Id, "rightOffset", false);
+                Number(node.BottomOffset, node.Id, "bottomOffset", false);
+                if (!Enum.IsDefined(node.HorizontalAnchor) || !Enum.IsDefined(node.VerticalAnchor))
+                    Fail("invalid-enum", node.Id, "constraints", "Unknown parent constraint.");
                 Number(node.Rotation, node.Id, "Rotation", false);
                 Number(node.TransformScale, node.Id, "TransformScale");
                 if (node.TransformScale <= 0) Fail("invalid-number", node.Id, "TransformScale", "Scale must be positive.");
@@ -117,6 +120,23 @@ public static class ReferenceLayoutEngine
                     if (!nodes.ContainsKey(child)) Fail("missing-child", node.Id, "ChildIds", $"Child {child} does not exist.");
                     if (!parents.TryAdd(child, node.Id)) Fail("multiple-parents", child, "ChildIds", "Each child must occur exactly once.");
                 }
+            foreach (var node in input.Nodes)
+                foreach (var horizontal in new[] { true, false })
+                {
+                    var d = Dimension(node, horizontal);
+                    var anchor = Anchor(node, horizontal);
+                    if (Positioned(node) && anchor != LayoutAnchor.Start)
+                    {
+                        var parent = nodes[parents[node.Id]];
+                        if (parent.IsGroup || parent.Flow == LayoutFlow.Free && Dimension(parent, horizontal).Mode == LayoutSizeMode.Content)
+                            Fail("cyclic-constraint", node.Id, Axis(horizontal), "Parent extent depends on its freely positioned child.");
+                        if (node.IsGroup && anchor == LayoutAnchor.Stretch)
+                            Fail("impossible-constraint", node.Id, Axis(horizontal), "Group has computed bounds and cannot stretch.");
+                    }
+                    if (d.Mode == LayoutSizeMode.Fixed && !(Positioned(node) && anchor == LayoutAnchor.Stretch) &&
+                        (d.Value < d.Min || d.Value > (d.Max ?? double.MaxValue)))
+                        Fail("impossible-constraint", node.Id, Axis(horizontal), "Fixed size violates its limits.");
+                }
             var visited = new HashSet<Guid>(); var visiting = new HashSet<Guid>();
             void Visit(Guid id)
             {
@@ -128,6 +148,23 @@ public static class ReferenceLayoutEngine
             if (parents.ContainsKey(input.RootId)) Fail("invalid-root", input.RootId, "RootId", "Root cannot have a parent.");
             foreach (var node in input.Nodes)
                 if (node.Id != input.RootId && !parents.ContainsKey(node.Id)) Fail("disconnected-node", node.Id, "ChildIds", "Node is outside the root tree.");
+        }
+
+        private bool Positioned(LayoutNode node) => parents.TryGetValue(node.Id, out var parent) &&
+            (node.OutOfFlow || nodes[parent].Flow == LayoutFlow.Free);
+        private static LayoutAnchor Anchor(LayoutNode node, bool horizontal) => horizontal ? node.HorizontalAnchor : node.VerticalAnchor;
+        private static double StartOffset(LayoutNode node, bool horizontal) => horizontal ? node.X : node.Y;
+        private static double EndOffset(LayoutNode node, bool horizontal) => horizontal ? node.RightOffset : node.BottomOffset;
+
+        private double Position(LayoutNode child, bool horizontal)
+        {
+            var start = StartOffset(child, horizontal);
+            var anchor = Anchor(child, horizontal);
+            if (anchor is LayoutAnchor.Start or LayoutAnchor.Stretch) return start;
+            var size = Size(child.Id, horizontal);
+            var available = Available(child.Id, horizontal);
+            var origin = child.IsGroup ? horizontal ? GroupExtent(child).X : GroupExtent(child).Y : 0;
+            return (anchor == LayoutAnchor.End ? available - size - start : (available - size) / 2 + start) - origin;
         }
 
         private static string Axis(bool horizontal) => horizontal ? "Width" : "Height";
@@ -159,6 +196,12 @@ public static class ReferenceLayoutEngine
             {
                 var extent = GroupExtent(node);
                 value = horizontal ? extent.Width : extent.Height;
+            }
+            else if (Positioned(node) && Anchor(node, horizontal) == LayoutAnchor.Stretch)
+            {
+                value = Available(id, horizontal) - StartOffset(node, horizontal) - EndOffset(node, horizontal);
+                if (!double.IsFinite(value) || value < d.Min || value > (d.Max ?? double.MaxValue))
+                    Fail("impossible-constraint", id, Axis(horizontal), "Parent offsets cannot satisfy size limits.");
             }
             else if (d.Mode == LayoutSizeMode.Fixed) value = d.Value;
             else if (d.Mode == LayoutSizeMode.Fill)
@@ -197,8 +240,6 @@ public static class ReferenceLayoutEngine
                     var plan = PlanGrid(node);
                     var tracks = horizontal ? plan.Columns : plan.Rows;
                     value = GridBases(node, horizontal).Sum() + Math.Max(0, tracks.Count - 1) * GridGap(node, horizontal);
-                    foreach (var child in node.ChildIds.Select(child => nodes[child]).Where(child => child.OutOfFlow))
-                        value = Math.Max(value, Size(child.Id, horizontal) + (horizontal ? child.X : child.Y));
                     value = Math.Max(0, value) + Padding(node, horizontal);
                 }
                 else if (node.ChildIds.Count == 0)
@@ -218,8 +259,9 @@ public static class ReferenceLayoutEngine
                         value = Main(node, horizontal)
                             ? flow.Sum(child => OccupiedSize(child, horizontal)) + Math.Max(0, flow.Length - 1) * node.Gap
                             : flow.Select(child => OccupiedSize(child, horizontal) + (node.Flow == LayoutFlow.Free ? horizontal ? child.X : child.Y : 0)).DefaultIfEmpty(0).Max();
-                    foreach (var child in children.Where(child => child.OutOfFlow))
-                        value = Math.Max(value, Size(child.Id, horizontal) + (horizontal ? child.X : child.Y));
+                    if (node.Flow == LayoutFlow.Free)
+                        foreach (var child in children.Where(child => child.OutOfFlow))
+                            value = Math.Max(value, OccupiedSize(child, horizontal) + StartOffset(child, horizontal));
                     value = Math.Max(0, value) + Padding(node, horizontal);
                 }
                 value = Clamp(value, d);
@@ -711,6 +753,11 @@ public static class ReferenceLayoutEngine
                         var paint = TransformedExtent(child);
                         cx -= paint.X; cy -= paint.Y;
                     }
+                }
+                else
+                {
+                    cx = Position(child, true);
+                    cy = Position(child, false);
                 }
                 Place(childId, x + n.Padding.Left + cx, y + n.Padding.Top + cy, clip);
             }

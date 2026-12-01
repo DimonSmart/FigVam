@@ -1,6 +1,8 @@
 namespace FigVam.Domain.Layout;
 
 public enum LayoutFlow { Free, Horizontal, Vertical, Grid }
+public enum LayoutAnchor { Start, End, Center, Stretch }
+public enum LayoutPosition { Auto, Absolute }
 public enum LayoutSizeMode { Fixed, Content, Fill }
 public enum LayoutAlignment { Start, Center, End, SpaceBetween, SpaceAround, SpaceEvenly }
 public enum LayoutOverflow { Visible, Clip, ScrollVertical, ScrollHorizontal, ScrollBoth }
@@ -42,6 +44,10 @@ public sealed record LayoutNode(Guid Id, LayoutDimension Width, LayoutDimension 
     public double X { get; init; }
     public double Y { get; init; }
     public bool OutOfFlow { get; init; }
+    public LayoutAnchor HorizontalAnchor { get; init; }
+    public LayoutAnchor VerticalAnchor { get; init; }
+    public double RightOffset { get; init; }
+    public double BottomOffset { get; init; }
     public LayoutAlignment MainAlignment { get; init; }
     public LayoutAlignment CrossAlignment { get; init; }
     public LayoutOverflow Overflow { get; init; }
