@@ -14,9 +14,11 @@ public static class PreviewTreeProjection
         Guid? datasetId, TokenTheme theme, List<LayoutDiagnostic> diagnostics,
         IReadOnlyDictionary<Guid, Guid?>? tabSelections = null,
         IReadOnlyDictionary<Guid, ControlVisualState>? tabHeaderStates = null, bool expandComponents = true,
-        Action<Guid, Guid, Guid>? runtimeOccurrence = null)
+        Action<Guid, Guid, Guid>? runtimeOccurrence = null,
+        IReadOnlyDictionary<Guid, double>? numericValues = null,
+        IReadOnlyDictionary<Guid, ControlVisualState>? controlPartStates = null)
     {
-        if (!document.Nodes.Any(n => n.TabControl is not null) &&
+        if (!document.Nodes.Any(n => n.TabControl is not null || n.ControlTemplate is not null) &&
             (!expandComponents || (document.ComponentInstances.Count == 0 && !document.Nodes.Any(n => n.Repeater is not null))))
             return document;
         var screen = document.Screens.Single(s => s.Id == screenId);
@@ -121,6 +123,9 @@ public static class PreviewTreeProjection
             if (source.TabControl is { } tabs)
                 return ProjectTabs(source, tabs, id, context, map, depth, forceExpand, scope);
 
+            if (source.ControlTemplate is { } configuration && source.Kind == "NumericInput" && runtimeOccurrence is null)
+                return ProjectNumeric(source, configuration, id, context, depth);
+
             IReadOnlyList<Guid> children;
             if (runtimeOccurrence is null && (expandComponents || forceExpand) && source.Repeater is { } config)
             {
@@ -144,6 +149,121 @@ public static class PreviewTreeProjection
             var projected = Effective(source with { Id = id, ChildIds = children, Repeater = null });
             Add(projected);
             return id;
+        }
+
+        Guid ProjectNumeric(NodeStructure source, ControlTemplateConfiguration configuration, Guid id,
+            ImmutableDictionary<Guid, NodeStructure> context, int depth)
+        {
+            changed = true;
+            var effective = Effective(source);
+            var values = ControlTemplateDocument.NumericContext(effective, profile);
+            double Number(string key) => ((ComponentNumber)values[key]).Value;
+            var initial = Number("Value");
+            var minimum = Number("Minimum");
+            var maximum = Number("Maximum");
+            var step = Number("Step");
+            var value = numericValues?.GetValueOrDefault(id, initial) ?? initial;
+            var enabled = ((ComponentBool)values["Enabled"]).Value;
+            var invalid = ((ComponentBool)values["Invalid"]).Value;
+            var placeholder = ((ComponentText)values["Placeholder"]).Value;
+            var ownerState = enabled ? ControlVisualState.Default : ControlVisualState.Disabled;
+            if (!expandComponents && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
+                Enum.TryParse<ControlVisualState>(design.Value, out var designState))
+                ownerState |= designState & ControlTemplateContracts.NumericInput.States;
+            Guid PartId(string role) => Derived(id, id, role switch
+            {
+                "ValueEditor" => -31, "Increment" => -32, "Decrement" => -33,
+                _ => throw new InvalidOperationException("Unknown NumericInput role.")
+            });
+            var editorFlags = controlPartStates?.GetValueOrDefault(PartId("ValueEditor")) ?? ControlVisualState.Default;
+            invalid |= editorFlags.HasFlag(ControlVisualState.Invalid);
+            values = NumericInputTemplateContext.Create(value, minimum, maximum, step, placeholder, enabled, invalid);
+            var partStates = ControlTemplateContracts.NumericInput.Parts.ToDictionary(p => p.Name,
+                p => NumericInputTemplateContext.PartState(p.Name,
+                    ownerState | (controlPartStates?.GetValueOrDefault(PartId(p.Name)) ?? ControlVisualState.Default),
+                    value, minimum, maximum, enabled, invalid, step));
+            var occurrence = new NumericPartOccurrence(id, "", value, minimum, maximum, step, placeholder, enabled, invalid,
+                ((ComponentBool)values["CanIncrement"]).Value, ((ComponentBool)values["CanDecrement"]).Value);
+            var previousIds = result.Keys.ToHashSet();
+            try
+            {
+                var composition = ControlTemplateDocument.Composition(model, configuration, source.Kind);
+                var template = ControlTemplateCompositionResolver.Resolve(model, ControlTemplateContracts.NumericInput,
+                    composition, values, ownerState, partStates, profile);
+                var root = definitions[template.Full.DefinitionId].RootNodeId;
+                var templateRootId = Derived(id, root, 31);
+                var roleNodes = template.Parts.ToDictionary(p => p.PlacementNodeId);
+                Guid Map(Guid sourceId) => roleNodes.TryGetValue(sourceId, out var part) && (part.Replacement is null || definitions[part.Replacement.DefinitionId].RootNodeId == part.RoleNodeId)
+                    ? PartId(part.Role) : Derived(id, sourceId, 31);
+                var templateContext = context.SetItems(template.Full.Nodes.Select(n => KeyValuePair.Create(n.Id, n)));
+                templateRootId = Visit(root, templateContext, Map, depth + 1, true, id);
+                foreach (var part in template.Parts)
+                {
+                    if (part.Replacement is not { } replacement) continue;
+                    var placement = Map(part.PlacementNodeId);
+                    var before = result[placement];
+                    var pending = new Stack<Guid>();
+                    pending.Push(placement);
+                    while (pending.TryPop(out var previous))
+                    {
+                        foreach (var child in result[previous].ChildIds) pending.Push(child);
+                        result.Remove(previous);
+                    }
+                    var replacementRoot = definitions[replacement.DefinitionId].RootNodeId;
+                    Guid ReplacementMap(Guid sourceId) => sourceId == replacementRoot ? placement :
+                        sourceId == part.RoleNodeId ? PartId(part.Role) : Derived(placement, sourceId, 32);
+                    // A role at the replacement root must retain its stable interaction ID;
+                    // retain the layout placement ID as the structural wrapper.
+                    var replacementContext = context.SetItems(replacement.Nodes.Select(n => KeyValuePair.Create(n.Id, n)));
+                    var replacementId = Visit(replacementRoot, replacementContext, ReplacementMap, depth + 1, true, id);
+                    var replacementNode = result[replacementId];
+                    var geometry = before.Properties.Where(p => PlacementProperties.Contains(p.Key) &&
+                        profile.GetProperty(replacementNode.Kind, p.Key) is not null);
+                    result[replacementId] = replacementNode with { Properties = replacementNode.Properties.SetItems(geometry) };
+                }
+
+                var pendingVisual = new Stack<Guid>();
+                pendingVisual.Push(templateRootId);
+                while (pendingVisual.TryPop(out var child))
+                {
+                    var visual = result[child];
+                    foreach (var descendant in visual.ChildIds) pendingVisual.Push(descendant);
+                    result[child] = visual with { TemplateVisual = true, TabHeader = null, TabHeaderPanel = false, NumericPart = null };
+                }
+                foreach (var part in template.Parts)
+                {
+                    var roleId = part.Replacement is { } replacement && definitions[replacement.DefinitionId].RootNodeId == part.RoleNodeId
+                        ? Map(part.PlacementNodeId) : PartId(part.Role);
+                    var roleNode = result[roleId];
+                    result[roleId] = roleNode with { NumericPart = occurrence with { Role = part.Role, StateKey = PartId(part.Role),
+                        Enabled = !part.State.HasFlag(ControlVisualState.Disabled) } };
+                }
+                var visualRoot = result[templateRootId];
+                var rootProperties = visualRoot.Properties
+                    .SetItem("x", new NodeNumberValue(0)).SetItem("y", new NodeNumberValue(0))
+                    .SetItem("positionMode", new NodeEnumValue("Auto"));
+                foreach (var axis in new[] { "width", "height" })
+                    if (profile.GetProperty(visualRoot.Kind, axis + "Mode") is not null &&
+                        effective.Properties.GetValueOrDefault(axis + "Mode") is not NodeEnumValue { Value: "Content" })
+                        rootProperties = rootProperties.SetItem(axis + "Mode", new NodeEnumValue("Fill"));
+                result[templateRootId] = visualRoot with { Properties = rootProperties };
+                var geometryProperties = profile.Kinds.Single(k => k.Kind == "NumericInput").Properties
+                    .Where(p => PlacementProperties.Contains(p.Key) && p.Value.DefaultValue is not null && profile.GetProperty("Frame", p.Key) is not null)
+                    .ToImmutableSortedDictionary(p => p.Key, p => p.Value.DefaultValue!, StringComparer.Ordinal)
+                    .SetItems(effective.Properties.Where(p => PlacementProperties.Contains(p.Key) && profile.GetProperty("Frame", p.Key) is not null))
+                    .SetItem("layout", new NodeEnumValue("Horizontal"));
+                Add(effective with { Id = id, Kind = "Frame", ChildIds = [templateRootId], Properties = geometryProperties,
+                    NumericTemplateOwner = true, ControlTemplate = null });
+                return id;
+            }
+            catch (InvalidOperationException error)
+            {
+                diagnostics.Add(new("INVALID_CONTROL_TEMPLATE", id, "controlTemplate", error.Message));
+                // Remove unreachable partial expansion before returning the original leaf.
+                foreach (var key in result.Keys.Where(key => !previousIds.Contains(key)).ToArray()) result.Remove(key);
+                Add(effective with { Id = id, ControlTemplate = null });
+                return id;
+            }
         }
 
         Guid ProjectTabs(NodeStructure source, TabControlDefinition tabs, Guid id,
@@ -291,6 +411,13 @@ public static class PreviewTreeProjection
             return Copy(nodes[0].Id, depth);
         }
     }
+
+    private static readonly HashSet<string> PlacementProperties = new(StringComparer.Ordinal)
+    {
+        "x", "y", "width", "height", "widthMode", "heightMode", "minWidth", "maxWidth", "minHeight", "maxHeight",
+        "widthWeight", "heightWeight", "positionMode", "horizontalConstraint", "verticalConstraint", "rightOffset", "bottomOffset",
+        "gridRow", "gridColumn", "gridRowSpan", "gridColumnSpan", "rotation", "transformScale", "visible", "opacity", "locked"
+    };
 
     private sealed class ProjectionLimit : Exception { }
 }

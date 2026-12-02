@@ -35,7 +35,9 @@ public sealed record StructureItem(Guid Id, string Type,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TabHeaderOccurrence? TabHeader = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? TemplateVisual = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? TabHeaderPanel = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ControlTemplateConfiguration? ControlTemplate = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ControlTemplateConfiguration? ControlTemplate = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NumericPartOccurrence? NumericPart = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? NumericTemplateOwner = null);
 public sealed record StructureResponse(Guid DocumentId, long Revision, IReadOnlyList<StructureItem> Items,
     int Offset, int Limit, int Total);
 public sealed record StructureQueryResult(string Code, StructureResponse? Response = null);
@@ -49,6 +51,8 @@ public sealed record ScreenLayoutQuery(Guid ScreenId, long? Revision = null, int
     public IReadOnlyDictionary<Guid, double>? SplitRatios { get; init; }
     public IReadOnlyDictionary<Guid, Guid?>? TabSelections { get; init; }
     public IReadOnlyDictionary<Guid, ControlVisualState>? TabHeaderStates { get; init; }
+    public IReadOnlyDictionary<Guid, double>? NumericValues { get; init; }
+    public IReadOnlyDictionary<Guid, ControlVisualState>? ControlPartStates { get; init; }
 }
 public sealed record ScreenLayoutOverride(Guid NodeId, IReadOnlyDictionary<string, NodePropertyValue> Properties);
 public sealed record ScreenLayoutResponse(Guid DocumentId, long Revision, Guid ScreenId,
@@ -83,6 +87,9 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         if (query.TabSelections is { } tabs && (tabs.Count > 64 || tabs.Any(p => p.Key == Guid.Empty || p.Value == Guid.Empty)) ||
             query.TabHeaderStates is { } states && (states.Count > 128 || states.Any(p => p.Key == Guid.Empty || ((int)p.Value & ~7) != 0)))
             return new("INVALID_QUERY");
+        if (query.NumericValues is { } numeric && (numeric.Count > 128 || numeric.Any(p => p.Key == Guid.Empty || !double.IsFinite(p.Value))) ||
+            query.ControlPartStates is { } partStates && (partStates.Count > 128 || partStates.Any(p => p.Key == Guid.Empty || ((int)p.Value & ~39) != 0)))
+            return new("INVALID_QUERY");
         var read = await reader.ReadAsync(documentId, query.Revision, cancellationToken);
         if (read.State is not { } state) return new(read.Code);
 
@@ -102,10 +109,10 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         }
         IReadOnlyDictionary<Guid, NodeStructure>? renderNodes = null;
         Dictionary<Guid, Guid>? renderParents = null;
-        if (query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null))
+        if (query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null || n.ControlTemplate is not null))
         {
             var projected = PreviewTreeProjection.Expand(document, query.ScreenId, profile, query.DatasetId, query.Theme, diagnostics,
-                query.TabSelections, query.TabHeaderStates, expandComponents: query.Viewport is not null);
+                query.TabSelections, query.TabHeaderStates, expandComponents: query.Viewport is not null, numericValues: query.NumericValues, controlPartStates: query.ControlPartStates);
             if (!ReferenceEquals(projected, document))
             {
                 document = projected;
@@ -157,7 +164,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 return new StructureItem(node.Id, "node", Kind: node.Kind, Properties: node.Properties,
                     ChildCount: node.ChildIds.Count, Name: node.Name, ParentId: renderParents![node.Id],
                     CanContainChildren: profile.CanContainChildren(node.Kind), TabControl: node.TabControl, TabHeader: node.TabHeader,
-                    TemplateVisual: node.TemplateVisual ? true : null, TabHeaderPanel: node.TabHeaderPanel ? true : null, ControlTemplate: node.ControlTemplate);
+                    TemplateVisual: node.TemplateVisual ? true : null, TabHeaderPanel: node.TabHeaderPanel ? true : null, ControlTemplate: node.ControlTemplate,
+                    NumericPart: node.NumericPart, NumericTemplateOwner: node.NumericTemplateOwner ? true : null);
             }).ToArray()));
     }
 

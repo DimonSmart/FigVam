@@ -22,7 +22,7 @@ internal sealed class PreviewTabRuntimeIndex
         var original = document.Nodes.ToDictionary(n => n.Id);
         var instances = document.ComponentInstances.ToDictionary(i => i.NodeId);
         var definitions = document.ComponentDefinitions.ToDictionary(d => d.Id);
-        var hasTabs = document.Nodes.Any(n => n.TabControl is not null);
+        var hasTabs = document.Nodes.Any(n => n.TabControl is not null || n.ControlTemplate is not null);
         TabControlDefinition? SourceTabs(Guid id) =>
             original[id].TabControl ?? (instances.TryGetValue(id, out var instance)
                 ? original[definitions[instance.DefinitionId].RootNodeId].TabControl : null);
@@ -66,7 +66,7 @@ internal sealed class PreviewTabRuntimeIndex
 
             foreach (var (scope, map) in scopes)
             {
-                if (!map.Values.Any(id => index.Nodes.GetValueOrDefault(id)?.TabControl is not null)) continue;
+                if (!map.Values.Any(id => index.Nodes.GetValueOrDefault(id) is { } node && (node.TabControl is not null || node.ControlTemplate is not null))) continue;
                 foreach (var (sourceId, targetId) in map)
                 foreach (var scenario in sourceScenarios[sourceId])
                 {

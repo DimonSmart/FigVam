@@ -65,6 +65,8 @@ public sealed record NodeStructure(Guid Id, string Kind, IReadOnlyList<Guid> Chi
     public TabControlDefinition? TabControl { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ControlTemplateConfiguration? ControlTemplate { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public NumericPartOccurrence? NumericPart { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public bool NumericTemplateOwner { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public TabHeaderOccurrence? TabHeader { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public bool TemplateVisual { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public bool TabHeaderPanel { get; init; }
