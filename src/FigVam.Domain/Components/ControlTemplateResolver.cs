@@ -6,7 +6,7 @@ namespace FigVam.Domain.Components;
 [Flags]
 public enum ControlVisualState
 {
-    Default = 0, Hover = 1, Pressed = 2, Focused = 4, Selected = 8, Disabled = 16
+    Default = 0, Hover = 1, Pressed = 2, Focused = 4, Selected = 8, Disabled = 16, Invalid = 32
 }
 
 public sealed record ControlTemplateVariant(ControlVisualState State, Guid VariantId);
@@ -23,7 +23,7 @@ public sealed record ResolvedControlTemplate(Guid DefinitionId, Guid? VariantId,
 public static class ControlTemplateResolver
 {
     private const ControlVisualState AllStates = ControlVisualState.Hover | ControlVisualState.Pressed |
-        ControlVisualState.Focused | ControlVisualState.Selected | ControlVisualState.Disabled;
+        ControlVisualState.Focused | ControlVisualState.Selected | ControlVisualState.Disabled | ControlVisualState.Invalid;
 
     public static Guid? SelectVariant(ControlTemplateAssignment assignment, ControlVisualState state)
     {
@@ -35,10 +35,12 @@ public static class ControlTemplateResolver
         // Disabled ignores transient pointer/focus states. Selection must not
         // disappear on hover/focus merely because a combined variant is absent.
         if (state.HasFlag(ControlVisualState.Disabled))
-            state &= ControlVisualState.Disabled | ControlVisualState.Selected;
+            state &= ControlVisualState.Disabled | ControlVisualState.Selected | ControlVisualState.Invalid;
         var candidates = assignment.StateVariants.Where(v => (v.State & state) == v.State);
         if (state.HasFlag(ControlVisualState.Disabled) && candidates.Any(v => v.State.HasFlag(ControlVisualState.Disabled)))
             candidates = candidates.Where(v => v.State.HasFlag(ControlVisualState.Disabled));
+        else if (state.HasFlag(ControlVisualState.Invalid) && candidates.Any(v => v.State.HasFlag(ControlVisualState.Invalid)))
+            candidates = candidates.Where(v => v.State.HasFlag(ControlVisualState.Invalid));
         else if (state.HasFlag(ControlVisualState.Selected))
             candidates = candidates.Where(v => v.State.HasFlag(ControlVisualState.Selected) || v.State == ControlVisualState.Default);
         return candidates.OrderByDescending(v => System.Numerics.BitOperations.PopCount((uint)v.State))
