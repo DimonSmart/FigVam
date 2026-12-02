@@ -1,0 +1,205 @@
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+
+namespace FigVam.Server.Tests;
+
+[Collection(ProcessTestCollection.Name)]
+public sealed class McpControlTemplatePreviewTests
+{
+    [Fact]
+    public async Task SemanticActionsAreIndependentAndImagesUseTheSameProjection()
+    {
+        using var key = RSA.Create(2048);
+        var config = ServerTestIdentity.Production(key);
+        config["Storage__Directory"] = Path.Combine(Path.GetTempPath(), "figvam-template-mcp-" + Guid.NewGuid().ToString("N"));
+        config["RateLimiting__McpPermitLimit"] = "300";
+        await using var server = new ServerProcess(config);
+        await server.WaitUntilReadyAsync();
+        using var user = server.CreateClient();
+        user.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key, subject: "owner"));
+        var doc = Guid.NewGuid();
+        (await user.PostAsJsonAsync("/api/v1/documents", new { documentId = doc, name = "Control template preview" })).EnsureSuccessStatusCode();
+        using var grant = await user.PostAsync($"/api/v1/documents/{doc}/mcp-access", null);
+        grant.EnsureSuccessStatusCode();
+        var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
+        await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
+        {
+            Endpoint = new Uri(access.GetProperty("endpoint").GetString()!),
+            TransportMode = HttpTransportMode.StreamableHttp,
+            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + access.GetProperty("token").GetString() }
+        }));
+
+        async Task<CallToolResult> Raw(string name, object? args = null)
+        {
+            var values = JsonSerializer.SerializeToElement(args ?? new { }).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
+            return await mcp.CallToolAsync(name, values);
+        }
+        async Task<JsonElement> Call(string name, object? args = null, bool rejected = false)
+        {
+            var result = await Raw(name, args);
+            Assert.True((result.IsError == true) == rejected, result.StructuredContent?.GetRawText());
+            return result.StructuredContent!.Value;
+        }
+        async Task<long> Revision() => (await Call("get_document")).GetProperty("revision").GetInt64();
+        async Task<Guid> Create(Guid parent, string kind, object properties) =>
+            (await Call("create_node", new { parentId = parent, kind, properties })).GetProperty("nodeId").GetGuid();
+        async Task<Guid> Screen(Guid pageId, string name, int width = 800, int height = 600) =>
+            (await Call("create_screen", new { pageId, name, width, height })).GetProperty("screenId").GetGuid();
+        async Task<JsonElement> Sim(Guid screenId, params object[] events) => await Call("simulate_preview", new { screenId, events });
+        async Task<JsonElement> Reject(Guid screenId, string code, params object[] events)
+        {
+            var result = await Call("simulate_preview", new { screenId, events }, rejected: true);
+            Assert.Equal(code, result.GetProperty("diagnostics")[0].GetProperty("code").GetString());
+            return result;
+        }
+        static object Role(Guid nodeId, string role, string @event = "Click", string? value = null, Guid? tabId = null) =>
+            new { nodeId, role, @event, value, tabId };
+        static JsonElement Part(JsonElement response, Guid id, string role, Guid? tabId = null) =>
+            response.GetProperty("functionalParts").EnumerateArray().Single(p => p.GetProperty("nodeId").GetGuid() == id &&
+                p.GetProperty("role").GetString() == role && (tabId is null || p.GetProperty("tabId").GetGuid() == tabId));
+        static string? Value(JsonElement response, Guid id) => response.GetProperty("demoValues").GetProperty(id.ToString()).GetString();
+        static object Operation(string id, string command, object arguments) => new { id, command, arguments };
+        async Task Batch(params object[] operations) =>
+            _ = await Call("execute_batch", new { expectedRevision = await Revision(), operations });
+
+        var page = (await Call("create_page", new { name = "Templates" })).GetProperty("pageId").GetGuid();
+        var screen = await Screen(page, "NumericInput");
+        var library = await Screen(page, "Sources");
+        var standard = await Create(screen, "NumericInput", new { x = 20, y = 20, minimum = -10, maximum = 10, step = 0.5, value = 5 });
+        var custom = await Create(screen, "NumericInput", new { x = 20, y = 80, minimum = -10, maximum = 10, step = 0.5, value = 5 });
+        var shared = await Create(screen, "NumericInput", new { x = 20, y = 140, minimum = -10, maximum = 10, step = 0.5, value = -2 });
+        var disabled = await Create(screen, "NumericInput", new { x = 20, y = 200, value = 5, enabled = false });
+        var disabledButton = await Create(screen, "Button", new { x = 20, y = 260, enabled = false });
+        var disabledCheck = await Create(screen, "Checkbox", new { x = 20, y = 320, enabled = false });
+
+        var root = await Create(library, "Frame", new { layout = "Horizontal", width = 200, height = 40 });
+        var field = await Create(root, "TextInput", new { widthMode = "Fill", heightMode = "Fill" });
+        var up = await Create(root, "Ellipse", new { width = 30, height = 30 });
+        var down = await Create(root, "Button", new { width = 30, height = 30 });
+        var circle = await Create(library, "Ellipse", new { width = 30, height = 30 });
+        var fullId = Guid.NewGuid();
+        var partId = Guid.NewGuid();
+        static object Assignment(Guid definitionId) => new { definitionId, contextBindings = new { }, stateVariants = Array.Empty<object>() };
+        static object Use(Guid definitionId) => new { assignment = Assignment(definitionId), parameterOverrides = new { } };
+        var template = new { full = Use(fullId), partTemplates = new Dictionary<string, object> { ["Decrement"] = Use(partId) } };
+        await Batch(
+            Operation("full", "create_component", new { componentId = fullId, rootNodeId = root, name = "Round stepper", description = "" }),
+            Operation("roles", "set_control_template_roles", new { componentId = fullId, controlTemplateRoles = new
+                { controlKind = "NumericInput", roles = new Dictionary<Guid, string> { [field] = "ValueEditor", [up] = "Increment", [down] = "Decrement" } } }),
+            Operation("part", "create_component", new { componentId = partId, rootNodeId = circle, name = "Round decrement", description = "" }),
+            Operation("partRoles", "set_control_template_roles", new { componentId = partId, controlTemplateRoles = new
+                { controlKind = "NumericInput", roles = new Dictionary<Guid, string> { [circle] = "Decrement" } } }),
+            Operation("assign", "set_control_template", new { nodeId = custom, controlTemplate = template }),
+            Operation("share", "set_control_template", new { nodeId = shared, controlTemplate = template }));
+
+        var tabsScreen = await Screen(page, "Nested tabs");
+        var tabs = await Create(tabsScreen, "TabControl", new { x = 20, y = 20 });
+        async Task<JsonObject> TabConfig(Guid nodeId) => JsonNode.Parse((await Call("get_node", new { nodeId }))
+            .GetProperty("items")[0].GetProperty("tabControl").GetRawText())!.AsObject();
+        static Guid TabId(JsonObject config, int index) => config["tabs"]![index]!["contentNodeId"]!.GetValue<Guid>();
+        var tabConfig = await TabConfig(tabs);
+        var firstTab = TabId(tabConfig, 0);
+        var secondTab = TabId(tabConfig, 1);
+        var disabledTab = TabId(tabConfig, 2);
+        var inner = await Create(secondTab, "TabControl", new { x = 10, y = 50 });
+        var innerConfig = await TabConfig(inner);
+        var innerFirst = TabId(innerConfig, 0);
+        var innerSecond = TabId(innerConfig, 1);
+        var headerRoot = await Create(library, "Frame", new { width = 90, height = 35, backgroundColor = "#BBDDFF" });
+        var headerId = Guid.NewGuid();
+        tabConfig["tabs"]![1]!["headerTemplate"] = JsonSerializer.SerializeToNode(Assignment(headerId));
+        tabConfig["tabs"]![2]!["enabled"] = false;
+        await Batch(
+            Operation("header", "create_component", new { componentId = headerId, rootNodeId = headerRoot, name = "Custom header", description = "" }),
+            Operation("tabs", "set_tab_control", new { nodeId = tabs, tabControl = tabConfig }));
+
+        // An Input Only full template has no Increment or Decrement.
+        var only = await Create(screen, "NumericInput", new { x = 250, y = 20, value = 5 });
+        var onlyRoot = await Create(library, "TextInput", new { width = 120, height = 35 });
+        var onlyId = Guid.NewGuid();
+        await Batch(
+            Operation("only", "create_component", new { componentId = onlyId, rootNodeId = onlyRoot, name = "Input only", description = "" }),
+            Operation("onlyRole", "set_control_template_roles", new { componentId = onlyId, controlTemplateRoles = new
+                { controlKind = "NumericInput", roles = new Dictionary<Guid, string> { [onlyRoot] = "ValueEditor" } } }),
+            Operation("assignOnly", "set_control_template", new { nodeId = only, controlTemplate = new { full = Use(onlyId), partTemplates = new { } } }));
+
+        var pinned = await Revision();
+        var schema = await Call("get_node_schema", new { kind = "NumericInput" });
+        Assert.Contains(schema.GetProperty("functionalActions").GetProperty("Increment").EnumerateArray(), v => v.GetString() == "Click");
+        var initial = await Sim(screen);
+        Assert.Equal(5d, Part(initial, custom, "Increment").GetProperty("value").GetDouble());
+        Assert.False(Part(initial, disabled, "ValueEditor").GetProperty("enabled").GetBoolean());
+        Assert.Equal("5.5", Value(await Sim(screen, Role(standard, "Increment")), standard));
+        Assert.Equal("-2.5", Value(await Sim(screen, Role(shared, "Decrement")), shared));
+        var stepped = await Sim(screen, Role(custom, "Increment"), Role(custom, "Decrement"), Role(custom, "Increment"));
+        Assert.Equal("5.5", Value(stepped, custom));
+        Assert.Equal(-2d, Part(stepped, shared, "ValueEditor").GetProperty("value").GetDouble());
+        Assert.False(stepped.GetProperty("demoValues").TryGetProperty(shared.ToString(), out _));
+        Assert.Equal("10", Value(await Reject(screen, "NUMERIC_RANGE_LIMIT", Role(standard, "ValueEditor", "Change", "10"), Role(standard, "Increment")), standard));
+        Assert.Equal("-10", Value(await Reject(screen, "NUMERIC_RANGE_LIMIT", Role(standard, "ValueEditor", "Change", "-10"), Role(standard, "Decrement")), standard));
+        Assert.False((await Reject(screen, "PREVIEW_CONTROL_DISABLED", new { nodeId = disabled, @event = "Change", value = "6" }))
+            .GetProperty("demoValues").TryGetProperty(disabled.ToString(), out _));
+        await Reject(screen, "PREVIEW_CONTROL_DISABLED", Role(disabled, "Increment"));
+        await Reject(screen, "PREVIEW_CONTROL_DISABLED", new { nodeId = disabledButton, @event = "Click" });
+        await Reject(screen, "PREVIEW_CONTROL_DISABLED", new { nodeId = disabledCheck, @event = "Change", value = "true" });
+        await Reject(screen, "CONTROL_ROLE_NOT_FOUND", Role(only, "Increment"));
+        await Reject(screen, "INVALID_NUMERIC_VALUE", Role(standard, "ValueEditor", "Change", "5.2"));
+        await Reject(screen, "UNSUPPORTED_PREVIEW_ACTION", Role(standard, "Increment", "Submit"));
+        Assert.Equal("6", Value(await Sim(screen, new { nodeId = standard, @event = "Change", value = "6" }), standard));
+
+        var selected = await Sim(tabsScreen, Role(tabs, "Header", tabId: secondTab), Role(inner, "Header", tabId: innerSecond));
+        Assert.Equal(secondTab.ToString(), Value(selected, tabs));
+        Assert.Equal(innerSecond.ToString(), Value(selected, inner));
+        Assert.True(Part(selected, inner, "Header", innerSecond).GetProperty("selected").GetBoolean());
+        Assert.False(Part(selected, inner, "Header", innerFirst).GetProperty("selected").GetBoolean());
+        Assert.False(Part(selected, tabs, "Header", firstTab).GetProperty("selected").GetBoolean());
+        await Reject(tabsScreen, "PREVIEW_PART_DISABLED", Role(tabs, "Header", tabId: disabledTab));
+        await Reject(tabsScreen, "TAB_NOT_FOUND", Role(tabs, "Header", tabId: Guid.NewGuid()));
+        await Reject(tabsScreen, "PREVIEW_NODE_UNAVAILABLE", Role(inner, "Header", tabId: innerSecond));
+        Assert.Equal(secondTab.ToString(), Value(await Sim(tabsScreen, new { nodeId = tabs, @event = "Change", value = secondTab.ToString() }), tabs));
+        var isolated = await Sim(tabsScreen, Role(tabs, "Header", tabId: secondTab), Role(inner, "Header", tabId: innerSecond),
+            Role(tabs, "Header", tabId: firstTab), Role(tabs, "Header", tabId: secondTab));
+        Assert.True(Part(isolated, inner, "Header", innerSecond).GetProperty("selected").GetBoolean());
+
+        var states = await Sim(screen, Role(standard, "Increment", "Hover"), Role(standard, "ValueEditor", "Focused"));
+        Assert.Equal("Hover", Part(states, standard, "Increment").GetProperty("state").GetString());
+        Assert.Equal("Default", Part(states, standard, "Decrement").GetProperty("state").GetString());
+        Assert.Equal("Focused", Part(states, standard, "ValueEditor").GetProperty("state").GetString());
+        var reset = await Sim(screen, Role(standard, "Increment", "Hover"), Role(standard, "Increment", "Default"));
+        Assert.Equal("Default", Part(reset, standard, "Increment").GetProperty("state").GetString());
+
+        // Compare resolved layout and actual PNGs from the two independent paths.
+        var imageScreen = await Screen(page, "Render states", 320, 120);
+        var imageOwner = await Create(imageScreen, "NumericInput", new { x = 20, y = 20, value = 5 });
+        pinned = await Revision();
+        static byte[] Png(CallToolResult result)
+        {
+            Assert.NotEqual(true, result.IsError);
+            return Assert.Single(result.Content.OfType<ImageContentBlock>()).DecodedData.ToArray();
+        }
+        var normal = Png(await Raw("render_screen", new { screenId = imageScreen, revision = pinned }));
+        foreach (var (role, state, property, expected) in new[]
+        {
+            ("Increment", "Hover", "opacity", 0.85),
+            ("Increment", "Pressed", "opacity", 0.7),
+            ("ValueEditor", "Focused", "borderWidth", 2d)
+        })
+        {
+            var partStates = new[] { new { nodeId = imageOwner, role, state } };
+            var layout = await Call("get_screen_layout", new { screenId = imageScreen, revision = pinned, partStates, limit = 100 });
+            var projected = layout.GetProperty("renderNodes").EnumerateArray().Single(n =>
+                n.TryGetProperty("numericPart", out var p) && p.GetProperty("role").GetString() == role);
+            Assert.Equal(expected, projected.GetProperty("properties").GetProperty(property).GetProperty("value").GetDouble());
+            var rendered = Png(await Raw("render_screen", new { screenId = imageScreen, revision = pinned, partStates }));
+            Assert.False(normal.SequenceEqual(rendered), state + " did not change the rendered image");
+            var simulated = Png(await Raw("simulate_preview", new { screenId = imageScreen, revision = pinned, includeImage = true,
+                events = new[] { Role(imageOwner, role, state) } }));
+            Assert.Equal(rendered, simulated);
+        }
+        Assert.Equal(pinned, await Revision());
+    }
+}

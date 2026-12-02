@@ -235,6 +235,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             var state = states.LastOrDefault(s => s.NodeId == numeric.ControlId && s.Role == numeric.Role)?.Flags ?? ControlVisualState.Default;
             state = NumericInputTemplateContext.PartState(numeric.Role, state, numeric.Value, numeric.Minimum, numeric.Maximum,
                 numeric.ControlEnabled, numeric.Invalid, numeric.Step);
+            if (state.HasFlag(ControlVisualState.Disabled)) state &= ControlVisualState.Disabled | ControlVisualState.Invalid;
             return new { nodeId = numeric.ControlId, numeric.Role, numeric.Enabled, numeric.ControlEnabled, numeric.Value,
                 numeric.Minimum, numeric.Maximum, numeric.Step, numeric.Invalid, numeric.CanIncrement, numeric.CanDecrement,
                 state = state.ToString(), actions = ActionsForRole(numeric.Role) };

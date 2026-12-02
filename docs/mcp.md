@@ -272,3 +272,42 @@ Axis `x` means vertical and `y` means horizontal. Position is a finite non-negat
 ## Split Layout
 
 Используйте обычный Frame с `layout: "Split"`. Профиль вида Frame возвращает свойства `splitOrientation` (Horizontal/Vertical), `splitRatio` (0..1, 0.5), `splitterThickness` (6) и `splitterColor`. Создайте до двух непосредственных Frame-панелей через `create_node`, затем добавляйте содержимое в панели. Третья панель и непосредственные узлы иных видов не допускаются. Для сложной компоновки используйте вложенные Split. Цвет и толщина допускают совместимые токены. `get_screen_layout` возвращает вычисленные bounds, `splitterBounds` в координатах контейнера, `splitActualRatio`, `splitAvailableLength`, `splitMinimumRatio`, `splitMaximumRatio`. Используйте обычное обновление свойств для изменения сохранённой пропорции и обычный захват экрана для проверки внешнего вида. Пример для `execute_batch`: [SplitView IDE](examples/split-view-batch.json) (новый пустой документ, revision 0).
+
+## Семантическое тестирование шаблонов
+
+`get_node_schema(kind: "NumericInput" | "TabControl")` возвращает `controlTemplate` и `functionalActions`. Вызов `simulate_preview` с пустым массивом `events` сообщает `functionalParts` (до 128, общее количество в `functionalPartsTotal`): адрес владельца, роль, доступность, поддерживаемые действия, фактическое числовое значение/ограничения либо выбранную вкладку. Для больших экранов используйте страницы `get_screen_layout` с `preview: true` и метаданными `renderNodes`.
+
+Вызовы `simulate_preview`:
+
+```json
+{"screenId":"SCREEN_UUID","events":[
+  {"nodeId":"NUMERIC_UUID","role":"ValueEditor","event":"Change","value":"5"},
+  {"nodeId":"NUMERIC_UUID","role":"Increment","event":"Click"},
+  {"nodeId":"NUMERIC_UUID","role":"Increment","event":"Hover"},
+  {"nodeId":"NUMERIC_UUID","role":"ValueEditor","event":"Focused"}
+],"includeImage":true}
+```
+
+```json
+{"screenId":"SCREEN_UUID","events":[
+  {"nodeId":"TAB_CONTROL_UUID","role":"Header","tabId":"TAB_CONTENT_UUID","event":"Click"},
+  {"nodeId":"TAB_CONTROL_UUID","role":"Header","tabId":"TAB_CONTENT_UUID","event":"Pressed"},
+  {"nodeId":"TAB_CONTROL_UUID","role":"Header","tabId":"TAB_CONTENT_UUID","event":"Default"}
+]}
+```
+
+`Click` для Increment/Decrement запускает Change владельца, для Header — Change при фактическом изменении выбора. `ValueEditor` принимает Change с числовой строкой и Submit (необязательная числовая строка). Старые события без role сохраняются. Hover, Pressed, Focused задают состояние одной части; Default сбрасывает его. Для сочетаний используйте SetState с value, например "Hover, Focused". Selected, Disabled и Invalid не задаются такими событиями. `partStates` в ответе содержит временные переопределения.
+
+Коды в diagnostics/steps: PREVIEW_CONTROL_DISABLED, PREVIEW_PART_DISABLED, NUMERIC_RANGE_LIMIT, CONTROL_ROLE_NOT_FOUND, TAB_NOT_FOUND, TAB_ID_REQUIRED, PREVIEW_NODE_UNAVAILABLE, UNSUPPORTED_PREVIEW_ACTION, INVALID_NUMERIC_VALUE, INVALID_PART_STATE. Недопустимое событие прекращает воспроизведение, предыдущие выполненные события остаются только в локальном результате. На границе диапазона значение не изменяется.
+
+`render_screen` и `get_screen_layout` принимают одинаковые дополнительные поля `numericValues`, `tabSelections`, `controlPartStates`, `tabHeaderStates`, `partStates`. Например:
+
+```json
+{"screenId":"SCREEN_UUID","theme":"Light","partStates":[
+  {"nodeId":"NUMERIC_UUID","role":"Increment","state":"Hover"},
+  {"nodeId":"NUMERIC_UUID","role":"ValueEditor","state":"Focused"},
+  {"nodeId":"TAB_CONTROL_UUID","role":"Header","tabId":"TAB_CONTENT_UUID","state":"Pressed"}
+]}
+```
+
+Список `partStates` имеет приоритет над прежними картами временных ключей. Он принимает Default, Hover, Pressed, Focused или их сочетание через запятую. Идентификатор вкладки — ID её контейнера; для переиспользуемого контрола адресуется конкретный экземпляр. Без runtime-параметров `get_screen_layout` сохраняет прежний design-layout; для полного соответствия Preview передайте `preview: true`. `render_screen` всегда использует Preview layout. Все вызовы изолированы от сохранённой ревизии.

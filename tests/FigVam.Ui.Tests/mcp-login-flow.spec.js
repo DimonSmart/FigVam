@@ -33,7 +33,7 @@ async function connect(request, endpoint, token) {
   expect(renderSchema.required).not.toContain('theme');
   for (const name of ['get_node', 'get_screen_tree', 'simulate_preview'])
     expect(tools.find(t => t.name === name).inputSchema.properties.theme.enum).toEqual(['Light', 'Dark']);
-  expect(tools.find(t => t.name === 'simulate_preview').inputSchema.properties.events.items.properties.event.enum).toEqual(['Click', 'Change', 'Submit']);
+  expect(tools.find(t => t.name === 'simulate_preview').inputSchema.properties.events.items.properties.event.enum).toEqual(['Click', 'Change', 'Submit', 'Hover', 'Pressed', 'Focused', 'Default', 'SetState']);
   const raw = (name, args = {}) => rpc('tools/call', { name, arguments: args });
   const call = async (name, args = {}) => {
     const result = await raw(name, args);
