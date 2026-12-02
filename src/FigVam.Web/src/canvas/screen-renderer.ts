@@ -1,4 +1,5 @@
 import { renderLine, renderIcon } from './graphics';
+import { bindTab, tabInteraction } from './tab-interaction';
 import { bindPreviewSplitter, previewSplitterInteraction } from './split-interaction';
 import { resolveTokenValue, resolvePropertyToken } from '../core/tokens/token-resolution.js';
 import type { NodePropertyValue, ResolvableValue, Theme, TokenMap } from '../core/tokens/token-model';
@@ -18,6 +19,8 @@ interface RenderOptions {
   getDemo?(id: string, fallback: DemoValue): DemoValue;
   setDemo?(id: string, value: DemoValue): void;
   setSplit?(id: string, ratio: number): void;
+  setTab?(control:string, tab:string):void;
+  setTabState?(header:string,state:number):void;
 }
 type Property = (name: string) => NodePropertyValue | null | undefined;
 type Reporter = (name: string, message: string) => void;
@@ -543,7 +546,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     // Design intentionally leaves scroll contents exposed and editable; geometry
     // is unchanged. Preview (including server capture) uses native scrolling.
     childHost.style.overflow = overflow === 'Clip' ? 'clip' : 'visible';
-    if (options.preview && (horizontal || vertical)) {
+    if ((options.preview || node.tabHeaderPanel) && (horizontal || vertical)) {
       const visibility = value('scrollbarVisibility');
       const axisOverflow = visibility === 'Always' ? 'scroll' : 'auto';
       childHost.dataset.scrollContainer = String(overflow);
@@ -560,6 +563,20 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         childHost.style.setProperty('--scroll-origin-x', px(origin.x));
         childHost.style.setProperty('--scroll-origin-y', px(origin.y));
       }
+    }
+    if (node.templateVisual) {
+      wrapper.dataset.templateVisual = '';
+      surface.inert = true;
+      surface.style.pointerEvents = 'none';
+      if (!node.tabHeaderPanel) { childHost.inert = true; wrapper.style.pointerEvents = 'none'; }
+    }
+    if (node.tabHeaderPanel) { childHost.setAttribute('role','tablist'); childHost.setAttribute('aria-orientation', horizontal?'horizontal':'vertical'); }
+    if (node.tabHeader) {
+      const h=node.tabHeader;
+      wrapper.setAttribute('role','tab');wrapper.setAttribute('aria-label',h.title);
+      wrapper.setAttribute('aria-selected',String(h.selected));wrapper.setAttribute('aria-disabled',String(!h.enabled));
+      wrapper.tabIndex=h.enabled&&h.selected?0:-1;wrapper.style.pointerEvents='auto';wrapper.style.cursor=h.enabled?'pointer':'default';
+      bindTab(wrapper,{header:h,select:options.setTab,state:options.setTabState});
     }
     if (kind.canContainChildren) wrapper.append(childHost);
     if (box.splitterBounds) {
@@ -629,6 +646,7 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
   }
 
   function update(current: HTMLElement, target: HTMLElement) {
+    bindTab(current,tabInteraction(target));
     attributes(current, target, new Set(['data-selected', 'data-canvas-editable', 'data-editor-locked']));
     const before = current.querySelector<HTMLElement>(':scope > .visual-surface');
     const after = target.querySelector<HTMLElement>(':scope > .visual-surface');

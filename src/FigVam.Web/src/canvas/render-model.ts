@@ -90,7 +90,8 @@ export function box(value:unknown):LayoutBox & {objectId:string} {
 }
 export function node(value:unknown):CanvasNode {
   const v=requiredRecord(value);
-  return{id:text(v.id),name:v.name==null?undefined:text(v.name),kind:text(v.kind),parentId:text(v.parentId),properties:v.properties==null?{}:properties(v.properties),childCount:v.childCount==null?undefined:number(v.childCount),canContainChildren:v.canContainChildren===true};
+  const h=v.tabHeader==null?null:requiredRecord(v.tabHeader), t=v.tabControl==null?null:requiredRecord(v.tabControl);
+  return{...(h?{tabHeader:{controlId:text(h.controlId),tabId:text(h.tabId),title:text(h.title),enabled:bool(h.enabled),selected:bool(h.selected),vertical:h.placement===2||h.placement===3||h.placement==='Left'||h.placement==='Right'}}:{}),...(t?{tabControl:{tabs:array(t.tabs,item=>{const x=requiredRecord(item);return{contentNodeId:text(x.contentNodeId),title:text(x.title),enabled:bool(x.enabled)}}),defaultTabId:t.defaultTabId==null?null:text(t.defaultTabId)}}:{}),templateVisual:v.templateVisual===true,tabHeaderPanel:v.tabHeaderPanel===true,id:text(v.id),name:v.name==null?undefined:text(v.name),kind:text(v.kind),parentId:text(v.parentId),properties:v.properties==null?{}:properties(v.properties),childCount:v.childCount==null?undefined:number(v.childCount),canContainChildren:v.canContainChildren===true};
 }
 export function readRenderModel(value:unknown):RenderModel {
   const v=requiredRecord(value);
