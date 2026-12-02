@@ -51,17 +51,26 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             var before = session.Selection.ScreenId;
             try
             {
-                if (!nodes.TryGetValue(interaction.NodeId, out var node) || !selected.SupportsPreviewEvent(node.Kind, @event))
+                if (!nodes.TryGetValue(session.SourceNodeId(interaction.NodeId), out var node) || !selected.SupportsPreviewEvent(node.Kind, @event))
                     throw new InvalidOperationException("The event is not supported by this node kind.");
                 var scenarios = session.MatchingScenarios(interaction.NodeId, @event);
                 var next = session;
+                if (session.IsTabControl(interaction.NodeId) && @event == PreviewEvent.Change)
+                {
+                    if (!Guid.TryParse(interaction.Value, out var tabId)) throw new InvalidOperationException("Tab Change requires a tab ID.");
+                    next = session.SelectTab(interaction.NodeId, tabId);
+                    if (ReferenceEquals(next, session)) scenarios = [];
+                }
+                else
+                {
                 if (interaction.Value is not null)
                 {
                     if (@event != PreviewEvent.Change || !selected.SupportsDemoValue(node.Kind))
                         throw new InvalidOperationException("A value can only be supplied for Change on a demo input.");
-                    next = next.WithInput(node.Id, interaction.Value);
+                    next = next.WithInput(interaction.NodeId, interaction.Value);
                 }
-                next = next.Trigger(node.Id, @event);
+                next = next.Trigger(interaction.NodeId, @event);
+                }
                 if (next.Overlays.Count > 32) throw new InvalidOperationException("Preview overlay limit exceeded.");
                 session = next;
                 steps.Add(new { interaction.NodeId, interaction.Event, status = "Completed", screenIdBefore = before,
@@ -80,7 +89,9 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
 
         bool Password(Guid id)
         {
-            if (!nodes.TryGetValue(id, out var node)) return true;
+            if (session.IsTabControl(id)) return false;
+            // Derived input types may be overridden by component parameters.
+            if (session.SourceNodeId(id) != id || !nodes.TryGetValue(id, out var node)) return true;
             if (node.Kind != "TextInput") return false;
             // Do not expose a value entered while a variant displayed this node as a password.
             if (state.Document.Screens.SelectMany(s => s.Variants).SelectMany(v => v.Overrides)

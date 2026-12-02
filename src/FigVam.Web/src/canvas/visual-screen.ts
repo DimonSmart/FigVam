@@ -61,7 +61,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   const headerStates=new Map<string,number>();
   const guid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   function tabParameters(previewMode:boolean):Query {
-    const values=previewMode?Object.fromEntries(Object.entries(playback?.values??{}).filter(([,v])=>typeof v==='string'&&guid.test(v))):{};
+    const values=previewMode?Object.fromEntries(Object.entries(playback?.values??{}).filter(([,v])=>v===null||typeof v==='string'&&guid.test(v))):{};
     return {tabSelections:JSON.stringify({...values,...Object.fromEntries(previewMode?previewTabs:designTabs)}),tabHeaderStates:JSON.stringify(Object.fromEntries(headerStates))};
   }
   let splitPreviewTimer:ReturnType<typeof setTimeout>|undefined;
@@ -473,14 +473,14 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         }
         if (!boxes.has(screen)) continue;
         const drawing = renderScreen({ ...(previewMode ? model : projected(model)), theme }, {
-          preview: previewMode, trigger: (id, event) => acceptsInteraction() && trigger(id, event),
+          preview: previewMode, trigger: (id, event) => acceptsInteraction() && trigger(id, event, model.orderedNodes.some(n=>n.tabControl)&&!model.sourceNodes.some(n=>n.id===id)),
           getDemo: previewMode ? displayDemo : undefined,
           setDemo: (id, value) => { if (acceptsInteraction()) inputValues.set(id, value); },
           setTab:(id,tab)=>{
             if(!acceptsInteraction())return;
             // Document nodes can replay a typed selection through the existing session.
             // Derived component occurrences have their own transient identity and state.
-            if(previewMode&&model.sourceNodes.some(n=>n.id===id&&n.tabControl)){
+            if(previewMode){
               if(playbackRequest)return;
               if(triggers.length>=128){preview.feedback.patch({status:'Достигнут предел истории сценария. Сбросьте Preview, чтобы продолжить.'});return;}
               void replay([...triggers,{nodeId:id,event:1,tabId:tab}],activeScenarios.filter(s=>s.nodeId===id&&s.event===1));
@@ -598,7 +598,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         }
       }
       triggers = next;
-      playback = playbackValue(result.session);
+      const nextPlayback = playbackValue(result.session);
+      for(const [id,value] of Object.entries(nextPlayback.values))if(playback?.values[id]!==value)inputValues.delete(id);
+      playback = nextPlayback;
       chrome.patch({canGoBack:playback.canGoBack});
       renderActive();
     } catch (error) {
@@ -615,9 +617,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }
   }
 
-  function trigger(nodeId:string, event:number) {
+  function trigger(nodeId:string, event:number, occurrence=false) {
     const scenarios = activeScenarios.filter(item => item.nodeId === nodeId && item.event === event);
-    if (!scenarios.length) return;
+    if (!scenarios.length && !occurrence) return;
     if (triggers.length >= 128) {
       preview.feedback.patch({status:'Достигнут предел истории сценария. Сбросьте Preview, чтобы продолжить.'});
       return;

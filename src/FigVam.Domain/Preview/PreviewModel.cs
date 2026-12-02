@@ -135,9 +135,17 @@ public static class PreviewDemoValues
     };
 }
 
+public sealed record TabContentAncestor(Guid ControlId, Guid TabId);
+
 public sealed record PreviewDefinition(IReadOnlyList<PreviewScreen> Screens, IReadOnlyList<PreviewVariant> Variants,
     IReadOnlyList<Guid> DatasetIds, IReadOnlyList<PreviewScenario> Scenarios, PreviewSelection InitialSelection)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, IReadOnlyList<TabContentAncestor>> TabAncestors { get; init; } = new Dictionary<Guid, IReadOnlyList<TabContentAncestor>>();
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, Guid>> TabAliases { get; init; } = new Dictionary<Guid, IReadOnlyDictionary<Guid, Guid>>();
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, Guid> SourceNodeIds { get; init; } = new Dictionary<Guid, Guid>();
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, Guid?> TabDefaults { get; init; } =
         new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, Guid?>(new Dictionary<Guid, Guid?>());
@@ -246,6 +254,9 @@ public sealed class PreviewSession
             Variants = Array.AsReadOnly(definition.Variants.ToArray()), DatasetIds = Array.AsReadOnly(definition.DatasetIds.ToArray()),
             Scenarios = Array.AsReadOnly(definition.Scenarios.Select(s => s with { Actions = Array.AsReadOnly(s.Actions.ToArray()) }).ToArray()),
             TabDefaults = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, Guid?>(new Dictionary<Guid, Guid?>(definition.TabDefaults)),
+            TabAncestors = definition.TabAncestors.ToDictionary(p => p.Key, p => (IReadOnlyList<TabContentAncestor>)p.Value.ToArray()),
+            TabAliases = definition.TabAliases.ToDictionary(p => p.Key, p => (IReadOnlyDictionary<Guid, Guid>)new Dictionary<Guid, Guid>(p.Value)),
+            SourceNodeIds = new Dictionary<Guid, Guid>(definition.SourceNodeIds),
             ValueKinds = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueKind>(
                 new Dictionary<Guid, PreviewValueKind>(definition.ValueKinds)),
             ValueConstraints = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueConstraint>(
@@ -272,12 +283,20 @@ public sealed class PreviewSession
         if (errors.Count > 0) throw new InvalidOperationException(string.Join("; ", errors.Select(e => $"{e.Code}: {e.Message}")));
         return Commit(current with { Selection = selection, Overlays = selection.ScreenId == current.Selection.ScreenId ? current.Overlays : Array.AsReadOnly(Array.Empty<Guid>()) });
     }
+    public bool IsTabControl(Guid nodeId) => definition.TabDefaults.ContainsKey(nodeId);
+    public Guid SourceNodeId(Guid nodeId) => definition.SourceNodeIds.GetValueOrDefault(nodeId, nodeId);
+    public IReadOnlyDictionary<Guid, Guid?> TabSelections() => current.Values.Where(p => IsTabControl(p.Key))
+        .ToDictionary(p => p.Key, p => p.Value is PreviewOptionValue option && Guid.TryParse(option.Id, out var id) ? (Guid?)id : null);
+
+    private bool VisibleInTabs(Guid nodeId) => !definition.TabAncestors.TryGetValue(nodeId, out var ancestors) || ancestors.All(a =>
+        (current.Values.TryGetValue(a.ControlId, out var selected) ? PreviewDemoValues.Serialize(selected) : definition.TabDefaults.GetValueOrDefault(a.ControlId)?.ToString("D")) == a.TabId.ToString("D"));
+
     public IReadOnlyList<PreviewScenario> MatchingScenarios(Guid nodeId, PreviewEvent @event)
     {
         if (!Enum.IsDefined(@event)) throw new ArgumentOutOfRangeException(nameof(@event));
         var screenId = current.Overlays.Count > 0 ? current.Overlays[^1] : current.Selection.ScreenId;
         var screen = definition.Screens.Single(s => s.Id == screenId);
-        if (!screen.NodeIds.Contains(nodeId)) throw new InvalidOperationException("Event node is not on the active screen.");
+        if (!screen.NodeIds.Contains(nodeId) || !VisibleInTabs(nodeId)) throw new InvalidOperationException("Event node is not in active tab content on the active screen.");
         return definition.Scenarios.Where(s => s.ScreenId == screen.Id && s.NodeId == nodeId && s.Event == @event).ToArray();
     }
 
@@ -285,7 +304,7 @@ public sealed class PreviewSession
     public PreviewSession WithInput(Guid nodeId, string? value)
     {
         var screenId = current.Overlays.Count > 0 ? current.Overlays[^1] : current.Selection.ScreenId;
-        if (!definition.Screens.Single(s => s.Id == screenId).NodeIds.Contains(nodeId))
+        if (!definition.Screens.Single(s => s.Id == screenId).NodeIds.Contains(nodeId) || !VisibleInTabs(nodeId))
             throw new InvalidOperationException("Input node is not on the active screen.");
         if (value?.Length > 4096) throw new InvalidOperationException("Demo values are limited to 4096 characters.");
         var next = SetDemoValue(current, nodeId, ParseDemoValue(current, nodeId, value));
@@ -298,7 +317,7 @@ public sealed class PreviewSession
     {
         if (!definition.TabDefaults.TryGetValue(nodeId, out var initialTab))
             throw new InvalidOperationException("The selection target is not a TabControl.");
-        var value = tabId.ToString("D");
+        var value = (definition.TabAliases.GetValueOrDefault(nodeId)?.GetValueOrDefault(tabId, tabId) ?? tabId).ToString("D");
         var next = WithInput(nodeId, value).current;
         var previous = current.Values.TryGetValue(nodeId, out var stored)
             ? PreviewDemoValues.Serialize(stored) : initialTab?.ToString("D");
@@ -313,6 +332,8 @@ public sealed class PreviewSession
 
     public PreviewSession Trigger(Guid nodeId, PreviewEvent @event)
     {
+        if (@event == PreviewEvent.Change && IsTabControl(nodeId))
+            throw new InvalidOperationException("Tab Change requires an enabled tab ID.");
         var scenarios = MatchingScenarios(nodeId, @event);
         if (scenarios.Count == 0) return this;
         var next = current;
@@ -376,6 +397,8 @@ public sealed class PreviewSession
             definition.VariantValueConstraints.TryGetValue(variantId, out var variant))
             variant.TryGetValue(nodeId, out constraint);
         constraint ??= definition.ValueConstraints.GetValueOrDefault(nodeId);
+        if (IsTabControl(nodeId) && Guid.TryParse(value, out var tabId))
+            value = (definition.TabAliases.GetValueOrDefault(nodeId)?.GetValueOrDefault(tabId, tabId) ?? tabId).ToString("D");
         return PreviewDemoValues.Parse(definition.ValueKinds.GetValueOrDefault(nodeId, PreviewValueKind.String), value, constraint);
     }
     private static IReadOnlyDictionary<Guid, PreviewDemoValue?> EmptyValues() =>

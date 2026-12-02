@@ -13,7 +13,8 @@ public static class PreviewTreeProjection
     public static DocumentStructure Expand(DocumentStructure document, Guid screenId, INodeProfile profile,
         Guid? datasetId, TokenTheme theme, List<LayoutDiagnostic> diagnostics,
         IReadOnlyDictionary<Guid, Guid?>? tabSelections = null,
-        IReadOnlyDictionary<Guid, ControlVisualState>? tabHeaderStates = null, bool expandComponents = true)
+        IReadOnlyDictionary<Guid, ControlVisualState>? tabHeaderStates = null, bool expandComponents = true,
+        Action<Guid, Guid, Guid>? runtimeOccurrence = null)
     {
         if (!document.Nodes.Any(n => n.TabControl is not null) &&
             (!expandComponents || (document.ComponentInstances.Count == 0 && !document.Nodes.Any(n => n.Repeater is not null))))
@@ -71,6 +72,7 @@ public static class PreviewTreeProjection
 
         NodeStructure Effective(NodeStructure node)
         {
+            if (runtimeOccurrence is not null) return node;
             if (node.Properties.ContainsKey("textStyle") || node.Properties.ContainsKey("borderStyle") ||
                 node.Properties.ContainsKey("typography"))
             {
@@ -88,11 +90,12 @@ public static class PreviewTreeProjection
             return node;
         }
 
-        Guid Visit(Guid sourceId, ImmutableDictionary<Guid, NodeStructure> context, Func<Guid, Guid> map, int depth, bool forceExpand = false)
+        Guid Visit(Guid sourceId, ImmutableDictionary<Guid, NodeStructure> context, Func<Guid, Guid> map, int depth, bool forceExpand = false, Guid scope = default)
         {
             Check(depth);
             var source = context[sourceId];
             var id = map(sourceId);
+            runtimeOccurrence?.Invoke(scope, sourceId, id);
             if ((expandComponents || forceExpand) && instances.TryGetValue(sourceId, out var instance))
             {
                 changed = true;
@@ -112,14 +115,14 @@ public static class PreviewTreeProjection
                         !definition.Bindings.Any(binding => binding.NodeId == root.Id && binding.Property == property.Key)))
                 });
                 return Visit(root.Id, context, child => child == root.Id ? id :
-                    members.Contains(child) ? Derived(id, child, 0) : map(child), depth + 1, forceExpand);
+                    members.Contains(child) ? Derived(id, child, 0) : map(child), depth + 1, forceExpand, id);
             }
 
             if (source.TabControl is { } tabs)
-                return ProjectTabs(source, tabs, id, context, map, depth, forceExpand);
+                return ProjectTabs(source, tabs, id, context, map, depth, forceExpand, scope);
 
             IReadOnlyList<Guid> children;
-            if ((expandComponents || forceExpand) && source.Repeater is { } config)
+            if (runtimeOccurrence is null && (expandComponents || forceExpand) && source.Repeater is { } config)
             {
                 changed = true;
                 if (!evaluated.TryGetValue(sourceId, out var evaluation))
@@ -136,7 +139,7 @@ public static class PreviewTreeProjection
                     children = evaluation.Items!.Select((item, index) =>
                         CopyOccurrence(id, index, evaluation.TemplateNodes, item, depth + 1)).ToArray();
             }
-            else children = source.ChildIds.Select(child => Visit(child, context, map, depth + 1, forceExpand)).ToArray();
+            else children = source.ChildIds.Select(child => Visit(child, context, map, depth + 1, forceExpand, scope)).ToArray();
 
             var projected = Effective(source with { Id = id, ChildIds = children, Repeater = null });
             Add(projected);
@@ -144,9 +147,16 @@ public static class PreviewTreeProjection
         }
 
         Guid ProjectTabs(NodeStructure source, TabControlDefinition tabs, Guid id,
-            ImmutableDictionary<Guid, NodeStructure> context, Func<Guid, Guid> map, int depth, bool forceExpand)
+            ImmutableDictionary<Guid, NodeStructure> context, Func<Guid, Guid> map, int depth, bool forceExpand, Guid scope)
         {
             changed = true;
+            if (runtimeOccurrence is not null)
+            {
+                // Session indexing retains inactive content without expanding visual headers.
+                var allChildren = source.ChildIds.Select(child => Visit(child, context, map, depth + 1, forceExpand, scope)).ToArray();
+                Add(source with { Id = id, ChildIds = allChildren, TabControl = TabControlDocument.Remap(tabs, map) });
+                return id;
+            }
             var effective = Effective(source);
             var active = TabControlSelection.Initial(tabs);
             if (tabSelections?.TryGetValue(id, out var proposed) == true)
@@ -226,7 +236,7 @@ public static class PreviewTreeProjection
             var children = new List<Guid> { panelId };
             if (active is Guid content)
             {
-                var contentId = Visit(content, context, map, depth + 1, forceExpand);
+                var contentId = Visit(content, context, map, depth + 1, forceExpand, scope);
                 var node = result[contentId];
                 result[contentId] = node with { Properties = node.Properties
                     .SetItem("widthMode", new NodeEnumValue("Fill")).SetItem("heightMode", new NodeEnumValue("Fill"))
