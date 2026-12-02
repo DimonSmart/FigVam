@@ -60,7 +60,7 @@ public static class PreviewDemoValues
         "TextInput" or "ComboBox" => PreviewValueKind.String,
         "Checkbox" => PreviewValueKind.Checkbox,
         "RadioButton" or "Switch" => PreviewValueKind.Boolean,
-        "Select" => PreviewValueKind.OptionId,
+        "Select" or "TabControl" => PreviewValueKind.OptionId,
         "Slider" or "NumericInput" or "ProgressBar" => PreviewValueKind.Number,
         "DatePicker" => PreviewValueKind.Date,
         "TimePicker" => PreviewValueKind.Time,

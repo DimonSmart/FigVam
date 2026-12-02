@@ -65,6 +65,23 @@ public sealed class VisualNodeProfile : INodeProfile
                 LayoutOverflow.ScrollHorizontal, LayoutOverflow.ScrollBoth)),
             ("scrollbarVisibility", Options(ScrollbarVisibility.Auto, ScrollbarVisibility.Always, ScrollbarVisibility.Hidden))
         ]),
+        Kind("TabControl", NodeSemanticRole.Container, 420, 300, children: true, events: [PreviewEvent.Change], demoValue: true, properties:
+        [
+            .. Decoration(Transparent, 0, Transparent, 0),
+            ("borderStyle", new(NodePropertyType.StyleReference, StyleType: DesignStyleType.BorderStyle)),
+            ("headerSize", Length(48)),
+            ("headerGap", Spacing()),
+            ("headerPaddingTop", Spacing()),
+            ("headerPaddingRight", Spacing()),
+            ("headerPaddingBottom", Spacing()),
+            ("headerPaddingLeft", Spacing()),
+            ("headerAlignment", Options(LayoutAlignment.Start, LayoutAlignment.Center, LayoutAlignment.End,
+                LayoutAlignment.SpaceBetween, LayoutAlignment.SpaceAround, LayoutAlignment.SpaceEvenly)),
+            ("headerBackgroundColor", Color(Transparent)),
+            ("headerBorderColor", Color(Transparent)),
+            ("headerBorderWidth", Length(0)),
+            ("headerScrollbarVisibility", Options(ScrollbarVisibility.Auto, ScrollbarVisibility.Always, ScrollbarVisibility.Hidden))
+        ]),
         Kind("Group", NodeSemanticRole.Container, 0, 0, children: true, properties: []),
         Kind("Text", NodeSemanticRole.Text, 160, 36, properties:
         [
@@ -250,13 +267,13 @@ public sealed class VisualNodeProfile : INodeProfile
     private static NodePropertyDefinition TokenizedProperty(string name, NodePropertyDefinition old) => name switch
     {
         "shadow" => old with { TokenType = TokenType.Shadow },
-        "width" or "height" => old with { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.Size },
+        "width" or "height" or "headerSize" => old with { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.Size },
         "opacity" => old with { TokenType = TokenType.Number, TokenCategory = TokenCategory.Opacity },
-        "paddingTop" or "paddingRight" or "paddingBottom" or "paddingLeft" or "gap" or "lineGap" or "gridColumnGap" or "gridRowGap" => old with
+        "paddingTop" or "paddingRight" or "paddingBottom" or "paddingLeft" or "gap" or "lineGap" or "gridColumnGap" or "gridRowGap" or "headerGap" or "headerPaddingTop" or "headerPaddingRight" or "headerPaddingBottom" or "headerPaddingLeft" => old with
         { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.Spacing, LegacyTokenType = TokenType.Spacing },
         "cornerRadius" or "radiusTopLeft" or "radiusTopRight" or "radiusBottomRight" or "radiusBottomLeft" => old with { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.Radius,
             LegacyTokenType = TokenType.Geometry },
-        "borderWidth" or "focusBorderWidth" or "strokeWidth" or "splitterThickness" => old with { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.BorderWidth },
+        "borderWidth" or "focusBorderWidth" or "strokeWidth" or "splitterThickness" or "headerBorderWidth" => old with { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.BorderWidth },
         "fontSize" => old with { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.FontSize },
         "fontFamily" => old with { TokenType = TokenType.FontFamily },
         "fontWeight" => old with { TokenType = TokenType.FontWeight, NumericFontWeight = true,
@@ -361,6 +378,8 @@ public sealed class VisualNodeProfile : INodeProfile
             "RadioButton" or "Switch" => new(false,
                 new HashSet<string>(["true", "false"], StringComparer.Ordinal)),
             "Select" => new(FlagValue("allowEmpty"), Options()),
+            "TabControl" => new(node.TabControl?.Tabs.Any(t => t.Enabled) != true,
+                (node.TabControl?.Tabs ?? []).Where(t => t.Enabled).Select(t => t.ContentNodeId.ToString("D")).ToHashSet(StringComparer.Ordinal)),
             "ComboBox" => new(true, FlagValue("allowCustom") ? null : Options()),
             "Slider" or "NumericInput" => new(false, null, NumberValue("minimum"), NumberValue("maximum"), NumberValue("step")),
             "ProgressBar" => new(false, null, NumberValue("minimum"), NumberValue("maximum")),

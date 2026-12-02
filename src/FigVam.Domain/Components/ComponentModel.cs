@@ -220,8 +220,12 @@ public static class ComponentValidator
             }
         }
         Cycles(definitions.Keys.ToDictionary(id => id, id => model.Instances
-            .Where(i => subtrees[id].Contains(i.NodeId)).Select(i => i.DefinitionId).ToArray()), "component-cycle", errors);
+            .Where(i => subtrees[id].Contains(i.NodeId)).Select(i => i.DefinitionId)
+            .Concat(structure.Nodes.Where(n => subtrees[id].Contains(n.Id))
+                .SelectMany(n => TabControlDocument.TemplateDependencies(n.TabControl))).ToArray()), "component-cycle", errors);
         errors.AddRange(ComponentPropertyBindings.Validate(model, profile));
+        if (errors.Count == 0)
+            errors.AddRange(TabControlDocument.ValidateTemplates(model with { Structure = structure }, profile));
         return errors;
     }
 
@@ -373,7 +377,8 @@ public static class ComponentOperations
                     children.AddRange(content);
                 if (n.Id == definition.RootNodeId)
                     children.AddRange(anchor.ChildIds.Where(id => !supplied.Contains(id)));
-                return n with { Id = ids[n.Id], ChildIds = children.ToArray() };
+                return n with { Id = ids[n.Id], ChildIds = children.ToArray(),
+                    TabControl = TabControlDocument.Remap(n.TabControl, id => ids[id]) };
             }).ToArray();
             var nested = source.Instances.Where(i => ids.ContainsKey(i.NodeId)).Select(i => i with
             {

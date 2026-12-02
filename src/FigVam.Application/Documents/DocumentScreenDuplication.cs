@@ -88,7 +88,7 @@ internal static class ScreenDuplication
                         binding with { NodeId = Local(binding.NodeId) }).ToArray()
                 };
                 return node with { Id = Local(node.Id), ChildIds = node.ChildIds.Select(Local).ToArray(),
-                    Repeater = repeater };
+                    Repeater = repeater, TabControl = TabControlDocument.Remap(node.TabControl, Local) };
             }).ToArray();
 
             var variants = source.Variants.Select(variant => new ScreenVariant(Guid.NewGuid(), variant.Name,

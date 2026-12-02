@@ -61,6 +61,8 @@ public sealed record NodeStructure(Guid Id, string Kind, IReadOnlyList<Guid> Chi
 {
     [System.Text.Json.Serialization.JsonRequired]
     public NodeRepeater? Repeater { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public TabControlDefinition? TabControl { get; init; }
 
     [System.Text.Json.Serialization.JsonRequired]
     public string Name { get; init; } = "";
@@ -194,7 +196,8 @@ public static class DocumentStructureEditor
 
     public static DocumentStructure AddNode(DocumentStructure document, Guid parentId, Guid nodeId, string kind,
         ImmutableSortedDictionary<string, NodePropertyValue>? properties = null, string? name = null)
-        => document with
+    {
+        var changed = document with
         {
             Screens = document.Screens.Select(s => s.Id == parentId
                 ? s with { ChildIds = s.ChildIds.Append(nodeId).ToArray() } : s).ToArray(),
@@ -206,6 +209,9 @@ public static class DocumentStructureEditor
                     Properties = properties ?? ImmutableSortedDictionary<string, NodePropertyValue>.Empty
                 }).ToArray()
         };
+        if (kind == "TabControl") changed = TabControlDocument.Initialize(changed, nodeId);
+        return TabControlDocument.Reconcile(changed);
+    }
 
     public static DocumentStructure InsertComponentInstance(DocumentStructure document, Guid parentId, int position,
         NodeStructure anchor, ComponentInstance instance)
@@ -216,12 +222,12 @@ public static class DocumentStructureEditor
             result.Insert(position, anchor.Id);
             return result.ToArray();
         }
-        return document with
+        return TabControlDocument.Reconcile(document with
         {
             Screens = document.Screens.Select(s => s.Id == parentId ? s with { ChildIds = Insert(s.ChildIds) } : s).ToArray(),
             Nodes = document.Nodes.Select(n => n.Id == parentId ? n with { ChildIds = Insert(n.ChildIds) } : n).Append(anchor).ToArray(),
             ComponentInstances = [.. document.ComponentInstances, instance]
-        };
+        });
     }
 
     // Position is the index in the target children after removing the node from its old parent.
@@ -233,11 +239,11 @@ public static class DocumentStructureEditor
             if (parentId == targetParentId) result.Insert(position, nodeId);
             return result.ToArray();
         }
-        return document with
+        return TabControlDocument.Reconcile(document with
         {
             Screens = document.Screens.Select(s => s with { ChildIds = Children(s.Id, s.ChildIds) }).ToArray(),
             Nodes = document.Nodes.Select(n => n with { ChildIds = Children(n.Id, n.ChildIds) }).ToArray()
-        };
+        });
     }
 
     public static DocumentStructure DeletePage(DocumentStructure document, Guid pageId)
@@ -286,13 +292,13 @@ public static class DocumentStructureEditor
             if (!removed.Add(id)) continue;
             foreach (var child in nodes[id].ChildIds) pending.Push(child);
         }
-        return document with
+        return TabControlDocument.Reconcile(document with
         {
             Screens = document.Screens.Select(s => s with { ChildIds = s.ChildIds.Where(id => id != nodeId).ToArray() }).ToArray(),
             ComponentInstances = document.ComponentInstances.Where(i => !removed.Contains(i.NodeId)).ToArray(),
             Nodes = document.Nodes.Where(n => !removed.Contains(n.Id))
                 .Select(n => n with { ChildIds = n.ChildIds.Where(id => id != nodeId).ToArray() }).ToArray()
-        };
+        });
     }
 }
 
@@ -444,6 +450,7 @@ public static class DocumentStructureValidator
                 errors.Add(new("node-ownership", node.Id, null, "Node must have exactly one structural parent."));
 
         var nodeIndex = document.Nodes.DistinctBy(node => node.Id).ToDictionary(node => node.Id);
+        errors.AddRange(TabControlDocument.ValidateStructure(document, nodeIndex));
         void ValidateSplit(NodeStructure node, IReadOnlyList<ScreenPropertyOverride>? overrides = null)
         {
             NodePropertyValue? Effective(NodeStructure target, string property) =>
