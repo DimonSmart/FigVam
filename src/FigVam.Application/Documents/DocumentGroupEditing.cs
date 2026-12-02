@@ -311,7 +311,13 @@ public static class DocumentGroupEditing
         {
             Id = Guid.NewGuid(),
             NodeId = Local(s.NodeId),
-            Actions = s.Actions.Select(a => a is SetDemoValue value ? value with { NodeId = Local(value.NodeId) } : a).ToArray()
+            Actions = s.Actions.Select(a => a is SetDemoValue value ? value with
+            {
+                NodeId = Local(value.NodeId),
+                Value = ids.ContainsKey(value.NodeId)
+                    ? TabControlSelection.RemapDemoValue(nodes[value.NodeId].TabControl, value.Value, Local)
+                    : value.Value
+            } : a).ToArray()
         }).ToArray();
         var next = document with
         {

@@ -253,8 +253,8 @@ public static class TabControlDocument
                 }
                 try
                 {
-                    var states = new[] { ControlVisualState.Default, ControlVisualState.Hover, ControlVisualState.Pressed, ControlVisualState.Focused };
-                    foreach (var state in states)
+                    // Focus, hover and press can occur together.
+                    foreach (var state in Enumerable.Range(0, 8).Select(i => (ControlVisualState)i))
                     foreach (var selected in new[] { false, true })
                     foreach (var enabled in new[] { false, true })
                     {

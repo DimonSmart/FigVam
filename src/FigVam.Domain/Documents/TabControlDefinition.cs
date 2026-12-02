@@ -51,6 +51,12 @@ public static class TabControlSelection
         return enabled[(index + direction + enabled.Length) % enabled.Length];
     }
 
+    // A copied control must remap the tab ID embedded in a SetDemoValue
+    // action, not only the action's target node ID.
+    public static string? RemapDemoValue(TabControlDefinition? target, string? value, Func<Guid, Guid> map) =>
+        target is not null && Guid.TryParse(value, out var tabId) && target.Tabs.Any(t => t.ContentNodeId == tabId)
+            ? map(tabId).ToString("D") : value;
+
     public static IReadOnlyDictionary<string, ComponentValue> HeaderContext(TabItem tab, int index, Guid? activeId) =>
         new Dictionary<string, ComponentValue>(StringComparer.Ordinal)
         {

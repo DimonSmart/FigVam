@@ -20,6 +20,19 @@ public sealed class TabControlSelectionTests
     }
 
     [Fact]
+    public void CopiedScenarioValuesReferenceTheCopiedTabOnly()
+    {
+        var tab = new TabItem(Guid.NewGuid(), "Source");
+        var copyId = Guid.NewGuid();
+        var template = new ControlTemplateAssignment(Guid.NewGuid(), new Dictionary<Guid, string>(), []);
+        var config = new TabControlDefinition([tab], tab.ContentNodeId, TabHeaderPlacement.Top, template);
+        Guid Map(Guid id) => id == tab.ContentNodeId ? copyId : throw new InvalidOperationException();
+        Assert.Equal(copyId.ToString("D"), TabControlSelection.RemapDemoValue(config, tab.ContentNodeId.ToString("D"), Map));
+        Assert.Equal(tab.ContentNodeId.ToString("D"), TabControlSelection.RemapDemoValue(null, tab.ContentNodeId.ToString("D"), Map));
+        Assert.Null(TabControlSelection.RemapDemoValue(config, null, Map));
+    }
+
+    [Fact]
     public void KeyboardMovementWrapsAndSkipsUnavailableItems()
     {
         var first = new TabItem(Guid.NewGuid(), "First");
