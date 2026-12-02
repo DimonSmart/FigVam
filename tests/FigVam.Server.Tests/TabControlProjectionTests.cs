@@ -47,6 +47,36 @@ public sealed class TabControlProjectionTests
         Assert.Equal(placement == TabHeaderPlacement.Bottom ? owner.Y + owner.Height - panel.Height : owner.Y, panel.Y);
     }
 
+    [Theory]
+    [InlineData(TabHeaderPlacement.Top, "heightMode")]
+    [InlineData(TabHeaderPlacement.Left, "widthMode")]
+    public void HeaderPanelUsesOrdinarySizingAndOverflowProperties(TabHeaderPlacement placement, string axis)
+    {
+        var (document, screen, control) = Setup();
+        var config = document.Nodes.Single(n => n.Id == control).TabControl!;
+        document = TabControlDocument.SetDefinition(document, control, config with { Placement = placement });
+        foreach (var mode in new[] { "Fixed", "Content", "Fill" })
+        {
+            var configured = document with
+            {
+                Nodes = document.Nodes.Select(n => n.Id == control ? n with
+                {
+                    Properties = n.Properties.SetItem("headerSizeMode", new NodeEnumValue(mode))
+                        .SetItem("headerOverflow", new NodeEnumValue("Clip"))
+                        .SetItem("headerCrossAlignment", new NodeEnumValue("End"))
+                } : n).ToArray()
+            };
+            Assert.Empty(DocumentStructureValidator.Validate(configured, Profile));
+            var diagnostics = new List<LayoutDiagnostic>();
+            var projected = PreviewTreeProjection.Expand(configured, screen, Profile, null, TokenTheme.Light, diagnostics);
+            Assert.Empty(diagnostics);
+            var panel = Assert.Single(projected.Nodes, n => n.TabHeaderPanel);
+            Assert.Equal(new NodeEnumValue(mode), panel.Properties[axis]);
+            Assert.Equal(new NodeEnumValue("Clip"), panel.Properties["overflow"]);
+            Assert.Equal(new NodeEnumValue("End"), panel.Properties["crossAlignment"]);
+        }
+    }
+
     [Fact]
     public void TemporarySelectionChangesContentWithoutPersistingAndKeepsHeaderIds()
     {

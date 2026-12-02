@@ -210,6 +210,10 @@ public static class PreviewTreeProjection
                 if (value is not null) panelProperties[to] = value;
             }
             HeaderProperty("headerSize", horizontal ? "height" : "width");
+            HeaderProperty("headerSizeMode", horizontal ? "heightMode" : "widthMode");
+            HeaderProperty("headerCrossAlignment", "crossAlignment");
+            if (effective.Properties.GetValueOrDefault("headerOverflow") is NodeEnumValue { Value: "Clip" })
+                panelProperties["overflow"] = new NodeEnumValue("Clip");
             HeaderProperty("headerGap", "gap");
             foreach (var side in new[] { "Top", "Right", "Bottom", "Left" })
                 HeaderProperty("headerPadding" + side, "padding" + side);

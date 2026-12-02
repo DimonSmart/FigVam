@@ -29,3 +29,5 @@ node docs/examples/create-tab-gallery.mjs
 ```
 
 Use the returned documentId in the editor. The script creates new screens, source components, typed bindings, variants, independent content and Light/Dark tokens through ordinary HTTP commands. It does not change any existing document.
+
+The header panel supports `headerSizeMode` (Fixed, Content, Fill) on its thickness axis, `headerSize` for Fixed, `headerCrossAlignment`, and `headerOverflow` (Scroll, Clip). Its scrolling axis follows the placement; header sizing along that axis remains the responsibility of the ordinary component layout.

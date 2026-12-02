@@ -574,7 +574,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       surface.style.pointerEvents = 'none';
       if (!node.tabHeaderPanel) { childHost.inert = true; wrapper.style.pointerEvents = 'none'; }
     }
-    if (node.tabHeaderPanel) { childHost.setAttribute('role','tablist'); childHost.setAttribute('aria-orientation', horizontal?'horizontal':'vertical'); }
+    if (node.tabHeaderPanel) { childHost.setAttribute('role','tablist'); childHost.setAttribute('aria-orientation', value('layout')==='Horizontal'?'horizontal':'vertical'); }
     if (node.tabHeader) {
       const h=node.tabHeader;
       wrapper.id='tab-'+screen+'-'+id;
