@@ -255,6 +255,58 @@ public sealed class AtomicNodeCommandTests : IDisposable
         Assert.Equal(new[] { groupId }, (await Journal().ReadAsync(documentId))!.Document.Screens[0].ChildIds);
     }
 
+    [Fact]
+    public async Task TabConfigurationAndDuplicationAreDurableAndUndoable()
+    {
+        var journal = Journal();
+        var handler = await Initialize(journal);
+        var add = await handler.HandleAsync(new AddNodeCommand(documentId, Guid.NewGuid(), screenId, nodeId, "TabControl"), owner);
+        Assert.True(add.Accepted, add.Code);
+        var initial = (await Journal().ReadAsync(documentId))!;
+        var config = initial.Document.Nodes.Single(n => n.Id == nodeId).TabControl!;
+        Assert.Equal(3, config.Tabs.Count);
+        Assert.Single(initial.Document.ComponentDefinitions);
+        var edited = config with
+        {
+            Placement = TabHeaderPlacement.Left,
+            Tabs = [config.Tabs[2], config.Tabs[0] with { Title = "Renamed", Enabled = false }, config.Tabs[1]],
+            DefaultTabId = config.Tabs[2].ContentNodeId
+        };
+        var executor = new DocumentBatchExecutor(journal, journal, profile);
+        var result = await executor.ExecuteAsync(documentId, Guid.NewGuid(), initial.Revision, owner,
+            scope => Task.FromResult(new BatchExecution(scope.ApplyTabControlEdit(nodeId, edited), "{}")));
+        Assert.True(result.Accepted, result.Code);
+        var saved = (await Journal().ReadAsync(documentId))!;
+        var stored = saved.Document.Nodes.Single(n => n.Id == nodeId);
+        Assert.Equal(edited.DefaultTabId, stored.TabControl!.DefaultTabId);
+        Assert.Equal(edited.Tabs.Select(t => t.ContentNodeId), stored.ChildIds);
+        Assert.Equal("Renamed", stored.TabControl.Tabs[1].Title);
+        Assert.Equal(TabHeaderPlacement.Left, stored.TabControl.Placement);
+        var copyId = Guid.NewGuid();
+        var duplicated = await executor.ExecuteAsync(documentId, Guid.NewGuid(), saved.Revision, owner,
+            scope => Task.FromResult(new BatchExecution(scope.ApplyGroupEdit("duplicate-tab-control", copyId, [nodeId]), "{}")));
+        Assert.True(duplicated.Accepted, duplicated.Code);
+        var duplicateState = (await Journal().ReadAsync(documentId))!;
+        var duplicate = duplicateState.Document.Nodes.Single(n => n.Id == copyId).TabControl!;
+        Assert.Equal(edited.HeaderTemplate.DefinitionId, duplicate.HeaderTemplate.DefinitionId);
+        Assert.Equal(edited.Tabs.Select(t => t.Title), duplicate.Tabs.Select(t => t.Title));
+        Assert.Empty(duplicate.Tabs.Select(t => t.ContentNodeId).Intersect(edited.Tabs.Select(t => t.ContentNodeId)));
+        Assert.Equal(duplicate.Tabs[0].ContentNodeId, duplicate.DefaultTabId);
+        Assert.Empty(DocumentStructureValidator.Validate(duplicateState.Document, profile));
+        Assert.True((await handler.HandleAsync(new UndoDocumentCommand(documentId, Guid.NewGuid()), owner)).Accepted);
+        Assert.DoesNotContain((await Journal().ReadAsync(documentId))!.Document.Nodes, n => n.Id == copyId);
+        Assert.True((await handler.HandleAsync(new UndoDocumentCommand(documentId, Guid.NewGuid()), owner)).Accepted);
+        var restored = (await Journal().ReadAsync(documentId))!.Document.Nodes.Single(n => n.Id == nodeId).TabControl!;
+        Assert.Equal(config.DefaultTabId, restored.DefaultTabId);
+        Assert.Equal(config.Tabs.Select(t => t.ContentNodeId), restored.Tabs.Select(t => t.ContentNodeId));
+        Assert.True((await handler.HandleAsync(new RedoDocumentCommand(documentId, Guid.NewGuid()), owner)).Accepted);
+        Assert.True((await handler.HandleAsync(new RedoDocumentCommand(documentId, Guid.NewGuid()), owner)).Accepted);
+        var redone = (await Journal().ReadAsync(documentId))!.Document;
+        Assert.Equal(duplicate.Tabs.Select(t => t.ContentNodeId),
+            redone.Nodes.Single(n => n.Id == copyId).TabControl!.Tabs.Select(t => t.ContentNodeId));
+        Assert.Empty(DocumentStructureValidator.Validate(redone, profile));
+    }
+
     private static Dictionary<string, NodePropertyValue> Geometry(double x, double y, double width, double height) => new()
     {
         ["x"] = new NodeNumberValue(x),
