@@ -84,6 +84,7 @@ public sealed class NodeEditOperation
     public Guid? ScreenId { get; init; }
     public Guid? VariantId { get; init; }
     public string[]? RemoveProperties { get; init; }
+    public TabControlDefinition? TabControl { get; init; }
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

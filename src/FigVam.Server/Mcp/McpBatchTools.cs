@@ -33,7 +33,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record Operation(string Id, string Command, JsonElement Arguments);
 
-    [McpServerTool(Name = "execute_batch"), Description("Execute 1–128 document mutations atomically at expectedRevision, maximum 1 MiB. Commands: create_page, rename_page, create_screen, rename_screen, resize_screen, duplicate_screen, create_node, rename_node, move_node, delete_node, set_node_properties, remove_node_properties, create_screen_variant, set_screen_variant_properties, remove_screen_variant_override, create_token, set_token_value, rename_token, delete_token, create_scenario, update_scenario, delete_scenario. Arguments match the standalone tool schemas except commandId and expectedRevision are supplied by the batch. Use a unique operation id and an object {\"$ref\":\"previousId.nodeId\"} anywhere an earlier result ID (pageId, screenId, nodeId, tokenId, scenarioId) is needed. One durable revision; failures roll back all mutations. Repeat commandId to retrieve the original outcome.")]
+    [McpServerTool(Name = "execute_batch"), Description("Execute 1–128 document mutations atomically at expectedRevision, maximum 1 MiB. Commands: create_page, rename_page, create_screen, rename_screen, resize_screen, duplicate_screen, create_node, rename_node, move_node, delete_node, set_node_properties, remove_node_properties, create_screen_variant, set_screen_variant_properties, remove_screen_variant_override, create_token, set_token_value, rename_token, delete_token, create_scenario, update_scenario, delete_scenario, set_tab_control (arguments: nodeId, tabControl). Arguments match the standalone tool schemas except commandId and expectedRevision are supplied by the batch. Use a unique operation id and an object {\"$ref\":\"previousId.nodeId\"} anywhere an earlier result ID (pageId, screenId, nodeId, tokenId, scenarioId) is needed. One durable revision; failures roll back all mutations. Repeat commandId to retrieve the original outcome.")]
     public async Task<CallToolResult> ExecuteBatch(long expectedRevision, Operation[] operations, Guid? commandId = null, CancellationToken ct = default)
     {
         var id = commandId ?? Guid.NewGuid();
@@ -66,7 +66,8 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             if (operation is null || string.IsNullOrWhiteSpace(operation.Id) || operation.Id.Length > 128 ||
                 operation.Id.Contains('.') || prior.ContainsKey(operation.Id))
                 return Fail("INVALID_BATCH", "Operation IDs must be unique, nonempty, at most 128 characters, and cannot contain a dot.");
-            if (operation.Command is null || !Methods.TryGetValue(operation.Command, out var method))
+            MethodInfo? method = null;
+            if (operation.Command is null || (operation.Command != "set_tab_control" && !Methods.TryGetValue(operation.Command, out method)))
                 return Fail("INVALID_BATCH", "Command is not supported by execute_batch.");
             try
             {
@@ -74,7 +75,21 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     ?? throw new JsonException("Expected an arguments object.");
                 if (resolved.ContainsKey("commandId") || resolved.ContainsKey("expectedRevision"))
                     return Fail("INVALID_BATCH", "Nested commandId and expectedRevision are not allowed.");
-                var parameters = method.GetParameters();
+                if (operation.Command == "set_tab_control")
+                {
+                    if (resolved.Count != 2 || resolved["nodeId"] is not { } target || resolved["tabControl"] is not { } config)
+                        return Fail("INVALID_BATCH_ARGUMENTS", "Expected nodeId and tabControl.");
+                    var nodeId = target.Deserialize<Guid>(Options);
+                    var definition = config.Deserialize<TabControlDefinition>(Options);
+                    if (definition is null) return Fail("INVALID_BATCH_ARGUMENTS", "Tab control configuration is required.");
+                    var code = scope.ApplyTabControlEdit(nodeId, definition);
+                    if (code != "ACCEPTED") return Fail(code, "Invalid tab control configuration.");
+                    var accepted = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED", ["nodeId"] = nodeId };
+                    prior.Add(operation.Id, accepted);
+                    results.Add(accepted);
+                    continue;
+                }
+                var parameters = method!.GetParameters();
                 var args = new object?[parameters.Length];
                 for (var i = 0; i < parameters.Length; i++)
                 {
@@ -95,7 +110,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                 }
                 if (resolved.Count != 0) throw new JsonException("Unknown argument.");
                 // Invoke the same typed adapter, never JSON-RPC or the durable journal.
-                var call = await (Task<CallToolResult>)method.Invoke(tools, args)!;
+                var call = await (Task<CallToolResult>)method!.Invoke(tools, args)!;
                 var data = JsonNode.Parse(call.StructuredContent!.Value.GetRawText())!.AsObject();
                 if (call.IsError == true)
                     return Fail(data["code"]?.GetValue<string>() ?? "REJECTED",

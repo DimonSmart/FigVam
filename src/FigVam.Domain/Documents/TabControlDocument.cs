@@ -155,7 +155,7 @@ public static class TabControlDocument
             throw new InvalidOperationException("Node is not a TabControl.");
         // The collection is the ordinary structural children; reordering
         // does not change identities or move content out of the control.
-        if (definition.Tabs is null || !definition.Tabs.Select(t => t.ContentNodeId).ToHashSet().SetEquals(node.ChildIds) ||
+        if (definition.Tabs is null || definition.Tabs.Any(t => t is null) || !definition.Tabs.Select(t => t.ContentNodeId).ToHashSet().SetEquals(node.ChildIds) ||
             definition.Tabs.Count != node.ChildIds.Count)
             throw new InvalidOperationException("Tab items must match the existing content containers.");
         if (definition.DefaultTabId == node.TabControl.DefaultTabId)
