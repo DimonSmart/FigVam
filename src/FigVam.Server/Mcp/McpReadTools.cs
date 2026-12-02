@@ -102,7 +102,12 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         // Preserve the profile metadata and append the MCP input contract, not the storage JSON shape.
         var response = JsonSerializer.SerializeToNode(definition, ResponseOptions)!.AsObject();
         var template = r.Response.ControlTemplates?.FirstOrDefault(c => c.ControlKind == kind);
-        if (template is not null) response["controlTemplate"] = JsonSerializer.SerializeToNode(template, ResponseOptions);
+        if (template is not null)
+        {
+            response["controlTemplate"] = JsonSerializer.SerializeToNode(template, ResponseOptions);
+            response["functionalActions"] = JsonSerializer.SerializeToNode(template.Parts.ToDictionary(
+                part => part.Name, part => McpPreviewTools.ActionsForRole(part.Name)), ResponseOptions);
+        }
         var properties = response["properties"]!.AsObject();
         if (compact)
         {
@@ -176,12 +181,28 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         return Result(r.Code, r.Response);
     }
 
-    [McpServerTool(Name = "get_screen_layout"), Description("Read computed bounds and layout diagnostics for Light (default) or Dark at the selected revision, including Split separator bounds and ratio limits.")]
+    [McpServerTool(Name = "get_screen_layout"), Description("Read computed bounds, projected functional parts and diagnostics for Light (default) or Dark. preview=true or runtime overrides use the full Preview projection. partStates addresses transient states by nodeId, role and tabId; raw state-key maps remain supported.")]
     public async Task<CallToolResult> GetScreenLayout(Guid screenId, int offset = 0, int limit = 50, long? revision = null, string theme = "Light", Dictionary<Guid, double>? numericValues = null,
-        Dictionary<Guid, ControlVisualState>? controlPartStates = null, CancellationToken ct = default)
+        Dictionary<Guid, ControlVisualState>? controlPartStates = null, CancellationToken ct = default,
+        Dictionary<Guid, Guid?>? tabSelections = null, Dictionary<Guid, ControlVisualState>? tabHeaderStates = null,
+        IReadOnlyList<ControlPartStateOverride>? partStates = null, bool preview = false)
     {
         if (theme is not ("Light" or "Dark")) return Result("INVALID_THEME", null, "Theme must be Light or Dark.");
-        var r = await queries.ReadScreenLayoutAsync(Grant.DocumentId, new(screenId, revision, offset, limit, Theme: Enum.Parse<TokenTheme>(theme)) { NumericValues = numericValues, ControlPartStates = controlPartStates }, Actor, ct);
+        if (!ControlPartStateOverride.ValidList(partStates)) return Result("INVALID_PART_STATE", null, "Only Default, Hover, Pressed and Focused can be set for functional parts.");
+        ScreenDimensions? viewport = null;
+        if (preview || numericValues is not null || controlPartStates is not null || tabSelections is not null || tabHeaderStates is not null || partStates is not null)
+        {
+            var screen = await queries.QueryAsync(Grant.DocumentId, new("screen", screenId, Fields: "dimensions", Revision: revision), Actor, ct);
+            if (screen.Response is null) return Result(screen.Code, null);
+            revision = screen.Response.Revision;
+            viewport = screen.Response.Items.Single().Dimensions;
+        }
+        var r = await queries.ReadScreenLayoutAsync(Grant.DocumentId,
+            new(screenId, revision, offset, limit, Viewport: viewport, Theme: Enum.Parse<TokenTheme>(theme))
+            {
+                NumericValues = numericValues, ControlPartStates = controlPartStates,
+                TabSelections = tabSelections, TabHeaderStates = tabHeaderStates, SemanticPartStates = partStates
+            }, Actor, ct);
         if (r.Response is null) return Result(r.Code, null);
         var response = JsonSerializer.SerializeToNode(r.Response, ResponseOptions)!.AsObject();
         response["theme"] = theme;

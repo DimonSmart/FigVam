@@ -47,19 +47,19 @@ public sealed class PreviewRuntimeProjection
         return new(nodes, session);
     }
 
-    public NodeStructure RequireControl(Guid id)
+    public NodeStructure RequireControl(Guid id, bool requireEnabled = true)
     {
         if (!nodes.TryGetValue(id, out var node) || node.TemplateVisual)
             throw new PreviewInteractionException("PREVIEW_NODE_UNAVAILABLE", "The control is not on the active screen or tab.");
-        if (node.Properties.GetValueOrDefault("enabled") is NodeBooleanValue { Value: false } ||
-            nodes.Values.Any(n => n.NumericPart is { } p && p.ControlId == id && !p.ControlEnabled))
+        if (requireEnabled && (node.Properties.GetValueOrDefault("enabled") is NodeBooleanValue { Value: false } ||
+            nodes.Values.Any(n => n.NumericPart is { } p && p.ControlId == id && !p.ControlEnabled)))
             throw new PreviewInteractionException("PREVIEW_CONTROL_DISABLED", "The control is disabled.");
         return node;
     }
 
     public NodeStructure RequirePart(Guid id, string role, Guid? tabId = null, bool requireAvailable = true)
     {
-        RequireControl(id);
+        RequireControl(id, requireAvailable);
         NodeStructure? part;
         if (role == "Header")
         {
