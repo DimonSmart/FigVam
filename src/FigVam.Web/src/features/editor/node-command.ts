@@ -1,7 +1,8 @@
 import { prepareDocumentCommand, type DocumentCommandOperation } from '../../api/document-commands';
 import { toApiNodeProperties } from '../../api/command-value-contracts';
-import type { CanvasTabs, NodeProperties } from '../../canvas/canvas-model';
-export interface NodeEdit {action:'set'|'add'|'move'|'delete'|'remove'|'group'|'ungroup'|'convert-group'|'duplicate-group'|'set-tab-control'|'duplicate-tab'|'duplicate-tab-control';nodeId:string;tabControl?:CanvasTabs;nodeIds?:string[];expectedParentId?:string;parentId?:string;position?:number;kind?:string;name?:string;properties?:NodeProperties;removeProperties?:string[];screenId?:string;variantId?:string}
+import type { CanvasTabs, ControlTemplateConfiguration, NodeProperties } from '../../canvas/canvas-model';
+type ControlTemplateMetadata=import('../../api/schema.generated').components['schemas']['ControlTemplateMetadata'];
+export interface NodeEdit {controlTemplate?:ControlTemplateConfiguration|null;controlTemplateRoles?:ControlTemplateMetadata|null;action:'set'|'add'|'move'|'delete'|'remove'|'group'|'ungroup'|'convert-group'|'duplicate-group'|'set-tab-control'|'set-control-template'|'set-control-template-roles'|'create-default-control-template'|'duplicate-tab'|'duplicate-tab-control';nodeId:string;tabControl?:CanvasTabs;nodeIds?:string[];expectedParentId?:string;parentId?:string;position?:number;kind?:string;name?:string;properties?:NodeProperties;removeProperties?:string[];screenId?:string;variantId?:string}
 export type Command='edit-nodes'|'add-node'|'set-node-properties'|'set-screen-variant-properties'|'remove-screen-variant-override'|'remove-node-properties';
 export interface Body {nodeId:string;operations?:NodeEdit[];parentId?:string;kind?:string;properties?:NodeProperties|string[];expectedParentId?:string;expectedRevision?:number|null;screenId?:string|null;variantId?:string|null;property?:string}
 export function prepareNodeOperation(op:{documentId:string;command:Command;body:Body & {commandId:string}}):DocumentCommandOperation {

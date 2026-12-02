@@ -11,7 +11,7 @@ public sealed record ControlTemplateConfiguration(ControlTemplateUse Full,
 
 public static class ControlTemplateDocument
 {
-    internal static IEnumerable<Guid> Dependencies(ControlTemplateConfiguration? configuration)
+    public static IEnumerable<Guid> Dependencies(ControlTemplateConfiguration? configuration)
     {
         if (configuration?.Full?.Assignment is { } full) yield return full.DefinitionId;
         if (configuration?.PartTemplates is { } parts)
