@@ -11,7 +11,7 @@ namespace FigVam.Server.Mcp;
 
 [McpServerToolType]
 public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructureQueries queries,
-    IDocumentTokenQueries tokens, IDocumentScenarioQueries scenarios)
+    IDocumentTokenQueries tokens, IDocumentScenarioQueries scenarios, IDocumentComponentQueries components)
 {
     private McpDocumentGrant Grant => (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
     private DocumentActor Actor => new(Grant.UserId);
@@ -125,6 +125,20 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
             foreach (var (name, property) in definition.Properties)
                 properties[name]!.AsObject()["inputSchema"] = McpPropertyContracts.InputSchema(property);
         return Result("OK", response);
+    }
+
+    [McpServerTool(Name = "list_components", ReadOnly = true), Description("List ordinary components, including template role metadata, parameters and variants.")]
+    public async Task<CallToolResult> ListComponents(int offset = 0, int limit = 20, long? revision = null, string? search = null, CancellationToken ct = default)
+    {
+        var response = await components.ListAsync(Grant.DocumentId, revision, search, offset, limit, Actor, ct);
+        return Result(response.Code, response.Response);
+    }
+
+    [McpServerTool(Name = "get_component", ReadOnly = true), Description("Read an ordinary component definition and its functional role metadata, parameters and variants.")]
+    public async Task<CallToolResult> GetComponent(Guid componentId, long? revision = null, CancellationToken ct = default)
+    {
+        var response = await components.ReadAsync(Grant.DocumentId, componentId, revision, Actor, ct);
+        return Result(response.Code, response.Response);
     }
 
     [McpServerTool(Name = "list_token_types", ReadOnly = true), Description("List design token types accepted by create_token. Use get_token_schema for each type.")]
