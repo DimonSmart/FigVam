@@ -6,7 +6,9 @@ export type NodeProperties = Record<string, NodePropertyValue | undefined>;
 export type PropertyDefinitions = Record<string, PropertyDefinition | undefined>;
 export interface TabHeader {controlId:string;tabId:string;title:string;enabled:boolean;selected:boolean;vertical:boolean}
 export type CanvasTabs = import('../api/schema.generated').components['schemas']['TabControlDefinition'];
-export interface CanvasNode { tabHeader?:TabHeader;tabControl?:CanvasTabs;templateVisual?:boolean;tabHeaderPanel?:boolean; id: string; parentId: string; kind: string; name?: string; childCount?:number; canContainChildren?:boolean; properties: NodeProperties }
+export interface NumericPart {controlId:string;role:string;stateKey:string;value:number;minimum:number;maximum:number;step:number;placeholder:string;enabled:boolean;invalid:boolean;canIncrement:boolean;canDecrement:boolean}
+export type ControlTemplateConfiguration = import('../api/schema.generated').components['schemas']['ControlTemplateConfiguration'];
+export interface CanvasNode { numericPart?:NumericPart;numericTemplateOwner?:boolean;controlTemplate?:ControlTemplateConfiguration; tabHeader?:TabHeader;tabControl?:CanvasTabs;templateVisual?:boolean;tabHeaderPanel?:boolean; id: string; parentId: string; kind: string; name?: string; childCount?:number; canContainChildren?:boolean; properties: NodeProperties }
 export interface CanvasKind { properties: PropertyDefinitions; semanticRole: string; canContainChildren: boolean; previewEvents: number[] }
 export interface CanvasModel {
   screen: string; revision: number; theme?: Theme; nodes: ReadonlyMap<string, CanvasNode>; orderedNodes: CanvasNode[];

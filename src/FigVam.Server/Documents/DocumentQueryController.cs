@@ -43,12 +43,13 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries) :
         [FromQuery] long? revision, [FromQuery] int offset = 0, [FromQuery] int limit = 100,
         [FromQuery] double? previewWidth = null, [FromQuery] double? previewHeight = null,
         [FromQuery] Guid? variantId = null, [FromQuery] Guid? datasetId = null, [FromQuery] TokenTheme theme = TokenTheme.Light,
-        [FromQuery] string? splitRatios = null, [FromQuery] string? tabSelections = null, [FromQuery] string? tabHeaderStates = null)
+        [FromQuery] string? splitRatios = null, [FromQuery] string? tabSelections = null, [FromQuery] string? tabHeaderStates = null,
+        [FromQuery] string? numericValues = null, [FromQuery] string? controlPartStates = null)
     {
         if (Request.Query.TryGetValue("revision", out var revisions) && (revisions.Count != 1 || revision is null))
             return BadRequest(ApiErrors.Create(400, "INVALID_REVISION"));
         if (previewWidth.HasValue != previewHeight.HasValue || Request.Query.Any(parameter =>
-                !new[] { "revision", "offset", "limit", "previewWidth", "previewHeight", "variantId", "datasetId", "theme", "splitRatios", "tabSelections", "tabHeaderStates" }
+                !new[] { "revision", "offset", "limit", "previewWidth", "previewHeight", "variantId", "datasetId", "theme", "splitRatios", "tabSelections", "tabHeaderStates", "numericValues", "controlPartStates" }
                     .Contains(parameter.Key, StringComparer.OrdinalIgnoreCase) ||
                 parameter.Value.Count != 1))
             return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
@@ -64,15 +65,19 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries) :
         }
         Dictionary<Guid, Guid?>? selectedTabs = null;
         Dictionary<Guid, FigVam.Domain.Components.ControlVisualState>? headerStates = null;
-        if (tabSelections?.Length > 8192 || tabHeaderStates?.Length > 8192) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+        Dictionary<Guid, double>? numbers = null;
+        Dictionary<Guid, FigVam.Domain.Components.ControlVisualState>? parts = null;
+        if (tabSelections?.Length > 8192 || tabHeaderStates?.Length > 8192 || numericValues?.Length > 8192 || controlPartStates?.Length > 8192) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
         try
         {
+            if (numericValues is not null) numbers = System.Text.Json.JsonSerializer.Deserialize<Dictionary<Guid, double>>(numericValues);
+            if (controlPartStates is not null) parts = System.Text.Json.JsonSerializer.Deserialize<Dictionary<Guid, FigVam.Domain.Components.ControlVisualState>>(controlPartStates);
             if (tabSelections is not null) selectedTabs = System.Text.Json.JsonSerializer.Deserialize<Dictionary<Guid, Guid?>>(tabSelections);
             if (tabHeaderStates is not null) headerStates = System.Text.Json.JsonSerializer.Deserialize<Dictionary<Guid, FigVam.Domain.Components.ControlVisualState>>(tabHeaderStates);
         }
         catch (System.Text.Json.JsonException) { return BadRequest(ApiErrors.Create(400, "INVALID_QUERY")); }
         var result = await queries.ReadScreenLayoutAsync(documentId,
-            new(screenId, revision, offset, limit, viewport, variantId, datasetId, theme) { SplitRatios = ratios, TabSelections = selectedTabs, TabHeaderStates = headerStates }, User.GetDocumentActor(), ct);
+            new(screenId, revision, offset, limit, viewport, variantId, datasetId, theme) { SplitRatios = ratios, TabSelections = selectedTabs, TabHeaderStates = headerStates, NumericValues = numbers, ControlPartStates = parts }, User.GetDocumentActor(), ct);
         if (result.Response is { } response) return Ok(response);
         var status = result.Code switch { "FORBIDDEN" => 403, "REVISION_UNAVAILABLE" or "DOCUMENT_NOT_FOUND" or
             "SCREEN_NOT_FOUND" or "SCREEN_VARIANT_NOT_FOUND" or "DATASET_NOT_FOUND" => 404, _ => 400 };

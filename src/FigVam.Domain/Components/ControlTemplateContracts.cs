@@ -1,0 +1,113 @@
+using FigVam.Domain.Documents;
+
+namespace FigVam.Domain.Components;
+
+// A role identifies behavior, never a renderer or a particular visual shape.
+public sealed record ControlPartDefinition(string Name, int MinimumCount, int MaximumCount,
+    IReadOnlyList<string> AllowedKinds);
+
+public sealed record ControlTemplateContract(string ControlKind,
+    IReadOnlyList<ControlPartDefinition> Parts,
+    IReadOnlyDictionary<string, ComponentParameterType> Context,
+    ControlVisualState States);
+
+public static class ControlTemplateContracts
+{
+    private const ControlVisualState CommonStates = ControlVisualState.Hover | ControlVisualState.Pressed |
+        ControlVisualState.Focused | ControlVisualState.Disabled;
+
+    public static ControlTemplateContract NumericInput { get; } = new("NumericInput",
+        [new("ValueEditor", 1, 1, ["TextInput"]), new("Increment", 0, 1, []), new("Decrement", 0, 1, [])],
+        new Dictionary<string, ComponentParameterType>(StringComparer.Ordinal)
+        {
+            ["Value"] = ComponentParameterType.Number, ["Minimum"] = ComponentParameterType.Number,
+            ["Maximum"] = ComponentParameterType.Number, ["Step"] = ComponentParameterType.Number,
+            ["Placeholder"] = ComponentParameterType.Text, ["Enabled"] = ComponentParameterType.Bool,
+            ["CanIncrement"] = ComponentParameterType.Bool, ["CanDecrement"] = ComponentParameterType.Bool,
+            ["Invalid"] = ComponentParameterType.Bool
+        }, CommonStates | ControlVisualState.Invalid);
+
+    public static ControlTemplateContract TabHeader { get; } = new("TabControl",
+        [new("Header", 1, 1, [])],
+        new Dictionary<string, ComponentParameterType>(StringComparer.Ordinal)
+        {
+            ["Id"] = ComponentParameterType.Text, ["Title"] = ComponentParameterType.Text,
+            ["Index"] = ComponentParameterType.Number, ["Selected"] = ComponentParameterType.Bool,
+            ["Enabled"] = ComponentParameterType.Bool
+        }, CommonStates | ControlVisualState.Selected);
+
+    public static IReadOnlyList<ControlTemplateContract> All { get; } = [NumericInput, TabHeader];
+
+    // The map uses source node IDs within the ordinary component definition.
+    // In a part template only the selected role must be present.
+    public static IReadOnlyList<ComponentDiagnostic> ValidateRoles(ControlTemplateContract contract,
+        ComponentDefinition definition, IReadOnlyList<NodeStructure> nodes,
+        IReadOnlyDictionary<Guid, string> roles, string? part = null)
+    {
+        var errors = new List<ComponentDiagnostic>();
+        var byId = nodes.DistinctBy(n => n.Id).ToDictionary(n => n.Id);
+        var members = ComponentValidator.Descendants(byId, definition.RootNodeId);
+        if (part is not null && !contract.Parts.Any(p => p.Name == part))
+            errors.Add(new("UNKNOWN_CONTROL_PART", definition.Id, null, $"Unknown part '{part}'."));
+
+        foreach (var (id, role) in roles)
+        {
+            var descriptor = contract.Parts.FirstOrDefault(p => p.Name == role);
+            if (descriptor is null || (part is not null && role != part))
+            {
+                errors.Add(new("UNKNOWN_CONTROL_PART", definition.Id, id, $"Role '{role}' is not supported here."));
+                continue;
+            }
+            if (!members.Contains(id) || !byId.TryGetValue(id, out var node))
+            {
+                errors.Add(new("INVALID_CONTROL_PART_NODE", definition.Id, id, "Role must target a node in the template definition."));
+                continue;
+            }
+            if (descriptor.AllowedKinds.Count > 0 && !descriptor.AllowedKinds.Contains(node.Kind))
+                errors.Add(new("INVALID_CONTROL_PART_KIND", definition.Id, id, $"Role '{role}' does not accept '{node.Kind}'."));
+            if (node.Kind == "TextInput" && role == "ValueEditor" &&
+                (node.Properties.GetValueOrDefault("multiline") is NodeBooleanValue { Value: true } ||
+                 node.Properties.GetValueOrDefault("inputType") is NodeEnumValue { Value: "Password" }))
+                errors.Add(new("INVALID_CONTROL_PART_KIND", definition.Id, id, "ValueEditor requires a single-line non-password input."));
+            // A functional part owns its interaction; nested roles would create ambiguous ownership.
+            if (ComponentValidator.Descendants(byId, id).Any(child => child != id && roles.ContainsKey(child)))
+                errors.Add(new("NESTED_CONTROL_PART", definition.Id, id, "Functional roles must not contain other functional roles."));
+        }
+
+        foreach (var descriptor in contract.Parts.Where(p => part is null || p.Name == part))
+        {
+            var count = roles.Values.Count(role => role == descriptor.Name);
+            var minimum = part is null ? descriptor.MinimumCount : 1;
+            if (count < minimum || count > descriptor.MaximumCount)
+                errors.Add(new("INVALID_CONTROL_PART_COUNT", definition.Id, null,
+                    $"Role '{descriptor.Name}' requires {minimum} to {descriptor.MaximumCount} nodes."));
+        }
+        return errors;
+    }
+
+    public static IReadOnlyList<ComponentDiagnostic> ValidateAssignment(ControlTemplateContract contract,
+        ComponentDefinition definition, ControlTemplateAssignment assignment)
+    {
+        var errors = new List<ComponentDiagnostic>();
+        if (assignment.DefinitionId != definition.Id || assignment.ContextBindings is null ||
+            assignment.StateVariants is null)
+        {
+            errors.Add(new("INVALID_CONTROL_TEMPLATE", definition.Id, assignment.DefinitionId, "Template assignment must reference its definition and contain bindings and states."));
+            return errors;
+        }
+        foreach (var (id, field) in assignment.ContextBindings)
+        {
+            var parameter = definition.Parameters.FirstOrDefault(p => p.Id == id);
+            if (field is null || !contract.Context.TryGetValue(field, out var type) || parameter?.Type != type)
+                errors.Add(new("INVALID_CONTROL_TEMPLATE_CONTEXT", definition.Id, id, "Context binding must target a compatible parameter and declared context field."));
+        }
+        var seen = new HashSet<ControlVisualState>();
+        foreach (var item in assignment.StateVariants)
+        {
+            if (item is null || (item.State & ~contract.States) != 0 || !seen.Add(item.State) ||
+                !definition.Variants.Any(v => v.Id == item.VariantId))
+                errors.Add(new("INVALID_CONTROL_TEMPLATE_STATE", definition.Id, item?.VariantId, "State must be supported, unique and reference a variant of the template."));
+        }
+        return errors;
+    }
+}

@@ -10,29 +10,29 @@ type Assignment=Schema['ControlTemplateAssignment'];
 type Item=Schema['TabItem'];
 type Parameter=Schema['ComponentParameter'];
 type Value=Schema['ComponentValue'];
-type Definition={id:string;name:string;rootNodeId:string;parameters:Parameter[];variants:{id:string;name:string}[]};
+export type TemplateDefinition={id:string;name:string;rootNodeId:string;parameters:Parameter[];variants:{id:string;name:string}[]};
 export interface TabInspectorProps{nodeId:string;config:CanvasTabs;documentId:string;revision:number;request:ApiClient;blocked:boolean;apply(operations:NodeEdit[]):boolean;openTemplate?(rootId:string):void}
 const states=[['Default',0],['Hover',1],['Pressed',2],['Focused',4],['Selected',8],['Disabled',16],['Selected + Hover',9],['Selected + Pressed',10],['Selected + Focused',12]] as const;
 function valueText(value:Value|undefined){if(!value)return '';if('value' in value)return String(value.value);if('assetId' in value)return value.assetId;if('tokenId' in value)return value.tokenId;if('styleId' in value)return value.styleId;return '';}
-function TemplateEditor({assignment,definitions,change,blocked,openTemplate}:{assignment:Assignment;definitions:Definition[];change(a:Assignment):void;blocked:boolean;openTemplate?(rootId:string):void}){
+export function TemplateEditor({assignment,definitions,change,blocked,openTemplate,label='HeaderTemplate',contextChoices,stateOptions=states,hideSelect=false}:{assignment:Assignment;definitions:TemplateDefinition[];change(a:Assignment):void;blocked:boolean;openTemplate?(rootId:string):void;label?:string;contextChoices?:Record<string,number>;stateOptions?:readonly (readonly [string,number])[];hideSelect?:boolean}){
   const definition=definitions.find(d=>d.id===assignment.definitionId);
   return <div className="node-property">
-    <label>HeaderTemplate <select disabled={blocked} value={assignment.definitionId} onChange={e=>change({definitionId:e.target.value,contextBindings:{},stateVariants:[]})}>
+    {!hideSelect&&<label>{label} <select disabled={blocked} value={assignment.definitionId} onChange={e=>change({definitionId:e.target.value,contextBindings:{},stateVariants:[]})}>
       {!definition&&<option value={assignment.definitionId}>{assignment.definitionId}</option>}{definitions.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}
-    </select></label>
+    </select></label>}
     {definition&&openTemplate&&<Button type="button" disabled={blocked} onClick={()=>openTemplate(definition.rootNodeId)}>Редактировать исходный компонент</Button>}
     {definition?.parameters.map(p=>{
-      const choices=p.type===0?['Id','Title']:p.type===3?['Index']:p.type===2?['Selected','Enabled']:[];
+      const choices=contextChoices?Object.keys(contextChoices).filter(k=>contextChoices[k]===p.type):p.type===0?['Id','Title']:p.type===3?['Index']:p.type===2?['Selected','Enabled']:[];
       return <label key={p.id}>{p.name} <select disabled={blocked} value={assignment.contextBindings[p.id]??''} onChange={e=>{const bindings={...assignment.contextBindings};if(e.target.value)bindings[p.id]=e.target.value;else delete bindings[p.id];change({...assignment,contextBindings:bindings});}}><option value="">Значение параметра</option>{choices.map(v=><option key={v}>{v}</option>)}</select></label>;
     })}
-    {definition&&states.map(([label,state])=><label key={state}>{label} <select disabled={blocked} value={assignment.stateVariants.find(v=>v.state===state)?.variantId??''} onChange={e=>change({...assignment,stateVariants:[...assignment.stateVariants.filter(v=>v.state!==state),...(e.target.value?[{state,variantId:e.target.value}]:[])]})}><option value="">Fallback</option>{definition.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>)}
+    {definition&&stateOptions.map(([label,state])=><label key={state}>{label} <select disabled={blocked} value={assignment.stateVariants.find(v=>v.state===state)?.variantId??''} onChange={e=>change({...assignment,stateVariants:[...assignment.stateVariants.filter(v=>v.state!==state),...(e.target.value?[{state,variantId:e.target.value}]:[])]})}><option value="">Fallback</option>{definition.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>)}
   </div>;
 }
-function ParameterEditor({item,assignment,definitions,change,blocked}:{item:Item;assignment:Assignment;definitions:Definition[];change(i:Item):void;blocked:boolean}){
+export function TemplateParameterEditor({values,assignment,definitions,change,blocked}:{values:Record<string,Value>|null|undefined;assignment:Assignment;definitions:TemplateDefinition[];change(values:Record<string,Value>):void;blocked:boolean}){
   const definition=definitions.find(d=>d.id===assignment.definitionId);
   return <>{definition?.parameters.filter(p=>!assignment.contextBindings[p.id]).map(p=>{
-    const value=item.headerParameters?.[p.id],raw=valueText(value??p.defaultValue);
-    function save(v:Value|undefined){const values={...item.headerParameters};if(v)values[p.id]=v;else delete values[p.id];change({...item,headerParameters:values});}
+    const value=values?.[p.id],raw=valueText(value??p.defaultValue);
+    function save(v:Value|undefined){const next={...values};if(v)next[p.id]=v;else delete next[p.id];change(next);}
     return <div className="node-property" key={p.id}><label>{p.name}
       {p.type===2?<select disabled={blocked} value={raw} onChange={e=>save({valueType:'bool',value:e.target.value==='true'})}><option>true</option><option>false</option></select>:p.type===5?<select disabled={blocked} value={raw} onChange={e=>save({valueType:'enum',value:e.target.value})}>{p.enumValues?.map(v=><option key={v}>{v}</option>)}</select>:
         <input key={raw} defaultValue={raw} disabled={blocked} type={p.type===3?'number':'text'} onBlur={e=>{const v=e.target.value;if(v===raw)return;switch(p.type){case 0:save({valueType:'text',value:v});break;case 1:save({valueType:'asset',assetId:v});break;case 3:if(v.trim()&&Number.isFinite(Number(v)))save({valueType:'number',value:Number(v)});break;case 4:save({valueType:'token',tokenId:v});break;case 6:save({valueType:'style',styleId:v});break;}}}/>}
@@ -40,12 +40,12 @@ function ParameterEditor({item,assignment,definitions,change,blocked}:{item:Item
   })}</>;
 }
 export function TabInspector({nodeId,config,documentId,revision,request,blocked,apply,openTemplate}:TabInspectorProps){
-  const [definitions,setDefinitions]=useState<Definition[]>([]),[error,setError]=useState(''),[selected,setSelected]=useState<string|null>(null);
+  const [definitions,setDefinitions]=useState<TemplateDefinition[]>([]),[error,setError]=useState(''),[selected,setSelected]=useState<string|null>(null);
   useEffect(()=>{
     const controller=new AbortController();let cancelled=false;
     async function load(){
       const path='/api/v1/documents/'+encodeURIComponent(documentId)+'/components';
-      const list:Definition[]=[];let offset=0;
+      const list:TemplateDefinition[]=[];let offset=0;
       do{
         const data=page(await request(path+'?'+new URLSearchParams({revision:String(revision),offset:String(offset),limit:'100'}),{},controller.signal),v=>requiredRecord(v));
         for(const v of data.items){
@@ -79,7 +79,7 @@ export function TabInspector({nodeId,config,documentId,revision,request,blocked,
     <details><summary>Общий шаблон заголовков</summary><TemplateEditor openTemplate={openTemplate} assignment={config.headerTemplate} definitions={definitions} change={headerTemplate=>save({...config,headerTemplate,tabs:config.tabs.map(t=>t.headerTemplate||headerTemplate.definitionId===config.headerTemplate.definitionId?t:{...t,headerParameters:null})})} blocked={blocked}/></details>
     {item&&<details open><summary>{item.title}: оформление</summary><label><input type="checkbox" checked={!!item.headerTemplate} onChange={e=>change({...item,headerTemplate:e.target.checked?config.headerTemplate:null,headerParameters:null})}/>Свой шаблон</label>
       {item.headerTemplate&&<TemplateEditor openTemplate={openTemplate} assignment={item.headerTemplate} definitions={definitions} change={headerTemplate=>change({...item,headerTemplate,headerParameters:headerTemplate.definitionId===item.headerTemplate?.definitionId?item.headerParameters:null})} blocked={blocked}/>}
-      <ParameterEditor item={item} assignment={item.headerTemplate??config.headerTemplate} definitions={definitions} change={change} blocked={blocked}/>
+      <TemplateParameterEditor values={item.headerParameters} assignment={item.headerTemplate??config.headerTemplate} definitions={definitions} change={headerParameters=>change({...item,headerParameters})} blocked={blocked}/>
     </details>}
     {error&&<p role="alert">{error}</p>}
   </fieldset>;

@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using FigVam.Domain.Documents;
+using FigVam.Domain.Components;
 
 namespace FigVam.Server.Documents;
 
@@ -85,6 +86,8 @@ public sealed class NodeEditOperation
     public Guid? VariantId { get; init; }
     public string[]? RemoveProperties { get; init; }
     public TabControlDefinition? TabControl { get; init; }
+    public ControlTemplateConfiguration? ControlTemplate { get; init; }
+    public ControlTemplateMetadata? ControlTemplateRoles { get; init; }
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

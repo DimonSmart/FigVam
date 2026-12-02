@@ -251,6 +251,17 @@ public static class TabControlDocument
                     errors.Add(new("INVALID_TAB_TEMPLATE", node.Id, assignment.DefinitionId, "Template bindings and variants are required."));
                     return;
                 }
+                var definition = model.Definitions.FirstOrDefault(d => d.Id == assignment.DefinitionId);
+                if (definition is not null)
+                {
+                    var contractErrors = ControlTemplateContracts.ValidateAssignment(ControlTemplateContracts.TabHeader, definition, assignment);
+                    if (contractErrors.Count > 0)
+                    {
+                        errors.AddRange(contractErrors.Select(e => new ComponentDiagnostic("INVALID_TAB_TEMPLATE", node.Id,
+                            assignment.DefinitionId, e.Message, "tabControl")));
+                        return;
+                    }
+                }
                 try
                 {
                     // Focus, hover and press can occur together.

@@ -265,3 +265,8 @@ p { line-height: 1.6; }
 .app-shell .constraint-axis-select select {width:100%;min-width:0;margin:0;padding:4px 5px;font-size:11px;}
 
 .visual-splitter:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
+
+/* The numeric role's visual increment/decrement controls are supplied by the template. */
+input[data-numeric-editor] { appearance: textfield; -moz-appearance: textfield; }
+input[data-numeric-editor]::-webkit-inner-spin-button,
+input[data-numeric-editor]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }

@@ -6,9 +6,9 @@ namespace FigVam.Domain.Layout;
 public static class DocumentScreenLayout
 {
     public static LayoutResult Calculate(DocumentStructure document, Guid screenId, INodeProfile installedProfile,
-        ScreenDimensions? viewport = null, TokenTheme theme = TokenTheme.Light)
+        ScreenDimensions? viewport = null, TokenTheme theme = TokenTheme.Light, bool projectControls = true)
     {
-        return CalculateCore(document, screenId, installedProfile, viewport, theme, projectTabs: true);
+        return CalculateCore(document, screenId, installedProfile, viewport, theme, projectTabs: projectControls);
     }
 
     private static LayoutResult CalculateCore(DocumentStructure document, Guid screenId, INodeProfile installedProfile,
@@ -18,7 +18,7 @@ public static class DocumentScreenLayout
             return new([], [new(profileError.Code, document.Id, "profile", profileError.Message)]);
 
         // Direct layout callers (for example grouping) also need the reference geometry of tabs.
-        if (projectTabs && document.Nodes.Any(n => n.Kind == "TabControl" && n.TabControl is not null) && document.Screens.Any(s => s.Id == screenId))
+        if (projectTabs && document.Nodes.Any(n => n.Kind == "TabControl" && n.TabControl is not null || n.Kind == "NumericInput" && !n.TemplateVisual) && document.Screens.Any(s => s.Id == screenId))
         {
             var projectionDiagnostics = new List<LayoutDiagnostic>();
             var projected = PreviewTreeProjection.Expand(document, screenId, profile!, null, theme, projectionDiagnostics, expandComponents: false);

@@ -7,6 +7,7 @@ import { ApiError } from '../../api/api-client';
 import { aborted, errorMessage } from '../../api/decode';
 import { alignment, grouping, ungrouping, copyAppearance, pasteAppearance, pasteVariantAppearance, commonPropertyEligible, commonPropertyEdit, type VisualAction, type AlignAction, type AppearanceClipboard } from './visual-tools';
 import type { TabInspectorProps } from './tab-inspector';
+import type { ControlTemplateInspectorProps } from './control-template-inspector';
 import type { ComponentSourceProps } from './component-source-editor';
 import type { CommonField } from './visual-editor-views';
 import { proportionalSize, inheritedLock } from '../../canvas/visual-geometry';
@@ -493,12 +494,18 @@ export function createVisualNodeEditor({
       nodeId:node.id,config:node.tabControl,documentId:context.documentId,revision:context.revision,request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,
       apply:operations=>editBatch(operations,context.revision!),
     }:undefined;
+    const controlTemplateInspector:ControlTemplateInspectorProps|undefined = node?.kind==='NumericInput'&&context.documentId&&context.revision!==null&&!context.variantId?{
+      nodeId:node.id,kind:node.kind,config:node.controlTemplate,documentId:context.documentId,revision:context.revision,
+      request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,
+      apply:operations=>editBatch(operations,context.revision!),
+    }:undefined;
     const componentSource:ComponentSourceProps|undefined=node&&model&&context.documentId&&context.revision!==null&&!context.variantId?{
       node, nodes:model.nodes, properties:model.kinds.get(node.kind)?.properties??{}, tokens:model.tokens, assets:model.assets,styles:model.styles,
       documentId:context.documentId,revision:context.revision,request,blocked:blocked||inheritedLock(model,node.id),
+      apply:operations=>editBatch(operations,context.revision!),
       submit:mutation=>{if([...automatic.values()].some(e=>e.fields.size))return false;return begin('component-authoring',{nodeId:node!.id,expectedRevision:context.revision},inspector,null,mutation);}
     }:undefined;
-    models.inspectorPanel.publish({tabInspector,componentSource,hidden:!scopeKey(context)||!context.selection,formHidden:!node||!model?.kinds.has(node.kind)||(context.selectedIds?.length??0)>1,blocked,resetHidden:!editable||!inspector?.values.size,
+    models.inspectorPanel.publish({tabInspector,controlTemplateInspector,componentSource,hidden:!scopeKey(context)||!context.selection,formHidden:!node||!model?.kinds.has(node.kind)||(context.selectedIds?.length??0)>1,blocked,resetHidden:!editable||!inspector?.values.size,
       Fields:models.inspector.Component,submit:()=>finishApply(inspector),reset:resetInspector,loadRetryHidden:!loadError,loadRetry:retryLoad,
       retryHidden:!editable||!(editing&&retryable(op)||autoEntry?.rejected&&autoEntry.fields.size),retry:()=>retryOperation(true),error:loadError||inspector?.error||'',
       status:editing?operationStatus(op,'Сохранение свойств…'):loading||(autoEntry?.fields.size&&!autoEntry.rejected?'Сохранение свойств…':inspector?.status||'')});

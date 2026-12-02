@@ -288,6 +288,10 @@ public sealed class PreviewSession
     public IReadOnlyDictionary<Guid, Guid?> TabSelections() => current.Values.Where(p => IsTabControl(p.Key))
         .ToDictionary(p => p.Key, p => p.Value is PreviewOptionValue option && Guid.TryParse(option.Id, out var id) ? (Guid?)id : null);
 
+    public IReadOnlyDictionary<Guid, double> NumericValues() => current.Values
+        .Where(p => p.Value is PreviewNumberValue)
+        .ToDictionary(p => p.Key, p => ((PreviewNumberValue)p.Value!).Value);
+
     private bool VisibleInTabs(Guid nodeId) => !definition.TabAncestors.TryGetValue(nodeId, out var ancestors) || ancestors.All(a =>
         (current.Values.TryGetValue(a.ControlId, out var selected) ? PreviewDemoValues.Serialize(selected) : definition.TabDefaults.GetValueOrDefault(a.ControlId)?.ToString("D")) == a.TabId.ToString("D"));
 
@@ -309,6 +313,13 @@ public sealed class PreviewSession
         if (value?.Length > 4096) throw new InvalidOperationException("Demo values are limited to 4096 characters.");
         var next = SetDemoValue(current, nodeId, ParseDemoValue(current, nodeId, value));
         return new(definition, initial, next, history);
+    }
+
+    public PreviewSession WithNumericInput(Guid nodeId, double value)
+    {
+        if (definition.ValueKinds.GetValueOrDefault(nodeId) != PreviewValueKind.Number || !double.IsFinite(value))
+            throw new InvalidOperationException("The input target must accept a finite number.");
+        return WithInput(nodeId, PreviewDemoValues.Serialize(new PreviewNumberValue(value)));
     }
 
     // A real tab selection is one typed session event. Re-selecting the active tab
