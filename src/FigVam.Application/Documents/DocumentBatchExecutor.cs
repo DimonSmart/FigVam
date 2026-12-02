@@ -83,6 +83,15 @@ public sealed class DocumentBatchScope : IDocumentCommandJournal, IDocumentState
         catch (InvalidOperationException) { return "INVALID_TAB_CONTROL"; }
     }
 
+    public string CreateDefaultControlTemplateCopy(Guid nodeId, Guid componentId)
+    {
+        if (PortableUiProfileResolver.Resolve(State.Document.Profile, profile, out var selected) is { } error)
+            return error.Code;
+        if (!State.Document.Nodes.Any(n => n.Id == nodeId && n.Kind == "NumericInput")) return "NODE_NOT_FOUND";
+        if (componentId == Guid.Empty || State.Document.ComponentDefinitions.Any(d => d.Id == componentId)) return "DUPLICATE_ID";
+        return ApplyValidatedTemplateDocument(DefaultNumericTemplate.CreateEditableCopy(State.Document, nodeId, componentId, selected!), selected!);
+    }
+
     public string ApplyControlTemplateEdit(Guid nodeId, ControlTemplateConfiguration? configuration)
     {
         if (PortableUiProfileResolver.Resolve(State.Document.Profile, profile, out var selected) is { } error)

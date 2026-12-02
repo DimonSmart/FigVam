@@ -18,7 +18,7 @@ public static class PreviewTreeProjection
         IReadOnlyDictionary<Guid, double>? numericValues = null,
         IReadOnlyDictionary<Guid, ControlVisualState>? controlPartStates = null)
     {
-        if (!document.Nodes.Any(n => n.TabControl is not null || n.ControlTemplate is not null) &&
+        if (!document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput") &&
             (!expandComponents || (document.ComponentInstances.Count == 0 && !document.Nodes.Any(n => n.Repeater is not null))))
             return document;
         var screen = document.Screens.Single(s => s.Id == screenId);
@@ -123,8 +123,8 @@ public static class PreviewTreeProjection
             if (source.TabControl is { } tabs)
                 return ProjectTabs(source, tabs, id, context, map, depth, forceExpand, scope);
 
-            if (source.ControlTemplate is { } configuration && source.Kind == "NumericInput" && runtimeOccurrence is null)
-                return ProjectNumeric(source, configuration, id, context, depth);
+            if (source.Kind == "NumericInput" && runtimeOccurrence is null)
+                return ProjectNumeric(source, source.ControlTemplate, id, context, depth);
 
             IReadOnlyList<Guid> children;
             if (runtimeOccurrence is null && (expandComponents || forceExpand) && source.Repeater is { } config)
@@ -151,7 +151,7 @@ public static class PreviewTreeProjection
             return id;
         }
 
-        Guid ProjectNumeric(NodeStructure source, ControlTemplateConfiguration configuration, Guid id,
+        Guid ProjectNumeric(NodeStructure source, ControlTemplateConfiguration? configuration, Guid id,
             ImmutableDictionary<Guid, NodeStructure> context, int depth)
         {
             changed = true;
@@ -163,6 +163,20 @@ public static class PreviewTreeProjection
             var maximum = Number("Maximum");
             var step = Number("Step");
             var value = numericValues?.GetValueOrDefault(id, initial) ?? initial;
+            if (numericValues?.ContainsKey(id) == true)
+            {
+                try
+                {
+                    FigVam.Domain.Preview.PreviewDemoValues.Parse(FigVam.Domain.Preview.PreviewValueKind.Number,
+                        FigVam.Domain.Preview.PreviewDemoValues.Serialize(new FigVam.Domain.Preview.PreviewNumberValue(value)),
+                        new(false, Minimum: minimum, Maximum: maximum, Step: step));
+                }
+                catch (InvalidOperationException)
+                {
+                    diagnostics.Add(new("INVALID_NUMERIC_VALUE", id, "value", "Runtime numeric value violates the control constraints."));
+                    value = initial;
+                }
+            }
             var enabled = ((ComponentBool)values["Enabled"]).Value;
             var invalid = ((ComponentBool)values["Invalid"]).Value;
             var placeholder = ((ComponentText)values["Placeholder"]).Value;
@@ -187,11 +201,25 @@ public static class PreviewTreeProjection
             var previousIds = result.Keys.ToHashSet();
             try
             {
-                var composition = ControlTemplateDocument.Composition(model, configuration, source.Kind);
-                var template = ControlTemplateCompositionResolver.Resolve(model, ControlTemplateContracts.NumericInput,
+                var templateModel = model;
+                if (configuration is null)
+                {
+                    var seed = DefaultNumericTemplate.StableId(source.Id, "implicit");
+                    while (model.Definitions.Any(d => d.Id == seed)) seed = DefaultNumericTemplate.StableId(seed, "implicit");
+                    var standard = DefaultNumericTemplate.Create(seed, effective, profile);
+                    configuration = standard.Configuration;
+                    definitions[standard.Definition.Id] = standard.Definition;
+                    templateModel = model with
+                    {
+                        Definitions = [.. model.Definitions, standard.Definition],
+                        Structure = document with { Nodes = [.. document.Nodes, .. standard.Nodes] }
+                    };
+                }
+                var composition = ControlTemplateDocument.Composition(templateModel, configuration, source.Kind);
+                var template = ControlTemplateCompositionResolver.Resolve(templateModel, ControlTemplateContracts.NumericInput,
                     composition, values, ownerState, partStates, profile);
                 var root = definitions[template.Full.DefinitionId].RootNodeId;
-                var templateRootId = Derived(id, root, 31);
+                Guid templateRootId;
                 var roleNodes = template.Parts.ToDictionary(p => p.PlacementNodeId);
                 Guid Map(Guid sourceId) => roleNodes.TryGetValue(sourceId, out var part) && (part.Replacement is null || definitions[part.Replacement.DefinitionId].RootNodeId == part.RoleNodeId)
                     ? PartId(part.Role) : Derived(id, sourceId, 31);
@@ -228,7 +256,7 @@ public static class PreviewTreeProjection
                 {
                     var visual = result[child];
                     foreach (var descendant in visual.ChildIds) pendingVisual.Push(descendant);
-                    result[child] = visual with { TemplateVisual = true, TabHeader = null, TabHeaderPanel = false, NumericPart = null };
+                    result[child] = visual with { TemplateVisual = true, TabHeader = null, TabHeaderPanel = false, NumericPart = null, NumericTemplateOwner = false };
                 }
                 foreach (var part in template.Parts)
                 {

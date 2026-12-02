@@ -18,7 +18,7 @@ public static class DocumentScreenLayout
             return new([], [new(profileError.Code, document.Id, "profile", profileError.Message)]);
 
         // Direct layout callers (for example grouping) also need the reference geometry of tabs.
-        if (projectTabs && document.Nodes.Any(n => n.Kind == "TabControl" && n.TabControl is not null || n.Kind == "NumericInput" && n.ControlTemplate is not null) && document.Screens.Any(s => s.Id == screenId))
+        if (projectTabs && document.Nodes.Any(n => n.Kind == "TabControl" && n.TabControl is not null || n.Kind == "NumericInput" && !n.TemplateVisual) && document.Screens.Any(s => s.Id == screenId))
         {
             var projectionDiagnostics = new List<LayoutDiagnostic>();
             var projected = PreviewTreeProjection.Expand(document, screenId, profile!, null, theme, projectionDiagnostics, expandComponents: false);
