@@ -139,6 +139,9 @@ public sealed record PreviewDefinition(IReadOnlyList<PreviewScreen> Screens, IRe
     IReadOnlyList<Guid> DatasetIds, IReadOnlyList<PreviewScenario> Scenarios, PreviewSelection InitialSelection)
 {
     [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, Guid?> TabDefaults { get; init; } =
+        new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, Guid?>(new Dictionary<Guid, Guid?>());
+    [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, PreviewValueKind> ValueKinds { get; init; } =
         new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueKind>(new Dictionary<Guid, PreviewValueKind>());
     [System.Text.Json.Serialization.JsonIgnore]
@@ -242,6 +245,7 @@ public sealed class PreviewSession
             Screens = Array.AsReadOnly(definition.Screens.Select(s => s with { NodeIds = Array.AsReadOnly(s.NodeIds.ToArray()) }).ToArray()),
             Variants = Array.AsReadOnly(definition.Variants.ToArray()), DatasetIds = Array.AsReadOnly(definition.DatasetIds.ToArray()),
             Scenarios = Array.AsReadOnly(definition.Scenarios.Select(s => s with { Actions = Array.AsReadOnly(s.Actions.ToArray()) }).ToArray()),
+            TabDefaults = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, Guid?>(new Dictionary<Guid, Guid?>(definition.TabDefaults)),
             ValueKinds = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueKind>(
                 new Dictionary<Guid, PreviewValueKind>(definition.ValueKinds)),
             ValueConstraints = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueConstraint>(
@@ -286,6 +290,25 @@ public sealed class PreviewSession
         if (value?.Length > 4096) throw new InvalidOperationException("Demo values are limited to 4096 characters.");
         var next = SetDemoValue(current, nodeId, ParseDemoValue(current, nodeId, value));
         return new(definition, initial, next, history);
+    }
+
+    // A real tab selection is one typed session event. Re-selecting the active tab
+    // must not run Change again. Programmatic SetDemoValue does not recursively dispatch events.
+    public PreviewSession SelectTab(Guid nodeId, Guid tabId)
+    {
+        if (!definition.TabDefaults.TryGetValue(nodeId, out var initialTab))
+            throw new InvalidOperationException("The selection target is not a TabControl.");
+        var value = tabId.ToString("D");
+        var next = WithInput(nodeId, value).current;
+        var previous = current.Values.TryGetValue(nodeId, out var stored)
+            ? PreviewDemoValues.Serialize(stored) : initialTab?.ToString("D");
+        if (previous == value) return this;
+        foreach (var action in MatchingScenarios(nodeId, PreviewEvent.Change).SelectMany(s => s.Actions))
+        {
+            ValidateAction(next, action);
+            next = Apply(next, action);
+        }
+        return Commit(next);
     }
 
     public PreviewSession Trigger(Guid nodeId, PreviewEvent @event)

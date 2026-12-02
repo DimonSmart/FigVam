@@ -1,6 +1,7 @@
 using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
 using FigVam.Domain.Layout;
+using FigVam.Domain.Preview;
 using FigVam.Domain.Tokens;
 
 namespace FigVam.Server.Tests;
@@ -79,4 +80,41 @@ public sealed class TabControlProjectionTests
         Assert.DoesNotContain(preview.Nodes, n => n.Id == disabled.ContentNodeId);
         Assert.Contains(diagnostics, d => d.Code == "INVALID_TAB_SELECTION");
     }
+
+    [Fact]
+    public void TypedTabSelectionRunsChangeOnceAndSupportsProgrammaticSelection()
+    {
+        var (document, screen, control) = Setup();
+        var config = document.Nodes.Single(n => n.Id == control).TabControl!;
+        var button = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var definition = new PreviewDefinition(
+            [new(screen, [control, button, other])], [], [],
+            [
+                new(Guid.NewGuid(), screen, control, PreviewEvent.Change, [new SetDemoValue(other, "changed")]),
+                new(Guid.NewGuid(), screen, button, PreviewEvent.Click, [new SetDemoValue(control, config.Tabs[2].ContentNodeId.ToString("D"))])
+            ],
+            new(screen, null, null, TokenTheme.Light, new(800, 600)))
+        {
+            TabDefaults = new Dictionary<Guid, Guid?> { [control] = config.DefaultTabId },
+            ValueKinds = new Dictionary<Guid, PreviewValueKind> { [control] = PreviewValueKind.OptionId },
+            ValueConstraints = new Dictionary<Guid, PreviewValueConstraint>
+            {
+                [control] = VisualNodeProfile.DemoValueConstraint(Profile, document.Nodes.Single(n => n.Id == control))!
+            }
+        };
+        var session = PreviewSession.Start(definition);
+        Assert.Same(session, session.SelectTab(control, config.DefaultTabId!.Value));
+        var selected = session.SelectTab(control, config.Tabs[1].ContentNodeId);
+        Assert.Equal(config.Tabs[1].ContentNodeId.ToString("D"), Assert.IsType<PreviewOptionValue>(selected.TypedValues[control]).Id);
+        Assert.Equal("changed", selected.Values[other]);
+        Assert.Same(selected, selected.SelectTab(control, config.Tabs[1].ContentNodeId));
+        Assert.Throws<InvalidOperationException>(() => session.SelectTab(control, Guid.NewGuid()));
+        var programmatic = session.Trigger(button, PreviewEvent.Click);
+        Assert.Equal(config.Tabs[2].ContentNodeId.ToString("D"), programmatic.Values[control]);
+        Assert.DoesNotContain(other, programmatic.Values.Keys);
+        Assert.Empty(selected.Reset().Values);
+        Assert.Empty(selected.Back().Values);
+    }
+
 }

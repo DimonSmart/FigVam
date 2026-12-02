@@ -476,7 +476,20 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           preview: previewMode, trigger: (id, event) => acceptsInteraction() && trigger(id, event),
           getDemo: previewMode ? displayDemo : undefined,
           setDemo: (id, value) => { if (acceptsInteraction()) inputValues.set(id, value); },
-          setTab:(id,tab)=>{if(!acceptsInteraction())return;const values=previewMode?previewTabs:designTabs;if(values.get(id)===tab)return;if(values.size>=64&&!values.has(id))return;values.set(id,tab);if(previewMode)trigger(id,1);renderActive();},
+          setTab:(id,tab)=>{
+            if(!acceptsInteraction())return;
+            // Document nodes can replay a typed selection through the existing session.
+            // Derived component occurrences have their own transient identity and state.
+            if(previewMode&&model.sourceNodes.some(n=>n.id===id&&n.tabControl)){
+              if(playbackRequest)return;
+              if(triggers.length>=128){preview.feedback.patch({status:'Достигнут предел истории сценария. Сбросьте Preview, чтобы продолжить.'});return;}
+              void replay([...triggers,{nodeId:id,event:1,tabId:tab}],activeScenarios.filter(s=>s.nodeId===id&&s.event===1));
+              return;
+            }
+            const values=previewMode?previewTabs:designTabs;
+            if(values.get(id)===tab||values.size>=64&&!values.has(id))return;
+            values.set(id,tab);renderActive();
+          },
           setTabState:(id,state)=>{if(!acceptsInteraction()||!previewMode||!id||(headerStates.get(id)??0)===state)return;if(state===0)headerStates.delete(id);else if(headerStates.size<128||headerStates.has(id))headerStates.set(id,state);else return;renderActive();},
           setSplit: previewMode?(id,ratio)=>{if(acceptsInteraction())changePreviewSplit(screen,index===0?variantId:null,id,ratio);}:undefined,
           report: (node, property, message) => diagnostics.add(`${node.name || node.id} · ${property}: ${message}`)

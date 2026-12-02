@@ -14665,6 +14665,8 @@ export interface components {
             event: components["schemas"]["PreviewEvent"];
             /** Format: uuid */
             nodeId: string;
+            /** Format: uuid */
+            tabId?: null | string;
         };
         PreviewViewport: {
             /** Format: double */
