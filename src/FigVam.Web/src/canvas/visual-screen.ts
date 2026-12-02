@@ -21,7 +21,7 @@ interface Asset {id:string;width:number;height:number;contentType?:string}
 interface Style {id:string;name:string;type:number|string}
 interface Resources {fontFamilies?: ReadonlyMap<string,string>;kinds:Map<string,CanvasKind & {kind:string}>;assets:Map<string,Asset>;tokens:Map<string,DesignToken>;styles:Map<string,Style>}
 interface DrawingModel extends Omit<RenderModel,'theme'|'assets'|'kinds'|'tokens'>, Resources {
-  screen:string;revision:number;theme:Theme;scenarios:Scenario[];diagnostics:Diagnostic[];orderedNodes:CanvasNode[];
+  screen:string;revision:number;theme:Theme;scenarios:Scenario[];diagnostics:Diagnostic[];orderedNodes:CanvasNode[];sourceNodes:CanvasNode[];
 }
 interface Diagnostic {objectId:string;property:string;message:string;code:string}
 interface View {host:HTMLElement;feedback:RenderFeedback;controller:AbortController|null;key:string|null;model:DrawingModel|null;selected:HTMLElement|null}
@@ -395,7 +395,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const orderedNodes = layout.renderNodes ?? structure.items;
     return {
       ...shared, screen, revision: currentContext().revision, theme, scenarios: scenarios?.items ?? [], diagnostics: layout.diagnostics,
-      orderedNodes,
+      orderedNodes, sourceNodes:structure.items,
       nodes: new Map(orderedNodes.map(node => [node.id, {
         ...node, properties: { ...node.properties,
           ...(layout.overrides ?? []).find(item => item.nodeId === node.id)?.properties }
@@ -669,5 +669,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     for(const url of assetUrls.values())url.then(URL.revokeObjectURL,()=>{});
     assetUrls.clear();screenNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();previewTabs.clear();headerStates.clear();resources=null;loadedResources=null;
   }
-  return { dispose, openPreview, closePreview, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { dispose, openPreview, closePreview, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designSourceNodes() { return design.model?.sourceNodes??[]; }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

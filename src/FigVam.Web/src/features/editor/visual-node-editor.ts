@@ -17,7 +17,7 @@ interface Context {documentId:string|null;documentRole:string|null;revision:numb
 interface Target extends Context {documentId:string;screen:string;revision:number;nodeId:string}
 interface Model extends PropertyModel {nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind & {kind:string}>;overridden?:ReadonlyMap<string,ReadonlySet<string>>}
 interface Selection {nodeId:string;previousId?:string;nodeIds?:string[]}
-interface Options {models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup?():boolean;refreshDocument(revision:number,isCurrent:()=>boolean,reveal:string[],selection?:Selection,resourcesChanged?:boolean):Promise<boolean>;closeInaccessibleDocument(status:number):void;stopLive():void;startLive():void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void;removeSelection?():void}
+interface Options {models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup?():boolean;refreshDocument(revision:number,isCurrent:()=>boolean,reveal:string[],selection?:Selection,resourcesChanged?:boolean):Promise<boolean>;closeInaccessibleDocument(status:number):void;stopLive():void;startLive():void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void;removeSelection?():void;openTemplate?(rootId:string):void}
 interface Draft {values:Map<string,RawValue>;error:string;status:string;coordinateParentId?:string}
 interface Palette extends Draft {kind:string;parent:string|null|undefined;selectionId?:string;uploadStatus?:string;uploadError?:string}
 interface Field extends ValueField {baseline:RawValue;signature:string;valueSignature?:string;hasValue?:boolean;lastRaw?:RawValue}
@@ -44,7 +44,7 @@ const scopeKey = (context:Context) => context.documentId && context.screen && Nu
   `${context.documentId}:${context.screen}` : null;
 
 export function createVisualNodeEditor({
-  models, request, getContext, readModel, getCanvasModel,refreshDocument, closeInaccessibleDocument, stopLive, startLive, previewProperties = () => {}, onDrawingToolsChanged = () => {}, removeSelection
+  models, request, getContext, readModel, getCanvasModel,refreshDocument, closeInaccessibleDocument, stopLive, startLive, previewProperties = () => {}, onDrawingToolsChanged = () => {}, removeSelection, openTemplate
 }:Options) {
   let assetFile:File|null=null,fileReset=0,optionalOpen=false,optionalHidden=true,addDisabled=true,paletteBlocked=true;
   function resetAssetFile(){assetFile=null;fileReset++;}
@@ -489,7 +489,7 @@ export function createVisualNodeEditor({
       loadRetryHidden:!loadError,loadRetry:retryLoad,retryHidden:!editable||!adding||!retryable(op),retry:()=>retryOperation(false),
       error:loadError||palette?.error||'',status:adding?operationStatus(op,'Добавление элемента…'):loading||[palette?.status,paletteStatus].filter(Boolean).join(' ')});
     const tabInspector:TabInspectorProps|undefined = node?.tabControl&&context.documentId&&context.revision!==null&&!context.variantId?{
-      nodeId:node.id,config:node.tabControl,documentId:context.documentId,revision:context.revision,request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),
+      nodeId:node.id,config:node.tabControl,documentId:context.documentId,revision:context.revision,request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,
       apply:operations=>editBatch(operations,context.revision!),
     }:undefined;
     models.inspectorPanel.publish({tabInspector,hidden:!scopeKey(context)||!context.selection,formHidden:!node||!model?.kinds.has(node.kind)||(context.selectedIds?.length??0)>1,blocked,resetHidden:!editable||!inspector?.values.size,

@@ -10,16 +10,17 @@ type Assignment=Schema['ControlTemplateAssignment'];
 type Item=Schema['TabItem'];
 type Parameter=Schema['ComponentParameter'];
 type Value=Schema['ComponentValue'];
-type Definition={id:string;name:string;parameters:Parameter[];variants:{id:string;name:string}[]};
-export interface TabInspectorProps{nodeId:string;config:CanvasTabs;documentId:string;revision:number;request:ApiClient;blocked:boolean;apply(operations:NodeEdit[]):boolean}
+type Definition={id:string;name:string;rootNodeId:string;parameters:Parameter[];variants:{id:string;name:string}[]};
+export interface TabInspectorProps{nodeId:string;config:CanvasTabs;documentId:string;revision:number;request:ApiClient;blocked:boolean;apply(operations:NodeEdit[]):boolean;openTemplate?(rootId:string):void}
 const states=[['Default',0],['Hover',1],['Pressed',2],['Focused',4],['Selected',8],['Disabled',16],['Selected + Hover',9],['Selected + Pressed',10],['Selected + Focused',12]] as const;
 function valueText(value:Value|undefined){if(!value)return '';if('value' in value)return String(value.value);if('assetId' in value)return value.assetId;if('tokenId' in value)return value.tokenId;if('styleId' in value)return value.styleId;return '';}
-function TemplateEditor({assignment,definitions,change,blocked}:{assignment:Assignment;definitions:Definition[];change(a:Assignment):void;blocked:boolean}){
+function TemplateEditor({assignment,definitions,change,blocked,openTemplate}:{assignment:Assignment;definitions:Definition[];change(a:Assignment):void;blocked:boolean;openTemplate?(rootId:string):void}){
   const definition=definitions.find(d=>d.id===assignment.definitionId);
   return <div className="node-property">
     <label>HeaderTemplate <select disabled={blocked} value={assignment.definitionId} onChange={e=>change({definitionId:e.target.value,contextBindings:{},stateVariants:[]})}>
       {!definition&&<option value={assignment.definitionId}>{assignment.definitionId}</option>}{definitions.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}
     </select></label>
+    {definition&&openTemplate&&<Button type="button" disabled={blocked} onClick={()=>openTemplate(definition.rootNodeId)}>Редактировать исходный компонент</Button>}
     {definition?.parameters.map(p=>{
       const choices=p.type===0?['Id','Title']:p.type===3?['Index']:p.type===2?['Selected','Enabled']:[];
       return <label key={p.id}>{p.name} <select disabled={blocked} value={assignment.contextBindings[p.id]??''} onChange={e=>{const bindings={...assignment.contextBindings};if(e.target.value)bindings[p.id]=e.target.value;else delete bindings[p.id];change({...assignment,contextBindings:bindings});}}><option value="">Значение параметра</option>{choices.map(v=><option key={v}>{v}</option>)}</select></label>;
@@ -38,7 +39,7 @@ function ParameterEditor({item,assignment,definitions,change,blocked}:{item:Item
       </label>{value&&<Button type="button" disabled={blocked} onClick={()=>save(undefined)}>Сбросить</Button>}</div>;
   })}</>;
 }
-export function TabInspector({nodeId,config,documentId,revision,request,blocked,apply}:TabInspectorProps){
+export function TabInspector({nodeId,config,documentId,revision,request,blocked,apply,openTemplate}:TabInspectorProps){
   const [definitions,setDefinitions]=useState<Definition[]>([]),[error,setError]=useState(''),[selected,setSelected]=useState<string|null>(null);
   useEffect(()=>{
     const controller=new AbortController();let cancelled=false;
@@ -48,8 +49,8 @@ export function TabInspector({nodeId,config,documentId,revision,request,blocked,
       do{
         const data=page(await request(path+'?'+new URLSearchParams({revision:String(revision),offset:String(offset),limit:'100'}),{},controller.signal),v=>requiredRecord(v));
         for(const v of data.items){
-          const id=text(v.id),d=requiredRecord(requiredRecord(await request(path+'/'+encodeURIComponent(id)+'?revision='+revision,{},controller.signal)).component);
-          list.push({id,name:text(d.name),parameters:array(d.parameters,p=>requiredRecord(p) as unknown as Parameter),variants:array(d.variants,v=>{const x=requiredRecord(v);return{id:text(x.id),name:text(x.name)}})});
+          const id=text(v.id),d=v;
+          list.push({id,name:text(d.name),rootNodeId:text(d.rootNodeId),parameters:array(d.parameters,p=>requiredRecord(p) as unknown as Parameter),variants:array(d.variants,v=>{const x=requiredRecord(v);return{id:text(x.id),name:text(x.name)}})});
         }
         offset+=data.items.length;if(offset>=data.total||!data.items.length)break;
       }while(!controller.signal.aborted);
@@ -75,9 +76,9 @@ export function TabInspector({nodeId,config,documentId,revision,request,blocked,
     </div>)}
     <Button type="button" onClick={()=>apply([{action:'add',nodeId:crypto.randomUUID(),parentId:nodeId,kind:'Frame',name:'Tab '+(config.tabs.length+1)}])}>Добавить вкладку</Button>
     <Button type="button" onClick={()=>apply([{action:'duplicate-tab-control',nodeId:crypto.randomUUID(),nodeIds:[nodeId]}])}>Копировать TabControl</Button>
-    <details><summary>Общий шаблон заголовков</summary><TemplateEditor assignment={config.headerTemplate} definitions={definitions} change={headerTemplate=>save({...config,headerTemplate,tabs:config.tabs.map(t=>t.headerTemplate||headerTemplate.definitionId===config.headerTemplate.definitionId?t:{...t,headerParameters:null})})} blocked={blocked}/></details>
+    <details><summary>Общий шаблон заголовков</summary><TemplateEditor openTemplate={openTemplate} assignment={config.headerTemplate} definitions={definitions} change={headerTemplate=>save({...config,headerTemplate,tabs:config.tabs.map(t=>t.headerTemplate||headerTemplate.definitionId===config.headerTemplate.definitionId?t:{...t,headerParameters:null})})} blocked={blocked}/></details>
     {item&&<details open><summary>{item.title}: оформление</summary><label><input type="checkbox" checked={!!item.headerTemplate} onChange={e=>change({...item,headerTemplate:e.target.checked?config.headerTemplate:null,headerParameters:null})}/>Свой шаблон</label>
-      {item.headerTemplate&&<TemplateEditor assignment={item.headerTemplate} definitions={definitions} change={headerTemplate=>change({...item,headerTemplate,headerParameters:headerTemplate.definitionId===item.headerTemplate?.definitionId?item.headerParameters:null})} blocked={blocked}/>}
+      {item.headerTemplate&&<TemplateEditor openTemplate={openTemplate} assignment={item.headerTemplate} definitions={definitions} change={headerTemplate=>change({...item,headerTemplate,headerParameters:headerTemplate.definitionId===item.headerTemplate?.definitionId?item.headerParameters:null})} blocked={blocked}/>}
       <ParameterEditor item={item} assignment={item.headerTemplate??config.headerTemplate} definitions={definitions} change={change} blocked={blocked}/>
     </details>}
     {error&&<p role="alert">{error}</p>}

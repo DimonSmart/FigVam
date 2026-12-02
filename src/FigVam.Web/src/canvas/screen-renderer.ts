@@ -553,7 +553,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       childHost.style.overflowX = horizontal ? axisOverflow : 'hidden';
       childHost.style.overflowY = vertical ? axisOverflow : 'hidden';
       childHost.style.pointerEvents = 'auto';
-      childHost.tabIndex = 0;
+      childHost.tabIndex = node.tabHeaderPanel ? -1 : 0;
       childHost.setAttribute('aria-label', node.name || 'Scroll container');
       childHost.dataset.scrollbarVisibility = String(visibility ?? 'Auto');
       const origin = origins.get(id);
@@ -573,11 +573,15 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     if (node.tabHeaderPanel) { childHost.setAttribute('role','tablist'); childHost.setAttribute('aria-orientation', horizontal?'horizontal':'vertical'); }
     if (node.tabHeader) {
       const h=node.tabHeader;
+      wrapper.id='tab-'+screen+'-'+id;
       wrapper.setAttribute('role','tab');wrapper.setAttribute('aria-label',h.title);
+      if(h.selected)wrapper.setAttribute('aria-controls','tabpanel-'+screen+'-'+h.tabId);
       wrapper.setAttribute('aria-selected',String(h.selected));wrapper.setAttribute('aria-disabled',String(!h.enabled));
       wrapper.tabIndex=(h.enabled||!options.preview)&&h.selected?0:-1;wrapper.style.pointerEvents='auto';wrapper.style.cursor=h.enabled||!options.preview?'pointer':'default';
       bindTab(wrapper,{header:h,design:!options.preview,select:options.setTab,state:options.setTabState});
     }
+    const activeHeader=[...nodes.values()].find(n=>n.tabHeader?.selected&&n.tabHeader.tabId===id&&n.tabHeader.controlId===node.parentId);
+    if(activeHeader){wrapper.id='tabpanel-'+screen+'-'+id;wrapper.setAttribute('role','tabpanel');wrapper.setAttribute('aria-labelledby','tab-'+screen+'-'+activeHeader.id);}
     if (kind.canContainChildren) wrapper.append(childHost);
     if (box.splitterBounds) {
       const rect = box.splitterBounds, splitHorizontal = value('splitOrientation') !== 'Vertical';
