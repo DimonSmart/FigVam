@@ -248,6 +248,10 @@ function constrainScroll(event: Event) {
 
 export function renderScreen(model: RenderModel, options: RenderOptions) {
   const { screen, nodes, boxes, overrides, kinds, tokens, theme, assets } = model;
+  const activeTabHeaders = new Map<string, CanvasNode>();
+  for (const node of nodes.values()) {
+    if (node.tabHeader?.selected) activeTabHeaders.set(node.tabHeader.tabId, node);
+  }
   const root = document.createDocumentFragment();
   const elements = new Map<string, DocumentFragment | HTMLElement>([[screen, root]]);
   const images: RenderImage[] = [];
@@ -580,8 +584,8 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       wrapper.tabIndex=(h.enabled||!options.preview)&&h.selected?0:-1;wrapper.style.pointerEvents='auto';wrapper.style.cursor=h.enabled||!options.preview?'pointer':'default';
       bindTab(wrapper,{header:h,design:!options.preview,select:options.setTab,state:options.setTabState});
     }
-    const activeHeader=[...nodes.values()].find(n=>n.tabHeader?.selected&&n.tabHeader.tabId===id&&n.tabHeader.controlId===node.parentId);
-    if(activeHeader){wrapper.id='tabpanel-'+screen+'-'+id;wrapper.setAttribute('role','tabpanel');wrapper.setAttribute('aria-labelledby','tab-'+screen+'-'+activeHeader.id);}
+    const activeHeader = activeTabHeaders.get(id);
+    if(activeHeader?.tabHeader?.controlId===node.parentId && activeHeader){wrapper.id='tabpanel-'+screen+'-'+id;wrapper.setAttribute('role','tabpanel');wrapper.setAttribute('aria-labelledby','tab-'+screen+'-'+activeHeader.id);}
     if (kind.canContainChildren) wrapper.append(childHost);
     if (box.splitterBounds) {
       const rect = box.splitterBounds, splitHorizontal = value('splitOrientation') !== 'Vertical';
