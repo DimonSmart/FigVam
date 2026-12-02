@@ -11,9 +11,12 @@ namespace FigVam.Domain.Layout;
 public static class PreviewTreeProjection
 {
     public static DocumentStructure Expand(DocumentStructure document, Guid screenId, INodeProfile profile,
-        Guid? datasetId, TokenTheme theme, List<LayoutDiagnostic> diagnostics)
+        Guid? datasetId, TokenTheme theme, List<LayoutDiagnostic> diagnostics,
+        IReadOnlyDictionary<Guid, Guid?>? tabSelections = null,
+        IReadOnlyDictionary<Guid, ControlVisualState>? tabHeaderStates = null, bool expandComponents = true)
     {
-        if (document.ComponentInstances.Count == 0 && !document.Nodes.Any(n => n.Repeater is not null))
+        if (!document.Nodes.Any(n => n.TabControl is not null) &&
+            (!expandComponents || (document.ComponentInstances.Count == 0 && !document.Nodes.Any(n => n.Repeater is not null))))
             return document;
         var screen = document.Screens.Single(s => s.Id == screenId);
         var original = document.Nodes.ToImmutableDictionary(n => n.Id);
@@ -85,12 +88,12 @@ public static class PreviewTreeProjection
             return node;
         }
 
-        Guid Visit(Guid sourceId, ImmutableDictionary<Guid, NodeStructure> context, Func<Guid, Guid> map, int depth)
+        Guid Visit(Guid sourceId, ImmutableDictionary<Guid, NodeStructure> context, Func<Guid, Guid> map, int depth, bool forceExpand = false)
         {
             Check(depth);
             var source = context[sourceId];
             var id = map(sourceId);
-            if (instances.TryGetValue(sourceId, out var instance))
+            if ((expandComponents || forceExpand) && instances.TryGetValue(sourceId, out var instance))
             {
                 changed = true;
                 var definition = definitions[instance.DefinitionId];
@@ -109,11 +112,14 @@ public static class PreviewTreeProjection
                         !definition.Bindings.Any(binding => binding.NodeId == root.Id && binding.Property == property.Key)))
                 });
                 return Visit(root.Id, context, child => child == root.Id ? id :
-                    members.Contains(child) ? Derived(id, child, 0) : map(child), depth + 1);
+                    members.Contains(child) ? Derived(id, child, 0) : map(child), depth + 1, forceExpand);
             }
 
+            if (source.TabControl is { } tabs)
+                return ProjectTabs(source, tabs, id, context, map, depth, forceExpand);
+
             IReadOnlyList<Guid> children;
-            if (source.Repeater is { } config)
+            if ((expandComponents || forceExpand) && source.Repeater is { } config)
             {
                 changed = true;
                 if (!evaluated.TryGetValue(sourceId, out var evaluation))
@@ -130,10 +136,107 @@ public static class PreviewTreeProjection
                     children = evaluation.Items!.Select((item, index) =>
                         CopyOccurrence(id, index, evaluation.TemplateNodes, item, depth + 1)).ToArray();
             }
-            else children = source.ChildIds.Select(child => Visit(child, context, map, depth + 1)).ToArray();
+            else children = source.ChildIds.Select(child => Visit(child, context, map, depth + 1, forceExpand)).ToArray();
 
             var projected = Effective(source with { Id = id, ChildIds = children, Repeater = null });
             Add(projected);
+            return id;
+        }
+
+        Guid ProjectTabs(NodeStructure source, TabControlDefinition tabs, Guid id,
+            ImmutableDictionary<Guid, NodeStructure> context, Func<Guid, Guid> map, int depth, bool forceExpand)
+        {
+            changed = true;
+            var effective = Effective(source);
+            var active = TabControlSelection.Initial(tabs);
+            if (tabSelections?.TryGetValue(id, out var proposed) == true)
+            {
+                var originalTab = tabs.Tabs.FirstOrDefault(t => map(t.ContentNodeId) == proposed);
+                if (originalTab is { Enabled: true }) active = originalTab.ContentNodeId;
+                else if (proposed is null && TabControlSelection.CanSelect(tabs.Tabs, null)) active = null;
+                else diagnostics.Add(new("INVALID_TAB_SELECTION", id, "tabControl", "The requested tab is unavailable."));
+            }
+            var horizontal = tabs.Placement is TabHeaderPlacement.Top or TabHeaderPlacement.Bottom;
+            var panelId = Derived(id, id, -1);
+            var headerIds = new List<Guid>();
+            for (var index = 0; index < tabs.Tabs.Count; index++)
+            {
+                var tab = tabs.Tabs[index];
+                var headerId = Derived(id, tab.ContentNodeId, 17);
+                var state = (tabHeaderStates?.GetValueOrDefault(headerId) ?? ControlVisualState.Default) &
+                    (ControlVisualState.Hover | ControlVisualState.Pressed | ControlVisualState.Focused);
+                if (tab.ContentNodeId == active) state |= ControlVisualState.Selected;
+                if (!tab.Enabled) state |= ControlVisualState.Disabled;
+                var assignment = tab.HeaderTemplate ?? tabs.HeaderTemplate;
+                try
+                {
+                    var template = ControlTemplateResolver.Resolve(model, assignment,
+                        TabControlSelection.HeaderContext(tab, index, active),
+                        tab.HeaderParameters ?? ImmutableDictionary<Guid, ComponentValue>.Empty, state, profile);
+                    var templateRoot = definitions[template.DefinitionId].RootNodeId;
+                    var templateContext = context.SetItems(template.Nodes.Select(n => KeyValuePair.Create(n.Id, n)));
+                    Visit(templateRoot, templateContext, child => child == templateRoot ? headerId : Derived(headerId, child, 0), depth + 1, true);
+                    var pending = new Stack<Guid>();
+                    pending.Push(headerId);
+                    while (pending.TryPop(out var child))
+                    {
+                        var visual = result[child];
+                        foreach (var descendant in visual.ChildIds) pending.Push(descendant);
+                        result[child] = visual with { TemplateVisual = true, TabHeader = null };
+                    }
+                    var header = result[headerId];
+                    result[headerId] = header with
+                    {
+                        TabHeader = new(id, map(tab.ContentNodeId), tab.Title, tab.Enabled, tab.ContentNodeId == active, tabs.Placement),
+                        Properties = header.Properties.SetItem("positionMode", new NodeEnumValue("Auto"))
+                    };
+                    headerIds.Add(headerId);
+                }
+                catch (InvalidOperationException error)
+                {
+                    diagnostics.Add(new("INVALID_TAB_TEMPLATE", id, "tabControl", error.Message));
+                }
+            }
+
+            var panelProperties = ImmutableSortedDictionary.CreateBuilder<string, NodePropertyValue>(StringComparer.Ordinal);
+            panelProperties["layout"] = new NodeEnumValue(horizontal ? "Horizontal" : "Vertical");
+            panelProperties["widthMode"] = new NodeEnumValue(horizontal ? "Fill" : "Fixed");
+            panelProperties["heightMode"] = new NodeEnumValue(horizontal ? "Fixed" : "Fill");
+            panelProperties["overflow"] = new NodeEnumValue(horizontal ? "ScrollHorizontal" : "ScrollVertical");
+            panelProperties["crossAlignment"] = new NodeEnumValue("Center");
+            void HeaderProperty(string from, string to)
+            {
+                var value = effective.Properties.GetValueOrDefault(from) ?? profile.GetProperty("TabControl", from)?.DefaultValue;
+                if (value is not null) panelProperties[to] = value;
+            }
+            HeaderProperty("headerSize", horizontal ? "height" : "width");
+            HeaderProperty("headerGap", "gap");
+            foreach (var side in new[] { "Top", "Right", "Bottom", "Left" })
+                HeaderProperty("headerPadding" + side, "padding" + side);
+            HeaderProperty("headerAlignment", "mainAlignment");
+            HeaderProperty("headerBackgroundColor", "backgroundColor");
+            HeaderProperty("headerBorderColor", "borderColor");
+            HeaderProperty("headerBorderWidth", "borderWidth");
+            HeaderProperty("headerScrollbarVisibility", "scrollbarVisibility");
+            Add(new(panelId, "Frame", headerIds) { Name = "Tab headers", Properties = panelProperties.ToImmutable(), TemplateVisual = true, TabHeaderPanel = true });
+            var children = new List<Guid> { panelId };
+            if (active is Guid content)
+            {
+                var contentId = Visit(content, context, map, depth + 1, forceExpand);
+                var node = result[contentId];
+                result[contentId] = node with { Properties = node.Properties
+                    .SetItem("widthMode", new NodeEnumValue("Fill")).SetItem("heightMode", new NodeEnumValue("Fill"))
+                    .SetItem("positionMode", new NodeEnumValue("Auto")) };
+                if (tabs.Placement is TabHeaderPlacement.Bottom or TabHeaderPlacement.Right) children.Insert(0, contentId);
+                else children.Add(contentId);
+            }
+            var properties = effective.Properties.Where(p => profile.GetProperty("Frame", p.Key) is not null)
+                .ToImmutableSortedDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal)
+                .SetItem("layout", new NodeEnumValue(horizontal ? "Vertical" : "Horizontal"))
+                .SetItem("overflow", new NodeEnumValue("Clip"));
+            Add(effective with { Id = id, Kind = "Frame", ChildIds = children, Properties = properties,
+                TabControl = tabs with { Tabs = tabs.Tabs.Select(t => t with { ContentNodeId = map(t.ContentNodeId) }).ToArray(),
+                    DefaultTabId = tabs.DefaultTabId is Guid defaultId ? map(defaultId) : null } });
             return id;
         }
 

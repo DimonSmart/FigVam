@@ -12,6 +12,8 @@ public sealed record TabItem(Guid ContentNodeId, string Title, bool Enabled = tr
 public sealed record TabControlDefinition(IReadOnlyList<TabItem> Tabs, Guid? DefaultTabId,
     TabHeaderPlacement Placement, ControlTemplateAssignment HeaderTemplate);
 
+public sealed record TabHeaderOccurrence(Guid ControlId, Guid TabId, string Title, bool Enabled, bool Selected, TabHeaderPlacement Placement);
+
 public static class TabControlSelection
 {
     public static Guid? Initial(TabControlDefinition control) =>
