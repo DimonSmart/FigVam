@@ -74,7 +74,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
 
     [McpServerTool(Name = "get_node", ReadOnly = true), Description("Read node kind, explicitly assigned properties and child IDs. Set includeResolvedProperties for effective properties and defaults in Light or Dark; this is read-only.")]
     public Task<CallToolResult> GetNode(Guid nodeId, long? revision = null, bool includeResolvedProperties = false, string theme = "Light", CancellationToken ct = default) =>
-        ReadThemed(new("node", nodeId, Depth: 1, Fields: "name,kind,properties,childCount,parentId,tabControl", Revision: revision, IncludeResolvedProperties: includeResolvedProperties), theme, ct);
+        ReadThemed(new("node", nodeId, Depth: 1, Fields: "name,kind,properties,childCount,parentId,tabControl,controlTemplate", Revision: revision, IncludeResolvedProperties: includeResolvedProperties), theme, ct);
 
     [McpServerTool(Name = "list_children"), Description("List ordered children of a screen or container.")]
     public Task<CallToolResult> ListChildren(Guid parentId, int offset = 0, int limit = 50, long? revision = null, CancellationToken ct = default) =>
@@ -82,7 +82,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
 
     [McpServerTool(Name = "get_screen_tree", ReadOnly = true), Description("Read a paginated flat list of screen descendants with parent IDs. Set includeProperties to return explicitly assigned properties in the same format as get_node. Set includeResolvedProperties independently to return effective properties and defaults for the selected theme. This does not modify the document.")]
     public Task<CallToolResult> GetScreenTree(Guid screenId, int depth = 3, int offset = 0, int limit = 50, long? revision = null, bool includeProperties = false, bool includeResolvedProperties = false, string theme = "Light", CancellationToken ct = default) =>
-        ReadThemed(new("nodes", Offset: offset, Limit: limit, Fields: includeProperties ? "name,kind,childCount,parentId,properties,tabControl" : "name,kind,childCount,parentId", ScreenId: screenId, Revision: revision, MaxDepth: depth, IncludeResolvedProperties: includeResolvedProperties), theme, ct);
+        ReadThemed(new("nodes", Offset: offset, Limit: limit, Fields: includeProperties ? "name,kind,childCount,parentId,properties,tabControl,controlTemplate" : "name,kind,childCount,parentId", ScreenId: screenId, Revision: revision, MaxDepth: depth, IncludeResolvedProperties: includeResolvedProperties), theme, ct);
 
     [McpServerTool(Name = "list_node_types"), Description("List node kinds supported by the document profile.")]
     public async Task<CallToolResult> ListNodeTypes(CancellationToken ct)
@@ -100,6 +100,8 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         if (definition is null) return Result("UNSUPPORTED_NODE_KIND", null);
         // Preserve the profile metadata and append the MCP input contract, not the storage JSON shape.
         var response = JsonSerializer.SerializeToNode(definition, ResponseOptions)!.AsObject();
+        var template = r.Response.ControlTemplates?.FirstOrDefault(c => c.ControlKind == kind);
+        if (template is not null) response["controlTemplate"] = JsonSerializer.SerializeToNode(template, ResponseOptions);
         var properties = response["properties"]!.AsObject();
         if (compact)
         {

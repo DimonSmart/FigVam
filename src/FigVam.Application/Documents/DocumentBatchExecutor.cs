@@ -1,4 +1,5 @@
 using FigVam.Domain.Documents;
+using FigVam.Domain.Components;
 
 namespace FigVam.Application.Documents;
 
@@ -80,6 +81,39 @@ public sealed class DocumentBatchScope : IDocumentCommandJournal, IDocumentState
             return "ACCEPTED";
         }
         catch (InvalidOperationException) { return "INVALID_TAB_CONTROL"; }
+    }
+
+    public string ApplyControlTemplateEdit(Guid nodeId, ControlTemplateConfiguration? configuration)
+    {
+        if (PortableUiProfileResolver.Resolve(State.Document.Profile, profile, out var selected) is { } error)
+            return error.Code;
+        if (!State.Document.Nodes.Any(n => n.Id == nodeId && n.Kind == "NumericInput")) return "NODE_NOT_FOUND";
+        var document = State.Document with
+        {
+            Nodes = State.Document.Nodes.Select(n => n.Id == nodeId ? n with { ControlTemplate = configuration } : n).ToArray()
+        };
+        return ApplyValidatedTemplateDocument(document, selected!);
+    }
+
+    public string ApplyControlTemplateRoles(Guid definitionId, ControlTemplateMetadata? metadata)
+    {
+        if (PortableUiProfileResolver.Resolve(State.Document.Profile, profile, out var selected) is { } error)
+            return error.Code;
+        if (!State.Document.ComponentDefinitions.Any(d => d.Id == definitionId)) return "COMPONENT_NOT_FOUND";
+        var document = State.Document with
+        {
+            ComponentDefinitions = State.Document.ComponentDefinitions.Select(d => d.Id == definitionId
+                ? d with { ControlTemplate = metadata } : d).ToArray()
+        };
+        return ApplyValidatedTemplateDocument(document, selected!);
+    }
+
+    private string ApplyValidatedTemplateDocument(DocumentStructure document, INodeProfile selected)
+    {
+        var diagnostic = DocumentStructureValidator.Validate(document, selected).FirstOrDefault();
+        if (diagnostic is not null) return diagnostic.Code;
+        State = new(document, checked(State.Revision + 1));
+        return "ACCEPTED";
     }
 
     public Task<DocumentStateReadResult> ReadAsync(Guid documentId, long? revision, CancellationToken cancellationToken = default)

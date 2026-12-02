@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using FigVam.Application.Documents;
 using FigVam.Domain.Documents;
+using FigVam.Domain.Components;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -33,7 +34,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record Operation(string Id, string Command, JsonElement Arguments);
 
-    [McpServerTool(Name = "execute_batch"), Description("Execute 1–128 document mutations atomically at expectedRevision, maximum 1 MiB. Commands: create_page, rename_page, create_screen, rename_screen, resize_screen, duplicate_screen, create_node, rename_node, move_node, delete_node, set_node_properties, remove_node_properties, create_screen_variant, set_screen_variant_properties, remove_screen_variant_override, create_token, set_token_value, rename_token, delete_token, create_scenario, update_scenario, delete_scenario, set_tab_control (arguments: nodeId, tabControl), duplicate_tab (arguments: nodeId, newNodeId), duplicate_tab_control (arguments: nodeId, newNodeId). Arguments match the standalone tool schemas except commandId and expectedRevision are supplied by the batch. Use a unique operation id and an object {\"$ref\":\"previousId.nodeId\"} anywhere an earlier result ID (pageId, screenId, nodeId, tokenId, scenarioId) is needed. One durable revision; failures roll back all mutations. Repeat commandId to retrieve the original outcome.")]
+    [McpServerTool(Name = "execute_batch"), Description("Execute 1–128 document mutations atomically at expectedRevision, maximum 1 MiB. Commands: create_page, rename_page, create_screen, rename_screen, resize_screen, duplicate_screen, create_node, rename_node, move_node, delete_node, set_node_properties, remove_node_properties, create_screen_variant, set_screen_variant_properties, remove_screen_variant_override, create_token, set_token_value, rename_token, delete_token, create_scenario, update_scenario, delete_scenario, set_tab_control (arguments: nodeId, tabControl), set_control_template (nodeId, controlTemplate), set_control_template_roles (componentId, controlTemplateRoles), duplicate_tab (arguments: nodeId, newNodeId), duplicate_tab_control (arguments: nodeId, newNodeId). Arguments match the standalone tool schemas except commandId and expectedRevision are supplied by the batch. Use a unique operation id and an object {\"$ref\":\"previousId.nodeId\"} anywhere an earlier result ID (pageId, screenId, nodeId, tokenId, scenarioId) is needed. One durable revision; failures roll back all mutations. Repeat commandId to retrieve the original outcome.")]
     public async Task<CallToolResult> ExecuteBatch(long expectedRevision, Operation[] operations, Guid? commandId = null, CancellationToken ct = default)
     {
         var id = commandId ?? Guid.NewGuid();
@@ -67,7 +68,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                 operation.Id.Contains('.') || prior.ContainsKey(operation.Id))
                 return Fail("INVALID_BATCH", "Operation IDs must be unique, nonempty, at most 128 characters, and cannot contain a dot.");
             MethodInfo? method = null;
-            if (operation.Command is null || (operation.Command is not ("set_tab_control" or "duplicate_tab" or "duplicate_tab_control") && !Methods.TryGetValue(operation.Command, out method)))
+            if (operation.Command is null || (operation.Command is not ("set_tab_control" or "set_control_template" or "set_control_template_roles" or "duplicate_tab" or "duplicate_tab_control") && !Methods.TryGetValue(operation.Command, out method)))
                 return Fail("INVALID_BATCH", "Command is not supported by execute_batch.");
             try
             {
@@ -75,6 +76,22 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     ?? throw new JsonException("Expected an arguments object.");
                 if (resolved.ContainsKey("commandId") || resolved.ContainsKey("expectedRevision"))
                     return Fail("INVALID_BATCH", "Nested commandId and expectedRevision are not allowed.");
+                if (operation.Command is "set_control_template" or "set_control_template_roles")
+                {
+                    var roleEdit = operation.Command == "set_control_template_roles";
+                    var idField = roleEdit ? "componentId" : "nodeId";
+                    var configField = roleEdit ? "controlTemplateRoles" : "controlTemplate";
+                    if (resolved.Count != 2 || resolved[idField] is not { } target || !resolved.ContainsKey(configField))
+                        return Fail("INVALID_BATCH_ARGUMENTS", $"Expected {idField} and {configField}.");
+                    var targetId = target.Deserialize<Guid>(Options);
+                    var code = roleEdit
+                        ? scope.ApplyControlTemplateRoles(targetId, resolved[configField]?.Deserialize<ControlTemplateMetadata>(Options))
+                        : scope.ApplyControlTemplateEdit(targetId, resolved[configField]?.Deserialize<ControlTemplateConfiguration>(Options));
+                    if (code != "ACCEPTED") return Fail(code, "Invalid control template configuration.");
+                    var accepted = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED", [idField] = targetId };
+                    prior.Add(operation.Id, accepted); results.Add(accepted);
+                    continue;
+                }
                 if (operation.Command == "set_tab_control")
                 {
                     if (resolved.Count != 2 || resolved["nodeId"] is not { } target || resolved["tabControl"] is not { } config)

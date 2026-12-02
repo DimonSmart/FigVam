@@ -47,6 +47,8 @@ public sealed record ComponentDefinition(Guid Id, string Name, string Descriptio
     IReadOnlyList<ComponentVariant> Variants)
 {
     public IReadOnlyList<ComponentParameterBinding> Bindings { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ControlTemplateMetadata? ControlTemplate { get; init; }
 }
 public sealed record ComponentInstance(Guid NodeId, Guid DefinitionId, Guid? VariantId,
     IReadOnlyDictionary<Guid, ComponentValue> ParameterOverrides,
@@ -222,10 +224,13 @@ public static class ComponentValidator
         Cycles(definitions.Keys.ToDictionary(id => id, id => model.Instances
             .Where(i => subtrees[id].Contains(i.NodeId)).Select(i => i.DefinitionId)
             .Concat(structure.Nodes.Where(n => subtrees[id].Contains(n.Id))
-                .SelectMany(n => TabControlDocument.TemplateDependencies(n.TabControl))).ToArray()), "component-cycle", errors);
+                .SelectMany(n => TabControlDocument.TemplateDependencies(n.TabControl).Concat(ControlTemplateDocument.Dependencies(n.ControlTemplate)))).ToArray()), "component-cycle", errors);
         errors.AddRange(ComponentPropertyBindings.Validate(model, profile));
         if (errors.Count == 0)
+        {
             errors.AddRange(TabControlDocument.ValidateTemplates(model with { Structure = structure }, profile));
+            errors.AddRange(ControlTemplateDocument.Validate(model with { Structure = structure }, profile));
+        }
         return errors;
     }
 

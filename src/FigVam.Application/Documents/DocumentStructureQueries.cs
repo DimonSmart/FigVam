@@ -34,12 +34,14 @@ public sealed record StructureItem(Guid Id, string Type,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TabControlDefinition? TabControl = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TabHeaderOccurrence? TabHeader = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? TemplateVisual = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? TabHeaderPanel = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? TabHeaderPanel = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ControlTemplateConfiguration? ControlTemplate = null);
 public sealed record StructureResponse(Guid DocumentId, long Revision, IReadOnlyList<StructureItem> Items,
     int Offset, int Limit, int Total);
 public sealed record StructureQueryResult(string Code, StructureResponse? Response = null);
 public sealed record DocumentProfileResponse(Guid DocumentId, long Revision, PortableUiProfileReference Profile,
-    IReadOnlyList<NodeKindDefinition> Kinds, IReadOnlyList<string> PreviewActions);
+    IReadOnlyList<NodeKindDefinition> Kinds, IReadOnlyList<string> PreviewActions,
+    IReadOnlyList<ControlTemplateContract>? ControlTemplates = null);
 public sealed record DocumentProfileQueryResult(string Code, DocumentProfileResponse? Response = null);
 public sealed record ScreenLayoutQuery(Guid ScreenId, long? Revision = null, int Offset = 0, int Limit = 100,
     ScreenDimensions? Viewport = null, Guid? VariantId = null, Guid? DatasetId = null, TokenTheme Theme = TokenTheme.Light)
@@ -155,7 +157,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 return new StructureItem(node.Id, "node", Kind: node.Kind, Properties: node.Properties,
                     ChildCount: node.ChildIds.Count, Name: node.Name, ParentId: renderParents![node.Id],
                     CanContainChildren: profile.CanContainChildren(node.Kind), TabControl: node.TabControl, TabHeader: node.TabHeader,
-                    TemplateVisual: node.TemplateVisual ? true : null, TabHeaderPanel: node.TabHeaderPanel ? true : null);
+                    TemplateVisual: node.TemplateVisual ? true : null, TabHeaderPanel: node.TabHeaderPanel ? true : null, ControlTemplate: node.ControlTemplate);
             }).ToArray()));
     }
 
@@ -170,15 +172,16 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         if (read.State is not { } state) return new(read.Code);
         if (PortableUiProfileResolver.Resolve(state.Document.Profile, profile, out var selected) is { } invalid)
             return new(invalid.Code);
-        return new("OK", new(documentId, state.Revision, selected!.Identity, selected.Kinds, selected.PreviewActions));
+        return new("OK", new(documentId, state.Revision, selected!.Identity, selected.Kinds, selected.PreviewActions,
+            ControlTemplateContracts.All.Where(c => selected.IsKnownKind(c.ControlKind)).ToArray()));
     }
 
     public async Task<StructureQueryResult> QueryAsync(Guid documentId, StructureQuery query, DocumentActor actor, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanReadAsync(actor, documentId, cancellationToken)) return new("FORBIDDEN");
         if (documentId == Guid.Empty || query.ObjectId == Guid.Empty || query.ScreenId == Guid.Empty) return new("INVALID_ID");
-        var fields = query.Fields is null ? new HashSet<string>(["kind", "properties", "childCount", "name", "semanticKey", "dataBindings", "repeater", "dimensions", "tabControl"], StringComparer.Ordinal) : query.Fields.Split(',').ToHashSet(StringComparer.Ordinal);
-        if (!Enum.IsDefined(query.Theme) || query.Offset < 0 || query.Limit is < 1 or > 100 || query.Depth is < 0 or > 2 || query.MaxDepth is < 1 or > 100 || fields.Any(f => f is not ("kind" or "properties" or "childCount" or "name" or "semanticKey" or "dataBindings" or "repeater" or "dimensions" or "parentId" or "canContainChildren" or "guides" or "tabControl")) || query.Kind?.Length > 256 || query.SemanticKey?.Length > 256 || query.NamePrefix?.Length > 256)
+        var fields = query.Fields is null ? new HashSet<string>(["kind", "properties", "childCount", "name", "semanticKey", "dataBindings", "repeater", "dimensions", "tabControl", "controlTemplate"], StringComparer.Ordinal) : query.Fields.Split(',').ToHashSet(StringComparer.Ordinal);
+        if (!Enum.IsDefined(query.Theme) || query.Offset < 0 || query.Limit is < 1 or > 100 || query.Depth is < 0 or > 2 || query.MaxDepth is < 1 or > 100 || fields.Any(f => f is not ("kind" or "properties" or "childCount" or "name" or "semanticKey" or "dataBindings" or "repeater" or "dimensions" or "parentId" or "canContainChildren" or "guides" or "tabControl" or "controlTemplate")) || query.Kind?.Length > 256 || query.SemanticKey?.Length > 256 || query.NamePrefix?.Length > 256)
             return new("INVALID_QUERY");
         if (query.ScreenId is not null && query.Resource != "nodes" || (query.Kind is not null || query.SemanticKey is not null || query.NamePrefix is not null) && query.Resource is not ("nodes" or "children")) return new("INVALID_QUERY");
         if (query.Revision < 0) return new("INVALID_REVISION");
@@ -283,7 +286,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 node is not null && parents?.TryGetValue(node.Id, out var parent) == true ? parent : null,
                 node is not null && fields.Contains("canContainChildren") ? selected!.CanContainChildren(node.Kind) : null, resolved, resolutionDiagnostics,
                 fields.Contains("guides") && item.Type == "screen" ? screens[item.Id].Guides : null,
-                TabControl: fields.Contains("tabControl") ? node?.TabControl : null);
+                TabControl: fields.Contains("tabControl") ? node?.TabControl : null,
+                ControlTemplate: fields.Contains("controlTemplate") ? node?.ControlTemplate : null);
         }
         return new("OK", new(documentId, state.Revision, resultPage.Select(x => Project(x, query.Depth)).ToArray(), query.Offset, query.Limit, all.Length));
     }

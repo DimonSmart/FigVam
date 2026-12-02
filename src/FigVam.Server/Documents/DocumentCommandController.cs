@@ -178,6 +178,14 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
             foreach (var op in request.Operations)
             {
                 if (op is null) return new BatchExecution("INVALID_REQUEST", marker);
+                if (op.Action is "set-control-template" or "set-control-template-roles")
+                {
+                    var code = op.Action == "set-control-template"
+                        ? scope.ApplyControlTemplateEdit(op.NodeId, op.ControlTemplate)
+                        : scope.ApplyControlTemplateRoles(op.NodeId, op.ControlTemplateRoles);
+                    if (code != "ACCEPTED") return new BatchExecution(code, marker);
+                    continue;
+                }
                 if (op.Action == "set-tab-control" && op.TabControl is { } tabControl)
                 {
                     var code = scope.ApplyTabControlEdit(op.NodeId, tabControl);

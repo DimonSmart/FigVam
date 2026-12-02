@@ -2,7 +2,8 @@ using FigVam.Domain.Documents;
 
 namespace FigVam.Domain.Components;
 
-public sealed record ControlTemplateSource(ControlTemplateAssignment Assignment, IReadOnlyDictionary<Guid, string> Roles);
+public sealed record ControlTemplateSource(ControlTemplateAssignment Assignment, IReadOnlyDictionary<Guid, string> Roles,
+    IReadOnlyDictionary<Guid, ComponentValue>? ParameterOverrides = null);
 public sealed record ControlTemplateComposition(ControlTemplateSource Full,
     IReadOnlyDictionary<string, ControlTemplateSource> PartTemplates);
 
@@ -72,7 +73,7 @@ public static class ControlTemplateCompositionResolver
 
         ResolvedControlTemplate Resolve(ControlTemplateSource source, ControlVisualState state) =>
             ControlTemplateResolver.Resolve(model, source.Assignment, context,
-                new Dictionary<Guid, ComponentValue>(), state, profile);
+                source.ParameterOverrides ?? new Dictionary<Guid, ComponentValue>(), state, profile);
     }
 
     private static void RequireValid(IReadOnlyList<ComponentDiagnostic> errors)
