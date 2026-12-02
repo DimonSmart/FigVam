@@ -68,3 +68,28 @@ test('TabControl renders custom headers and switches without document mutations'
   expect(saved.revision).toBe(edit.revision);
   expect(saved.items[0].tabControl.defaultTabId).toBe(first.contentNodeId);
 });
+
+test('Seven editable tab gallery screens project in both themes', async ({server,request})=>{
+  test.setTimeout(240_000);
+  const {createTabGallery}=await import('../../docs/examples/create-tab-gallery.mjs');
+  const gallery=await createTabGallery(server.url,bearer);
+  expect(gallery.screens.map(s=>s.name)).toEqual([
+    'Material Tabs','Segmented Control','IDE Tabs','Vertical Navigation','Dashboard Tabs','Mobile Navigation','Nested Tabs'
+  ]);
+  const headers={Authorization:'Bearer '+bearer};
+  for(const screen of gallery.screens){
+    for(const theme of ['Light','Dark']){
+      const params=new URLSearchParams({revision:String(gallery.revision),theme,previewWidth:'820',previewHeight:'520',limit:'100'});
+      const res=await request.get('/api/v1/documents/'+gallery.documentId+'/screens/'+screen.screenId+'/layout?'+params,{headers});
+      expect(res.ok(),await res.text()).toBeTruthy();
+      const layout=await res.json();
+      expect(layout.diagnostics,screen.name+' '+theme).toEqual([]);
+      const rendered=layout.renderNodes.filter(n=>n.tabHeader?.controlId===screen.controlId);
+      expect(rendered).toHaveLength(3);
+      expect(rendered.filter(n=>n.tabHeader.selected)).toHaveLength(1);
+      expect(layout.boxes.some(b=>b.objectId===screen.tabs[0])).toBeTruthy();
+      expect(layout.boxes.some(b=>b.objectId===screen.tabs[1])).toBeFalsy();
+      expect(layout.renderNodes.filter(n=>n.tabHeader).length).toBe(screen.name==='Nested Tabs'?6:3);
+    }
+  }
+});
