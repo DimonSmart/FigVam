@@ -181,7 +181,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         Dictionary<Guid, ControlVisualState>? controlPartStates = null, CancellationToken ct = default)
     {
         if (theme is not ("Light" or "Dark")) return Result("INVALID_THEME", null, "Theme must be Light or Dark.");
-        var r = await queries.ReadScreenLayoutAsync(Grant.DocumentId, new(screenId, revision, offset, limit, Theme: Enum.Parse<TokenTheme>(theme), NumericValues: numericValues, ControlPartStates: controlPartStates), Actor, ct);
+        var r = await queries.ReadScreenLayoutAsync(Grant.DocumentId, new(screenId, revision, offset, limit, Theme: Enum.Parse<TokenTheme>(theme)) { NumericValues = numericValues, ControlPartStates = controlPartStates }, Actor, ct);
         if (r.Response is null) return Result(r.Code, null);
         var response = JsonSerializer.SerializeToNode(r.Response, ResponseOptions)!.AsObject();
         response["theme"] = theme;
