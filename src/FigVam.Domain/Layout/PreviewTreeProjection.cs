@@ -31,6 +31,7 @@ public static class PreviewTreeProjection
         var definitionMembers = new Dictionary<Guid, HashSet<Guid>>();
         var evaluated = new Dictionary<Guid, NodeRepeaterResult>();
         var result = new Dictionary<Guid, NodeStructure>();
+        var addedIds = new List<Guid>();
         var styles = new DesignStyleResolver(document, profile);
         var changed = false;
         var work = 0;
@@ -70,6 +71,7 @@ public static class PreviewTreeProjection
         void Add(NodeStructure node)
         {
             if (!result.TryAdd(node.Id, node)) throw new ProjectionLimit();
+            addedIds.Add(node.Id);
         }
 
         NodeStructure Effective(NodeStructure node)
@@ -198,7 +200,10 @@ public static class PreviewTreeProjection
                     value, minimum, maximum, enabled, invalid, step));
             var occurrence = new NumericPartOccurrence(id, "", value, minimum, maximum, step, placeholder, enabled, invalid,
                 ((ComponentBool)values["CanIncrement"]).Value, ((ComponentBool)values["CanDecrement"]).Value);
-            var previousIds = result.Keys.ToHashSet();
+            var previousCount = addedIds.Count;
+            var fullState = ownerState | (invalid ? ControlVisualState.Invalid : ControlVisualState.Default);
+            foreach (var partState in partStates.Values)
+                fullState |= partState & (ControlVisualState.Hover | ControlVisualState.Pressed | ControlVisualState.Focused);
             try
             {
                 var templateModel = model;
@@ -211,13 +216,13 @@ public static class PreviewTreeProjection
                     definitions[standard.Definition.Id] = standard.Definition;
                     templateModel = model with
                     {
-                        Definitions = [.. model.Definitions, standard.Definition],
-                        Structure = document with { Nodes = [.. document.Nodes, .. standard.Nodes] }
+                        Definitions = [standard.Definition],
+                        Structure = document with { Nodes = standard.Nodes }
                     };
                 }
                 var composition = ControlTemplateDocument.Composition(templateModel, configuration, source.Kind);
                 var template = ControlTemplateCompositionResolver.Resolve(templateModel, ControlTemplateContracts.NumericInput,
-                    composition, values, ownerState, partStates, profile);
+                    composition, values, fullState, partStates, profile);
                 var root = definitions[template.Full.DefinitionId].RootNodeId;
                 Guid templateRootId;
                 var roleNodes = template.Parts.ToDictionary(p => p.PlacementNodeId);
@@ -245,7 +250,7 @@ public static class PreviewTreeProjection
                     var replacementContext = context.SetItems(replacement.Nodes.Select(n => KeyValuePair.Create(n.Id, n)));
                     var replacementId = Visit(replacementRoot, replacementContext, ReplacementMap, depth + 1, true, id);
                     var replacementNode = result[replacementId];
-                    var geometry = before.Properties.Where(p => PlacementProperties.Contains(p.Key) &&
+                    var geometry = before.Properties.Where(p => PlacementProperties.Contains(p.Key) && p.Key is not ("opacity" or "visible" or "editorLocked") &&
                         profile.GetProperty(replacementNode.Kind, p.Key) is not null);
                     result[replacementId] = replacementNode with { Properties = replacementNode.Properties.SetItems(geometry) };
                 }
@@ -288,7 +293,8 @@ public static class PreviewTreeProjection
             {
                 diagnostics.Add(new("INVALID_CONTROL_TEMPLATE", id, "controlTemplate", error.Message));
                 // Remove unreachable partial expansion before returning the original leaf.
-                foreach (var key in result.Keys.Where(key => !previousIds.Contains(key)).ToArray()) result.Remove(key);
+                for (var index = previousCount; index < addedIds.Count; index++) result.Remove(addedIds[index]);
+                addedIds.RemoveRange(previousCount, addedIds.Count - previousCount);
                 Add(effective with { Id = id, ControlTemplate = null });
                 return id;
             }
@@ -340,7 +346,7 @@ public static class PreviewTreeProjection
                     {
                         var visual = result[child];
                         foreach (var descendant in visual.ChildIds) pending.Push(descendant);
-                        result[child] = visual with { TemplateVisual = true, TabHeader = null };
+                        result[child] = visual with { TemplateVisual = true, TabHeader = null, NumericPart = null, NumericTemplateOwner = false };
                     }
                     var header = result[headerId];
                     result[headerId] = header with

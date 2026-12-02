@@ -6,9 +6,9 @@ namespace FigVam.Domain.Layout;
 public static class DocumentScreenLayout
 {
     public static LayoutResult Calculate(DocumentStructure document, Guid screenId, INodeProfile installedProfile,
-        ScreenDimensions? viewport = null, TokenTheme theme = TokenTheme.Light)
+        ScreenDimensions? viewport = null, TokenTheme theme = TokenTheme.Light, bool projectControls = true)
     {
-        return CalculateCore(document, screenId, installedProfile, viewport, theme, projectTabs: true);
+        return CalculateCore(document, screenId, installedProfile, viewport, theme, projectTabs: projectControls);
     }
 
     private static LayoutResult CalculateCore(DocumentStructure document, Guid screenId, INodeProfile installedProfile,
