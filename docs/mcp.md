@@ -311,3 +311,7 @@ Axis `x` means vertical and `y` means horizontal. Position is a finite non-negat
 ```
 
 Список `partStates` имеет приоритет над прежними картами временных ключей. Он принимает Default, Hover, Pressed, Focused или их сочетание через запятую. Идентификатор вкладки — ID её контейнера; для переиспользуемого контрола адресуется конкретный экземпляр. Без runtime-параметров `get_screen_layout` сохраняет прежний design-layout; для полного соответствия Preview передайте `preview: true`. `render_screen` всегда использует Preview layout. Все вызовы изолированы от сохранённой ревизии.
+
+### Проверка существующей демонстрации
+
+Read-only smoke-тест [test-control-templates-showcase.mjs](examples/test-control-templates-showcase.mjs) использует MCP-доступ к документу Features Demo. Запустите обновлённый сервер, выдайте доступ к этому документу и передайте endpoint/token через переменные окружения FIGVAM_MCP_URL и FIGVAM_MCP_TOKEN. Node.js 22+: `node docs/examples/test-control-templates-showcase.mjs`. Скрипт автоматически находит страницы Control Templates (кроме библиотеки), проверяет шаг, disabled, выбор вкладки, временные состояния, совпадение PNG и неизменность ревизии. Он не создаёт и не изменяет элементы документа.
