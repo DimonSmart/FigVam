@@ -15270,7 +15270,7 @@ export interface components {
             /** Format: uuid */
             contentNodeId: string;
             /** @default true */
-            enabled?: boolean;
+            enabled: boolean;
             headerParameters?: null | {
                 [key: string]: components["schemas"]["ComponentValue"];
             };
