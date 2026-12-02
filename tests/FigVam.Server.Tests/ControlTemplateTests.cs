@@ -1,0 +1,60 @@
+using FigVam.Domain.Components;
+using FigVam.Domain.Documents;
+
+namespace FigVam.Server.Tests;
+
+public sealed class ControlTemplateTests
+{
+    [Fact]
+    public void SelectedFallbackDoesNotLoseSelectionOnHoverOrFocus()
+    {
+        var normal = Guid.NewGuid(); var hover = Guid.NewGuid(); var selected = Guid.NewGuid();
+        var combined = Guid.NewGuid(); var disabled = Guid.NewGuid();
+        var assignment = new ControlTemplateAssignment(Guid.NewGuid(), new Dictionary<Guid, string>(),
+            [new(ControlVisualState.Default, normal), new(ControlVisualState.Hover, hover),
+             new(ControlVisualState.Selected, selected), new(ControlVisualState.Selected | ControlVisualState.Hover, combined),
+             new(ControlVisualState.Disabled, disabled)]);
+        Assert.Equal(combined, ControlTemplateResolver.SelectVariant(assignment, ControlVisualState.Selected | ControlVisualState.Hover));
+        Assert.Equal(selected, ControlTemplateResolver.SelectVariant(assignment, ControlVisualState.Selected | ControlVisualState.Focused));
+        Assert.Equal(disabled, ControlTemplateResolver.SelectVariant(assignment, ControlVisualState.Disabled | ControlVisualState.Hover));
+        Assert.Equal(hover, ControlTemplateResolver.SelectVariant(assignment, ControlVisualState.Hover));
+        Assert.Equal(normal, ControlTemplateResolver.SelectVariant(assignment, ControlVisualState.Pressed));
+    }
+
+    [Fact]
+    public void ResolvesOrdinaryComponentBindingsWithoutMutatingSource()
+    {
+        var root = Guid.NewGuid(); var parameter = Guid.NewGuid(); var variant = Guid.NewGuid();
+        var definition = new ComponentDefinition(Guid.NewGuid(), "Header", "", root,
+            [new(parameter, "Title", ComponentParameterType.Text, new ComponentText("Base"))], [],
+            [new(variant, "Selected", ComponentVariantKind.Selected, null,
+                new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentText("Variant") })])
+            { Bindings = [new(parameter, root, "text")] };
+        var source = new NodeStructure(root, "Text", []);
+        var document = new DocumentStructure(Guid.NewGuid(), [], [], [source]);
+        var model = new ComponentModel(document, [definition], [], [], []);
+        var assignment = new ControlTemplateAssignment(definition.Id,
+            new Dictionary<Guid, string> { [parameter] = "Title" }, [new(ControlVisualState.Selected, variant)]);
+        var userValues = new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentText("User") };
+        var context = new Dictionary<string, ComponentValue> { ["Title"] = new ComponentText("First") };
+        var resolved = ControlTemplateResolver.Resolve(model, assignment, context, userValues, ControlVisualState.Selected, new VisualNodeProfile());
+        Assert.Equal(variant, resolved.VariantId);
+        Assert.Equal(new NodeStringValue("First"), Assert.Single(resolved.Nodes).Properties["text"]);
+        context["Title"] = new ComponentText("Second");
+        var second = ControlTemplateResolver.Resolve(model, assignment, context, userValues, ControlVisualState.Default, new VisualNodeProfile());
+        Assert.Equal(new NodeStringValue("Second"), Assert.Single(second.Nodes).Properties["text"]);
+        Assert.Empty(source.Properties);
+        Assert.Empty(model.Instances);
+        context["Title"] = new ComponentBool(true);
+        Assert.Throws<InvalidOperationException>(() => ControlTemplateResolver.Resolve(model, assignment, context, userValues,
+            ControlVisualState.Default, new VisualNodeProfile()));
+    }
+
+    [Fact]
+    public void RejectsUnknownAndDuplicateStateMappings()
+    {
+        var assignment = new ControlTemplateAssignment(Guid.NewGuid(), new Dictionary<Guid, string>(),
+            [new(ControlVisualState.Hover, Guid.NewGuid()), new(ControlVisualState.Hover, Guid.NewGuid())]);
+        Assert.Throws<InvalidOperationException>(() => ControlTemplateResolver.SelectVariant(assignment, ControlVisualState.Hover));
+    }
+}

@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using FigVam.Domain.Documents;
+using FigVam.Domain.Components;
 using FigVam.Domain.Layout;
 using FigVam.Domain.Tokens;
 
@@ -29,7 +30,11 @@ public sealed record StructureItem(Guid Id, string Type,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanContainChildren = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, NodePropertyValue>? ResolvedProperties = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<LayoutDiagnostic>? ResolutionDiagnostics = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ScreenGuide>? Guides = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ScreenGuide>? Guides = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TabControlDefinition? TabControl = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TabHeaderOccurrence? TabHeader = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? TemplateVisual = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? TabHeaderPanel = null);
 public sealed record StructureResponse(Guid DocumentId, long Revision, IReadOnlyList<StructureItem> Items,
     int Offset, int Limit, int Total);
 public sealed record StructureQueryResult(string Code, StructureResponse? Response = null);
@@ -40,6 +45,8 @@ public sealed record ScreenLayoutQuery(Guid ScreenId, long? Revision = null, int
     ScreenDimensions? Viewport = null, Guid? VariantId = null, Guid? DatasetId = null, TokenTheme Theme = TokenTheme.Light)
 {
     public IReadOnlyDictionary<Guid, double>? SplitRatios { get; init; }
+    public IReadOnlyDictionary<Guid, Guid?>? TabSelections { get; init; }
+    public IReadOnlyDictionary<Guid, ControlVisualState>? TabHeaderStates { get; init; }
 }
 public sealed record ScreenLayoutOverride(Guid NodeId, IReadOnlyDictionary<string, NodePropertyValue> Properties);
 public sealed record ScreenLayoutResponse(Guid DocumentId, long Revision, Guid ScreenId,
@@ -71,6 +78,9 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             return new("INVALID_QUERY");
         if (query.SplitRatios is { } ratios && (ratios.Count > 64 || ratios.Any(pair => pair.Key == Guid.Empty || !double.IsFinite(pair.Value) || pair.Value is < 0 or > 1)))
             return new("INVALID_QUERY");
+        if (query.TabSelections is { } tabs && (tabs.Count > 64 || tabs.Any(p => p.Key == Guid.Empty || p.Value == Guid.Empty)) ||
+            query.TabHeaderStates is { } states && (states.Count > 128 || states.Any(p => p.Key == Guid.Empty || ((int)p.Value & ~7) != 0)))
+            return new("INVALID_QUERY");
         var read = await reader.ReadAsync(documentId, query.Revision, cancellationToken);
         if (read.State is not { } state) return new(read.Code);
 
@@ -90,9 +100,10 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         }
         IReadOnlyDictionary<Guid, NodeStructure>? renderNodes = null;
         Dictionary<Guid, Guid>? renderParents = null;
-        if (query.Viewport is not null)
+        if (query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null))
         {
-            var projected = PreviewTreeProjection.Expand(document, query.ScreenId, profile, query.DatasetId, query.Theme, diagnostics);
+            var projected = PreviewTreeProjection.Expand(document, query.ScreenId, profile, query.DatasetId, query.Theme, diagnostics,
+                query.TabSelections, query.TabHeaderStates, expandComponents: query.Viewport is not null);
             if (!ReferenceEquals(projected, document))
             {
                 document = projected;
@@ -114,7 +125,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 if (reachable.Add(pendingId) && byId.TryGetValue(pendingId, out var pendingNode))
                     foreach (var child in pendingNode.ChildIds) pending.Push(child);
             foreach (var id in splitRatios.Keys)
-                if (!reachable.Contains(id) || !byId.TryGetValue(id, out var node) ||
+                if (!reachable.Contains(id) && query.TabSelections is { Count: > 0 }) continue;
+                else if (!reachable.Contains(id) || !byId.TryGetValue(id, out var node) ||
                     node.Kind != "Frame" || node.Properties.GetValueOrDefault("layout") is not NodeEnumValue { Value: "Split" })
                     return new("INVALID_QUERY");
             document = document with
@@ -124,6 +136,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             };
             foreach (var (id, ratio) in splitRatios)
             {
+                if (!reachable.Contains(id)) continue;
                 if (!overrides.TryGetValue(id, out var values)) overrides[id] = values = new(StringComparer.Ordinal);
                 values["splitRatio"] = new NodeNumberValue(ratio);
             }
@@ -141,7 +154,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 var node = renderNodes[box.ObjectId];
                 return new StructureItem(node.Id, "node", Kind: node.Kind, Properties: node.Properties,
                     ChildCount: node.ChildIds.Count, Name: node.Name, ParentId: renderParents![node.Id],
-                    CanContainChildren: profile.CanContainChildren(node.Kind));
+                    CanContainChildren: profile.CanContainChildren(node.Kind), TabControl: node.TabControl, TabHeader: node.TabHeader,
+                    TemplateVisual: node.TemplateVisual ? true : null, TabHeaderPanel: node.TabHeaderPanel ? true : null);
             }).ToArray()));
     }
 
@@ -163,8 +177,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
     {
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanReadAsync(actor, documentId, cancellationToken)) return new("FORBIDDEN");
         if (documentId == Guid.Empty || query.ObjectId == Guid.Empty || query.ScreenId == Guid.Empty) return new("INVALID_ID");
-        var fields = query.Fields is null ? new HashSet<string>(["kind", "properties", "childCount", "name", "semanticKey", "dataBindings", "repeater", "dimensions"], StringComparer.Ordinal) : query.Fields.Split(',').ToHashSet(StringComparer.Ordinal);
-        if (!Enum.IsDefined(query.Theme) || query.Offset < 0 || query.Limit is < 1 or > 100 || query.Depth is < 0 or > 2 || query.MaxDepth is < 1 or > 100 || fields.Any(f => f is not ("kind" or "properties" or "childCount" or "name" or "semanticKey" or "dataBindings" or "repeater" or "dimensions" or "parentId" or "canContainChildren" or "guides")) || query.Kind?.Length > 256 || query.SemanticKey?.Length > 256 || query.NamePrefix?.Length > 256)
+        var fields = query.Fields is null ? new HashSet<string>(["kind", "properties", "childCount", "name", "semanticKey", "dataBindings", "repeater", "dimensions", "tabControl"], StringComparer.Ordinal) : query.Fields.Split(',').ToHashSet(StringComparer.Ordinal);
+        if (!Enum.IsDefined(query.Theme) || query.Offset < 0 || query.Limit is < 1 or > 100 || query.Depth is < 0 or > 2 || query.MaxDepth is < 1 or > 100 || fields.Any(f => f is not ("kind" or "properties" or "childCount" or "name" or "semanticKey" or "dataBindings" or "repeater" or "dimensions" or "parentId" or "canContainChildren" or "guides" or "tabControl")) || query.Kind?.Length > 256 || query.SemanticKey?.Length > 256 || query.NamePrefix?.Length > 256)
             return new("INVALID_QUERY");
         if (query.ScreenId is not null && query.Resource != "nodes" || (query.Kind is not null || query.SemanticKey is not null || query.NamePrefix is not null) && query.Resource is not ("nodes" or "children")) return new("INVALID_QUERY");
         if (query.Revision < 0) return new("INVALID_REVISION");
@@ -268,7 +282,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             return new(item.Id, item.Type, fields.Contains("kind") ? node?.Kind : null, fields.Contains("properties") ? node?.Properties : null, children, fields.Contains("childCount") ? ids.Length : null, children is not null && children.Count < ids.Length ? true : null, fields.Contains("name") ? (item.Type == "document" ? doc.Name : item.Type == "page" ? doc.Pages.First(p => p.Id == item.Id).Name : item.Type == "screen" ? screens[item.Id].Name : node?.Name) : null, fields.Contains("semanticKey") ? node?.SemanticKey : null, fields.Contains("dataBindings") ? node?.DataBindings : null, fields.Contains("repeater") ? node?.Repeater : null, fields.Contains("dimensions") && item.Type == "screen" ? screens[item.Id].Dimensions : null,
                 node is not null && parents?.TryGetValue(node.Id, out var parent) == true ? parent : null,
                 node is not null && fields.Contains("canContainChildren") ? selected!.CanContainChildren(node.Kind) : null, resolved, resolutionDiagnostics,
-                fields.Contains("guides") && item.Type == "screen" ? screens[item.Id].Guides : null);
+                fields.Contains("guides") && item.Type == "screen" ? screens[item.Id].Guides : null,
+                TabControl: fields.Contains("tabControl") ? node?.TabControl : null);
         }
         return new("OK", new(documentId, state.Revision, resultPage.Select(x => Project(x, query.Depth)).ToArray(), query.Offset, query.Limit, all.Length));
     }

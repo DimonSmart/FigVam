@@ -1,0 +1,110 @@
+using System.Security.Cryptography;
+using FigVam.Domain.Documents;
+using FigVam.Domain.Layout;
+using FigVam.Domain.Preview;
+using FigVam.Domain.Tokens;
+
+namespace FigVam.Application.Documents;
+
+// Session indexing and visible layout share the deterministic occurrence IDs.
+internal sealed class PreviewTabRuntimeIndex
+{
+    public Dictionary<Guid, NodeStructure> Nodes { get; } = [];
+    public Dictionary<Guid, Guid> SourceIds { get; } = [];
+    public Dictionary<Guid, IReadOnlyDictionary<Guid, Guid>> TabAliases { get; } = [];
+    public Dictionary<Guid, IReadOnlyList<TabContentAncestor>> Ancestors { get; } = [];
+    public List<PreviewScreen> Screens { get; } = [];
+    public List<PreviewScenario> Scenarios { get; } = [];
+
+    public static PreviewTabRuntimeIndex Build(DocumentStructure document, INodeProfile profile, TokenTheme theme)
+    {
+        var index = new PreviewTabRuntimeIndex();
+        var original = document.Nodes.ToDictionary(n => n.Id);
+        var instances = document.ComponentInstances.ToDictionary(i => i.NodeId);
+        var definitions = document.ComponentDefinitions.ToDictionary(d => d.Id);
+        var hasTabs = document.Nodes.Any(n => n.TabControl is not null);
+        TabControlDefinition? SourceTabs(Guid id) =>
+            original[id].TabControl ?? (instances.TryGetValue(id, out var instance)
+                ? original[definitions[instance.DefinitionId].RootNodeId].TabControl : null);
+        index.Scenarios.AddRange(document.Scenarios);
+        var sourceScenarios = document.Scenarios.ToLookup(s => s.NodeId);
+        foreach (var screen in document.Screens)
+        {
+            var scopes = new Dictionary<Guid, Dictionary<Guid, Guid>>();
+            var diagnostics = new List<LayoutDiagnostic>();
+            var projected = hasTabs ? PreviewTreeProjection.Expand(document, screen.Id, profile, null, theme, diagnostics,
+                runtimeOccurrence: (scope, source, target) =>
+                {
+                    index.SourceIds[target] = source;
+                    if (scope == Guid.Empty) return;
+                    if (!scopes.TryGetValue(scope, out var map)) scopes[scope] = map = [];
+                    map[source] = target;
+                }) : document;
+            if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
+                throw new InvalidOperationException("The tab session tree exceeds the preview expansion limit.");
+
+            var nodes = ReferenceEquals(projected, document) ? original : projected.Nodes.ToDictionary(n => n.Id);
+            var members = new List<Guid>();
+            void Visit(Guid id, IReadOnlyList<TabContentAncestor> ancestors)
+            {
+                var node = nodes[id];
+                members.Add(id);
+                index.Nodes[id] = node;
+                if (ancestors.Count != 0) index.Ancestors[id] = ancestors;
+                if (node.TabControl is { } tabs)
+                {
+                    var source = SourceTabs(index.SourceIds.GetValueOrDefault(id, id));
+                    if (source is not null)
+                        index.TabAliases[id] = source.Tabs.Zip(tabs.Tabs).ToDictionary(p => p.First.ContentNodeId, p => p.Second.ContentNodeId);
+                    foreach (var tab in tabs.Tabs)
+                        Visit(tab.ContentNodeId, [.. ancestors, new TabContentAncestor(id, tab.ContentNodeId)]);
+                }
+                else foreach (var child in node.ChildIds) Visit(child, ancestors);
+            }
+            foreach (var root in projected.Screens.Single(s => s.Id == screen.Id).ChildIds) Visit(root, []);
+            index.Screens.Add(new(screen.Id, members));
+
+            foreach (var (scope, map) in scopes)
+            {
+                if (!map.Values.Any(id => index.Nodes.GetValueOrDefault(id)?.TabControl is not null)) continue;
+                foreach (var (sourceId, targetId) in map)
+                foreach (var scenario in sourceScenarios[sourceId])
+                {
+                    if (sourceId == targetId) continue;
+                    var actionContext = new ScenarioActionContext(scenario.ScreenId);
+                    var actions = new List<PreviewAction>();
+                    var valid = true;
+                    foreach (var action in scenario.Actions)
+                    {
+                        if (action is SetDemoValue value && actionContext.DemoScreen == scenario.ScreenId)
+                        {
+                            if (!map.TryGetValue(value.NodeId, out var target)) { valid = false; break; }
+                            actions.Add(value with { NodeId = target });
+                        }
+                        else if (action is ShowVariant { VariantId: not null } && actionContext.NavigationScreen == scenario.ScreenId)
+                        { valid = false; break; }
+                        else actions.Add(action);
+                        actionContext.Advance(action);
+                    }
+                    if (!valid) continue;
+                    var bytes = new byte[32];
+                    scope.TryWriteBytes(bytes);
+                    scenario.Id.TryWriteBytes(bytes.AsSpan(16));
+                    var id = new Guid(SHA256.HashData(bytes).AsSpan(0, 16));
+                    index.Scenarios.Add(scenario with { Id = id, ScreenId = screen.Id, NodeId = targetId, Actions = actions.ToArray() });
+                }
+            }
+
+            // Authored anchor/slot IDs remain valid references for saved scenarios.
+            var authored = new Stack<Guid>(screen.ChildIds);
+            var known = members.ToHashSet();
+            while (authored.TryPop(out var id))
+            {
+                var node = original[id];
+                if (known.Add(id)) { members.Add(id); index.Nodes.TryAdd(id, node); }
+                foreach (var child in node.ChildIds) authored.Push(child);
+            }
+        }
+        return index;
+    }
+}

@@ -4,6 +4,8 @@ import type { ValueField } from '../../ui/property-value';
 import { createViewModel } from '../../app/view-model';
 import { createPanelStore } from '../../app/panel-store';
 import type { VisualAction } from './visual-tools';
+import { TabInspector, type TabInspectorProps } from './tab-inspector';
+import { ComponentSourceEditor, type ComponentSourceProps } from './component-source-editor';
 import { Button } from '../../ui/Button';
 import { IconButton } from '../../ui/IconButton';
 import {
@@ -14,7 +16,7 @@ import {
 interface Feedback {status:string;error:string;retryHidden:boolean;retry():void}
 interface AssetViewProps extends Feedback {disabled:boolean;fileReset:number;choose(file:File|null):void;submit():void}
 interface PaletteViewProps extends Feedback {hidden:boolean;formHidden:boolean;blocked:boolean;addDisabled:boolean;kind:string;kinds:string[];parent:string;parents:{value:string;text:string}[];optionalHidden:boolean;optionalOpen:boolean;loadRetryHidden:boolean;Required:ComponentType;Optional:ComponentType;changeKind(kind:string):void;changeParent(parent:string):void;toggleOptional(open:boolean):void;submit():void;loadRetry():void}
-interface InspectorViewProps extends Feedback {hidden:boolean;formHidden:boolean;blocked:boolean;resetHidden:boolean;loadRetryHidden:boolean;Fields:ComponentType;submit():void;reset():void;loadRetry():void}
+interface InspectorViewProps extends Feedback {tabInspector?:TabInspectorProps;componentSource?:ComponentSourceProps;hidden:boolean;formHidden:boolean;blocked:boolean;resetHidden:boolean;loadRetryHidden:boolean;Fields:ComponentType;submit():void;reset():void;loadRetry():void}
 function AssetView(p:AssetViewProps){return <>                <form id="asset-upload-form" onSubmit={event=>{event.preventDefault();p.submit();}}>
                   <label>
                     {"Изображение PNG / SVG "}
@@ -54,6 +56,8 @@ function InspectorView(p:InspectorViewProps){return (              <section id="
                 <h3 id="visual-inspector-title">{"Свойства элемента"}</h3>
                 <form id="visual-properties-form" noValidate hidden={p.formHidden} onSubmit={event=>{event.preventDefault();p.submit();}}>
                   <div id="visual-properties"><p.Fields/></div>
+                  {p.tabInspector&&<TabInspector {...p.tabInspector} key={p.tabInspector.nodeId}/>}
+                  {p.componentSource&&<ComponentSourceEditor {...p.componentSource} key={p.componentSource.node.id}/>}
                   <Button id="visual-properties-reset" type="button" hidden={p.resetHidden} disabled={p.blocked} onClick={p.reset}>{"Сбросить изменения свойств"}</Button>
                 </form>
                 <p id="visual-inspector-status" role="status">{p.status}</p>

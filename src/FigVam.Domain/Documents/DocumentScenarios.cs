@@ -81,6 +81,10 @@ public static class DocumentScenarioValidator
                         {
                             try
                             {
+                                if (target.Kind == "TabControl" && target.TabControl is null &&
+                                    document.ComponentInstances.FirstOrDefault(i => i.NodeId == target.Id) is { } instance &&
+                                    document.ComponentDefinitions.FirstOrDefault(d => d.Id == instance.DefinitionId) is { } definition)
+                                    target = target with { TabControl = nodes[definition.RootNodeId].TabControl };
                                 _ = PreviewDemoValues.Parse(PreviewDemoValues.KindForNode(target.Kind) ?? PreviewValueKind.String,
                                     a.Value, VisualNodeProfile.DemoValueConstraint(profile, target));
                             }

@@ -11824,6 +11824,8 @@ export interface paths {
                     previewWidth?: number | string;
                     revision?: number | string;
                     splitRatios?: string;
+                    tabHeaderStates?: string;
+                    tabSelections?: string;
                     theme?: components["schemas"]["TokenTheme"];
                     variantId?: string;
                 };
@@ -13312,6 +13314,20 @@ export interface components {
             };
         };
         ComponentVariantKind: number;
+        ControlTemplateAssignment: {
+            contextBindings: {
+                [key: string]: string;
+            };
+            /** Format: uuid */
+            definitionId: string;
+            stateVariants: components["schemas"]["ControlTemplateVariant"][];
+        };
+        ControlTemplateVariant: {
+            state: components["schemas"]["ControlVisualState"];
+            /** Format: uuid */
+            variantId: string;
+        };
+        ControlVisualState: number;
         CreateDocumentRequest: {
             /** Format: uuid */
             documentId: string;
@@ -14337,6 +14353,7 @@ export interface components {
             removeProperties?: null | string[];
             /** Format: uuid */
             screenId?: null | string;
+            tabControl?: null | components["schemas"]["TabControlDefinition"];
             /** Format: uuid */
             variantId?: null | string;
         };
@@ -14484,6 +14501,7 @@ export interface components {
             };
             repeater: null | components["schemas"]["NodeRepeater"];
             semanticKey: null | string;
+            tabControl?: null | components["schemas"]["TabControlDefinition"];
         };
         PageStructure: {
             /** Format: uuid */
@@ -14647,6 +14665,8 @@ export interface components {
             event: components["schemas"]["PreviewEvent"];
             /** Format: uuid */
             nodeId: string;
+            /** Format: uuid */
+            tabId?: null | string;
         };
         PreviewViewport: {
             /** Format: double */
@@ -15181,6 +15201,10 @@ export interface components {
                 [key: string]: components["schemas"]["NodePropertyValue"];
             };
             semanticKey?: null | string;
+            tabControl?: null | components["schemas"]["TabControlDefinition"];
+            tabHeader?: null | components["schemas"]["TabHeaderOccurrence"];
+            tabHeaderPanel?: null | boolean;
+            templateVisual?: null | boolean;
             type: string;
         };
         StructureResponse: {
@@ -15223,6 +15247,35 @@ export interface components {
             styleId: string;
             /** Format: int32 */
             total: number | string;
+        };
+        TabControlDefinition: {
+            /** Format: uuid */
+            defaultTabId: null | string;
+            headerTemplate: components["schemas"]["ControlTemplateAssignment"];
+            placement: components["schemas"]["TabHeaderPlacement"];
+            tabs: components["schemas"]["TabItem"][];
+        };
+        TabHeaderOccurrence: {
+            /** Format: uuid */
+            controlId: string;
+            enabled: boolean;
+            placement: components["schemas"]["TabHeaderPlacement"];
+            selected: boolean;
+            /** Format: uuid */
+            tabId: string;
+            title: string;
+        };
+        TabHeaderPlacement: number;
+        TabItem: {
+            /** Format: uuid */
+            contentNodeId: string;
+            /** @default true */
+            enabled: boolean;
+            headerParameters?: null | {
+                [key: string]: components["schemas"]["ComponentValue"];
+            };
+            headerTemplate?: null | components["schemas"]["ControlTemplateAssignment"];
+            title: string;
         };
         TokenCategory: number;
         TokenExportDiagnostic: {

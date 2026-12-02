@@ -6,6 +6,8 @@ import type { ApiClient } from '../../api/api-client';
 import { ApiError } from '../../api/api-client';
 import { aborted, errorMessage } from '../../api/decode';
 import { alignment, grouping, ungrouping, copyAppearance, pasteAppearance, pasteVariantAppearance, commonPropertyEligible, commonPropertyEdit, type VisualAction, type AlignAction, type AppearanceClipboard } from './visual-tools';
+import type { TabInspectorProps } from './tab-inspector';
+import type { ComponentSourceProps } from './component-source-editor';
 import type { CommonField } from './visual-editor-views';
 import { proportionalSize, inheritedLock } from '../../canvas/visual-geometry';
 import type { CanvasModel, CanvasNode, CanvasKind, NodeProperties, PropertyDefinitions } from '../../canvas/canvas-model';
@@ -16,13 +18,13 @@ interface Context {documentId:string|null;documentRole:string|null;revision:numb
 interface Target extends Context {documentId:string;screen:string;revision:number;nodeId:string}
 interface Model extends PropertyModel {nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind & {kind:string}>;overridden?:ReadonlyMap<string,ReadonlySet<string>>}
 interface Selection {nodeId:string;previousId?:string;nodeIds?:string[]}
-interface Options {models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup?():boolean;refreshDocument(revision:number,isCurrent:()=>boolean,reveal:string[],selection?:Selection,resourcesChanged?:boolean):Promise<boolean>;closeInaccessibleDocument(status:number):void;stopLive():void;startLive():void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void;removeSelection?():void}
+interface Options {models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup?():boolean;refreshDocument(revision:number,isCurrent:()=>boolean,reveal:string[],selection?:Selection,resourcesChanged?:boolean):Promise<boolean>;closeInaccessibleDocument(status:number):void;stopLive():void;startLive():void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void;removeSelection?():void;openTemplate?(rootId:string):void}
 interface Draft {values:Map<string,RawValue>;error:string;status:string;coordinateParentId?:string}
 interface Palette extends Draft {kind:string;parent:string|null|undefined;selectionId?:string;uploadStatus?:string;uploadError?:string}
 interface Field extends ValueField {baseline:RawValue;signature:string;valueSignature?:string;hasValue?:boolean;lastRaw?:RawValue}
 interface EditValue {raw:RawValue;value:NodePropertyValue}
 interface Automatic {target:Target;fields:Map<string,EditValue>;due:number;rejected:boolean}
-interface Operation {key:string;command:Command;state:'ready'|'pending'|'uncertain'|'sync';mutation?:DocumentCommandOperation;draft:Draft;documentId:string;screen:string;selectionId?:string;body:Body & {commandId:string};auto?:boolean;sent:Map<string,EditValue>;canvas?:boolean;settlePreview?:((confirmed:boolean)=>void)|null}
+interface Operation {key:string;command:Command|'component-authoring';state:'ready'|'pending'|'uncertain'|'sync';mutation?:DocumentCommandOperation;draft:Draft;documentId:string;screen:string;selectionId?:string;body:Body & {commandId:string};auto?:boolean;sent:Map<string,EditValue>;canvas?:boolean;settlePreview?:((confirmed:boolean)=>void)|null}
 const retryable=(op:Operation|undefined)=>op?.state==='uncertain'||op?.state==='sync';
 interface Upload {documentId:string;assetId:string;mutation:AssetUploadOperation;draft:Palette;state:'ready'|'pending'|'uncertain'|'sync'}
 interface GeometryCommand {nodeId:string;expectedParentId:string;expectedRevision:number;properties:NodeProperties}
@@ -43,7 +45,7 @@ const scopeKey = (context:Context) => context.documentId && context.screen && Nu
   `${context.documentId}:${context.screen}` : null;
 
 export function createVisualNodeEditor({
-  models, request, getContext, readModel, getCanvasModel,refreshDocument, closeInaccessibleDocument, stopLive, startLive, previewProperties = () => {}, onDrawingToolsChanged = () => {}, removeSelection
+  models, request, getContext, readModel, getCanvasModel,refreshDocument, closeInaccessibleDocument, stopLive, startLive, previewProperties = () => {}, onDrawingToolsChanged = () => {}, removeSelection, openTemplate
 }:Options) {
   let assetFile:File|null=null,fileReset=0,optionalOpen=false,optionalHidden=true,addDisabled=true,paletteBlocked=true;
   function resetAssetFile(){assetFile=null;fileReset++;}
@@ -451,7 +453,7 @@ export function createVisualNodeEditor({
     if (!context) return;
     const op = operations.get(scopeKey(context)??'');
     const adding = op?.command === 'add-node',
-      editing = ['set-node-properties', 'set-screen-variant-properties', 'remove-screen-variant-override', 'remove-node-properties'].includes(op?.command??'') && !op?.canvas;
+      editing = ['set-node-properties', 'set-screen-variant-properties', 'remove-screen-variant-override', 'remove-node-properties', 'component-authoring'].includes(op?.command??'') && !op?.canvas;
     const canvas = canvasDrafts.get(scopeKey(context)??'');
     const editable = canEdit(context.documentRole);
     // An old inspector snapshot is visible while synchronizing, but it must not submit stale edits.
@@ -487,7 +489,16 @@ export function createVisualNodeEditor({
       Required:models.required.Component,Optional:models.optional.Component,changeKind,changeParent,toggleOptional:open=>{optionalOpen=open;},submit:submitPalette,
       loadRetryHidden:!loadError,loadRetry:retryLoad,retryHidden:!editable||!adding||!retryable(op),retry:()=>retryOperation(false),
       error:loadError||palette?.error||'',status:adding?operationStatus(op,'Добавление элемента…'):loading||[palette?.status,paletteStatus].filter(Boolean).join(' ')});
-    models.inspectorPanel.publish({hidden:!scopeKey(context)||!context.selection,formHidden:!node||!model?.kinds.has(node.kind)||(context.selectedIds?.length??0)>1,blocked,resetHidden:!editable||!inspector?.values.size,
+    const tabInspector:TabInspectorProps|undefined = node?.tabControl&&context.documentId&&context.revision!==null&&!context.variantId?{
+      nodeId:node.id,config:node.tabControl,documentId:context.documentId,revision:context.revision,request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,
+      apply:operations=>editBatch(operations,context.revision!),
+    }:undefined;
+    const componentSource:ComponentSourceProps|undefined=node&&model&&context.documentId&&context.revision!==null&&!context.variantId?{
+      node, nodes:model.nodes, properties:model.kinds.get(node.kind)?.properties??{}, tokens:model.tokens, assets:model.assets,styles:model.styles,
+      documentId:context.documentId,revision:context.revision,request,blocked:blocked||inheritedLock(model,node.id),
+      submit:mutation=>{if([...automatic.values()].some(e=>e.fields.size))return false;return begin('component-authoring',{nodeId:node!.id,expectedRevision:context.revision},inspector,null,mutation);}
+    }:undefined;
+    models.inspectorPanel.publish({tabInspector,componentSource,hidden:!scopeKey(context)||!context.selection,formHidden:!node||!model?.kinds.has(node.kind)||(context.selectedIds?.length??0)>1,blocked,resetHidden:!editable||!inspector?.values.size,
       Fields:models.inspector.Component,submit:()=>finishApply(inspector),reset:resetInspector,loadRetryHidden:!loadError,loadRetry:retryLoad,
       retryHidden:!editable||!(editing&&retryable(op)||autoEntry?.rejected&&autoEntry.fields.size),retry:()=>retryOperation(true),error:loadError||inspector?.error||'',
       status:editing?operationStatus(op,'Сохранение свойств…'):loading||(autoEntry?.fields.size&&!autoEntry.rejected?'Сохранение свойств…':inspector?.status||'')});
@@ -615,13 +626,13 @@ export function createVisualNodeEditor({
     else if(inspectorRetry&&inspector){const entry=automatic.get(inspector);if(entry?.rejected){entry.rejected=false;finishApply(inspector);}}
   }
 
-  function begin(command:Command,body:Body,state:Draft|undefined,canvas:((confirmed:boolean)=>void)|null=null) {
+  function begin(command:Operation['command'],body:Body,state:Draft|undefined,canvas:((confirmed:boolean)=>void)|null=null,mutation?:DocumentCommandOperation) {
     const current = getContext(), key = scopeKey(current);
     if(!state||!key||!current.documentId||!current.screen||scopeKey(context)!==key || context.revision !== current.revision ||
       context.selection?.id !== current.selection?.id || operations.has(key) ||
       resolvedModelKey !== modelKey) return false;
-    const op:Operation={key,command,state:'ready',draft:state,documentId:current.documentId,screen:current.screen,sent:new Map(),
-      selectionId: current.selection?.id, body: { commandId: crypto.randomUUID(), ...body },
+    const op:Operation={key,command,mutation,state:'ready',draft:state,documentId:current.documentId,screen:current.screen,sent:new Map(),
+      selectionId: current.selection?.id, body: { commandId: mutation?.commandId??crypto.randomUUID(), ...body },
       canvas: Boolean(canvas), settlePreview: canvas };
     operations.set(key, op);
     send(op);
@@ -643,11 +654,11 @@ export function createVisualNodeEditor({
     let confirmed = false;
     try {
       if(!op.mutation){
-        try{op.mutation=prepareNodeOperation(op);}
+        try{if(op.command==='component-authoring')throw new Error('Missing component command');op.mutation=prepareNodeOperation({...op,command:op.command});}
         catch(error){operations.delete(op.key);op.draft.error=errorMessage(error);const entry=automatic.get(op.draft);if(entry)entry.rejected=true;return;}
       }
       const outcome=await op.mutation.execute({request,isCurrent:current,
-        validate:ack=>{if(op.command==='edit-nodes' ? ack.revision!==Number(op.body.expectedRevision)+1 : ack.nodeId!==op.body.nodeId)throw new TypeError('Некорректное подтверждение элемента');},
+        validate:ack=>{if(op.command==='component-authoring')return;if(op.command==='edit-nodes' ? ack.revision!==Number(op.body.expectedRevision)+1 : ack.nodeId!==op.body.nodeId)throw new TypeError('Некорректное подтверждение элемента');},
         synchronize:async ack=>{
           const group=op.command==='edit-nodes'?op.body.operations?.find(item=>item.action==='group'||item.action==='duplicate-group'):undefined;
           const ungroup=op.command==='edit-nodes'?op.body.operations?.find(item=>item.action==='ungroup'):undefined;
@@ -659,7 +670,8 @@ export function createVisualNodeEditor({
           const view=getContext();
           const activeDocument=view.documentId===op.documentId&&canEdit(view.documentRole);
           const activeSync=()=>current()&&getContext().documentId===op.documentId&&getContext().navigationEpoch===view.navigationEpoch;
-          return !op.auto||activeDocument?refreshDocument(ack.revision,op.auto?activeSync:current,reveal,selection):true;
+          const resourcesChanged=op.command==="component-authoring"||adding&&op.body.kind==="TabControl"||op.body.operations?.some(item=>item.action==="add"&&item.kind==="TabControl")===true;
+          return !op.auto||activeDocument?refreshDocument(ack.revision,op.auto?activeSync:current,reveal,selection,resourcesChanged):true;
         }});
       if(operations.get(op.key)!==op)return;
       if(outcome.kind==='rejected'||outcome.kind==='conflict')throw outcome.error;

@@ -10,6 +10,7 @@ const tools = [
   ['Ellipse', 'Эллипс', Circle],
   ['Line', 'Линия', Minus],
   ['Icon', 'Иконка', Shapes],
+  ['TabControl', 'Вкладки', RectangleHorizontal],
 ] as const;
 export type DrawingToolKind = typeof tools[number][0];
 

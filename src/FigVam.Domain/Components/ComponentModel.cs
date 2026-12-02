@@ -220,8 +220,12 @@ public static class ComponentValidator
             }
         }
         Cycles(definitions.Keys.ToDictionary(id => id, id => model.Instances
-            .Where(i => subtrees[id].Contains(i.NodeId)).Select(i => i.DefinitionId).ToArray()), "component-cycle", errors);
+            .Where(i => subtrees[id].Contains(i.NodeId)).Select(i => i.DefinitionId)
+            .Concat(structure.Nodes.Where(n => subtrees[id].Contains(n.Id))
+                .SelectMany(n => TabControlDocument.TemplateDependencies(n.TabControl))).ToArray()), "component-cycle", errors);
         errors.AddRange(ComponentPropertyBindings.Validate(model, profile));
+        if (errors.Count == 0)
+            errors.AddRange(TabControlDocument.ValidateTemplates(model with { Structure = structure }, profile));
         return errors;
     }
 
@@ -297,18 +301,7 @@ public static class ComponentOperations
     {
         var instance = model.Instances.Single(i => i.NodeId == nodeId);
         var definition = model.Definitions.Single(d => d.Id == instance.DefinitionId);
-        var values = definition.Parameters.ToDictionary(p => p.Id, p => p.DefaultValue);
-        var chain = new Stack<ComponentVariant>();
-        var variantId = instance.VariantId;
-        while (variantId is Guid id)
-        {
-            var variant = definition.Variants.Single(v => v.Id == id);
-            chain.Push(variant);
-            variantId = variant.BaseVariantId;
-        }
-        foreach (var variant in chain)
-            foreach (var (id, value) in variant.ParameterChanges) values[id] = value;
-        foreach (var (id, value) in instance.ParameterOverrides) values[id] = value;
+        var values = ResolveParameters(definition, instance.VariantId, instance.ParameterOverrides);
         var definitionNodes = ComponentPropertyBindings.Resolve(model.Structure, definition, values);
         var nodes = model.Structure.Nodes.ToDictionary(n => n.Id);
         var supplied = instance.SlotContent.Values.SelectMany(c => c)
@@ -322,6 +315,24 @@ public static class ComponentOperations
         return new(instance.NodeId, definition.Id, values,
             instance.SlotContent.ToDictionary(p => p.Key, p => (IReadOnlyList<Guid>)p.Value.ToArray()),
             resolvedNodes);
+    }
+
+    internal static IReadOnlyDictionary<Guid, ComponentValue> ResolveParameters(ComponentDefinition definition,
+        Guid? selectedVariantId, IReadOnlyDictionary<Guid, ComponentValue> overrides)
+    {
+        var values = definition.Parameters.ToDictionary(p => p.Id, p => p.DefaultValue);
+        var chain = new Stack<ComponentVariant>();
+        var variantId = selectedVariantId;
+        while (variantId is Guid id)
+        {
+            var variant = definition.Variants.Single(v => v.Id == id);
+            chain.Push(variant);
+            variantId = variant.BaseVariantId;
+        }
+        foreach (var variant in chain)
+            foreach (var (id, value) in variant.ParameterChanges) values[id] = value;
+        foreach (var (id, value) in overrides) values[id] = value;
+        return values;
     }
 
     public static IReadOnlyList<Guid> FindUsages(ComponentModel model, Guid definitionId) =>
@@ -366,7 +377,8 @@ public static class ComponentOperations
                     children.AddRange(content);
                 if (n.Id == definition.RootNodeId)
                     children.AddRange(anchor.ChildIds.Where(id => !supplied.Contains(id)));
-                return n with { Id = ids[n.Id], ChildIds = children.ToArray() };
+                return n with { Id = ids[n.Id], ChildIds = children.ToArray(),
+                    TabControl = TabControlDocument.Remap(n.TabControl, id => ids[id]) };
             }).ToArray();
             var nested = source.Instances.Where(i => ids.ContainsKey(i.NodeId)).Select(i => i with
             {

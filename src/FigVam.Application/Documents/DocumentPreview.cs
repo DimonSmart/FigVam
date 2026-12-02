@@ -8,7 +8,7 @@ public sealed record DocumentPreview(Guid DocumentId, long Revision, PreviewSess
     [property: System.Text.Json.Serialization.JsonIgnore] DocumentPreviewData Data);
 public sealed record DocumentPreviewResult(string Code, DocumentPreview? Preview = null,
     IReadOnlyList<StructureError>? DocumentDiagnostics = null, IReadOnlyList<PreviewDiagnostic>? PreviewDiagnostics = null);
-public sealed record PreviewTrigger(Guid NodeId, PreviewEvent Event);
+public sealed record PreviewTrigger(Guid NodeId, PreviewEvent Event, Guid? TabId = null);
 
 public interface IDocumentPreviewFactory
 {
@@ -24,7 +24,8 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         IReadOnlyList<PreviewTrigger> triggers, DocumentActor actor, CancellationToken cancellationToken = default)
     {
         if (selection is null || triggers is null || triggers.Count > 128 ||
-            triggers.Any(trigger => trigger is null || trigger.NodeId == Guid.Empty || !Enum.IsDefined(trigger.Event)))
+            triggers.Any(trigger => trigger is null || trigger.NodeId == Guid.Empty || !Enum.IsDefined(trigger.Event) ||
+                trigger.TabId is { } tab && (tab == Guid.Empty || trigger.Event != PreviewEvent.Change)))
             return new("INVALID_PREVIEW_REQUEST");
         var result = await CreateAsync(documentId, revision, selection, actor, cancellationToken);
         if (result.Preview is not { } preview)
@@ -35,7 +36,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             foreach (var trigger in triggers)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                session = session.Trigger(trigger.NodeId, trigger.Event);
+                session = trigger.TabId is Guid tabId ? session.SelectTab(trigger.NodeId, tabId) : session.Trigger(trigger.NodeId, trigger.Event);
                 if (session.Overlays.Count > 32) return new("PREVIEW_OVERLAY_LIMIT");
             }
         }
@@ -58,23 +59,15 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         var document = state.Document;
         var errors = DocumentStructureValidator.Validate(document, profile);
         if (errors.Count > 0) return new("INVALID_DOCUMENT", DocumentDiagnostics: errors);
-        var nodes = document.Nodes.ToDictionary(n => n.Id);
-        PreviewScreen Screen(ScreenStructure screen)
-        {
-            var members = new List<Guid>();
-            var pending = new Stack<Guid>(screen.ChildIds.Reverse());
-            while (pending.TryPop(out var id))
-            {
-                members.Add(id);
-                foreach (var child in nodes[id].ChildIds.Reverse()) pending.Push(child);
-            }
-            return new(screen.Id, members);
-        }
-        var valueConstraints = document.Nodes
+        PreviewTabRuntimeIndex runtime;
+        try { runtime = PreviewTabRuntimeIndex.Build(document, profile, selection.Theme); }
+        catch (InvalidOperationException) { return new("INVALID_PREVIEW"); }
+        PreviewScreen Screen(ScreenStructure screen) => runtime.Screens.Single(s => s.Id == screen.Id);
+        var valueConstraints = runtime.Nodes.Values
             .Select(node => (node.Id, Constraint: VisualNodeProfile.DemoValueConstraint(profile, node)))
             .Where(item => item.Constraint is not null)
             .ToDictionary(item => item.Id, item => item.Constraint!);
-        var radioGroups = document.Nodes.Where(node => node.Kind == "RadioButton")
+        var radioGroups = runtime.Nodes.Values.Where(node => node.Kind == "RadioButton")
             .ToDictionary(node => node.Id, node =>
                 (node.Properties.GetValueOrDefault("group") as NodeStringValue)?.Value ??
                 (profile.GetProperty(node.Kind, "group")?.DefaultValue as NodeStringValue)?.Value ?? "group");
@@ -86,12 +79,12 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             foreach (var variant in screen.Variants)
             {
                 variantConstraints[variant.Id] = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueConstraint>(
-                    document.Nodes.Where(node => memberIds.Contains(node.Id))
+                    runtime.Nodes.Values.Where(node => memberIds.Contains(node.Id))
                         .Select(node => (node.Id, Constraint: VisualNodeProfile.DemoValueConstraint(profile, node, variant.Overrides)))
                         .Where(item => item.Constraint is not null)
                         .ToDictionary(item => item.Id, item => item.Constraint!));
                 variantRadioGroups[variant.Id] = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, string>(
-                    document.Nodes.Where(node => memberIds.Contains(node.Id) && node.Kind == "RadioButton")
+                    runtime.Nodes.Values.Where(node => memberIds.Contains(node.Id) && node.Kind == "RadioButton")
                         .ToDictionary(node => node.Id, node =>
                             (variant.Overrides.LastOrDefault(item => item.NodeId == node.Id && item.Property == "group")?.Value as NodeStringValue)?.Value ??
                             radioGroups.GetValueOrDefault(node.Id, "group")));
@@ -99,10 +92,15 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         }
         var definition = new PreviewDefinition(document.Screens.Select(Screen).ToArray(),
             document.Screens.SelectMany(s => s.Variants.Select(v => new PreviewVariant(v.Id, s.Id))).ToArray(),
-            document.Datasets.Select(d => d.Id).ToArray(), document.Scenarios, selection)
+            document.Datasets.Select(d => d.Id).ToArray(), runtime.Scenarios, selection)
         {
+            TabAncestors = runtime.Ancestors,
+            TabAliases = runtime.TabAliases,
+            SourceNodeIds = runtime.SourceIds,
+            TabDefaults = runtime.Nodes.Values.Where(n => n.TabControl is not null)
+                .ToDictionary(n => n.Id, n => TabControlSelection.Initial(n.TabControl!)),
             ValueKinds = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueKind>(
-                document.Nodes.Select(node => (node.Id, Kind: PreviewDemoValues.KindForNode(node.Kind)))
+                runtime.Nodes.Values.Select(node => (node.Id, Kind: PreviewDemoValues.KindForNode(node.Kind)))
                     .Where(item => item.Kind is not null)
                     .ToDictionary(item => item.Id, item => item.Kind!.Value)),
             ValueConstraints = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueConstraint>(valueConstraints),

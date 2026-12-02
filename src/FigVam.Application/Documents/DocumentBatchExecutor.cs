@@ -67,6 +67,21 @@ public sealed class DocumentBatchScope : IDocumentCommandJournal, IDocumentState
         return result.Code;
     }
 
+    public string ApplyTabControlEdit(Guid nodeId, TabControlDefinition definition)
+    {
+        if (PortableUiProfileResolver.Resolve(State.Document.Profile, profile, out var selected) is { } error)
+            return error.Code;
+        if (!State.Document.Nodes.Any(n => n.Id == nodeId && n.TabControl is not null)) return "NODE_NOT_FOUND";
+        try
+        {
+            var document = TabControlDocument.SetDefinition(State.Document, nodeId, definition);
+            if (DocumentStructureValidator.Validate(document, selected!).Count != 0) return "INVALID_TAB_CONTROL";
+            State = new(document, checked(State.Revision + 1));
+            return "ACCEPTED";
+        }
+        catch (InvalidOperationException) { return "INVALID_TAB_CONTROL"; }
+    }
+
     public Task<DocumentStateReadResult> ReadAsync(Guid documentId, long? revision, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
