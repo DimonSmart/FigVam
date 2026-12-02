@@ -59,10 +59,12 @@ public sealed class PreviewRuntimeProjection
 
     public NodeStructure RequirePart(Guid id, string role, Guid? tabId = null, bool requireAvailable = true)
     {
-        RequireControl(id, requireAvailable);
+        var owner = RequireControl(id, requireAvailable);
         NodeStructure? part;
         if (role == "Header")
         {
+            if (owner.TabControl is null)
+                throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "This control has no Header role.");
             if (tabId is not Guid tab) throw new PreviewInteractionException("TAB_ID_REQUIRED", "Header requires a tab ID.");
             var resolved = session.ResolveTabId(id, tab);
             part = nodes.Values.FirstOrDefault(n => n.TabHeader is { } h && h.ControlId == id && h.TabId == resolved);

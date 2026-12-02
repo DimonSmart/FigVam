@@ -61,9 +61,9 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                         throw new PreviewInteractionException("CONTROL_ROLE_REQUIRED", "A transient visual state requires a functional role.");
                     var requested = interaction.Event == "SetState" ? interaction.Value ?? "" : interaction.Event;
                     var address = new ControlPartStateOverride(interaction.NodeId, role, requested, interaction.TabId);
-                    if (!address.IsValid() || interaction.Event != "SetState" && interaction.Value is not null)
+                    if (!address.TryFlags(out var flags) || interaction.Event != "SetState" && interaction.Value is not null)
                         throw new PreviewInteractionException("INVALID_PART_STATE", "Only Default, Hover, Pressed and Focused are supported.");
-                    var part = projection.RequirePart(interaction.NodeId, role, interaction.TabId, address.Flags != ControlVisualState.Default);
+                    var part = projection.RequirePart(interaction.NodeId, role, interaction.TabId, flags != ControlVisualState.Default);
                     address = address with { TabId = part.TabHeader?.TabId };
                     var key = (address.NodeId, address.Role, address.TabId);
                     if (address.Flags == ControlVisualState.Default) partStates.Remove(key);

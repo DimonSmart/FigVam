@@ -127,6 +127,13 @@ public sealed class McpControlTemplatePreviewTests
                 { controlKind = "NumericInput", roles = new Dictionary<Guid, string> { [onlyRoot] = "ValueEditor" } } }),
             Operation("assignOnly", "set_control_template", new { nodeId = only, controlTemplate = new { full = Use(onlyId), partTemplates = new { } } }));
 
+        var scenarioTarget = await Screen(page, "Change scenario target");
+        var customScenario = await Call("create_scenario", new { screenId = screen, nodeId = custom, @event = "Change",
+            actions = new[] { new { type = "navigate", screenId = scenarioTarget } } });
+        var scenarioSimulation = await Sim(screen, Role(custom, "Increment"));
+        Assert.Equal("5.5", Value(scenarioSimulation, custom));
+        Assert.Single(scenarioSimulation.GetProperty("steps")[0].GetProperty("executedActions").EnumerateArray());
+        await Call("delete_scenario", new { scenarioId = customScenario.GetProperty("scenarioId").GetGuid(), expectedRevision = await Revision() });
         var pinned = await Revision();
         var schema = await Call("get_node_schema", new { kind = "NumericInput" });
         Assert.Contains(schema.GetProperty("functionalActions").GetProperty("Increment").EnumerateArray(), v => v.GetString() == "Click");
@@ -171,6 +178,8 @@ public sealed class McpControlTemplatePreviewTests
         Assert.Equal("Focused", Part(states, standard, "ValueEditor").GetProperty("state").GetString());
         var reset = await Sim(screen, Role(standard, "Increment", "Hover"), Role(standard, "Increment", "Default"));
         Assert.Equal("Default", Part(reset, standard, "Increment").GetProperty("state").GetString());
+
+        Assert.Equal(pinned, await Revision());
 
         // Compare resolved layout and actual PNGs from the two independent paths.
         var imageScreen = await Screen(page, "Render states", 320, 120);
