@@ -575,8 +575,8 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       const h=node.tabHeader;
       wrapper.setAttribute('role','tab');wrapper.setAttribute('aria-label',h.title);
       wrapper.setAttribute('aria-selected',String(h.selected));wrapper.setAttribute('aria-disabled',String(!h.enabled));
-      wrapper.tabIndex=h.enabled&&h.selected?0:-1;wrapper.style.pointerEvents='auto';wrapper.style.cursor=h.enabled?'pointer':'default';
-      bindTab(wrapper,{header:h,select:options.setTab,state:options.setTabState});
+      wrapper.tabIndex=(h.enabled||!options.preview)&&h.selected?0:-1;wrapper.style.pointerEvents='auto';wrapper.style.cursor=h.enabled||!options.preview?'pointer':'default';
+      bindTab(wrapper,{header:h,design:!options.preview,select:options.setTab,state:options.setTabState});
     }
     if (kind.canContainChildren) wrapper.append(childHost);
     if (box.splitterBounds) {

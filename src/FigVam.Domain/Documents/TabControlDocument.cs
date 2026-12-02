@@ -83,7 +83,7 @@ public static class TabControlDocument
                 continue;
 
             DesignToken Token(string key, ColorValue light, ColorValue dark) =>
-                new(Id(key), $"Tabs/{key}", TokenType.Color, new Dictionary<TokenTheme, TokenExpression>
+                new(Id(key), $"Tabs/{(generation == 0 ? "" : $"{generation + 1}/")}{key}", TokenType.Color, new Dictionary<TokenTheme, TokenExpression>
                 {
                     [TokenTheme.Light] = new LiteralTokenValue(light), [TokenTheme.Dark] = new LiteralTokenValue(dark)
                 });
@@ -253,9 +253,17 @@ public static class TabControlDocument
                 }
                 try
                 {
-                    ControlTemplateResolver.Resolve(model, assignment,
-                        TabControlSelection.HeaderContext(item, index, config.DefaultTabId), userValues,
-                        ControlVisualState.Default, profile);
+                    var states = new[] { ControlVisualState.Default, ControlVisualState.Hover, ControlVisualState.Pressed, ControlVisualState.Focused };
+                    foreach (var state in states)
+                    foreach (var selected in new[] { false, true })
+                    foreach (var enabled in new[] { false, true })
+                    {
+                        var flags = state | (selected ? ControlVisualState.Selected : ControlVisualState.Default) |
+                            (enabled ? ControlVisualState.Default : ControlVisualState.Disabled);
+                        ControlTemplateResolver.Resolve(model, assignment,
+                            TabControlSelection.HeaderContext(item with { Enabled = enabled }, index, selected ? item.ContentNodeId : null),
+                            userValues, flags, profile);
+                    }
                 }
                 catch (InvalidOperationException e)
                 {

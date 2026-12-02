@@ -55,6 +55,10 @@ public sealed class DesignResourceDependencies
         foreach (var instance in document.ComponentInstances)
         foreach (var (parameterId, value) in instance.ParameterOverrides)
             Component("componentInstanceParameterOverride", instance.NodeId, parameterId, value);
+        foreach (var node in document.Nodes)
+        foreach (var tab in node.TabControl?.Tabs ?? [])
+        foreach (var (parameterId, value) in tab.HeaderParameters ?? new Dictionary<Guid, ComponentValue>())
+            Component("tabHeaderParameterOverride", tab.ContentNodeId, parameterId, value);
     }
 
     private void Add(string sourceKind, Guid sourceId, string kind, Guid ownerId,
@@ -144,6 +148,7 @@ public sealed class DesignResourceDependencies
         "componentParameterDefault" => document.ComponentDefinitions.FirstOrDefault(d => d.Id == id)?.Name ?? "Component",
         "componentVariantParameterChange" => document.ComponentDefinitions.SelectMany(d => d.Variants).FirstOrDefault(v => v.Id == id)?.Name ?? "Component variant",
         "componentInstanceParameterOverride" => document.Nodes.FirstOrDefault(n => n.Id == id)?.Name ?? "Component instance",
+        "tabHeaderParameterOverride" => document.Nodes.SelectMany(n => n.TabControl?.Tabs ?? []).FirstOrDefault(t => t.ContentNodeId == id)?.Title ?? "Tab header",
         _ => kind
     };
 }

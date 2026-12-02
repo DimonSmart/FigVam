@@ -489,7 +489,7 @@ export function createVisualNodeEditor({
       loadRetryHidden:!loadError,loadRetry:retryLoad,retryHidden:!editable||!adding||!retryable(op),retry:()=>retryOperation(false),
       error:loadError||palette?.error||'',status:adding?operationStatus(op,'Добавление элемента…'):loading||[palette?.status,paletteStatus].filter(Boolean).join(' ')});
     const tabInspector:TabInspectorProps|undefined = node?.tabControl&&context.documentId&&context.revision!==null&&!context.variantId?{
-      nodeId:node.id,config:node.tabControl,documentId:context.documentId,revision:context.revision,request,blocked,
+      nodeId:node.id,config:node.tabControl,documentId:context.documentId,revision:context.revision,request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),
       apply:operations=>editBatch(operations,context.revision!),
     }:undefined;
     models.inspectorPanel.publish({tabInspector,hidden:!scopeKey(context)||!context.selection,formHidden:!node||!model?.kinds.has(node.kind)||(context.selectedIds?.length??0)>1,blocked,resetHidden:!editable||!inspector?.values.size,
@@ -664,7 +664,8 @@ export function createVisualNodeEditor({
           const view=getContext();
           const activeDocument=view.documentId===op.documentId&&canEdit(view.documentRole);
           const activeSync=()=>current()&&getContext().documentId===op.documentId&&getContext().navigationEpoch===view.navigationEpoch;
-          return !op.auto||activeDocument?refreshDocument(ack.revision,op.auto?activeSync:current,reveal,selection):true;
+          const resourcesChanged=adding&&op.body.kind==="TabControl"||op.body.operations?.some(item=>item.action==="add"&&item.kind==="TabControl")===true;
+          return !op.auto||activeDocument?refreshDocument(ack.revision,op.auto?activeSync:current,reveal,selection,resourcesChanged):true;
         }});
       if(operations.get(op.key)!==op)return;
       if(outcome.kind==='rejected'||outcome.kind==='conflict')throw outcome.error;

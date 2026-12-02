@@ -56,6 +56,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   let activeScenarios:Scenario[]=[];
   const inputValues=new Map<string,DemoValue>();
   const designTabs=new Map<string,string>();
+  let lastRevealedSelection:string|null=null;
   const previewTabs=new Map<string,string>();
   const headerStates=new Map<string,number>();
   const guid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -232,18 +233,20 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       if(wrapper)wrapper.dataset.selected='true';
     }
     onDesignChange();
-    if(id&&!isPreview&&!design.selected&&context){
+    const revealKey=id&&context?`${context.documentId}:${context.screen.id}:${id}`:null;
+    if(id&&!isPreview&&!design.selected&&context&&lastRevealedSelection!==revealKey){
+      lastRevealedSelection=revealKey;
       const ctx=context;
       void readNodes(ctx.screen.id).then(result=>{
         if(context!==ctx||isPreview||getContext().selection?.id!==id)return;
         const nodes=new Map(result.items.map(n=>[n.id,n]));let child=nodes.get(id),changed=false;
         while(child){const parent=nodes.get(child.parentId);if(!parent)break;
-          if(parent.tabControl?.tabs.some(t=>t.contentNodeId===child!.id&&t.enabled)&&designTabs.get(parent.id)!==child.id&&designTabs.size<64){designTabs.set(parent.id,child.id);changed=true;}
+          if(parent.tabControl?.tabs.some(t=>t.contentNodeId===child!.id)&&designTabs.get(parent.id)!==child.id&&designTabs.size<64){designTabs.set(parent.id,child.id);changed=true;}
           child=parent;
         }
         if(changed)renderActive();
       }).catch(()=>{});
-    }
+    } else if(!isPreview) lastRevealedSelection=revealKey;
   }
 
   function refresh(nodeEdit = false) {
@@ -257,7 +260,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if (!nextContext || nextContext.documentId !== context?.documentId) fonts.dispose();
     contextKey = key;
     cancelDesignSplit();clearSplitPreviewTimer();
-    if(nextContext?.revision!==context?.revision)for(const id of inputValues.keys())if(id.startsWith('split:'))inputValues.delete(id);
+    if(nextContext?.revision!==context?.revision){for(const id of inputValues.keys())if(id.startsWith('split:'))inputValues.delete(id);previewTabs.clear();headerStates.clear();designTabs.clear();lastRevealedSelection=null;}
     controller?.abort();
     controller = new AbortController();
     playbackRequest?.abort();
@@ -272,7 +275,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     screenNodes.clear();
     screenScenarios.clear();
     if (!sameScreen || !key) {
-      designTabs.clear();
+      designTabs.clear();lastRevealedSelection=null;
       showMode(false);
       resetView(design);
     } else {

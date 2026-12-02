@@ -508,6 +508,9 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             if (command.ExpectedRevision < 0) return new(Result("INVALID_REVISION"), null);
             if (state.Revision != command.ExpectedRevision) return new(Result("REVISION_CONFLICT"), null);
             if (!state.Document.ComponentDefinitions.Any(d => d.Id == command.DefinitionId)) return new(Result("COMPONENT_NOT_FOUND"), null);
+            if (state.Document.Nodes.Any(n => n.TabControl?.HeaderTemplate.DefinitionId == command.DefinitionId ||
+                    n.TabControl?.Tabs.Any(t => t.HeaderTemplate?.DefinitionId == command.DefinitionId) == true))
+                return new(Result("COMPONENT_IN_USE", explanation: "Reassign the tab header template before deleting this component."), null);
             if (command.Replacement is null && state.Document.ComponentInstances.Any(i => i.DefinitionId == command.DefinitionId))
                 return new(Result("COMPONENT_IN_USE", explanation: "Provide an explicit compatible replacement or detach every instance before deleting its definition."), null);
             var model = new ComponentModel(state.Document, state.Document.ComponentDefinitions, state.Document.ComponentInstances, state.Document.Tokens, state.Document.Assets.Select(a => a.Id).ToArray());

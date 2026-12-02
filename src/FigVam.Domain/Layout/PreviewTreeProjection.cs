@@ -152,7 +152,7 @@ public static class PreviewTreeProjection
             if (tabSelections?.TryGetValue(id, out var proposed) == true)
             {
                 var originalTab = tabs.Tabs.FirstOrDefault(t => map(t.ContentNodeId) == proposed);
-                if (originalTab is { Enabled: true }) active = originalTab.ContentNodeId;
+                if (originalTab is not null && (originalTab.Enabled || !expandComponents)) active = originalTab.ContentNodeId;
                 else if (proposed is null && TabControlSelection.CanSelect(tabs.Tabs, null)) active = null;
                 else diagnostics.Add(new("INVALID_TAB_SELECTION", id, "tabControl", "The requested tab is unavailable."));
             }
