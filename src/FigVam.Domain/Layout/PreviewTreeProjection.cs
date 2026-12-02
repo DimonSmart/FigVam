@@ -439,6 +439,8 @@ public static class PreviewTreeProjection
                 if (overrides.TryGetValue(occurrence, out var values))
                     node = node with { Properties = node.Properties.SetItems(values.Select(v =>
                         new KeyValuePair<string, NodePropertyValue>(v.Property, v.Value))) };
+                if (node.Kind == "NumericInput")
+                    return ProjectNumeric(node with { DataBindings = node.DataBindings.Clear() }, node.ControlTemplate, node.Id, original, level);
                 Add(node);
                 return node.Id;
             }

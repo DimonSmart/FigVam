@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using FigVam.Application.Documents;
+using FigVam.Domain.Components;
 using FigVam.Domain.Tokens;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -176,10 +177,11 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
     }
 
     [McpServerTool(Name = "get_screen_layout"), Description("Read computed bounds and layout diagnostics for Light (default) or Dark at the selected revision, including Split separator bounds and ratio limits.")]
-    public async Task<CallToolResult> GetScreenLayout(Guid screenId, int offset = 0, int limit = 50, long? revision = null, string theme = "Light", CancellationToken ct = default)
+    public async Task<CallToolResult> GetScreenLayout(Guid screenId, int offset = 0, int limit = 50, long? revision = null, string theme = "Light", Dictionary<Guid, double>? numericValues = null,
+        Dictionary<Guid, ControlVisualState>? controlPartStates = null, CancellationToken ct = default)
     {
         if (theme is not ("Light" or "Dark")) return Result("INVALID_THEME", null, "Theme must be Light or Dark.");
-        var r = await queries.ReadScreenLayoutAsync(Grant.DocumentId, new(screenId, revision, offset, limit, Theme: Enum.Parse<TokenTheme>(theme)), Actor, ct);
+        var r = await queries.ReadScreenLayoutAsync(Grant.DocumentId, new(screenId, revision, offset, limit, Theme: Enum.Parse<TokenTheme>(theme), NumericValues: numericValues, ControlPartStates: controlPartStates), Actor, ct);
         if (r.Response is null) return Result(r.Code, null);
         var response = JsonSerializer.SerializeToNode(r.Response, ResponseOptions)!.AsObject();
         response["theme"] = theme;
