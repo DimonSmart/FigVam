@@ -88,16 +88,16 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     var actor = new DocumentActor(grant.UserId) { Source = "MCP" };
                     var commandId = Guid.NewGuid();
                     resolved["commandId"] = commandId;
-                    T Request<T>() => resolved.Deserialize<T>(Options) ?? throw new JsonException("Invalid component arguments.");
+                    T Request<T>() where T : class => resolved.Deserialize<T>(Options) ?? throw new JsonException("Invalid component arguments.");
                     CommandResult result;
-                    var item = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED" };
+                    var componentItem = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED" };
                     switch (operation.Command)
                     {
                         case "create_component":
                             var definition = Request<AddComponentDefinitionRequest>();
                             result = await scope.Handler.HandleAsync(new AddComponentDefinitionCommand(grant.DocumentId, commandId,
                                 definition.ComponentId, definition.Name, definition.Description, definition.RootNodeId), actor, ct);
-                            item["componentId"] = definition.ComponentId;
+                            componentItem["componentId"] = definition.ComponentId;
                             break;
                         case "add_component_parameter":
                             var parameter = Request<AddComponentParameterRequest>();
@@ -105,14 +105,14 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                                 parameter.DefinitionId, new(parameter.ParameterId, parameter.Name, parameter.Type, parameter.DefaultValue,
                                     parameter.TokenType, parameter.EnumValues, parameter.TokenCategory, parameter.StyleType),
                                 parameter.NodeId, parameter.Property), actor, ct);
-                            item["parameterId"] = parameter.ParameterId;
+                            componentItem["parameterId"] = parameter.ParameterId;
                             break;
                         case "add_component_variant":
                             var variant = Request<AddComponentVariantRequest>();
                             result = await scope.Handler.HandleAsync(new AddComponentVariantCommand(grant.DocumentId, commandId,
                                 variant.DefinitionId, new(variant.VariantId, variant.Name, variant.Kind, variant.BaseVariantId,
                                     variant.ParameterChanges)), actor, ct);
-                            item["variantId"] = variant.VariantId;
+                            componentItem["variantId"] = variant.VariantId;
                             break;
                         case "set_component_parameter_default":
                             var defaultValue = Request<SetComponentParameterDefaultRequest>();
@@ -131,7 +131,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                             break;
                     }
                     if (!result.Accepted) return Fail(result.Code, result.Explanation ?? "Component edit rejected.", result.Property);
-                    prior.Add(operation.Id, item); results.Add(item);
+                    prior.Add(operation.Id, componentItem); results.Add(componentItem);
                     continue;
                 }
                 if (operation.Command == "create_default_control_template")
