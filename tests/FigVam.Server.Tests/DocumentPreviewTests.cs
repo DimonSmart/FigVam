@@ -2,6 +2,8 @@ using FigVam.Application.Connectors;
 using System.Text.Json;
 using FigVam.Application.Documents;
 using FigVam.Domain.Documents;
+using FigVam.Domain.Components;
+using FigVam.Domain.Layout;
 using FigVam.Domain.Preview;
 using FigVam.Domain.Tokens;
 using FigVam.Infrastructure.Documents;
@@ -57,6 +59,61 @@ public sealed class DocumentPreviewTests
         public PreviewScenario Scenario(Guid screen, Guid node, PreviewEvent @event, params PreviewAction[] actions) => new(Guid.NewGuid(), screen, node, @event, actions);
         public Task<DocumentPreviewResult> Create(DocumentStructure? document = null, PreviewSelection? selection = null) => new DocumentPreviewFactory(new Authorization(), new Reader(document ?? Document), new Profile(), new NoRemoteReader())
             .CreateAsync(Document.Id, 7, selection ?? Selection, new("viewer"));
+    }
+
+    [Fact]
+    public async Task TabInstancesReplayLocalScenariosAndDoNotShareSelection()
+    {
+        var library = Guid.NewGuid(); var screen = Guid.NewGuid(); var page = Guid.NewGuid();
+        var source = Guid.NewGuid(); var first = Guid.NewGuid(); var second = Guid.NewGuid();
+        var document = new DocumentStructure(Guid.NewGuid(), [new(page, [library, screen])],
+            [new(library, [], new(800, 600)), new(screen, [], new(800, 600))], []);
+        document = DocumentStructureEditor.AddNode(document, library, source, "TabControl");
+        var config = document.Nodes.Single(n => n.Id == source).TabControl!;
+        var button = Guid.NewGuid(); var input = Guid.NewGuid();
+        document = DocumentStructureEditor.AddNode(document, config.Tabs[0].ContentNodeId, button, "Button");
+        document = DocumentStructureEditor.AddNode(document, config.Tabs[1].ContentNodeId, input, "TextInput");
+        var component = new ComponentDefinition(Guid.NewGuid(), "Reusable Tabs", "", source, [], [], []);
+        document = document with
+        {
+            ComponentDefinitions = [.. document.ComponentDefinitions, component],
+            Scenarios = [
+                new(Guid.NewGuid(), library, source, PreviewEvent.Change, [new SetDemoValue(input, "Selected")]),
+                new(Guid.NewGuid(), library, button, PreviewEvent.Click, [new SetDemoValue(source, config.Tabs[1].ContentNodeId.ToString("D"))])
+            ]
+        };
+        foreach (var id in new[] { first, second })
+            document = DocumentStructureEditor.InsertComponentInstance(document, screen,
+                document.Screens.Single(s => s.Id == screen).ChildIds.Count,
+                new NodeStructure(id, "TabControl", []),
+                new ComponentInstance(id, component.Id, null, new Dictionary<Guid, ComponentValue>(), new Dictionary<Guid, IReadOnlyList<Guid>>()));
+        var profile = new VisualNodeProfile();
+        Assert.Empty(DocumentStructureValidator.Validate(document, profile));
+        var selection = new PreviewSelection(screen, null, null, TokenTheme.Light, new(800, 600));
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(document), profile, new NoRemoteReader());
+        var started = await factory.CreateAsync(document.Id, 7, selection, new("viewer"));
+        Assert.Equal("OK", started.Code);
+        var session = started.Preview!.Session;
+        var diagnostics = new List<LayoutDiagnostic>();
+        var projected = PreviewTreeProjection.Expand(document, screen, profile, null, TokenTheme.Light, diagnostics);
+        Assert.Empty(diagnostics);
+        var a = projected.Nodes.Single(n => n.Id == first).TabControl!;
+        var b = projected.Nodes.Single(n => n.Id == second).TabControl!;
+        Assert.NotEqual(a.Tabs[1].ContentNodeId, b.Tabs[1].ContentNodeId);
+        Assert.Same(session, session.SelectTab(first, a.DefaultTabId!.Value));
+        var changed = session.SelectTab(first, a.Tabs[1].ContentNodeId);
+        Assert.Equal(a.Tabs[1].ContentNodeId, changed.TabSelections()[first]);
+        Assert.DoesNotContain(second, changed.TabSelections().Keys);
+        Assert.Single(changed.Values.Where(v => v.Value == "Selected"));
+        Assert.Same(changed, changed.SelectTab(first, a.Tabs[1].ContentNodeId));
+        var firstContent = projected.Nodes.Single(n => n.Id == a.Tabs[0].ContentNodeId);
+        var firstButton = Assert.Single(projected.Nodes, n => firstContent.ChildIds.Contains(n.Id) && n.Kind == "Button").Id;
+        // The original button is only interactive in the active content of its occurrence.
+        Assert.Throws<InvalidOperationException>(() => changed.Trigger(firstButton, PreviewEvent.Click));
+        var programmatic = session.Trigger(firstButton, PreviewEvent.Click);
+        Assert.Equal(a.Tabs[1].ContentNodeId, programmatic.TabSelections()[first]);
+        Assert.DoesNotContain(programmatic.Values, v => v.Value == "Selected");
+        Assert.Empty(changed.Reset().Values);
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const number = value => ({ type: 'number', value });
 const text = value => ({ type: 'string', value });
@@ -19,9 +20,20 @@ export async function createTabGallery(baseUrl, bearer, fetcher = fetch) {
   const headers = { Authorization: 'Bearer '+bearer, 'Content-Type': 'application/json' };
   let revision = 0;
   async function send(path, method, data) {
-    const response = await fetcher(new URL(path, baseUrl), { method, headers, ...(data === undefined ? {} : {body: JSON.stringify(data)}) });
-    if (!response.ok) throw new Error(method+' '+path+' '+response.status+': '+await response.text());
-    return response.json();
+    const options = { method, headers, ...(data === undefined ? {} : {body: JSON.stringify(data)}) };
+    // A gallery uses more than the ordinary per-minute write allowance.
+    // Retry only rate-limit responses; reuse the same idempotency key.
+    for(let attempt=0;;attempt++){
+      const response = await fetcher(new URL(path, baseUrl), options);
+      if(response.status===429&&attempt<2){
+        await response.text();
+        const seconds=Number(response.headers.get('retry-after'));
+        await delay((seconds>0?seconds:60)*1000);
+        continue;
+      }
+      if (!response.ok) throw new Error(method+' '+path+' '+response.status+': '+await response.text());
+      return response.json();
+    }
   }
   async function command(name, data) {
     const result = await send(base.pathname+'/commands/'+name,'POST',{commandId:randomUUID(),...data});
