@@ -5,7 +5,7 @@ export interface LayoutBox { bounds: Bounds; clip?: Bounds | null; originX?: num
 export type NodeProperties = Record<string, NodePropertyValue | undefined>;
 export type PropertyDefinitions = Record<string, PropertyDefinition | undefined>;
 export interface TabHeader {controlId:string;tabId:string;title:string;enabled:boolean;selected:boolean;vertical:boolean}
-export interface CanvasTabs {tabs:{contentNodeId:string;title:string;enabled:boolean}[];defaultTabId:string|null}
+export type CanvasTabs = import('../api/schema.generated').components['schemas']['TabControlDefinition'];
 export interface CanvasNode { tabHeader?:TabHeader;tabControl?:CanvasTabs;templateVisual?:boolean;tabHeaderPanel?:boolean; id: string; parentId: string; kind: string; name?: string; childCount?:number; canContainChildren?:boolean; properties: NodeProperties }
 export interface CanvasKind { properties: PropertyDefinitions; semanticRole: string; canContainChildren: boolean; previewEvents: number[] }
 export interface CanvasModel {

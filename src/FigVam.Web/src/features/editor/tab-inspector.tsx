@@ -1,0 +1,83 @@
+import { useEffect,useState } from 'react';
+import { Button } from '../../ui/Button';
+import { array,requiredRecord,text,errorMessage,page } from '../../api/decode';
+import type { ApiClient } from '../../api/api-client';
+import type { CanvasTabs } from '../../canvas/canvas-model';
+import type { NodeEdit } from './node-command';
+import type { components } from '../../api/schema.generated';
+type Schema=components['schemas'];
+type Assignment=Schema['ControlTemplateAssignment'];
+type Item=Schema['TabItem'];
+type Parameter=Schema['ComponentParameter'];
+type Value=Schema['ComponentValue'];
+type Definition={id:string;name:string;parameters:Parameter[];variants:{id:string;name:string}[]};
+export interface TabInspectorProps{nodeId:string;config:CanvasTabs;documentId:string;revision:number;request:ApiClient;blocked:boolean;apply(operations:NodeEdit[]):boolean}
+const states=[['Default',0],['Hover',1],['Pressed',2],['Focused',4],['Selected',8],['Disabled',16],['Selected + Hover',9],['Selected + Pressed',10],['Selected + Focused',12]] as const;
+function valueText(value:Value|undefined){if(!value)return '';if('value' in value)return String(value.value);if('assetId' in value)return value.assetId;if('tokenId' in value)return value.tokenId;if('styleId' in value)return value.styleId;return '';}
+function TemplateEditor({assignment,definitions,change,blocked}:{assignment:Assignment;definitions:Definition[];change(a:Assignment):void;blocked:boolean}){
+  const definition=definitions.find(d=>d.id===assignment.definitionId);
+  return <div className="node-property">
+    <label>HeaderTemplate <select disabled={blocked} value={assignment.definitionId} onChange={e=>change({definitionId:e.target.value,contextBindings:{},stateVariants:[]})}>
+      {!definition&&<option value={assignment.definitionId}>{assignment.definitionId}</option>}{definitions.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}
+    </select></label>
+    {definition?.parameters.map(p=>{
+      const choices=p.type===0?['Id','Title']:p.type===3?['Index']:p.type===2?['Selected','Enabled']:[];
+      return <label key={p.id}>{p.name} <select disabled={blocked} value={assignment.contextBindings[p.id]??''} onChange={e=>{const bindings={...assignment.contextBindings};if(e.target.value)bindings[p.id]=e.target.value;else delete bindings[p.id];change({...assignment,contextBindings:bindings});}}><option value="">Значение параметра</option>{choices.map(v=><option key={v}>{v}</option>)}</select></label>;
+    })}
+    {definition&&states.map(([label,state])=><label key={state}>{label} <select disabled={blocked} value={assignment.stateVariants.find(v=>v.state===state)?.variantId??''} onChange={e=>change({...assignment,stateVariants:[...assignment.stateVariants.filter(v=>v.state!==state),...(e.target.value?[{state,variantId:e.target.value}]:[])]})}><option value="">Fallback</option>{definition.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>)}
+  </div>;
+}
+function ParameterEditor({item,assignment,definitions,change,blocked}:{item:Item;assignment:Assignment;definitions:Definition[];change(i:Item):void;blocked:boolean}){
+  const definition=definitions.find(d=>d.id===assignment.definitionId);
+  return <>{definition?.parameters.filter(p=>!assignment.contextBindings[p.id]).map(p=>{
+    const value=item.headerParameters?.[p.id],raw=valueText(value??p.defaultValue);
+    function save(v:Value|undefined){const values={...item.headerParameters};if(v)values[p.id]=v;else delete values[p.id];change({...item,headerParameters:values});}
+    return <div className="node-property" key={p.id}><label>{p.name}
+      {p.type===2?<select disabled={blocked} value={raw} onChange={e=>save({valueType:'bool',value:e.target.value==='true'})}><option>true</option><option>false</option></select>:p.type===5?<select disabled={blocked} value={raw} onChange={e=>save({valueType:'enum',value:e.target.value})}>{p.enumValues?.map(v=><option key={v}>{v}</option>)}</select>:
+        <input key={raw} defaultValue={raw} disabled={blocked} type={p.type===3?'number':'text'} onBlur={e=>{const v=e.target.value;if(v===raw)return;switch(p.type){case 0:save({valueType:'text',value:v});break;case 1:save({valueType:'asset',assetId:v});break;case 3:if(v.trim()&&Number.isFinite(Number(v)))save({valueType:'number',value:Number(v)});break;case 4:save({valueType:'token',tokenId:v});break;case 6:save({valueType:'style',styleId:v});break;}}}/>}
+      </label>{value&&<Button type="button" disabled={blocked} onClick={()=>save(undefined)}>Сбросить</Button>}</div>;
+  })}</>;
+}
+export function TabInspector({nodeId,config,documentId,revision,request,blocked,apply}:TabInspectorProps){
+  const [definitions,setDefinitions]=useState<Definition[]>([]),[error,setError]=useState(''),[selected,setSelected]=useState<string|null>(null);
+  useEffect(()=>{
+    const controller=new AbortController();let cancelled=false;
+    async function load(){
+      const path='/api/v1/documents/'+encodeURIComponent(documentId)+'/components';
+      const list:Definition[]=[];let offset=0;
+      do{
+        const data=page(await request(path+'?'+new URLSearchParams({revision:String(revision),offset:String(offset),limit:'100'}),{},controller.signal),v=>requiredRecord(v));
+        for(const v of data.items){
+          const id=text(v.id),d=requiredRecord(requiredRecord(await request(path+'/'+encodeURIComponent(id)+'?revision='+revision,{},controller.signal)).component);
+          list.push({id,name:text(d.name),parameters:array(d.parameters,p=>requiredRecord(p) as unknown as Parameter),variants:array(d.variants,v=>{const x=requiredRecord(v);return{id:text(x.id),name:text(x.name)}})});
+        }
+        offset+=data.items.length;if(offset>=data.total||!data.items.length)break;
+      }while(!controller.signal.aborted);
+      if(!cancelled)setDefinitions(list);
+    }
+    void load().catch(e=>{if(!cancelled)setError(errorMessage(e));});
+    return()=>{cancelled=true;controller.abort();};
+  },[documentId,revision,request]);
+  const save=(value:CanvasTabs)=>apply([{action:'set-tab-control',nodeId,tabControl:value}]);
+  const change=(item:Item)=>save({...config,tabs:config.tabs.map(t=>t.contentNodeId===item.contentNodeId?item:t)});
+  const item=config.tabs.find(t=>t.contentNodeId===selected);
+  const move=(index:number,delta:number)=>{const next=[...config.tabs];const from=next[index],to=next[index+delta];if(from&&to){next[index]=to;next[index+delta]=from;save({...config,tabs:next});}};
+  return <fieldset disabled={blocked}><legend>TabControl</legend>
+    <label>Положение <select value={config.placement} onChange={e=>save({...config,placement:Number(e.target.value)})}>{['Top','Bottom','Left','Right'].map((p,i)=><option key={p} value={i}>{p}</option>)}</select></label>
+    <label>Активная по умолчанию <select value={config.defaultTabId??''} onChange={e=>save({...config,defaultTabId:e.target.value||null})}>{!config.tabs.some(t=>t.enabled)&&<option value="">Нет</option>}{config.tabs.filter(t=>t.enabled).map(t=><option key={t.contentNodeId} value={t.contentNodeId}>{t.title}</option>)}</select></label>
+    {config.tabs.map((t,i)=><div className="node-property" key={t.contentNodeId}>
+      <input aria-label={'Название вкладки '+(i+1)} key={t.title} defaultValue={t.title} onBlur={e=>{const title=e.target.value.trim();if(title&&title!==t.title)change({...t,title});}}/>
+      <label><input type="checkbox" checked={t.enabled??true} onChange={e=>change({...t,enabled:e.target.checked})}/>Доступна</label>
+      <Button type="button" disabled={i===0} onClick={()=>move(i,-1)}>↑</Button><Button type="button" disabled={i===config.tabs.length-1} onClick={()=>move(i,1)}>↓</Button>
+      <Button type="button" onClick={()=>setSelected(selected===t.contentNodeId?null:t.contentNodeId)}>Параметры</Button>
+      <Button type="button" onClick={()=>apply([{action:'delete',nodeId:t.contentNodeId}])}>Удалить</Button>
+    </div>)}
+    <Button type="button" onClick={()=>apply([{action:'add',nodeId:crypto.randomUUID(),parentId:nodeId,kind:'Frame',name:'Tab '+(config.tabs.length+1)}])}>Добавить вкладку</Button>
+    <details><summary>Общий шаблон заголовков</summary><TemplateEditor assignment={config.headerTemplate} definitions={definitions} change={headerTemplate=>save({...config,headerTemplate,tabs:config.tabs.map(t=>t.headerTemplate?t:{...t,headerParameters:null})})} blocked={blocked}/></details>
+    {item&&<details open><summary>{item.title}: оформление</summary><label><input type="checkbox" checked={!!item.headerTemplate} onChange={e=>change({...item,headerTemplate:e.target.checked?config.headerTemplate:null,headerParameters:null})}/>Свой шаблон</label>
+      {item.headerTemplate&&<TemplateEditor assignment={item.headerTemplate} definitions={definitions} change={headerTemplate=>change({...item,headerTemplate,headerParameters:null})} blocked={blocked}/>}
+      <ParameterEditor item={item} assignment={item.headerTemplate??config.headerTemplate} definitions={definitions} change={change} blocked={blocked}/>
+    </details>}
+    {error&&<p role="alert">{error}</p>}
+  </fieldset>;
+}
