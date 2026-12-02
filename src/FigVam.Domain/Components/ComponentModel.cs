@@ -297,18 +297,7 @@ public static class ComponentOperations
     {
         var instance = model.Instances.Single(i => i.NodeId == nodeId);
         var definition = model.Definitions.Single(d => d.Id == instance.DefinitionId);
-        var values = definition.Parameters.ToDictionary(p => p.Id, p => p.DefaultValue);
-        var chain = new Stack<ComponentVariant>();
-        var variantId = instance.VariantId;
-        while (variantId is Guid id)
-        {
-            var variant = definition.Variants.Single(v => v.Id == id);
-            chain.Push(variant);
-            variantId = variant.BaseVariantId;
-        }
-        foreach (var variant in chain)
-            foreach (var (id, value) in variant.ParameterChanges) values[id] = value;
-        foreach (var (id, value) in instance.ParameterOverrides) values[id] = value;
+        var values = ResolveParameters(definition, instance.VariantId, instance.ParameterOverrides);
         var definitionNodes = ComponentPropertyBindings.Resolve(model.Structure, definition, values);
         var nodes = model.Structure.Nodes.ToDictionary(n => n.Id);
         var supplied = instance.SlotContent.Values.SelectMany(c => c)
@@ -322,6 +311,24 @@ public static class ComponentOperations
         return new(instance.NodeId, definition.Id, values,
             instance.SlotContent.ToDictionary(p => p.Key, p => (IReadOnlyList<Guid>)p.Value.ToArray()),
             resolvedNodes);
+    }
+
+    internal static IReadOnlyDictionary<Guid, ComponentValue> ResolveParameters(ComponentDefinition definition,
+        Guid? selectedVariantId, IReadOnlyDictionary<Guid, ComponentValue> overrides)
+    {
+        var values = definition.Parameters.ToDictionary(p => p.Id, p => p.DefaultValue);
+        var chain = new Stack<ComponentVariant>();
+        var variantId = selectedVariantId;
+        while (variantId is Guid id)
+        {
+            var variant = definition.Variants.Single(v => v.Id == id);
+            chain.Push(variant);
+            variantId = variant.BaseVariantId;
+        }
+        foreach (var variant in chain)
+            foreach (var (id, value) in variant.ParameterChanges) values[id] = value;
+        foreach (var (id, value) in overrides) values[id] = value;
+        return values;
     }
 
     public static IReadOnlyList<Guid> FindUsages(ComponentModel model, Guid definitionId) =>
