@@ -184,7 +184,7 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
                     if (code != "ACCEPTED") return new BatchExecution(code, marker);
                     continue;
                 }
-                if (op.Action is "group" or "ungroup" or "convert-group" or "duplicate-group")
+                if (op.Action is "group" or "ungroup" or "convert-group" or "duplicate-group" or "duplicate-tab" or "duplicate-tab-control")
                 {
                     var code = scope.ApplyGroupEdit(op.Action, op.NodeId, op.NodeIds);
                     if (code != "ACCEPTED") return new BatchExecution(code, marker);

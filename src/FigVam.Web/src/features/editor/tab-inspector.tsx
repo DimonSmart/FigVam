@@ -70,12 +70,14 @@ export function TabInspector({nodeId,config,documentId,revision,request,blocked,
       <label><input type="checkbox" checked={t.enabled??true} onChange={e=>change({...t,enabled:e.target.checked})}/>Доступна</label>
       <Button type="button" disabled={i===0} onClick={()=>move(i,-1)}>↑</Button><Button type="button" disabled={i===config.tabs.length-1} onClick={()=>move(i,1)}>↓</Button>
       <Button type="button" onClick={()=>setSelected(selected===t.contentNodeId?null:t.contentNodeId)}>Параметры</Button>
+      <Button type="button" onClick={()=>apply([{action:'duplicate-tab',nodeId:crypto.randomUUID(),nodeIds:[t.contentNodeId]}])}>Копировать</Button>
       <Button type="button" onClick={()=>apply([{action:'delete',nodeId:t.contentNodeId}])}>Удалить</Button>
     </div>)}
     <Button type="button" onClick={()=>apply([{action:'add',nodeId:crypto.randomUUID(),parentId:nodeId,kind:'Frame',name:'Tab '+(config.tabs.length+1)}])}>Добавить вкладку</Button>
-    <details><summary>Общий шаблон заголовков</summary><TemplateEditor assignment={config.headerTemplate} definitions={definitions} change={headerTemplate=>save({...config,headerTemplate,tabs:config.tabs.map(t=>t.headerTemplate?t:{...t,headerParameters:null})})} blocked={blocked}/></details>
+    <Button type="button" onClick={()=>apply([{action:'duplicate-tab-control',nodeId:crypto.randomUUID(),nodeIds:[nodeId]}])}>Копировать TabControl</Button>
+    <details><summary>Общий шаблон заголовков</summary><TemplateEditor assignment={config.headerTemplate} definitions={definitions} change={headerTemplate=>save({...config,headerTemplate,tabs:config.tabs.map(t=>t.headerTemplate||headerTemplate.definitionId===config.headerTemplate.definitionId?t:{...t,headerParameters:null})})} blocked={blocked}/></details>
     {item&&<details open><summary>{item.title}: оформление</summary><label><input type="checkbox" checked={!!item.headerTemplate} onChange={e=>change({...item,headerTemplate:e.target.checked?config.headerTemplate:null,headerParameters:null})}/>Свой шаблон</label>
-      {item.headerTemplate&&<TemplateEditor assignment={item.headerTemplate} definitions={definitions} change={headerTemplate=>change({...item,headerTemplate,headerParameters:null})} blocked={blocked}/>}
+      {item.headerTemplate&&<TemplateEditor assignment={item.headerTemplate} definitions={definitions} change={headerTemplate=>change({...item,headerTemplate,headerParameters:headerTemplate.definitionId===item.headerTemplate?.definitionId?item.headerParameters:null})} blocked={blocked}/>}
       <ParameterEditor item={item} assignment={item.headerTemplate??config.headerTemplate} definitions={definitions} change={change} blocked={blocked}/>
     </details>}
     {error&&<p role="alert">{error}</p>}

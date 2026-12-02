@@ -230,8 +230,10 @@ public static class PreviewTreeProjection
                 if (tabs.Placement is TabHeaderPlacement.Bottom or TabHeaderPlacement.Right) children.Insert(0, contentId);
                 else children.Add(contentId);
             }
-            var properties = effective.Properties.Where(p => profile.GetProperty("Frame", p.Key) is not null)
-                .ToImmutableSortedDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal)
+            var defaults = profile.Kinds.Single(k => k.Kind == "TabControl").Properties
+                .Where(p => profile.GetProperty("Frame", p.Key) is not null && p.Value.DefaultValue is not null)
+                .ToImmutableSortedDictionary(p => p.Key, p => p.Value.DefaultValue!, StringComparer.Ordinal);
+            var properties = defaults.SetItems(effective.Properties.Where(p => profile.GetProperty("Frame", p.Key) is not null))
                 .SetItem("layout", new NodeEnumValue(horizontal ? "Vertical" : "Horizontal"))
                 .SetItem("overflow", new NodeEnumValue("Clip"));
             Add(effective with { Id = id, Kind = "Frame", ChildIds = children, Properties = properties,

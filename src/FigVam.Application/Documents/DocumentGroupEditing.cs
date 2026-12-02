@@ -20,7 +20,7 @@ public static class DocumentGroupEditing
             .Concat(document.Nodes.Select(n => (n.Id, n.ChildIds)))
             .SelectMany(p => p.ChildIds.Select(id => (Child: id, Parent: p.Id)))
             .ToDictionary(p => p.Child, p => p.Parent);
-        if (action == "duplicate-group") return Duplicate(document, profile, groupId, nodeIds, nodes, parents);
+        if (action is "duplicate-group" or "duplicate-tab" or "duplicate-tab-control") return Duplicate(document, profile, groupId, nodeIds, nodes, parents, action);
         bool grouping = action == "group";
         if (grouping)
         {
@@ -266,10 +266,12 @@ public static class DocumentGroupEditing
     }
 
     private static Outcome Duplicate(DocumentStructure document, INodeProfile profile, Guid newId,
-        IReadOnlyList<Guid>? sources, Dictionary<Guid, NodeStructure> nodes, Dictionary<Guid, Guid> parents)
+        IReadOnlyList<Guid>? sources, Dictionary<Guid, NodeStructure> nodes, Dictionary<Guid, Guid> parents, string action)
     {
         if (sources is not { Count: 1 } || !nodes.TryGetValue(sources[0], out var source) ||
-            source.Kind != "Group" || !parents.TryGetValue(source.Id, out var parentId))
+            !parents.TryGetValue(source.Id, out var parentId) ||
+            (action == "duplicate-group" ? source.Kind != "Group" : action == "duplicate-tab-control" ? source.Kind != "TabControl" :
+                !nodes.TryGetValue(parentId, out var tabParent) || tabParent.TabControl?.Tabs.Any(t => t.ContentNodeId == source.Id) != true))
             return new("INVALID_REQUEST");
         if (nodes.ContainsKey(newId)) return new("DUPLICATE_ID");
         var screenId = parentId;
@@ -292,6 +294,7 @@ public static class DocumentGroupEditing
             Id = Local(n.Id),
             SemanticKey = null,
             ChildIds = n.ChildIds.Select(Local).ToArray(),
+            TabControl = TabControlDocument.Remap(n.TabControl, Local),
             Repeater = n.Repeater is null ? null : n.Repeater with
             {
                 TemplateNodeId = Local(n.Repeater.TemplateNodeId),
@@ -324,6 +327,16 @@ public static class DocumentGroupEditing
             ComponentInstances = [.. document.ComponentInstances, .. instances],
             Scenarios = [.. document.Scenarios, .. scenarios]
         };
+        next = TabControlDocument.Reconcile(next);
+        if (action == "duplicate-tab" && nodes[parentId].TabControl is { } originalTabs)
+        {
+            var originalTab = originalTabs.Tabs.Single(t => t.ContentNodeId == source.Id);
+            var owner = next.Nodes.Single(n => n.Id == parentId).TabControl!;
+            next = TabControlDocument.SetDefinition(next, parentId, owner with
+            {
+                Tabs = owner.Tabs.Select(t => t.ContentNodeId == newId ? originalTab with { ContentNodeId = newId, Title = originalTab.Title + " (copy)" } : t).ToArray()
+            });
+        }
         return Validate(next, profile);
     }
 

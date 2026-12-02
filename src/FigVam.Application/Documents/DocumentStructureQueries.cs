@@ -125,7 +125,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 if (reachable.Add(pendingId) && byId.TryGetValue(pendingId, out var pendingNode))
                     foreach (var child in pendingNode.ChildIds) pending.Push(child);
             foreach (var id in splitRatios.Keys)
-                if (!reachable.Contains(id) || !byId.TryGetValue(id, out var node) ||
+                if (!reachable.Contains(id) && query.TabSelections is { Count: > 0 }) continue;
+                else if (!reachable.Contains(id) || !byId.TryGetValue(id, out var node) ||
                     node.Kind != "Frame" || node.Properties.GetValueOrDefault("layout") is not NodeEnumValue { Value: "Split" })
                     return new("INVALID_QUERY");
             document = document with
@@ -135,6 +136,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             };
             foreach (var (id, ratio) in splitRatios)
             {
+                if (!reachable.Contains(id)) continue;
                 if (!overrides.TryGetValue(id, out var values)) overrides[id] = values = new(StringComparer.Ordinal);
                 values["splitRatio"] = new NodeNumberValue(ratio);
             }

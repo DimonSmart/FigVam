@@ -86,7 +86,8 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                 do
                 {
                     var page = await queries.ReadScreenLayoutAsync(grant.DocumentId, new(id, revision, boxes.Count, 100,
-                        dimensions, index == 0 ? session.Selection.VariantId : null, session.Selection.DatasetId, theme), actor, token);
+                        dimensions, index == 0 ? session.Selection.VariantId : null, session.Selection.DatasetId, theme)
+                    { TabSelections = values.Where(p => Guid.TryParse(p.Value, out _)).Take(64).ToDictionary(p => p.Key, p => (Guid?)Guid.Parse(p.Value!)) }, actor, token);
                     if (page.Response is not { } response) return new(page.Code);
                     boxes.AddRange(response.Boxes);
                     overrides.AddRange(response.Overrides ?? []);
