@@ -254,8 +254,10 @@ function constrainScroll(event: Event) {
 export function renderScreen(model: RenderModel, options: RenderOptions) {
   const { screen, nodes, boxes, overrides, kinds, tokens, theme, assets } = model;
   const activeTabHeaders = new Map<string, CanvasNode>();
+  const numericVisuals = new Set<string>();
   for (const node of nodes.values()) {
     if (node.tabHeader?.selected) activeTabHeaders.set(node.tabHeader.tabId, node);
+    if (node.numericTemplateOwner || node.templateVisual && numericVisuals.has(node.parentId)) numericVisuals.add(node.id);
   }
   const root = document.createDocumentFragment();
   const elements = new Map<string, DocumentFragment | HTMLElement>([[screen, root]]);
@@ -569,7 +571,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       childHost.style.overflowX = horizontal ? axisOverflow : 'hidden';
       childHost.style.overflowY = vertical ? axisOverflow : 'hidden';
       childHost.style.pointerEvents = 'auto';
-      childHost.tabIndex = node.tabHeaderPanel ? -1 : 0;
+      childHost.tabIndex = node.templateVisual ? -1 : 0;
       childHost.setAttribute('aria-label', node.name || 'Scroll container');
       childHost.dataset.scrollbarVisibility = String(visibility ?? 'Auto');
       const origin = origins.get(id);
@@ -584,7 +586,11 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       wrapper.dataset.templateVisual = '';
       surface.inert = true;
       surface.style.pointerEvents = 'none';
-      if (!node.tabHeaderPanel) { childHost.inert = true; wrapper.style.pointerEvents = 'none'; }
+      if (!node.tabHeaderPanel) {
+        childHost.inert = !numericVisuals.has(id) || !!node.numericPart;
+        childHost.style.pointerEvents='none';
+        wrapper.style.pointerEvents = 'none';
+      }
     }
     if (node.numericTemplateOwner) {
       wrapper.dataset.control='NumericInput';
@@ -602,11 +608,12 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
           state:flags=>options.setNumericState?.(part.stateKey,flags),
           trigger:event=>options.trigger?.(part.controlId,event)};
         if(part.role==='ValueEditor'&&surface instanceof HTMLInputElement){
-          surface.inert=false;surface.style.pointerEvents='auto';surface.disabled=!part.enabled;
+          surface.inert=staticClip&&!intersects(box);surface.style.pointerEvents='auto';surface.disabled=!part.enabled;
           bindNumericPart(surface,interaction);
         }else{
           wrapper.setAttribute('role','button');wrapper.setAttribute('aria-label',part.role);
           wrapper.tabIndex=part.enabled?0:-1;wrapper.style.cursor=part.enabled?'pointer':'default';
+          if(staticClip&&!intersects(box))wrapper.inert=true;
           bindNumericPart(wrapper,interaction);
         }
       }
@@ -646,7 +653,8 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       handle.setAttribute('aria-valuemin',String((box.splitMinimumRatio??0)*100));
       handle.setAttribute('aria-valuemax',String((box.splitMaximumRatio??1)*100));
       handle.setAttribute('aria-valuenow',String((box.splitActualRatio??0.5)*100));
-      if (options.preview && options.setSplit) {
+      if (node.templateVisual) {handle.inert=true;handle.style.pointerEvents='none';}
+      if (options.preview && !node.templateVisual && options.setSplit) {
         handle.tabIndex=0;
         const change=options.setSplit;
         const stored=value('splitRatio');

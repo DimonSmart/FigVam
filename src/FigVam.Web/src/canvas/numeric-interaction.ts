@@ -24,33 +24,37 @@ export function bindNumericPart(node:HTMLElement,interaction:NumericInteraction|
   bindings.set(node,interaction);
   if(installed.has(node))return;
   installed.add(node);
-  let hover=false,pressed=false,focused=false,invalid=false,edited=false;
-  const report=()=>bindings.get(node)?.state((hover?1:0)|(pressed?2:0)|(focused?4:0)|(invalid?32:0));
+  let hover=false,pressed=false,focused=false,edited=false;
+  let committed=interaction.read();
+  const invalid=()=>{const b=bindings.get(node);return !!b&&node instanceof HTMLInputElement&&!validNumeric(node.valueAsNumber,b.part);};
+  const report=()=>bindings.get(node)?.state((hover?1:0)|(pressed?2:0)|(focused?4:0)|(invalid()?32:0));
   const step=(direction:1|-1)=>{
     const b=bindings.get(node);if(!b?.part.enabled)return;
     const next=nextNumeric(b.read(),b.part,direction);if(next===null)return;
-    invalid=false;edited=false;b.draft(undefined);b.change(next);b.trigger(1);report();
+    edited=false;committed=next;b.draft(undefined);
+    if(node instanceof HTMLInputElement)node.value=String(next);
+    b.change(next);b.trigger(1);report();
   };
   node.addEventListener('pointerenter',()=>{hover=true;report();});
   node.addEventListener('pointerleave',()=>{hover=false;pressed=false;report();});
   node.addEventListener('pointerdown',e=>{if(e.button===0){pressed=true;report();}e.stopPropagation();});
   node.addEventListener('pointerup',()=>{pressed=false;report();});
   node.addEventListener('pointercancel',()=>{pressed=false;report();});
-  node.addEventListener('focus',()=>{focused=true;report();});
+  node.addEventListener('focus',()=>{focused=true;if(!edited)committed=bindings.get(node)?.read()??committed;report();});
   node.addEventListener('blur',()=>{focused=false;report();});
   if(node instanceof HTMLInputElement){
     node.addEventListener('input',()=>{
       const b=bindings.get(node);if(!b?.part.enabled)return;
       const n=node.valueAsNumber;
-      invalid=!validNumeric(n,b.part);b.draft(node.value);node.setAttribute('aria-invalid',String(invalid));
-      if(!invalid&&n!==b.read()){edited=true;b.change(n);}
+      const bad=invalid();b.draft(node.value);node.setAttribute('aria-invalid',String(bad));
+      if(!bad){edited=n!==committed;if(n!==b.read())b.change(n);}
       report();
     });
-    node.addEventListener('change',()=>{const b=bindings.get(node);if(b?.part.enabled&&!invalid&&edited){edited=false;b.trigger(1);}});
+    node.addEventListener('change',()=>{const b=bindings.get(node);if(b?.part.enabled&&!invalid()&&edited){edited=false;committed=node.valueAsNumber;b.trigger(1);}});
     node.addEventListener('keydown',e=>{
       const b=bindings.get(node);if(!b?.part.enabled||e.isComposing)return;
       if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();e.stopPropagation();step(e.key==='ArrowUp'?1:-1);}
-      else if(e.key==='Enter'&&validNumeric(node.valueAsNumber,b.part)){e.preventDefault();e.stopPropagation();if(edited){edited=false;b.trigger(1);}b.trigger(4);}
+      else if(e.key==='Enter'&&validNumeric(node.valueAsNumber,b.part)){e.preventDefault();e.stopPropagation();b.trigger(4);}
     });
   }else{
     const activate=()=>{const b=bindings.get(node);if(b)step(b.part.role==='Increment'?1:-1);};

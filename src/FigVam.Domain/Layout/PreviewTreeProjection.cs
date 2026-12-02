@@ -444,7 +444,7 @@ public static class PreviewTreeProjection
     {
         "x", "y", "width", "height", "widthMode", "heightMode", "minWidth", "maxWidth", "minHeight", "maxHeight",
         "widthWeight", "heightWeight", "positionMode", "horizontalConstraint", "verticalConstraint", "rightOffset", "bottomOffset",
-        "gridRow", "gridColumn", "gridRowSpan", "gridColumnSpan", "rotation", "transformScale", "visible", "opacity", "locked"
+        "gridRow", "gridColumn", "gridRowSpan", "gridColumnSpan", "rotation", "transformScale", "visible", "opacity", "editorLocked"
     };
 
     private sealed class ProjectionLimit : Exception { }

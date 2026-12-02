@@ -315,6 +315,13 @@ public sealed class PreviewSession
         return new(definition, initial, next, history);
     }
 
+    public PreviewSession WithNumericInput(Guid nodeId, double value)
+    {
+        if (definition.ValueKinds.GetValueOrDefault(nodeId) != PreviewValueKind.Number || !double.IsFinite(value))
+            throw new InvalidOperationException("The input target must accept a finite number.");
+        return WithInput(nodeId, PreviewDemoValues.Serialize(new PreviewNumberValue(value)));
+    }
+
     // A real tab selection is one typed session event. Re-selecting the active tab
     // must not run Change again. Programmatic SetDemoValue does not recursively dispatch events.
     public PreviewSession SelectTab(Guid nodeId, Guid tabId)

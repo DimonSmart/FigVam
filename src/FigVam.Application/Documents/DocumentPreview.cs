@@ -8,7 +8,7 @@ public sealed record DocumentPreview(Guid DocumentId, long Revision, PreviewSess
     [property: System.Text.Json.Serialization.JsonIgnore] DocumentPreviewData Data);
 public sealed record DocumentPreviewResult(string Code, DocumentPreview? Preview = null,
     IReadOnlyList<StructureError>? DocumentDiagnostics = null, IReadOnlyList<PreviewDiagnostic>? PreviewDiagnostics = null);
-public sealed record PreviewTrigger(Guid NodeId, PreviewEvent Event, Guid? TabId = null);
+public sealed record PreviewTrigger(Guid NodeId, PreviewEvent Event, Guid? TabId = null, double? NumericValue = null);
 
 public interface IDocumentPreviewFactory
 {
@@ -25,7 +25,8 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
     {
         if (selection is null || triggers is null || triggers.Count > 128 ||
             triggers.Any(trigger => trigger is null || trigger.NodeId == Guid.Empty || !Enum.IsDefined(trigger.Event) ||
-                trigger.TabId is { } tab && (tab == Guid.Empty || trigger.Event != PreviewEvent.Change)))
+                trigger.TabId is { } tab && (tab == Guid.Empty || trigger.Event != PreviewEvent.Change) ||
+                 trigger.NumericValue is { } number && (!double.IsFinite(number) || trigger.TabId is not null || trigger.Event is not (PreviewEvent.Change or PreviewEvent.Submit))))
             return new("INVALID_PREVIEW_REQUEST");
         var result = await CreateAsync(documentId, revision, selection, actor, cancellationToken);
         if (result.Preview is not { } preview)
@@ -36,6 +37,8 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             foreach (var trigger in triggers)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (trigger.NumericValue is { } number)
+                    session = session.WithNumericInput(trigger.NodeId, number);
                 session = trigger.TabId is Guid tabId ? session.SelectTab(trigger.NodeId, tabId) : session.Trigger(trigger.NodeId, trigger.Event);
                 if (session.Overlays.Count > 32) return new("PREVIEW_OVERLAY_LIMIT");
             }

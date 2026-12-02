@@ -60,7 +60,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   const previewTabs=new Map<string,string>();
   const headerStates=new Map<string,number>();
   const numericPartStates=new Map<string,number>(),numericDrafts=new Map<string,string>();
-  const numericOwners=new Set<string>();
+  const numericOwners=new Set<string>(),numericEditorStates=new Map<string,string>();
   const guid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   function tabParameters(previewMode:boolean):Query {
     const values=previewMode?Object.fromEntries(Object.entries(playback?.values??{}).filter(([,v])=>v===null||typeof v==='string'&&guid.test(v))):{};
@@ -70,6 +70,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(!previewMode)return {};
     const values:Record<string,number>={};
     for(const id of numericOwners){
+      if(Object.keys(values).length>=128)break;
       const raw=inputValues.get(id)??playback?.values[id];
       if((typeof raw==='number'||typeof raw==='string'&&raw.trim())&&Number.isFinite(Number(raw)))values[id]=Number(raw);
     }
@@ -230,7 +231,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       playbackRequest = null;
       playback = null;
       triggers = [];
-      inputValues.clear();previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();
+      inputValues.clear();previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
       resetView(preview);
     }
   }
@@ -271,7 +272,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if (!nextContext || nextContext.documentId !== context?.documentId) fonts.dispose();
     contextKey = key;
     cancelDesignSplit();clearSplitPreviewTimer();
-    if(nextContext?.revision!==context?.revision){for(const id of inputValues.keys())if(id.startsWith('split:'))inputValues.delete(id);previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();designTabs.clear();lastRevealedSelection=null;}
+    if(nextContext?.revision!==context?.revision){for(const id of inputValues.keys())if(id.startsWith('split:'))inputValues.delete(id);previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();designTabs.clear();lastRevealedSelection=null;}
     controller?.abort();
     controller = new AbortController();
     playbackRequest?.abort();
@@ -483,13 +484,13 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           diagnostics.add(`${name} · ${item.property}: ${item.message} (${item.code})`);
         }
         if (!boxes.has(screen)) continue;
-        if(previewMode)for(const n of model.orderedNodes)if(n.numericPart)numericOwners.add(n.numericPart.controlId);
+        if(previewMode)for(const n of model.orderedNodes)if(n.numericPart){numericOwners.add(n.numericPart.controlId);if(n.numericPart.role==='ValueEditor')numericEditorStates.set(n.numericPart.controlId,n.numericPart.stateKey);}
         const drawing = renderScreen({ ...(previewMode ? model : projected(model)), theme }, {
           preview: previewMode, trigger: (id, event) => acceptsInteraction() && trigger(id, event, model.orderedNodes.some(n=>n.tabControl||n.numericTemplateOwner)&&!model.sourceNodes.some(n=>n.id===id)),
           getDemo: previewMode ? displayDemo : undefined,
           setDemo: (id, value) => { if (acceptsInteraction()) inputValues.set(id, value); },
           getNumericDraft:id=>numericDrafts.get(id),
-          setNumericDraft:(id,value)=>{if(!acceptsInteraction())return;if(value===undefined)numericDrafts.delete(id);else numericDrafts.set(id,value);},
+          setNumericDraft:(id,value)=>{if(!acceptsInteraction())return;if(value===undefined){numericDrafts.delete(id);const key=numericEditorStates.get(id);if(key){const flags=(numericPartStates.get(key)??0)&~32;if(flags)numericPartStates.set(key,flags);else numericPartStates.delete(key);}}else numericDrafts.set(id,value);},
           setNumericValue:(id,value)=>{if(!acceptsInteraction())return;numericOwners.add(id);inputValues.set(id,value);renderActive();},
           setNumericState:(id,state)=>{if(!acceptsInteraction()||!previewMode||!id||(numericPartStates.get(id)??0)===state)return;
             if(state===0)numericPartStates.delete(id);else if(numericPartStates.size<128||numericPartStates.has(id))numericPartStates.set(id,state);else return;renderActive();},
@@ -611,7 +612,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       for (const scenario of matchingScenarios ?? []) {
         for (const action of scenario.actions) {
           if (action.type === 'setDemoValue') { const changed=previewTabs.delete(action.nodeId); numericDrafts.delete(action.nodeId); if(inputValues.delete(action.nodeId)||changed)preview.key=null; }
-          if (action.type === 'resetPreview') { clearSplitPreviewTimer();inputValues.clear();previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear(); initializeScrollContainers(preview.host, true); preview.key = null; }
+          if (action.type === 'resetPreview') { clearSplitPreviewTimer();inputValues.clear();previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear(); initializeScrollContainers(preview.host, true); preview.key = null; }
         }
       }
       triggers = next;
@@ -641,7 +642,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       preview.feedback.patch({status:'Достигнут предел истории сценария. Сбросьте Preview, чтобы продолжить.'});
       return;
     }
-    replay([...triggers, { nodeId, event }], scenarios);
+    const raw=inputValues.get(nodeId)??playback?.values[nodeId];
+    const numericValue=numericOwners.has(nodeId)&&(typeof raw==='number'||typeof raw==='string'&&raw.trim())&&Number.isFinite(Number(raw))?Number(raw):undefined;
+    replay([...triggers, { nodeId, event, ...(numericValue===undefined?{}:{numericValue}) }], scenarios);
   }
 
   function openPreview() {
@@ -677,7 +680,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     playbackRequest = null;
     triggers = [];
     playback = null;
-    inputValues.clear();previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();
+    inputValues.clear();previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
     chrome.patch({canGoBack:false});
     resetView(preview);
     renderActive();
@@ -699,7 +702,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     controller?.abort(); controller=null; playbackRequest?.abort(); playbackRequest=null;
     resetView(design); resetView(preview); context=null;contextKey=null;playback=null;triggers=[];
     for(const url of assetUrls.values())url.then(URL.revokeObjectURL,()=>{});
-    assetUrls.clear();screenNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();resources=null;loadedResources=null;
+    assetUrls.clear();screenNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();resources=null;loadedResources=null;
   }
   return { dispose, openPreview, closePreview, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designSourceNodes() { return design.model?.sourceNodes??[]; }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }
