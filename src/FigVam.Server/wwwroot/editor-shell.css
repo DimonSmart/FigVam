@@ -451,7 +451,50 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   color: var(--ui-control-disabled-text); outline: none;
 }
 
-.app-shell #zoom-level { min-width: 48px; font-size: 12px; font-weight: 650; color: #34425a; }
+.canvas-zoom-controls {
+  display: flex; flex: 0 0 auto; align-items: center; gap: 4px;
+}
+.canvas-zoom-segments {
+  display: flex; align-items: center; flex: 0 0 auto;
+  border: 1px solid var(--ui-border); border-radius: var(--ui-radius);
+  background: var(--ui-muted-surface);
+}
+.app-shell .viewport-controls .canvas-zoom-controls button {
+  display: grid; place-items: center; flex: 0 0 auto;
+  height: var(--ui-control); min-height: var(--ui-control);
+  padding: 0; border: 1px solid transparent; background: transparent;
+  color: var(--ui-text);
+}
+.app-shell .viewport-controls .canvas-zoom-segments button {
+  width: var(--ui-control); height: calc(var(--ui-control) - 2px);
+  min-height: calc(var(--ui-control) - 2px); border-radius: 0;
+}
+.app-shell .viewport-controls .canvas-zoom-segments button:first-child {
+  border-radius: calc(var(--ui-radius) - 1px) 0 0 calc(var(--ui-radius) - 1px);
+}
+.app-shell .viewport-controls .canvas-zoom-segments button:last-child {
+  border-radius: 0 calc(var(--ui-radius) - 1px) calc(var(--ui-radius) - 1px) 0;
+}
+.app-shell .canvas-zoom-segments #zoom-level {
+  display: grid; place-items: center; align-self: stretch;
+  min-width: 54px; padding-inline: 5px;
+  border-inline: 1px solid var(--ui-border);
+  background: var(--ui-surface); color: var(--ui-text);
+  font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.app-shell .viewport-controls .canvas-zoom-controls #fit-screen { width: var(--ui-control); }
+.app-shell .viewport-controls .canvas-zoom-controls #actual-size {
+  min-width: 44px; padding-inline: 6px; background: var(--ui-muted-surface);
+  font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.app-shell .viewport-controls .canvas-zoom-controls button:hover:not(:disabled) {
+  background: var(--ui-hover); border-color: var(--ui-border);
+}
+.app-shell .viewport-controls .canvas-zoom-controls button:focus-visible { z-index: 1; }
+.app-shell .viewport-controls .canvas-zoom-controls button:disabled {
+  color: var(--ui-control-disabled-text);
+}
 .app-shell .canvas-blank {
   position: absolute; top: 51%; left: 50%; transform: translate(-50%, -50%);
   width: min(330px, 80%); text-align: center; z-index: 6;

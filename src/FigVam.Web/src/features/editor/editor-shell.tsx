@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { PanelLeft, PanelRight, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical } from 'lucide-react';
+import { PanelLeft, PanelRight, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan } from 'lucide-react';
 import { IconButton } from '../../ui/IconButton';
 import type { GuideAxis, GridSettings } from '../../canvas/visual-geometry';
 import { createEditorMenu, type MenuId } from '../../app/editor-menu';
@@ -73,8 +73,15 @@ function TokenWorkspace({active,views}:{active:boolean;views:ApplicationViews}){
 function CanvasCaption({shell}:{shell:EditorShellController}){const state=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot);return <p id="canvas-selection" className="canvas-caption">{state.caption}</p>;}
 function CanvasHint({shell}:{shell:EditorShellController}){const state=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot);return <p id="canvas-edit-hint" role="status">{state.hint}</p>;}
 function CanvasToolbar({shell}:{shell:EditorShellController}){const state=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot);return <div className="viewport-controls" role="group" aria-label="Управление холстом">
-  <Button id="zoom-out" type="button" title="Уменьшить" disabled={!state.available} onClick={shell.zoomOut}>Уменьшить</Button><output id="zoom-level" aria-label="Масштаб" title="Текущий масштаб">{state.zoomPercent+'%'}</output>
-  <Button id="zoom-in" type="button" title="Увеличить" disabled={!state.available} onClick={shell.zoomIn}>Увеличить</Button><Button id="fit-screen" type="button" title="Вместить экран в холст" disabled={!state.available} onClick={shell.fitCanvas}>Вместить экран</Button><Button id="actual-size" type="button" disabled={!state.available} onClick={shell.actualSize}>100%</Button>
+  <div className="canvas-zoom-controls" role="group" aria-label="Масштабирование">
+    <div className="canvas-zoom-segments">
+      <IconButton id="zoom-out" icon={Minus} label="Уменьшить" disabled={!state.available} onClick={shell.zoomOut}/>
+      <output id="zoom-level" aria-label="Масштаб" title="Текущий масштаб">{state.zoomPercent+'%'}</output>
+      <IconButton id="zoom-in" icon={Plus} label="Увеличить" disabled={!state.available} onClick={shell.zoomIn}/>
+    </div>
+    <IconButton id="fit-screen" icon={Scan} label="Вместить экран" title="Вместить экран в холст" disabled={!state.available} onClick={shell.fitCanvas}/>
+    <Button id="actual-size" type="button" title="Исходный масштаб (100%)" disabled={!state.available} onClick={shell.actualSize}>100%</Button>
+  </div>
   <IconButton id="grid-visible" icon={Grid3X3} label="Показать сетку" aria-pressed={state.grid.visible} disabled={!state.available} onClick={()=>shell.setGrid({visible:!state.grid.visible})}/>
   <label>Шаг сетки <select id="grid-step" aria-label="Шаг сетки" value={state.grid.step} disabled={!state.available} onChange={event=>shell.setGrid({step:Number(event.currentTarget.value)})}>{[5,10,20,25,50,100].map(step=><option key={step} value={step}>{step}</option>)}</select></label>
   <div className="canvas-snapping-controls">
