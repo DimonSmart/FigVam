@@ -72,4 +72,49 @@ public sealed class UniversalControlTemplateTests
         Assert.Contains(errors, e => e.Code == "INVALID_CONTROL_TEMPLATE_CONTEXT");
         Assert.Contains(errors, e => e.Code == "INVALID_CONTROL_TEMPLATE_STATE");
     }
+
+    [Fact]
+    public void StepAvailabilityUsesTheExistingPreviewNumberContract()
+    {
+        Assert.Null(NumericInputTemplateContext.TryStep(9, 0, 10, 3, 1));
+        Assert.Equal(6d, NumericInputTemplateContext.TryStep(9, 0, 10, 3, -1));
+        Assert.Equal(0.3d, NumericInputTemplateContext.TryStep(0.2, 0, 0.3, 0.1, 1));
+        Assert.Equal(new ComponentBool(false), NumericInputTemplateContext.Create(9, 0, 10, 3, "", true, false)["CanIncrement"]);
+    }
+
+    [Fact]
+    public void CompositionResolvesIndependentPartVariantsAndReplacementWithoutCopyingDocument()
+    {
+        var root = Guid.NewGuid(); var field = Guid.NewGuid(); var up = Guid.NewGuid(); var down = Guid.NewGuid();
+        var replacementRoot = Guid.NewGuid(); var parameter = Guid.NewGuid(); var disabled = Guid.NewGuid();
+        var definition = new ComponentDefinition(Guid.NewGuid(), "Stepper", "", root,
+            [new(parameter, "Opacity", ComponentParameterType.Number, new ComponentNumber(1))], [],
+            [new(disabled, "Disabled", ComponentVariantKind.Disabled, null,
+                new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentNumber(0.5) })])
+            { Bindings = [new(parameter, up, "opacity"), new(parameter, down, "opacity")] };
+        var replacement = new ComponentDefinition(Guid.NewGuid(), "Round", "", replacementRoot, [], [], []);
+        NodeStructure[] nodes = [new(root, "Frame", [field, up, down]), new(field, "TextInput", []),
+            new(up, "Ellipse", []), new(down, "Ellipse", []), new(replacementRoot, "Ellipse", [])];
+        var document = new DocumentStructure(Guid.NewGuid(), [], [], nodes);
+        var model = new ComponentModel(document, [definition, replacement], [], [], []);
+        var full = new ControlTemplateSource(new(definition.Id, new Dictionary<Guid, string>(), [new(ControlVisualState.Disabled, disabled)]),
+            new Dictionary<Guid, string> { [field] = "ValueEditor", [up] = "Increment", [down] = "Decrement" });
+        var part = new ControlTemplateSource(new(replacement.Id, new Dictionary<Guid, string>(), []),
+            new Dictionary<Guid, string> { [replacementRoot] = "Decrement" });
+        var context = NumericInputTemplateContext.Create(10, 0, 10, 1, "", true, false);
+        var states = new Dictionary<string, ControlVisualState> { ["Increment"] = ControlVisualState.Disabled };
+        var resolved = ControlTemplateCompositionResolver.Resolve(model, ControlTemplateContracts.NumericInput,
+            new(full, new Dictionary<string, ControlTemplateSource>()), context, ControlVisualState.Default, states, new VisualNodeProfile());
+        Assert.Equal(new NodeNumberValue(0.5), resolved.Full.Nodes.Single(n => n.Id == up).Properties["opacity"]);
+        Assert.Equal(new NodeNumberValue(1), resolved.Full.Nodes.Single(n => n.Id == down).Properties["opacity"]);
+        var replaced = ControlTemplateCompositionResolver.Resolve(model, ControlTemplateContracts.NumericInput,
+            new(full, new Dictionary<string, ControlTemplateSource> { ["Decrement"] = part }), context,
+            ControlVisualState.Default, states, new VisualNodeProfile());
+        var decrement = replaced.Parts.Single(p => p.Role == "Decrement");
+        Assert.Equal(down, decrement.PlacementNodeId);
+        Assert.Equal(replacementRoot, decrement.RoleNodeId);
+        Assert.Equal(replacement.Id, decrement.Replacement!.DefinitionId);
+        Assert.Empty(nodes.Single(n => n.Id == up).Properties);
+        Assert.Empty(model.Instances);
+    }
 }
