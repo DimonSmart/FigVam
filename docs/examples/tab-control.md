@@ -20,4 +20,12 @@ For a transient screenshot use the Preview selection scenario with SetDemoValue,
 | Mobile Navigation | Vertical Frame with Icon and Text, Fill width | Bottom |
 | Nested Tabs | Another TabControl in a content Frame | Any |
 
-Use Light/Dark color tokens for each ordinary component's fill and text, and assign state variants instead of special renderer code. The table is a recipe, not a prebuilt gallery.
+Use Light/Dark color tokens for each ordinary component's fill and text, and assign state variants instead of special renderer code. The same seven examples can be generated as an editable FigVam document by running the supplied gallery creator against a running server (Node.js 22+):
+
+```powershell
+$env:FIGVAM_URL = "http://localhost:5000"
+$env:FIGVAM_TOKEN = "<your authorized bearer token>"
+node docs/examples/create-tab-gallery.mjs
+```
+
+Use the returned documentId in the editor. The script creates new screens, source components, typed bindings, variants, independent content and Light/Dark tokens through ordinary HTTP commands. It does not change any existing document.
