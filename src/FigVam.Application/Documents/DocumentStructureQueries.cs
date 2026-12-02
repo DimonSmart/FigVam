@@ -120,8 +120,20 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 renderParents = document.Screens.SelectMany(s => s.ChildIds.Select(id => (Child: id, Parent: s.Id)))
                     .Concat(document.Nodes.SelectMany(n => n.ChildIds.Select(id => (Child: id, Parent: n.Id))))
                     .ToDictionary(pair => pair.Child, pair => pair.Parent);
-                // Projected nodes already carry all effective values, including component and item overrides.
-                overrides.Clear();
+                // Preserve the public override contract for surviving nodes, but use the
+                // projected values rather than overwriting them with pre-projection values.
+                foreach (var id in overrides.Keys.ToArray())
+                {
+                    if (!renderNodes.TryGetValue(id, out var node))
+                    {
+                        overrides.Remove(id);
+                        continue;
+                    }
+                    var effective = overrides[id].Keys.Where(node.Properties.ContainsKey)
+                        .ToDictionary(key => key, key => node.Properties[key], StringComparer.Ordinal);
+                    if (effective.Count == 0) overrides.Remove(id);
+                    else overrides[id] = effective;
+                }
             }
         }
         // Apply occurrence-local, transient values after variant, data and component expansion.
