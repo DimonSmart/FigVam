@@ -83,7 +83,7 @@ public static class TabControlDocument
                 continue;
 
             DesignToken Token(string key, ColorValue light, ColorValue dark) =>
-                new(Id(key), $"Tabs/{(generation == 0 ? "" : $"{generation + 1}/")}{key}", TokenType.Color, new Dictionary<TokenTheme, TokenExpression>
+                new(Id("token-" + key), $"Tabs/{(generation == 0 ? "" : $"{generation + 1}/")}{key}", TokenType.Color, new Dictionary<TokenTheme, TokenExpression>
                 {
                     [TokenTheme.Light] = new LiteralTokenValue(light), [TokenTheme.Dark] = new LiteralTokenValue(dark)
                 });
@@ -97,7 +97,7 @@ public static class TabControlDocument
                 Token("SelectedText", new(255, 255, 255), new(14, 24, 43)),
                 Token("DisabledText", new(139, 148, 163), new(119, 130, 148))
             };
-            ComponentToken Color(string key) => new(Id(key));
+            ComponentToken Color(string key) => new(Id("token-" + key));
             Dictionary<Guid, ComponentValue> Changes(params (Guid Id, ComponentValue Value)[] values) =>
                 values.ToDictionary(v => v.Id, v => v.Value);
             var definition = new ComponentDefinition(definitionId, "Tab Header", "Editable standard tab header", rootId,
@@ -128,14 +128,14 @@ public static class TabControlDocument
                     ("widthMode", new NodeEnumValue("Content")), ("heightMode", new NodeEnumValue("Content")),
                     ("paddingLeft", new NodeNumberValue(12)), ("paddingRight", new NodeNumberValue(12)),
                     ("paddingTop", new NodeNumberValue(8)), ("paddingBottom", new NodeNumberValue(8)),
-                    ("cornerRadius", new NodeNumberValue(6)), ("backgroundColor", new NodeTokenValue(Id("Background"))))
+                    ("cornerRadius", new NodeNumberValue(6)), ("backgroundColor", new NodeTokenValue(Id("token-Background"))))
             };
             var label = new NodeStructure(textId, "Text", [])
             {
                 Name = "Title",
                 Properties = Properties(("text", new NodeStringValue("Tab")),
                     ("widthMode", new NodeEnumValue("Content")), ("heightMode", new NodeEnumValue("Content")),
-                    ("fontSize", new NodeNumberValue(14)), ("textColor", new NodeTokenValue(Id("Text"))))
+                    ("fontSize", new NodeNumberValue(14)), ("textColor", new NodeTokenValue(Id("token-Text"))))
             };
             return document with
             {

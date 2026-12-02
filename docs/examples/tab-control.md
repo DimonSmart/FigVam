@@ -31,3 +31,7 @@ node docs/examples/create-tab-gallery.mjs
 Use the returned documentId in the editor. The script creates new screens, source components, typed bindings, variants, independent content and Light/Dark tokens through ordinary HTTP commands. It does not change any existing document.
 
 The header panel supports `headerSizeMode` (Fixed, Content, Fill) on its thickness axis, `headerSize` for Fixed, `headerCrossAlignment`, and `headerOverflow` (Scroll, Clip). Its scrolling axis follows the placement; header sizing along that axis remains the responsibility of the ordinary component layout.
+
+## Visual template authoring
+
+Select a visual layer and expand the `Компонент / визуальный шаблон` section in the inspector. Create a component from the source layer, bind source properties to parameters and create variants with parameter overrides. Return to the TabControl inspector to assign the component, map tab context and visual states, and configure per-tab values. The source template navigation button opens the original editable component.
