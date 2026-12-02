@@ -129,7 +129,7 @@ export function createVisualNodeEditor({
       const key=scopeKey(target);if(!key)continue;
       const op:Operation= { key, command: target.variantId ? 'set-screen-variant-properties' : 'set-node-properties',
         state: 'ready', draft: state, documentId: target.documentId, screen: target.screen,
-        selectionId: target.nodeId, body: { commandId: mutation?.commandId??crypto.randomUUID(), ...body }, auto: true, sent };
+        selectionId: target.nodeId, body: { commandId: crypto.randomUUID(), ...body }, auto: true, sent };
       operations.set(key, op);
       send(op);
     }
@@ -632,7 +632,7 @@ export function createVisualNodeEditor({
       context.selection?.id !== current.selection?.id || operations.has(key) ||
       resolvedModelKey !== modelKey) return false;
     const op:Operation={key,command,mutation,state:'ready',draft:state,documentId:current.documentId,screen:current.screen,sent:new Map(),
-      selectionId: current.selection?.id, body: { commandId: crypto.randomUUID(), ...body },
+      selectionId: current.selection?.id, body: { commandId: mutation?.commandId??crypto.randomUUID(), ...body },
       canvas: Boolean(canvas), settlePreview: canvas };
     operations.set(key, op);
     send(op);
