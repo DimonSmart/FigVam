@@ -1,0 +1,104 @@
+using FigVam.Domain.Components;
+using FigVam.Domain.Documents;
+using FigVam.Domain.Layout;
+using FigVam.Domain.Preview;
+
+namespace FigVam.Application.Documents;
+
+public sealed class PreviewInteractionException(string code, string message) : InvalidOperationException(message)
+{
+    public string Code { get; } = code;
+}
+
+// Resolve the same revision-pinned effective tree as Preview layout. Never
+// execute scenarios on template visuals; they describe the owning control.
+public sealed class PreviewRuntimeProjection
+{
+    private readonly Dictionary<Guid, NodeStructure> nodes;
+    private readonly PreviewSession session;
+
+    private PreviewRuntimeProjection(Dictionary<Guid, NodeStructure> nodes, PreviewSession session)
+        => (this.nodes, this.session) = (nodes, session);
+
+    public IEnumerable<NodeStructure> Nodes => nodes.Values;
+
+    public static PreviewRuntimeProjection Create(DocumentStructure document, INodeProfile profile, PreviewSession session,
+        IReadOnlyList<ControlPartStateOverride>? partStates = null)
+    {
+        var selection = session.Selection;
+        var screenId = session.Overlays.Count > 0 ? session.Overlays[^1] : selection.ScreenId;
+        var screen = document.Screens.Single(s => s.Id == screenId);
+        var variant = screenId == selection.ScreenId ? screen.Variants.FirstOrDefault(v => v.Id == selection.VariantId) : null;
+        var diagnostics = new List<LayoutDiagnostic>();
+        var effective = ScreenLayoutPreview.Project(document, screen, variant, selection.DatasetId, profile, [], diagnostics, selection.Theme);
+        var projected = PreviewTreeProjection.Expand(effective, screenId, profile, selection.DatasetId, selection.Theme,
+            diagnostics, session.TabSelections(), numericValues: session.NumericValues(), semanticPartStates: partStates);
+        if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
+            throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "The active screen exceeds preview expansion limits.");
+        var byId = projected.Nodes.ToDictionary(n => n.Id);
+        var nodes = new Dictionary<Guid, NodeStructure>();
+        var pending = new Stack<Guid>(projected.Screens.Single(s => s.Id == screenId).ChildIds);
+        while (pending.TryPop(out var id))
+        {
+            if (!byId.TryGetValue(id, out var node) || node.Properties.GetValueOrDefault("visible") is NodeBooleanValue { Value: false }) continue;
+            if (!nodes.TryAdd(id, node)) continue;
+            foreach (var child in node.ChildIds) pending.Push(child);
+        }
+        return new(nodes, session);
+    }
+
+    public NodeStructure RequireControl(Guid id)
+    {
+        if (!nodes.TryGetValue(id, out var node) || node.TemplateVisual)
+            throw new PreviewInteractionException("PREVIEW_NODE_UNAVAILABLE", "The control is not on the active screen or tab.");
+        if (node.Properties.GetValueOrDefault("enabled") is NodeBooleanValue { Value: false } ||
+            nodes.Values.Any(n => n.NumericPart is { } p && p.ControlId == id && !p.ControlEnabled))
+            throw new PreviewInteractionException("PREVIEW_CONTROL_DISABLED", "The control is disabled.");
+        return node;
+    }
+
+    public NodeStructure RequirePart(Guid id, string role, Guid? tabId = null, bool requireAvailable = true)
+    {
+        RequireControl(id);
+        NodeStructure? part;
+        if (role == "Header")
+        {
+            if (tabId is not Guid tab) throw new PreviewInteractionException("TAB_ID_REQUIRED", "Header requires a tab ID.");
+            var resolved = session.ResolveTabId(id, tab);
+            part = nodes.Values.FirstOrDefault(n => n.TabHeader is { } h && h.ControlId == id && h.TabId == resolved);
+            if (part is null)
+                throw new PreviewInteractionException("TAB_NOT_FOUND", "The requested tab header is not present.");
+        }
+        else
+        {
+            if (tabId is not null) throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Only Header accepts tabId.");
+            part = nodes.Values.FirstOrDefault(n => n.NumericPart is { } p && p.ControlId == id && p.Role == role);
+            if (part is null)
+                throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "The requested functional role is not present.");
+        }
+        if (requireAvailable) RequireAvailable(part);
+        return part;
+    }
+
+    public static void RequireAvailable(NodeStructure part)
+    {
+        if (part.NumericPart is { Enabled: false } p)
+        {
+            if (!p.ControlEnabled) throw new PreviewInteractionException("PREVIEW_CONTROL_DISABLED", "The control is disabled.");
+            if (p.Role is "Increment" or "Decrement")
+                throw new PreviewInteractionException("NUMERIC_RANGE_LIMIT", "No further valid step is available in this direction.");
+            throw new PreviewInteractionException("PREVIEW_PART_DISABLED", "The functional part is disabled.");
+        }
+        if (part.TabHeader is { Enabled: false })
+            throw new PreviewInteractionException("PREVIEW_PART_DISABLED", "The tab is disabled.");
+    }
+
+    public void RequireLegacyAction(Guid id, PreviewEvent @event, Guid? tabId = null)
+    {
+        var node = RequireControl(id);
+        if (node.NumericTemplateOwner && @event is PreviewEvent.Change or PreviewEvent.Submit)
+            RequirePart(id, "ValueEditor");
+        if (node.TabControl is not null && @event == PreviewEvent.Change)
+            RequirePart(id, "Header", tabId);
+    }
+}
