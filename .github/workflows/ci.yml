@@ -3,6 +3,8 @@ name: CI
 on:
   workflow_dispatch:
   push:
+    branches:
+      - 'ci/tab-control-67-validation'
     tags:
       - 'v*'
 
