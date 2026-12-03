@@ -1,0 +1,6 @@
+[
+  {
+    "title": "Run test in demo mode",
+    "command": "pwsh ./run-ui-tests.ps1 -Test {input:Test Number=1} -Demo"
+  }
+]
