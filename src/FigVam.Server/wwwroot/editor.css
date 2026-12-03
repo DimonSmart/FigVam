@@ -6,7 +6,7 @@ a { color: var(--ui-link); text-underline-offset: 3px; }
 button, input { font: inherit; padding: .65rem .9rem; border: 1px solid var(--ui-base-control-border); border-radius: 6px; }
 button { background: var(--ui-surface, #fff); color: var(--ui-base-button-text); cursor: pointer; }
 button[type=submit] { background: var(--ui-base-accent); color: var(--ui-on-accent); border-color: var(--ui-base-accent); }
-button:disabled { color: var(--ui-control-disabled-text); background: var(--ui-control-disabled-bg); cursor: default; }
+button:disabled { color: var(--ui-base-disabled-text); background: var(--ui-base-disabled-bg); cursor: default; }
 input { min-width: 0; background: var(--ui-surface); color: var(--ui-base-text); }
 :focus-visible { outline: 3px solid var(--ui-focus); outline-offset: 4px; }
 h1 { font-size: 1.7rem; margin: .25rem 0 1rem; }

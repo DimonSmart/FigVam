@@ -192,6 +192,19 @@ test('the inspector and Design/Preview share themed spacing without changing the
   const preview = `#preview-viewport [data-preview-screen="${screen}"]`;
   await expect(page.locator(preview).locator(visual(input))).toHaveCSS('top', '53px');
   await expectLayout(page, preview, await read(`${layoutPath}?theme=Dark`));
+  const previewAppTheme = page.locator('#editor-preview').getByLabel('Тема приложения');
+  const previewInput = page.locator(preview).locator(visual(input) + ' > .visual-surface');
+  const previewColors = () => previewInput.evaluate(element => {
+    const style = getComputedStyle(element);
+    return [style.color, style.backgroundColor, style.borderColor, style.colorScheme];
+  });
+  const previewDarkDocumentColors = await previewColors();
+  await previewAppTheme.selectOption('Light');
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+  expect(await previewColors()).toEqual(previewDarkDocumentColors);
+  await previewAppTheme.selectOption('Dark');
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+  expect(await previewColors()).toEqual(previewDarkDocumentColors);
   const themes = page.getByRole('group', { name: 'Тема', exact: true });
   const light = themes.getByRole('button', { name: 'Светлая тема', exact: true });
   const dark = themes.getByRole('button', { name: 'Тёмная тема', exact: true });
@@ -199,6 +212,13 @@ test('the inspector and Design/Preview share themed spacing without changing the
   await expect(dark).toHaveAttribute('aria-pressed', 'true');
   await light.click();
   await expect(page.locator(preview).locator(visual(input))).toHaveCSS('top', '39px');
+  const previewLightDocumentColors = await previewColors();
+  await previewAppTheme.selectOption('Light');
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+  expect(await previewColors()).toEqual(previewLightDocumentColors);
+  await previewAppTheme.selectOption('Dark');
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+  expect(await previewColors()).toEqual(previewLightDocumentColors);
   await dark.click();
   await expect(dark).toHaveAttribute('aria-pressed', 'true');
   await expect(light).toHaveAttribute('aria-pressed', 'false');

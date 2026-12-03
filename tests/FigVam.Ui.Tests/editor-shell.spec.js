@@ -268,8 +268,12 @@ test('application theme is global, follows the system only in System mode and pe
   await expectChrome('dark', dark);
   await page.locator('#document-mode-tokens').click();
   await expect(page.locator('#token-workspace')).toHaveCSS('color-scheme', 'dark');
+  await expect(page.locator('#token-workspace')).toHaveCSS('background-color', dark);
   await page.locator('#document-mode-editor').click();
   await expectChrome('dark', dark);
+  await page.getByRole('tab', { name: 'Prototype', exact: true }).click();
+  await expect(page.locator('#shell-prototype')).toHaveCSS('color-scheme', 'dark');
+  await page.getByRole('tab', { name: 'Дизайн', exact: true }).click();
   await selectTheme('System');
   await expectChrome('light', light);
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -277,5 +281,12 @@ test('application theme is global, follows the system only in System mode and pe
   await selectTheme('Light');
   await page.reload();
   await expect(root).toHaveCSS('color-scheme', 'light');
+  await page.goto('/');
+  const homeTheme = page.locator('.brand').getByLabel('Тема приложения');
+  await expect(homeTheme).toHaveValue('Light');
+  await homeTheme.selectOption('Dark');
+  await expect(root).toHaveCSS('color-scheme', 'dark');
+  await expect(page.locator('.brand')).toHaveCSS('background-color', dark);
+  await homeTheme.selectOption('Light');
   expect(await page.evaluate(() => localStorage.getItem('figvam.applicationTheme'))).toBe('Light');
 });

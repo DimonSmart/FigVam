@@ -10,7 +10,7 @@ body:has(#documents-view:not([hidden])) > #figvam-app > .brand {
   border-radius: 9px; color: var(--ui-on-accent); background: var(--ui-accent); font-size: 19px; line-height: 1; }
 .brand .brand-section { padding-left: 22px; border-left: 1px solid var(--ui-border);
   font-size: 13px; font-weight: 600; color: var(--ui-muted); }
-.brand #disconnect { margin-left: auto; padding: 7px 13px; font-size: 13px;
+.brand #disconnect { margin-left: 0; padding: 7px 13px; font-size: 13px;
   border-color: var(--ui-border); background: transparent; color: var(--ui-home-secondary); }
 .brand #disconnect:hover { border-color: var(--ui-border-hover); background: var(--ui-hover); }
 
@@ -173,7 +173,7 @@ body:has(#documents-view:not([hidden])) .feedback #retry { padding: 7px 11px; fo
   body:has(#documents-view:not([hidden])) .feedback { margin: -24px 0 0; padding-inline: 20px; }
 }
 @media (max-width: 560px) {
-  body:has(#documents-view:not([hidden])) > #figvam-app > .brand { height: 56px; gap: 12px; }
+  body:has(#documents-view:not([hidden])) > #figvam-app > .brand { height: 56px; gap: 8px; padding-inline: 12px; }
   .brand .brand-section { display: none; }
   #documents-view .home-actions { grid-template-columns: 1fr; }
   #documents-view .home-heading { align-items: flex-start; margin-bottom: 22px; }

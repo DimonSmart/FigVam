@@ -79,6 +79,10 @@ function boundaryViolations(path:string,ast:ts.SourceFile):string[]{
 }
 
 describe('frontend architecture', () => {
+  it('keeps OS scheme resolution out of feature stylesheets', () => {
+    const stylesheets = wwwroot.filter(path => path.endsWith('.css'));
+    expect(stylesheets.filter(path => /prefers-color-scheme/.test(readFileSync(path, 'utf8')))).toEqual([]);
+  });
   it('enforces session, DOM and asset mutation boundaries',()=>{
     expect(source.flatMap(({path,ast})=>boundaryViolations(path,ast).map(reason=>path+': '+reason))).toEqual([]);
   });

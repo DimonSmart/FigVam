@@ -9,6 +9,8 @@
   --ui-base-error: #a01e2c;
   --ui-base-border: #ccd3df;
   --ui-base-button-text: #193d78;
+  --ui-base-disabled-text: #677080;
+  --ui-base-disabled-bg: #e8ebef;
   --ui-link: #184fb8;
   --ui-warning-surface: #fff2ce;
   --ui-warning-text: #a14c08;
@@ -106,6 +108,8 @@
   --ui-base-border: var(--ui-border);
   --ui-base-error: var(--ui-destructive-text);
   --ui-base-button-text: var(--ui-text);
+  --ui-base-disabled-text: var(--ui-control-disabled-text);
+  --ui-base-disabled-bg: var(--ui-control-disabled-bg);
   --ui-focus: #c4a4ff;
   --ui-link: var(--ui-accent);
   --ui-warning-surface: #44391e;
@@ -162,6 +166,9 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .app-shell button[type=submit]:hover:not(:disabled), .app-shell button.primary-action:hover:not(:disabled) {
   background: var(--ui-accent-hover); color: var(--ui-on-accent);
 }
+.app-shell button[type=submit]:disabled, .app-shell button.primary-action:disabled {
+  color: var(--ui-control-disabled-text); background: var(--ui-control-disabled-bg); border-color: var(--ui-border);
+}
 .app-shell input:focus-visible, .app-shell button:focus-visible, .app-shell select:focus-visible,
 .app-shell textarea:focus-visible, .app-shell summary:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 1px; }
 .app-shell p { line-height: 1.45; margin: 5px 0; }
@@ -196,6 +203,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   background: var(--ui-selected); border-radius: 5px; }
 .app-toolbar #open-preview { background: var(--ui-preview-action); color: var(--ui-on-accent); border-color: var(--ui-preview-action); font-weight: 650; }
 .app-toolbar #open-preview:hover:not(:disabled) { background: var(--ui-preview-action-hover); }
+.app-toolbar #open-preview:disabled { color: var(--ui-control-disabled-text); background: var(--ui-control-disabled-bg); border-color: var(--ui-border); }
 .app-toolbar #connection-status { font-size: 11px; color: var(--ui-muted);
   max-width: 96px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; margin: 0; }
 .app-toolbar .subtle-action { border-color: transparent; color: var(--ui-muted); background: transparent; }
@@ -851,7 +859,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .app-shell .interaction-action select, .app-shell .interaction-action input:not([type=checkbox]), .app-shell .interaction-action textarea { width: 100%; min-width: 0; }
 .app-shell .interaction-action-tools { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .app-shell .interaction-action-error { color: var(--ui-interaction-error); font-size: 12px; }
-.app-shell #scenario-edit-conflict:not(:empty) { color: var(--ui-interaction-error); }
+.app-shell :is(#scenario-edit-conflict,#scenarios-error,#scenario-command-error):not(:empty) { color: var(--ui-interaction-error); }
 
 .app-shell .interaction-action label[hidden] { display: none !important; }
 
@@ -1079,8 +1087,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   background: var(--ui-surface); color: var(--ui-checkbox-mark); cursor: pointer;
   accent-color: var(--ui-accent);
 }
-.app-shell input.ui-checkbox:is(:checked,:indeterminate), #documents-view input.ui-checkbox:is(:checked,:indeterminate),
-.app-shell :is(.prototype-page,.token-workspace) input.ui-checkbox:is(:checked,:indeterminate):disabled {
+.app-shell input.ui-checkbox:is(:checked,:indeterminate), #documents-view input.ui-checkbox:is(:checked,:indeterminate) {
   background: var(--ui-accent); border-color: var(--ui-accent);
 }
 input.ui-checkbox:checked::before {

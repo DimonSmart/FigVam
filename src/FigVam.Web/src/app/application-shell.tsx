@@ -125,6 +125,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
             <Button id="close-preview" type="button" onClick={shell.closePreview}>{"Вернуться в Design"}</Button>
             <Button id="preview-back" type="button" disabled={!preview.canGoBack} onClick={shell.previewBack}>{"Назад по сценарию"}</Button>
             <Button id="preview-reset" type="button" onClick={shell.resetPreview}>{"Сбросить Preview"}</Button>
+            <ApplicationThemeSelect/>
             <div className="preview-theme-control">
               <span id="preview-theme-label">{"Тема документа"}</span>
               <ThemeSwitch id="preview-theme" label="Тема" theme={preview.theme} onChange={shell.changePreviewTheme}/>
