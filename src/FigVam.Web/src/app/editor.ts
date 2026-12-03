@@ -357,13 +357,14 @@ function renderNavigatorKind(kind: NavigatorKind, synchronous=false) {
 function startNavigatorNameEdit(kind: NavigatorKind, id: string, name: string) {
   if (!navigatorCanEdit() || documentShell.getSnapshot().pageBusy) return;
   setNavigatorEditState(kind === 'page' ? 'screen' : 'page', null);
-  setNavigatorEditState(kind, {id, value:name});
+  setNavigatorEditState(kind, {id, value:name, original:name});
   renderNavigatorKind(kind);
 }
-function discardNavigatorRename(kind: NavigatorKind, id: string) {
+function discardNavigatorRename(kind: NavigatorKind, id: string, restoreFocus = true) {
+  if (navigatorEditState(kind)?.id !== id) return;
   setNavigatorEditState(kind, null);
-  renderNavigatorKind(kind,true);
-  document.querySelector<HTMLElement>('[data-' + kind + '-rename-id="' + id + '"]')?.focus({ preventScroll: true });
+  renderNavigatorKind(kind,restoreFocus);
+  if (restoreFocus) document.querySelector<HTMLElement>('[data-' + kind + '-rename-id="' + id + '"]')?.focus({ preventScroll: true });
 }
 function renderPages(synchronous=false) {
   navigatorView.render(selectionState.navigatorState(navigatorCanEdit()),synchronous);
@@ -505,7 +506,9 @@ const documentSync = createDocumentSync({
     if (screensChanged || pagesChanged) renderScreens();
     else renderCanvas();
     layers.applySnapshot(layerSnapshot, selection);
-    documentShell.patch({ title: name }); document.title = `${name} — FigVam`;
+    const renameState=documentShell.getSnapshot();
+    documentShell.patch({title:name,...(!renameState.renameBusy&&!renameState.renameRetry&&renameState.renameName===renameState.title?{renameName:name}:{})});
+    document.title = `${name} — FigVam`;
     tokens.clearBusy();
     components.load(); datasets.load(); screenVariants.load();
     diagnostics.refresh();
@@ -517,7 +520,7 @@ function readPages(...args: Parameters<typeof documentSync.readPages>) { return 
 function readNodeEditRevision(...args: Parameters<typeof documentSync.readNodeEditRevision>) { return documentSync.readNodeEditRevision(...args); }
 
 function resetDocumentRename() {
-  documentShell.patch({ renameName: '', renameBusy: false, renameStatus: '', renameError: '' });
+  documentShell.patch({ renameName: '', renameBusy: false, renameRetry: false, renameStatus: '', renameError: '' });
 }
 
 
@@ -529,7 +532,7 @@ const documentMutations=createDocumentMutations({
 });
 function deleteDocument(){documentMutations.deleteDocument();}
 function retryDeletion(){documentMutations.retryDeletion();}
-function renameDocument(){return documentMutations.renameDocument();}
+function renameDocument(retry=false){return documentMutations.renameDocument(retry);}
 
 // A confirmed mutation must not seize or cancel the foreground navigation lane.
 async function runSynchronization(work:Parameters<typeof requestRunner.run>[1]):Promise<void>{
@@ -618,7 +621,7 @@ const workspaceNavigation = createWorkspaceNavigation({
     documentListView.render(items);shellState.patch({catalog:{count:items.length,index,canGoBack,canGoForward}});
   },
   prepareDocument:(name,role)=>{
-    documentShell.patch({role,title:name,renameName:name});members.prepare(role);document.title=`${name} — FigVam`;
+    documentShell.patch({role,title:name,renameName:name});documentMutations.restoreRename(documentId);members.prepare(role);document.title=`${name} — FigVam`;
     tokens.refreshAccess();datasets.refreshAccess();documentHistory.prepare();
   },
   readPages:signal=>readPages(signal,0),
@@ -681,8 +684,9 @@ const navigatorView = createDocumentNavigator(views.navigator, {
     if (draft) { setNavigatorEditState(kind, { ...draft, value }); renderPages(); }
   },
   discardRename: discardNavigatorRename,
-  saveRename(kind, id, previousName, name) {
-    discardNavigatorRename(kind, id);
+  saveRename(kind, id, previousName, name, restoreFocus) {
+    if (navigatorEditState(kind)?.id !== id) return;
+    discardNavigatorRename(kind, id, restoreFocus);
     if (name === previousName) return;
     if (kind === 'page') void pageCommand('rename-page', {pageId:id, name});
     else void pageCommand('rename-screen', {screenId:id, name});

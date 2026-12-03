@@ -7,6 +7,7 @@ export interface DocumentShellState {
   connectionStatus: string;
   renameName: string;
   renameBusy: boolean;
+  renameRetry: boolean;
   renameStatus: string;
   renameError: string;
   pageBusy: boolean;
@@ -23,7 +24,7 @@ export interface DocumentShellState {
 export function canEditDocument(role: string | null) { return role === 'Owner' || role === 'Editor'; }
 export function createDocumentShellModel() {
   const initial: DocumentShellState = {
-    role: null, title: '', revisionLabel: '', connectionStatus: '', renameName: '', renameBusy: false, renameStatus: '', renameError: '',
+    role: null, title: '', revisionLabel: '', connectionStatus: '', renameName: '', renameBusy: false, renameRetry: false, renameStatus: '', renameError: '',
     pageBusy: false, layerMoveEnabled: false, structureLoading: true, selectedPageEmpty: false, hasPage: false, hasScreen: false, layersTitle: 'Слои выбранного экрана', screenPreset: '1440x900', screenWidth: '1440', screenHeight: '900',
   };
   const store = createPanelStore(initial);

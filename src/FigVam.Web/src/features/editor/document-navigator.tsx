@@ -3,14 +3,15 @@ import type { MouseEvent, ReactNode } from 'react';
 import type { EditorMenu, MenuId } from '../../app/editor-menu';
 import { createViewModel } from '../../app/view-model';
 import { flushSync } from 'react-dom';
-import { Check, X, Ellipsis, Pencil } from 'lucide-react';
+import { Ellipsis, Pencil } from 'lucide-react';
 import { Button } from '../../ui/Button';
 import { TextInput } from '../../ui/Inputs';
+import { inlineRenameEvents } from '../../ui/inline-rename';
 import { IconButton } from '../../ui/IconButton';
 import type { PageItem, ScreenItem } from '../../api/document-queries';
 
 export type NavigatorKind = 'page' | 'screen';
-export interface RenameDraft { id: string; value: string }
+export interface RenameDraft { id: string; value: string; original?: string }
 interface RowAction { label: string; accessibleLabel: string; destructive?: boolean; run(): void }
 interface NavigatorState {
   pages: PageItem[]; screens: ScreenItem[]; selectedPage: string | null; selectedScreen: string | null;
@@ -24,7 +25,7 @@ interface NavigatorActions {
   startRename(kind: NavigatorKind, id: string, name: string): void;
   changeDraft(kind: NavigatorKind, value: string): void;
   discardRename(kind: NavigatorKind, id: string): void;
-  saveRename(kind: NavigatorKind, id: string, previousName: string, name: string): void;
+  saveRename(kind: NavigatorKind, id: string, previousName: string, name: string, restoreFocus: boolean): void;
   deletePage(item: PageItem): void; deleteScreen(item: ScreenItem): void; duplicateScreen(item: ScreenItem): void;
 }
 
@@ -32,29 +33,24 @@ function RenameForm({ kind, draft, name, actions }: {kind: NavigatorKind; draft:
   const input = useRef<HTMLInputElement>(null);
   const noun = kind === 'page' ? 'страницы' : 'экрана';
   useLayoutEffect(() => { input.current?.focus({ preventScroll: true }); input.current?.select(); }, []);
+  const value = draft.value === draft.original ? name : draft.value;
   const discard = () => actions.discardRename(kind, draft.id);
-  return <form className="navigator-rename-form" onSubmit={event => {
-    event.preventDefault();
+  const commit = (restoreFocus: boolean) => {
     if (actions.isBusy() || !input.current) return;
-    const newName = draft.value.trim();
+    const newName = value.trim();
     if (!newName || /[\u0000-\u001f\u007f-\u009f]/.test(newName)) {
       input.current.setCustomValidity('Укажите непустое имя без управляющих символов.');
       input.current.reportValidity();
       return;
     }
-    actions.saveRename(kind, draft.id, name, newName);
-  }}>
+    actions.saveRename(kind, draft.id, name, newName, restoreFocus);
+  };
+  return <form className="navigator-rename-form" onSubmit={event => {event.preventDefault(); commit(true);}}>
     <TextInput ref={input} id={kind + '-name-input'} type="text" required maxLength={256} autoComplete="off"
-      aria-label={'Имя ' + noun} value={draft.value} onChange={event => {
+      aria-label={'Имя ' + noun} value={value} onChange={event => {
         const next = event.currentTarget.value;
         event.currentTarget.setCustomValidity(''); actions.changeDraft(kind, next);
-      }} onKeyDown={event => {
-        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); discard(); }
-      }}/>
-    <IconButton type="submit" className="navigator-rename-confirm" title="Сохранить название"
-      label={'Сохранить название ' + noun} icon={Check} iconSize={14}/>
-    <IconButton className="navigator-rename-cancel" title="Отменить переименование"
-      label={'Отменить переименование ' + noun} onClick={discard} icon={X} iconSize={14}/>
+      }} {...inlineRenameEvents(commit, discard)}/>
   </form>;
 }
 

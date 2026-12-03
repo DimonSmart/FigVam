@@ -253,7 +253,9 @@ async function compareNativePreview(page, image) {
   const bounds = await viewport.boundingBox();
   expect(Math.abs(bounds.width - width), JSON.stringify({ bounds, width, height })).toBeLessThan(1);
   expect(Math.abs(bounds.height - height), JSON.stringify({ bounds, width, height })).toBeLessThan(1);
-  const original = await viewport.getAttribute('style');
+  // CSP permits CSSOM property changes, not reapplying a whole style attribute.
+  const original = await viewport.evaluate(el =>
+    [...el.style].map(name => ({ name, value: el.style.getPropertyValue(name), priority: el.style.getPropertyPriority(name) })));
   let interactive;
   try {
     await viewport.evaluate((el, size) => {
@@ -267,8 +269,13 @@ async function compareNativePreview(page, image) {
       animations: 'disabled', caret: 'hide', scale: 'css'
     });
   } finally {
-    await viewport.evaluate((el, style) => style === null ? el.removeAttribute('style') : el.setAttribute('style', style), original);
+    await viewport.evaluate((el, style) => {
+      for (const name of [...el.style]) el.style.removeProperty(name);
+      for (const { name, value, priority } of style) el.style.setProperty(name, value, priority);
+    }, original);
   }
+  await expect(viewport).toHaveCSS('position', 'relative');
+  await expect(viewport).not.toHaveCSS('z-index', '1000');
   const difference = await page.evaluate(async ({ a, b }) => {
     async function pixels(data) {
       const bmp = await createImageBitmap(new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], {type:'image/png'}));
