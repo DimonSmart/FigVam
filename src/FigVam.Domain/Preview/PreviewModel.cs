@@ -284,6 +284,7 @@ public sealed class PreviewSession
         return Commit(current with { Selection = selection, Overlays = selection.ScreenId == current.Selection.ScreenId ? current.Overlays : Array.AsReadOnly(Array.Empty<Guid>()) });
     }
     public bool IsTabControl(Guid nodeId) => definition.TabDefaults.ContainsKey(nodeId);
+    public Guid ResolveTabId(Guid nodeId, Guid tabId) => definition.TabAliases.GetValueOrDefault(nodeId)?.GetValueOrDefault(tabId, tabId) ?? tabId;
     public Guid SourceNodeId(Guid nodeId) => definition.SourceNodeIds.GetValueOrDefault(nodeId, nodeId);
     public IReadOnlyDictionary<Guid, Guid?> TabSelections() => current.Values.Where(p => IsTabControl(p.Key))
         .ToDictionary(p => p.Key, p => p.Value is PreviewOptionValue option && Guid.TryParse(option.Id, out var id) ? (Guid?)id : null);

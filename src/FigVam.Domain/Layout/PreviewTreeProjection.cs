@@ -16,7 +16,8 @@ public static class PreviewTreeProjection
         IReadOnlyDictionary<Guid, ControlVisualState>? tabHeaderStates = null, bool expandComponents = true,
         Action<Guid, Guid, Guid>? runtimeOccurrence = null,
         IReadOnlyDictionary<Guid, double>? numericValues = null,
-        IReadOnlyDictionary<Guid, ControlVisualState>? controlPartStates = null)
+        IReadOnlyDictionary<Guid, ControlVisualState>? controlPartStates = null,
+        IReadOnlyList<ControlPartStateOverride>? semanticPartStates = null)
     {
         if (!document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput") &&
             (!expandComponents || (document.ComponentInstances.Count == 0 && !document.Nodes.Any(n => n.Repeater is not null))))
@@ -191,15 +192,17 @@ public static class PreviewTreeProjection
                 "ValueEditor" => -31, "Increment" => -32, "Decrement" => -33,
                 _ => throw new InvalidOperationException("Unknown NumericInput role.")
             });
-            var editorFlags = controlPartStates?.GetValueOrDefault(PartId("ValueEditor")) ?? ControlVisualState.Default;
+            ControlVisualState Flags(string role) => semanticPartStates?.LastOrDefault(s => s.NodeId == id && s.Role == role && s.TabId is null)?.Flags
+                ?? controlPartStates?.GetValueOrDefault(PartId(role)) ?? ControlVisualState.Default;
+            var editorFlags = Flags("ValueEditor");
             invalid |= editorFlags.HasFlag(ControlVisualState.Invalid);
             values = NumericInputTemplateContext.Create(value, minimum, maximum, step, placeholder, enabled, invalid);
             var partStates = ControlTemplateContracts.NumericInput.Parts.ToDictionary(p => p.Name,
                 p => NumericInputTemplateContext.PartState(p.Name,
-                    ownerState | (controlPartStates?.GetValueOrDefault(PartId(p.Name)) ?? ControlVisualState.Default),
+                    ownerState | Flags(p.Name),
                     value, minimum, maximum, enabled, invalid, step));
             var occurrence = new NumericPartOccurrence(id, "", value, minimum, maximum, step, placeholder, enabled, invalid,
-                ((ComponentBool)values["CanIncrement"]).Value, ((ComponentBool)values["CanDecrement"]).Value);
+                ((ComponentBool)values["CanIncrement"]).Value, ((ComponentBool)values["CanDecrement"]).Value) { ControlEnabled = enabled };
             var previousCount = addedIds.Count;
             var fullState = ownerState | (invalid ? ControlVisualState.Invalid : ControlVisualState.Default);
             foreach (var partState in partStates.Values)
@@ -327,7 +330,9 @@ public static class PreviewTreeProjection
             {
                 var tab = tabs.Tabs[index];
                 var headerId = Derived(id, tab.ContentNodeId, 17);
-                var state = (tabHeaderStates?.GetValueOrDefault(headerId) ?? ControlVisualState.Default) &
+                var semanticState = semanticPartStates?.LastOrDefault(s => s.NodeId == id && s.Role == "Header" &&
+                    (s.TabId == tab.ContentNodeId || s.TabId == map(tab.ContentNodeId)));
+                var state = (semanticState?.Flags ?? tabHeaderStates?.GetValueOrDefault(headerId) ?? ControlVisualState.Default) &
                     (ControlVisualState.Hover | ControlVisualState.Pressed | ControlVisualState.Focused);
                 if (tab.ContentNodeId == active) state |= ControlVisualState.Selected;
                 if (!tab.Enabled) state |= ControlVisualState.Disabled;

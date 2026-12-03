@@ -53,6 +53,7 @@ public sealed record ScreenLayoutQuery(Guid ScreenId, long? Revision = null, int
     public IReadOnlyDictionary<Guid, ControlVisualState>? TabHeaderStates { get; init; }
     public IReadOnlyDictionary<Guid, double>? NumericValues { get; init; }
     public IReadOnlyDictionary<Guid, ControlVisualState>? ControlPartStates { get; init; }
+    public IReadOnlyList<ControlPartStateOverride>? SemanticPartStates { get; init; }
 }
 public sealed record ScreenLayoutOverride(Guid NodeId, IReadOnlyDictionary<string, NodePropertyValue> Properties);
 public sealed record ScreenLayoutResponse(Guid DocumentId, long Revision, Guid ScreenId,
@@ -90,6 +91,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         if (query.NumericValues is { } numeric && (numeric.Count > 128 || numeric.Any(p => p.Key == Guid.Empty || !double.IsFinite(p.Value))) ||
             query.ControlPartStates is { } partStates && (partStates.Count > 128 || partStates.Any(p => p.Key == Guid.Empty || ((int)p.Value & ~39) != 0)))
             return new("INVALID_QUERY");
+        if (!ControlPartStateOverride.ValidList(query.SemanticPartStates)) return new("INVALID_QUERY");
         var read = await reader.ReadAsync(documentId, query.Revision, cancellationToken);
         if (read.State is not { } state) return new(read.Code);
 
@@ -112,7 +114,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         if (query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput"))
         {
             var projected = PreviewTreeProjection.Expand(document, query.ScreenId, profile, query.DatasetId, query.Theme, diagnostics,
-                query.TabSelections, query.TabHeaderStates, expandComponents: query.Viewport is not null, numericValues: query.NumericValues, controlPartStates: query.ControlPartStates);
+                query.TabSelections, query.TabHeaderStates, expandComponents: query.Viewport is not null, numericValues: query.NumericValues, controlPartStates: query.ControlPartStates, semanticPartStates: query.SemanticPartStates);
             if (!ReferenceEquals(projected, document))
             {
                 document = projected;

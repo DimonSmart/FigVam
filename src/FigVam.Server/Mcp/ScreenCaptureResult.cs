@@ -1,4 +1,5 @@
 using FigVam.Application.Documents;
+using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
 
 namespace FigVam.Server.Mcp;
@@ -15,8 +16,18 @@ public sealed record ScreenCaptureResult(string Code, byte[]? Png = null, int Wi
     }
 }
 
+public sealed record ScreenCaptureOverrides(
+    IReadOnlyDictionary<Guid, double>? NumericValues = null,
+    IReadOnlyDictionary<Guid, ControlVisualState>? ControlPartStates = null,
+    IReadOnlyDictionary<Guid, Guid?>? TabSelections = null,
+    IReadOnlyDictionary<Guid, ControlVisualState>? TabHeaderStates = null,
+    IReadOnlyList<ControlPartStateOverride>? PartStates = null);
+
 public interface IScreenCaptureService
 {
     Task<ScreenCaptureResult> CaptureAsync(McpDocumentGrant grant, Guid screenId, long revision, CancellationToken ct, string? theme = null, int width = 0, int height = 0);
+    Task<ScreenCaptureResult> CaptureWithOverridesAsync(McpDocumentGrant grant, Guid screenId, long revision,
+        ScreenCaptureOverrides overrides, CancellationToken ct, string? theme = null, int width = 0, int height = 0)
+        => Task.FromResult(new ScreenCaptureResult("RENDER_UNAVAILABLE"));
 }
 
