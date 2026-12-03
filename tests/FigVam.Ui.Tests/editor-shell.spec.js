@@ -230,3 +230,52 @@ test('navigation and selected-screen layers are separate, resizable and keyboard
   await expect(page.locator('#layers [aria-selected=true]')).toHaveCount(1);
   await expect(page.locator('#pages > li > #screens .screen-select')).toHaveCount(1);
 });
+
+
+test('application theme is global, follows the system only in System mode and persists', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await openEditor(page);
+  const root = page.locator('html');
+  const panels = ['.layers-sidebar', '.properties-sidebar', '.app-toolbar'];
+  async function expectChrome(scheme, surface) {
+    await expect(root).toHaveCSS('color-scheme', scheme);
+    for (const selector of panels) {
+      await expect(page.locator(selector)).toHaveCSS('background-color', surface);
+    }
+    await expect(page.locator('.properties-sidebar')).toHaveCSS('color-scheme', scheme);
+  }
+  const menu = page.locator('.document-menu > summary');
+  const preference = page.locator('.document-menu').getByLabel('Тема приложения');
+  async function selectTheme(theme) {
+    await menu.click();
+    await preference.selectOption(theme);
+    await page.keyboard.press('Escape');
+  }
+  const light = 'rgb(255, 255, 255)', dark = 'rgb(32, 40, 54)';
+  await expectChrome('dark', dark);
+  await menu.click();
+  await expect(preference).toHaveValue('System');
+  await page.keyboard.press('Escape');
+  await selectTheme('Light');
+  await expectChrome('light', light);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expectChrome('light', light);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expectChrome('light', light);
+  await selectTheme('Dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expectChrome('dark', dark);
+  await page.locator('#document-mode-tokens').click();
+  await expect(page.locator('#token-workspace')).toHaveCSS('color-scheme', 'dark');
+  await page.locator('#document-mode-editor').click();
+  await expectChrome('dark', dark);
+  await selectTheme('System');
+  await expectChrome('light', light);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expectChrome('dark', dark);
+  await selectTheme('Light');
+  await page.reload();
+  await expect(root).toHaveCSS('color-scheme', 'light');
+  expect(await page.evaluate(() => localStorage.getItem('figvam.applicationTheme'))).toBe('Light');
+});

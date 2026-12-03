@@ -3,6 +3,7 @@ import { Button } from '../ui/Button';
 import { RenderFeedback } from '../features/editor/render-feedback';
 import { TextInput } from '../ui/Inputs';
 import { ThemeSwitch } from '../ui/ThemeSwitch';
+import { ApplicationThemeProvider, ApplicationThemeSelect } from '../ui/ApplicationTheme';
 import type { ApplicationShellModel, ApplicationShellActions } from './application-shell-state';
 import type { ApplicationViews } from './application-views';
 import { EditorShell, type EditorShellController } from '../features/editor/editor-shell';
@@ -16,7 +17,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
   const preview=useSyncExternalStore(shell.previewChrome.subscribe,shell.previewChrome.getSnapshot);
   const deletion=useSyncExternalStore(shell.deletion.subscribe,shell.deletion.getSnapshot);
   const signoutLabel=useSyncExternalStore(shell.signoutLabel.subscribe,shell.signoutLabel.getSnapshot);
-  return <>
+  return <ApplicationThemeProvider>
     <a className="skip" href="#content">{"К содержимому"}</a>
     <header className="brand">
       <a className="brand-mark" href="/" data-navigation="">
@@ -24,6 +25,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
         {"FigVam"}
       </a>
       <span className="brand-section">{"Рабочее пространство"}</span>
+      <ApplicationThemeSelect/>
       <Button id="disconnect" hidden={!state.authenticated} onClick={shell.signOut}>
         {signoutLabel}
       </Button>
@@ -124,7 +126,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
             <Button id="preview-back" type="button" disabled={!preview.canGoBack} onClick={shell.previewBack}>{"Назад по сценарию"}</Button>
             <Button id="preview-reset" type="button" onClick={shell.resetPreview}>{"Сбросить Preview"}</Button>
             <div className="preview-theme-control">
-              <span id="preview-theme-label">{"Тема"}</span>
+              <span id="preview-theme-label">{"Тема документа"}</span>
               <ThemeSwitch id="preview-theme" label="Тема" theme={preview.theme} onChange={shell.changePreviewTheme}/>
             </div>
           </header>
@@ -138,5 +140,5 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
       <p id="error" role="alert">{state.error}</p>
       <Button id="retry" hidden={!state.error || !state.canRetry} onClick={actions.retry}>{"Повторить запрос"}</Button>
     </div>
-  </>;
+  </ApplicationThemeProvider>;
 }

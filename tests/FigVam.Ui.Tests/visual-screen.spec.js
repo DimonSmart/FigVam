@@ -154,15 +154,39 @@ test('the inspector and Design/Preview share themed spacing without changing the
   const savedToken = { type: 'token', tokenId: aliasId };
   const before = await read('document.json');
   expect(before.document.nodes.find(node => node.id === stack).properties.gap).toEqual(savedToken);
-  const designThemes = page.getByRole('group', { name: 'Тема редактора', exact: true });
+  const designThemes = page.getByRole('group', { name: 'Тема документа', exact: true });
   const designDark = designThemes.getByRole('button', { name: 'Тёмная тема' });
   const designLight = designThemes.getByRole('button', { name: 'Светлая тема' });
   await expect(designLight).toHaveAttribute('aria-pressed', 'true');
+  const appTheme = page.locator('.document-menu').getByLabel('Тема приложения');
+  const appMenu = page.locator('.document-menu > summary');
+  async function setAppTheme(theme) {
+    await appMenu.click();
+    await appTheme.selectOption(theme);
+    await page.keyboard.press('Escape');
+  }
+  const inputSurface = design.locator(visual(input) + ' > .visual-surface');
+  const designColors = () => inputSurface.evaluate(element => {
+    const style = getComputedStyle(element);
+    return [style.color, style.backgroundColor, style.borderColor, style.colorScheme];
+  });
+  await setAppTheme('Light');
+  const lightDocumentColors = await designColors();
+  await setAppTheme('Dark');
+  expect(await designColors()).toEqual(lightDocumentColors);
+  await expect(designLight).toHaveAttribute('aria-pressed', 'true');
+  await expect(design.locator(visual(input))).toHaveCSS('top', '39px');
   await designDark.click();
   await expect(designDark).toHaveAttribute('aria-pressed', 'true');
   await expect(design.locator(visual(input))).toHaveCSS('top', '53px');
   await expect(gap.locator('.token-value-resolved')).toContainText('28 px · Dark');
   await expectLayout(page, '#screen-boundary', await read(`${layoutPath}?theme=Dark`));
+  const darkDocumentColors = await designColors();
+  await setAppTheme('Light');
+  expect(await designColors()).toEqual(darkDocumentColors);
+  await expect(designDark).toHaveAttribute('aria-pressed', 'true');
+  await setAppTheme('Dark');
+  expect(await designColors()).toEqual(darkDocumentColors);
   expect(await read('document.json')).toEqual(before);
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const preview = `#preview-viewport [data-preview-screen="${screen}"]`;

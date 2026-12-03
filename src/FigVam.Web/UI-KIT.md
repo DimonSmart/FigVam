@@ -29,3 +29,7 @@ Prefer controlled React inputs and explicit actions for normal forms, feedback a
 ## Ownership boundary
 
 Shared Button, IconButton, Inputs, Feedback, Pagination and ResourceUsages components retain their existing contracts. Feature-specific token and layer views render model snapshots. The layer move class is driven by document shell state, not controller DOM mutation. Direct style writes are reserved for popup geometry; ordinary property inputs must not introduce an Apply action.
+
+### Application appearance
+
+`ApplicationThemeProvider` is the single owner of Light / Dark / System preference (browser-local storage). `ApplicationThemeSelect` is the shared native selector for the home header and editor File menu. The effective scheme is exposed declaratively through the shell; both sidebars, menus, token and prototype workspaces inherit the central semantic palette in `editor-shell.css`. No feature-specific OS dark palette is allowed. Rendered Design/Preview surfaces retain independent renderer defaults and document token resolution; the application preference never sends document commands.
