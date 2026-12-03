@@ -1,5 +1,24 @@
 /* FigVam application UI tokens (independent of document design tokens). */
-:root {
+:root, #screen-boundary, #preview-viewport {
+  color-scheme: light;
+  --ui-base-accent: #214da6;
+  --ui-base-text: #202b3b;
+  --ui-base-background: #f3f5f8;
+  --ui-base-control-border: #738198;
+  --ui-focus: #7c2eb8;
+  --ui-base-error: #a01e2c;
+  --ui-base-border: #ccd3df;
+  --ui-base-button-text: #193d78;
+  --ui-base-disabled-text: #677080;
+  --ui-base-disabled-bg: #e8ebef;
+  --ui-link: #184fb8;
+  --ui-warning-surface: #fff2ce;
+  --ui-warning-text: #a14c08;
+  --ui-error-surface: #fff6f7;
+  --ui-success: #17803d;
+  --ui-preview-action-hover: #37465d;
+  --ui-canvas-dot: #c8d0db;
+  --ui-canvas-outline: #a8b6cc;
   --ui-bg: #f2f4f7;
   --ui-surface: #ffffff;
   --ui-canvas: #e9edf2;
@@ -8,13 +27,8 @@
   --ui-border: #dfe4eb;
   --ui-accent: #4b61d1;
   --ui-selected: #eaf0ff;
-  --ui-control: 30px;
-  --ui-checkbox-size: 16px;
   --ui-checkbox-border: var(--ui-base-control-border);
   --ui-checkbox-mark: var(--ui-on-accent);
-  --ui-radius: 6px;
-  --ui-left: 260px;
-  --ui-right: 304px;
   --ui-hover: #f4f6fc;
   --ui-shadow-color: #1b27381c;
   --ui-selected-text: #344dbb;
@@ -27,7 +41,6 @@
   --ui-home-bg: #f7f8fb;
   --ui-home-secondary: #536075;
   --ui-home-muted: #7b879a;
-  --ui-card-radius: 11px;
   --ui-catalog-muted: #8892a3;
   --ui-catalog-highlight: #f8faff;
   --ui-catalog-title: #273449;
@@ -39,6 +52,89 @@
   --ui-panel-surface: #f9fafc;
   --ui-destructive-text: #a12c3a;
   --ui-interaction-error: #a32638;
+}
+
+/* Application theme preference is resolved once by the React shell.
+   Rendered documents keep the existing renderer defaults above: document
+   Light/Dark is resolved by the render model, never by application chrome. */
+:root {
+  --ui-control: 30px;
+  --ui-checkbox-size: 16px;
+  --ui-radius: 6px;
+  --ui-left: 260px;
+  --ui-right: 304px;
+  --ui-card-radius: 11px;
+}
+:root:has(#application-theme-state[data-theme="Dark"]) {
+  color-scheme: dark;
+  --ui-bg: #181e29;
+  --ui-surface: #202836;
+  --ui-canvas: #141a24;
+  --ui-text: #e2e8f4;
+  --ui-muted: #aab6ca;
+  --ui-border: #465164;
+  --ui-accent: #a9baff;
+  --ui-selected: #344263;
+  --ui-hover: #2b374b;
+  --ui-shadow-color: #0006;
+  --ui-selected-text: #c4ceff;
+  --ui-control-disabled-text: #929eb3;
+  --ui-control-disabled-bg: #262e3b;
+  --ui-field-disabled-bg: #262e3b;
+  --ui-accent-hover: #c4ceff;
+  --ui-border-hover: #8290ac;
+  --ui-on-accent: #181e29;
+  --ui-home-bg: var(--ui-bg);
+  --ui-home-secondary: var(--ui-text);
+  --ui-home-muted: var(--ui-muted);
+  --ui-catalog-muted: var(--ui-muted);
+  --ui-catalog-highlight: var(--ui-hover);
+  --ui-catalog-title: var(--ui-text);
+  --ui-catalog-outline: var(--ui-border);
+  --ui-import-error: #ff9ca7;
+  --ui-preview-action: var(--ui-accent);
+  --ui-preview-action-hover: var(--ui-accent-hover);
+  --ui-muted-surface: #252e3d;
+  --ui-nested-border: var(--ui-border);
+  --ui-panel-surface: var(--ui-surface);
+  --ui-destructive-text: #ff9ca7;
+  --ui-interaction-error: #ff9ca7;
+  --ui-checkbox-border: var(--ui-muted);
+  --ui-checkbox-mark: var(--ui-on-accent);
+  --ui-base-accent: var(--ui-accent);
+  --ui-base-text: var(--ui-text);
+  --ui-base-background: var(--ui-bg);
+  --ui-base-control-border: var(--ui-border);
+  --ui-base-border: var(--ui-border);
+  --ui-base-error: var(--ui-destructive-text);
+  --ui-base-button-text: var(--ui-text);
+  --ui-base-disabled-text: var(--ui-control-disabled-text);
+  --ui-base-disabled-bg: var(--ui-control-disabled-bg);
+  --ui-focus: #c4a4ff;
+  --ui-link: var(--ui-accent);
+  --ui-warning-surface: #44391e;
+  --ui-warning-text: #ffd18a;
+  --ui-error-surface: #472c37;
+  --ui-success: #86d6a0;
+  --ui-canvas-dot: #394659;
+  --ui-canvas-outline: #8290ac;
+}
+#screen-boundary { color: var(--ui-text); }
+#preview-viewport { color: var(--ui-base-text); }
+.application-theme-select {
+  display: inline-flex; align-items: center; gap: 6px; color: var(--ui-muted);
+  font-size: 12px; white-space: nowrap;
+}
+.application-theme-select select {
+  font: inherit; padding: 5px 7px; color: var(--ui-text);
+  background: var(--ui-surface); border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius); max-width: 100%;
+}
+.app-shell .application-theme-select select { width: auto; margin: 0; }
+.brand .application-theme-select { margin-left: auto; }
+@media (max-width: 560px) {
+  .brand .application-theme-select { gap: 3px; }
+  .brand .application-theme-select > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 body:has(#editor-view:not([hidden])) { height: 100dvh; overflow: hidden; background: var(--ui-bg); }
 body:has(#editor-view:not([hidden])) > #figvam-app > .brand { display: none; }
@@ -68,7 +164,10 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   background: var(--ui-accent); color: var(--ui-on-accent); border-color: var(--ui-accent);
 }
 .app-shell button[type=submit]:hover:not(:disabled), .app-shell button.primary-action:hover:not(:disabled) {
-  background: var(--ui-accent-hover); color: white;
+  background: var(--ui-accent-hover); color: var(--ui-on-accent);
+}
+.app-shell button[type=submit]:disabled, .app-shell button.primary-action:disabled {
+  color: var(--ui-control-disabled-text); background: var(--ui-control-disabled-bg); border-color: var(--ui-border);
 }
 .app-shell input:focus-visible, .app-shell button:focus-visible, .app-shell select:focus-visible,
 .app-shell textarea:focus-visible, .app-shell summary:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 1px; }
@@ -87,7 +186,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   border-bottom: 1px solid var(--ui-border); background: var(--ui-surface);
   display: flex; flex-wrap: nowrap; gap: 11px; align-items: center; justify-content: flex-start;
 }
-.editor-brand { font-size: 16px; font-weight: 800; letter-spacing: -.5px; color: #314cbd; }
+.editor-brand { font-size: 16px; font-weight: 800; letter-spacing: -.5px; color: var(--ui-selected-text); }
 .app-toolbar > a { font-size: 12px; text-decoration: none; white-space: nowrap; color: var(--ui-muted); }
 .app-toolbar #document-title {
   font-size: 14px; font-weight: 700; min-width: 80px; max-width: min(24vw, 300px);
@@ -103,7 +202,8 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .design-mode { font-weight: 650; padding: 6px 9px; color: var(--ui-accent);
   background: var(--ui-selected); border-radius: 5px; }
 .app-toolbar #open-preview { background: var(--ui-preview-action); color: var(--ui-on-accent); border-color: var(--ui-preview-action); font-weight: 650; }
-.app-toolbar #open-preview:hover:not(:disabled) { background: #37465d; }
+.app-toolbar #open-preview:hover:not(:disabled) { background: var(--ui-preview-action-hover); }
+.app-toolbar #open-preview:disabled { color: var(--ui-control-disabled-text); background: var(--ui-control-disabled-bg); border-color: var(--ui-border); }
 .app-toolbar #connection-status { font-size: 11px; color: var(--ui-muted);
   max-width: 96px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; margin: 0; }
 .app-toolbar .subtle-action { border-color: transparent; color: var(--ui-muted); background: transparent; }
@@ -124,7 +224,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   width: 345px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 85px);
   overflow: auto; background: var(--ui-surface); padding: 12px 14px;
   border: 1px solid var(--ui-border); border-radius: 10px;
-  box-shadow: 0 14px 36px #1b27382a;
+  box-shadow: 0 14px 36px var(--ui-shadow-color);
 }
 .menu-body > .editor-group + .editor-group { margin-top: 12px; border-top: 1px solid var(--ui-border); padding-top: 9px; }
 .menu-body form, .menu-body section form { display: grid; gap: 5px; }
@@ -222,7 +322,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   position: fixed; z-index: 22; overflow: auto; inset: auto; margin: 0; box-sizing: border-box;
   padding: 10px; background: var(--ui-surface);
   border: 1px solid var(--ui-border); border-radius: 8px;
-  box-shadow: 0 10px 22px #1b273826;
+  box-shadow: 0 10px 22px var(--ui-shadow-color);
   width: 226px; max-width: calc(100vw - 16px);
 }
 .app-shell .navigator-toolbar .screen-options .screen-options-body { width: 240px; }
@@ -237,7 +337,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   display: grid; place-items: center; outline-offset: -2px;
 }
 .layers-splitter::before {
-  content: ''; width: 28px; height: 3px; border-radius: 5px; background: #a9b4c6;
+  content: ''; width: 28px; height: 3px; border-radius: 5px; background: var(--ui-border-hover);
 }
 .layers-splitter:hover, .layers-splitter:focus-visible { background: var(--ui-selected); }
 .layers-splitter:focus-visible { outline: 2px solid var(--ui-accent); }
@@ -294,7 +394,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   position: relative; display: block; width: 100%; margin-top: 6px;
 }
 .app-shell .inline-menu[open] { background: var(--ui-surface); border: 1px solid var(--ui-border);
-  border-radius: 8px; padding: 5px; box-shadow: 0 7px 15px #1b273822; }
+  border-radius: 8px; padding: 5px; box-shadow: 0 7px 15px var(--ui-shadow-color); }
 .app-shell .inline-menu[open] > summary { background: var(--ui-selected); }
 .app-shell #screen-create { display: grid; gap: 7px; margin: 8px 0; }
 .app-shell #screen-create input { display: block; width: 100%; }
@@ -356,12 +456,12 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .app-shell #node-metadata form { margin: 7px 0 11px; }
 .app-shell #node-metadata :is(input, textarea) { display: block; width: 100%; }
 .app-shell #node-metadata button { margin-top: 5px; }
-.app-shell #node-delete { color: var(--ui-destructive-text); border-color: #efdee1; margin: 8px 0; }
+.app-shell #node-delete { color: var(--ui-destructive-text); border-color: var(--ui-border); margin: 8px 0; }
 .app-shell .inspector-page > section { border-top: 1px solid var(--ui-border); padding-top: 9px; margin-top: 12px; }
 /* Screen properties are contextual to the absence of node selection. */
 .app-shell .inspector-page:has(#visual-inspector:not([hidden])) > section:has(#screen-size-title) { display: none; }
 .app-shell #visual-properties-form { display: grid; gap: 10px; }
-.app-shell #visual-properties-form .node-property-error:not(:empty) { color: #9a2737; }
+.app-shell #visual-properties-form .node-property-error:not(:empty) { color: var(--ui-base-error); }
 .app-shell .design-canvas {
   min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
   position: relative; background: var(--ui-canvas); border: 0; padding: 0;
@@ -378,17 +478,17 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   padding: 5px; border: 1px solid transparent; background: transparent;
 }
 .app-shell .drawing-tool:hover:not(:disabled) { border-color: var(--ui-border); background: var(--ui-surface); }
-.app-shell .drawing-tool.selected { border-color: #bdc9f6; background: var(--ui-selected); color: #384cb8; }
+.app-shell .drawing-tool.selected { border-color: var(--ui-border-hover); background: var(--ui-selected); color: var(--ui-selected-text); }
 .drawing-toolbar .palette-options > summary { padding: 4px 10px; border-color: var(--ui-border); background: var(--ui-surface); }
 .drawing-toolbar .palette-options[open] {
-  position: relative; z-index: 20; background: white; border: 1px solid var(--ui-border);
+  position: relative; z-index: 20; background: var(--ui-surface); border: 1px solid var(--ui-border);
   border-radius: 7px; padding: 5px;
 }
 .drawing-toolbar .palette-options #visual-palette {
   position: absolute; right: 0; top: calc(100% + 4px); width: 305px; z-index: 21;
   max-height: calc(100dvh - 115px); overflow: auto;
-  border: 1px solid var(--ui-border); background: white;
-  padding: 11px; border-radius: 8px; box-shadow: 0 12px 25px #1b273833;
+  border: 1px solid var(--ui-border); background: var(--ui-surface);
+  padding: 11px; border-radius: 8px; box-shadow: 0 12px 25px var(--ui-shadow-color);
 }
 .drawing-toolbar #visual-palette h2 { display: none; }
 .drawing-toolbar #visual-palette-form { display: grid; gap: 7px; }
@@ -408,17 +508,17 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .app-shell #viewport {
   flex: 1 1 0; min-height: 0; margin: 0; height: auto; width: 100%;
   border: none; background-color: var(--ui-canvas);
-  background-image: radial-gradient(#c8d0db 0.8px, transparent 0.8px);
+  background-image: radial-gradient(var(--ui-canvas-dot) 0.8px, transparent 0.8px);
   background-size: 20px 20px;
 }
-.app-shell #screen-boundary { outline: 1px solid #a8b6cc; box-shadow: 0 9px 28px #23324722; }
+.app-shell #screen-boundary { outline: 1px solid var(--ui-canvas-outline); box-shadow: 0 9px 28px var(--ui-shadow-color); }
 .app-shell #screen-boundary [data-selected=true] > .visual-surface { outline-color: var(--ui-accent); }
 .app-shell .canvas-resize-handle { background: var(--ui-accent); }
 .app-shell .viewport-controls {
   position: absolute; bottom: 18px; right: 17px; z-index: 7;
   display: flex; gap: 2px; flex-wrap: wrap; align-items: center; justify-content: flex-end;
   max-width: calc(100% - 34px);
-  padding: 4px; background: var(--ui-surface); box-shadow: 0 2px 10px #1b273822;
+  padding: 4px; background: var(--ui-surface); box-shadow: 0 2px 10px var(--ui-shadow-color);
   border: 1px solid var(--ui-border); border-radius: 9px;
 }
 .app-shell .viewport-controls button { white-space: nowrap; border-color: transparent; }
@@ -498,8 +598,8 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .app-shell .canvas-blank {
   position: absolute; top: 51%; left: 50%; transform: translate(-50%, -50%);
   width: min(330px, 80%); text-align: center; z-index: 6;
-  padding: 23px 28px; background: #ffffffeb; border: 1px solid #dce3ed;
-  border-radius: 12px; box-shadow: 0 10px 30px #23324715;
+  padding: 23px 28px; background: var(--ui-surface); border: 1px solid var(--ui-border);
+  border-radius: 12px; box-shadow: 0 10px 30px var(--ui-shadow-color);
 }
 .app-shell .canvas-blank h2 { font-size: 16px; margin: 0 0 9px; color: var(--ui-text); }
 .app-shell .canvas-blank p { color: var(--ui-muted); margin-bottom: 16px; }
@@ -534,7 +634,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
     position: relative; grid-template-columns: minmax(0, 1fr); }
   .workspace > .layers-sidebar, .workspace > .properties-sidebar {
     position: absolute; z-index: 14; top: 0; bottom: 0;
-    width: min(290px, 82vw); box-shadow: 0 12px 24px #1b273826; }
+    width: min(290px, 82vw); box-shadow: 0 12px 24px var(--ui-shadow-color); }
   .workspace > .layers-sidebar { left: 0; }
   .workspace > .properties-sidebar { right: 0; }
   .app-toolbar .design-mode, .app-toolbar #connection-status { display: none; }
@@ -588,7 +688,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 }
 .app-shell .layers-master .navigator-context-body input[type="button"]:hover,
 .app-shell .layers-master .navigator-context-body input[type="button"]:focus-visible { background: var(--ui-selected); }
-.app-shell .layers-master .navigator-context-body input.navigator-danger-action { color: #b42318; border-top: 1px solid var(--ui-border); margin-top: 4px; padding-top: 8px; }
+.app-shell .layers-master .navigator-context-body input.navigator-danger-action { color: var(--ui-destructive-text); border-top: 1px solid var(--ui-border); margin-top: 4px; padding-top: 8px; }
 .app-shell #screen-variants-list button[aria-pressed="true"] { font-weight: 650; color: var(--ui-accent); }
 .app-shell #visual-properties [data-variant-override="true"] { border-inline-start: 2px solid var(--ui-accent); padding-inline-start: 5px; }
 .app-shell #visual-properties .variant-override-reset { font-size: 11px; padding: 2px 5px; margin-inline-start: 5px; }
@@ -640,13 +740,13 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 }
 .app-shell .token-value-layout.is-linked .token-value-link {
   filter: none; background: var(--ui-selected); color: var(--ui-accent);
-  border-color: #9faee5; box-shadow: inset 0 -2px var(--ui-accent);
+  border-color: var(--ui-accent); box-shadow: inset 0 -2px var(--ui-accent);
 }
 .app-shell .token-value-reference {
   flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr);
   align-content: center; column-gap: 5px; padding: 3px 5px;
   border: 1px solid var(--ui-border); border-radius: 6px 0 0 6px;
-  background: #f7f9ff;
+  background: var(--ui-muted-surface);
 }
 .app-shell .token-value-name {
   grid-column: 2; font-size: 12px; font-weight: 650; min-width: 0;
@@ -659,13 +759,13 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .app-shell .token-value-theme { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 .app-shell .token-value-swatch {
   grid-column: 1; grid-row: 1 / 3; align-self: center; width: 12px; height: 12px;
-  border: 1px solid #aeb7c7; border-radius: 3px;
+  border: 1px solid var(--ui-border-hover); border-radius: 3px;
 }
 .app-shell .token-value-swatch[hidden], .app-shell .token-value-reference[hidden],
 .app-shell .token-value-direct[hidden], .app-shell .token-color-alpha-panel[hidden],
 .app-shell .token-value-popover[hidden] { display: none !important; }
-.app-shell .token-value-layout.is-invalid .token-value-reference { border-color: #b42d45; background: #fff6f7; }
-.app-shell .token-value-resolved.is-invalid { color: #aa2034; white-space: normal; }
+.app-shell .token-value-layout.is-invalid .token-value-reference { border-color: var(--ui-destructive-text); background: var(--ui-error-surface); }
+.app-shell .token-value-resolved.is-invalid { color: var(--ui-base-error); white-space: normal; }
 .app-shell .token-color-editor { display: flex; align-items: center; position: relative; width: 100%; min-width: 0; gap: 3px; }
 .app-shell .token-color-editor .token-color-picker {
   width: 26px !important; min-width: 26px; height: 29px !important; min-height: 29px;
@@ -681,13 +781,13 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .app-shell .token-color-alpha-panel {
   position: absolute; z-index: 25; top: calc(100% + 4px); right: 0;
   min-width: 125px; padding: 8px; background: var(--ui-surface);
-  border: 1px solid var(--ui-border); border-radius: 6px; box-shadow: 0 6px 15px #1b273829;
+  border: 1px solid var(--ui-border); border-radius: 6px; box-shadow: 0 6px 15px var(--ui-shadow-color);
 }
 .app-shell .token-color-alpha-panel input { width: 100%; }
 .app-shell .token-value-popover {
   position: fixed; z-index: 200; max-height: 260px; overflow-y: auto; min-width: 160px;
   padding: 8px; background: var(--ui-surface); border: 1px solid var(--ui-border);
-  border-radius: 8px; box-shadow: 0 12px 30px #1b273844;
+  border-radius: 8px; box-shadow: 0 12px 30px var(--ui-shadow-color);
 }
 .app-shell .token-value-search { width: 100%; margin-bottom: 6px; }
 .app-shell .token-value-choices { display: grid; gap: 2px; max-height: 160px; overflow-y: auto; }
@@ -695,7 +795,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   width: 100%; display: flex; flex-direction: column; align-items: flex-start;
   text-align: left; gap: 1px; padding: 5px 7px; border-color: transparent;
 }
-.app-shell .token-value-option[aria-pressed="true"] { border-color: #99a8e6; background: var(--ui-selected); }
+.app-shell .token-value-option[aria-pressed="true"] { border-color: var(--ui-accent); background: var(--ui-selected); }
 .app-shell .token-value-option-name { font-weight: 600; }
 .app-shell .token-value-option-preview { color: var(--ui-muted); font-size: 11px; }
 .app-shell .token-value-unlink { width: 100%; margin-top: 7px; text-align: left; }
@@ -704,7 +804,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   .app-shell .node-property--token .token-value-layout:not(.token-value-layout--shadow) { grid-template-columns: minmax(60px, 78px) minmax(0, 1fr); }
 }
 
-.app-shell .layer-interaction { margin-left: auto; color: #5368c7; font-size: 13px; flex: none; }
+.app-shell .layer-interaction { margin-left: auto; color: var(--ui-accent); font-size: 13px; flex: none; }
 .app-shell .scenarios-heading { display: flex; align-items: baseline; gap: 8px; margin: 8px 0 2px; }
 .app-shell .scenarios-heading h2 { flex: 1; min-width: 0; margin: 0; font-size: 14px; overflow-wrap: anywhere; }
 .app-shell #scenarios-count, .app-shell #scenarios-context { color: var(--ui-muted); font-size: 11px; }
@@ -759,7 +859,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .app-shell .interaction-action select, .app-shell .interaction-action input:not([type=checkbox]), .app-shell .interaction-action textarea { width: 100%; min-width: 0; }
 .app-shell .interaction-action-tools { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .app-shell .interaction-action-error { color: var(--ui-interaction-error); font-size: 12px; }
-.app-shell #scenario-edit-conflict:not(:empty) { color: var(--ui-interaction-error); }
+.app-shell :is(#scenario-edit-conflict,#scenarios-error,#scenario-command-error):not(:empty) { color: var(--ui-interaction-error); }
 
 .app-shell .interaction-action label[hidden] { display: none !important; }
 
@@ -919,7 +1019,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .token-table th { position:sticky; top:0; background:var(--ui-surface); white-space:nowrap; }
 .token-table td button { border:0; background:transparent; text-align:left; padding:0; font-weight:600; overflow-wrap:anywhere; }
 .token-table td .token-alias-link { color:var(--ui-accent); font-weight:400; }
-.token-color-swatch { display:inline-block; width:13px; height:13px; border:1px solid #9aa6b8; border-radius:3px; vertical-align:middle; margin-right:5px; }
+.token-color-swatch { display:inline-block; width:13px; height:13px; border:1px solid var(--ui-border-hover); border-radius:3px; vertical-align:middle; margin-right:5px; }
 .token-invalid, #tokens-error { color:var(--ui-destructive-text); }
 .token-details-area form, .token-details-area fieldset { display:grid; gap:7px; margin:8px 0; min-width:0; }
 .token-details-area fieldset { border:1px solid var(--ui-border); border-radius:5px; }
@@ -947,7 +1047,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .app-shell .token-name-header #token-rename { display:flex; flex:1; gap:3px; margin:0; align-items:center; }
 .app-shell .token-name-header #token-name { flex:1; width:0; min-width:0; padding:4px 6px; }
 .app-shell .token-name-header #token-rename button { flex:0 0 25px; width:25px; padding:0; background:transparent; border-color:transparent; color:var(--ui-muted); }
-.app-shell .token-name-header #token-rename .token-rename-confirm { color:#17803d; }
+.app-shell .token-name-header #token-rename .token-rename-confirm { color:var(--ui-success); }
 #token-detail-type { color:var(--ui-muted); margin:4px 0 8px; }
 .token-theme-values { display:grid; gap:9px; margin:8px 0; }
 .token-theme-values .token-value-layout { display:grid; grid-template-columns: minmax(44px, 65px) minmax(0,1fr); align-items:center; gap:6px; min-width:0; }
@@ -959,34 +1059,6 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .token-theme-values .token-scalar-direct input:not([type=color]) { min-width:0; width:100%; flex:1; }
 .token-theme-values .token-scalar-direct input[type=color] { width:26px; padding:2px; flex:0 0 26px; }
 .token-theme-values .token-scalar-direct select { max-width:75px; padding:3px; }
-
-/* The editor currently has no global dark palette; scope OS dark mode to these workspaces. */
-@media (prefers-color-scheme: dark) {
-  .token-workspace, .prototype-page {
-    color-scheme:dark;
-    --ui-bg:#181e29; --ui-surface:#202836; --ui-text:#e2e8f4; --ui-muted:#aab6ca;
-    --ui-border:#465164; --ui-accent:#a9baff; --ui-selected:#344263;
-    --ui-hover:var(--ui-selected); --ui-selected-text:var(--ui-accent);
-    --ui-control-disabled-bg:var(--ui-bg); --ui-field-disabled-bg:var(--ui-bg);
-    --ui-control-disabled-text:var(--ui-muted); --ui-border-hover:var(--ui-border);
-    --ui-checkbox-border:var(--ui-muted); --ui-checkbox-mark:var(--ui-bg);
-    color:var(--ui-text);
-  }
-  .app-shell .prototype-page { background: var(--ui-surface); }
-  .app-shell .prototype-page button:hover:not(:disabled) { background: var(--ui-selected); border-color: var(--ui-border); }
-  .app-shell .prototype-page :is(button,input,select,textarea):disabled { background: var(--ui-bg); color: var(--ui-muted); }
-  .app-shell .prototype-page button[type=submit] { background: #4559a5; color: white; border-color: var(--ui-accent); }
-  .app-shell .prototype-page .interaction-action { border-color: var(--ui-border); }
-  .app-shell .prototype-page :is(.interaction-action-error,#scenario-edit-conflict,#scenarios-error,#scenario-command-error) { color: #ff9ca7; }
-  .app-shell .token-workspace button:hover:not(:disabled) { background:var(--ui-selected); border-color:var(--ui-border); }
-  .app-shell .token-workspace :is(button,input,select,textarea):disabled { background:var(--ui-bg); color:var(--ui-muted); }
-  .app-shell .token-workspace button[type=submit] { background:#4559a5; color:white; border-color:var(--ui-accent); }
-  .token-workspace :is(.token-invalid,#tokens-error,.token-value-resolved.is-invalid) { color:#ff9ca7; }
-  .app-shell .token-workspace .token-value-link { background:var(--ui-bg); }
-  .app-shell .token-workspace .token-value-reference { background:var(--ui-selected); }
-  .app-shell .token-workspace .token-value-layout.is-linked .token-value-link { background:var(--ui-selected); }
-  .app-shell .token-workspace .token-value-layout.is-invalid .token-value-reference { background:#472c37; }
-}
 
 /* Preserve the existing sidebar grid/flex layout around the React tree host. */
 .navigator-tree-host { display: contents; }
@@ -1015,8 +1087,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   background: var(--ui-surface); color: var(--ui-checkbox-mark); cursor: pointer;
   accent-color: var(--ui-accent);
 }
-.app-shell input.ui-checkbox:is(:checked,:indeterminate), #documents-view input.ui-checkbox:is(:checked,:indeterminate),
-.app-shell :is(.prototype-page,.token-workspace) input.ui-checkbox:is(:checked,:indeterminate):disabled {
+.app-shell input.ui-checkbox:is(:checked,:indeterminate), #documents-view input.ui-checkbox:is(:checked,:indeterminate) {
   background: var(--ui-accent); border-color: var(--ui-accent);
 }
 input.ui-checkbox:checked::before {
@@ -1041,23 +1112,4 @@ label.ui-checkbox-row:has(input:disabled) { cursor: default; }
 @media (forced-colors: active) {
   .app-shell input.ui-checkbox, #documents-view input.ui-checkbox { appearance: auto; }
   input.ui-checkbox::before { display: none; }
-}
-
-
-/* Inspector chrome follows the OS dark scheme while document rendering stays independent. */
-@media (prefers-color-scheme: dark) {
-  .app-shell .properties-sidebar, .app-shell .selection-context-menu {
-    color-scheme:dark;
-    --ui-bg:#181e29; --ui-surface:#202836; --ui-text:#e2e8f4; --ui-muted:#aab6ca;
-    --ui-border:#465164; --ui-accent:#a9baff; --ui-selected:#344263;
-    --ui-hover:var(--ui-selected); --ui-selected-text:var(--ui-accent);
-    --ui-control-disabled-bg:var(--ui-bg); --ui-field-disabled-bg:var(--ui-bg);
-    --ui-control-disabled-text:var(--ui-muted); --ui-border-hover:var(--ui-border);
-    --ui-checkbox-border:var(--ui-muted); --ui-checkbox-mark:var(--ui-bg);
-    --ui-base-background:var(--ui-surface); --ui-base-text:var(--ui-text);
-    --ui-base-control-border:var(--ui-border); --ui-base-border:var(--ui-border);
-    --ui-base-accent:var(--ui-accent); --ui-base-error:#ff9ca7;
-    --ui-destructive-text:#ff9ca7;
-    background:var(--ui-surface); color:var(--ui-text);
-  }
 }

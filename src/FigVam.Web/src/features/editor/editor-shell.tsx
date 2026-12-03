@@ -9,6 +9,7 @@ import type { ApplicationViews } from '../../app/application-views';
 import { DrawingTools, type DrawingToolKind } from './drawing-tools';
 import { Button } from '../../ui/Button';
 import { ThemeSwitch } from '../../ui/ThemeSwitch';
+import { ApplicationThemeSelect } from '../../ui/ApplicationTheme';
 import { RenderFeedback } from './render-feedback';
 import type { CanvasChrome } from '../../app/canvas-chrome';
 import type { PreviewChrome } from '../../app/preview-chrome';
@@ -232,7 +233,8 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
                 <views.history.feedback.Component/>
               </section>
               <section className="editor-group">
-                <h3 className="editor-group-title">{"Аккаунт"}</h3>
+                <h3 className="editor-group-title">{"Приложение"}</h3>
+                <ApplicationThemeSelect/>
                 <Button id="editor-signout-menu" type="button" className="mobile-signout" onClick={shell.signOut}>
                   {signoutLabel}
                 </Button>
@@ -323,7 +325,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
               <views.propertyFields.palette.Component/>
             </details>
             </div>
-            <div className="drawing-theme-slot"><ThemeSwitch id="design-theme" label="Тема редактора" theme={preview.theme} onChange={shell.changePreviewTheme}/></div>
+            <div className="drawing-theme-slot"><ThemeSwitch id="design-theme" label="Тема документа" theme={preview.theme} onChange={shell.changePreviewTheme}/></div>
           </div>
           <h2 id="canvas-title" className="visually-hidden">{"Холст"}</h2>
           <CanvasCaption shell={shell}/>
