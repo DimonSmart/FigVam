@@ -19,8 +19,8 @@ function style(value:unknown):DesignStyle{const s=requiredRecord(value);return{i
 function usage(value:unknown):Usage{const v=requiredRecord(value);return{kind:text(v.kind),ownerId:text(v.ownerId),label:v.label==null?undefined:text(v.label),property:v.property==null?undefined:text(v.property),theme:v.theme==null?null:typeof v.theme==='number'?v.theme:text(v.theme),indirect:v.indirect===true,chain:array(v.chain??[],text)};}
 import { normalizedTokenType, normalizedTokenCategory, resolveTokenValue, resolveInlineTypography, tokenValueText } from '../../core/tokens/token-resolution';
 
-interface StyleFieldProps {rows:FieldDraft[];tokens:DesignToken[];updateDraft(part:ValueDraft,key:'mode'|'direct'|'alias',value:string):void;setActive(field:string,active:boolean):void}
-function StyleFields({rows,tokens,updateDraft,setActive}:StyleFieldProps){
+interface StyleFieldProps {rows:FieldDraft[];tokens:DesignToken[];invalid:Readonly<Record<string,string>>;updateDraft(part:ValueDraft,key:'mode'|'direct'|'alias',value:string):void;setActive(field:string,active:boolean):void}
+function StyleFields({rows,tokens,invalid,updateDraft,setActive}:StyleFieldProps){
   function tokenOptions(type:TokenType|null,category:TokenCategory|null,value:string){
     const options=type?tokens.filter(token=>normalizedTokenType(token.type)===type&&normalizedTokenCategory(token.category)===category):[];
     return <><option value="">Выберите токен</option>
@@ -38,8 +38,8 @@ function StyleFields({rows,tokens,updateDraft,setActive}:StyleFieldProps){
           <select aria-label={label+': источник'} value={part.mode} onChange={event=>updateDraft(part,'mode',event.currentTarget.value)}>
             <option value="literal">Прямое</option><option value="alias">Токен</option>
           </select>
-          <TextInput aria-label={label+': значение'} hidden={part.mode==='alias'} value={part.direct} onChange={event=>updateDraft(part,'direct',event.currentTarget.value)}/>
-          <select aria-label={label+': токен'} hidden={part.mode!=='alias'} value={part.alias} onChange={event=>updateDraft(part,'alias',event.currentTarget.value)}>
+          <TextInput aria-label={label+': значение'} aria-invalid={!!invalid[row.field]||undefined} hidden={part.mode==='alias'} value={part.direct} onChange={event=>updateDraft(part,'direct',event.currentTarget.value)}/>
+          <select aria-label={label+': токен'} aria-invalid={!!invalid[row.field]||undefined} hidden={part.mode!=='alias'} value={part.alias} onChange={event=>updateDraft(part,'alias',event.currentTarget.value)}>
             {tokenOptions(type,category,part.alias)}
           </select>
         </div>;
@@ -57,17 +57,18 @@ function StyleFields({rows,tokens,updateDraft,setActive}:StyleFieldProps){
         {row.inline?renderTypography(row,hidden):options?
           <select aria-label={row.label} hidden={hidden} value={row.direct} onChange={event=>updateDraft(row,'direct',event.currentTarget.value)}>
             {options.map(value=><option key={value}>{value}</option>)}
-          </select>:<TextInput aria-label={row.label+': значение'} hidden={hidden} value={row.direct}
+          </select>:<TextInput aria-label={row.label+': значение'} aria-invalid={!!invalid[row.field]||undefined} hidden={hidden} value={row.direct}
             onChange={event=>updateDraft(row,'direct',event.currentTarget.value)}/>}
-        <select aria-label={row.label+': ссылка на токен'} hidden={!row.active||row.mode!=='alias'} value={row.alias}
+        <select aria-label={row.label+': ссылка на токен'} aria-invalid={!!invalid[row.field]||undefined} hidden={!row.active||row.mode!=='alias'} value={row.alias}
           onChange={event=>updateDraft(row,'alias',event.currentTarget.value)}>{tokenOptions(row.tokenType,row.category,row.alias)}</select>
+        {invalid[row.field]&&<p className="token-invalid">{invalid[row.field]}</p>}
       </div>;
     })}</>;
 
 }
 interface StylePanelProps {
   items:DesignStyle[]; selectedId:string|null; name:string; type:StyleType; parentId:string; writable:boolean; busy:boolean;
-  preview:string; error:string; status:string; retryVisible:boolean;retry():void; Fields:ComponentType; Usages:ComponentType;
+  preview:string; error:string; nameError:string; status:string; retryVisible:boolean;retry():void; Fields:ComponentType; Usages:ComponentType;
   select(id:string):void; changeName(value:string):void; changeType(value:StyleType):void; changeParent(value:string):void; finishEdit(name:boolean):void; cancelName():void; save():void; remove():void;
 }
 function StylePanel(p:StylePanelProps) {
@@ -83,7 +84,8 @@ function StylePanel(p:StylePanelProps) {
     <form id="styles-form" hidden={!p.writable} onSubmit={event=>{event.preventDefault();p.save();}}
       onBlur={event=>{if(p.selectedId&&event.target instanceof HTMLInputElement&&event.target.type==='text'&&event.target.id!=='styles-name')p.finishEdit(false);}}
       onKeyDown={event=>{if(p.selectedId&&event.key==='Enter'&&!event.nativeEvent.isComposing&&event.target instanceof HTMLInputElement&&event.target.type==='text'&&event.target.id!=='styles-name'){event.preventDefault();p.finishEdit(false);}}}>
-      <label htmlFor="styles-name">Имя стиля</label><TextInput id="styles-name" maxLength={256} required value={p.name} onChange={event=>p.changeName(event.currentTarget.value)} {...(p.selectedId?inlineRenameEvents(()=>p.finishEdit(true),p.cancelName):{})}/>
+      <label htmlFor="styles-name">Имя стиля</label><TextInput id="styles-name" maxLength={256} required aria-invalid={!!p.nameError||undefined} value={p.name} onChange={event=>p.changeName(event.currentTarget.value)} {...(p.selectedId?inlineRenameEvents(()=>p.finishEdit(true),p.cancelName):{})}/>
+      {p.nameError&&<p className="token-invalid">{p.nameError}</p>}
       <label htmlFor="styles-type">Тип</label><select id="styles-type" disabled={!!p.selectedId} value={p.type} onChange={event=>p.changeType(event.currentTarget.value==='TextStyle'?'TextStyle':'BorderStyle')}>
         <option value="TextStyle">TextStyle</option><option value="BorderStyle">BorderStyle</option>
       </select>
@@ -108,6 +110,8 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
   type AutoSave={id:string;style:DesignStyle;sent:Map<string,Change>;acknowledged:boolean};
   type Entry={operation:DocumentCommandOperation;selection:string|null;running:boolean;draftKey:string;submitted:StyleDraft;auto?:AutoSave};
   const autoChanges=new Map<string,Map<string,Change>>();
+  const invalidFields=new Map<string,Map<string,string>>();
+  const currentInvalid=()=>Object.fromEntries(invalidFields.get(selectedId??'')??[]);
   let timer:ReturnType<typeof setTimeout>|undefined;
   const equal=(a:unknown,b:unknown)=>JSON.stringify(a??null,(_,value)=>value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])):value)===JSON.stringify(b??null,(_,value)=>value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])):value);
   const fieldValue=(style:DesignStyle,key:string):StyleValue=>key==='name'?style.name:key==='parent'?style.basedOnStyleId:style.fields[key]??null;
@@ -148,12 +152,16 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
       const base=previous&&!previous.blocked&&previous!==activeChange?previous.base:activeChange?activeChange.value:fieldValue(saved,key);
       if(equal(value,base)&&!activeChange)changes.delete(key);
       else changes.set(key,{base,value,ready,blocked:false});
-      error='';
+      invalidFields.get(saved.id)?.delete(key);
+      if(!pending())error='';
     }catch(failure){
-      changes.delete(key);error=errorMessage(failure);
+      changes.delete(key);
+      const invalid=invalidFields.get(saved.id)??new Map<string,string>();
+      invalid.set(key,errorMessage(failure));invalidFields.set(saved.id,invalid);
     }
+    if(!invalidFields.get(saved.id)?.size)invalidFields.delete(saved.id);
     if(!changes.size)autoChanges.delete(saved.id);
-    publishPanel();
+    renderFields();publishPanel();
     if(ready)schedule(delay);
   }
   function finishEdit(name:boolean){
@@ -172,13 +180,14 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
     const changes=autoChanges.get(saved.id);
     if(activeChange)changes?.set('name',activeChange);
     else changes?.delete('name');
-    error='';publishPanel();
+    invalidFields.get(saved.id)?.delete('name');
+    if(!pending())error='';publishPanel();
   }
   async function flushAuto(){
     if(busy||pending()||!editable()||getContext().revision===null)return;
     for(const [id,changes] of autoChanges){
       const saved=items.find(item=>item.id===id);
-      if(!saved){autoChanges.delete(id);continue;}
+      if(!saved){autoChanges.delete(id);invalidFields.delete(id);continue;}
       let projected=saved;
       const sent=new Map<string,Change>();
       for(const [key,change] of changes){
@@ -235,7 +244,7 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
     const row=rows.find(item=>item===part||Object.values(item.inline??{}).includes(part));
     if(row)capture(row.field,()=>rowValue(row),key==='direct'&&!palette[row.field]?500:0);
   }
-  function renderFields(){models.fields.publish({rows,tokens:tokens(),updateDraft,
+  function renderFields(){models.fields.publish({rows,tokens:tokens(),invalid:currentInvalid(),updateDraft,
       setActive:(field,active)=>{const row=rows.find(item=>item.field===field);if(row){row.active=active;renderFields();capture(field,()=>rowValue(row),0);}}});}
   let baseline=createStyleDraft(null);
   const drafts=new Map<string,{base:StyleDraft;local:StyleDraft}>();
@@ -260,10 +269,12 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
 
   function publishPanel() {
     lastWritable=editable();
-    models.panel.publish({items,selectedId,name:draftName,type:draftType,parentId:draftParent,writable:lastWritable,busy:busy||!!pending(),retryVisible:lastWritable&&!!pending()&&!pending()?.running,retry:()=>{const op=pending();if(op)void executeStyleCommand(op);},preview:previewText(projectStyle(chosen())),error,status,
+    models.panel.publish({items,selectedId,name:draftName,type:draftType,parentId:draftParent,writable:lastWritable,busy:busy||!!pending(),retryVisible:lastWritable&&!!pending()&&!pending()?.running,retry:()=>{const op=pending();if(op)void executeStyleCommand(op);},preview:previewText(projectStyle(chosen())),
+      error:error||Object.values(currentInvalid())[0]||(Array.from(autoChanges.get(selectedId??'')?.values()??[]).some(change=>change.blocked)?'Стиль изменился другим участником. Проверьте значение и отредактируйте его снова.':''),
+      nameError:currentInvalid().name??'',status,
       Fields:models.fields.Component,Usages:models.usage.Component,
       select:id=>{finishEdit(true);persistDraft();selectedId=id||null;render(true);void loadUsages();},
-      changeName:value=>{draftName=value;publishPanel();capture('name',()=>{const name=value.trim();if(!name||name.length>256)throw new Error('Введите название стиля.');return name;},500,false);},
+      changeName:value=>{draftName=value;publishPanel();capture('name',()=>{const name=value.trim();if(!name||name.length>256||/[\u0000-\u001f\u007f-\u009f]/.test(name))throw new Error('Введите название стиля.');return name;},500,false);},
       changeType:value=>{draftType=value;draftParent='';buildFields(chosen(),value);publishPanel();},
       changeParent:value=>{draftParent=value;publishPanel();capture('parent',()=>value||null,0);},finishEdit,cancelName,save:saveStyle,remove:deleteStyle});
   }
@@ -303,7 +314,7 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
   }
 
   function reset() {
-    clearTimeout(timer);timer=undefined;autoChanges.clear();drafts.clear(); items = []; selectedId = null; busy = false; tokenSignature = '';
+    clearTimeout(timer);timer=undefined;autoChanges.clear();invalidFields.clear();drafts.clear(); items = []; selectedId = null; busy = false; tokenSignature = '';
     usageController?.abort(); usageController=null;
     styleUsages = []; styleUsageRequest++;
     error = ''; status = '';
@@ -443,5 +454,5 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
     if (selectedId) void write('delete-style', { styleId: selectedId }, null);
   }
   render(true);
-  return { reset, clearCommands:()=>{clearTimeout(timer);timer=undefined;autoChanges.clear();pendingCommands.clear();drafts.clear();},discardDocument:(doc:string)=>{if(doc===getContext().documentId){clearTimeout(timer);timer=undefined;autoChanges.clear();}pendingCommands.delete(doc);for(const key of drafts.keys())if(key.startsWith(doc+':'))drafts.delete(key);}, read, apply, get items() { return items; } };
+  return { reset, clearCommands:()=>{clearTimeout(timer);timer=undefined;autoChanges.clear();invalidFields.clear();pendingCommands.clear();drafts.clear();},discardDocument:(doc:string)=>{if(doc===getContext().documentId){clearTimeout(timer);timer=undefined;autoChanges.clear();invalidFields.clear();}pendingCommands.delete(doc);for(const key of drafts.keys())if(key.startsWith(doc+':'))drafts.delete(key);}, read, apply, get items() { return items; } };
 }

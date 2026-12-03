@@ -83,3 +83,21 @@ test('blur commits a changed document name and Escape discards a draft', async (
   await expect(page.getByRole('heading',{level:1})).toHaveText('Blur rename');
   await expect(name).toHaveValue('Blur rename');
 });
+
+test('an uncertain document rename is retried only explicitly with the original payload',async ({page})=>{
+  await openDocument(page);
+  const name=page.getByLabel('Имя документа',{exact:true}),payloads=[];
+  await page.route('**/commands/rename-document',route=>{
+    payloads.push(route.request().postData());
+    return payloads.length===1?route.abort():route.continue();
+  });
+  await name.fill('Retry name');await name.press('Enter');
+  const retry=page.getByRole('button',{name:'Повторить переименование'});
+  await expect(retry).toBeVisible();
+  await name.press('Tab');
+  expect(payloads).toHaveLength(1);
+  await retry.click();
+  await expect(page.getByRole('heading',{level:1})).toHaveText('Retry name');
+  expect(payloads).toHaveLength(2);
+  expect(payloads[0]).toBe(payloads[1]);
+});

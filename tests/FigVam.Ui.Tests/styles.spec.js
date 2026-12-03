@@ -246,3 +246,33 @@ test('a conflicting automatic style edit does not overwrite a collaborator on bl
   await radius.fill('18'); await radius.press('Enter');
   await expect.poll(async () => (await read()).items[0].fields.cornerRadius.value).toBe(18);
 });
+
+test('a later edit back to the original value survives an in-flight save and style selection change', async ({page,request}) => {
+  await open(page);
+  const id=page.url().split('/').pop(), headers={Authorization:`Bearer ${bearer}`};
+  await page.locator('#styles-type').selectOption('BorderStyle');
+  await page.locator('#styles-name').fill('border.original');
+  await page.getByLabel('Радиус углов: переопределить').check();
+  await page.getByLabel('Радиус углов: значение').fill('8');
+  await page.locator('#styles-save').click();
+  await expect(page.locator('#styles-status')).toHaveText('Стиль сохранён.');
+  let release,count=0;
+  const gate=new Promise(resolve=>{release=resolve;});
+  await page.route('**/commands/upsert-style',async route=>{
+    if(++count===1)await gate;
+    await route.continue();
+  });
+  const radius=page.getByLabel('Радиус углов: значение');
+  await radius.fill('12');await radius.press('Enter');
+  await expect.poll(()=>count).toBe(1);
+  await radius.fill('8');await radius.press('Enter');
+  await page.locator('#styles-list').selectOption('');
+  release();
+  const read=async()=> (await (await request.get(`/api/v1/documents/${id}/styles`,{headers})).json()).items[0];
+  await expect.poll(()=>count).toBe(2);
+  await expect.poll(async()=> (await read()).fields.cornerRadius.value).toBe(8);
+  await expect(page.locator('#styles-status')).toHaveText('Стиль сохранён.');
+  await expect(page.locator('#styles-list')).toHaveValue('');
+  await page.locator('#styles-list').selectOption({label:'border.original'});
+  await expect(radius).toHaveValue('8');
+});

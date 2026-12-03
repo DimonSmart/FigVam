@@ -532,7 +532,7 @@ const documentMutations=createDocumentMutations({
 });
 function deleteDocument(){documentMutations.deleteDocument();}
 function retryDeletion(){documentMutations.retryDeletion();}
-function renameDocument(){return documentMutations.renameDocument();}
+function renameDocument(retry=false){return documentMutations.renameDocument(retry);}
 
 // A confirmed mutation must not seize or cancel the foreground navigation lane.
 async function runSynchronization(work:Parameters<typeof requestRunner.run>[1]):Promise<void>{
@@ -621,7 +621,7 @@ const workspaceNavigation = createWorkspaceNavigation({
     documentListView.render(items);shellState.patch({catalog:{count:items.length,index,canGoBack,canGoForward}});
   },
   prepareDocument:(name,role)=>{
-    documentShell.patch({role,title:name,renameName:name});members.prepare(role);document.title=`${name} — FigVam`;
+    documentShell.patch({role,title:name,renameName:name});documentMutations.restoreRename(documentId);members.prepare(role);document.title=`${name} — FigVam`;
     tokens.refreshAccess();datasets.refreshAccess();documentHistory.prepare();
   },
   readPages:signal=>readPages(signal,0),

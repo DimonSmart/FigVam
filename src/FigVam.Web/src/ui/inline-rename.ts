@@ -1,16 +1,16 @@
 import type { FocusEvent, FormEvent, KeyboardEvent } from 'react';
 
 // Enter and blur share a commit path; Escape never causes a subsequent blur commit.
-const completed = new WeakMap<HTMLInputElement, string>();
+const completed = new WeakSet<HTMLInputElement>();
 export function inlineRenameEvents(commit: (restoreFocus: boolean) => void, cancel: () => void) {
   return {
     onFocus(event: FocusEvent<HTMLInputElement>) { completed.delete(event.currentTarget); },
     onInput(event: FormEvent<HTMLInputElement>) { completed.delete(event.currentTarget); },
     onBlur(event: FocusEvent<HTMLInputElement>) {
       const input = event.currentTarget;
-      const previous = completed.get(input);
+      const previous = completed.has(input);
       completed.delete(input);
-      if (previous !== undefined) return;
+      if (previous) return;
       commit(false);
     },
     onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -18,7 +18,7 @@ export function inlineRenameEvents(commit: (restoreFocus: boolean) => void, canc
       if (event.key !== 'Enter' && event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
-      completed.set(event.currentTarget, event.currentTarget.value);
+      completed.add(event.currentTarget);
       if (event.key === 'Escape') cancel();
       else commit(true);
     }

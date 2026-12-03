@@ -27,7 +27,7 @@ interface ShellActions {
   createPage():void;
   document:DocumentShellModel;
   deletion:DeletionViewModel;
-  renameDocument():void;
+  renameDocument(retry?:boolean):void;
   deleteDocument():void;
   retryDeletion():void;
   createScreen():void;
@@ -211,7 +211,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
             <div className="menu-body">
               <section className="editor-group">
                 <h3 className="editor-group-title">{"Документ"}</h3>
-                <form id="document-rename" hidden={!canEdit} onSubmit={event=>{event.preventDefault();shell.renameDocument();}}>
+                <form id="document-rename" hidden={!canEdit} onSubmit={event=>{event.preventDefault();shell.renameDocument(state.renameRetry);}}>
                   <label htmlFor="rename-document-name">{"Имя документа"}</label>
                   <TextInput id="rename-document-name" value={state.renameName} onChange={event=>shell.document.patch({renameName:event.currentTarget.value,renameError:''})} readOnly={state.renameBusy||state.renameRetry} required maxLength={256} autoComplete="off"
                     {...inlineRenameEvents(()=>{if(!state.renameRetry)shell.renameDocument();},()=>{if(!state.renameBusy&&!state.renameRetry)shell.document.patch({renameName:state.title,renameError:''});})}/>

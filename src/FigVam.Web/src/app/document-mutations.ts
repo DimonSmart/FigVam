@@ -20,7 +20,7 @@ export function createDocumentMutations({sessionState,shellState,documentShell,d
 const getDocumentRole=()=>documentShell.getSnapshot().role;
 let deletion: Deletion | null = null;
 const catalogDeletions = new Map<string, {operation: DocumentCommandOperation; expectedRevision: number}>();
-const renames = new Map<string, DocumentCommandOperation>();
+const renames = new Map<string, {operation:DocumentCommandOperation;name:string}>();
 function resetDeletion() {
   deletion = null;
   deletionView.publish({ status: 'idle', message: '' });
@@ -117,7 +117,7 @@ async function submitDeletion(entry: Deletion): Promise<void> {
   }
 }
 
-async function renameDocument() {
+async function renameDocument(retry=false) {
   if (documentShell.getSnapshot().renameBusy || !getDocumentId() || !canEditDocument(getDocumentRole())) return;
   const id=getDocumentId()!, epoch=sessionState.navigationEpoch, sessionEpoch=sessionState.sessionEpoch;
   const name=documentShell.getSnapshot().renameName.trim();
@@ -127,9 +127,13 @@ async function renameDocument() {
       documentShell.patch({renameError:'Укажите непустое имя без управляющих символов.'});return;
     }
   }
-  const operation=renames.get(id)??createDocumentCommand(id,'rename-document',{name});
-  renames.set(id,operation);
-  const active=()=>renames.get(id)===operation&&sessionState.sessionEpoch===sessionEpoch&&sessionState.navigationEpoch===epoch&&getDocumentId()===id&&canEditDocument(getDocumentRole());
+  const previous=renames.get(id);
+  if(previous&&!retry){restoreRename(id);return;}
+  if(!previous&&retry)return;
+  const entry=previous??{operation:createDocumentCommand(id,'rename-document',{name}),name};
+  const {operation}=entry;
+  renames.set(id,entry);
+  const active=()=>renames.get(id)===entry&&sessionState.sessionEpoch===sessionEpoch&&sessionState.navigationEpoch===epoch&&getDocumentId()===id&&canEditDocument(getDocumentRole());
   stopLive();
   documentShell.patch({renameBusy:true,renameStatus:'Сохранение имени…',renameError:''});
   try{
@@ -138,7 +142,7 @@ async function renameDocument() {
       return synchronized===true&&(getRevision()??-1)>=confirmation.revision;
     }});
     if(!active()){
-      if(renames.get(id)===operation&&(result.kind==='rejected'||result.kind==='conflict'))renames.delete(id);
+      if(renames.get(id)===entry&&(result.kind==='rejected'||result.kind==='conflict'))renames.delete(id);
       return;
     }
     if(result.kind==='confirmed'&&result.synchronization==='synced'){
@@ -155,5 +159,12 @@ async function renameDocument() {
   }
 }
 
-return {deleteCatalogDocument,deleteDocument,retryDeletion,renameDocument,leaveDeletion,get deletingId(){return deletion?.id??null;},discardDocument(id:string){catalogDeletions.delete(id);renames.delete(id);if(deletion?.id===id)resetDeletion();},clear(){catalogDeletions.clear();renames.clear();resetDeletion();}};
+function restoreRename(id:string|null){
+  const entry=id?renames.get(id):undefined;
+  if(!entry)return;
+  const state=entry.operation.getSnapshot();
+  documentShell.patch({renameName:entry.name,renameRetry:true,renameStatus:'',
+    renameError:state.kind==='confirmed'?'Команда подтверждена. Повторите обновление документа.':'Результат предыдущего переименования неизвестен. Повторите исходную операцию.'});
+}
+return {deleteCatalogDocument,deleteDocument,retryDeletion,renameDocument,restoreRename,leaveDeletion,get deletingId(){return deletion?.id??null;},discardDocument(id:string){catalogDeletions.delete(id);renames.delete(id);if(deletion?.id===id)resetDeletion();},clear(){catalogDeletions.clear();renames.clear();resetDeletion();}};
 }
