@@ -120,7 +120,14 @@ async function submitDeletion(entry: Deletion): Promise<void> {
 async function renameDocument() {
   if (documentShell.getSnapshot().renameBusy || !getDocumentId() || !canEditDocument(getDocumentRole())) return;
   const id=getDocumentId()!, epoch=sessionState.navigationEpoch, sessionEpoch=sessionState.sessionEpoch;
-  const operation=renames.get(id)??createDocumentCommand(id,'rename-document',{name:documentShell.getSnapshot().renameName});
+  const name=documentShell.getSnapshot().renameName.trim();
+  if(!renames.has(id)){
+    if(name===documentShell.getSnapshot().title)return;
+    if(!name||name.length>256||/[\u0000-\u001f\u007f-\u009f]/.test(name)){
+      documentShell.patch({renameError:'Укажите непустое имя без управляющих символов.'});return;
+    }
+  }
+  const operation=renames.get(id)??createDocumentCommand(id,'rename-document',{name});
   renames.set(id,operation);
   const active=()=>renames.get(id)===operation&&sessionState.sessionEpoch===sessionEpoch&&sessionState.navigationEpoch===epoch&&getDocumentId()===id&&canEditDocument(getDocumentRole());
   stopLive();
@@ -135,11 +142,11 @@ async function renameDocument() {
       return;
     }
     if(result.kind==='confirmed'&&result.synchronization==='synced'){
-      renames.delete(id);documentShell.patch({renameName:documentShell.getSnapshot().title,renameStatus:'Имя документа изменено.'});
+      renames.delete(id);documentShell.patch({renameName:documentShell.getSnapshot().title,renameRetry:false,renameStatus:'Имя документа изменено.'});
     }else if(result.kind==='conflict'||result.kind==='rejected'){
-      renames.delete(id);documentShell.patch({renameStatus:'',renameError:errorMessage(result.error)});
+      renames.delete(id);documentShell.patch({renameRetry:false,renameStatus:'',renameError:errorMessage(result.error)});
     }else if(result.kind==='uncertain'||result.kind==='confirmed'){
-      documentShell.patch({renameStatus:'',renameError:result.kind==='confirmed'?'Команда подтверждена. Повторите обновление документа.':'Результат неизвестен. Повторите сохранение с исходным именем.'});
+      documentShell.patch({renameRetry:true,renameStatus:'',renameError:result.kind==='confirmed'?'Команда подтверждена. Повторите обновление документа.':'Результат неизвестен. Повторите сохранение с исходным именем.'});
     }
   }finally{
     if(sessionState.sessionEpoch===sessionEpoch&&sessionState.navigationEpoch===epoch&&getDocumentId()===id){

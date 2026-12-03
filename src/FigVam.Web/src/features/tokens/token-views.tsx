@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { Ellipsis, ChevronDown, ChevronRight, CornerDownRight, Pencil, Check, X } from 'lucide-react';
+import { Ellipsis, ChevronDown, ChevronRight, CornerDownRight, Pencil } from 'lucide-react';
 import type { ReactElement, ComponentType } from 'react';
 import { createViewModel } from '../../app/view-model';
 import { Button } from '../../ui/Button';
 import { Checkbox, TextInput } from '../../ui/Inputs';
+import { inlineRenameEvents } from '../../ui/inline-rename';
 import { ResourceUsages } from '../../ui/ResourceUsages';
 import type { DesignToken, TokenType, Theme } from '../../core/tokens/token-model';
 import type { TokenGroup } from '../../core/tokens/token-groups';
@@ -209,9 +210,7 @@ function TokenPanel(p:TokenPanelProps){
               <h3 id="token-detail-title" hidden={p.renaming}>{p.title}</h3>
               <Button id="token-rename-open" hidden={!p.editable||p.renaming} onClick={p.beginRename} className="token-rename-action" type="button" aria-label="Переименовать токен" title="Переименовать токен"><Pencil size={14} strokeWidth={1.8} aria-hidden="true"/></Button>
               <form id="token-rename" hidden={!p.renaming} onSubmit={event=>{event.preventDefault();p.rename();}}>
-                <TextInput id="token-name" ref={renameName} aria-label="Новое имя токена" required maxLength={256} value={p.renameName} onChange={event=>p.changeRenameName(event.currentTarget.value)} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();p.cancelRename();}}}/>
-                <Button type="submit" className="token-rename-confirm" aria-label="Сохранить имя токена" title="Сохранить имя"><Check size={14} strokeWidth={1.8} aria-hidden="true"/></Button>
-                <Button type="button" id="token-rename-cancel" onClick={p.cancelRename} aria-label="Отменить переименование" title="Отмена"><X size={14} strokeWidth={1.8} aria-hidden="true"/></Button>
+                <TextInput id="token-name" ref={renameName} aria-label="Новое имя токена" required maxLength={256} value={p.renameName} onChange={event=>p.changeRenameName(event.currentTarget.value)} {...inlineRenameEvents(()=>p.rename(),p.cancelRename)}/>
               </form>
             </div>
             <p id="token-detail-type">{p.type}</p>

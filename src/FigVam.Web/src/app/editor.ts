@@ -360,10 +360,11 @@ function startNavigatorNameEdit(kind: NavigatorKind, id: string, name: string) {
   setNavigatorEditState(kind, {id, value:name});
   renderNavigatorKind(kind);
 }
-function discardNavigatorRename(kind: NavigatorKind, id: string) {
+function discardNavigatorRename(kind: NavigatorKind, id: string, restoreFocus = true) {
+  if (navigatorEditState(kind)?.id !== id) return;
   setNavigatorEditState(kind, null);
-  renderNavigatorKind(kind,true);
-  document.querySelector<HTMLElement>('[data-' + kind + '-rename-id="' + id + '"]')?.focus({ preventScroll: true });
+  renderNavigatorKind(kind,restoreFocus);
+  if (restoreFocus) document.querySelector<HTMLElement>('[data-' + kind + '-rename-id="' + id + '"]')?.focus({ preventScroll: true });
 }
 function renderPages(synchronous=false) {
   navigatorView.render(selectionState.navigatorState(navigatorCanEdit()),synchronous);
@@ -517,7 +518,7 @@ function readPages(...args: Parameters<typeof documentSync.readPages>) { return 
 function readNodeEditRevision(...args: Parameters<typeof documentSync.readNodeEditRevision>) { return documentSync.readNodeEditRevision(...args); }
 
 function resetDocumentRename() {
-  documentShell.patch({ renameName: '', renameBusy: false, renameStatus: '', renameError: '' });
+  documentShell.patch({ renameName: '', renameBusy: false, renameRetry: false, renameStatus: '', renameError: '' });
 }
 
 
@@ -681,8 +682,9 @@ const navigatorView = createDocumentNavigator(views.navigator, {
     if (draft) { setNavigatorEditState(kind, { ...draft, value }); renderPages(); }
   },
   discardRename: discardNavigatorRename,
-  saveRename(kind, id, previousName, name) {
-    discardNavigatorRename(kind, id);
+  saveRename(kind, id, previousName, name, restoreFocus) {
+    if (navigatorEditState(kind)?.id !== id) return;
+    discardNavigatorRename(kind, id, restoreFocus);
     if (name === previousName) return;
     if (kind === 'page') void pageCommand('rename-page', {pageId:id, name});
     else void pageCommand('rename-screen', {screenId:id, name});

@@ -15,6 +15,7 @@ import type { CanvasChrome } from '../../app/canvas-chrome';
 import type { PreviewChrome } from '../../app/preview-chrome';
 import type { Theme } from '../../core/tokens/token-model';
 import { TextInput, NumberInput } from '../../ui/Inputs';
+import { inlineRenameEvents } from '../../ui/inline-rename';
 
 interface ShellActions {
   previewChrome:PreviewChrome;
@@ -212,8 +213,9 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
                 <h3 className="editor-group-title">{"Документ"}</h3>
                 <form id="document-rename" hidden={!canEdit} onSubmit={event=>{event.preventDefault();shell.renameDocument();}}>
                   <label htmlFor="rename-document-name">{"Имя документа"}</label>
-                  <TextInput id="rename-document-name" value={state.renameName} onChange={event=>shell.document.patch({renameName:event.currentTarget.value})} required maxLength={256} autoComplete="off"/>
-                  <Button type="submit" disabled={state.renameBusy}>{"Переименовать документ"}</Button>
+                  <TextInput id="rename-document-name" value={state.renameName} onChange={event=>shell.document.patch({renameName:event.currentTarget.value,renameError:''})} readOnly={state.renameBusy||state.renameRetry} required maxLength={256} autoComplete="off"
+                    {...inlineRenameEvents(()=>{if(!state.renameRetry)shell.renameDocument();},()=>{if(!state.renameBusy&&!state.renameRetry)shell.document.patch({renameName:state.title,renameError:''});})}/>
+                  <Button type="submit" hidden={!state.renameRetry} disabled={state.renameBusy}>{"Повторить переименование"}</Button>
                   <p id="document-rename-status" role="status" aria-live="polite">{state.renameStatus}</p>
                   <p id="document-rename-error" role="alert">{state.renameError}</p>
                 </form>

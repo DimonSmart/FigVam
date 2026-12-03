@@ -457,7 +457,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
     tokenCommand('delete-token',{tokenId:selectedToken,expectedRevision:revision});
   }
   async function renameToken(){
-    const item=selected();if(!item||!editable()||busy())return;
+    const item=selected();if(!renaming||!item||!editable()||busy())return;
     const name=renameName.trim();
     if (name === item.name) { endRename(); return; }
     const error = tokenNameError(name, tokenItems, item.id);
