@@ -244,7 +244,15 @@ test('shows selected screen and provides local accessible viewport controls', as
   await page.getByRole('button', { name: 'Создать документ' }).click();
   await page.getByRole('button', { name: 'Создать страницу' }).click();
   await expect(page.getByText('Выберите экран, чтобы показать его на холсте.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Вместить экран' })).toBeDisabled();
+  const zoomControls = page.getByRole('group', { name: 'Масштабирование', exact: true });
+  const zoomOut = zoomControls.getByRole('button', { name: 'Уменьшить', exact: true });
+  const zoomIn = zoomControls.getByRole('button', { name: 'Увеличить', exact: true });
+  const fitScreen = zoomControls.getByRole('button', { name: 'Вместить экран', exact: true });
+  const actualSize = zoomControls.getByRole('button', { name: '100%', exact: true });
+  await expect(zoomOut).toBeDisabled();
+  await expect(zoomIn).toBeDisabled();
+  await expect(fitScreen).toBeDisabled();
+  await expect(actualSize).toBeDisabled();
   await show(page, 'screen'); await page.getByLabel('Ширина экрана').fill('800'); await page.getByLabel('Высота экрана').fill('600');
   await page.getByRole('button', { name: 'Создать экран' }).click();
   await expect(page.getByText('Экран: 800 × 600 uiUnit')).toBeVisible();
@@ -259,6 +267,21 @@ test('shows selected screen and provides local accessible viewport controls', as
   await expect(area).toHaveCSS('background-size', '20px 20px');
   await page.getByRole('button', { name: 'Увеличить' }).click(); await expect(page.locator('#zoom-level')).toHaveText('125%');
   await expect(area).toHaveCSS('background-size', '25px 25px');
+  await zoomOut.click();
+  await expect(page.locator('#zoom-level')).toHaveText('100%');
+  await zoomIn.click();
+  await expect(page.locator('#zoom-level')).toHaveText('125%');
+  const segments = zoomControls.locator('.canvas-zoom-segments');
+  await expect(segments.locator('#zoom-out svg')).toBeVisible();
+  await expect(segments.locator('#zoom-in svg')).toBeVisible();
+  await expect(fitScreen.locator('svg')).toBeVisible();
+  const adjacent = await segments.evaluate(element => {
+    const [minus, level, plus] = [...element.children].map(child => child.getBoundingClientRect());
+    return Math.abs(minus.right - level.left) <= 1 &&
+      Math.abs(level.right - plus.left) <= 1 &&
+      Math.abs(minus.top - plus.top) <= 1;
+  });
+  expect(adjacent).toBe(true);
   const before = await boundary.evaluate(el => el.style.transform);
   await area.focus(); await page.keyboard.press('ArrowRight');
   expect(await boundary.evaluate(el => el.style.transform)).not.toBe(before);
@@ -311,8 +334,13 @@ test('reads paginated nested layers and clears selection on failures and page ch
   await first.focus(); await page.keyboard.press('ArrowRight');
   await expect(tree.getByRole('treeitem')).toHaveCount(102);
   await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
-  await expect(page.locator('#inspector-selection')).toContainText('Nested · Text · ID: child');
+  await expect(page.locator('#inspector-selection')).toHaveText('Слой: Nested · Text');
+  await expect(page.locator('#inspector-selection')).not.toContainText('child');
+  await page.getByRole('button', { name: 'Действия с выделением' }).click();
+  await expect(page.getByRole('menu', { name: 'Действия с выделением' }).getByText('child', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(tree.locator('[data-id="child"]')).toHaveAttribute('aria-selected', 'true');
+  await tree.locator('[data-id="child"]').focus();
   await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft');
   await expect(tree.getByRole('treeitem')).toHaveCount(101);
   mode = 'missing'; await page.getByRole('button', { name: 'Обновить страницы' }).click();

@@ -26,7 +26,7 @@ import { ApplicationShell } from './application-shell';
 import { createDocumentShellModel, createDeletionViewModel, canEditDocument } from './document-shell-state';
 import { createApplicationShellState } from './application-shell-state';
 import { createApplicationViews } from './application-views';
-import { aborted, errorMessage, text } from '../api/decode';
+import { aborted, errorMessage, text, requiredRecord, array } from '../api/decode';
 import type { DocumentListItem } from '../api/document-list';
 import type { DeleteCatalogCommand } from '../features/home/document-list';
 import { createDocumentMutations } from './document-mutations';
@@ -438,13 +438,15 @@ const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisual
   request, readModel: visualScreens.readDesignModel,getCanvasModel:()=>visualScreens.designModel, closeInaccessibleDocument, stopLive, startLive,
   previewProperties: visualScreens.setPropertyPreview,
   onDrawingToolsChanged: editorShell.setDrawingTools,
+  removeSelection:()=>layers.deleteNode(),
+  openTemplate:rootId=>{void openTemplateSource(rootId);},
   getContext: () => ({ documentId, documentRole: getDocumentRole(), revision: revisions.revision, screen: selectionState.selectedScreen,
     variantId: screenVariants.selectedVariantId, selection: layers.selection, selectedIds:layers.selectedIds,navigationEpoch: sessionState.navigationEpoch, token: sessionState.token, theme:visualScreens.currentTheme }),
   refreshDocument: async (newRevision, isCurrent, reveal, selection, resourcesChanged = false) => {
     let synced = false;
     await runSynchronization(async (signal,current)=>{
       const active=()=>current()&&isCurrent();
-      synced = (revisions.revision !== null && newRevision === revisions.revision + 1
+      synced = (!resourcesChanged && revisions.revision !== null && newRevision === revisions.revision + 1
         ? await readNodeEditRevision(signal,newRevision,active,reveal,selection,resourcesChanged)
         : await readPages(signal,0,null,active,reveal,selection))===true;
     });
@@ -454,9 +456,10 @@ const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisual
 const canvasNodes: ReturnType<typeof createCanvasNodeEditor> = createCanvasNodeEditor({
   element, getContext: () => ({ documentRole: getDocumentRole(), revision: revisions.revision, selection: layers.selection,selectedIds:layers.selectedIds }),
   getModel: () => visualScreens.designModel, getScale: () => canvasViewport.scale,getGrid:()=>canvasViewport.grid,
-  selectLayer: (node,nodes,mode)=>layers.selectFromCanvas(node,nodes,false,mode),selectRegion:layers.selectRegion, editGeometry: visualNodeEditor.editGeometry,
+  selectLayer: (node,_nodes,mode)=>{const source=visualScreens.designSourceNodes;const item=source.find(n=>n.id===node.id);return item?layers.selectFromCanvas(item,source,false,mode):false;},
+  selectRegion:(items,_nodes,add)=>{const source=visualScreens.designSourceNodes, ids=new Set(items.map(n=>n.id));layers.selectRegion(source.filter(n=>ids.has(n.id)),source,add);}, editGeometry: visualNodeEditor.editGeometry,
   editBatch: (operations,revision,settle)=>visualNodeEditor.editBatch(operations.map(op=>op.action==='set'&&screenVariants.selectedVariantId&&selectionState.selectedScreen?{...op,screenId:selectionState.selectedScreen,variantId:screenVariants.selectedVariantId}:op),revision,settle),
-  isEditPending: () => visualNodeEditor.editPending,
+  isEditPending: () => visualNodeEditor.editPending,previewSplit:visualScreens.setDesignSplitPreview,
   setHint:hint=>canvasChrome.patch({hint}),deleteSelected:layers.deleteNode
 });
 function renderCanvas(nodeEdit = false) {
@@ -539,6 +542,42 @@ async function synchronizeWorkspace():Promise<boolean>{
   let synced=false;
   await runSynchronization(async(signal,current)=>{synced=await readPages(signal,0,null,current)===true;});
   return synced;
+}
+async function openTemplateSource(rootId:string):Promise<void>{
+  if(!scenarios.requestLeave(()=>{void openTemplateSource(rootId);}))return;
+  const id=documentId,revision=revisions.revision;
+  if(!id||revision===null)return;
+  await run(()=>openTemplateSource(rootId),async(signal,current)=>{
+    const originalPage=selectionState.selectedPage,originalScreen=selectionState.selectedScreen;
+    const valid=()=>current()&&documentId===id&&revisions.revision===revision&&selectionState.selectedPage===originalPage&&selectionState.selectedScreen===originalScreen;
+    const pages=await documentQueries.readPages(id,signal,valid,revision);
+    if(!pages||!valid())return;
+    const screenPages=new Map<string,string>();
+    for(const page of pages.items){
+      const screens=await documentQueries.readScreens(id,page.id,signal,valid,revision);
+      if(!screens||!valid())return;
+      for(const screen of screens.items)screenPages.set(screen.id,page.id);
+    }
+    const ancestors:string[]=[],seen=new Set<string>();
+    let cursor=rootId;
+    while(!screenPages.has(cursor)){
+      if(seen.has(cursor)||seen.size>128)throw new Error('Не удалось определить экран шаблона.');
+      seen.add(cursor);
+      const response=requiredRecord(await request('/api/v1/documents/'+encodeURIComponent(id)+'/nodes/'+encodeURIComponent(cursor)+'?fields=parentId&revision='+revision,{},signal,valid));
+      if(!valid())return;
+      const item=array(response.items,requiredRecord)[0];
+      if(!item||item.parentId==null)throw new Error('Исходный слой шаблона не найден.');
+      cursor=text(item.parentId);
+      if(!screenPages.has(cursor))ancestors.push(cursor);
+    }
+    const pageId=screenPages.get(cursor);
+    if(!pageId||!valid())return;
+    layers.onScreenContextChanged();layers.reset();
+    selectionState.selectPage(pageId);selectionState.selectScreen(cursor);
+    diagnostics.reset();scenarios.reset();screenVariants.reset();
+    const synced=await readPages(signal,0,revision,current,ancestors);
+    if(synced&&current()&&selectionState.selectedScreen===cursor)layers.selectById(rootId);
+  });
 }
 async function refreshPages(offset = 0): Promise<void> {
   await run(() => refreshPages(offset), async (signal, current) => {

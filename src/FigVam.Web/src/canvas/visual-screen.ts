@@ -21,7 +21,7 @@ interface Asset {id:string;width:number;height:number;contentType?:string}
 interface Style {id:string;name:string;type:number|string}
 interface Resources {fontFamilies?: ReadonlyMap<string,string>;kinds:Map<string,CanvasKind & {kind:string}>;assets:Map<string,Asset>;tokens:Map<string,DesignToken>;styles:Map<string,Style>}
 interface DrawingModel extends Omit<RenderModel,'theme'|'assets'|'kinds'|'tokens'>, Resources {
-  screen:string;revision:number;theme:Theme;scenarios:Scenario[];diagnostics:Diagnostic[];orderedNodes:CanvasNode[];
+  screen:string;revision:number;theme:Theme;scenarios:Scenario[];diagnostics:Diagnostic[];orderedNodes:CanvasNode[];sourceNodes:CanvasNode[];
 }
 interface Diagnostic {objectId:string;property:string;message:string;code:string}
 interface View {host:HTMLElement;feedback:RenderFeedback;controller:AbortController|null;key:string|null;model:DrawingModel|null;selected:HTMLElement|null}
@@ -55,6 +55,92 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   let isPreview=false,triggers:PreviewTrigger[]=[],playback:Playback|null=null,playbackRequest:AbortController|null=null,resizeTimer:ReturnType<typeof setTimeout>|undefined;
   let activeScenarios:Scenario[]=[];
   const inputValues=new Map<string,DemoValue>();
+  const designTabs=new Map<string,string>();
+  let lastRevealedSelection:string|null=null;
+  const previewTabs=new Map<string,string>();
+  const headerStates=new Map<string,number>();
+  const numericPartStates=new Map<string,number>(),numericDrafts=new Map<string,string>();
+  const numericOwners=new Set<string>(),numericEditorStates=new Map<string,string>();
+  const guid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  function tabParameters(previewMode:boolean):Query {
+    const values=previewMode?Object.fromEntries(Object.entries(playback?.values??{}).filter(([,v])=>v===null||typeof v==='string'&&guid.test(v))):{};
+    return {tabSelections:JSON.stringify({...values,...Object.fromEntries(previewMode?previewTabs:designTabs)}),tabHeaderStates:JSON.stringify(Object.fromEntries(headerStates))};
+  }
+  function numericParameters(previewMode:boolean):Query{
+    if(!previewMode)return {};
+    const values:Record<string,number>={};
+    for(const id of numericOwners){
+      if(Object.keys(values).length>=128)break;
+      const raw=inputValues.get(id)??playback?.values[id];
+      if((typeof raw==='number'||typeof raw==='string'&&raw.trim())&&Number.isFinite(Number(raw)))values[id]=Number(raw);
+    }
+    return {numericValues:JSON.stringify(values),controlPartStates:JSON.stringify(Object.fromEntries(numericPartStates))};
+  }
+  let splitPreviewTimer:ReturnType<typeof setTimeout>|undefined;
+  let previewLayoutRequest:AbortSignal|null=null;
+  let splitPreviewDirty=false;
+  const splitPrefix=(screen:string,variant:string|null)=>'split:'+screen+':'+(variant??'base')+':';
+  function splitParameters(screen:string,variant:string|null):Query {
+    const prefix=splitPrefix(screen,variant);
+    const entries=[...inputValues].flatMap(([key,value])=>key.startsWith(prefix)&&typeof value==='number'
+      ?[[key.slice(prefix.length),value] as const]:[]);
+    return entries.length?{splitRatios:JSON.stringify(Object.fromEntries(entries))}:{};
+  }
+  function changePreviewSplit(screen:string,variant:string|null,id:string,ratio:number) {
+    const key=splitPrefix(screen,variant)+id;
+    if(inputValues.get(key)===ratio)return;
+    const prefix=splitPrefix(screen,variant);
+    if(!inputValues.has(key)&&[...inputValues.keys()].filter(k=>k.startsWith(prefix)).length>=64)return;
+    inputValues.set(key,ratio);
+    splitPreviewDirty=true;
+    scheduleSplitPreview();
+  }
+  function scheduleSplitPreview(){
+    if(!isPreview||!splitPreviewDirty||previewLayoutRequest||splitPreviewTimer!==undefined)return;
+    splitPreviewTimer=setTimeout(()=>{
+      splitPreviewTimer=undefined;
+      if(isPreview&&!previewLayoutRequest&&splitPreviewDirty){splitPreviewDirty=false;renderActive();}
+    },40);
+  }
+  function clearSplitPreviewTimer(){clearTimeout(splitPreviewTimer);splitPreviewTimer=undefined;splitPreviewDirty=false;previewLayoutRequest=null;}
+  let splitDesignRequest:AbortController|null=null;
+  let splitDesignTarget:{id:string;ratio:number}|null=null;
+  // Keep the accepted design model immutable until the atomic command succeeds.
+  function setDesignSplitPreview(id:string,ratio:number|null) {
+    if(ratio===null){
+      splitDesignTarget=null;splitDesignRequest?.abort();splitDesignRequest=null;
+      if(!isPreview&&design.model&&design.model.revision===context?.revision){
+        const drawing=renderScreen(projected(design.model),{preview:false,report:()=>{}});
+        reconcileScreen(design.host,drawing.root);
+      }
+      return;
+    }
+    if(!context||isPreview||!design.model)return;
+    splitDesignTarget={id,ratio};
+    if(!splitDesignRequest)void drawDesignSplit();
+  }
+  async function drawDesignSplit() {
+    const target=splitDesignTarget,ctx=context,baseline=design.model;
+    if(!target||!ctx||!baseline||isPreview)return;
+    const active=splitDesignRequest=new AbortController();
+    try {
+      const parameters:Query={theme:activeTheme,splitRatios:JSON.stringify({[target.id]:target.ratio})};
+      if(ctx.variantId)parameters.variantId=ctx.variantId;
+      const model=await readScreen(ctx.screen.id,parameters,activeTheme,active.signal);
+      if(active.signal.aborted||context!==ctx||design.model!==baseline||isPreview||!splitDesignTarget)return;
+      if(model.boxes.has(model.screen)){
+        const drawing=renderScreen(projected(model),{preview:false,report:()=>{}});
+        reconcileScreen(design.host,drawing.root);
+      }
+    } catch { /* The committed command and normal layout refresh remain authoritative. */ }
+    finally {
+      if(splitDesignRequest===active){
+        splitDesignRequest=null;
+        if(splitDesignTarget&&splitDesignTarget!==target)void drawDesignSplit();
+      }
+    }
+  }
+  function cancelDesignSplit(){splitDesignTarget=null;splitDesignRequest?.abort();splitDesignRequest=null;}
   const screenNodes=new Map<string,Promise<Page<CanvasNode>>>(),screenScenarios=new Map<string,Promise<Page<Scenario>>>(),assetUrls=new Map<string,Promise<string>>();
   let resources:Promise<Resources>|null=null,loadedResources:Resources|null=null;
   const fonts = new DocumentFontRegistry(async () => { throw new Error('No font asset loader'); });
@@ -136,6 +222,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
 
   function showMode(next:boolean) {
+    cancelDesignSplit();clearSplitPreviewTimer();
     isPreview = next;
     publishMode(next);
     onDesignChange();
@@ -144,7 +231,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       playbackRequest = null;
       playback = null;
       triggers = [];
-      inputValues.clear();
+      inputValues.clear();previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
       resetView(preview);
     }
   }
@@ -158,6 +245,20 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       if(wrapper)wrapper.dataset.selected='true';
     }
     onDesignChange();
+    const revealKey=id&&context?`${context.documentId}:${context.screen.id}:${id}`:null;
+    if(id&&!isPreview&&!design.selected&&context&&lastRevealedSelection!==revealKey){
+      lastRevealedSelection=revealKey;
+      const ctx=context;
+      void readNodes(ctx.screen.id).then(result=>{
+        if(context!==ctx||isPreview||getContext().selection?.id!==id)return;
+        const nodes=new Map(result.items.map(n=>[n.id,n]));let child=nodes.get(id),changed=false;
+        while(child){const parent=nodes.get(child.parentId);if(!parent)break;
+          if(parent.tabControl?.tabs.some(t=>t.contentNodeId===child!.id)&&designTabs.get(parent.id)!==child.id&&designTabs.size<64){designTabs.set(parent.id,child.id);changed=true;}
+          child=parent;
+        }
+        if(changed)renderActive();
+      }).catch(()=>{});
+    } else if(!isPreview) lastRevealedSelection=revealKey;
   }
 
   function refresh(nodeEdit = false) {
@@ -170,6 +271,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const sameScreen = next.documentId === context?.documentId && next.screen?.id === context?.screen.id;
     if (!nextContext || nextContext.documentId !== context?.documentId) fonts.dispose();
     contextKey = key;
+    cancelDesignSplit();clearSplitPreviewTimer();
+    if(nextContext?.revision!==context?.revision){for(const id of inputValues.keys())if(id.startsWith('split:'))inputValues.delete(id);previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();designTabs.clear();lastRevealedSelection=null;}
     controller?.abort();
     controller = new AbortController();
     playbackRequest?.abort();
@@ -184,6 +287,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     screenNodes.clear();
     screenScenarios.clear();
     if (!sameScreen || !key) {
+      designTabs.clear();lastRevealedSelection=null;
       showMode(false);
       resetView(design);
     } else {
@@ -267,7 +371,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
 
   function readNodes(screen:string) {
     return readCached(screenNodes, screen, () => readPages('nodes',
-      { screenId: screen, fields: 'kind,properties,name,parentId,childCount,canContainChildren' }, 'items', documentSignal(),node));
+      { screenId: screen, fields: 'kind,properties,name,parentId,childCount,canContainChildren,tabControl,controlTemplate' }, 'items', documentSignal(),node));
   }
 
   async function readDesignModel() {
@@ -303,7 +407,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const orderedNodes = layout.renderNodes ?? structure.items;
     return {
       ...shared, screen, revision: currentContext().revision, theme, scenarios: scenarios?.items ?? [], diagnostics: layout.diagnostics,
-      orderedNodes,
+      orderedNodes, sourceNodes:structure.items,
       nodes: new Map(orderedNodes.map(node => [node.id, {
         ...node, properties: { ...node.properties,
           ...(layout.overrides ?? []).find(item => item.nodeId === node.id)?.properties }
@@ -350,11 +454,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   async function loadView(view:View, screens:string[], parameters:Query|null, variantId:string|null) {
     const previewMode = view === preview;
     const theme = activeTheme;
-    const key = JSON.stringify([screens, parameters, variantId, theme, playback?.values]);
+    const key = JSON.stringify([screens, parameters, variantId, theme, playback?.values, tabParameters(previewMode), numericParameters(previewMode), previewMode?screens.map((screen,index)=>splitParameters(screen,index===0?variantId:null)):null]);
     if (view.key === key) return;
     cancelView(view);
     view.key = key;
     const signal = (view.controller = new AbortController()).signal;
+    if(previewMode)previewLayoutRequest=signal;
     const current = () => !signal.aborted && isPreview === previewMode;
     const drawingContext = context;
     const acceptsInteraction = () => context === drawingContext && isPreview === previewMode &&
@@ -365,7 +470,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const models = await Promise.all(screens.map((screen, index) => {
         const variant = index === 0 ? variantId : null;
         const key = `${screen}:${variant ?? ''}`;
-        if (!reads.has(key)) reads.set(key, readScreen(screen, variant ? { ...(parameters ?? {}), variantId: variant } : parameters, theme, signal));
+        const ratioParameters=previewMode?splitParameters(screen,variant):{};
+        if (!reads.has(key)) reads.set(key, readScreen(screen, {...(parameters??{}),...(variant?{variantId:variant}:{}),...ratioParameters,...tabParameters(previewMode),...numericParameters(previewMode)},theme,signal));
         const read=reads.get(key);if(!read)throw new Error('Missing screen read');return read;
       }));
       if (!current()) return;
@@ -378,10 +484,32 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           diagnostics.add(`${name} · ${item.property}: ${item.message} (${item.code})`);
         }
         if (!boxes.has(screen)) continue;
+        if(previewMode)for(const n of model.orderedNodes)if(n.numericPart){numericOwners.add(n.numericPart.controlId);if(n.numericPart.role==='ValueEditor')numericEditorStates.set(n.numericPart.controlId,n.numericPart.stateKey);}
         const drawing = renderScreen({ ...(previewMode ? model : projected(model)), theme }, {
-          preview: previewMode, trigger: (id, event) => acceptsInteraction() && trigger(id, event),
+          preview: previewMode, trigger: (id, event) => acceptsInteraction() && trigger(id, event, model.orderedNodes.some(n=>n.tabControl||n.numericTemplateOwner)&&!model.sourceNodes.some(n=>n.id===id)),
           getDemo: previewMode ? displayDemo : undefined,
           setDemo: (id, value) => { if (acceptsInteraction()) inputValues.set(id, value); },
+          getNumericDraft:id=>numericDrafts.get(id),
+          setNumericDraft:(id,value)=>{if(!acceptsInteraction())return;if(value===undefined){numericDrafts.delete(id);const key=numericEditorStates.get(id);if(key){const flags=(numericPartStates.get(key)??0)&~32;if(flags)numericPartStates.set(key,flags);else numericPartStates.delete(key);}}else numericDrafts.set(id,value);},
+          setNumericValue:(id,value)=>{if(!acceptsInteraction())return;numericOwners.add(id);inputValues.set(id,value);renderActive();},
+          setNumericState:(id,state)=>{if(!acceptsInteraction()||!previewMode||!id||(numericPartStates.get(id)??0)===state)return;
+            if(state===0)numericPartStates.delete(id);else if(numericPartStates.size<128||numericPartStates.has(id))numericPartStates.set(id,state);else return;renderActive();},
+          setTab:(id,tab)=>{
+            if(!acceptsInteraction())return;
+            // Document nodes can replay a typed selection through the existing session.
+            // Derived component occurrences have their own transient identity and state.
+            if(previewMode){
+              if(playbackRequest)return;
+              if(triggers.length>=128){preview.feedback.patch({status:'Достигнут предел истории сценария. Сбросьте Preview, чтобы продолжить.'});return;}
+              void replay([...triggers,{nodeId:id,event:1,tabId:tab}],activeScenarios.filter(s=>s.nodeId===id&&s.event===1));
+              return;
+            }
+            const values=previewMode?previewTabs:designTabs;
+            if(values.get(id)===tab||values.size>=64&&!values.has(id))return;
+            values.set(id,tab);renderActive();
+          },
+          setTabState:(id,state)=>{if(!acceptsInteraction()||!previewMode||!id||(headerStates.get(id)??0)===state)return;if(state===0)headerStates.delete(id);else if(headerStates.size<128||headerStates.has(id))headerStates.set(id,state);else return;renderActive();},
+          setSplit: previewMode?(id,ratio)=>{if(acceptsInteraction())changePreviewSplit(screen,index===0?variantId:null,id,ratio);}:undefined,
           report: (node, property, message) => diagnostics.add(`${node.name || node.id} · ${property}: ${message}`)
         });
         if (previewMode) {
@@ -394,6 +522,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const focus = view.host.contains(document.activeElement) ? document.activeElement : null;
       const focusedNode = focus?.closest<HTMLElement>('[data-visual-node]')?.dataset.visualNode;
       const focusedScrollHost = focus instanceof HTMLElement && focus.hasAttribute('data-scroll-container');
+      const focusedSplitter = focus instanceof HTMLElement && focus.hasAttribute('data-splitter');
       const selection = inputControl(focus) ? [focus.selectionStart, focus.selectionEnd, focus.selectionDirection] as const : null;
       if (!previewMode && view.host.hasChildNodes()) reconcileScreen(view.host, content);
       else if (previewMode) {
@@ -416,7 +545,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           }
         } else view.host.replaceChildren(content);
       } else view.host.replaceChildren(content);
-      if (previewMode) initializeScrollContainers(view.host);
+      initializeScrollContainers(view.host);
       view.feedback.patch({diagnostics:[...diagnostics],status:shown ? '' : 'Геометрию экрана не удалось рассчитать.'});
       if (previewMode) {
         activeScenarios = models.at(-1)?.scenarios??[];
@@ -426,9 +555,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         design.model = shown ? models[0]??null : null;
         syncSelection();
       }
-      if (focusedNode) {
+      if (focusedNode && !(focus instanceof HTMLElement && (focus.getAttribute('role')==='tab'||focus.hasAttribute('data-control-part')) && focus.isConnected)) {
         const control = (previewMode ? view.host.lastElementChild : view.host)
-          ?.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(focusedNode)}"] > ${focusedScrollHost ? '.visual-children[data-scroll-container]' : '.visual-surface'}`);
+          ?.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(focusedNode)}"] > ${focusedSplitter ? '.visual-splitter' : focusedScrollHost ? '.visual-children[data-scroll-container]' : '.visual-surface'}`);
         if (control && !control.inert && !(('disabled' in control)&&control.disabled)) {
           if (document.activeElement !== control) control.focus({ preventScroll: true });
           if (selection && selection[0] !== null && selection[1] !== null && inputControl(control) && control.selectionStart !== null) control.setSelectionRange(selection[0],selection[1],selection[2]??undefined);
@@ -458,6 +587,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       view.key = null;
       view.feedback.patch({ ...(!view.host.hasChildNodes() ? {diagnostics:[]} : {}),status:`Не удалось показать экран. ${errorMessage(error)}`,canRetry:true });
       if (previewMode) onDesignChange();
+    } finally {
+      if(previewLayoutRequest===signal){previewLayoutRequest=null;scheduleSplitPreview();}
     }
   }
 
@@ -480,12 +611,14 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         throw new Error('Получен некорректный результат сценария.');
       for (const scenario of matchingScenarios ?? []) {
         for (const action of scenario.actions) {
-          if (action.type === 'setDemoValue' && inputValues.delete(action.nodeId)) preview.key = null;
-          if (action.type === 'resetPreview') { inputValues.clear(); initializeScrollContainers(preview.host, true); preview.key = null; }
+          if (action.type === 'setDemoValue') { const changed=previewTabs.delete(action.nodeId); numericDrafts.delete(action.nodeId); if(inputValues.delete(action.nodeId)||changed)preview.key=null; }
+          if (action.type === 'resetPreview') { clearSplitPreviewTimer();inputValues.clear();previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear(); initializeScrollContainers(preview.host, true); preview.key = null; }
         }
       }
       triggers = next;
-      playback = playbackValue(result.session);
+      const nextPlayback = playbackValue(result.session);
+      for(const [id,value] of Object.entries(nextPlayback.values))if(playback?.values[id]!==value){inputValues.delete(id);numericDrafts.delete(id);}
+      playback = nextPlayback;
       chrome.patch({canGoBack:playback.canGoBack});
       renderActive();
     } catch (error) {
@@ -502,14 +635,16 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }
   }
 
-  function trigger(nodeId:string, event:number) {
+  function trigger(nodeId:string, event:number, occurrence=false) {
     const scenarios = activeScenarios.filter(item => item.nodeId === nodeId && item.event === event);
-    if (!scenarios.length) return;
+    if (!scenarios.length && !occurrence) return;
     if (triggers.length >= 128) {
       preview.feedback.patch({status:'Достигнут предел истории сценария. Сбросьте Preview, чтобы продолжить.'});
       return;
     }
-    replay([...triggers, { nodeId, event }], scenarios);
+    const raw=inputValues.get(nodeId)??playback?.values[nodeId];
+    const numericValue=numericOwners.has(nodeId)&&(typeof raw==='number'||typeof raw==='string'&&raw.trim())&&Number.isFinite(Number(raw))?Number(raw):undefined;
+    replay([...triggers, { nodeId, event, ...(numericValue===undefined?{}:{numericValue}) }], scenarios);
   }
 
   function openPreview() {
@@ -540,11 +675,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     } else renderActive();
   }
   function resetPreview() {
+    clearSplitPreviewTimer();
     playbackRequest?.abort();
     playbackRequest = null;
     triggers = [];
     playback = null;
-    inputValues.clear();
+    inputValues.clear();previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
     chrome.patch({canGoBack:false});
     resetView(preview);
     renderActive();
@@ -560,12 +696,13 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   });
   observer.observe(viewport);
   function dispose() {
+    cancelDesignSplit();clearSplitPreviewTimer();
     fonts.dispose();
     observer.disconnect(); clearTimeout(resizeTimer); cancelAnimationFrame(previewFrame);
     controller?.abort(); controller=null; playbackRequest?.abort(); playbackRequest=null;
     resetView(design); resetView(preview); context=null;contextKey=null;playback=null;triggers=[];
     for(const url of assetUrls.values())url.then(URL.revokeObjectURL,()=>{});
-    assetUrls.clear();screenNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();resources=null;loadedResources=null;
+    assetUrls.clear();screenNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();resources=null;loadedResources=null;
   }
-  return { dispose, openPreview, closePreview, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, setPropertyPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { dispose, openPreview, closePreview, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designSourceNodes() { return design.model?.sourceNodes??[]; }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

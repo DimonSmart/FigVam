@@ -11817,12 +11817,17 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    controlPartStates?: string;
                     datasetId?: string;
                     limit?: number | string;
+                    numericValues?: string;
                     offset?: number | string;
                     previewHeight?: number | string;
                     previewWidth?: number | string;
                     revision?: number | string;
+                    splitRatios?: string;
+                    tabHeaderStates?: string;
+                    tabSelections?: string;
                     theme?: components["schemas"]["TokenTheme"];
                     variantId?: string;
                 };
@@ -13161,6 +13166,7 @@ export interface components {
         };
         ComponentDefinition: {
             bindings?: components["schemas"]["ComponentParameterBinding"][];
+            controlTemplate?: null | components["schemas"]["ControlTemplateMetadata"];
             description: string;
             /** Format: uuid */
             id: string;
@@ -13311,6 +13317,54 @@ export interface components {
             };
         };
         ComponentVariantKind: number;
+        ControlPartDefinition: {
+            allowedKinds: string[];
+            /** Format: int32 */
+            maximumCount: number | string;
+            /** Format: int32 */
+            minimumCount: number | string;
+            name: string;
+        };
+        ControlTemplateAssignment: {
+            contextBindings: {
+                [key: string]: string;
+            };
+            /** Format: uuid */
+            definitionId: string;
+            stateVariants: components["schemas"]["ControlTemplateVariant"][];
+        };
+        ControlTemplateConfiguration: {
+            full: components["schemas"]["ControlTemplateUse"];
+            partTemplates: {
+                [key: string]: components["schemas"]["ControlTemplateUse"];
+            };
+        };
+        ControlTemplateContract: {
+            context: {
+                [key: string]: components["schemas"]["ComponentParameterType"];
+            };
+            controlKind: string;
+            parts: components["schemas"]["ControlPartDefinition"][];
+            states: components["schemas"]["ControlVisualState"];
+        };
+        ControlTemplateMetadata: {
+            controlKind: string;
+            roles: {
+                [key: string]: string;
+            };
+        };
+        ControlTemplateUse: {
+            assignment: components["schemas"]["ControlTemplateAssignment"];
+            parameterOverrides: {
+                [key: string]: components["schemas"]["ComponentValue"];
+            };
+        };
+        ControlTemplateVariant: {
+            state: components["schemas"]["ControlVisualState"];
+            /** Format: uuid */
+            variantId: string;
+        };
+        ControlVisualState: number;
         CreateDocumentRequest: {
             /** Format: uuid */
             documentId: string;
@@ -13977,6 +14031,7 @@ export interface components {
             session: components["schemas"]["PreviewSession"];
         };
         DocumentProfileResponse: {
+            controlTemplates?: null | components["schemas"]["ControlTemplateContract"][];
             /** Format: uuid */
             documentId: string;
             kinds: components["schemas"]["NodeKindDefinition"][];
@@ -14266,6 +14321,15 @@ export interface components {
             originX?: null | number | string;
             /** Format: double */
             originY?: null | number | string;
+            /** Format: double */
+            splitActualRatio?: null | number | string;
+            /** Format: double */
+            splitAvailableLength?: null | number | string;
+            /** Format: double */
+            splitMaximumRatio?: null | number | string;
+            /** Format: double */
+            splitMinimumRatio?: null | number | string;
+            splitterBounds?: null | components["schemas"]["LayoutRect"];
         };
         LayoutDiagnostic: {
             code: string;
@@ -14310,6 +14374,8 @@ export interface components {
         };
         NodeEditOperation: {
             action: string;
+            controlTemplate?: null | components["schemas"]["ControlTemplateConfiguration"];
+            controlTemplateRoles?: null | components["schemas"]["ControlTemplateMetadata"];
             /** Format: uuid */
             expectedParentId?: null | string;
             kind?: null | string;
@@ -14327,6 +14393,7 @@ export interface components {
             removeProperties?: null | string[];
             /** Format: uuid */
             screenId?: null | string;
+            tabControl?: null | components["schemas"]["TabControlDefinition"];
             /** Format: uuid */
             variantId?: null | string;
         };
@@ -14462,6 +14529,7 @@ export interface components {
         NodeSemanticRole: "Container" | "Text" | "Button" | "TextInput" | "Image" | "Ellipse" | "Line" | "Icon";
         NodeStructure: {
             childIds: string[];
+            controlTemplate?: null | components["schemas"]["ControlTemplateConfiguration"];
             dataBindings: {
                 [key: string]: components["schemas"]["NodeDataBinding"];
             };
@@ -14474,6 +14542,27 @@ export interface components {
             };
             repeater: null | components["schemas"]["NodeRepeater"];
             semanticKey: null | string;
+            tabControl?: null | components["schemas"]["TabControlDefinition"];
+        };
+        NumericPartOccurrence: {
+            canDecrement: boolean;
+            canIncrement: boolean;
+            /** Format: uuid */
+            controlId: string;
+            enabled: boolean;
+            invalid: boolean;
+            /** Format: double */
+            maximum: number | string;
+            /** Format: double */
+            minimum: number | string;
+            placeholder: string;
+            role: string;
+            /** Format: uuid */
+            stateKey?: string;
+            /** Format: double */
+            step: number | string;
+            /** Format: double */
+            value: number | string;
         };
         PageStructure: {
             /** Format: uuid */
@@ -14637,6 +14726,10 @@ export interface components {
             event: components["schemas"]["PreviewEvent"];
             /** Format: uuid */
             nodeId: string;
+            /** Format: double */
+            numericValue?: null | number | string;
+            /** Format: uuid */
+            tabId?: null | string;
         };
         PreviewViewport: {
             /** Format: double */
@@ -15151,6 +15244,7 @@ export interface components {
             childCount?: null | number | string;
             children?: null | components["schemas"]["StructureItem"][];
             childrenTruncated?: null | boolean;
+            controlTemplate?: null | components["schemas"]["ControlTemplateConfiguration"];
             dataBindings?: null | {
                 [key: string]: components["schemas"]["NodeDataBinding"];
             };
@@ -15160,6 +15254,8 @@ export interface components {
             id: string;
             kind?: null | string;
             name?: null | string;
+            numericPart?: null | components["schemas"]["NumericPartOccurrence"];
+            numericTemplateOwner?: null | boolean;
             /** Format: uuid */
             parentId?: null | string;
             properties?: null | {
@@ -15171,6 +15267,10 @@ export interface components {
                 [key: string]: components["schemas"]["NodePropertyValue"];
             };
             semanticKey?: null | string;
+            tabControl?: null | components["schemas"]["TabControlDefinition"];
+            tabHeader?: null | components["schemas"]["TabHeaderOccurrence"];
+            tabHeaderPanel?: null | boolean;
+            templateVisual?: null | boolean;
             type: string;
         };
         StructureResponse: {
@@ -15213,6 +15313,35 @@ export interface components {
             styleId: string;
             /** Format: int32 */
             total: number | string;
+        };
+        TabControlDefinition: {
+            /** Format: uuid */
+            defaultTabId: null | string;
+            headerTemplate: components["schemas"]["ControlTemplateAssignment"];
+            placement: components["schemas"]["TabHeaderPlacement"];
+            tabs: components["schemas"]["TabItem"][];
+        };
+        TabHeaderOccurrence: {
+            /** Format: uuid */
+            controlId: string;
+            enabled: boolean;
+            placement: components["schemas"]["TabHeaderPlacement"];
+            selected: boolean;
+            /** Format: uuid */
+            tabId: string;
+            title: string;
+        };
+        TabHeaderPlacement: number;
+        TabItem: {
+            /** Format: uuid */
+            contentNodeId: string;
+            /** @default true */
+            enabled: boolean;
+            headerParameters?: null | {
+                [key: string]: components["schemas"]["ComponentValue"];
+            };
+            headerTemplate?: null | components["schemas"]["ControlTemplateAssignment"];
+            title: string;
         };
         TokenCategory: number;
         TokenExportDiagnostic: {

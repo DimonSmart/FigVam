@@ -17,6 +17,10 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
 
     public async Task<ScreenCaptureResult> CaptureAsync(McpDocumentGrant grant, Guid screenId, long revision,
         CancellationToken ct, string? theme = null, int width = 0, int height = 0)
+        => await CaptureWithOverridesAsync(grant, screenId, revision, new(), ct, theme, width, height);
+
+    public async Task<ScreenCaptureResult> CaptureWithOverridesAsync(McpDocumentGrant grant, Guid screenId, long revision,
+        ScreenCaptureOverrides overrides, CancellationToken ct, string? theme = null, int width = 0, int height = 0)
     {
         var actor = new DocumentActor(grant.UserId);
         var info = await queries.QueryAsync(grant.DocumentId, new("screen", screenId, Fields: "dimensions", Revision: revision), actor, ct);
@@ -26,11 +30,11 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
             new(screenId, null, null, theme == "Dark" ? TokenTheme.Dark : TokenTheme.Light,
                 new(dimensions.Width, dimensions.Height)), actor, ct);
         if (preview.Preview is not { } state) return new(preview.Code);
-        return await CaptureAsync(grant, revision, state.Session, state.Session.Values, ct);
+        return await CaptureAsync(grant, revision, state.Session, state.Session.Values, ct, overrides);
     }
 
     public async Task<ScreenCaptureResult> CaptureAsync(McpDocumentGrant grant, long revision, PreviewSession session,
-        IReadOnlyDictionary<Guid, string?> values, CancellationToken ct)
+        IReadOnlyDictionary<Guid, string?> values, CancellationToken ct, ScreenCaptureOverrides? runtimeOverrides = null)
     {
         var screen = session.Selection.ScreenId;
         var actor = new DocumentActor(grant.UserId);
@@ -86,7 +90,14 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                 do
                 {
                     var page = await queries.ReadScreenLayoutAsync(grant.DocumentId, new(id, revision, boxes.Count, 100,
-                        dimensions, index == 0 ? session.Selection.VariantId : null, session.Selection.DatasetId, theme), actor, token);
+                        dimensions, index == 0 ? session.Selection.VariantId : null, session.Selection.DatasetId, theme)
+                    {
+                        TabSelections = runtimeOverrides?.TabSelections ?? session.TabSelections(),
+                        NumericValues = runtimeOverrides?.NumericValues ?? session.NumericValues(),
+                        TabHeaderStates = runtimeOverrides?.TabHeaderStates,
+                        ControlPartStates = runtimeOverrides?.ControlPartStates,
+                        SemanticPartStates = runtimeOverrides?.PartStates
+                    }, actor, token);
                     if (page.Response is not { } response) return new(page.Code);
                     boxes.AddRange(response.Boxes);
                     overrides.AddRange(response.Overrides ?? []);

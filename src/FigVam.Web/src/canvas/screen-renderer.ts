@@ -1,4 +1,7 @@
 import { renderLine, renderIcon } from './graphics';
+import { bindNumericPart, numericPartInteraction, type NumericInteraction } from './numeric-interaction';
+import { bindTab, tabInteraction } from './tab-interaction';
+import { bindPreviewSplitter, previewSplitterInteraction } from './split-interaction';
 import { resolveTokenValue, resolvePropertyToken } from '../core/tokens/token-resolution.js';
 import type { NodePropertyValue, ResolvableValue, Theme, TokenMap } from '../core/tokens/token-model';
 import type { Bounds, CanvasNode, CanvasKind, LayoutBox, NodeProperties, PropertyDefinitions } from './canvas-model';
@@ -16,6 +19,13 @@ interface RenderOptions {
   trigger?(id: string, event: number): void;
   getDemo?(id: string, fallback: DemoValue): DemoValue;
   setDemo?(id: string, value: DemoValue): void;
+  setSplit?(id: string, ratio: number): void;
+  setTab?(control:string, tab:string):void;
+  setTabState?(header:string,state:number):void;
+  setNumericState?(part:string,state:number):void;
+  setNumericValue?(id:string,value:number):void;
+  getNumericDraft?(id:string):string|undefined;
+  setNumericDraft?(id:string,value:string|undefined):void;
 }
 type Property = (name: string) => NodePropertyValue | null | undefined;
 type Reporter = (name: string, message: string) => void;
@@ -243,6 +253,12 @@ function constrainScroll(event: Event) {
 
 export function renderScreen(model: RenderModel, options: RenderOptions) {
   const { screen, nodes, boxes, overrides, kinds, tokens, theme, assets } = model;
+  const activeTabHeaders = new Map<string, CanvasNode>();
+  const numericVisuals = new Set<string>();
+  for (const node of nodes.values()) {
+    if (node.tabHeader?.selected) activeTabHeaders.set(node.tabHeader.tabId, node);
+    if (node.numericTemplateOwner || node.templateVisual && numericVisuals.has(node.parentId)) numericVisuals.add(node.id);
+  }
   const root = document.createDocumentFragment();
   const elements = new Map<string, DocumentFragment | HTMLElement>([[screen, root]]);
   const images: RenderImage[] = [];
@@ -321,7 +337,14 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     let surface: HTMLElement;
     const support: HTMLElement[] = [];
     const enabled = value('enabled') !== false;
-    if (node.kind === 'Checkbox' || node.kind === 'RadioButton' || node.kind === 'Switch') {
+    if (node.numericPart?.role === 'ValueEditor') {
+      const field=document.createElement('input');field.type='number';field.dataset.numericEditor='';
+      const part=node.numericPart;
+      field.min=String(part.minimum);field.max=String(part.maximum);field.step=String(part.step);
+      field.placeholder=part.placeholder;field.value=options.getNumericDraft?.(part.controlId)??String(part.value);
+      field.required=true;field.readOnly=!options.preview;field.setAttribute('aria-label',node.name||'Numeric input');
+      field.setAttribute('aria-invalid',String(part.invalid));surface=field;
+    } else if (node.kind === 'Checkbox' || node.kind === 'RadioButton' || node.kind === 'Switch') {
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.controlKind = node.kind;
@@ -481,7 +504,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       surface = document.createElement('div');
       if (role === 'Text') surface.textContent = string(value('text'));
     }
-    if (options.preview && !customInteractiveKinds.has(node.kind) && (isInput(surface) || surface instanceof HTMLButtonElement))
+    if (options.preview && !node.templateVisual && !customInteractiveKinds.has(node.kind) && (isInput(surface) || surface instanceof HTMLButtonElement))
       bindInteraction(surface, { id, events: kind.previewEvents, options });
     surface.className = 'visual-surface';
     if (statefulKinds.has(node.kind)) {
@@ -541,14 +564,14 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     // Design intentionally leaves scroll contents exposed and editable; geometry
     // is unchanged. Preview (including server capture) uses native scrolling.
     childHost.style.overflow = overflow === 'Clip' ? 'clip' : 'visible';
-    if (options.preview && (horizontal || vertical)) {
+    if ((options.preview || node.tabHeaderPanel) && (horizontal || vertical)) {
       const visibility = value('scrollbarVisibility');
       const axisOverflow = visibility === 'Always' ? 'scroll' : 'auto';
       childHost.dataset.scrollContainer = String(overflow);
       childHost.style.overflowX = horizontal ? axisOverflow : 'hidden';
       childHost.style.overflowY = vertical ? axisOverflow : 'hidden';
       childHost.style.pointerEvents = 'auto';
-      childHost.tabIndex = 0;
+      childHost.tabIndex = node.templateVisual ? -1 : 0;
       childHost.setAttribute('aria-label', node.name || 'Scroll container');
       childHost.dataset.scrollbarVisibility = String(visibility ?? 'Auto');
       const origin = origins.get(id);
@@ -559,7 +582,86 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         childHost.style.setProperty('--scroll-origin-y', px(origin.y));
       }
     }
+    if (node.templateVisual) {
+      wrapper.dataset.templateVisual = '';
+      surface.inert = true;
+      surface.style.pointerEvents = 'none';
+      if (!node.tabHeaderPanel) {
+        childHost.inert = !numericVisuals.has(id) || !!node.numericPart;
+        childHost.style.pointerEvents='none';
+        wrapper.style.pointerEvents = 'none';
+      }
+    }
+    if (node.numericTemplateOwner) {
+      wrapper.dataset.control='NumericInput';
+      surface.style.pointerEvents='none';
+    }
+    if (node.numericPart) {
+      const part=node.numericPart;
+      wrapper.dataset.controlPart=part.role;wrapper.dataset.controlOwner=part.controlId;
+      wrapper.setAttribute('aria-disabled',String(!part.enabled));
+      if(options.preview){
+        wrapper.style.pointerEvents='auto';
+        const interaction:NumericInteraction={part,read:()=>demoNumber(demo(options,part.controlId,part.value),part.value),
+          change:next=>options.setNumericValue?.(part.controlId,next),
+          draft:next=>options.setNumericDraft?.(part.controlId,next),
+          state:flags=>options.setNumericState?.(part.stateKey,flags),
+          trigger:event=>options.trigger?.(part.controlId,event)};
+        if(part.role==='ValueEditor'&&surface instanceof HTMLInputElement){
+          surface.inert=staticClip&&!intersects(box);surface.style.pointerEvents='auto';surface.disabled=!part.enabled;
+          bindNumericPart(surface,interaction);
+        }else{
+          wrapper.setAttribute('role','button');wrapper.setAttribute('aria-label',part.role);
+          wrapper.tabIndex=part.enabled?0:-1;wrapper.style.cursor=part.enabled?'pointer':'default';
+          if(staticClip&&!intersects(box))wrapper.inert=true;
+          bindNumericPart(wrapper,interaction);
+        }
+      }
+    }
+    if (node.tabHeaderPanel) { childHost.setAttribute('role','tablist'); childHost.setAttribute('aria-orientation', value('layout')==='Horizontal'?'horizontal':'vertical'); }
+    if (node.tabHeader) {
+      const h=node.tabHeader;
+      wrapper.id='tab-'+screen+'-'+id;
+      wrapper.setAttribute('role','tab');wrapper.setAttribute('aria-label',h.title);
+      if(h.selected)wrapper.setAttribute('aria-controls','tabpanel-'+screen+'-'+h.tabId);
+      wrapper.setAttribute('aria-selected',String(h.selected));wrapper.setAttribute('aria-disabled',String(!h.enabled));
+      wrapper.tabIndex=(h.enabled||!options.preview)&&h.selected?0:-1;wrapper.style.pointerEvents='auto';wrapper.style.cursor=h.enabled||!options.preview?'pointer':'default';
+      bindTab(wrapper,{header:h,design:!options.preview,select:options.setTab,state:options.setTabState});
+    }
+    const activeHeader = activeTabHeaders.get(id);
+    if(activeHeader?.tabHeader?.controlId===node.parentId && activeHeader){wrapper.id='tabpanel-'+screen+'-'+id;wrapper.setAttribute('role','tabpanel');wrapper.setAttribute('aria-labelledby','tab-'+screen+'-'+activeHeader.id);}
     if (kind.canContainChildren) wrapper.append(childHost);
+    if (box.splitterBounds) {
+      const rect = box.splitterBounds, splitHorizontal = value('splitOrientation') !== 'Vertical';
+      const handle = document.createElement('div'), paint = document.createElement('div');
+      handle.className = 'visual-splitter';
+      handle.dataset.splitter = id;
+      const hitWidth = splitHorizontal ? Math.max(8, rect.width) : rect.width;
+      const hitHeight = splitHorizontal ? rect.height : Math.max(8, rect.height);
+      Object.assign(handle.style, {position:'absolute', left:px(rect.x-(hitWidth-rect.width)/2),
+        top:px(rect.y-(hitHeight-rect.height)/2), width:px(hitWidth),height:px(hitHeight),
+        zIndex:'1',pointerEvents:'auto',touchAction:'none',cursor:splitHorizontal?'ew-resize':'ns-resize'});
+      Object.assign(paint.style, {position:'absolute',left:px((hitWidth-rect.width)/2),top:px((hitHeight-rect.height)/2),
+        width:px(rect.width),height:px(rect.height),pointerEvents:'none'});
+      const raw = property('splitterColor'), rgba = raw && color(raw, tokens, theme);
+      if (rgba) paint.style.backgroundColor = rgba;
+      else report('splitterColor','Не удалось разрешить цвет разделителя.');
+      handle.append(paint);
+      handle.setAttribute('role','separator');
+      handle.setAttribute('aria-label',node.name ? node.name+' splitter' : 'Splitter');
+      handle.setAttribute('aria-orientation',splitHorizontal?'vertical':'horizontal');
+      handle.setAttribute('aria-valuemin',String((box.splitMinimumRatio??0)*100));
+      handle.setAttribute('aria-valuemax',String((box.splitMaximumRatio??1)*100));
+      handle.setAttribute('aria-valuenow',String((box.splitActualRatio??0.5)*100));
+      if (node.templateVisual) {handle.inert=true;handle.style.pointerEvents='none';}
+      if (options.preview && !node.templateVisual && options.setSplit) {
+        handle.tabIndex=0;
+        const change=options.setSplit;
+        const stored=value('splitRatio');
+        bindPreviewSplitter(handle,{box,horizontal:splitHorizontal,savedRatio:finite(stored)?stored:0.5,change:ratio=>change(id,ratio)});
+      }
+      wrapper.append(handle);
+    }
     elements.set(id, kind.canContainChildren ? childHost : wrapper);
   }
   return { root, images };
@@ -597,7 +699,9 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
   }
 
   function update(current: HTMLElement, target: HTMLElement) {
-    attributes(current, target, new Set(['data-selected', 'data-canvas-editable']));
+    bindTab(current,tabInteraction(target));
+    bindNumericPart(current,numericPartInteraction(target));
+    attributes(current, target, new Set(['data-selected', 'data-canvas-editable', 'data-editor-locked']));
     const before = current.querySelector<HTMLElement>(':scope > .visual-surface');
     const after = target.querySelector<HTMLElement>(':scope > .visual-surface');
     if (!before || !after || before.tagName !== after.tagName) {
@@ -606,6 +710,7 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
       else if (after) current.prepend(after);
     } else {
       if (interactions.has(after)) bindInteraction(before, interactions.get(after));
+      bindNumericPart(before,numericPartInteraction(after));
       const assetChanged = before.dataset.assetId !== after.dataset.assetId;
       attributes(before, after, before.tagName === 'IMG' ? new Set(['src', 'data-loaded-asset']) : new Set());
       if (assetChanged && before.tagName === 'IMG') {
@@ -619,6 +724,15 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
       } else if (before.tagName !== 'IMG' && before.textContent !== after.textContent)
         before.textContent = after.textContent;
     }
+    const oldSplitter = current.querySelector<HTMLElement>(':scope > .visual-splitter');
+    const newSplitter = target.querySelector<HTMLElement>(':scope > .visual-splitter');
+    if (oldSplitter && newSplitter) {
+      attributes(oldSplitter,newSplitter);
+      const oldPaint=oldSplitter.firstElementChild, newPaint=newSplitter.firstElementChild;
+      if(oldPaint instanceof HTMLElement && newPaint instanceof HTMLElement) attributes(oldPaint,newPaint);
+      bindPreviewSplitter(oldSplitter,previewSplitterInteraction(newSplitter));
+    } else if (oldSplitter) oldSplitter.remove();
+    else if (newSplitter) current.append(newSplitter);
     const beforeChildren = current.querySelector<HTMLElement>(':scope > .visual-children');
     const afterChildren = target.querySelector<HTMLElement>(':scope > .visual-children');
     if (beforeChildren && afterChildren) {

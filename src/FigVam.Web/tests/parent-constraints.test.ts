@@ -22,6 +22,13 @@ describe('parent constraints',()=>{
     expect(planConstraintChange(model,node,'verticalConstraint','Center')).toEqual({verticalConstraint:option('Center'),y:number(-20)});
     expect(planConstraintChange(model,node,'horizontalConstraint','Stretch')).toEqual({horizontalConstraint:option('Stretch'),x:number(20),rightOffset:number(110)});
   });
+  it('supports every horizontal and vertical anchor mode',()=>{
+    const {model,node}=fixture();node.properties.positionMode=option('Absolute');
+    for(const mode of ['Start','Center','End','Stretch'] as const){
+      expect(planConstraintChange(model,node,'horizontalConstraint',mode)?.horizontalConstraint).toEqual(option(mode));
+      expect(planConstraintChange(model,node,'verticalConstraint',mode)?.verticalConstraint).toEqual(option(mode));
+    }
+  });
   it('moves an end anchor and both stretch margins without changing constraints',()=>{
     const {model,node}=fixture();Object.assign(node.properties,{positionMode:option('Absolute'),horizontalConstraint:option('Stretch'),verticalConstraint:option('End')});
     expect(translateOffsets(model,node,5,7)).toEqual({x:number(25),rightOffset:number(105),y:number(43)});

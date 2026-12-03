@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { PanelLeft, PanelRight, ChevronLeft, ChevronRight, Grid3X3, Magnet, MoveHorizontal, MoveVertical } from 'lucide-react';
+import { PanelLeft, PanelRight, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan } from 'lucide-react';
 import { IconButton } from '../../ui/IconButton';
 import type { GuideAxis, GridSettings } from '../../canvas/visual-geometry';
 import { createEditorMenu, type MenuId } from '../../app/editor-menu';
@@ -9,6 +9,7 @@ import type { ApplicationViews } from '../../app/application-views';
 import { DrawingTools, type DrawingToolKind } from './drawing-tools';
 import { Button } from '../../ui/Button';
 import { ThemeSwitch } from '../../ui/ThemeSwitch';
+import { ApplicationThemeSelect } from '../../ui/ApplicationTheme';
 import { RenderFeedback } from './render-feedback';
 import type { CanvasChrome } from '../../app/canvas-chrome';
 import type { PreviewChrome } from '../../app/preview-chrome';
@@ -73,14 +74,25 @@ function TokenWorkspace({active,views}:{active:boolean;views:ApplicationViews}){
 function CanvasCaption({shell}:{shell:EditorShellController}){const state=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot);return <p id="canvas-selection" className="canvas-caption">{state.caption}</p>;}
 function CanvasHint({shell}:{shell:EditorShellController}){const state=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot);return <p id="canvas-edit-hint" role="status">{state.hint}</p>;}
 function CanvasToolbar({shell}:{shell:EditorShellController}){const state=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot);return <div className="viewport-controls" role="group" aria-label="Управление холстом">
-  <Button id="zoom-out" type="button" title="Уменьшить" disabled={!state.available} onClick={shell.zoomOut}>Уменьшить</Button><output id="zoom-level" aria-label="Масштаб" title="Текущий масштаб">{state.zoomPercent+'%'}</output>
-  <Button id="zoom-in" type="button" title="Увеличить" disabled={!state.available} onClick={shell.zoomIn}>Увеличить</Button><Button id="fit-screen" type="button" title="Вместить экран в холст" disabled={!state.available} onClick={shell.fitCanvas}>Вместить экран</Button><Button id="actual-size" type="button" disabled={!state.available} onClick={shell.actualSize}>100%</Button>
+  <div className="canvas-zoom-controls" role="group" aria-label="Масштабирование">
+    <div className="canvas-zoom-segments">
+      <IconButton id="zoom-out" icon={Minus} label="Уменьшить" disabled={!state.available} onClick={shell.zoomOut}/>
+      <output id="zoom-level" aria-label="Масштаб" title="Текущий масштаб">{state.zoomPercent+'%'}</output>
+      <IconButton id="zoom-in" icon={Plus} label="Увеличить" disabled={!state.available} onClick={shell.zoomIn}/>
+    </div>
+    <IconButton id="fit-screen" icon={Scan} label="Вместить экран" title="Вместить экран в холст" disabled={!state.available} onClick={shell.fitCanvas}/>
+    <Button id="actual-size" type="button" title="Исходный масштаб (100%)" disabled={!state.available} onClick={shell.actualSize}>100%</Button>
+  </div>
   <IconButton id="grid-visible" icon={Grid3X3} label="Показать сетку" aria-pressed={state.grid.visible} disabled={!state.available} onClick={()=>shell.setGrid({visible:!state.grid.visible})}/>
   <label>Шаг сетки <select id="grid-step" aria-label="Шаг сетки" value={state.grid.step} disabled={!state.available} onChange={event=>shell.setGrid({step:Number(event.currentTarget.value)})}>{[5,10,20,25,50,100].map(step=><option key={step} value={step}>{step}</option>)}</select></label>
-  <IconButton id="snap-objects" icon={Magnet} label="Привязка к объектам" aria-pressed={state.grid.snapObjects} disabled={!state.available} onClick={()=>shell.setGrid({snapObjects:!state.grid.snapObjects})}/>
-  <Button id="snap-grid" type="button" aria-pressed={state.grid.snap} disabled={!state.available} onClick={()=>shell.setGrid({snap:!state.grid.snap})}>К сетке</Button>
-  <Button id="snap-guides" type="button" aria-pressed={state.grid.snapGuides!==false} disabled={!state.available} onClick={()=>shell.setGrid({snapGuides:state.grid.snapGuides===false})}>К направляющим</Button>
-   <button id="guides-visible" type="button" aria-pressed={state.grid.guidesVisible!==false} disabled={!state.available} onClick={()=>shell.setGrid({guidesVisible:state.grid.guidesVisible===false})}>Направляющие</button>
+  <div className="canvas-snapping-controls">
+    <div className="canvas-snap-group" role="group" aria-label="Привязка">
+      <IconButton id="snap-objects" icon={Magnet} label="Привязка к объектам" aria-pressed={state.grid.snapObjects} disabled={!state.available} onClick={()=>shell.setGrid({snapObjects:!state.grid.snapObjects})}/>
+      <IconButton id="snap-grid" icon={Grid2X2Check} label="Привязка к сетке" aria-pressed={state.grid.snap} disabled={!state.available} onClick={()=>shell.setGrid({snap:!state.grid.snap})}/>
+      <IconButton id="snap-guides" icon={ArrowLeftToLine} label="Привязка к направляющим" aria-pressed={state.grid.snapGuides!==false} disabled={!state.available} onClick={()=>shell.setGrid({snapGuides:state.grid.snapGuides===false})}/>
+    </div>
+    <IconButton id="guides-visible" icon={state.grid.guidesVisible!==false?Eye:EyeOff} label="Показать направляющие" aria-pressed={state.grid.guidesVisible!==false} disabled={!state.available} onClick={()=>shell.setGrid({guidesVisible:state.grid.guidesVisible===false})}/>
+  </div>
   <IconButton id="guide-vertical" icon={MoveHorizontal} label="Добавить вертикальную направляющую" disabled={!state.canEditGuides} onClick={()=>shell.addGuide('x')}/>
   <IconButton id="guide-horizontal" icon={MoveVertical} label="Добавить горизонтальную направляющую" disabled={!state.canEditGuides} onClick={()=>shell.addGuide('y')}/></div>;}
 export function EditorShell({shell,views}:{shell:EditorShellController;views:ApplicationViews}){
@@ -221,7 +233,8 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
                 <views.history.feedback.Component/>
               </section>
               <section className="editor-group">
-                <h3 className="editor-group-title">{"Аккаунт"}</h3>
+                <h3 className="editor-group-title">{"Приложение"}</h3>
+                <ApplicationThemeSelect/>
                 <Button id="editor-signout-menu" type="button" className="mobile-signout" onClick={shell.signOut}>
                   {signoutLabel}
                 </Button>
@@ -312,7 +325,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
               <views.propertyFields.palette.Component/>
             </details>
             </div>
-            <div className="drawing-theme-slot"><ThemeSwitch id="design-theme" label="Тема редактора" theme={preview.theme} onChange={shell.changePreviewTheme}/></div>
+            <div className="drawing-theme-slot"><ThemeSwitch id="design-theme" label="Тема документа" theme={preview.theme} onChange={shell.changePreviewTheme}/></div>
           </div>
           <h2 id="canvas-title" className="visually-hidden">{"Холст"}</h2>
           <CanvasCaption shell={shell}/>
@@ -336,8 +349,10 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           <div className="panel-stage">
             <div className="inspector-page panel-page" id="shell-design" role="tabpanel" aria-labelledby="tab-design" hidden={rightTab!=="design"}>
               <h2 id="inspector-title">{"Инспектор"}</h2>
-              <views.layers.caption.Component/>
-              <views.propertyFields.visualActions.Component/>
+              <div className="inspector-selection-header">
+                <views.layers.caption.Component/>
+                <views.propertyFields.visualActions.Component/>
+              </div>
               <views.layers.deletion.Component/>
               <views.propertyFields.inspectorPanel.Component/>
               <views.propertyFields.commonProperties.Component/>
@@ -352,6 +367,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
             </div>
           </div>
         </aside>
+        <views.propertyFields.visualActions.MenuComponent/>
       </div>
       <TokenWorkspace active={tokensMode} views={views}/>
     </div>

@@ -111,6 +111,9 @@ public sealed class McpProtocolTests
         await Call("rename_screen", new { screenId, name = "Login" });
         await Call("resize_screen", new { screenId, width = 810, height = 610 });
         // Discover the exact MCP input shape, then use it to create and edit a real shadow.
+        var numericSchema = await Call("get_node_schema", new { kind = "NumericInput" });
+        Assert.Contains(numericSchema.GetProperty("controlTemplate").GetProperty("parts").EnumerateArray(),
+            part => part.GetProperty("name").GetString() == "ValueEditor");
         var buttonSchema = (await Call("get_node_schema", new { kind = "Button" })).GetProperty("properties");
         Assert.Equal("Shadow", buttonSchema.GetProperty("shadow").GetProperty("tokenType").GetString());
         var shadowAlternatives = buttonSchema.GetProperty("shadow").GetProperty("inputSchema").GetProperty("anyOf");

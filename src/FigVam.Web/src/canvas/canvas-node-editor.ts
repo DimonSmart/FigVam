@@ -1,6 +1,7 @@
 import { resolvePropertyToken } from '../core/tokens/token-resolution.js';
 import { anchor, positioned, offsetsForBounds } from './parent-constraints';
 import type { CanvasModel, CanvasNode, Bounds, PropertyDefinitions } from './canvas-model';
+import { splitRatioAfterDelta } from './split-interaction';
 import { planGridDrop, planTrackResize, gridTracks, gridValue, type GridAxis } from './grid-edit';
 import type { NodeEdit } from '../features/editor/node-command';
 import { prioritizedSnap, proportionalSize, selectionRoots, inheritedLock, type GridSettings } from './visual-geometry';
@@ -20,6 +21,7 @@ interface NodeEditorOptions {
   editBatch(operations:NodeEdit[],revision:number,settle:(confirmed:boolean)=>void):boolean;
   editGeometry(command: GeometryCommand, settle: (confirmed: boolean) => void): boolean;
   isEditPending(): boolean;
+  previewSplit?(id:string,ratio:number|null):void;
   setHint(hint:string):void;
   deleteSelected():void;
 }
@@ -39,7 +41,7 @@ const arrows: Record<string, [number, number] | undefined> = {
 const geometryStyles: Record<Axis, GeometryStyle> = { x: 'left', y: 'top', width: 'width', height: 'height' };
 
 export function createCanvasNodeEditor({
-  element, getContext, getModel, getScale, getGrid, selectLayer, selectRegion, editGeometry, editBatch, isEditPending, setHint, deleteSelected
+  element, getContext, getModel, getScale, getGrid, selectLayer, selectRegion, editGeometry, editBatch, isEditPending, previewSplit=()=>{}, setHint, deleteSelected
 }: NodeEditorOptions) {
   const listeners = new AbortController();
   const signal = listeners.signal;
@@ -55,6 +57,42 @@ export function createCanvasNodeEditor({
   function cancelRegion(){const old=region;region=null;marquee.hidden=true;if(old&&viewport.hasPointerCapture(old.pointer))viewport.releasePointerCapture(old.pointer);}
   type GridGesture={pointer:number;model:CanvasModel;parent:CanvasNode;wrapper:HTMLElement;startX:number;startY:number;scale:number;operations:NodeEdit[]|null;kind:'resize'|'drop';axis?:GridAxis;index?:number;node?:CanvasNode;moved:boolean};
   let gridGesture:GridGesture|null=null;
+  let splitGesture:{pointer:number;model:CanvasModel;parent:CanvasNode;wrapper:HTMLElement;
+    x:number;y:number;scale:number;horizontal:boolean;ratio:number|null}|null=null;
+  function startSplit(event:PointerEvent,id:string){
+    const model=getModel(),parent=model?.nodes.get(id),wrapper=gridWrapper(id),box=model?.boxes.get(id);
+    if(!model||!parent||!wrapper||!box?.splitAvailableLength||!writable()||isEditPending()||
+      model.revision!==getContext().revision||inheritedLock(model,id))return;
+    const [x,y]=gridLocal(wrapper,event.clientX,event.clientY,getScale());
+    viewport.focus({preventScroll:true});
+    splitGesture={pointer:event.pointerId,model,parent,wrapper,x,y,scale:getScale(),
+      horizontal:gridValue(model,parent,'splitOrientation')!=='Vertical',ratio:null};
+    viewport.setPointerCapture(event.pointerId);
+  }
+  function trackSplit(event:PointerEvent){
+    const g=splitGesture;if(!g||g.pointer!==event.pointerId)return false;
+    if(g.model!==getModel()||g.scale!==getScale()||g.model.revision!==getContext().revision||!writable()){
+      finishSplit(false);return true;
+    }
+    const [x,y]=gridLocal(g.wrapper,event.clientX,event.clientY,g.scale);
+    const box=g.model.boxes.get(g.parent.id);
+    if(!box)return true;
+    const delta=g.horizontal?x-g.x:y-g.y;
+    if(Math.abs(delta)<1&&g.ratio===null)return true;
+    const ratio=splitRatioAfterDelta(box,delta);
+    if(ratio!==null&&ratio!==g.ratio){g.ratio=ratio;previewSplit(g.parent.id,ratio);}
+    return true;
+  }
+  function finishSplit(commit:boolean){
+    const g=splitGesture;if(!g)return;
+    splitGesture=null;
+    if(viewport.hasPointerCapture(g.pointer))viewport.releasePointerCapture(g.pointer);
+    previewSplit(g.parent.id,null);
+    if(commit&&g.ratio!==null&&g.ratio!==g.model.boxes.get(g.parent.id)?.splitActualRatio&&
+      g.model===getModel()&&g.model.revision===getContext().revision&&writable())
+      editBatch([{action:'set',nodeId:g.parent.id,expectedParentId:g.parent.parentId,
+        properties:{splitRatio:{type:'number',value:g.ratio}}}],g.model.revision,()=>{});
+  }
   const gridOverlay=document.createElement('div');gridOverlay.className='canvas-grid-overlay';
   const dropHighlight=document.createElement('div');dropHighlight.className='canvas-grid-drop';dropHighlight.hidden=true;
   function gridWrapper(id:string){return boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(id)}"]`);}
@@ -185,6 +223,7 @@ export function createCanvasNodeEditor({
 
   function sync() {
     const id = getContext().selection?.id, selected = target(id);
+    if(splitGesture&&(splitGesture.model!==getModel()||splitGesture.scale!==getScale()||!writable()))finishSplit(false);
     if(region&&(region.model!==getModel()||region.scale!==getScale()))cancelRegion();
     if (gesture && (!(getContext().selectedIds??(id?[id]:[])).includes(gesture.node.id) || gesture.model !== selected?.model || !writable())) cancel();
     selectedWrapper?.removeAttribute('data-canvas-editable');
@@ -411,13 +450,19 @@ export function createCanvasNodeEditor({
   }
   viewport.addEventListener('dblclick',event=>{
     const wrapper=document.elementFromPoint(event.clientX,event.clientY)?.closest<HTMLElement>('[data-visual-node]')??null;
-    if(!wrapper||!boundary.contains(wrapper))return;
+    if(!wrapper||!boundary.contains(wrapper)||wrapper.hasAttribute('data-template-visual'))return;
     const path=groupPath(wrapper),index=path.findIndex(item=>item.dataset.visualNode===getContext().selection?.id);
     const next=target((path[Math.max(0,index-1)]??wrapper).dataset.visualNode);
     if(path.length>1&&next){event.preventDefault();selectLayer(next.node,next.model.orderedNodes,'replace');}
   },{signal});
   viewport.addEventListener('pointerdown', event => {
     if (!event.isPrimary || (event.button !== 0 && event.button !== 2) || event.altKey || event.target instanceof Element&&event.target.closest('[data-guide-id]')) return;
+    const splitter=event.target instanceof Element?event.target.closest<HTMLElement>('[data-splitter]'):null;
+    if(splitter&&event.button===0){
+      event.preventDefault();event.stopPropagation();
+      if(splitter.dataset.splitter)startSplit(event,splitter.dataset.splitter);
+      return;
+    }
     const marker=event.target instanceof HTMLElement?event.target.closest<HTMLElement>('[data-grid-axis]'):null;
     if(marker&&event.button===0){
       const model=getModel(),id=getContext().selection?.id,parent=id?model?.nodes.get(id):undefined;
@@ -434,6 +479,7 @@ export function createCanvasNodeEditor({
       if(model&&event.shiftKey&&!(event.target instanceof Element&&event.target.closest('[data-guide-id]'))){event.preventDefault();viewport.focus({preventScroll:true});region={pointer:event.pointerId,x:event.clientX,y:event.clientY,model,scale:getScale(),add:event.ctrlKey||event.metaKey};viewport.setPointerCapture(event.pointerId);}
       return;
     }
+    if(wrapper.hasAttribute('data-template-visual'))return;
     event.preventDefault();
     viewport.focus({ preventScroll: true });
     const chain=groupPath(wrapper),active=getContext().selection?.id;
@@ -461,7 +507,7 @@ export function createCanvasNodeEditor({
   }, { capture: true, signal });
 
   function track(event: PointerEvent) {
-    if(trackGrid(event))return;
+    if(trackSplit(event)||trackGrid(event))return;
     if(region?.pointer===event.pointerId){const b=regionBounds(event),v=viewport.getBoundingClientRect();if(b){marquee.hidden=false;Object.assign(marquee.style,{left:b.left-v.left+'px',top:b.top-v.top+'px',width:b.right-b.left+'px',height:b.bottom-b.top+'px'});}return;}
     if (gesture?.pointer !== event.pointerId) return;
     if (gesture.scale !== getScale() || gesture.revision !== getContext().revision || gesture.model !== getModel()) {
@@ -482,22 +528,25 @@ export function createCanvasNodeEditor({
   viewport.addEventListener('pointermove', track, { signal });
   viewport.addEventListener('pointerup', event => {
     track(event);
+    if(splitGesture?.pointer===event.pointerId){finishSplit(true);return;}
     if(gridGesture?.pointer===event.pointerId){finishGrid(true);return;}
-    if(region?.pointer===event.pointerId){const current=region,b=regionBounds(event);cancelRegion();if(b&&current.model===getModel()&&current.scale===getScale()){const items=current.model.orderedNodes.filter(node=>{const el=boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(node.id)}"]`);if(!el||inheritedLock(current.model,node.id)||getComputedStyle(el).visibility==='hidden'||!el.getClientRects().length)return false;const r=el.getBoundingClientRect();return r.left>=b.left&&r.right<=b.right&&r.top>=b.top&&r.bottom<=b.bottom;});selectRegion(items,current.model.orderedNodes,current.add);}return;}
+    if(region?.pointer===event.pointerId){const current=region,b=regionBounds(event);cancelRegion();if(b&&current.model===getModel()&&current.scale===getScale()){const items=current.model.orderedNodes.filter(node=>{const el=boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(node.id)}"]`);if(node.templateVisual||!el||inheritedLock(current.model,node.id)||getComputedStyle(el).visibility==='hidden'||!el.getClientRects().length)return false;const r=el.getBoundingClientRect();return r.left>=b.left&&r.right<=b.right&&r.top>=b.top&&r.bottom<=b.bottom;});selectRegion(items,current.model.orderedNodes,current.add);}return;}
     if (gesture?.pointer === event.pointerId) {const edit=release(gesture);commit(edit,edit.others);}
   }, { signal });
   for (const type of ['pointercancel', 'lostpointercapture'] as const) {
     viewport.addEventListener(type, event => {
+      if(splitGesture?.pointer===event.pointerId)finishSplit(false);
       if(gridGesture?.pointer===event.pointerId)finishGrid(false);
       if(region?.pointer===event.pointerId)cancelRegion();
       if (gesture?.pointer === event.pointerId) cancel();
     }, { signal });
   }
   viewport.addEventListener('wheel', event => {
-    if (gesture||region||gridGesture) event.preventDefault();
+    if (gesture||region||gridGesture||splitGesture) event.preventDefault();
   }, { capture: true, passive: false, signal });
   viewport.addEventListener('keydown', event => {
     if(event.target instanceof Element&&event.target.closest('[data-guide-id]'))return;
+    if(event.key==='Escape'&&splitGesture){event.preventDefault();finishSplit(false);return;}
     if(event.key==='Escape'&&gridGesture){event.preventDefault();finishGrid(false);return;}
     if(event.key==='Escape'&&region){event.preventDefault();cancelRegion();return;}
     if (event.key === 'Escape' && gesture) {
@@ -530,5 +579,5 @@ export function createCanvasNodeEditor({
     commit(edit);
   }, { capture: true, signal });
 
-  return { sync, dispose() { cancel();cancelRegion();finishGrid(false); listeners.abort(); resizeHandle.remove();marquee.remove();gridOverlay.remove(); } };
+  return { sync, dispose() { cancel();cancelRegion();finishGrid(false);finishSplit(false); listeners.abort(); resizeHandle.remove();marquee.remove();gridOverlay.remove(); } };
 }

@@ -368,7 +368,8 @@ test('grouping with an empty saved variant preserves base and inherited geometry
   await page.keyboard.down('Control');
   await page.mouse.click(b.x, b.y);
   await page.keyboard.up('Control');
-  const group = page.getByRole('button', { name: 'Сгруппировать', exact: true });
+  await page.getByRole('button', { name: 'Действия с выделением' }).click();
+  const group = page.getByRole('menu', { name: 'Действия с выделением' }).getByRole('menuitem', { name: 'Сгруппировать', exact: true });
   await expect(group).toBeEnabled();
   await group.click();
   await expect(page.locator('#canvas-edit-status')).toHaveText('Геометрия сохранена.');
@@ -520,8 +521,31 @@ test('manual guides snap independently, are preferred over grid, and do not snap
   await command('edit-screen-guides',{screenId:screen,expectedRevision:(await layout()).revision,action:'create',guides:[{id,axis:'x',position:79}]});
   const line=page.locator('[data-guide-id="'+id+'"]'),node=page.locator(visual(child));
   await expect(line).toBeVisible();
-  await expect(page.locator('#snap-guides')).toHaveAttribute('aria-pressed','true');
-  await expect(page.locator('#snap-objects')).toHaveAttribute('aria-pressed','false');
+  const group=page.getByRole('group',{name:'Привязка',exact:true});
+  const objects=group.getByRole('button',{name:'Привязка к объектам',exact:true});
+  const grid=group.getByRole('button',{name:'Привязка к сетке',exact:true});
+  const guides=group.getByRole('button',{name:'Привязка к направляющим',exact:true});
+  const visibility=page.getByRole('button',{name:'Показать направляющие',exact:true});
+  await expect(group).toBeVisible();
+  for(const control of [objects,grid,guides,visibility]){
+    await expect(control.locator('svg')).toBeVisible();
+    await expect(control).toHaveAttribute('title',await control.getAttribute('aria-label'));
+  }
+  await expect(guides).toHaveAttribute('aria-pressed','true');
+  await expect(objects).toHaveAttribute('aria-pressed','false');
+  await expect(grid).toHaveAttribute('aria-pressed','false');
+  await expect(visibility).toHaveAttribute('aria-pressed','true');
+  await objects.click();
+  await expect(objects).toHaveAttribute('aria-pressed','true');
+  await expect(guides).toHaveAttribute('aria-pressed','true');
+  await expect(grid).toHaveAttribute('aria-pressed','false');
+  await objects.click();
+  await guides.focus();
+  await guides.press('Space');
+  await expect(guides).toHaveAttribute('aria-pressed','false');
+  await guides.press('Space');
+  await expect(guides).toHaveAttribute('aria-pressed','true');
+  await expect(visibility).toHaveAttribute('aria-pressed','true');
   // Initial left edge is 54; a raw displacement of 26 would land on grid x=80.
   await page.locator('#snap-grid').click();
   const move=await startDrag(page,node);
@@ -529,7 +553,9 @@ test('manual guides snap independently, are preferred over grid, and do not snap
   await expect(node).toHaveCSS('left','55px');
   await page.mouse.up();
   await expect.poll(async()=>nodeBounds(await layout(),child).x).toBe(79);
-  await page.locator('#guides-visible').click();
+  await visibility.click();
+  await expect(visibility).toHaveAttribute('aria-pressed','false');
+  await expect(guides).toHaveAttribute('aria-pressed','true');
   await expect(line).toBeHidden();
   await page.locator('#snap-grid').click();
   const moveAgain=await startDrag(page,node);
@@ -662,17 +688,75 @@ test('absolute and parent constraints preserve bounds and respond to parent resi
   await absolute.click();
   await expect(absolute).toHaveAttribute('aria-pressed','true');
   await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual(original);
-  const right=page.getByRole('button',{name:'Right',exact:true});
-  await right.click();
-  await expect(right).toHaveAttribute('aria-pressed','true');
+  const horizontal=page.getByLabel('Горизонталь',{exact:true});
+  await horizontal.selectOption('End');
+  await expect(horizontal).toHaveValue('End');
   await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual(original);
   await command('set-node-properties',{nodeId:stack,properties:{width:number(160)}});
   await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual({...original,x:original.x+50});
   await expect(layer).toHaveCSS('left','50px');
-  const stretch=page.getByRole('button',{name:'Left + Right',exact:true});
-  await stretch.click();
-  await expect(stretch).toHaveAttribute('aria-pressed','true');
+  await horizontal.selectOption('Stretch');
+  await expect(horizontal).toHaveValue('Stretch');
   await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual({...original,x:original.x+50});
   await command('set-node-properties',{nodeId:stack,properties:{width:number(180)}});
   await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual({...original,x:original.x+50,width:original.width+20});
+});
+
+test('nested splitters resize atomically in Design and independently in Preview', async ({page,request}) => {
+  const {screen,frame,layout,command} = await openCanvas(page,request);
+  // Reuse an existing empty location on the screen, not an existing container.
+  await command('set-node-properties',{nodeId:frame,properties:{x:number(0),y:number(0),width:number(1),height:number(1),overflow:option('Clip')}});
+  const outer=randomUUID(),left=randomUUID(),right=randomUUID(),top=randomUUID(),bottom=randomUUID(),label=randomUUID();
+  const add= (nodeId,parentId,kind,properties) => command('add-node',{nodeId,parentId,kind,properties});
+  await add(outer,screen,'Frame',{...geometry(20,170,400,160),layout:option('Split'),splitRatio:number(0.5)});
+  await add(left,outer,'Frame',{minWidth:number(50),layout:option('Vertical')});
+  await add(right,outer,'Frame',{minWidth:number(100),layout:option('Split'),splitOrientation:option('Vertical')});
+  await add(top,right,'Frame',{minHeight:number(30),layout:option('Vertical')});
+  await add(bottom,right,'Frame',{minHeight:number(30)});
+  await add(label,left,'Text',{widthMode:option('Fill'),height:number(20)});
+  const design=page.locator('#screen-boundary'), handle=(scope,id)=>scope.locator('[data-splitter="'+id+'"]');
+  const first=handle(design,outer);
+  const before=await layout();
+  // The first splitter already exists in earlier live revisions. Wait for the
+  // final fixture node and its authoritative geometry before starting a gesture.
+  // A concurrent revision must cancel a gesture rather than overwrite newer work.
+  await expect(page.locator('#revision')).toHaveText('Общий черновик · ревизия '+before.revision);
+  await expect(design.locator(visual(label))).toBeVisible();
+  await expect(design.locator(visual(label))).toHaveCSS('width','197px');
+  await expect(handle(design,right)).toBeVisible();
+  await expect(first).toBeVisible();
+  const move=await startDrag(page,first);
+  await move(40,0);
+  await expect(design.locator(visual(left))).toHaveCSS('width','237px');
+  expect((await layout()).revision).toBe(before.revision);
+  await page.mouse.up();
+  await expect.poll(async()=>nodeBounds(await layout(),left).width).toBeCloseTo(237,0);
+  const committed=await layout();
+  expect(committed.revision).toBe(before.revision+1);
+  expect(nodeBounds(committed,label).width).toBe(237);
+  await expect(page.locator('#canvas-edit-status')).toHaveText('Геометрия сохранена.');
+  await expect(design.locator(visual(label))).toHaveCSS('width','237px');
+  await command('undo',{});
+  await expect(design.locator(visual(left))).toHaveCSS('width','197px');
+  await command('redo',{});
+  await expect(design.locator(visual(left))).toHaveCSS('width','237px');
+  const saved=await layout();
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
+  const preview=page.locator('#preview-viewport');
+  const outerHandle=handle(preview,outer),innerHandle=handle(preview,right);
+  await expect(outerHandle).toBeVisible();
+  const originalHeight=await preview.locator(visual(top)).evaluate(el=>el.offsetHeight);
+  await outerHandle.focus();
+  await outerHandle.press('ArrowLeft');
+  await expect(preview.locator(visual(left))).toHaveCSS('width','227px');
+  await expect(preview.locator(visual(top))).toHaveCSS('height',originalHeight+'px');
+  const innerMove=await startDrag(page,innerHandle);
+  await innerMove(0,-20);
+  await page.mouse.up();
+  await expect(preview.locator(visual(top))).toHaveCSS('height',(originalHeight-20)+'px');
+  expect(await layout()).toEqual(saved);
+  await page.getByRole('button',{name:'Вернуться в Design',exact:true}).click();
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
+  await expect(preview.locator(visual(left))).toHaveCSS('width','237px');
+  await expect(preview.locator(visual(top))).toHaveCSS('height',originalHeight+'px');
 });

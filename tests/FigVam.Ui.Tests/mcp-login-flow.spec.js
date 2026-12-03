@@ -33,7 +33,7 @@ async function connect(request, endpoint, token) {
   expect(renderSchema.required).not.toContain('theme');
   for (const name of ['get_node', 'get_screen_tree', 'simulate_preview'])
     expect(tools.find(t => t.name === name).inputSchema.properties.theme.enum).toEqual(['Light', 'Dark']);
-  expect(tools.find(t => t.name === 'simulate_preview').inputSchema.properties.events.items.properties.event.enum).toEqual(['Click', 'Change', 'Submit']);
+  expect(tools.find(t => t.name === 'simulate_preview').inputSchema.properties.events.items.properties.event.enum).toEqual(['Click', 'Change', 'Submit', 'Hover', 'Pressed', 'Focused', 'Default', 'SetState']);
   const raw = (name, args = {}) => rpc('tools/call', { name, arguments: args });
   const call = async (name, args = {}) => {
     const result = await raw(name, args);
@@ -848,4 +848,36 @@ test('Uploaded variable font is loaded for native Preview and detached screensho
   const detached = await call.raw('render_screen', { screenId });
   expect(detached.isError, JSON.stringify(detached.structuredContent)).not.toBe(true);
   expect(detached.content.find(block => block.type === 'image').data).toBe(image.data);
+});
+
+test('MCP creates and captures the themed nested SplitView demo', async ({page,request,server},testInfo) => {
+  test.setTimeout(120000);
+  await signIn(page,server);
+  await createDocument(page,'SplitView IDE demo');
+  const access=await grant(page),call=await connect(request,access.endpoint,access.token);
+  const schema=await call('get_node_schema',{kind:'Frame',compact:true});
+  for(const property of ['splitOrientation','splitRatio','splitterThickness','splitterColor'])
+    expect(schema.properties[property]).toBeDefined();
+  const {operations}=require('../../docs/examples/split-view-batch.json');
+  const before=await call('get_document');
+  const batch=await call('execute_batch',{expectedRevision:before.revision,operations});
+  expect(batch.revision).toBe(before.revision+1);
+  const result=Object.fromEntries(batch.results.map(item=>[item.id,item]));
+  const screenId=result.screen.screenId,outer=result.outer.nodeId,right=result.right.nodeId;
+  for(const theme of ['Light','Dark']){
+    const layout=await call('get_screen_layout',{screenId,theme});
+    expect(layout.diagnostics).toEqual([]);
+    const main=layout.boxes.find(box=>box.objectId===outer),nested=layout.boxes.find(box=>box.objectId===right);
+    expect(main.splitterBounds.width).toBe(theme==='Light'?6:8);
+    expect(nested.splitterBounds.height).toBe(theme==='Light'?6:8);
+    expect(main.splitActualRatio).toBeCloseTo(0.24);
+    expect(nested.splitActualRatio).toBeCloseTo(0.7);
+    const capture=await call.raw('render_screen',{screenId,theme});
+    expect(capture.isError,JSON.stringify(capture.structuredContent)).not.toBe(true);
+    const image=capture.content.find(block=>block.type==='image');
+    expect(image?.mimeType).toBe('image/png');
+    await testInfo.attach('split-view-'+theme.toLowerCase(),{body:Buffer.from(image.data,'base64'),contentType:'image/png'});
+    expect((await call('get_node',{nodeId:outer,includeResolvedProperties:true,theme})).items[0].resolvedProperties.splitterThickness.value).toBe(theme==='Light'?6:8);
+  }
+  expect((await call('get_document')).revision).toBe(batch.revision);
 });

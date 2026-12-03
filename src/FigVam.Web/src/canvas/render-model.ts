@@ -86,11 +86,35 @@ function bounds(value:unknown):Bounds {
   const v=requiredRecord(value);return{x:number(v.x),y:number(v.y),width:number(v.width),height:number(v.height)};
 }
 export function box(value:unknown):LayoutBox & {objectId:string} {
-  const v=requiredRecord(value);return{objectId:text(v.objectId),bounds:bounds(v.bounds),clip:v.clip==null?null:bounds(v.clip),...(v.originX==null?{}:{originX:number(v.originX)}),...(v.originY==null?{}:{originY:number(v.originY)}),...(v.gridColumnBounds==null?{}:{gridColumnBounds:array(v.gridColumnBounds,bounds)}),...(v.gridRowBounds==null?{}:{gridRowBounds:array(v.gridRowBounds,bounds)}),...(v.gridColumnFillResize==null?{}:{gridColumnFillResize:array(v.gridColumnFillResize,number)}),...(v.gridRowFillResize==null?{}:{gridRowFillResize:array(v.gridRowFillResize,number)}),...(v.gridColumn==null?{}:{gridColumn:number(v.gridColumn)}),...(v.gridRow==null?{}:{gridRow:number(v.gridRow)})};
+  const v=requiredRecord(value);return{objectId:text(v.objectId),bounds:bounds(v.bounds),clip:v.clip==null?null:bounds(v.clip),...(v.originX==null?{}:{originX:number(v.originX)}),...(v.originY==null?{}:{originY:number(v.originY)}),...(v.gridColumnBounds==null?{}:{gridColumnBounds:array(v.gridColumnBounds,bounds)}),...(v.gridRowBounds==null?{}:{gridRowBounds:array(v.gridRowBounds,bounds)}),...(v.gridColumnFillResize==null?{}:{gridColumnFillResize:array(v.gridColumnFillResize,number)}),...(v.gridRowFillResize==null?{}:{gridRowFillResize:array(v.gridRowFillResize,number)}),...(v.gridColumn==null?{}:{gridColumn:number(v.gridColumn)}),...(v.gridRow==null?{}:{gridRow:number(v.gridRow)}),...(v.splitterBounds==null?{}:{splitterBounds:bounds(v.splitterBounds)}),...(v.splitActualRatio==null?{}:{splitActualRatio:number(v.splitActualRatio)}),...(v.splitAvailableLength==null?{}:{splitAvailableLength:number(v.splitAvailableLength)}),...(v.splitMinimumRatio==null?{}:{splitMinimumRatio:number(v.splitMinimumRatio)}),...(v.splitMaximumRatio==null?{}:{splitMaximumRatio:number(v.splitMaximumRatio)})};
+}
+type Schema=import('../api/schema.generated').components['schemas'];
+function componentValue(value:unknown):Schema['ComponentValue'] {
+  const x=requiredRecord(value);
+  switch(x.valueType){
+    case 'text':case 'enum':return{valueType:x.valueType,value:text(x.value)};
+    case 'bool':return{valueType:'bool',value:bool(x.value)};
+    case 'number':return{valueType:'number',value:number(x.value)};
+    case 'asset':return{valueType:'asset',assetId:text(x.assetId)};
+    case 'token':return{valueType:'token',tokenId:text(x.tokenId)};
+    case 'style':return{valueType:'style',styleId:text(x.styleId)};
+    default:throw new TypeError('Invalid component value');
+  }
+}
+function templateAssignment(value:unknown):Schema['ControlTemplateAssignment']{
+  const x=requiredRecord(value);
+  return{definitionId:text(x.definitionId),contextBindings:Object.fromEntries(Object.entries(requiredRecord(x.contextBindings)).map(([k,v])=>[k,text(v)])),
+    stateVariants:array(x.stateVariants,v=>{const s=requiredRecord(v);return{state:number(s.state),variantId:text(s.variantId)}})};
+}
+function templateUse(value:unknown):Schema['ControlTemplateUse']{
+  const v=requiredRecord(value);
+  return{assignment:templateAssignment(v.assignment),parameterOverrides:Object.fromEntries(Object.entries(requiredRecord(v.parameterOverrides)).map(([k,x])=>[k,componentValue(x)]))};
 }
 export function node(value:unknown):CanvasNode {
   const v=requiredRecord(value);
-  return{id:text(v.id),name:v.name==null?undefined:text(v.name),kind:text(v.kind),parentId:text(v.parentId),properties:v.properties==null?{}:properties(v.properties),childCount:v.childCount==null?undefined:number(v.childCount),canContainChildren:v.canContainChildren===true};
+  const h=v.tabHeader==null?null:requiredRecord(v.tabHeader), t=v.tabControl==null?null:requiredRecord(v.tabControl);
+  const p=v.numericPart==null?null:requiredRecord(v.numericPart),c=v.controlTemplate==null?null:requiredRecord(v.controlTemplate);
+  return{...(p?{numericPart:{controlId:text(p.controlId),stateKey:text(p.stateKey),role:text(p.role),value:number(p.value),minimum:number(p.minimum),maximum:number(p.maximum),step:number(p.step),placeholder:text(p.placeholder),enabled:bool(p.enabled),invalid:bool(p.invalid),canIncrement:bool(p.canIncrement),canDecrement:bool(p.canDecrement)}}:{}),...(c?{controlTemplate:{full:templateUse(c.full),partTemplates:Object.fromEntries(Object.entries(requiredRecord(c.partTemplates)).map(([k,x])=>[k,templateUse(x)]))}}:{}),numericTemplateOwner:v.numericTemplateOwner===true,...(h?{tabHeader:{controlId:text(h.controlId),tabId:text(h.tabId),title:text(h.title),enabled:bool(h.enabled),selected:bool(h.selected),vertical:h.placement===2||h.placement===3||h.placement==='Left'||h.placement==='Right'}}:{}),...(t?{tabControl:{tabs:array(t.tabs,item=>{const x=requiredRecord(item);return{contentNodeId:text(x.contentNodeId),title:text(x.title),enabled:bool(x.enabled),headerTemplate:x.headerTemplate==null?null:templateAssignment(x.headerTemplate),headerParameters:x.headerParameters==null?null:Object.fromEntries(Object.entries(requiredRecord(x.headerParameters)).map(([k,v])=>[k,componentValue(v)]))}}),defaultTabId:t.defaultTabId==null?null:text(t.defaultTabId),placement:number(t.placement),headerTemplate:templateAssignment(t.headerTemplate)}}:{}),templateVisual:v.templateVisual===true,tabHeaderPanel:v.tabHeaderPanel===true,id:text(v.id),name:v.name==null?undefined:text(v.name),kind:text(v.kind),parentId:text(v.parentId),properties:v.properties==null?{}:properties(v.properties),childCount:v.childCount==null?undefined:number(v.childCount),canContainChildren:v.canContainChildren===true};
 }
 export function readRenderModel(value:unknown):RenderModel {
   const v=requiredRecord(value);

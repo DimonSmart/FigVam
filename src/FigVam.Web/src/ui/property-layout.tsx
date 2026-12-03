@@ -52,7 +52,9 @@ export function PaddingEditor({fields}:{fields:ReadonlyMap<string,FieldPresentat
     </div>
   </section>;
 }
-function GapRow({entry}:{entry:FieldPresentation}){
+function GapRow({entry,flow}:{entry:FieldPresentation;flow?:FieldPresentation}){
+  const mode=useSyncExternalStore(flow?.field.store.subscribe??(()=>()=>{}),flow?.field.store.getSnapshot??(()=>null));
+  if(mode?.raw==='Split')return null;
   return <div className="padding-gap-row"><span className="padding-gap-icon" aria-hidden="true"><i/><i/></span><PropertyRow entry={entry}/></div>;
 }
 function SizeModeFields({mode,weight,minimum,maximum}:{mode:FieldPresentation;weight?:FieldPresentation;minimum?:FieldPresentation;maximum?:FieldPresentation}){
@@ -106,8 +108,10 @@ function GridTrackEditor({entry,axis,actions}:{entry:FieldPresentation;axis:Grid
     <Button type="button" disabled={disabled||!actions?.canChange(axis,{kind:'insert',index:0})} onClick={()=>actions?.change(axis,{kind:'insert',index:0})}>Добавить в начало</Button>
   </section>;
 }
+const splitFields=['splitOrientation','splitRatio','splitterThickness','splitterColor'] as const;
 const gridFields=['gridColumns','gridRows','gridColumnGap','gridRowGap','gridHorizontalAlignment','gridVerticalAlignment'] as const;
-function WrapLayoutFields({layout,wrap,lineGap,fields,gridActions}:{layout:FieldPresentation;wrap:FieldPresentation;lineGap:FieldPresentation;fields:ReadonlyMap<string,FieldPresentation>;gridActions?:GridEditorActions}){
+interface SplitEditorActions {count:number;addPanels():void}
+function WrapLayoutFields({layout,wrap,lineGap,fields,gridActions,splitActions}:{layout:FieldPresentation;wrap:FieldPresentation;lineGap:FieldPresentation;fields:ReadonlyMap<string,FieldPresentation>;gridActions?:GridEditorActions;splitActions?:SplitEditorActions}){
   const flow=useSyncExternalStore(layout.field.store.subscribe,layout.field.store.getSnapshot);
   const wrapped=useSyncExternalStore(wrap.field.store.subscribe,wrap.field.store.getSnapshot);
   return <><PropertyRow entry={layout}/>
@@ -118,60 +122,99 @@ function WrapLayoutFields({layout,wrap,lineGap,fields,gridActions}:{layout:Field
       {gridFields.slice(2).map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
       <small>Количество записей определяет число дорожек. Дополнительные строки создаются автоматически.</small>
     </section>}
-    {flow.raw!=='Grid'&&['mainAlignment','crossAlignment'].map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
+    {flow.raw==='Split'&&<section aria-label="Split Layout">
+      {splitFields.map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
+      <small>Добавьте две дочерние панели Frame. Их размеры управляются разделителем.</small>
+      {splitActions&&splitActions.count<2&&<Button type="button" disabled={flow.actionsDisabled} onClick={splitActions.addPanels}>Добавить недостающие панели</Button>}
+    </section>}
+    {flow.raw!=='Grid'&&flow.raw!=='Split'&&['mainAlignment','crossAlignment'].map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
   </>;
 }
 interface ConstraintActions {
   automaticParent:boolean;positioned:boolean;absolute:boolean;horizontal:Anchor;vertical:Anchor;group:boolean;groupParent:boolean;
   change(field:ConstraintField,value:string):boolean;
 }
+const constraintChoices={
+  horizontalConstraint:[['Start','Слева','←'],['Center','По центру','◆'],['End','Справа','→'],['Stretch','К обоим краям','↔']],
+  verticalConstraint:[['Start','Сверху','↑'],['Center','По центру','◆'],['End','Снизу','↓'],['Stretch','К обоим краям','↕']]
+} as const;
+function ConstraintTies({horizontal,vertical}:{horizontal:Anchor;vertical:Anchor}){
+  const ties:string[]=[];
+  if(horizontal==='Start'||horizontal==='Stretch')ties.push('h-start');
+  if(horizontal==='End'||horizontal==='Stretch')ties.push('h-end');
+  if(horizontal==='Center')ties.push('h-center');
+  if(vertical==='Start'||vertical==='Stretch')ties.push('v-start');
+  if(vertical==='End'||vertical==='Stretch')ties.push('v-end');
+  if(vertical==='Center')ties.push('v-center');
+  return <>{ties.map(tie=><span key={tie} className={'constraint-tie constraint-tie--'+tie} aria-hidden="true"/>)}</>;
+}
 function ConstraintEditor({fields,actions}:{fields:ReadonlyMap<string,FieldPresentation>;actions:ConstraintActions}){
   const entry=fields.get('positionMode')!;
   const state=useSyncExternalStore(entry.field.store.subscribe,entry.field.store.getSnapshot);
   const disabled=state.actionsDisabled;
+  const unavailable=(value:Anchor)=>actions.group&&value==='Stretch'||actions.groupParent&&value!=='Start';
+  const axis=(field:'horizontalConstraint'|'verticalConstraint',active:Anchor)=>{
+    const horizontal=field==='horizontalConstraint',choices=constraintChoices[field];
+    return <label className="constraint-axis-select"><span>{horizontal?'Горизонталь':'Вертикаль'}</span>
+      <select aria-label={horizontal?'Горизонталь':'Вертикаль'} value={active} disabled={disabled} onChange={event=>actions.change(field,event.currentTarget.value)}>
+        {choices.map(([value,label])=><option key={value} value={value} disabled={unavailable(value)}>{label}</option>)}
+      </select>
+    </label>;
+  };
   return <section aria-label="Привязки к родителю" className="parent-constraints">
-    <strong>Позиционирование</strong>
-    {actions.automaticParent&&<div role="group" aria-label="Режим позиционирования">
-      {(['Auto','Absolute'] as const).map(value=><Button key={value} aria-pressed={actions.absolute===(value==='Absolute')} disabled={disabled} onClick={()=>actions.change('positionMode',value)}>{value}</Button>)}
-    </div>}
+    <div className="constraint-mode-row"><strong>Позиционирование</strong>
+      {actions.automaticParent&&<div className="constraint-mode-toggle" role="group" aria-label="Режим позиционирования">
+        {(['Auto','Absolute'] as const).map(value=><Button key={value} aria-pressed={actions.absolute===(value==='Absolute')} disabled={disabled} onClick={()=>actions.change('positionMode',value)}>{value}</Button>)}
+      </div>}
+    </div>
     {actions.positioned&&<>
-      {([['horizontalConstraint',actions.horizontal,['←','→','↔ центр','← →']],['verticalConstraint',actions.vertical,['↑','↓','↕ центр','↑ ↓']]] as const).map(([field,active,labels])=>
-        <div key={field} role="group" aria-label={field==='horizontalConstraint'?'Горизонтальная привязка':'Вертикальная привязка'}>
-          {(['Start','End','Center','Stretch'] as const).map((value,index)=><Button key={value}
-            aria-label={(field==='horizontalConstraint'?['Left','Right','Horizontal Center','Left + Right']:['Top','Bottom','Vertical Center','Top + Bottom'])[index]}
-            title={(field==='horizontalConstraint'?['Left','Right','Center','Left + Right']:['Top','Bottom','Center','Top + Bottom'])[index]}
-            aria-pressed={active===value} disabled={disabled||actions.group&&value==='Stretch'||actions.groupParent&&value!=='Start'}
-            onClick={()=>actions.change(field,value)}>{labels[index]}</Button>)}
-        </div>)}
+      <div className="constraint-diagram" aria-label="Схема привязок к родителю">
+        <span className="constraint-parent-shape" aria-hidden="true"/><span className="constraint-child-shape" aria-hidden="true"/>
+        <ConstraintTies horizontal={actions.horizontal} vertical={actions.vertical}/>
+        <div className="constraint-diagram-controls constraint-diagram-controls--horizontal" role="group" aria-label="Горизонтальная привязка на схеме">
+          {constraintChoices.horizontalConstraint.map(([value,label,glyph])=><Button key={value} aria-label={label} title={label} aria-pressed={actions.horizontal===value}
+            disabled={disabled||unavailable(value)} onClick={()=>actions.change('horizontalConstraint',value)}>{glyph}</Button>)}
+        </div>
+        <div className="constraint-diagram-controls constraint-diagram-controls--vertical" role="group" aria-label="Вертикальная привязка на схеме">
+          {constraintChoices.verticalConstraint.map(([value,label,glyph])=><Button key={value} aria-label={label} title={label} aria-pressed={actions.vertical===value}
+            disabled={disabled||unavailable(value)} onClick={()=>actions.change('verticalConstraint',value)}>{glyph}</Button>)}
+        </div>
+      </div>
+      <div className="constraint-axis-selects">{axis('horizontalConstraint',actions.horizontal)}{axis('verticalConstraint',actions.vertical)}</div>
       {actions.horizontal==='Stretch'&&fields.get('rightOffset')&&<PropertyRow entry={fields.get('rightOffset')!}/>}
       {actions.vertical==='Stretch'&&fields.get('bottomOffset')&&<PropertyRow entry={fields.get('bottomOffset')!}/>}
     </>}
   </section>;
 }
-export function PropertyFields({entries,inspector,gridChild=false,gridActions,constraintActions}:{entries:FieldPresentation[];inspector:boolean;gridChild?:boolean;gridActions?:GridEditorActions;constraintActions?:ConstraintActions}){
+export function PropertyFields({entries,inspector,gridChild=false,splitChild=false,gridActions,constraintActions,splitActions}:{entries:FieldPresentation[];inspector:boolean;gridChild?:boolean;splitChild?:boolean;gridActions?:GridEditorActions;constraintActions?:ConstraintActions;splitActions?:SplitEditorActions}){
   if(!inspector)return <>{entries.map(entry=><PropertyRow key={entry.name} entry={entry}/>)}</>;
   const fields=new Map(entries.map(entry=>[entry.name,entry])),grouped=new Set<string>(),layout:ReactNode[]=[];
-  if(constraintActions&&fields.has('positionMode')){
+  if((constraintActions||splitChild)&&fields.has('positionMode')){
     ['positionMode','horizontalConstraint','verticalConstraint','rightOffset','bottomOffset'].forEach(name=>grouped.add(name));
-    layout.push(<ConstraintEditor key="constraints" fields={fields} actions={constraintActions}/>);
+    if(!splitChild&&constraintActions)layout.push(<ConstraintEditor key="constraints" fields={fields} actions={constraintActions}/>);
   }
+  if(splitChild)for(const name of ['x','y','width','height','aspectRatioLocked'])grouped.add(name);
   for(const names of [['x','y'],['width','height']] as const){
     const geometry=names.map(name=>fields.get(name)).filter((entry):entry is FieldPresentation=>!!entry&&isGeometryField(entry.name,entry.field.spec));
-    if(geometry.length){geometry.forEach(entry=>grouped.add(entry.name));layout.push(<div key={names[0]} className="node-geometry-row" data-geometry-group={names[0]}>{geometry.map(entry=><PropertyRow key={entry.name} entry={entry} displayLabel={entry.name==='x'&&constraintActions?.positioned&&constraintActions.horizontal==='End'?'Right':entry.name==='y'&&constraintActions?.positioned&&constraintActions.vertical==='End'?'Bottom':entry.name==='x'&&constraintActions?.positioned&&constraintActions.horizontal==='Center'?'Center X':entry.name==='y'&&constraintActions?.positioned&&constraintActions.vertical==='Center'?'Center Y':undefined}/>)}</div>);}
+    if(geometry.length){geometry.forEach(entry=>grouped.add(entry.name));if(splitChild)continue;layout.push(<div key={names[0]} className="node-geometry-row" data-geometry-group={names[0]}>{geometry.map(entry=><PropertyRow key={entry.name} entry={entry} displayLabel={entry.name==='x'&&constraintActions?.positioned&&constraintActions.horizontal==='End'?'Right':entry.name==='y'&&constraintActions?.positioned&&constraintActions.vertical==='End'?'Bottom':entry.name==='x'&&constraintActions?.positioned&&constraintActions.horizontal==='Center'?'Center X':entry.name==='y'&&constraintActions?.positioned&&constraintActions.vertical==='Center'?'Center Y':undefined}/>)}</div>);}
   }
   for(const axis of ['width','height'] as const){
     const mode=fields.get(axis+'Mode');
     if(!mode)continue;
     const suffix=axis==='width'?'Width':'Height',weight=fields.get(axis+'Weight'),minimum=fields.get('min'+suffix),maximum=fields.get('max'+suffix);
     for(const field of [mode,weight,minimum,maximum])if(field)grouped.add(field.name);
-    layout.push(<SizeModeFields key={mode.name} mode={mode} weight={weight} minimum={minimum} maximum={maximum}/>);
+    if(splitChild)layout.push(<details key={mode.name}><summary>{axis==='width'?'Ограничения ширины':'Ограничения высоты'}</summary>
+      {minimum&&<PropertyRow entry={minimum}/>}
+      {maximum&&<PropertyRow entry={maximum}/>}
+    </details>);
+    else layout.push(<SizeModeFields key={mode.name} mode={mode} weight={weight} minimum={minimum} maximum={maximum}/>);
   }
   const hasPadding=paddingProperties.every(name=>fields.has(name));
   const firstPadding=hasPadding?entries.find(entry=>paddingProperties.some(name=>name===entry.name))?.name:null;
   if(hasPadding){paddingProperties.forEach(name=>grouped.add(name));if(fields.has('gap'))grouped.add('gap');}
   const flow=fields.get('layout'),wrap=fields.get('layoutWrap'),lineGap=fields.get('lineGap');
   if(flow&&wrap&&lineGap){grouped.add(flow.name);grouped.add(wrap.name);grouped.add(lineGap.name);
-    for(const name of [...gridFields,'mainAlignment','crossAlignment'])grouped.add(name);
+    for(const name of [...gridFields,...splitFields,'mainAlignment','crossAlignment'])grouped.add(name);
   }
   const gridRow=fields.get('gridRow'),gridColumn=fields.get('gridColumn');
   if(gridRow&&gridColumn){
@@ -183,8 +226,8 @@ export function PropertyFields({entries,inspector,gridChild=false,gridActions,co
     </details>);
   }
   for(const entry of entries){
-    if(entry.name==='layout'&&flow&&wrap&&lineGap)layout.push(<WrapLayoutFields key="layout" layout={flow} wrap={wrap} lineGap={lineGap} fields={fields} gridActions={gridActions}/>);
-    if(entry.name===firstPadding){layout.push(<PaddingEditor key="padding" fields={fields}/>);const gap=fields.get('gap');if(gap)layout.push(<GapRow key="gap" entry={gap}/>);}
+    if(entry.name==='layout'&&flow&&wrap&&lineGap)layout.push(<WrapLayoutFields key="layout" layout={flow} wrap={wrap} lineGap={lineGap} fields={fields} gridActions={gridActions} splitActions={splitActions}/>);
+    if(entry.name===firstPadding){layout.push(<PaddingEditor key="padding" fields={fields}/>);const gap=fields.get('gap');if(gap)layout.push(<GapRow key="gap" entry={gap} flow={flow}/>);}
     if(!grouped.has(entry.name))layout.push(<PropertyRow key={entry.name} entry={entry}/>);
   }
   return <>{layout}</>;

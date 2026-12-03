@@ -151,7 +151,7 @@ test('interactive controls share Design rendering and native Preview behavior', 
   await expect(loading).not.toHaveAttribute('aria-valuenow', /.*/);
 
   await page.getByRole('button', { name: 'Тёмная тема', exact: true }).click();
-  await expect(numeric).toHaveValue('2.5');
+  await expect(numeric).toHaveValue(''); // Invalid drafts remain local to the editor across theme changes.
   await expect(combo).toHaveValue('Custom value');
   await expect(slider).toHaveValue('7.5');
   await expect(date).toHaveValue('2026-12-01');

@@ -4,31 +4,33 @@ import { Button } from '../../ui/Button';
 import { NumberInput } from '../../ui/Inputs';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
 
-function ResizeView({saved, hidden, draft, readOnly, pending, retry, error, change, apply, cancel, repeat}: {
-  saved: string; hidden: boolean; draft: Record<Axis,string>; readOnly: boolean; pending: boolean;
+function ResizeView({available, draft, readOnly, pending, retry, error, change, apply, cancel, repeat}: {
+  available: boolean; draft: Record<Axis,string>; readOnly: boolean; pending: boolean;
   retry: boolean; error: string; change(axis: Axis,value: string): void; apply(): void; cancel(): void; repeat(): void;
 }) {
   return <>
     <h2 id="screen-size-title">Размер экрана</h2>
-    <p id="screen-size-saved">{saved}</p>
-    <form id="screen-resize" hidden={hidden} noValidate onSubmit={event => {event.preventDefault(); apply();}}
+    <p id="screen-size-empty" hidden={available}>Выберите экран.</p>
+    <form id="screen-resize" hidden={!available} noValidate onSubmit={event => {event.preventDefault(); apply();}}
       onBlur={event => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) apply();}}>
-      {(['width','height'] as const).map(axis => {
-        const id = 'resize-' + axis;
-        return <div key={axis} className="resize-field">
-          <label htmlFor={id}>{axis === 'width' ? 'Ширина' : 'Высота'} выбранного экрана</label>
-          <NumberInput id={id} min={0} step="any" required readOnly={readOnly} value={draft[axis]}
-            onChange={event => change(axis,event.currentTarget.value)}
-            onKeyDown={event => {
-              if (event.nativeEvent.isComposing) return;
-              if (event.key === 'Enter') {event.preventDefault(); apply();}
-              if (event.key === 'Escape' && !readOnly) {cancel();}
-            }}/>
-        </div>;
-      })}
-      <Button id="resize-retry" hidden={!retry} onClick={repeat}>Повторить команду</Button>
+      <div className="screen-size-fields">
+        {(['width','height'] as const).map(axis => {
+          const id = 'resize-' + axis;
+          return <label key={axis} className="screen-size-field" htmlFor={id}>
+            <span>{axis === 'width' ? 'Ширина' : 'Высота'}</span>
+            <NumberInput id={id} min={0} step="any" required readOnly={readOnly} value={draft[axis]}
+              onChange={event => change(axis,event.currentTarget.value)}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === 'Enter') {event.preventDefault(); apply();}
+                if (event.key === 'Escape' && !readOnly) {cancel();}
+              }}/>
+          </label>;
+        })}
+      </div>
+      <Button id="resize-retry" hidden={!retry} onClick={repeat}>Повторить</Button>
     </form>
-    <StatusMessage id="screen-size-status">{pending ? 'Ожидание подтверждения…' : ''}</StatusMessage>
+    <StatusMessage id="screen-size-status">{pending ? 'Сохранение…' : ''}</StatusMessage>
     <InlineError id="screen-size-error">{error}</InlineError>
   </>;
 }
@@ -70,11 +72,11 @@ export function createScreenResize({ model, element, request, refreshPages, work
         else if (!dirtyAxes.has(axis)) draft[axis] = String(screen.dimensions[axis]);
       }
     }
+    const canEdit = ['Owner','Editor'].includes(workspace.documentRole ?? '');
     model.publish({
-      saved:screen ? `Подтверждённый размер: ${screen.dimensions.width} × ${screen.dimensions.height} uiUnit` : 'Выберите экран.',
-      hidden:!screen || !['Owner','Editor'].includes(workspace.documentRole ?? ''),
-      draft:{...draft},readOnly:!!operation,pending:operation?.state==='pending',
-      retry:operation?.state==='uncertain'||operation?.state==='sync',error:operation?.state==='uncertain'?'Результат неизвестен. Повторите ту же команду.':operation?.state==='sync'?'Изменение подтверждено. Повторите обновление.':resizeError??'',
+      available:!!screen,
+      draft:{...draft},readOnly:!canEdit||!!operation,pending:operation?.state==='pending',
+      retry:operation?.state==='uncertain'||operation?.state==='sync',error:operation?.state==='uncertain'?'Не удалось определить результат сохранения. Повторите.':operation?.state==='sync'?'Размер сохранён, но экран не обновился. Повторите.':resizeError??'',
       change,apply:applyResize,cancel:cancelDraft,repeat
     });
   }

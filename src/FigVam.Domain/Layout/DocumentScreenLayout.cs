@@ -6,11 +6,28 @@ namespace FigVam.Domain.Layout;
 public static class DocumentScreenLayout
 {
     public static LayoutResult Calculate(DocumentStructure document, Guid screenId, INodeProfile installedProfile,
-        ScreenDimensions? viewport = null, TokenTheme theme = TokenTheme.Light)
+        ScreenDimensions? viewport = null, TokenTheme theme = TokenTheme.Light, bool projectControls = true)
+    {
+        return CalculateCore(document, screenId, installedProfile, viewport, theme, projectTabs: projectControls);
+    }
+
+    private static LayoutResult CalculateCore(DocumentStructure document, Guid screenId, INodeProfile installedProfile,
+        ScreenDimensions? viewport, TokenTheme theme, bool projectTabs)
     {
         if (PortableUiProfileResolver.Resolve(document.Profile, installedProfile, out var profile) is { } profileError)
             return new([], [new(profileError.Code, document.Id, "profile", profileError.Message)]);
 
+        // Direct layout callers (for example grouping) also need the reference geometry of tabs.
+        if (projectTabs && document.Nodes.Any(n => n.Kind == "TabControl" && n.TabControl is not null || n.Kind == "NumericInput" && !n.TemplateVisual) && document.Screens.Any(s => s.Id == screenId))
+        {
+            var projectionDiagnostics = new List<LayoutDiagnostic>();
+            var projected = PreviewTreeProjection.Expand(document, screenId, profile!, null, theme, projectionDiagnostics, expandComponents: false);
+            if (!ReferenceEquals(projected, document))
+            {
+                var result = CalculateCore(projected, screenId, installedProfile, viewport, theme, projectTabs: false);
+                return result with { Diagnostics = [.. result.Diagnostics, .. projectionDiagnostics] };
+            }
+        }
         var screens = document.Screens.Where(screen => screen.Id == screenId).Take(2).ToArray();
         if (screens.Length == 0)
             return new([], [new("SCREEN_NOT_FOUND", screenId, "screenId", "The screen does not exist in this document.")]);
@@ -54,6 +71,9 @@ public static class DocumentScreenLayout
                 var node = ProjectNode(projectedSource, profile!, tokens, theme, assets, measures);
                 if (DocumentStructureValidator.ValidateNodeProperties(document, source, profile!, tokens, theme).FirstOrDefault() is { } error)
                     throw Invalid(error.Code, error.ObjectId, error.Property ?? "properties", error.Message);
+                if (node.Flow == LayoutFlow.Split && source.ChildIds.Any(id =>
+                    nodes[id].Any(panel => panel.Kind != "Frame")))
+                    throw Invalid("INVALID_SPLIT_PANELS", node.Id, "layout", "Split accepts only direct Frame panels.");
                 layoutNodes.Add(node);
                 AddChildren(node, depth);
             }
@@ -137,6 +157,10 @@ public static class DocumentScreenLayout
         return projected with
         {
             Flow = Option<LayoutFlow>("layout"),
+            SplitOrientation = profile.GetProperty(node.Kind, "splitOrientation") is null
+                ? SplitOrientation.Horizontal : Option<SplitOrientation>("splitOrientation"),
+            SplitRatio = OptionalNumber("splitRatio", 0.5),
+            SplitterThickness = OptionalNumber("splitterThickness", 6),
             Padding = new(Number("paddingLeft"), Number("paddingTop"), Number("paddingRight"), Number("paddingBottom")),
             Gap = Number("gap"),
             Wrap = profile.GetProperty(node.Kind, "layoutWrap") is not null && Read<NodeBooleanValue>("layoutWrap").Value,

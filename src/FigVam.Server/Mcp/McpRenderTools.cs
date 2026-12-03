@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using FigVam.Application.Documents;
+using FigVam.Domain.Components;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -11,10 +12,14 @@ public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStruc
     IScreenCaptureService capture)
 {
     [McpServerTool(Name = "render_screen", ReadOnly = true),
-     Description("Render any screen of the authorized document at its design dimensions in Light or Dark theme, without opening Preview. If theme is omitted, use Light. Returns PNG and revision metadata. Does not modify the document.")]
-    public async Task<CallToolResult> RenderScreen(Guid screenId, long? revision = null, string? theme = null, CancellationToken ct = default)
+     Description("Render any screen at its design dimensions in Light or Dark theme (default Light), with optional ephemeral numeric values, tab selections and transient partStates addressed by nodeId, role and tabId. Uses the same Preview projection as get_screen_layout. Returns PNG and revision metadata without modifying the document.")]
+    public async Task<CallToolResult> RenderScreen(Guid screenId, long? revision = null, string? theme = null, CancellationToken ct = default,
+        Dictionary<Guid, double>? numericValues = null, Dictionary<Guid, ControlVisualState>? controlPartStates = null,
+        Dictionary<Guid, Guid?>? tabSelections = null, Dictionary<Guid, ControlVisualState>? tabHeaderStates = null,
+        IReadOnlyList<ControlPartStateOverride>? partStates = null)
     {
         if (theme is not null && theme is not ("Light" or "Dark")) return Error("INVALID_THEME");
+        if (!ControlPartStateOverride.ValidList(partStates)) return Error("INVALID_PART_STATE");
         var http = accessor.HttpContext!;
         var grant = (McpDocumentGrant)http.Items[McpServiceRegistration.GrantKey]!;
         var actor = new DocumentActor(grant.UserId);
@@ -29,7 +34,10 @@ public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStruc
             return Error("IMAGE_TOO_LARGE");
         var width = (int)Math.Ceiling(dimensions.Width);
         var height = (int)Math.Ceiling(dimensions.Height);
-        var result = await capture.CaptureAsync(grant, screenId, target, ct, theme, width, height);
+        var result = numericValues is null && controlPartStates is null && tabSelections is null && tabHeaderStates is null && partStates is null
+            ? await capture.CaptureAsync(grant, screenId, target, ct, theme, width, height)
+            : await capture.CaptureWithOverridesAsync(grant, screenId, target,
+                new(numericValues, controlPartStates, tabSelections, tabHeaderStates, partStates), ct, theme, width, height);
         if (grant.CaptureRevoked.IsCancellationRequested ||
             !await McpServiceRegistration.CanEditAsync(http.RequestServices, grant.DocumentId, grant.UserId, ct) ||
             grant.CaptureRevoked.IsCancellationRequested)
@@ -58,6 +66,8 @@ public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStruc
         {
             "RENDER_UNAVAILABLE" => "The server Chromium renderer is unavailable. Install the matching Playwright Chromium and system dependencies.",
             "INVALID_THEME" => "Theme must be Light or Dark.",
+            "INVALID_PART_STATE" => "Only Default, Hover, Pressed and Focused can be set for functional parts.",
+            "INVALID_QUERY" => "Invalid runtime values, selections or state flags.",
             "ACCESS_DENIED" => "Document access was revoked or is no longer authorized.",
             "SCREEN_NOT_FOUND" => "The screen does not exist in this document.",
             "RENDER_REVISION_MISMATCH" => "The requested revision is not the rendered current revision. Read the current document and retry.",

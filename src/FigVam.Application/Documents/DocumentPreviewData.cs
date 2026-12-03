@@ -33,6 +33,9 @@ public sealed class DocumentPreviewData
         this.reader = reader;
     }
 
+    internal PreviewRuntimeProjection ProjectRuntime(FigVam.Domain.Preview.PreviewSession session)
+        => PreviewRuntimeProjection.Create(document, profile, session);
+
     private async Task<bool> Allowed(DocumentActor actor, CancellationToken ct)
         => !string.IsNullOrWhiteSpace(actor.Id) && await authorization.CanReadAsync(actor, document.Id, ct);
 

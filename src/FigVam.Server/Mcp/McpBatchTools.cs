@@ -6,6 +6,8 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using FigVam.Application.Documents;
 using FigVam.Domain.Documents;
+using FigVam.Domain.Components;
+using FigVam.Server.Documents;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -15,7 +17,7 @@ namespace FigVam.Server.Mcp;
 public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchExecutor executor, INodeProfile profile)
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
-    { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
+    { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, Converters = { new JsonStringEnumConverter() } };
     private static readonly HashSet<string> Allowed = new(StringComparer.Ordinal)
     {
         "create_page", "rename_page", "create_screen", "rename_screen", "resize_screen", "duplicate_screen",
@@ -23,17 +25,22 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         "create_screen_variant", "set_screen_variant_properties", "remove_screen_variant_override",
         "create_token", "set_token_value", "rename_token", "delete_token", "create_scenario", "update_scenario", "delete_scenario"
     };
+    private static readonly HashSet<string> ComponentCommands = new(StringComparer.Ordinal)
+    {
+        "create_component", "add_component_parameter", "add_component_variant",
+        "set_component_parameter_default", "set_component_variant_parameter_change", "remove_component_variant_parameter_change"
+    };
     private static readonly IReadOnlyDictionary<string, MethodInfo> Methods = typeof(McpWriteTools).GetMethods()
         .Select(method => (method, name: method.GetCustomAttribute<McpServerToolAttribute>()?.Name))
         .Where(item => item.name is not null && Allowed.Contains(item.name))
         .ToDictionary(item => item.name!, item => item.method, StringComparer.Ordinal);
     private static readonly HashSet<string> ReferenceFields = new(StringComparer.Ordinal)
-    { "pageId", "screenId", "nodeId", "tokenId", "scenarioId" };
+    { "pageId", "screenId", "nodeId", "tokenId", "scenarioId", "componentId", "parameterId", "variantId" };
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record Operation(string Id, string Command, JsonElement Arguments);
 
-    [McpServerTool(Name = "execute_batch"), Description("Execute 1–128 document mutations atomically at expectedRevision, maximum 1 MiB. Commands: create_page, rename_page, create_screen, rename_screen, resize_screen, duplicate_screen, create_node, rename_node, move_node, delete_node, set_node_properties, remove_node_properties, create_screen_variant, set_screen_variant_properties, remove_screen_variant_override, create_token, set_token_value, rename_token, delete_token, create_scenario, update_scenario, delete_scenario. Arguments match the standalone tool schemas except commandId and expectedRevision are supplied by the batch. Use a unique operation id and an object {\"$ref\":\"previousId.nodeId\"} anywhere an earlier result ID (pageId, screenId, nodeId, tokenId, scenarioId) is needed. One durable revision; failures roll back all mutations. Repeat commandId to retrieve the original outcome.")]
+    [McpServerTool(Name = "execute_batch"), Description("Execute 1–128 document mutations atomically at expectedRevision, maximum 1 MiB. Commands: create_page, rename_page, create_screen, rename_screen, resize_screen, duplicate_screen, create_node, rename_node, move_node, delete_node, set_node_properties, remove_node_properties, create_screen_variant, set_screen_variant_properties, remove_screen_variant_override, create_token, set_token_value, rename_token, delete_token, create_scenario, update_scenario, delete_scenario, set_tab_control (arguments: nodeId, tabControl), create_component (componentId, rootNodeId, name, description), add_component_parameter (definitionId, parameterId, name, type, defaultValue, nodeId, property, optional tokenType, tokenCategory, styleType, enumValues), add_component_variant (definitionId, variantId, name, kind, baseVariantId, parameterChanges), set_component_parameter_default (definitionId, parameterId, value), set_component_variant_parameter_change (definitionId, variantId, parameterId, value), remove_component_variant_parameter_change (definitionId, variantId, parameterId), create_default_control_template (nodeId, componentId), set_control_template (nodeId, controlTemplate), set_control_template_roles (componentId, controlTemplateRoles), duplicate_tab (arguments: nodeId, newNodeId), duplicate_tab_control (arguments: nodeId, newNodeId). Arguments match the standalone tool schemas except commandId and expectedRevision are supplied by the batch. Use a unique operation id and an object {\"$ref\":\"previousId.nodeId\"} anywhere an earlier result ID (pageId, screenId, nodeId, tokenId, scenarioId) is needed. One durable revision; failures roll back all mutations. Repeat commandId to retrieve the original outcome.")]
     public async Task<CallToolResult> ExecuteBatch(long expectedRevision, Operation[] operations, Guid? commandId = null, CancellationToken ct = default)
     {
         var id = commandId ?? Guid.NewGuid();
@@ -66,7 +73,8 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             if (operation is null || string.IsNullOrWhiteSpace(operation.Id) || operation.Id.Length > 128 ||
                 operation.Id.Contains('.') || prior.ContainsKey(operation.Id))
                 return Fail("INVALID_BATCH", "Operation IDs must be unique, nonempty, at most 128 characters, and cannot contain a dot.");
-            if (operation.Command is null || !Methods.TryGetValue(operation.Command, out var method))
+            MethodInfo? method = null;
+            if (operation.Command is null || (operation.Command is not ("set_tab_control" or "create_default_control_template" or "set_control_template" or "set_control_template_roles" or "duplicate_tab" or "duplicate_tab_control") && !ComponentCommands.Contains(operation.Command) && !Methods.TryGetValue(operation.Command, out method)))
                 return Fail("INVALID_BATCH", "Command is not supported by execute_batch.");
             try
             {
@@ -74,7 +82,113 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     ?? throw new JsonException("Expected an arguments object.");
                 if (resolved.ContainsKey("commandId") || resolved.ContainsKey("expectedRevision"))
                     return Fail("INVALID_BATCH", "Nested commandId and expectedRevision are not allowed.");
-                var parameters = method.GetParameters();
+                if (ComponentCommands.Contains(operation.Command))
+                {
+                    var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
+                    var actor = new DocumentActor(grant.UserId) { Source = "MCP" };
+                    var commandId = Guid.NewGuid();
+                    resolved["commandId"] = commandId;
+                    T Request<T>() where T : class => resolved.Deserialize<T>(Options) ?? throw new JsonException("Invalid component arguments.");
+                    CommandResult result;
+                    var componentItem = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED" };
+                    switch (operation.Command)
+                    {
+                        case "create_component":
+                            var definition = Request<AddComponentDefinitionRequest>();
+                            result = await scope.Handler.HandleAsync(new AddComponentDefinitionCommand(grant.DocumentId, commandId,
+                                definition.ComponentId, definition.Name, definition.Description, definition.RootNodeId), actor, ct);
+                            componentItem["componentId"] = definition.ComponentId;
+                            break;
+                        case "add_component_parameter":
+                            var parameter = Request<AddComponentParameterRequest>();
+                            result = await scope.Handler.HandleAsync(new AddComponentParameterCommand(grant.DocumentId, commandId,
+                                parameter.DefinitionId, new(parameter.ParameterId, parameter.Name, parameter.Type, parameter.DefaultValue,
+                                    parameter.TokenType, parameter.EnumValues, parameter.TokenCategory, parameter.StyleType),
+                                parameter.NodeId, parameter.Property), actor, ct);
+                            componentItem["parameterId"] = parameter.ParameterId;
+                            break;
+                        case "add_component_variant":
+                            var variant = Request<AddComponentVariantRequest>();
+                            result = await scope.Handler.HandleAsync(new AddComponentVariantCommand(grant.DocumentId, commandId,
+                                variant.DefinitionId, new(variant.VariantId, variant.Name, variant.Kind, variant.BaseVariantId,
+                                    variant.ParameterChanges)), actor, ct);
+                            componentItem["variantId"] = variant.VariantId;
+                            break;
+                        case "set_component_parameter_default":
+                            var defaultValue = Request<SetComponentParameterDefaultRequest>();
+                            result = await scope.Handler.HandleAsync(new SetComponentParameterDefaultCommand(grant.DocumentId, commandId,
+                                defaultValue.DefinitionId, defaultValue.ParameterId, defaultValue.Value), actor, ct);
+                            break;
+                        case "set_component_variant_parameter_change":
+                            var change = Request<SetComponentVariantParameterChangeRequest>();
+                            result = await scope.Handler.HandleAsync(new SetComponentVariantParameterChangeCommand(grant.DocumentId, commandId,
+                                change.DefinitionId, change.VariantId, change.ParameterId, change.Value), actor, ct);
+                            break;
+                        default:
+                            var remove = Request<RemoveComponentVariantParameterChangeRequest>();
+                            result = await scope.Handler.HandleAsync(new RemoveComponentVariantParameterChangeCommand(grant.DocumentId, commandId,
+                                remove.DefinitionId, remove.VariantId, remove.ParameterId), actor, ct);
+                            break;
+                    }
+                    if (!result.Accepted) return Fail(result.Code, result.Explanation ?? "Component edit rejected.", result.Property);
+                    prior.Add(operation.Id, componentItem); results.Add(componentItem);
+                    continue;
+                }
+                if (operation.Command == "create_default_control_template")
+                {
+                    if (resolved.Count != 2 || resolved["nodeId"] is not { } target || resolved["componentId"] is not { } component)
+                        return Fail("INVALID_BATCH_ARGUMENTS", "Expected nodeId and componentId.");
+                    var nodeId = target.Deserialize<Guid>(Options);
+                    var componentId = component.Deserialize<Guid>(Options);
+                    var code = scope.CreateDefaultControlTemplateCopy(nodeId, componentId);
+                    if (code != "ACCEPTED") return Fail(code, "Cannot create editable standard template.");
+                    var accepted = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED", ["nodeId"] = nodeId, ["componentId"] = componentId };
+                    prior.Add(operation.Id, accepted); results.Add(accepted);
+                    continue;
+                }
+                if (operation.Command is "set_control_template" or "set_control_template_roles")
+                {
+                    var roleEdit = operation.Command == "set_control_template_roles";
+                    var idField = roleEdit ? "componentId" : "nodeId";
+                    var configField = roleEdit ? "controlTemplateRoles" : "controlTemplate";
+                    if (resolved.Count != 2 || resolved[idField] is not { } target || !resolved.ContainsKey(configField))
+                        return Fail("INVALID_BATCH_ARGUMENTS", $"Expected {idField} and {configField}.");
+                    var targetId = target.Deserialize<Guid>(Options);
+                    var code = roleEdit
+                        ? scope.ApplyControlTemplateRoles(targetId, resolved[configField]?.Deserialize<ControlTemplateMetadata>(Options))
+                        : scope.ApplyControlTemplateEdit(targetId, resolved[configField]?.Deserialize<ControlTemplateConfiguration>(Options));
+                    if (code != "ACCEPTED") return Fail(code, "Invalid control template configuration.");
+                    var accepted = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED", [idField] = targetId };
+                    prior.Add(operation.Id, accepted); results.Add(accepted);
+                    continue;
+                }
+                if (operation.Command == "set_tab_control")
+                {
+                    if (resolved.Count != 2 || resolved["nodeId"] is not { } target || resolved["tabControl"] is not { } config)
+                        return Fail("INVALID_BATCH_ARGUMENTS", "Expected nodeId and tabControl.");
+                    var nodeId = target.Deserialize<Guid>(Options);
+                    var definition = config.Deserialize<TabControlDefinition>(Options);
+                    if (definition is null) return Fail("INVALID_BATCH_ARGUMENTS", "Tab control configuration is required.");
+                    var code = scope.ApplyTabControlEdit(nodeId, definition);
+                    if (code != "ACCEPTED") return Fail(code, "Invalid tab control configuration.");
+                    var accepted = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED", ["nodeId"] = nodeId };
+                    prior.Add(operation.Id, accepted);
+                    results.Add(accepted);
+                    continue;
+                }
+                if (operation.Command is "duplicate_tab" or "duplicate_tab_control")
+                {
+                    if (resolved.Count != 2 || resolved["nodeId"] is not { } target || resolved["newNodeId"] is not { } copy)
+                        return Fail("INVALID_BATCH_ARGUMENTS", "Expected nodeId and newNodeId.");
+                    var nodeId = target.Deserialize<Guid>(Options);
+                    var newId = copy.Deserialize<Guid>(Options);
+                    var code = scope.ApplyGroupEdit(operation.Command.Replace('_', '-'), newId, [nodeId]);
+                    if (code != "ACCEPTED") return Fail(code, "Cannot duplicate the selected tab subtree.");
+                    var accepted = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED", ["nodeId"] = newId };
+                    prior.Add(operation.Id, accepted); results.Add(accepted);
+                    continue;
+                }
+                var parameters = method!.GetParameters();
                 var args = new object?[parameters.Length];
                 for (var i = 0; i < parameters.Length; i++)
                 {
@@ -95,7 +209,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                 }
                 if (resolved.Count != 0) throw new JsonException("Unknown argument.");
                 // Invoke the same typed adapter, never JSON-RPC or the durable journal.
-                var call = await (Task<CallToolResult>)method.Invoke(tools, args)!;
+                var call = await (Task<CallToolResult>)method!.Invoke(tools, args)!;
                 var data = JsonNode.Parse(call.StructuredContent!.Value.GetRawText())!.AsObject();
                 if (call.IsError == true)
                     return Fail(data["code"]?.GetValue<string>() ?? "REJECTED",

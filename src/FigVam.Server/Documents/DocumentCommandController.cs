@@ -178,7 +178,27 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
             foreach (var op in request.Operations)
             {
                 if (op is null) return new BatchExecution("INVALID_REQUEST", marker);
-                if (op.Action is "group" or "ungroup" or "convert-group" or "duplicate-group")
+                if (op.Action == "create-default-control-template" && op.NodeIds is { Length: 1 })
+                {
+                    var code = scope.CreateDefaultControlTemplateCopy(op.NodeId, op.NodeIds[0]);
+                    if (code != "ACCEPTED") return new BatchExecution(code, marker);
+                    continue;
+                }
+                if (op.Action is "set-control-template" or "set-control-template-roles")
+                {
+                    var code = op.Action == "set-control-template"
+                        ? scope.ApplyControlTemplateEdit(op.NodeId, op.ControlTemplate)
+                        : scope.ApplyControlTemplateRoles(op.NodeId, op.ControlTemplateRoles);
+                    if (code != "ACCEPTED") return new BatchExecution(code, marker);
+                    continue;
+                }
+                if (op.Action == "set-tab-control" && op.TabControl is { } tabControl)
+                {
+                    var code = scope.ApplyTabControlEdit(op.NodeId, tabControl);
+                    if (code != "ACCEPTED") return new BatchExecution(code, marker);
+                    continue;
+                }
+                if (op.Action is "group" or "ungroup" or "convert-group" or "duplicate-group" or "duplicate-tab" or "duplicate-tab-control")
                 {
                     var code = scope.ApplyGroupEdit(op.Action, op.NodeId, op.NodeIds);
                     if (code != "ACCEPTED") return new BatchExecution(code, marker);
@@ -234,7 +254,7 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
         if (result.Accepted) return Ok(new CommandResponse(result.Code, result.DocumentId, result.CommandId, result.Revision!.Value, result.PageId, result.ScreenId, result.NodeId, result.VersionId, result.AffectedIds ?? new Guid?[] { result.PageId, result.ScreenId, result.NodeId, result.VersionId }.OfType<Guid>().Distinct().ToArray()));
         var status = result.Code switch
         {
-            "INVALID_REQUEST" or "REQUIRED_PROPERTY" or "INVALID_PROFILE_UPGRADE" or "INVALID_PROFILE" or "PROFILE_UNAVAILABLE" or "UNSUPPORTED_PROFILE_VERSION" => 400,
+            "INVALID_TAB_CONTROL" or "INVALID_REQUEST" or "REQUIRED_PROPERTY" or "INVALID_PROFILE_UPGRADE" or "INVALID_PROFILE" or "PROFILE_UNAVAILABLE" or "UNSUPPORTED_PROFILE_VERSION" => 400,
             "FORBIDDEN" => 403,
             "GUIDE_NOT_FOUND" or "ASSET_NOT_FOUND" or "DATASET_CONNECTOR_NOT_FOUND" or "SCREEN_NOT_FOUND" or "SCENARIO_NOT_FOUND" or "SCREEN_VARIANT_NOT_FOUND" or "VARIANT_OVERRIDE_NOT_FOUND" or "DATA_BINDING_NOT_FOUND" or "DATASET_NOT_FOUND" or "COMPONENT_NOT_FOUND" or "DOCUMENT_NOT_FOUND" or "TOKEN_NOT_FOUND" or "STYLE_NOT_FOUND" or "PROPERTY_OVERRIDE_NOT_FOUND" or "PAGE_NOT_FOUND" or "NODE_NOT_FOUND" or "PARENT_NOT_FOUND" or "VERSION_NOT_FOUND" => 404,
             "INVALID_GUIDE" or "INVALID_SCREEN_STRUCTURE" or "INVALID_DOCUMENT_NAME" or "INVALID_SCREEN_NAME" or "INVALID_SCREEN_DIMENSIONS" or "INVALID_PAGE" or "CONNECTOR_NOT_ALLOWED" or "INVALID_SCENARIO" or "INVALID_SCREEN_VARIANT" or "INVALID_VARIANT_NODE" or "INVALID_TOKEN_IMPORT" or "INVALID_REPEATER" or "DATA_REPEATER_LIMIT" or "INVALID_DATA_BINDING" or "DATA_MISSING_VALUE" or "DATA_INCOMPATIBLE_TYPE" or "DATA_INVALID_FIXTURE" or "DATA_INVALID_PATH" or "INVALID_CSV_FIXTURE" or "INVALID_DATASET" or "INVALID_DATASET_FIXTURE" or "DATASET_LIMIT_EXCEEDED" or "INVALID_COMPONENT_REPLACEMENT" or "INVALID_REVISION" or "INVALID_COMPONENT" or "INVALID_TOKEN" or "INVALID_STYLE" or "INVALID_NODE_METADATA" or "INVALID_ID" or "INVALID_VERSION_NAME" or "INVALID_POSITION" or "INVALID_PROPERTY_TYPE" or "INVALID_PROPERTY_VALUE" or "UNSUPPORTED_PROPERTY" or "UNSUPPORTED_NODE_KIND" => 400,

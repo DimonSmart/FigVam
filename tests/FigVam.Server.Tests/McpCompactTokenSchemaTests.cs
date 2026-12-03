@@ -8,7 +8,7 @@ public sealed class McpCompactTokenSchemaTests
     [Fact]
     public void AllTypesKeepSharedMetadataAndComplexSchemasAreSmaller()
     {
-        var reader = new McpReadTools(null!, null!, null!, null!);
+        var reader = new McpReadTools(null!, null!, null!, null!, null!);
         foreach (var type in Enum.GetValues<TokenType>())
         {
             var full = reader.GetTokenSchema(type.ToString()).StructuredContent!.Value;

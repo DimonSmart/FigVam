@@ -1,6 +1,7 @@
 namespace FigVam.Domain.Layout;
 
-public enum LayoutFlow { Free, Horizontal, Vertical, Grid }
+public enum LayoutFlow { Free, Horizontal, Vertical, Grid, Split }
+public enum SplitOrientation { Horizontal, Vertical }
 public enum LayoutAnchor { Start, End, Center, Stretch }
 public enum LayoutPosition { Auto, Absolute }
 public enum LayoutSizeMode { Fixed, Content, Fill }
@@ -27,6 +28,9 @@ public sealed record LayoutNode(Guid Id, LayoutDimension Width, LayoutDimension 
     public double TransformScale { get; init; } = 1;
     public LayoutFlow Flow { get; init; } = LayoutFlow.Free;
     public LayoutPadding Padding { get; init; }
+    public SplitOrientation SplitOrientation { get; init; }
+    public double SplitRatio { get; init; } = 0.5;
+    public double SplitterThickness { get; init; } = 6;
     public double Gap { get; init; }
     public bool Wrap { get; init; }
     public double LineGap { get; init; }
@@ -69,6 +73,12 @@ public sealed record LayoutBox(Guid ObjectId, LayoutRect Bounds, LayoutRect? Cli
     // Weight-distributed length shared by each pair of adjacent Fill tracks.
     public IReadOnlyList<double>? GridColumnFillResize { get; init; }
     public IReadOnlyList<double>? GridRowFillResize { get; init; }
+    // Container-local separator geometry and permitted first-panel shares.
+    public LayoutRect? SplitterBounds { get; init; }
+    public double? SplitAvailableLength { get; init; }
+    public double? SplitActualRatio { get; init; }
+    public double? SplitMinimumRatio { get; init; }
+    public double? SplitMaximumRatio { get; init; }
     public int? GridColumn { get; init; }
     public int? GridRow { get; init; }
 }
