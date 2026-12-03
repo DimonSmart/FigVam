@@ -19,9 +19,8 @@ test('renames through the command after acceptance and prevents duplicate submis
   const gate = new Promise(resolve => { release = resolve; });
   await page.route('**/commands/rename-document', async route => { count++; await gate; await route.continue(); });
   await name.fill('Renamed');
-  const button = page.getByRole('button', { name: 'Переименовать документ' });
-  await button.click();
-  await expect(button).toBeDisabled();
+  await name.press('Enter');
+  await expect(name).toHaveJSProperty('readOnly', true);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Original');
   await expect(page).toHaveTitle('Original — FigVam');
   release();
@@ -52,7 +51,7 @@ test('reports validation and authorization rejection without changing the title'
   for (const status of [400, 403]) {
     await page.route('**/commands/rename-document', route => route.fulfill({ status, json: {} }));
     await name.fill('Rejected');
-    await show(page, 'document'); await page.getByRole('button', { name: 'Переименовать документ' }).click();
+    await page.getByLabel('Имя документа', {exact:true}).press('Enter');
     await expect(page.locator('#document-rename-error')).toContainText(status === 400 ? 'Проверьте' : 'Нет доступа');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Original');
     await expect(page).toHaveTitle('Original — FigVam');
@@ -66,9 +65,21 @@ test('ignores an in-flight response after logout', async ({ page }) => {
   const gate = new Promise(resolve => { release = resolve; });
   await page.route('**/commands/rename-document', async route => { await gate; await route.fulfill({ status: 200, json: {} }).catch(() => {}); });
   await page.getByLabel('Имя документа', { exact: true }).fill('Late');
-  await show(page, 'document'); await page.getByRole('button', { name: 'Переименовать документ' }).click();
+  await page.getByLabel('Имя документа', {exact:true}).press('Enter');
   await page.locator('#editor-signout').click();
   release();
   await expect(page).toHaveTitle('FigVam — документы');
   await expect(page.getByRole('heading', { name: 'Открыть рабочее пространство' })).toBeVisible();
+});
+
+
+test('blur commits a changed document name and Escape discards a draft', async ({page}) => {
+  await openDocument(page);
+  const name=page.getByLabel('Имя документа',{exact:true});
+  await name.fill('Discarded'); await name.press('Escape'); await name.press('Tab');
+  await expect(name).toHaveValue('Original');
+  await expect(page.getByRole('heading',{level:1})).toHaveText('Original');
+  await name.fill('Blur rename'); await name.press('Tab');
+  await expect(page.getByRole('heading',{level:1})).toHaveText('Blur rename');
+  await expect(name).toHaveValue('Blur rename');
 });

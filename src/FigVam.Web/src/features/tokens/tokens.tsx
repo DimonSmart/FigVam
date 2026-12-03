@@ -57,7 +57,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
   let activeThemeSave:ThemeSave|null=null;
   let commandBusy=false,detailBusy=false,importOpen=false,importMode:'combined'|'pair'='combined';
   const emptyImport=():ImportValues=>({combined:'',light:'',dark:'',mapping:''});
-  let importValues=emptyImport(),importReset=0,search='',newName='',newType='Color',newCategory='',renameName='',status='',error='',diagnostic='';
+  let importValues=emptyImport(),importReset=0,search='',newName='',newType='Color',newCategory='',renameName='',renameOriginal='',status='',error='',diagnostic='';
   const selected = () => tokenItems.find(t => t.id === selectedToken);
   const pendingCommands=new Map<string,PendingTokenCommand>();
   const pending=()=>pendingCommands.get(getContext().documentId??'');
@@ -66,7 +66,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
     const item=selected();
     models.panel.publish({error,status,editable:editable(),busy:busy(),detailBusy:detailBusy||!!pending()&&pending()?.input[0]!=='set-token-value',retryVisible:editable()&&!!pending()&&!pending()?.running,retry:()=>{const op=pending();if(op)void executeTokenCommand(op).then(saved=>{if(saved)void flushThemeSaves();});},importOpen,importMode,importValues:{...importValues},importReset,
       search,creating,selected:!!item,placeholder:group.length?group.join('.')+'.…':'Имя токена',newName,newType,newCategory,categoryOptions:allowedCategories[newType]??[],
-      title:item?.name??'',type:item?[typeOf(item),categoryOf(item)].filter(Boolean).join(' · '):'',diagnostic,renaming,renameName,usagesReady,usageCount:tokenUsages.length,
+      title:item?.name??'',type:item?[typeOf(item),categoryOf(item)].filter(Boolean).join(' · '):'',diagnostic,renaming,renameName:renaming&&renameName===renameOriginal?item?.name??renameName:renameName,usagesReady,usageCount:tokenUsages.length,
       Menu:models.menu.Component,Groups:models.groups.Component,Table:models.table.Component,CreateFields:models.createFields.Component,DetailFields:models.detailFields.Component,Usage:models.usage.Component,
       changeSearch:value=>{search=value;group=[];renderTokens(false);},changeImport:(key,value)=>{importValues[key]=value;publishPanel();},
       setImportMode:mode=>{importMode=mode;publishPanel();},loadImportFile:(key,file)=>{void loadImportFile(key,file);},
@@ -268,7 +268,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
     void flushThemeSaves();
   }
   function endRename(){renaming=false;publishPanel();}
-  function beginRename(){const item=selected();if(!item||!editable()||busy())return;renaming=true;renameName=item.name;publishPanel();}
+  function beginRename(){const item=selected();if(!item||!editable()||busy())return;renaming=true;renameOriginal=renameName=item.name;publishPanel();}
   function resetTokens() {
     usageController?.abort();usageController=null;
     tokenLoad++;importEpoch++;tokenItems=[];tokenUsages=[];selectedToken=null;rendered=false;
@@ -458,7 +458,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
   }
   async function renameToken(){
     const item=selected();if(!renaming||!item||!editable()||busy())return;
-    const name=renameName.trim();
+    const name=(renameName===renameOriginal?item.name:renameName).trim();
     if (name === item.name) { endRename(); return; }
     const error = tokenNameError(name, tokenItems, item.id);
     if (error) { setError(error); return; }

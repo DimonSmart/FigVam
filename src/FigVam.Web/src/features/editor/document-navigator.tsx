@@ -11,7 +11,7 @@ import { IconButton } from '../../ui/IconButton';
 import type { PageItem, ScreenItem } from '../../api/document-queries';
 
 export type NavigatorKind = 'page' | 'screen';
-export interface RenameDraft { id: string; value: string }
+export interface RenameDraft { id: string; value: string; original?: string }
 interface RowAction { label: string; accessibleLabel: string; destructive?: boolean; run(): void }
 interface NavigatorState {
   pages: PageItem[]; screens: ScreenItem[]; selectedPage: string | null; selectedScreen: string | null;
@@ -33,10 +33,11 @@ function RenameForm({ kind, draft, name, actions }: {kind: NavigatorKind; draft:
   const input = useRef<HTMLInputElement>(null);
   const noun = kind === 'page' ? 'страницы' : 'экрана';
   useLayoutEffect(() => { input.current?.focus({ preventScroll: true }); input.current?.select(); }, []);
+  const value = draft.value === draft.original ? name : draft.value;
   const discard = () => actions.discardRename(kind, draft.id);
   const commit = (restoreFocus: boolean) => {
     if (actions.isBusy() || !input.current) return;
-    const newName = draft.value.trim();
+    const newName = value.trim();
     if (!newName || /[\u0000-\u001f\u007f-\u009f]/.test(newName)) {
       input.current.setCustomValidity('Укажите непустое имя без управляющих символов.');
       input.current.reportValidity();
@@ -46,7 +47,7 @@ function RenameForm({ kind, draft, name, actions }: {kind: NavigatorKind; draft:
   };
   return <form className="navigator-rename-form" onSubmit={event => {event.preventDefault(); commit(true);}}>
     <TextInput ref={input} id={kind + '-name-input'} type="text" required maxLength={256} autoComplete="off"
-      aria-label={'Имя ' + noun} value={draft.value} onChange={event => {
+      aria-label={'Имя ' + noun} value={value} onChange={event => {
         const next = event.currentTarget.value;
         event.currentTarget.setCustomValidity(''); actions.changeDraft(kind, next);
       }} {...inlineRenameEvents(commit, discard)}/>

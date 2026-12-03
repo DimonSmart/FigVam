@@ -357,7 +357,7 @@ function renderNavigatorKind(kind: NavigatorKind, synchronous=false) {
 function startNavigatorNameEdit(kind: NavigatorKind, id: string, name: string) {
   if (!navigatorCanEdit() || documentShell.getSnapshot().pageBusy) return;
   setNavigatorEditState(kind === 'page' ? 'screen' : 'page', null);
-  setNavigatorEditState(kind, {id, value:name});
+  setNavigatorEditState(kind, {id, value:name, original:name});
   renderNavigatorKind(kind);
 }
 function discardNavigatorRename(kind: NavigatorKind, id: string, restoreFocus = true) {
@@ -506,7 +506,9 @@ const documentSync = createDocumentSync({
     if (screensChanged || pagesChanged) renderScreens();
     else renderCanvas();
     layers.applySnapshot(layerSnapshot, selection);
-    documentShell.patch({ title: name }); document.title = `${name} — FigVam`;
+    const renameState=documentShell.getSnapshot();
+    documentShell.patch({title:name,...(!renameState.renameBusy&&!renameState.renameRetry&&renameState.renameName===renameState.title?{renameName:name}:{})});
+    document.title = `${name} — FigVam`;
     tokens.clearBusy();
     components.load(); datasets.load(); screenVariants.load();
     diagnostics.refresh();

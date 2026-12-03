@@ -145,7 +145,7 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
     try {
       const value=read(),previous=changes.get(key),sent=pending()?.auto;
       const activeChange=sent?.id===saved.id&&!sent.acknowledged?sent.sent.get(key):undefined;
-      const base=previous&&!previous.blocked&&previous!==activeChange?previous.base:activeChange?.value??fieldValue(saved,key);
+      const base=previous&&!previous.blocked&&previous!==activeChange?previous.base:activeChange?activeChange.value:fieldValue(saved,key);
       if(equal(value,base)&&!activeChange)changes.delete(key);
       else changes.set(key,{base,value,ready,blocked:false});
       error='';
