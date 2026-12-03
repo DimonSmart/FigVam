@@ -45,10 +45,22 @@ test('NumericInput uses a user-defined component and independent role interactio
   await expect(increment).toHaveAttribute('aria-disabled','true');
   await expect(decrement).toHaveAttribute('aria-disabled','false');
   await expect(other.getByRole('spinbutton')).toHaveValue('1');
+  const fieldHandle = await field.elementHandle();
+  const decrementHandle = await decrement.elementHandle();
   await field.fill('1.5');
   await expect(field).toHaveAttribute('aria-invalid','true');
+  // Hover and pointer-down can request a new template projection before pointer-up.
+  // The actual role and input nodes must survive the response, not just keep their IDs.
+  await decrement.hover();
+  await expect(decrement).toHaveAttribute('aria-disabled','false');
+  await expect.poll(() => decrementHandle.evaluate(el => el.isConnected)).toBe(true);
   await decrement.click();
   await expect(field).toHaveValue('1');
+  await expect(field).toHaveAttribute('aria-invalid','false');
+  expect(await fieldHandle.evaluate(el => el.isConnected)).toBe(true);
+  expect(await decrementHandle.evaluate(el => el.isConnected)).toBe(true);
+  await fieldHandle.dispose();
+  await decrementHandle.dispose();
   await field.press('ArrowDown');
   await expect(field).toHaveValue('0');
   await expect(decrement).toHaveAttribute('aria-disabled','true');

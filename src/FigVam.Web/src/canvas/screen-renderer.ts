@@ -593,6 +593,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       }
     }
     if (node.numericTemplateOwner) {
+      wrapper.dataset.numericTemplateOwner='';
       wrapper.dataset.control='NumericInput';
       surface.style.pointerEvents='none';
     }
@@ -761,8 +762,13 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
       if (!fresh) continue;
       const id = fresh.dataset.visualNode;
       let node = existing.get(id);
+      // Native composite controls still need replacement, but template-owned NumericInput
+      // is a projection of independent nodes. Replacing the whole owner on a Hover/Pressed
+      // layout response detaches the pointer target before its click and loses input focus.
+      const stableNumericTemplate = node?.hasAttribute('data-numeric-template-owner') &&
+        fresh.hasAttribute('data-numeric-template-owner');
       if (node && node.dataset.semanticRole === fresh.dataset.semanticRole &&
-          !customInteractiveKinds.has(fresh.dataset.control ?? '')) update(node, fresh);
+          (stableNumericTemplate || !customInteractiveKinds.has(fresh.dataset.control ?? ''))) update(node, fresh);
       else if (node) {
         const active = document.activeElement;
         const focusables = [...node.querySelectorAll<HTMLElement>('button,input,select,textarea,[tabindex]')];
