@@ -134,6 +134,24 @@ public sealed class McpControlTemplatePreviewTests
         Assert.Equal("5.5", Value(scenarioSimulation, custom));
         Assert.Single(scenarioSimulation.GetProperty("steps")[0].GetProperty("executedActions").EnumerateArray());
         await Call("delete_scenario", new { scenarioId = customScenario.GetProperty("scenarioId").GetGuid(), expectedRevision = await Revision() });
+        var composite = await Create(screen, "Button", new { x = 250, y = 100, text = "Fallback" });
+        var icon = await Create(composite, "Icon", new { iconName = "search" });
+        var label = await Create(composite, "Text", new { text = "Search" });
+        var buttonTemplate = Guid.NewGuid();
+        await Batch(Operation("buttonCopy", "create_default_control_template", new { nodeId = composite, componentId = buttonTemplate }));
+        var buttonSchema = await Call("get_node_schema", new { kind = "Button" });
+        Assert.Contains(buttonSchema.GetProperty("functionalActions").GetProperty("ClickSurface").EnumerateArray(), v => v.GetString() == "Click");
+        var clickScenario = await Call("create_scenario", new { screenId = screen, nodeId = composite, @event = "Click",
+            actions = new[] { new { type = "navigate", screenId = scenarioTarget } } });
+        Assert.Single((await Sim(screen, Role(composite, "ClickSurface"))).GetProperty("steps")[0].GetProperty("executedActions").EnumerateArray());
+        await Call("delete_scenario", new { scenarioId = clickScenario.GetProperty("scenarioId").GetGuid(), expectedRevision = await Revision() });
+        var buttonStates = await Sim(screen, Role(composite, "ClickSurface", "Pressed"));
+        Assert.Equal("Pressed", Part(buttonStates, composite, "ClickSurface").GetProperty("state").GetString());
+        await Reject(screen, "PREVIEW_CONTROL_DISABLED", Role(disabledButton, "ClickSurface"));
+        var buttonLayout = await Call("get_screen_layout", new { screenId = screen, limit = 100 });
+        var buttonNodes = buttonLayout.GetProperty("renderNodes").EnumerateArray().ToArray();
+        Assert.Contains(buttonNodes, n => n.GetProperty("id").GetGuid() == icon);
+        Assert.Contains(buttonNodes, n => n.GetProperty("id").GetGuid() == label);
         var pinned = await Revision();
         var schema = await Call("get_node_schema", new { kind = "NumericInput" });
         Assert.Contains(schema.GetProperty("functionalActions").GetProperty("Increment").EnumerateArray(), v => v.GetString() == "Click");

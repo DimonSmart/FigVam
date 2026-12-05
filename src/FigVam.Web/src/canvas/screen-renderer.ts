@@ -81,7 +81,7 @@ function setDisabled(surface: HTMLElement, disabled: boolean) {
 
 // Reconciled Preview surfaces keep their DOM identity. Dispatch through the
 // latest render's interaction context instead of retaining an obsolete closure.
-interface Interaction { id: string; events: readonly number[]; options: RenderOptions }
+interface Interaction { id: string; events: readonly number[]; options: RenderOptions; templateButton?: boolean }
 const interactions = new WeakMap<HTMLElement, Interaction | undefined>();
 function bindInteraction(surface: HTMLElement, interaction: Interaction | undefined) {
   const bound = interactions.has(surface);
@@ -91,7 +91,27 @@ function bindInteraction(surface: HTMLElement, interaction: Interaction | undefi
     const current = interactions.get(surface);
     if (current?.events.includes(event)) current.options.trigger?.(current.id, event);
   };
-  if (surface instanceof HTMLButtonElement) surface.addEventListener('click', () => trigger(0));
+  if (surface instanceof HTMLButtonElement) {
+    surface.addEventListener('click', () => { if (!surface.disabled) trigger(0); });
+    let flags = 0;
+    const state = (flag: number, active: boolean) => {
+      const current = interactions.get(surface);
+      if (!current?.templateButton || surface.disabled) return;
+      const next = active ? flags | flag : flags & ~flag;
+      if (next === flags) return;
+      flags = next;
+      current.options.setNumericState?.(current.id, flags);
+    };
+    surface.addEventListener('pointerenter', () => state(1, true));
+    surface.addEventListener('pointerleave', () => { state(1, false); state(2, false); });
+    surface.addEventListener('pointerdown', event => { if (event.button === 0) state(2, true); });
+    surface.addEventListener('pointerup', () => state(2, false));
+    surface.addEventListener('pointercancel', () => state(2, false));
+    surface.addEventListener('focus', () => state(4, true));
+    surface.addEventListener('blur', () => { state(4, false); state(2, false); });
+    surface.addEventListener('keydown', event => { if (event.key === ' ' || event.key === 'Enter') state(2, true); });
+    surface.addEventListener('keyup', event => { if (event.key === ' ' || event.key === 'Enter') state(2, false); });
+  }
   if (isInput(surface)) {
     surface.addEventListener('input', () => {
       const current = interactions.get(surface);
@@ -533,7 +553,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       if (role === 'Text') surface.textContent = string(value('text'));
     }
     if (options.preview && !node.templateVisual && !customInteractiveKinds.has(node.kind) && (isInput(surface) || surface instanceof HTMLButtonElement))
-      bindInteraction(surface, { id, events: kind.previewEvents, options });
+      bindInteraction(surface, { id, events: kind.previewEvents, options, templateButton: node.kind === 'Button' && node.buttonState !== undefined });
     surface.className = 'visual-surface';
     if (statefulKinds.has(node.kind)) {
       wrapper.dataset.control = node.kind;
