@@ -171,8 +171,14 @@ public static class PreviewTreeProjection
             changed = true;
             var effective = Effective(source);
             var values = ControlTemplateDocument.Context(effective, profile);
-            var state = semanticPartStates?.LastOrDefault(s => s.NodeId == id && s.Role == "ClickSurface" && s.TabId is null)?.Flags
-                ?? controlPartStates?.GetValueOrDefault(id) ?? ControlVisualState.Default;
+            var requestedState = semanticPartStates?.LastOrDefault(s => s.NodeId == id && s.Role == "ClickSurface" && s.TabId is null)?.Flags
+                ?? (controlPartStates?.TryGetValue(id, out var flags) == true ? flags : (ControlVisualState?)null);
+            var state = requestedState ?? ControlVisualState.Default;
+            // Implicit buttons still resolve through the shared template, but
+            // native CSS handles transient pointer/focus states in live Preview.
+            // Only authored templates or explicit capture/simulation overrides
+            // need to publish a server-controlled visual state to the renderer.
+            var publishState = source.ControlTemplate is not null || requestedState.HasValue;
             if (!expandComponents && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
                 Enum.TryParse<ControlVisualState>(design.Value, out var designState))
                 state |= designState & ControlTemplateContracts.Button.States;
@@ -230,7 +236,7 @@ public static class PreviewTreeProjection
                     var contentRootsNative = source.ChildIds.Select(map).ToHashSet();
                     MarkTemplateVisuals(nativeChildren, contentRootsNative);
                     Add(effective with { Id = id, ChildIds = nativeChildren, Properties = nativeProperties,
-                        ControlTemplate = null, ButtonState = state });
+                        ControlTemplate = null, ButtonState = publishState ? state : null });
                     return id;
                 }
                 var templateRoot = Visit(definition.RootNodeId, templateContext, Map, depth + 1, true, id);
@@ -287,7 +293,7 @@ public static class PreviewTreeProjection
             Guid Standard()
             {
                 var children = source.ChildIds.Select(child => Visit(child, context, map, depth + 1, forceExpand, scope)).ToArray();
-                Add(effective with { Id = id, ChildIds = children, ControlTemplate = null, ButtonState = state });
+                Add(effective with { Id = id, ChildIds = children, ControlTemplate = null, ButtonState = publishState ? state : null });
                 return id;
             }
         }
