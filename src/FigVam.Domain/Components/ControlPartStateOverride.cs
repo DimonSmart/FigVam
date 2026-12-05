@@ -41,8 +41,9 @@ public sealed record ControlPartStateOverride(Guid NodeId, string? Role, string 
             .OfType<string>().Distinct().ToArray();
         var primary = primaryRoles.Length == 1 ? primaryRoles[0] : null;
         return states.Select(s => s with { Role = s.Role ?? primary, State = s.Flags.ToString() })
-            .GroupBy(s => (s.NodeId, s.Role, s.TabId)).Select(group => group.Last())
-            .OrderBy(s => s.NodeId).ThenBy(s => s.Role, StringComparer.Ordinal).ThenBy(s => s.TabId).ToArray();
+            .Reverse().DistinctBy(s => (s.NodeId, s.Role, s.TabId)).Reverse()
+            // Header source and occurrence IDs may alias. Keep their relative order.
+            .OrderBy(s => s.NodeId).ThenBy(s => s.Role, StringComparer.Ordinal).ToArray();
     }
 
     public static bool ValidList(IReadOnlyList<ControlPartStateOverride>? states) =>

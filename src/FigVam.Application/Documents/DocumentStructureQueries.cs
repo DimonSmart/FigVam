@@ -52,7 +52,8 @@ public sealed record StructureItem(Guid Id, string Type,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ControlTemplateConfiguration? ControlTemplate = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NumericPartOccurrence? NumericPart = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? NumericTemplateOwner = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ControlVisualState? ButtonState = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ControlVisualState? ButtonState = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ButtonUsesNativeState = null);
 public sealed record StructureResponse(Guid DocumentId, long Revision, IReadOnlyList<StructureItem> Items,
     int Offset, int Limit, int Total);
 public sealed record StructureQueryResult(string Code, StructureResponse? Response = null);
@@ -237,7 +238,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                     TabControl: tab is null ? null : tab with { Tabs = Array.AsReadOnly(tab.Tabs.ToArray()) }, TabHeader: node.TabHeader,
                     TemplateVisual: node.TemplateVisual ? true : null, TabHeaderPanel: node.TabHeaderPanel ? true : null,
                     ControlTemplate: node.ControlTemplate, NumericPart: node.NumericPart,
-                    NumericTemplateOwner: node.NumericTemplateOwner ? true : null, ButtonState: node.ButtonState);
+                    NumericTemplateOwner: node.NumericTemplateOwner ? true : null, ButtonState: node.ButtonState, ButtonUsesNativeState: node.ButtonUsesNativeState);
             }
             return new ScreenLayoutRow(box with
             {

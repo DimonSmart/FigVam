@@ -19,7 +19,7 @@ public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStruc
         IReadOnlyList<ControlPartStateOverride>? partStates = null)
     {
         if (theme is not null && theme is not ("Light" or "Dark")) return Error("INVALID_THEME");
-        if (!ControlPartStateOverride.ValidList(partStates)) return Error("INVALID_PART_STATE");
+        if (McpReadTools.ValidatePartStates(partStates) is { } invalid) return invalid;
         var http = accessor.HttpContext!;
         var grant = (McpDocumentGrant)http.Items[McpServiceRegistration.GrantKey]!;
         var actor = new DocumentActor(grant.UserId);

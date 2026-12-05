@@ -55,6 +55,8 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 var projection = PreviewRuntimeProjection.Create(state.Document, selected, session, partStates.Values.ToArray());
                 var next = session;
                 IReadOnlyList<PreviewScenario> scenarios = [];
+                string? resolvedRole = interaction.Role;
+                Guid? resolvedTabId = interaction.TabId;
                 if (interaction.Event is "Hover" or "Pressed" or "Focused" or "Default" or "SetState")
                 {
                     var requested = interaction.Event == "SetState" ? interaction.Value ?? "" : interaction.Event;
@@ -62,6 +64,8 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                     if (!address.TryFlags(out var flags) || interaction.Event != "SetState" && interaction.Value is not null)
                         throw new PreviewInteractionException("INVALID_PART_STATE", "Only Default, Hover, Pressed and Focused are supported.");
                     address = projection.ResolveState(address);
+                    resolvedRole = address.Role;
+                    resolvedTabId = address.TabId;
                     var key = (address.NodeId, address.Role, address.TabId);
                     if (address.Flags == ControlVisualState.Default) partStates.Remove(key);
                     else partStates[key] = address;
@@ -156,7 +160,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                     }
                 }
                 session = next;
-                steps.Add(new { interaction.NodeId, interaction.Event, interaction.Role, interaction.TabId, status = "Completed", screenIdBefore = before,
+                steps.Add(new { interaction.NodeId, interaction.Event, role = resolvedRole, tabId = resolvedTabId, status = "Completed", screenIdBefore = before,
                     screenIdAfter = session.Selection.ScreenId, scenarioIds = scenarios.Select(s => s.Id).ToArray(),
                     executedActions = scenarios.SelectMany(s => s.Actions).Select(ActionSummary).ToArray() });
             }
@@ -251,21 +255,23 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             if (state.HasFlag(ControlVisualState.Disabled)) state &= ControlVisualState.Disabled | ControlVisualState.Invalid;
             return new { nodeId = numeric.ControlId, numeric.Role, numeric.Enabled, numeric.ControlEnabled, numeric.Value,
                 numeric.Minimum, numeric.Maximum, numeric.Step, numeric.Invalid, numeric.CanIncrement, numeric.CanDecrement,
-                state = state.ToString(), actions = ActionsForRole(numeric.Role) };
+                state = state.ToString(), actions = ActionsForRole(numeric.Role), availableActions = AvailableActions(numeric.Role, numeric.Enabled) };
         }
         if (node.Kind == "Button" && !node.TemplateVisual)
         {
             var enabled = node.Properties.GetValueOrDefault("enabled") is not NodeBooleanValue { Value: false };
             var state = enabled ? states.LastOrDefault(s => s.NodeId == node.Id && s.Role == "ClickSurface")?.Flags ?? ControlVisualState.Default : ControlVisualState.Disabled;
-            return new { nodeId = node.Id, role = "ClickSurface", roleOptional = true, enabled, state = state.ToString(), actions = ActionsForRole("ClickSurface") };
+            return new { nodeId = node.Id, role = "ClickSurface", roleOptional = true, enabled, state = state.ToString(), actions = ActionsForRole("ClickSurface"), availableActions = AvailableActions("ClickSurface", enabled) };
         }
         var header = node.TabHeader!;
         var headerState = states.LastOrDefault(s => s.NodeId == header.ControlId && s.Role == "Header" && s.TabId == header.TabId)?.Flags ?? ControlVisualState.Default;
         if (header.Selected) headerState |= ControlVisualState.Selected;
         if (!header.Enabled) headerState = (headerState & ControlVisualState.Selected) | ControlVisualState.Disabled;
         return new { nodeId = header.ControlId, role = "Header", header.TabId, header.Title, header.Enabled, header.Selected,
-            state = headerState.ToString(), actions = ActionsForRole("Header") };
+            state = headerState.ToString(), actions = ActionsForRole("Header"), availableActions = AvailableActions("Header", header.Enabled) };
     }
+
+    private static string[] AvailableActions(string role, bool enabled) => enabled ? ActionsForRole(role) : ["Default"];
 
     internal static string[] ActionsForRole(string role) => role == "ValueEditor"
         ? ["Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState"]

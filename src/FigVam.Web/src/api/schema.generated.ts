@@ -15248,6 +15248,7 @@ export interface components {
         };
         StructureItem: {
             buttonState?: null | components["schemas"]["ControlVisualState"];
+            buttonUsesNativeState?: null | boolean;
             canContainChildren?: null | boolean;
             /** Format: int32 */
             childCount?: null | number | string;

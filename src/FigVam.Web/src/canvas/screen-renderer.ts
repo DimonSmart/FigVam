@@ -557,11 +557,17 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     surface.className = 'visual-surface';
     if (statefulKinds.has(node.kind)) {
       wrapper.dataset.control = node.kind;
-      const buttonState=node.buttonState;
-      surface.dataset.designState = buttonState!==undefined
-        ? buttonState&16 ? 'Disabled' : [buttonState&1 ? 'Hover' : '', buttonState&2 ? 'Pressed' : '', buttonState&4 ? 'Focused' : ''].filter(Boolean).join(' ') ||
-          (options.preview?'Default':string(value('designState'))||'Default')
-        : options.preview ? 'Default' : string(value('designState')) || 'Default';
+      const buttonState = node.buttonState;
+      const authoredState = string(value('designState')) || 'Default';
+      if (buttonState !== undefined) {
+        if (options.preview) surface.dataset.runtimeState = 'true';
+        surface.dataset.designState = buttonState & 16 ? 'Disabled'
+          : node.buttonUsesNativeState === false ? authoredState
+          : [buttonState & 1 ? 'Hover' : '', buttonState & 2 ? 'Pressed' : '', buttonState & 4 ? 'Focused' : ''].filter(Boolean).join(' ') ||
+            (options.preview ? 'Default' : authoredState);
+      } else {
+        surface.dataset.designState = options.preview ? 'Default' : authoredState;
+      }
       if (value('invalid') === true) surface.dataset.invalid = 'true';
     }
     if (staticClip && !intersects(box)) surface.inert = true;

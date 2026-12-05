@@ -237,7 +237,12 @@ public static class PreviewTreeProjection
                     var contentRootsNative = source.ChildIds.Select(map).ToHashSet();
                     MarkTemplateVisuals(nativeChildren, contentRootsNative);
                     Add(effective with { Id = id, ChildIds = nativeChildren, Properties = nativeProperties,
-                        ControlTemplate = null, ButtonState = publishState ? state : null });
+                        ControlTemplate = null, ButtonState = publishState ? state : null,
+                        // The standard template (including its editable copy) binds the
+                        // native design state. An arbitrary native-root template can
+                        // instead paint its resolved variant directly.
+                        ButtonUsesNativeState = source.ControlTemplate is null ||
+                            definition.Bindings.Any(b => b.NodeId == visualRoot.Id && b.Property == "designState") });
                     return id;
                 }
                 var templateRoot = Visit(definition.RootNodeId, templateContext, Map, depth + 1, true, id);
@@ -266,7 +271,7 @@ public static class PreviewTreeProjection
                     .SetItem("mainAlignment", new NodeEnumValue("Start")).SetItem("crossAlignment", new NodeEnumValue("Start"))
                     .SetItem("overflow", new NodeEnumValue("Visible"));
                 Add(effective with { Id = id, ChildIds = [templateRoot], Properties = properties,
-                    ControlTemplate = null, ButtonState = state });
+                    ControlTemplate = null, ButtonState = state, ButtonUsesNativeState = false });
                 return id;
             }
             catch (InvalidOperationException error)
@@ -286,7 +291,7 @@ public static class PreviewTreeProjection
                     var visual = result[child];
                     foreach (var descendant in visual.ChildIds) pending.Push(descendant);
                     result[child] = visual with { TemplateVisual = true, NumericPart = null, NumericTemplateOwner = false,
-                        TabHeader = null, TabHeaderPanel = false, ButtonState = null };
+                        TabHeader = null, TabHeaderPanel = false, ButtonState = null, ButtonUsesNativeState = null };
                 }
             }
 

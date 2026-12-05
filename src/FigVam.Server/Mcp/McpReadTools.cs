@@ -44,6 +44,15 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         return new CallToolResult { IsError = true, StructuredContent = data, Content = [new TextContentBlock { Text = data.GetRawText() }] };
     }
 
+    internal static CallToolResult? ValidatePartStates(IReadOnlyList<ControlPartStateOverride>? states)
+    {
+        if (ControlPartStateOverride.ValidList(states)) return null;
+        if (states?.FirstOrDefault(s => s is not null && !s.IsValid()) is { } invalid)
+            return StateError(new("INVALID_PART_STATE", invalid.NodeId, invalid.Role, invalid.TabId,
+                "Invalid address or state. Only Default, Hover, Pressed and Focused are accepted."));
+        return Result("INVALID_PART_STATE", null, "Provide at most 128 valid semantic state entries.");
+    }
+
     private async Task<CallToolResult> Read(StructureQuery query, CancellationToken ct)
     {
         var r = await queries.QueryAsync(Grant.DocumentId, query, Actor, ct);
@@ -201,7 +210,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         IReadOnlyList<ControlPartStateOverride>? partStates = null, bool preview = false)
     {
         if (theme is not ("Light" or "Dark")) return Result("INVALID_THEME", null, "Theme must be Light or Dark.");
-        if (!ControlPartStateOverride.ValidList(partStates)) return Result("INVALID_PART_STATE", null, "Only Default, Hover, Pressed and Focused can be set for functional parts.");
+        if (ValidatePartStates(partStates) is { } invalid) return invalid;
         ScreenDimensions? viewport = null;
         if (preview || numericValues is not null || controlPartStates is not null || tabSelections is not null || tabHeaderStates is not null || partStates is not null)
         {
