@@ -2,7 +2,7 @@ namespace FigVam.Domain.Components;
 
 // Semantic occurrence address. Only transient flags are caller-controlled;
 // functional Selected, Disabled and Invalid are resolved by the control.
-public sealed record ControlPartStateOverride(Guid NodeId, string? Role, string State, Guid? TabId = null)
+public sealed record ControlPartStateOverride(Guid NodeId, string? Role = null, string State = "", Guid? TabId = null)
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public ControlVisualState Flags => TryFlags(out var flags) ? flags : throw new InvalidOperationException("Unsupported transient state.");

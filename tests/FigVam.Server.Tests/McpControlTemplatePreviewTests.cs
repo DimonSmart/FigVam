@@ -350,7 +350,7 @@ public sealed class McpControlTemplatePreviewTests
             foreach (var tool in new[] { "get_screen_layout", "render_screen" })
             {
                 var response = await Raw(tool, new { screenId = plainScreen, partStates = new[] { new { nodeId = id, role, state = "Hover" } } });
-                Assert.True(response.IsError, response.StructuredContent?.GetRawText());
+                Assert.True(response.IsError == true, response.StructuredContent?.GetRawText());
                 Assert.Equal(code, response.StructuredContent!.Value.GetProperty("code").GetString());
                 Assert.Equal(id, response.StructuredContent!.Value.GetProperty("nodeId").GetGuid());
                 Assert.Empty(response.Content.OfType<ImageContentBlock>());

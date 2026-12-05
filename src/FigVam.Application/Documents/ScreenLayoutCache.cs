@@ -71,7 +71,7 @@ internal sealed class ScreenLayoutCache
                 recency.AddFirst(existing);
                 return Task.FromResult(existing.Value.Calculation);
             }
-            if (pending.TryGetValue(key, out var running)) return running.Task;
+            if (pending.TryGetValue(key, out var running)) return RecheckRejectedAsync(running.Task, calculate);
             if (pending.Count < MaxEntries)
             {
                 completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -113,6 +113,14 @@ internal sealed class ScreenLayoutCache
             }
         }
         return completion.Task;
+    }
+
+    // Canonical keys share successful layouts, not diagnostics tied to the caller's original address.
+    private static async Task<ScreenLayoutCalculation> RecheckRejectedAsync(Task<ScreenLayoutCalculation> running,
+        Func<ScreenLayoutCalculation> calculate)
+    {
+        var result = await running.ConfigureAwait(false);
+        return result.StateDiagnostic is null ? result : calculate();
     }
 
     private static long SerializedSize(CalculatedScreenLayout layout)

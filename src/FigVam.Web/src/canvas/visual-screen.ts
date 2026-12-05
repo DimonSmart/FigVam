@@ -539,6 +539,18 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         const read=reads.get(key);if(!read)throw new Error('Missing screen read');return read;
       }));
       if (!current()) return;
+      if (previewMode && (controlPartStates.size || headerStates.size)) {
+        const active = models.at(-1);
+        const parts = new Set<string>(), headers = new Set<string>();
+        for (const node of active?.orderedNodes ?? []) {
+          if (!active?.boxes.has(node.id)) continue;
+          if (node.numericPart?.enabled) parts.add(node.numericPart.stateKey);
+          if (node.kind === 'Button' && node.buttonState !== undefined && !(node.buttonState & 16)) parts.add(node.id);
+          if (node.tabHeader?.enabled) headers.add(node.id);
+        }
+        for (const id of controlPartStates.keys()) if (!parts.has(id)) controlPartStates.delete(id);
+        for (const id of headerStates.keys()) if (!headers.has(id)) headerStates.delete(id);
+      }
       const diagnostics = new Set<string>(), content = document.createDocumentFragment();
       let shown = false;
       for (const [index, model] of models.entries()) {
@@ -701,6 +713,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       }
       triggers = next;
       const nextPlayback = playbackValue(result.session);
+      const previousSelection = playback?.selection;
+      if ((previousSelection?.screenId ?? screen.id) !== nextPlayback.selection.screenId ||
+          (previousSelection?.variantId ?? context.variantId) !== nextPlayback.selection.variantId ||
+          JSON.stringify(playback?.overlays ?? []) !== JSON.stringify(nextPlayback.overlays)) {
+        headerStates.clear();controlPartStates.clear();
+      }
       for(const [id,value] of Object.entries(nextPlayback.values))if(playback?.values[id]!==value){inputValues.delete(id);numericDrafts.delete(id);}
       playback = nextPlayback;
       chrome.patch({canGoBack:playback.canGoBack});

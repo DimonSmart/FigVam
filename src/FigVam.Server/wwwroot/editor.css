@@ -71,8 +71,8 @@ p { line-height: 1.6; }
 :root:not([data-render-status]) .visual-surface:focus-visible:not(:disabled):not([data-disabled]):not([data-runtime-state]) { outline: 2px solid var(--ui-focus); outline-offset: -3px; }
 .visual-node[data-semantic-role=TextInput] > .visual-surface { padding-inline: 4px; resize: none; box-sizing: border-box; }
 .visual-node[data-semantic-role=TextInput] > .visual-surface::placeholder { color: var(--figvam-placeholder-color, revert); }
-.preview-screen .visual-surface[data-custom-focus=true]:focus { outline: var(--figvam-focus-width, 2px) solid var(--figvam-focus-color, var(--ui-focus)); outline-offset: calc(-1 * var(--figvam-focus-width, 2px)); }
-.preview-screen .visual-surface[data-custom-focus=true]:focus-visible { outline-width: max(1px, var(--figvam-focus-width, 2px)); }
+:root:not([data-render-status]) .preview-screen .visual-surface[data-custom-focus=true]:focus:not(:disabled):not([data-disabled]):not([data-runtime-state]) { outline: var(--figvam-focus-width, 2px) solid var(--figvam-focus-color, var(--ui-focus)); outline-offset: calc(-1 * var(--figvam-focus-width, 2px)); }
+:root:not([data-render-status]) .preview-screen .visual-surface[data-custom-focus=true]:focus-visible:not(:disabled):not([data-disabled]):not([data-runtime-state]) { outline-width: max(1px, var(--figvam-focus-width, 2px)); }
 .visual-node[data-semantic-role=Text] > .visual-surface { overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 .visual-node[data-semantic-role=Image] > .visual-surface { display: block; }
 
