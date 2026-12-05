@@ -16,7 +16,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
     IDocumentPreviewFactory previews, IDocumentStateReader reader, INodeProfile profile, HeadlessPreviewCapture capture)
 {
     [McpServerTool(Name = "simulate_preview", ReadOnly = true),
-     Description("Replay up to 128 events on an isolated Preview. Click, Change and Submit target controls; optional role Increment, Decrement, ValueEditor or Header addresses functional parts (Header requires tabId). Hover, Pressed, Focused, Default or SetState set transient part states. SetState takes a comma-separated flag list in value. Empty events discovers functional parts. Returns trace, values, availability and diagnostics. includeImage renders the final state. Does not modify the document; password values are not returned.")]
+     Description("Replay up to 128 events on an isolated Preview. Click, Change and Submit target controls; optional role ClickSurface, Increment, Decrement, ValueEditor or Header addresses functional parts (Header requires tabId). Hover, Pressed, Focused, Default or SetState set transient part states. SetState takes a comma-separated flag list in value. Empty events discovers functional parts. Returns trace, values, availability and diagnostics. includeImage renders the final state. Does not modify the document; password values are not returned.")]
     public async Task<CallToolResult> SimulatePreview(Guid screenId, IReadOnlyList<McpPreviewEvent> events,
         string theme = "Light", bool includeImage = false, long? revision = null, CancellationToken ct = default)
     {
@@ -79,7 +79,14 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                     if (interaction.Role is { } role)
                     {
                         var part = projection.RequirePart(interaction.NodeId, role, interaction.TabId);
-                        if (part.NumericPart is { } numeric)
+                        if (role == "ClickSurface" && part.Kind == "Button")
+                        {
+                            if (@event != PreviewEvent.Click || interaction.Value is not null)
+                                throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "ClickSurface accepts Click without a value.");
+                            scenarios = next.MatchingScenarios(interaction.NodeId, @event);
+                            next = next.Trigger(interaction.NodeId, @event);
+                        }
+                        else if (part.NumericPart is { } numeric)
                         {
                             if (role is "Increment" or "Decrement")
                             {
@@ -180,7 +187,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         try
         {
             var projection = PreviewRuntimeProjection.Create(state.Document, selected, session, partStates.Values.ToArray());
-            var parts = projection.Nodes.Where(n => n.NumericPart is not null || n.TabHeader is not null).ToArray();
+            var parts = projection.Nodes.Where(n => n.NumericPart is not null || n.TabHeader is not null || n.Kind == "Button" && !n.TemplateVisual).ToArray();
             functionalPartsTotal = parts.Length;
             functionalParts = parts.Take(128).Select(n => DescribePart(n, partStates.Values)).ToArray();
         }
@@ -239,6 +246,12 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             return new { nodeId = numeric.ControlId, numeric.Role, numeric.Enabled, numeric.ControlEnabled, numeric.Value,
                 numeric.Minimum, numeric.Maximum, numeric.Step, numeric.Invalid, numeric.CanIncrement, numeric.CanDecrement,
                 state = state.ToString(), actions = ActionsForRole(numeric.Role) };
+        }
+        if (node.Kind == "Button" && !node.TemplateVisual)
+        {
+            var enabled = node.Properties.GetValueOrDefault("enabled") is not NodeBooleanValue { Value: false };
+            var state = enabled ? states.LastOrDefault(s => s.NodeId == node.Id && s.Role == "ClickSurface")?.Flags ?? ControlVisualState.Default : ControlVisualState.Disabled;
+            return new { nodeId = node.Id, role = "ClickSurface", enabled, state = state.ToString(), actions = ActionsForRole("ClickSurface") };
         }
         var header = node.TabHeader!;
         var headerState = states.LastOrDefault(s => s.NodeId == header.ControlId && s.Role == "Header" && s.TabId == header.TabId)?.Flags ?? ControlVisualState.Default;

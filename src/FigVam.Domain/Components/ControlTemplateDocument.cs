@@ -45,6 +45,32 @@ public static class ControlTemplateDocument
             Value("invalid") is NodeBooleanValue { Value: true });
     }
 
+    public static IReadOnlyDictionary<string, ComponentValue> Context(NodeStructure node, INodeProfile profile)
+    {
+        if (node.Kind == "NumericInput") return NumericContext(node, profile);
+        if (node.Kind != "Button") throw new InvalidOperationException("Unsupported full control template kind.");
+        NodePropertyValue? Value(string name) => node.Properties.GetValueOrDefault(name) ?? profile.GetProperty(node.Kind, name)?.DefaultValue;
+        return new Dictionary<string, ComponentValue>(StringComparer.Ordinal)
+        {
+            ["Text"] = new ComponentText((Value("text") as NodeStringValue)?.Value ?? ""),
+            ["Enabled"] = new ComponentBool(Value("enabled") is not NodeBooleanValue { Value: false })
+        };
+    }
+
+    // Ordinary ComponentSlot continues to append content. Control slots are
+    // resolved by semantic name and replace the fallback children.
+    public static ComponentSlot? ContentSlot(ComponentDefinition definition, string name) =>
+        definition.Slots.SingleOrDefault(slot => slot.Name == name);
+
+    public static void ValidateContent(ControlTemplateContract contract, ComponentDefinition definition, NodeStructure owner)
+    {
+        if (contract.ControlKind != "Button") return;
+        if (definition.Slots.Count > 1 || definition.Slots.Any(slot => slot.Name != "Content"))
+            throw new InvalidOperationException("Button templates accept at most one semantic slot named Content.");
+        if (owner.ChildIds.Count > 0 && ContentSlot(definition, "Content") is null)
+            throw new InvalidOperationException("Button has individual content but the assigned template does not declare Content.");
+    }
+
     internal static IReadOnlyList<ComponentDiagnostic> Validate(ComponentModel model, INodeProfile profile, ComponentNodeIndex sourceNodes)
     {
         var errors = new List<ComponentDiagnostic>();
@@ -57,6 +83,10 @@ public static class ControlTemplateDocument
                 errors.Add(new("INVALID_CONTROL_TEMPLATE", definition.Id, null, "Unknown control kind or missing role map."));
                 continue;
             }
+            if (contract.ControlKind == "Button" &&
+                (definition.Slots.Count > 1 || definition.Slots.Any(slot => slot.Name != "Content")))
+                errors.Add(new("INVALID_CONTROL_TEMPLATE", definition.Id, null,
+                    "Button templates accept at most one semantic slot named Content."));
             // Unassigned definitions can be incomplete while being authored.
             // Unknown roles, incompatible nodes, nested roles and duplicates are not accepted.
             var diagnostics = ControlTemplateContracts.ValidateRoles(contract, definition, sourceNodes.ById, metadata.Roles);
@@ -67,17 +97,21 @@ public static class ControlTemplateDocument
         }
         foreach (var node in model.Structure.Nodes.Where(n => n.ControlTemplate is not null))
         {
-            if (node.Kind != "NumericInput")
+            var contract = ControlTemplateContracts.FullControls.FirstOrDefault(c => c.ControlKind == node.Kind);
+            if (contract is null)
             {
-                errors.Add(new("INVALID_CONTROL_TEMPLATE", node.Id, null, "Only NumericInput supports full control templates.", "controlTemplate"));
+                errors.Add(new("INVALID_CONTROL_TEMPLATE", node.Id, null, "This control kind does not support full control templates.", "controlTemplate"));
                 continue;
             }
             try
             {
                 var configuration = node.ControlTemplate!;
                 var composition = Composition(model, configuration, node.Kind);
-                var context = NumericContext(node, profile);
-                var contract = ControlTemplateContracts.NumericInput;
+                var context = Context(node, profile);
+                var definition = model.Definitions.Single(d => d.Id == composition.Full.Assignment.DefinitionId);
+                ValidateContent(contract, definition, node);
+                if (node.Kind == "Button" && composition.PartTemplates.Count != 0)
+                    throw new InvalidOperationException("Button uses one full ClickSurface template; separate part replacement is not supported.");
                 ControlTemplateCompositionResolver.Resolve(model, contract, composition, context,
                     ControlVisualState.Default, new Dictionary<string, ControlVisualState>(), profile, sourceNodes);
                 // Check explicitly authored variant combinations without a Cartesian product of part states.

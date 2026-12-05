@@ -57,8 +57,8 @@ export function ControlTemplateInspector(p:ControlTemplateInspectorProps){
     <Button type="button" onClick={()=>p.apply([{action:'create-default-control-template',nodeId:p.nodeId,nodeIds:[crypto.randomUUID()]}])}>Create editable standard template</Button>
     {p.config&&<><Button type="button" onClick={()=>save(null)}>Restore default template</Button>
       <details><summary>Template parameters and states</summary>{edit(p.config.full,use=>save({...p.config!,full:use}),fulls)}</details>
-      <strong>Control Parts</strong>
-      {contract.parts.filter(part=>Object.values(full?.controlTemplate?.roles??{}).includes(part.name)).map(part=>{
+      {p.kind!=='Button'&&<strong>Control Parts</strong>}
+      {contract.parts.filter(part=>p.kind!=='Button'&&Object.values(full?.controlTemplate?.roles??{}).includes(part.name)).map(part=>{
         const parts=compatible.filter(d=>{const roles=Object.values(d.controlTemplate?.roles??{});return roles.length===1&&roles[0]===part.name;});
         const current=p.config?.partTemplates[part.name];
         return <details key={part.name}><summary>{part.name}</summary><label>Part Template <select aria-label={part.name+' template'} value={current?.assignment.definitionId??''} onChange={e=>{

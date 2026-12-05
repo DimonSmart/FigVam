@@ -494,7 +494,7 @@ export function createVisualNodeEditor({
       nodeId:node.id,config:node.tabControl,documentId:context.documentId,revision:context.revision,request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,
       apply:operations=>editBatch(operations,context.revision!),
     }:undefined;
-    const controlTemplateInspector:ControlTemplateInspectorProps|undefined = node?.kind==='NumericInput'&&context.documentId&&context.revision!==null&&!context.variantId?{
+    const controlTemplateInspector:ControlTemplateInspectorProps|undefined = node&&(node.kind==='NumericInput'||node.kind==='Button')&&context.documentId&&context.revision!==null&&!context.variantId?{
       nodeId:node.id,kind:node.kind,config:node.controlTemplate,documentId:context.documentId,revision:context.revision,
       request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,
       apply:operations=>editBatch(operations,context.revision!),

@@ -19,7 +19,8 @@ public static class PreviewTreeProjection
         IReadOnlyDictionary<Guid, ControlVisualState>? controlPartStates = null,
         IReadOnlyList<ControlPartStateOverride>? semanticPartStates = null)
     {
-        if (!document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput") &&
+        if (!document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" && n.ControlTemplate is not null) &&
+            semanticPartStates?.Any(s => s.Role == "ClickSurface") != true && controlPartStates?.Count is not > 0 &&
             (!expandComponents || (document.ComponentInstances.Count == 0 && !document.Nodes.Any(n => n.Repeater is not null))))
             return document;
         var screen = document.Screens.Single(s => s.Id == screenId);
@@ -133,6 +134,10 @@ public static class PreviewTreeProjection
 
             if (source.Kind == "NumericInput" && runtimeOccurrence is null)
                 return ProjectNumeric(source, source.ControlTemplate, id, context, depth);
+            if (source.Kind == "Button" && runtimeOccurrence is null &&
+                (source.ControlTemplate is not null || semanticPartStates?.Any(s => s.NodeId == id && s.Role == "ClickSurface") == true ||
+                 controlPartStates?.ContainsKey(id) == true))
+                return ProjectButton(source, id, context, map, depth, forceExpand, scope);
 
             IReadOnlyList<Guid> children;
             if (runtimeOccurrence is null && (expandComponents || forceExpand) && source.Repeater is { } config)
@@ -157,6 +162,94 @@ public static class PreviewTreeProjection
             var projected = Effective(source with { Id = id, ChildIds = children, Repeater = null });
             Add(projected);
             return id;
+        }
+
+        Guid ProjectButton(NodeStructure source, Guid id, ImmutableDictionary<Guid, NodeStructure> context,
+            Func<Guid, Guid> map, int depth, bool forceExpand, Guid scope)
+        {
+            changed = true;
+            var effective = Effective(source);
+            var values = ControlTemplateDocument.Context(effective, profile);
+            var state = semanticPartStates?.LastOrDefault(s => s.NodeId == id && s.Role == "ClickSurface" && s.TabId is null)?.Flags
+                ?? controlPartStates?.GetValueOrDefault(id) ?? ControlVisualState.Default;
+            if (!expandComponents && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
+                Enum.TryParse<ControlVisualState>(design.Value, out var designState))
+                state |= designState & ControlTemplateContracts.Button.States;
+            if (!((ComponentBool)values["Enabled"]).Value) state = ControlVisualState.Disabled;
+            var previousCount = addedIds.Count;
+            try
+            {
+                if (source.ControlTemplate is not { } config)
+                    return Standard();
+                var contract = ControlTemplateContracts.Button;
+                var composition = ControlTemplateDocument.Composition(model, config, "Button");
+                var definition = definitions[composition.Full.Assignment.DefinitionId];
+                ControlTemplateDocument.ValidateContent(contract, definition, source);
+                if (composition.PartTemplates.Count != 0)
+                    throw new InvalidOperationException("Button does not support a separate ClickSurface replacement.");
+                var template = ControlTemplateCompositionResolver.Resolve(model, contract, composition, values,
+                    state, new Dictionary<string, ControlVisualState>(), profile, sourceNodes);
+                var templateContext = context.SetItems(template.Full.Nodes.Select(n => KeyValuePair.Create(n.Id, n)));
+                var members = template.Full.Nodes.Select(n => n.Id).ToHashSet();
+                if (source.ChildIds.Count > 0 && ControlTemplateDocument.ContentSlot(definition, "Content") is { } slot)
+                {
+                    var container = templateContext[slot.ContainerNodeId];
+                    templateContext = templateContext.SetItem(container.Id, container with { ChildIds = source.ChildIds });
+                }
+
+                Guid Map(Guid sourceId) => members.Contains(sourceId) ? Derived(id, sourceId, 41) : map(sourceId);
+                var templateRoot = Visit(definition.RootNodeId, templateContext, Map, depth + 1, true, id);
+                // Only definition-owned visuals are transient template visuals.
+                // Content roots retain their own editable structural identity.
+                var contentRoots = source.ChildIds.Select(map).ToHashSet();
+                var pending = new Stack<Guid>();
+                pending.Push(templateRoot);
+                while (pending.TryPop(out var child))
+                {
+                    if (contentRoots.Contains(child)) continue;
+                    var visual = result[child];
+                    foreach (var descendant in visual.ChildIds) pending.Push(descendant);
+                    result[child] = visual with { TemplateVisual = true, NumericPart = null, NumericTemplateOwner = false,
+                        TabHeader = null, TabHeaderPanel = false, ButtonState = null };
+                }
+                var root = result[templateRoot];
+                var rootProperties = root.Properties.SetItem("x", new NodeNumberValue(0)).SetItem("y", new NodeNumberValue(0))
+                    .SetItem("positionMode", new NodeEnumValue("Auto"));
+                foreach (var axis in new[] { "width", "height" })
+                    if (profile.GetProperty(root.Kind, axis + "Mode") is not null &&
+                        effective.Properties.GetValueOrDefault(axis + "Mode") is not NodeEnumValue { Value: "Content" })
+                        rootProperties = rootProperties.SetItem(axis + "Mode", new NodeEnumValue("Fill"));
+                result[templateRoot] = root with { Properties = rootProperties };
+
+                // Keep the native functional Button as the owner of the click
+                // and focus area. The projected template paints its appearance.
+                var properties = effective.Properties.Where(p => PlacementProperties.Contains(p.Key) ||
+                    p.Key is "text" or "enabled").ToImmutableSortedDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+                var transparent = new NodeColorValue(0, 0, 0, 0);
+                properties = properties.SetItem("backgroundColor", transparent).SetItem("borderWidth", new NodeNumberValue(0))
+                    .SetItem("hoverBackgroundColor", transparent).SetItem("pressedBackgroundColor", transparent)
+                    .SetItem("focusBorderWidth", new NodeNumberValue(0))
+                    .SetItem("layout", new NodeEnumValue("Horizontal"))
+                    .SetItem("mainAlignment", new NodeEnumValue("Start")).SetItem("crossAlignment", new NodeEnumValue("Start"))
+                    .SetItem("overflow", new NodeEnumValue("Visible"));
+                Add(effective with { Id = id, ChildIds = [templateRoot], Properties = properties,
+                    ControlTemplate = null, ButtonState = state });
+                return id;
+            }
+            catch (InvalidOperationException error)
+            {
+                diagnostics.Add(new("INVALID_CONTROL_TEMPLATE", id, "controlTemplate", error.Message));
+                for (var index = previousCount; index < addedIds.Count; index++) result.Remove(addedIds[index]);
+                addedIds.RemoveRange(previousCount, addedIds.Count - previousCount);
+                return Standard();
+            }
+
+            Guid Standard()
+            {
+                var children = source.ChildIds.Select(child => Visit(child, context, map, depth + 1, forceExpand, scope)).ToArray();
+                Add(effective with { Id = id, ChildIds = children, ControlTemplate = null, ButtonState = state });
+                return id;
+            }
         }
 
         Guid ProjectNumeric(NodeStructure source, ControlTemplateConfiguration? configuration, Guid id,

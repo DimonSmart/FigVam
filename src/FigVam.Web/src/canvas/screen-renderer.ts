@@ -273,9 +273,11 @@ function constrainScroll(event: Event) {
 export function renderScreen(model: RenderModel, options: RenderOptions) {
   const { screen, nodes, boxes, overrides, kinds, tokens, theme, assets } = model;
   const parentsWithContent = new Set([...nodes.values()].map(node => node.parentId));
+  const buttonVisuals = new Set<string>();
   const activeTabHeaders = new Map<string, CanvasNode>();
   const numericVisuals = new Set<string>();
   for (const node of nodes.values()) {
+    if (node.kind==='Button' || buttonVisuals.has(node.parentId)) buttonVisuals.add(node.id);
     if (node.tabHeader?.selected) activeTabHeaders.set(node.tabHeader.tabId, node);
     if (node.numericTemplateOwner || node.templateVisual && numericVisuals.has(node.parentId)) numericVisuals.add(node.id);
   }
@@ -535,7 +537,10 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     surface.className = 'visual-surface';
     if (statefulKinds.has(node.kind)) {
       wrapper.dataset.control = node.kind;
-      surface.dataset.designState = options.preview ? 'Default' : string(value('designState')) || 'Default';
+      const buttonState=node.buttonState;
+      surface.dataset.designState = buttonState!==undefined
+        ? buttonState&16?'Disabled':buttonState&2?'Pressed':buttonState&1?'Hover':buttonState&4?'Focused':'Default'
+        : options.preview ? 'Default' : string(value('designState')) || 'Default';
       if (value('invalid') === true) surface.dataset.invalid = 'true';
     }
     if (staticClip && !intersects(box)) surface.inert = true;
@@ -618,7 +623,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         childHost.style.pointerEvents = 'none';
       }
       if (node.templateVisual && !node.tabHeaderPanel) {
-        childHost.inert = !numericVisuals.has(id) || !!node.numericPart;
+        childHost.inert = (!numericVisuals.has(id) || !!node.numericPart) && (options.preview || !buttonVisuals.has(id));
         childHost.style.pointerEvents = 'none';
       }
       if (node.tabHeaderPanel) {

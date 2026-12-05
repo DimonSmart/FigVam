@@ -27,7 +27,7 @@ public sealed record ControlPartStateOverride(Guid NodeId, string Role, string S
 
     public bool IsValid() => NodeId != Guid.Empty &&
         (Role == "Header" ? TabId is Guid tab && tab != Guid.Empty :
-            Role is "Increment" or "Decrement" or "ValueEditor" && TabId is null) &&
+            Role is "Increment" or "Decrement" or "ValueEditor" or "ClickSurface" && TabId is null) &&
         TryFlags(out _);
 
     public static bool ValidList(IReadOnlyList<ControlPartStateOverride>? states) =>
