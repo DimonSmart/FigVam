@@ -130,6 +130,27 @@ public sealed class ButtonTemplateTests
     }
 
     [Fact]
+    public void ImplicitButtonRetainsNativeInteractionUnlessAnExplicitStateIsRequested()
+    {
+        var owner = new NodeStructure(Guid.NewGuid(), "Button", []);
+        owner = owner with { Properties = owner.Properties.SetItem("text", new NodeStringValue("Legacy")) };
+        var screen = new ScreenStructure(Guid.NewGuid(), [owner.Id], new(800, 600));
+        var doc = new DocumentStructure(Guid.NewGuid(), [new(Guid.NewGuid(), [screen.Id])], [screen], [owner]);
+        var diagnostics = new List<LayoutDiagnostic>();
+        var ordinary = PreviewTreeProjection.Expand(doc, screen.Id, Profile, null, TokenTheme.Light, diagnostics);
+        Assert.Empty(diagnostics);
+        var native = ordinary.Nodes.Single(n => n.Id == owner.Id);
+        Assert.Null(native.ButtonState);
+        Assert.Equal(new NodeStringValue("Legacy"), native.Properties["text"]);
+        var explicitPreview = PreviewTreeProjection.Expand(doc, screen.Id, Profile, null, TokenTheme.Light, diagnostics,
+            controlPartStates: new Dictionary<Guid, ControlVisualState> { [owner.Id] = ControlVisualState.Hover });
+        Assert.Empty(diagnostics);
+        var hovered = explicitPreview.Nodes.Single(n => n.Id == owner.Id);
+        Assert.Equal(ControlVisualState.Hover, hovered.ButtonState);
+        Assert.Equal(new NodeEnumValue("Hover"), hovered.Properties["designState"]);
+    }
+
+    [Fact]
     public void EmptyContentUsesTextContextAndPressedVariant()
     {
         var owner = new NodeStructure(Guid.NewGuid(), "Button", []);

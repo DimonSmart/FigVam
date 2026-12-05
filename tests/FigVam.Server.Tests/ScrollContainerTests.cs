@@ -38,7 +38,36 @@ public sealed class ScrollContainerTests
         Assert.Equal(new NodeNumberValue(150), child.Properties["y"]);
         Assert.Null(NodePropertyValidator.Validate(Profile, "Frame", "overflow", new NodeEnumValue(overflow)));
         Assert.Null(NodePropertyValidator.Validate(Profile, "Frame", "scrollbarVisibility", new NodeEnumValue(scrollbar)));
-        Assert.NotNull(NodePropertyValidator.Validate(Profile, "Button", "scrollbarVisibility", new NodeEnumValue(scrollbar)));
+        // Button is now a structural content container and shares overflow properties.
+        Assert.Null(NodePropertyValidator.Validate(Profile, "Button", "overflow", new NodeEnumValue(overflow)));
+        Assert.Null(NodePropertyValidator.Validate(Profile, "Button", "scrollbarVisibility", new NodeEnumValue(scrollbar)));
+        Assert.NotNull(NodePropertyValidator.Validate(Profile, "Button", "scrollbarVisibility", new NodeEnumValue("Invalid")));
+    }
+
+    [Theory]
+    [InlineData("ScrollVertical", "Auto")]
+    [InlineData("ScrollHorizontal", "Always")]
+    [InlineData("ScrollBoth", "Hidden")]
+    public void ButtonContentUsesTheSameScrollClippingAsFrame(string overflow, string scrollbar)
+    {
+        var child = Node("Ellipse", null, ("x", new NodeNumberValue(120)), ("y", new NodeNumberValue(150)));
+        var properties = new (string, NodePropertyValue)[] {
+            ("width", new NodeNumberValue(100)), ("height", new NodeNumberValue(80)),
+            ("layout", new NodeEnumValue("Free")), ("overflow", new NodeEnumValue(overflow)),
+            ("scrollbarVisibility", new NodeEnumValue(scrollbar))
+        };
+        var button = Node("Button", [child.Id], properties);
+        var screen = new ScreenStructure(Guid.NewGuid(), [button.Id], new(400, 300));
+        var document = new DocumentStructure(Guid.NewGuid(), [], [screen], [button, child]);
+        var result = DocumentScreenLayout.Calculate(document, screen.Id, Profile);
+        Assert.Empty(result.Diagnostics);
+        var bounds = Assert.Single(result.Boxes, b => b.ObjectId == child.Id);
+        Assert.Equal(new LayoutRect(0, 0, 100, 80), bounds.Clip);
+        var frame = button with { Kind = "Frame" };
+        var reference = DocumentScreenLayout.Calculate(document with { Nodes = [frame, child] }, screen.Id, Profile);
+        Assert.Empty(reference.Diagnostics);
+        Assert.Equal(reference.Boxes.Select(b => b.Bounds), result.Boxes.Select(b => b.Bounds));
+        Assert.Equal(new NodeNumberValue(120), child.Properties["x"]);
     }
 
     [Theory]
