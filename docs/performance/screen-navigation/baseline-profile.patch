@@ -1,0 +1,412 @@
+diff --git a/src/FigVam.Application/Documents/DocumentDiagnostics.cs b/src/FigVam.Application/Documents/DocumentDiagnostics.cs
+index 7bb74b0..081c50b 100644
+--- a/src/FigVam.Application/Documents/DocumentDiagnostics.cs
++++ b/src/FigVam.Application/Documents/DocumentDiagnostics.cs
+@@ -33,7 +33,8 @@ public sealed class DocumentDiagnostics(IDocumentAuthorization authorization, ID
+             var screen = document.Screens.FirstOrDefault(s => s.Id == id);
+             if (screen is null) return new("SCREEN_NOT_FOUND");
+             scope = [id, .. screen.Variants.Select(v => v.Id), .. document.Scenarios.Where(s => s.ScreenId == id).Select(s => s.Id)];
+-            var nodes = document.Nodes.GroupBy(n => n.Id).ToDictionary(g => g.Key, g => g.ToArray());
++            var nodes = Domain.NavigationBaselineProfile.Measure("documentNodesIndex",
++                () => document.Nodes.GroupBy(n => n.Id).ToDictionary(g => g.Key, g => g.ToArray()));
+             var pending = new Stack<Guid>(screen.ChildIds);
+             while (pending.TryPop(out var child))
+                 if (scope.Add(child) && nodes.TryGetValue(child, out var matches))
+diff --git a/src/FigVam.Application/Documents/DocumentStructureQueries.cs b/src/FigVam.Application/Documents/DocumentStructureQueries.cs
+index 90166ea..d4a200d 100644
+--- a/src/FigVam.Application/Documents/DocumentStructureQueries.cs
++++ b/src/FigVam.Application/Documents/DocumentStructureQueries.cs
+@@ -118,10 +118,11 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
+             if (!ReferenceEquals(projected, document))
+             {
+                 document = projected;
+-                renderNodes = document.Nodes.ToDictionary(n => n.Id);
+-                renderParents = document.Screens.SelectMany(s => s.ChildIds.Select(id => (Child: id, Parent: s.Id)))
++                renderNodes = Domain.NavigationBaselineProfile.Measure("documentNodesIndex", () => document.Nodes.ToDictionary(n => n.Id));
++                renderParents = Domain.NavigationBaselineProfile.Measure("documentParentsIndex",
++                    () => document.Screens.SelectMany(s => s.ChildIds.Select(id => (Child: id, Parent: s.Id)))
+                     .Concat(document.Nodes.SelectMany(n => n.ChildIds.Select(id => (Child: id, Parent: n.Id))))
+-                    .ToDictionary(pair => pair.Child, pair => pair.Parent);
++                    .ToDictionary(pair => pair.Child, pair => pair.Parent));
+                 // Preserve the public override contract for surviving nodes, but use the
+                 // projected values rather than overwriting them with pre-projection values.
+                 foreach (var id in overrides.Keys.ToArray())
+@@ -141,7 +142,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
+         // Apply occurrence-local, transient values after variant, data and component expansion.
+         if (query.SplitRatios is { Count: > 0 } splitRatios)
+         {
+-            var byId = document.Nodes.ToDictionary(n => n.Id);
++            var byId = Domain.NavigationBaselineProfile.Measure("documentNodesIndex", () => document.Nodes.ToDictionary(n => n.Id));
+             var pending = new Stack<Guid>(document.Screens.Single(s => s.Id == query.ScreenId).ChildIds);
+             var reachable = new HashSet<Guid>();
+             while (pending.TryPop(out var pendingId))
+@@ -163,7 +164,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
+                 if (!overrides.TryGetValue(id, out var values)) overrides[id] = values = new(StringComparer.Ordinal);
+                 values["splitRatio"] = new NodeNumberValue(ratio);
+             }
+-            if (renderNodes is not null) renderNodes = document.Nodes.ToDictionary(n => n.Id);
++            if (renderNodes is not null)
++                renderNodes = Domain.NavigationBaselineProfile.Measure("documentNodesIndex", () => document.Nodes.ToDictionary(n => n.Id));
+         }
+         var layout = DocumentScreenLayout.Calculate(document, query.ScreenId, profile, query.Viewport, query.Theme, projectControls: renderNodes is null);
+         if (layout.Diagnostics is [{ Code: "SCREEN_NOT_FOUND" }]) return new("SCREEN_NOT_FOUND");
+@@ -212,8 +214,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
+         var doc = state.Document;
+         if (PortableUiProfileResolver.Resolve(doc.Profile, profile, out var selected) is { } invalid)
+             return new(invalid.Code);
+-        var nodes = doc.Nodes.ToDictionary(n => n.Id);
+-        var screens = doc.Screens.ToDictionary(s => s.Id);
++        var nodes = Domain.NavigationBaselineProfile.Measure("documentNodesIndex", () => doc.Nodes.ToDictionary(n => n.Id));
++        var screens = Domain.NavigationBaselineProfile.Measure("documentScreensIndex", () => doc.Screens.ToDictionary(s => s.Id));
+         IEnumerable<Guid> Descendants(Guid screenId)
+         {
+             var pending = new Stack<(Guid Id, int Depth)>(screens[screenId].ChildIds.Reverse().Select(id => (id, 1)));
+@@ -251,9 +253,10 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
+         }
+         var all = items.ToArray();
+         var parents = fields.Contains("parentId")
+-            ? doc.Screens.SelectMany(s => s.ChildIds.Select(id => (Child: id, Parent: s.Id)))
++            ? Domain.NavigationBaselineProfile.Measure("documentParentsIndex", () =>
++                doc.Screens.SelectMany(s => s.ChildIds.Select(id => (Child: id, Parent: s.Id)))
+                 .Concat(doc.Nodes.SelectMany(n => n.ChildIds.Select(id => (Child: id, Parent: n.Id))))
+-                .ToDictionary(pair => pair.Child, pair => pair.Parent)
++                .ToDictionary(pair => pair.Child, pair => pair.Parent))
+             : null;
+         // Expansion is bounded independently of tree width; use children pagination for larger trees.
+         var resultPage = all.Skip(query.Offset).Take(query.Limit).ToArray();
+diff --git a/src/FigVam.Application/Documents/ScreenLayoutPreview.cs b/src/FigVam.Application/Documents/ScreenLayoutPreview.cs
+index edbb209..82610af 100644
+--- a/src/FigVam.Application/Documents/ScreenLayoutPreview.cs
++++ b/src/FigVam.Application/Documents/ScreenLayoutPreview.cs
+@@ -10,7 +10,8 @@ internal static class ScreenLayoutPreview
+         Guid? datasetId, INodeProfile profile, Dictionary<Guid, Dictionary<string, NodePropertyValue>> overrides,
+         List<LayoutDiagnostic> diagnostics, TokenTheme theme = TokenTheme.Light)
+     {
+-        var nodes = document.Nodes.ToLookup(node => node.Id);
++        using var projection = Domain.NavigationBaselineProfile.Measure("stylesVariantsBindingsProjection");
++        var nodes = Domain.NavigationBaselineProfile.Measure("documentNodesIndex", () => document.Nodes.ToLookup(node => node.Id));
+         var visited = new HashSet<Guid>();
+         var pending = new Stack<Guid>(screen.ChildIds);
+         var styles = new DesignStyleResolver(document, profile);
+diff --git a/src/FigVam.Domain/Documents/DesignStyles.cs b/src/FigVam.Domain/Documents/DesignStyles.cs
+index a034d74..8112aa4 100644
+--- a/src/FigVam.Domain/Documents/DesignStyles.cs
++++ b/src/FigVam.Domain/Documents/DesignStyles.cs
+@@ -193,6 +193,7 @@ public sealed class DesignStyleResolver
+     public IReadOnlyDictionary<string, NodePropertyValue> EffectiveNode(NodeStructure node,
+         TokenTheme theme, IReadOnlyDictionary<string, NodePropertyValue>? variant = null)
+     {
++        using var resolution = NavigationBaselineProfile.Measure("resolveNodeStyle");
+         var properties = new Dictionary<string, NodePropertyValue>(StringComparer.Ordinal);
+         void ApplyStyle(IReadOnlyDictionary<string, NodePropertyValue> source, string name, DesignStyleType type)
+         {
+diff --git a/src/FigVam.Domain/Documents/DocumentStructure.cs b/src/FigVam.Domain/Documents/DocumentStructure.cs
+index bd5df49..0869b28 100644
+--- a/src/FigVam.Domain/Documents/DocumentStructure.cs
++++ b/src/FigVam.Domain/Documents/DocumentStructure.cs
+@@ -328,6 +328,7 @@ public static class DocumentStructureValidator
+ {
+     public static IReadOnlyList<StructureError> Validate(DocumentStructure document, INodeProfile profile)
+     {
++        using var validation = NavigationBaselineProfile.Measure("fullStructureValidation");
+         ArgumentNullException.ThrowIfNull(document);
+         if (PortableUiProfileResolver.Resolve(document.Profile, profile, out var selected) is { } error)
+             return [new(error.Code, document.Id, null, error.Message, "profile")];
+diff --git a/src/FigVam.Domain/Layout/DocumentScreenLayout.cs b/src/FigVam.Domain/Layout/DocumentScreenLayout.cs
+index 44f24c9..66990a8 100644
+--- a/src/FigVam.Domain/Layout/DocumentScreenLayout.cs
++++ b/src/FigVam.Domain/Layout/DocumentScreenLayout.cs
+@@ -8,6 +8,7 @@ public static class DocumentScreenLayout
+     public static LayoutResult Calculate(DocumentStructure document, Guid screenId, INodeProfile installedProfile,
+         ScreenDimensions? viewport = null, TokenTheme theme = TokenTheme.Light, bool projectControls = true)
+     {
++        using var layout = NavigationBaselineProfile.Measure("layout");
+         return CalculateCore(document, screenId, installedProfile, viewport, theme, projectTabs: projectControls);
+     }
+ 
+@@ -44,7 +45,7 @@ public static class DocumentScreenLayout
+             var size = new LayoutSize(dimensions.Width, dimensions.Height);
+             var root = new LayoutNode(screen.Id, LayoutDimension.Fixed(size.Width), LayoutDimension.Fixed(size.Height),
+                 Children(screen.Id, screen.ChildIds)) { Overflow = LayoutOverflow.Clip };
+-            var nodes = document.Nodes.ToLookup(node => node.Id);
++            var nodes = NavigationBaselineProfile.Measure("documentNodesIndex", () => document.Nodes.ToLookup(node => node.Id));
+             var tokens = new DesignTokenResolver(document.Tokens);
+             var styles = new DesignStyleResolver(document, profile!);
+             var layoutNodes = new List<LayoutNode> { root };
+@@ -86,6 +87,7 @@ public static class DocumentScreenLayout
+                 if (visited.Contains(childId) && !owned.Add(childId))
+                     throw Invalid("multiple-parents", childId, "childIds", "Each child must occur exactly once.");
+ 
++            using var geometry = NavigationBaselineProfile.Measure("geometry");
+             return ReferenceLayoutEngine.Calculate(new(screenId, layoutNodes, size),
+                 (node, width) => measures[node.Id].Measure(width));
+ 
+diff --git a/src/FigVam.Domain/Layout/PreviewTreeProjection.cs b/src/FigVam.Domain/Layout/PreviewTreeProjection.cs
+index d6c54b7..715c499 100644
+--- a/src/FigVam.Domain/Layout/PreviewTreeProjection.cs
++++ b/src/FigVam.Domain/Layout/PreviewTreeProjection.cs
+@@ -19,13 +19,14 @@ public static class PreviewTreeProjection
+         IReadOnlyDictionary<Guid, ControlVisualState>? controlPartStates = null,
+         IReadOnlyList<ControlPartStateOverride>? semanticPartStates = null)
+     {
++        using var projection = NavigationBaselineProfile.Measure("treeProjection");
+         if (!document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput") &&
+             (!expandComponents || (document.ComponentInstances.Count == 0 && !document.Nodes.Any(n => n.Repeater is not null))))
+             return document;
+         var screen = document.Screens.Single(s => s.Id == screenId);
+-        var original = document.Nodes.ToImmutableDictionary(n => n.Id);
+-        var instances = document.ComponentInstances.ToDictionary(i => i.NodeId);
+-        var definitions = document.ComponentDefinitions.ToDictionary(d => d.Id);
++        var original = NavigationBaselineProfile.Measure("documentNodesIndex", () => document.Nodes.ToImmutableDictionary(n => n.Id));
++        var instances = NavigationBaselineProfile.Measure("componentInstancesIndex", () => document.ComponentInstances.ToDictionary(i => i.NodeId));
++        var definitions = NavigationBaselineProfile.Measure("componentDefinitionsIndex", () => document.ComponentDefinitions.ToDictionary(d => d.Id));
+         var model = new ComponentModel(document, document.ComponentDefinitions, document.ComponentInstances,
+             document.Tokens, document.Assets.Select(a => a.Id).ToArray());
+         var resolved = new Dictionary<Guid, ResolvedComponent>();
+@@ -103,6 +104,7 @@ public static class PreviewTreeProjection
+             runtimeOccurrence?.Invoke(scope, sourceId, id);
+             if ((expandComponents || forceExpand) && instances.TryGetValue(sourceId, out var instance))
+             {
++                using var componentProjection = NavigationBaselineProfile.Measure("componentProjection");
+                 changed = true;
+                 var definition = definitions[instance.DefinitionId];
+                 if (!resolved.TryGetValue(sourceId, out var component))
+@@ -157,6 +159,7 @@ public static class PreviewTreeProjection
+         Guid ProjectNumeric(NodeStructure source, ControlTemplateConfiguration? configuration, Guid id,
+             ImmutableDictionary<Guid, NodeStructure> context, int depth)
+         {
++            using var numericProjection = NavigationBaselineProfile.Measure("numericTemplateProjection");
+             changed = true;
+             var effective = Effective(source);
+             var values = ControlTemplateDocument.NumericContext(effective, profile);
+@@ -306,6 +309,7 @@ public static class PreviewTreeProjection
+         Guid ProjectTabs(NodeStructure source, TabControlDefinition tabs, Guid id,
+             ImmutableDictionary<Guid, NodeStructure> context, Func<Guid, Guid> map, int depth, bool forceExpand, Guid scope)
+         {
++            using var tabProjection = NavigationBaselineProfile.Measure("tabTemplateProjection");
+             changed = true;
+             if (runtimeOccurrence is not null)
+             {
+diff --git a/src/FigVam.Domain/NavigationBaselineProfile.cs b/src/FigVam.Domain/NavigationBaselineProfile.cs
+new file mode 100644
+index 0000000..d860b5f
+--- /dev/null
++++ b/src/FigVam.Domain/NavigationBaselineProfile.cs
+@@ -0,0 +1,50 @@
++using System.Diagnostics;
++
++namespace FigVam.Domain;
++
++public sealed class NavigationBaselineProfile
++{
++    private static readonly AsyncLocal<NavigationBaselineProfile?> Active = new();
++    private readonly Dictionary<string, Metric> metrics = new(StringComparer.Ordinal);
++
++    public static NavigationBaselineProfile Begin()
++    {
++        var profile = new NavigationBaselineProfile();
++        Active.Value = profile;
++        return profile;
++    }
++
++    public static Scope Measure(string name, long bytes = 0) =>
++        new(Active.Value, name, Stopwatch.GetTimestamp(), bytes);
++
++    public static void Record(string name, long started, long bytes = 0) =>
++        new Scope(Active.Value, name, started, bytes).Dispose();
++
++    public static T Measure<T>(string name, Func<T> operation)
++    {
++        using var elapsed = Measure(name);
++        return operation();
++    }
++
++    public IReadOnlyDictionary<string, Metric> End()
++    {
++        Active.Value = null;
++        lock (metrics) return new Dictionary<string, Metric>(metrics, StringComparer.Ordinal);
++    }
++
++    public readonly record struct Metric(long Count, double ElapsedMs, long Bytes);
++
++    public readonly record struct Scope(NavigationBaselineProfile? Profile, string Name, long Started, long Bytes) : IDisposable
++    {
++        public void Dispose()
++        {
++            if (Profile is null) return;
++            var elapsed = Stopwatch.GetElapsedTime(Started).TotalMilliseconds;
++            lock (Profile.metrics)
++            {
++                var previous = Profile.metrics.GetValueOrDefault(Name);
++                Profile.metrics[Name] = new(previous.Count + 1, previous.ElapsedMs + elapsed, previous.Bytes + Bytes);
++            }
++        }
++    }
++}
+diff --git a/src/FigVam.Infrastructure/Documents/SqliteDocumentAssets.cs b/src/FigVam.Infrastructure/Documents/SqliteDocumentAssets.cs
+index 944e5ec..73d1e9f 100644
+--- a/src/FigVam.Infrastructure/Documents/SqliteDocumentAssets.cs
++++ b/src/FigVam.Infrastructure/Documents/SqliteDocumentAssets.cs
+@@ -32,13 +32,21 @@ public sealed partial class SqliteDocumentJournal
+         command.Transaction = transaction;
+         command.CommandText = "SELECT content FROM asset_content WHERE sha256=$hash";
+         command.Parameters.AddWithValue("$hash", asset.Sha256);
+-        if (command.ExecuteScalar() is not byte[] content || content.Length != asset.ByteLength ||
+-            Convert.ToHexStringLower(SHA256.HashData(content)) != asset.Sha256) return null;
++        using var read = Domain.NavigationBaselineProfile.Measure("assetReadAndVerify");
++        var started = System.Diagnostics.Stopwatch.GetTimestamp();
++        var content = command.ExecuteScalar() as byte[];
++        Domain.NavigationBaselineProfile.Record("assetSqliteRead", started, content?.Length ?? 0);
++        if (content is null || content.Length != asset.ByteLength) return null;
++        byte[] hash;
++        using (Domain.NavigationBaselineProfile.Measure("assetSha256", content.Length))
++            hash = SHA256.HashData(content);
++        if (Convert.ToHexStringLower(hash) != asset.Sha256) return null;
+         return content;
+     }
+ 
+     private static void ValidateStoredAssets(SqliteConnection connection, SqliteTransaction? transaction, DocumentStructure document)
+     {
++        using var validation = Domain.NavigationBaselineProfile.Measure("validateStoredAssets");
+         foreach (var asset in document.Assets)
+             if (ReadAssetContent(connection, transaction, asset) is null)
+                 throw new InvalidDataException("Asset content integrity check failed.");
+diff --git a/src/FigVam.Infrastructure/Documents/SqliteDocumentJournal.cs b/src/FigVam.Infrastructure/Documents/SqliteDocumentJournal.cs
+index 5e24648..933c067 100644
+--- a/src/FigVam.Infrastructure/Documents/SqliteDocumentJournal.cs
++++ b/src/FigVam.Infrastructure/Documents/SqliteDocumentJournal.cs
+@@ -668,27 +668,32 @@ public sealed partial class SqliteDocumentJournal
+ 
+     private DocumentState? Recover(SqliteConnection connection, SqliteTransaction transaction, Guid documentId, long? targetRevision = null)
+     {
++        using var recovery = Domain.NavigationBaselineProfile.Measure("recover");
+         if (IsDeleted(connection, transaction)) return null;
+         using var command = connection.CreateCommand();
+         command.Transaction = transaction;
+         command.CommandText = "SELECT revision,document FROM snapshots WHERE revision<=$target ORDER BY revision DESC LIMIT 1";
+         command.Parameters.AddWithValue("$target", targetRevision ?? long.MaxValue);
+         DocumentState state;
+-        using (var reader = command.ExecuteReader())
++        using (var reader = Domain.NavigationBaselineProfile.Measure("snapshotQuery", command.ExecuteReader))
+         {
+-            if (!reader.Read()) return null;
+-            state = new(JsonSerializer.Deserialize<DocumentStructure>(reader.GetString(1))!, reader.GetInt64(0));
++            if (!Domain.NavigationBaselineProfile.Measure("snapshotReadRow", reader.Read)) return null;
++            var snapshot = Domain.NavigationBaselineProfile.Measure("snapshotReadText", () => reader.GetString(1));
++            state = new(Domain.NavigationBaselineProfile.Measure("snapshotDeserialize",
++                () => JsonSerializer.Deserialize<DocumentStructure>(snapshot))!, reader.GetInt64(0));
+         }
+         if (state.Document.Id != documentId) throw new InvalidDataException("Document identity mismatch.");
+         ValidateProfile(state.Document);
+         command.CommandText = EventProjection + " WHERE e.revision>$revision AND e.revision<=$target ORDER BY e.revision";
+         command.Parameters.AddWithValue("$revision", state.Revision);
++        using (Domain.NavigationBaselineProfile.Measure("eventReplay"))
+         using (var reader = command.ExecuteReader())
+         {
+             var document = state.Document;
+             var revision = state.Revision;
+             while (reader.Read())
+             {
++                using var replayed = Domain.NavigationBaselineProfile.Measure("eventReplayed");
+                 if (reader.GetInt64(0) != checked(revision + 1))
+                     throw new InvalidDataException("Invalid document journal sequence.");
+                 switch (ReadEvent(reader))
+diff --git a/src/FigVam.Server/NavigationBaselineProfileMiddleware.cs b/src/FigVam.Server/NavigationBaselineProfileMiddleware.cs
+new file mode 100644
+index 0000000..2e6714a
+--- /dev/null
++++ b/src/FigVam.Server/NavigationBaselineProfileMiddleware.cs
+@@ -0,0 +1,55 @@
++using System.Diagnostics;
++using System.Text.Json;
++using FigVam.Domain;
++using Microsoft.AspNetCore.Mvc;
++using Microsoft.AspNetCore.Mvc.Filters;
++
++namespace FigVam.Server;
++
++public sealed class NavigationBaselineProfileMiddleware(RequestDelegate next, string output)
++{
++    private static readonly object OutputLock = new();
++    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
++
++    public async Task InvokeAsync(HttpContext context)
++    {
++        if (!context.Request.Path.StartsWithSegments("/api/v1/documents"))
++        {
++            await next(context);
++            return;
++        }
++
++        var id = context.TraceIdentifier;
++        context.Response.Headers["X-FigVam-Navigation-Profile"] = id;
++        var started = Stopwatch.GetTimestamp();
++        var profile = NavigationBaselineProfile.Begin();
++        try { await next(context); }
++        finally
++        {
++            var line = JsonSerializer.Serialize(new
++            {
++                id,
++                context.Request.Method,
++                path = context.Request.Path.Value,
++                offset = context.Request.Query["offset"].ToString(),
++                context.Response.StatusCode,
++                elapsedMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds,
++                metrics = profile.End()
++            }, JsonOptions);
++            lock (OutputLock) File.AppendAllText(output, line + Environment.NewLine);
++        }
++    }
++}
++
++internal sealed class NavigationBaselineOutputFilter : IAsyncResultFilter
++{
++    public async Task OnResultExecutionAsync(ResultExecutingContext context, ResultExecutionDelegate next)
++    {
++        if (context.Result is ObjectResult)
++        {
++            using var elapsed = NavigationBaselineProfile.Measure("responseObjectFormatting");
++            await next();
++        }
++        else await next();
++    }
++}
+diff --git a/src/FigVam.Server/Program.cs b/src/FigVam.Server/Program.cs
+index 66a5b51..929bc72 100644
+--- a/src/FigVam.Server/Program.cs
++++ b/src/FigVam.Server/Program.cs
+@@ -28,7 +28,11 @@ builder.AddDocumentServices();
+ builder.AddDocumentMcp();
+ builder.AddRemoteJsonConnector();
+ builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 16 * 1024);
+-builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
++var navigationProfileOutput = Environment.GetEnvironmentVariable("FIGVAM_NAVIGATION_PROFILE_OUTPUT");
++builder.Services.AddControllers(options =>
++{
++    if (navigationProfileOutput is not null) options.Filters.Add(new FigVam.Server.NavigationBaselineOutputFilter());
++}).ConfigureApiBehaviorOptions(options =>
+ {
+     options.SuppressMapClientErrors = true;
+     options.InvalidModelStateResponseFactory = _ => new BadRequestObjectResult(ApiErrors.Create(400));
+@@ -112,6 +116,8 @@ builder.Services.AddRateLimiter(options =>
+     options.RejectionStatusCode = 429;
+ });
+ var app = builder.Build();
++if (navigationProfileOutput is not null)
++    app.UseMiddleware<FigVam.Server.NavigationBaselineProfileMiddleware>(navigationProfileOutput);
+ var googleMode = builder.Configuration["Authentication:Mode"] == "Google";
+ app.UseExceptionHandler(handler => handler.Run(async context =>
+ {
+diff --git a/src/FigVam.Web/src/canvas/visual-screen.ts b/src/FigVam.Web/src/canvas/visual-screen.ts
+index 9b087ac..240ea05 100644
+--- a/src/FigVam.Web/src/canvas/visual-screen.ts
++++ b/src/FigVam.Web/src/canvas/visual-screen.ts
+@@ -475,6 +475,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
+         const read=reads.get(key);if(!read)throw new Error('Missing screen read');return read;
+       }));
+       if (!current()) return;
++      window.dispatchEvent(new CustomEvent('figvam-navigation-profile-data-ready', { detail: { screens, preview: previewMode } }));
+       const diagnostics = new Set<string>(), content = document.createDocumentFragment();
+       let shown = false;
+       for (const [index, model] of models.entries()) {

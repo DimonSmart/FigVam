@@ -21,6 +21,8 @@ test('TabControl renders custom headers and switches without document mutations'
   await post('/api/v1/documents',{documentId,name:'TabControl E2E'});
   await command('add-page',{pageId});
   await command('add-screen',{pageId,screenId,dimensions:{width:800,height:500}});
+  const otherScreenId=randomUUID();
+  await command('add-screen',{pageId,screenId:otherScreenId,dimensions:{width:800,height:500}});
   await command('add-node',{nodeId:controlId,parentId:screenId,kind:'TabControl'});
   const data=await read('nodes/'+controlId+'?fields=tabControl');
   const config=data.items[0].tabControl;
@@ -34,12 +36,18 @@ test('TabControl renders custom headers and switches without document mutations'
   await page.goto('/documents/'+documentId);
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
-  await page.locator('#screens button.screen-select').first().click();
+  const screenButton=id=>page.locator(`#screens .screen-select[data-screen-id="${id}"]`);
+  await screenButton(screenId).click();
   const design=page.locator('#screen-boundary');
   await expect(design.locator(visual(controlId)).getByRole('tab')).toHaveCount(3);
   await expect(design.locator(visual(first.contentNodeId))).toHaveCount(1);
-  // Design can inspect disabled content; Preview cannot select it.
-  await design.getByRole('tab',{name:second.title,exact:true}).evaluate(el=>el.click());
+  await screenButton(otherScreenId).click();
+  await expect(design.locator(visual(controlId))).toHaveCount(0);
+  await screenButton(screenId).click();
+  await expect(design.locator(visual(first.contentNodeId))).toHaveCount(1);
+  // Design can inspect disabled content after returning, using the tab's keyboard controls.
+  await design.getByRole('tab',{name:first.title,exact:true}).press('ArrowRight');
+  await expect(design.getByRole('tab',{name:second.title,exact:true})).toHaveAttribute('aria-selected','true');
   await expect(design.locator(visual(second.contentNodeId))).toHaveCount(1);
   await page.getByRole('button',{name:'Preview',exact:true}).click();
   const preview=page.locator('#preview-viewport [data-preview-screen="'+screenId+'"]');

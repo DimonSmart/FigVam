@@ -33,7 +33,12 @@ test('NumericInput uses a user-defined component and independent role interactio
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
   await page.locator('#screens button.screen-select').first().click();
   const design=page.locator('#screen-boundary').locator(visual(owner));
-  await expect(design.locator('[data-control-part="Increment"]')).toHaveCount(1);
+  const designIncrement = design.locator('[data-control-part="Increment"]');
+  await expect(designIncrement).toHaveCount(1);
+  const projectedId = await designIncrement.getAttribute('data-visual-node');
+  expect(projectedId).toBeTruthy();
+  await expect(page.locator(`#layers [data-id="${owner}"]`)).toBeVisible();
+  await expect(page.locator(`#layers [data-id="${projectedId}"]`)).toHaveCount(0);
   await expect(design.locator('[data-control-part="Increment"] > .visual-surface')).toHaveCSS('border-radius','50%');
   await page.getByRole('button',{name:'Preview',exact:true}).click();
   const preview=page.locator('#preview-viewport [data-preview-screen="'+screenId+'"]');

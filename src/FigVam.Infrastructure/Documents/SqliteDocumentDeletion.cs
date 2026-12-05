@@ -57,6 +57,7 @@ public sealed partial class SqliteDocumentJournal : IDocumentDeletionJournal
             command.ExecuteNonQuery();
             cancellationToken.ThrowIfCancellationRequested();
             transaction.Commit();
+            if (result.Accepted) readStates.RemoveDocument(request.DocumentId);
             return result;
         }, cancellationToken);
 }

@@ -117,6 +117,55 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public void TabProjectionDoesNotRescanDocumentNodesForEachHeader()
+    {
+        var firstScreen = Guid.NewGuid();
+        var secondScreen = Guid.NewGuid();
+        var firstTabControl = Guid.NewGuid();
+        var otherTabControls = Enumerable.Range(0, 3).Select(_ => Guid.NewGuid()).ToArray();
+        var numericInput = Guid.NewGuid();
+        var document = new DocumentStructure(Guid.NewGuid(), [],
+            [new(firstScreen, [], new(800, 600)), new(secondScreen, [], new(800, 600))], []);
+        document = DocumentStructureEditor.AddNode(document, firstScreen, firstTabControl, "TabControl");
+        foreach (var id in otherTabControls)
+            document = DocumentStructureEditor.AddNode(document, secondScreen, id, "TabControl");
+        document = DocumentStructureEditor.AddNode(document, secondScreen, numericInput, "NumericInput");
+
+        var first = Expand(firstScreen, [firstTabControl]);
+        var second = Expand(secondScreen, otherTabControls);
+        Assert.Equal(first.NodePasses, second.NodePasses);
+        Assert.Contains(second.Projection.Nodes, node =>
+            node.NumericPart is { Role: "ValueEditor" } part && part.ControlId == numericInput);
+
+        (DocumentStructure Projection, int NodePasses) Expand(Guid screen, Guid[] tabControls)
+        {
+            var nodes = new EnumeratedNodes(document.Nodes);
+            var diagnostics = new List<LayoutDiagnostic>();
+            var projected = PreviewTreeProjection.Expand(document with { Nodes = nodes }, screen,
+                new VisualNodeProfile(), null, TokenTheme.Light, diagnostics, expandComponents: false);
+            Assert.Empty(diagnostics);
+            foreach (var control in tabControls)
+                Assert.Single(projected.Nodes, node => node.TabHeader is { Selected: true } header && header.ControlId == control);
+            return (projected, nodes.Passes);
+        }
+    }
+
+    private sealed class EnumeratedNodes(IReadOnlyList<NodeStructure> nodes) : IReadOnlyList<NodeStructure>
+    {
+        public int Passes { get; private set; }
+        public int Count => nodes.Count;
+        public NodeStructure this[int index] => nodes[index];
+
+        public IEnumerator<NodeStructure> GetEnumerator()
+        {
+            Passes++;
+            return nodes.GetEnumerator();
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
     public async Task SessionUsesOneAuthorizedRevisionAndNeverMutatesTheDocument()
     {
         var f = new Fixture();

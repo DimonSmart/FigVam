@@ -20,13 +20,13 @@ public static class ScreenVariantEditor
 public static class ScreenVariantValidator
 {
     public static IReadOnlyList<StructureError> Validate(DocumentStructure document, ScreenStructure screen, INodeProfile profile) =>
-        Validate(document, screen, profile, new DesignTokenResolver(document.Tokens));
+        Validate(document, screen, profile, new DesignTokenResolver(document.Tokens),
+            document.Nodes.DistinctBy(node => node.Id).ToDictionary(node => node.Id));
 
     internal static IReadOnlyList<StructureError> Validate(DocumentStructure document, ScreenStructure screen, INodeProfile profile,
-        DesignTokenResolver tokens)
+        DesignTokenResolver tokens, IReadOnlyDictionary<Guid, NodeStructure> nodes)
     {
         var errors = new List<StructureError>();
-        var nodes = document.Nodes.GroupBy(n => n.Id).ToDictionary(g => g.Key, g => g.First());
         var reachable = new HashSet<Guid>();
         var pending = new Stack<Guid>(screen.ChildIds);
         while (pending.TryPop(out var id))

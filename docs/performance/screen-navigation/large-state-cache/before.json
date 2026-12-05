@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 1,
+  "startedAt": "2026-12-04T18:11:52.771Z",
+  "status": "failed",
+  "baseline": "90fc72ddfbb0a95e4c63272089d46dc6f3ab8898",
+  "environment": {
+    "browser": "159.0.8154.6",
+    "playwright": "1.65.1",
+    "node": "v22.22.0",
+    "dotnetRuntimes": [
+      "Microsoft.AspNetCore.App 7.0.20",
+      "Microsoft.AspNetCore.App 8.0.34",
+      "Microsoft.AspNetCore.App 9.0.23",
+      "Microsoft.AspNetCore.App 10.0.8",
+      "Microsoft.AspNetCore.App 10.0.15",
+      "Microsoft.AspNetCore.App 11.0.0",
+      "Microsoft.NETCore.App 6.0.10",
+      "Microsoft.NETCore.App 6.0.12",
+      "Microsoft.NETCore.App 6.0.15",
+      "Microsoft.NETCore.App 6.0.36",
+      "Microsoft.NETCore.App 7.0.20",
+      "Microsoft.NETCore.App 8.0.34",
+      "Microsoft.NETCore.App 9.0.6",
+      "Microsoft.NETCore.App 9.0.23",
+      "Microsoft.NETCore.App 10.0.8",
+      "Microsoft.NETCore.App 10.0.15",
+      "Microsoft.NETCore.App 11.0.0",
+      "Microsoft.WindowsDesktop.App 6.0.10",
+      "Microsoft.WindowsDesktop.App 6.0.15",
+      "Microsoft.WindowsDesktop.App 6.0.36",
+      "Microsoft.WindowsDesktop.App 7.0.20",
+      "Microsoft.WindowsDesktop.App 8.0.34",
+      "Microsoft.WindowsDesktop.App 9.0.23",
+      "Microsoft.WindowsDesktop.App 10.0.8",
+      "Microsoft.WindowsDesktop.App 10.0.15",
+      "Microsoft.WindowsDesktop.App 11.0.0"
+    ],
+    "os": "win32",
+    "osRelease": "10.0.26200",
+    "arch": "x64",
+    "cpu": "Intel(R) Xeon(R) E-2176M  CPU @ 2.70GHz",
+    "logicalCPUs": 12,
+    "ramBytes": 68512235520,
+    "viewport": {
+      "width": 1500,
+      "height": 1000
+    },
+    "revision": "90fc72ddfbb0a95e4c63272089d46dc6f3ab8898",
+    "serverHash": "4d955864acb086c6340f9d5722285052dd7bc540906fce25b21047b664a601c9",
+    "assemblyHashes": {
+      "FigVam.Application.dll": "99ad08c105e9efda80a95fcc104f3a9af4e876c666d4ccaa1a70b1c42a4db158",
+      "FigVam.Domain.dll": "1384202227acb7b2c9574c99d06cb5b284e6bc0bf84eb8489d5ad4983e0fa1ca",
+      "FigVam.Infrastructure.dll": "76c8c6bf65ceefc4204e80545b2d71715c1ab82880ce7daa98be6ef5be4aa657",
+      "FigVam.Server.dll": "4d955864acb086c6340f9d5722285052dd7bc540906fce25b21047b664a601c9",
+      "FigVam.ServiceDefaults.dll": "32b28a558c4ece34cd6084dc166072dcdd6af1c685e62bcb49ac85f5b7640bf1"
+    },
+    "frontendHashes": {
+      "editor-shell.css": "e8aca1a08a1048d2ad7707a5d9f4dac37b1482a005c321d07fef8ffbd5cfc836",
+      "editor.css": "3c16ffd69aa33cee460ae71f8d1faf2d0174df8692e41c957c9d59b393224f97",
+      "editor.js": "53cf7e9da5bf4b393e4e1cc58125ab0f4a99c84bf2ed4997db9000f3dbbafe55",
+      "figvam-chunk-C6EFuUnV.js": "10c4468e5486d7f2d49e544b6042a47e50bb448e3f428408c2b726ffb0494d8a",
+      "headless-preview.js": "76e44fccbcc3cb88e87c8fcbacdb5e16bc0364f559438bb4553cb50c87ca3861",
+      "home.css": "bd94844a28acfdd4552f8b9b05bbe143c88cfd611e9b9d3b254a80b9ef5bf358",
+      "index.html": "a9a5ae5c29ce27279c6cc3526b1fafae4c92c35c1319c806f33f06d8fa98c970",
+      "render.html": "3a7e19fdbdf6a1f8cd553b2d8772e509110178ff7a777db4c8fcac2b9802f8fe"
+    },
+    "build": "Release / production frontend",
+    "hostEnvironment": "Development / loopback local authentication",
+    "readPermitLimit": "10000",
+    "headless": true,
+    "seed": 5397,
+    "warmups": 0,
+    "iterations": 1,
+    "startIteration": 1,
+    "timeoutMs": 45000,
+    "smoke": true,
+    "demo": false,
+    "profile": false,
+    "heapCheckpoints": false,
+    "backendProcessSampling": "System.Diagnostics.Process"
+  },
+  "unavailable": {
+    "mainDataReadyMs": "No browser-observable boundary for all primary data independent of UI readiness",
+    "criticalPathHttpRequestCount": "Request timing does not expose application dependencies",
+    "backendRecoverCount": "Requires server instrumentation",
+    "backendFullDeserializationCount": "Requires server instrumentation",
+    "backendFullValidationCount": "Requires server instrumentation",
+    "backendAssetHashCountAndBytes": "Requires server instrumentation",
+    "backendDocumentIndexCount": "Requires server instrumentation",
+    "backendLayoutCount": "Requires server instrumentation"
+  },
+  "series": [
+    {
+      "fixture": {
+        "shape": {
+          "name": "large",
+          "pages": 50,
+          "screensPerPage": 2,
+          "nodesPerScreen": 500,
+          "depth": 5
+        },
+        "documentId": "69742cf7-8b4b-2ba3-5026-2f5ba91744f2",
+        "revision": 2,
+        "owner": "local-developer",
+        "stateSha256": "cae75dd522057bd91221e7f89b97ce4f5e5837b2ecc92134eee413effc489b97",
+        "historySha256": "9f48888f9e93febee7c59deb7e36d3f37b7b89ff3d0049ea13abe7af686e2b08",
+        "manifestSha256": "dda378d379a74a8140243d5a9fa58dbdf575966444e36dc57ddcb2d1cda75349",
+        "databaseSha256": "a55d34dab097a64d40fa1d23765e1ddeea46f641fef85df332933738a6eb9642"
+      },
+      "scenario": "01",
+      "name": "Первое открытие документа",
+      "mode": "cold",
+      "samples": [],
+      "summary": {
+        "wallMs": null,
+        "editConfirmedMs": null,
+        "backend": {
+          "processCpuMs": null,
+          "workingSetBytes": null,
+          "privateBytes": null
+        },
+        "totals": {
+          "readyMs": null,
+          "httpRequestCount": null,
+          "transferBytes": null,
+          "longTaskCount": null,
+          "rendererTaskCpuMs": null
+        },
+        "byStep": {}
+      }
+    }
+  ],
+  "error": "open for Dashboard 01 failed: page.waitForFunction: Timeout 45000ms exceeded.\n{\"observer\":{\"target\":{\"pageId\":\"8f16f137-ffb8-0cbb-1eb4-68ca4787813e\",\"screenId\":\"516e25de-94bc-4f94-b4b0-414fe9d5d204\",\"name\":\"Dashboard 01\",\"type\":\"Dashboard\",\"probeNodeId\":\"3b28ab4e-6ee7-89c2-1f86-e1c14fc0272a\",\"numericInputId\":\"d7a0f08d-5b78-9626-a83e-6ebc8ccd0872\",\"tabControlId\":\"02a80fc1-edfa-3d82-5b6f-c6fe6154b368\",\"datasetId\":\"3042c131-bbae-bac0-4f0a-5d5a1fcbb017\",\"variantId\":\"8e01f677-f0f1-ec0c-3f31-1c9a66ad9d4e\",\"sourceNodes\":500,\"treeDepth\":5,\"images\":2},\"actions\":[\"a[data-navigation][href=\\\"/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2\\\"]\"],\"text\":\"Dashboard 01\",\"preview\":false,\"images\":false,\"clicks\":[1135.300000011921],\"displayFrames\":0},\"designStatus\":\"\",\"previewStatus\":\"\",\"designNodes\":0}\nRecent HTTP requests: [{\"method\":\"GET\",\"path\":\"/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2\",\"query\":{\"fields\":\"name\"},\"resourceType\":\"fetch\",\"startMs\":49.903699999999844,\"state\":\"pending\"}]",
+  "finishedAt": "2026-12-04T18:12:40.435Z"
+}

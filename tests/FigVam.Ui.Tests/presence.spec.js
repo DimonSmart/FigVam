@@ -15,7 +15,7 @@ test('publishes changes, recovers and removes expired participants', async ({ pa
     else await route.fulfill({ json: { code: 'PRESENCE', participants } });
   });
   const nodeId = randomUUID();
-  await page.route('**/children/**', route => fulfillLayerPage(route, [{ id: nodeId, name: 'Layer', kind: 'FixtureLeaf', childCount: 0 }]));
+  await page.route('**/nodes?*', route => fulfillLayerPage(route, [{ id: nodeId, name: 'Layer', kind: 'FixtureLeaf', childCount: 0 }]));
   await open(page, id);
   await expect(page.locator('#presence-list')).toContainText('Другой');
   await page.locator('#screens button.screen-select').click();

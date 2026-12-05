@@ -77,25 +77,26 @@ test('five open editors converge within the five-stream actor limit', async ({ p
 
 test('refreshes the expanded layer tree and selected object, then clears a remotely deleted page', async ({ page, context, request }) => {
   const id = await create(request, 'Layers'), pageId = randomUUID(), screenId = randomUUID();
+  // Install the revision-dependent fixture before the editor caches its first layer snapshot.
+  await page.route('**/nodes?*', async route => {
+    const url = new URL(route.request().url());
+    const items = [
+      { id: 'root', name: 'Fixture group', kind: 'FixtureContainer', childCount: 1 },
+      { id: 'child', parentId: 'root', name: Number(url.searchParams.get('revision')) >= 3 ? 'Updated fixture' : 'Original fixture', kind: 'FixtureLeaf', childCount: 0 }
+    ];
+    await fulfillLayerPage(route, items);
+  });
   await open(page, id);
   await command(page, 'add-page', { pageId });
   await command(page, 'add-screen', { pageId, screenId, dimensions: { width: 640, height: 480 } });
   const other = await context.newPage(); await open(other, id);
-  // Synthetic read-only layer fixture: production's unverified profile permits no node kinds.
-  await page.route('**/children/**', async route => {
-    const url = new URL(route.request().url()), parent = url.pathname.split('/').at(-1);
-    const items = parent === screenId
-      ? [{ id: 'root', name: 'Fixture group', kind: 'FixtureContainer', childCount: 1 }]
-      : [{ id: 'child', name: Number(url.searchParams.get('revision')) >= 3 ? 'Updated fixture' : 'Original fixture', kind: 'FixtureLeaf', childCount: 0 }];
-    await fulfillLayerPage(route, items);
-  });
   await expect(page.locator('#screens button.screen-select')).toHaveCount(1);
   await expect(page.locator('#screens button.screen-select')).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Обновить страницы' }).click();
   await page.locator('#layers [data-id=root] .layer-label').click();
   await page.locator('#layers [data-id=child] .layer-label').click();
   await expect(page.locator('#inspector-selection')).toContainText('Original fixture');
   await command(other, 'rename-page', { pageId, name: 'Remote rename' });
+  await expect(page.locator('#layers [data-id=child] .layer-name')).toHaveText('Updated fixture');
   await expect(page.locator('#layers [data-id=child]')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#inspector-selection')).toContainText('Updated fixture');
   await expect(page.locator('#layers [data-id=root]')).toHaveAttribute('aria-expanded', 'true');

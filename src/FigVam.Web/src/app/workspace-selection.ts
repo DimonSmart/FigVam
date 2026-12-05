@@ -8,9 +8,25 @@ export function createWorkspaceSelection() {
   let pages: PageItem[] = [], screens: ScreenItem[] = [];
   let expanded = true;
   let loading = true;
+  let navigation = new AbortController();
+  let screensRevision: number | null = null;
+  const pageScreens = new Map<string, ScreenItem[]>();
   let pageDraft: RenameDraft | null = null, screenDraft: RenameDraft | null = null;
   function clearDrafts() { pageDraft = screenDraft = null; }
-  function reset() { page = screen = null; pages = []; screens = []; expanded = true; loading = true; clearDrafts(); }
+  function cancelNavigation() { navigation.abort(); navigation = new AbortController(); }
+  function reset() {
+    cancelNavigation(); pageScreens.clear(); screensRevision = null;
+    page = screen = null; pages = []; screens = []; expanded = true; loading = true; clearDrafts();
+  }
+  function rememberScreens(id: string, revision: number, items: ScreenItem[]) {
+    if (screensRevision !== revision) { pageScreens.clear(); screensRevision = revision; }
+    pageScreens.delete(id);
+    if (pageScreens.size === 8) {
+      const oldest = pageScreens.keys().next().value;
+      if (oldest !== undefined) pageScreens.delete(oldest);
+    }
+    pageScreens.set(id, items);
+  }
   return {
     get selectedPage() { return page; },
     get selectedScreen() { return screen; },
@@ -19,11 +35,19 @@ export function createWorkspaceSelection() {
     get loading() { return loading; },
     get expanded() { return expanded; },
     get activeScreen() { return screens.find(item => item.id === screen); },
+    get navigationSignal() { return navigation.signal; },
+    cancelNavigation,
     reset,
     togglePage() { expanded = !expanded; },
-    selectPage(id: string) { page = id; screen = null; screens = []; expanded = true; loading = true; },
-    selectScreen(id: string) { screen = id; },
+    selectPage(id: string) { cancelNavigation(); page = id; screen = null; screens = []; expanded = true; loading = true; },
+    selectScreen(id: string) { cancelNavigation(); screen = id; },
+    cachedScreens(id: string, revision: number) { return screensRevision === revision ? pageScreens.get(id) : undefined; },
+    acceptPageScreens(id: string, revision: number, items: ScreenItem[]) {
+      rememberScreens(id, revision, items);
+      screens = items; screen = items[0]?.id ?? null; loading = false;
+    },
     selectAfterCommand(nextPage?: string | null, nextScreen?: string) {
+      if ((nextPage !== undefined && nextPage !== page) || (nextScreen && nextScreen !== screen)) cancelNavigation();
       if (nextPage !== undefined && nextPage !== page) { page = nextPage; screen = null; screens = []; loading = true; }
       if (nextScreen) screen = nextScreen;
     },
@@ -46,6 +70,7 @@ export function createWorkspaceSelection() {
       if (next.page !== page) expanded = true;
       page = next.page; screen = next.screen; loading = false;
       pages = structure.pages.items; screens = structure.screens.items;
+      if (page !== null) rememberScreens(page, structure.revision, screens);
       return { pagesChanged, screensChanged };
     }
   };

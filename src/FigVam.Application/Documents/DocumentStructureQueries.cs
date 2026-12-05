@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using System.Collections.ObjectModel;
 using FigVam.Domain.Documents;
 using FigVam.Domain.Components;
 using FigVam.Domain.Layout;
@@ -11,7 +12,20 @@ public interface IDocumentStateReader
     Task<DocumentStateReadResult> ReadAsync(Guid documentId, long? revision, CancellationToken cancellationToken = default);
 }
 
-public sealed record DocumentStateReadResult(string Code, DocumentState? State = null);
+public sealed class DocumentStateReadResult(string code, DocumentState? state = null)
+{
+    private readonly Lazy<DocumentReadModel>? model =
+        state is null ? null : new(() => new DocumentReadModel(state.Document));
+
+    public string Code { get; } = code;
+    public DocumentState? State { get; } = state;
+    public DocumentReadModel? Model => model?.Value;
+    internal bool IsValidatedImmutableRevision { get; private init; }
+
+    // The reader has validated the document and made the state immutable before sharing it.
+    public static DocumentStateReadResult FromValidatedImmutableRevision(DocumentState state) =>
+        new("OK", state) { IsValidatedImmutableRevision = true };
+}
 
 public sealed record StructureQuery(string Resource, Guid? ObjectId = null, int Offset = 0, int Limit = 50,
     int Depth = 0, string? Fields = null, Guid? ScreenId = null, string? Kind = null, string? SemanticKey = null, string? NamePrefix = null, long? Revision = null, int? MaxDepth = null, bool IncludeResolvedProperties = false, TokenTheme Theme = TokenTheme.Light);
@@ -73,6 +87,8 @@ public interface IDocumentStructureQueries
 
 public sealed class DocumentStructureQueries(IDocumentAuthorization authorization, IDocumentStateReader reader, INodeProfile profile) : IDocumentStructureQueries
 {
+    private readonly ScreenLayoutCache layoutCache = new();
+
     public async Task<ScreenLayoutQueryResult> ReadScreenLayoutAsync(Guid documentId, ScreenLayoutQuery query, DocumentActor actor,
         CancellationToken cancellationToken = default)
     {
@@ -94,13 +110,21 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         if (!ControlPartStateOverride.ValidList(query.SemanticPartStates)) return new("INVALID_QUERY");
         var read = await reader.ReadAsync(documentId, query.Revision, cancellationToken);
         if (read.State is not { } state) return new(read.Code);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        var document = state.Document;
+        var result = await layoutCache.GetOrCalculate(documentId, state.Revision, query,
+            () => CalculateScreenLayout(state.Document, read.Model!.ScreensById.GetValueOrDefault(query.ScreenId), query))
+            .WaitAsync(cancellationToken);
+        return new(result.Code, result.Layout?.Page(documentId, state.Revision, query));
+    }
+
+    private ScreenLayoutCalculation CalculateScreenLayout(DocumentStructure document, ScreenStructure? screen, ScreenLayoutQuery query)
+    {
         var diagnostics = new List<LayoutDiagnostic>();
         var overrides = new Dictionary<Guid, Dictionary<string, NodePropertyValue>>();
         // Resolve styles for base and variants; do not mutate the persisted document.
         {
-            if (document.Screens.FirstOrDefault(screen => screen.Id == query.ScreenId) is not { } screen)
+            if (screen is null)
                 return new("SCREEN_NOT_FOUND");
             var variant = screen.Variants.FirstOrDefault(item => item.Id == query.VariantId);
             if (query.VariantId is not null && variant is null) return new("SCREEN_VARIANT_NOT_FOUND");
@@ -167,21 +191,37 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         }
         var layout = DocumentScreenLayout.Calculate(document, query.ScreenId, profile, query.Viewport, query.Theme, projectControls: renderNodes is null);
         if (layout.Diagnostics is [{ Code: "SCREEN_NOT_FOUND" }]) return new("SCREEN_NOT_FOUND");
-        var boxes = layout.Boxes.Skip(query.Offset).Take(query.Limit).ToArray();
-        return new("OK", new(documentId, state.Revision, query.ScreenId, boxes,
-            [.. layout.Diagnostics, .. diagnostics], query.Offset, query.Limit, layout.Boxes.Count,
-            boxes.Where(box => overrides.ContainsKey(box.ObjectId))
-                .Select(box => new ScreenLayoutOverride(box.ObjectId, overrides[box.ObjectId])).ToArray(),
-            renderNodes is null ? null : boxes.Where(box => renderNodes.ContainsKey(box.ObjectId)).Select(box =>
+        var rows = layout.Boxes.Select(box =>
+        {
+            var nodeId = box.ObjectId;
+            var effective = overrides.TryGetValue(nodeId, out var properties)
+                ? new ScreenLayoutOverride(nodeId, new ReadOnlyDictionary<string, NodePropertyValue>(properties))
+                : null;
+            StructureItem? renderNode = null;
+            if (renderNodes?.TryGetValue(nodeId, out var node) == true)
             {
-                var node = renderNodes[box.ObjectId];
-                return new StructureItem(node.Id, "node", Kind: node.Kind, Properties: node.Properties,
+                var tab = node.TabControl;
+                renderNode = new(node.Id, "node", Kind: node.Kind, Properties: node.Properties,
                     ChildCount: node.ChildIds.Count, Name: node.Name, ParentId: renderParents![node.Id],
-                    CanContainChildren: profile.CanContainChildren(node.Kind), TabControl: node.TabControl, TabHeader: node.TabHeader,
-                    TemplateVisual: node.TemplateVisual ? true : null, TabHeaderPanel: node.TabHeaderPanel ? true : null, ControlTemplate: node.ControlTemplate,
-                    NumericPart: node.NumericPart, NumericTemplateOwner: node.NumericTemplateOwner ? true : null);
-            }).ToArray()));
+                    CanContainChildren: profile.CanContainChildren(node.Kind),
+                    TabControl: tab is null ? null : tab with { Tabs = Array.AsReadOnly(tab.Tabs.ToArray()) }, TabHeader: node.TabHeader,
+                    TemplateVisual: node.TemplateVisual ? true : null, TabHeaderPanel: node.TabHeaderPanel ? true : null,
+                    ControlTemplate: node.ControlTemplate, NumericPart: node.NumericPart,
+                    NumericTemplateOwner: node.NumericTemplateOwner ? true : null);
+            }
+            return new ScreenLayoutRow(box with
+            {
+                GridColumnBounds = Freeze(box.GridColumnBounds),
+                GridRowBounds = Freeze(box.GridRowBounds),
+                GridColumnFillResize = Freeze(box.GridColumnFillResize),
+                GridRowFillResize = Freeze(box.GridRowFillResize)
+            }, effective, renderNode);
+        }).ToArray();
+        return new("OK", new(rows, Array.AsReadOnly(layout.Diagnostics.Concat(diagnostics).ToArray()), renderNodes is not null));
     }
+
+    private static IReadOnlyList<T>? Freeze<T>(IReadOnlyList<T>? values) =>
+        values is null ? null : Array.AsReadOnly(values.ToArray());
 
     public async Task<DocumentProfileQueryResult> ReadProfileAsync(Guid documentId, long? revision, DocumentActor actor,
         CancellationToken cancellationToken = default)
@@ -212,18 +252,10 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         var doc = state.Document;
         if (PortableUiProfileResolver.Resolve(doc.Profile, profile, out var selected) is { } invalid)
             return new(invalid.Code);
-        var nodes = doc.Nodes.ToDictionary(n => n.Id);
-        var screens = doc.Screens.ToDictionary(s => s.Id);
-        IEnumerable<Guid> Descendants(Guid screenId)
-        {
-            var pending = new Stack<(Guid Id, int Depth)>(screens[screenId].ChildIds.Reverse().Select(id => (id, 1)));
-            while (pending.TryPop(out var item))
-            {
-                yield return item.Id;
-                if (query.MaxDepth is null || item.Depth < query.MaxDepth)
-                    foreach (var child in nodes[item.Id].ChildIds.Reverse()) pending.Push((child, item.Depth + 1));
-            }
-        }
+        var model = read.Model!;
+        var nodes = model.NodesById;
+        var screens = model.ScreensById;
+        var pages = model.PagesById;
         if (query.ScreenId is { } screen && !screens.ContainsKey(screen)) return new("SCREEN_NOT_FOUND");
         bool Matches(NodeStructure n) => (query.Kind is null || n.Kind == query.Kind) &&
             (query.SemanticKey is null || n.SemanticKey == query.SemanticKey) &&
@@ -233,14 +265,18 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         {
             case "document": items = [(doc.Id, "document")]; break;
             case "pages": items = doc.Pages.Select(p => (p.Id, "page")); break;
-            case "page": if (!doc.Pages.Any(p => p.Id == query.ObjectId)) return new("PAGE_NOT_FOUND"); items = [(query.ObjectId!.Value, "page")]; break;
+            case "page": if (query.ObjectId is not { } pageId || !pages.ContainsKey(pageId)) return new("PAGE_NOT_FOUND"); items = [(pageId, "page")]; break;
             case "page-screens":
-                var page = doc.Pages.FirstOrDefault(p => p.Id == query.ObjectId);
-                if (page is null) return new("PAGE_NOT_FOUND");
+                if (query.ObjectId is not { } parentPageId || !pages.TryGetValue(parentPageId, out var page)) return new("PAGE_NOT_FOUND");
                 items = page.ScreenIds.Select(id => (id, "screen")); break;
             case "screens": items = doc.Screens.Select(s => (s.Id, "screen")); break;
             case "screen": if (!screens.ContainsKey(query.ObjectId!.Value)) return new("SCREEN_NOT_FOUND"); items = [(query.ObjectId.Value, "screen")]; break;
-            case "nodes": items = (query.ScreenId is { } sid ? Descendants(sid).Select(id => nodes[id]) : doc.Nodes).Where(Matches).Select(n => (n.Id, "node")); break;
+            case "nodes":
+                var candidates = query.ScreenId is { } sid
+                    ? model.NodesByScreenId[sid].Where(row => query.MaxDepth is null || row.Depth <= query.MaxDepth).Select(row => row.Node)
+                    : doc.Nodes;
+                items = candidates.Where(Matches).Select(n => (n.Id, "node"));
+                break;
             case "node": if (!nodes.ContainsKey(query.ObjectId!.Value)) return new("NODE_NOT_FOUND"); items = [(query.ObjectId.Value, "node")]; break;
             case "children":
                 if (screens.TryGetValue(query.ObjectId!.Value, out var s)) items = s.ChildIds.Select(id => (id, "node"));
@@ -249,20 +285,19 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 items = items.Where(x => Matches(nodes[x.Id])); break;
             default: return new("INVALID_QUERY");
         }
-        var all = items.ToArray();
-        var parents = fields.Contains("parentId")
-            ? doc.Screens.SelectMany(s => s.ChildIds.Select(id => (Child: id, Parent: s.Id)))
-                .Concat(doc.Nodes.SelectMany(n => n.ChildIds.Select(id => (Child: id, Parent: n.Id))))
-                .ToDictionary(pair => pair.Child, pair => pair.Parent)
-            : null;
+        var resultPage = new List<(Guid Id, string Type)>(query.Limit);
+        var total = 0;
+        foreach (var item in items)
+            if (total++ >= query.Offset && resultPage.Count < query.Limit)
+                resultPage.Add(item);
         // Expansion is bounded independently of tree width; use children pagination for larger trees.
-        var resultPage = all.Skip(query.Offset).Take(query.Limit).ToArray();
-        var budget = 100 - resultPage.Length;
+        var budget = 100 - resultPage.Count;
+        var includeParent = fields.Contains("parentId");
         var resolver = query.IncludeResolvedProperties ? new DesignStyleResolver(doc, selected!) : null;
         StructureItem Project((Guid Id, string Type) item, int depth)
         {
 
-            var ids = item.Type switch { "document" => doc.Pages.Select(p => p.Id).ToArray(), "page" => doc.Pages.First(p => p.Id == item.Id).ScreenIds.ToArray(), "screen" => screens[item.Id].ChildIds.ToArray(), _ => nodes[item.Id].ChildIds.ToArray() };
+            IReadOnlyList<Guid> ids = item.Type switch { "document" => model.PageIds, "page" => pages[item.Id].ScreenIds, "screen" => screens[item.Id].ChildIds, _ => nodes[item.Id].ChildIds };
             var childType = item.Type switch { "document" => "page", "page" => "screen", _ => "node" };
             IReadOnlyList<StructureItem>? children = null;
             if (depth > 0)
@@ -304,14 +339,14 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 if (bindingDiagnostics.Count != 0)
                     resolutionDiagnostics = [.. resolutionDiagnostics ?? [], .. bindingDiagnostics];
             }
-            return new(item.Id, item.Type, fields.Contains("kind") ? node?.Kind : null, fields.Contains("properties") ? node?.Properties : null, children, fields.Contains("childCount") ? ids.Length : null, children is not null && children.Count < ids.Length ? true : null, fields.Contains("name") ? (item.Type == "document" ? doc.Name : item.Type == "page" ? doc.Pages.First(p => p.Id == item.Id).Name : item.Type == "screen" ? screens[item.Id].Name : node?.Name) : null, fields.Contains("semanticKey") ? node?.SemanticKey : null, fields.Contains("dataBindings") ? node?.DataBindings : null, fields.Contains("repeater") ? node?.Repeater : null, fields.Contains("dimensions") && item.Type == "screen" ? screens[item.Id].Dimensions : null,
-                node is not null && parents?.TryGetValue(node.Id, out var parent) == true ? parent : null,
+            return new(item.Id, item.Type, fields.Contains("kind") ? node?.Kind : null, fields.Contains("properties") ? node?.Properties : null, children, fields.Contains("childCount") ? ids.Count : null, children is not null && children.Count < ids.Count ? true : null, fields.Contains("name") ? (item.Type == "document" ? doc.Name : item.Type == "page" ? pages[item.Id].Name : item.Type == "screen" ? screens[item.Id].Name : node?.Name) : null, fields.Contains("semanticKey") ? node?.SemanticKey : null, fields.Contains("dataBindings") ? node?.DataBindings : null, fields.Contains("repeater") ? node?.Repeater : null, fields.Contains("dimensions") && item.Type == "screen" ? screens[item.Id].Dimensions : null,
+                node is not null && includeParent && model.ParentByNodeId.TryGetValue(node.Id, out var parent) ? parent : null,
                 node is not null && fields.Contains("canContainChildren") ? selected!.CanContainChildren(node.Kind) : null, resolved, resolutionDiagnostics,
                 fields.Contains("guides") && item.Type == "screen" ? screens[item.Id].Guides : null,
                 TabControl: fields.Contains("tabControl") ? node?.TabControl : null,
                 ControlTemplate: fields.Contains("controlTemplate") ? node?.ControlTemplate : null);
         }
-        return new("OK", new(documentId, state.Revision, resultPage.Select(x => Project(x, query.Depth)).ToArray(), query.Offset, query.Limit, all.Length));
+        return new("OK", new(documentId, state.Revision, resultPage.Select(x => Project(x, query.Depth)).ToArray(), query.Offset, query.Limit, total));
     }
 }
 

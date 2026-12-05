@@ -1,0 +1,4729 @@
+{
+  "schemaVersion": 1,
+  "startedAt": "2026-12-04T19:31:54.063Z",
+  "status": "complete",
+  "baseline": "90fc72ddfbb0a95e4c63272089d46dc6f3ab8898",
+  "environment": {
+    "browser": "159.0.8154.6",
+    "playwright": "1.65.1",
+    "node": "v22.22.0",
+    "dotnetRuntimes": [
+      "Microsoft.AspNetCore.App 7.0.20",
+      "Microsoft.AspNetCore.App 8.0.34",
+      "Microsoft.AspNetCore.App 9.0.23",
+      "Microsoft.AspNetCore.App 10.0.8",
+      "Microsoft.AspNetCore.App 10.0.15",
+      "Microsoft.AspNetCore.App 11.0.0",
+      "Microsoft.NETCore.App 6.0.10",
+      "Microsoft.NETCore.App 6.0.12",
+      "Microsoft.NETCore.App 6.0.15",
+      "Microsoft.NETCore.App 6.0.36",
+      "Microsoft.NETCore.App 7.0.20",
+      "Microsoft.NETCore.App 8.0.34",
+      "Microsoft.NETCore.App 9.0.6",
+      "Microsoft.NETCore.App 9.0.23",
+      "Microsoft.NETCore.App 10.0.8",
+      "Microsoft.NETCore.App 10.0.15",
+      "Microsoft.NETCore.App 11.0.0",
+      "Microsoft.WindowsDesktop.App 6.0.10",
+      "Microsoft.WindowsDesktop.App 6.0.15",
+      "Microsoft.WindowsDesktop.App 6.0.36",
+      "Microsoft.WindowsDesktop.App 7.0.20",
+      "Microsoft.WindowsDesktop.App 8.0.34",
+      "Microsoft.WindowsDesktop.App 9.0.23",
+      "Microsoft.WindowsDesktop.App 10.0.8",
+      "Microsoft.WindowsDesktop.App 10.0.15",
+      "Microsoft.WindowsDesktop.App 11.0.0"
+    ],
+    "os": "win32",
+    "osRelease": "10.0.26200",
+    "arch": "x64",
+    "cpu": "Intel(R) Xeon(R) E-2176M  CPU @ 2.70GHz",
+    "logicalCPUs": 12,
+    "ramBytes": 68512235520,
+    "viewport": {
+      "width": 1500,
+      "height": 1000
+    },
+    "revision": "90fc72ddfbb0a95e4c63272089d46dc6f3ab8898",
+    "serverHash": "950c4901802f3727ae80fe40bd09d5bc1e86b4aceae9c7641e913460c0f2bda6",
+    "assemblyHashes": {
+      "FigVam.Application.dll": "9afe9eb3c1043e51ad2763896a740da6e934ff27d2b6903a483317fc544f2bea",
+      "FigVam.Domain.dll": "ce0065f53407cde7eb42e64867759fd316359a0db107221b56144c89fee47129",
+      "FigVam.Infrastructure.dll": "9a7ccff510d456ede7189051e766affcac0610272e7d81816af134e00c22efc5",
+      "FigVam.Server.dll": "950c4901802f3727ae80fe40bd09d5bc1e86b4aceae9c7641e913460c0f2bda6",
+      "FigVam.ServiceDefaults.dll": "32b28a558c4ece34cd6084dc166072dcdd6af1c685e62bcb49ac85f5b7640bf1"
+    },
+    "frontendHashes": {
+      "editor-shell.css": "e8aca1a08a1048d2ad7707a5d9f4dac37b1482a005c321d07fef8ffbd5cfc836",
+      "editor.css": "3c16ffd69aa33cee460ae71f8d1faf2d0174df8692e41c957c9d59b393224f97",
+      "editor.js": "53cf7e9da5bf4b393e4e1cc58125ab0f4a99c84bf2ed4997db9000f3dbbafe55",
+      "figvam-chunk-C6EFuUnV.js": "10c4468e5486d7f2d49e544b6042a47e50bb448e3f428408c2b726ffb0494d8a",
+      "headless-preview.js": "76e44fccbcc3cb88e87c8fcbacdb5e16bc0364f559438bb4553cb50c87ca3861",
+      "home.css": "bd94844a28acfdd4552f8b9b05bbe143c88cfd611e9b9d3b254a80b9ef5bf358",
+      "index.html": "a9a5ae5c29ce27279c6cc3526b1fafae4c92c35c1319c806f33f06d8fa98c970",
+      "render.html": "3a7e19fdbdf6a1f8cd553b2d8772e509110178ff7a777db4c8fcac2b9802f8fe"
+    },
+    "build": "Release / production frontend",
+    "hostEnvironment": "Development / loopback local authentication",
+    "readPermitLimit": "10000",
+    "headless": true,
+    "seed": 5397,
+    "warmups": 1,
+    "iterations": 12,
+    "startIteration": 1,
+    "timeoutMs": 45000,
+    "smoke": true,
+    "demo": false,
+    "profile": false,
+    "heapCheckpoints": true,
+    "backendProcessSampling": "System.Diagnostics.Process"
+  },
+  "unavailable": {
+    "mainDataReadyMs": "No browser-observable boundary for all primary data independent of UI readiness",
+    "criticalPathHttpRequestCount": "Request timing does not expose application dependencies",
+    "backendRecoverCount": "Requires server instrumentation",
+    "backendFullDeserializationCount": "Requires server instrumentation",
+    "backendFullValidationCount": "Requires server instrumentation",
+    "backendAssetHashCountAndBytes": "Requires server instrumentation",
+    "backendDocumentIndexCount": "Requires server instrumentation",
+    "backendLayoutCount": "Requires server instrumentation"
+  },
+  "series": [
+    {
+      "fixture": {
+        "shape": {
+          "name": "large",
+          "pages": 50,
+          "screensPerPage": 2,
+          "nodesPerScreen": 500,
+          "depth": 5
+        },
+        "documentId": "69742cf7-8b4b-2ba3-5026-2f5ba91744f2",
+        "revision": 2,
+        "owner": "local-developer",
+        "stateSha256": "cae75dd522057bd91221e7f89b97ce4f5e5837b2ecc92134eee413effc489b97",
+        "historySha256": "9f48888f9e93febee7c59deb7e36d3f37b7b89ff3d0049ea13abe7af686e2b08",
+        "manifestSha256": "dda378d379a74a8140243d5a9fa58dbdf575966444e36dc57ddcb2d1cda75349",
+        "databaseSha256": "a55d34dab097a64d40fa1d23765e1ddeea46f641fef85df332933738a6eb9642"
+      },
+      "scenario": "05",
+      "name": "Переключение A → B → A → B",
+      "mode": "warm",
+      "samples": [
+        {
+          "iteration": 1,
+          "wallMs": 1343.337300000001,
+          "backend": {
+            "processCpuMs": 1406.25,
+            "workingSetBytes": 471904256,
+            "privateBytes": 460967936
+          },
+          "totals": {
+            "readyMs": 358.0000000298023,
+            "httpRequestCount": 9,
+            "transferBytes": 5456,
+            "longTaskCount": 3,
+            "rendererTaskCpuMs": 435.9449999999998
+          },
+          "steps": [
+            {
+              "role": "firstB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 148.30000001192093,
+              "canvasHitTestableMs": 125.40000000596046,
+              "layersReadyMs": 125.40000000596046,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 148.30000001192093,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 7.700000017881393,
+                  "endMs": 22.30000001192093,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 8.200000017881393,
+                  "endMs": 22.600000023841858,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 21.80000001192093,
+                  "endMs": 37.10000002384186,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -2.0999999940395355,
+                  "durationMs": 125
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 172.9297000000006,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 198.07530000000042
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 173.0616000000009,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 198.54200000000128
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 173.13910000000033,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 198.5582000000013
+                }
+              ],
+              "readyFromFinalActionMs": 148.30000001192093,
+              "canvasInteractionVerifiedMs": 328.60000002384186,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 184.72599999999994,
+              "rendererJsHeapUsedBytes": 24697040,
+              "driverWindowMs": 375.1877999999997
+            },
+            {
+              "role": "returnA",
+              "target": {
+                "pageId": "8f16f137-ffb8-0cbb-1eb4-68ca4787813e",
+                "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                "probeNodeId": "3b28ab4e-6ee7-89c2-1f86-e1c14fc0272a",
+                "name": "Dashboard 01"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 84.5,
+              "canvasHitTestableMs": 76.39999997615814,
+              "layersReadyMs": 76.39999997615814,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 84.5,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "type": "fetch",
+                  "startMs": 5.799999982118607,
+                  "endMs": 15.399999976158142,
+                  "transferBytes": 661,
+                  "encodedBodyBytes": 361,
+                  "decodedBodyBytes": 361,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 6.399999976158142,
+                  "endMs": 17.19999998807907,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 17.799999982118607,
+                  "endMs": 26.19999998807907,
+                  "transferBytes": 644,
+                  "encodedBodyBytes": 344,
+                  "decodedBodyBytes": 344,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1764,
+              "longTasks": [
+                {
+                  "startMs": -2.4000000059604645,
+                  "durationMs": 78
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 123.64620000000104,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 134.21920000000136
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 123.69540000000052,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 134.2394000000004
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 123.73520000000099,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 134.2566999999999
+                }
+              ],
+              "readyFromFinalActionMs": 84.5,
+              "canvasInteractionVerifiedMs": 255.19999998807907,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 110.84300000000002,
+              "rendererJsHeapUsedBytes": 18701464,
+              "driverWindowMs": 302.4207999999999
+            },
+            {
+              "role": "repeatB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 125.2000000178814,
+              "canvasHitTestableMs": 109.5,
+              "layersReadyMs": 109.5,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 125.2000000178814,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 7.200000017881393,
+                  "endMs": 20.80000001192093,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 7.700000017881393,
+                  "endMs": 21,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 21.100000023841858,
+                  "endMs": 34.10000002384186,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -2,
+                  "durationMs": 110
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 153.65229999999974,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 170.51940000000104
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 153.804900000001,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 170.71919999999955
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 153.94200000000092,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 170.97069999999985
+                }
+              ],
+              "readyFromFinalActionMs": 125.2000000178814,
+              "canvasInteractionVerifiedMs": 255.80000001192093,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 140.37599999999983,
+              "rendererJsHeapUsedBytes": 26469456,
+              "driverWindowMs": 300.0041999999994
+            }
+          ]
+        },
+        {
+          "iteration": 2,
+          "wallMs": 1279.1775000000016,
+          "backend": {
+            "processCpuMs": 1375,
+            "workingSetBytes": 475750400,
+            "privateBytes": 461746176
+          },
+          "totals": {
+            "readyMs": 312.80000004172325,
+            "httpRequestCount": 9,
+            "transferBytes": 5456,
+            "longTaskCount": 3,
+            "rendererTaskCpuMs": 375.31800000000095
+          },
+          "steps": [
+            {
+              "role": "firstB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 140.10000002384186,
+              "canvasHitTestableMs": 120.7000000178814,
+              "layersReadyMs": 120.7000000178814,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 140.10000002384186,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 7.5,
+                  "endMs": 18.5,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 7.800000011920929,
+                  "endMs": 17.400000005960464,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 19.80000001192093,
+                  "endMs": 31.200000017881393,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -3.0999999940395355,
+                  "durationMs": 121
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 161.66399999999885,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 184.33169999999882
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 162.1930999999986,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 184.15219999999863
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 162.28489999999874,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 184.48719999999958
+                }
+              ],
+              "readyFromFinalActionMs": 140.10000002384186,
+              "canvasInteractionVerifiedMs": 322,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 166.44800000000038,
+              "rendererJsHeapUsedBytes": 20038628,
+              "driverWindowMs": 363.8935999999994
+            },
+            {
+              "role": "returnA",
+              "target": {
+                "pageId": "8f16f137-ffb8-0cbb-1eb4-68ca4787813e",
+                "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                "probeNodeId": "3b28ab4e-6ee7-89c2-1f86-e1c14fc0272a",
+                "name": "Dashboard 01"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 94.60000002384186,
+              "canvasHitTestableMs": 87.10000002384186,
+              "layersReadyMs": 87.10000002384186,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 94.60000002384186,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "type": "fetch",
+                  "startMs": 6.800000011920929,
+                  "endMs": 18.5,
+                  "transferBytes": 661,
+                  "encodedBodyBytes": 361,
+                  "decodedBodyBytes": 361,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 7.300000011920929,
+                  "endMs": 17.600000023841858,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 20.400000005960464,
+                  "endMs": 30.80000001192093,
+                  "transferBytes": 644,
+                  "encodedBodyBytes": 344,
+                  "decodedBodyBytes": 344,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1764,
+              "longTasks": [
+                {
+                  "startMs": -0.29999998211860657,
+                  "durationMs": 86
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 139.14970000000176,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 151.02070000000094
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 139.21660000000156,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 151.00610000000052
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 139.27050000000054,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 151.07490000000143
+                }
+              ],
+              "readyFromFinalActionMs": 94.60000002384186,
+              "canvasInteractionVerifiedMs": 253.90000000596046,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 115.62000000000027,
+              "rendererJsHeapUsedBytes": 21390576,
+              "driverWindowMs": 305.52579999999944
+            },
+            {
+              "role": "repeatB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 78.09999999403954,
+              "canvasHitTestableMs": 69.09999999403954,
+              "layersReadyMs": 69.09999999403954,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 78.09999999403954,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 3.9000000059604645,
+                  "endMs": 13.599999994039536,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 4.0999999940395355,
+                  "endMs": 13.400000005960464,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 13.799999982118607,
+                  "endMs": 21.5,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -0.20000001788139343,
+                  "durationMs": 68
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 109.92999999999847,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 123.06089999999858
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 109.97899999999936,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 123.04529999999977
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 110.01709999999912,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 123.07259999999951
+                }
+              ],
+              "readyFromFinalActionMs": 78.09999999403954,
+              "canvasInteractionVerifiedMs": 229.7999999821186,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 93.25000000000028,
+              "rendererJsHeapUsedBytes": 16681588,
+              "driverWindowMs": 270.84779999999955
+            }
+          ]
+        },
+        {
+          "iteration": 3,
+          "wallMs": 1272.8152999999984,
+          "backend": {
+            "processCpuMs": 1234.375,
+            "workingSetBytes": 478375936,
+            "privateBytes": 462536704
+          },
+          "totals": {
+            "readyMs": 319.90000000596046,
+            "httpRequestCount": 9,
+            "transferBytes": 5456,
+            "longTaskCount": 3,
+            "rendererTaskCpuMs": 437.56699999999955
+          },
+          "steps": [
+            {
+              "role": "firstB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 118.09999999403954,
+              "canvasHitTestableMs": 102.69999998807907,
+              "layersReadyMs": 102.69999998807907,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 118.09999999403954,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 7.199999988079071,
+                  "endMs": 19.69999998807907,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 7.5999999940395355,
+                  "endMs": 19.599999994039536,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 18.899999976158142,
+                  "endMs": 29.299999982118607,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -0.30000001192092896,
+                  "durationMs": 102
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 152.72190000000046,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 170.15569999999934
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 152.76729999999952,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 169.90049999999974
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 152.80249999999978,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 170.17360000000008
+                }
+              ],
+              "readyFromFinalActionMs": 118.09999999403954,
+              "canvasInteractionVerifiedMs": 264.5,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 145.63900000000007,
+              "rendererJsHeapUsedBytes": 31824020,
+              "driverWindowMs": 314.60310000000027
+            },
+            {
+              "role": "returnA",
+              "target": {
+                "pageId": "8f16f137-ffb8-0cbb-1eb4-68ca4787813e",
+                "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                "probeNodeId": "3b28ab4e-6ee7-89c2-1f86-e1c14fc0272a",
+                "name": "Dashboard 01"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 83.5,
+              "canvasHitTestableMs": 73.7999999821186,
+              "layersReadyMs": 73.7999999821186,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 83.5,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "type": "fetch",
+                  "startMs": 7.299999982118607,
+                  "endMs": 17.099999994039536,
+                  "transferBytes": 661,
+                  "encodedBodyBytes": 361,
+                  "decodedBodyBytes": 361,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 7.5999999940395355,
+                  "endMs": 16.899999976158142,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 18.19999998807907,
+                  "endMs": 28.399999976158142,
+                  "transferBytes": 644,
+                  "encodedBodyBytes": 344,
+                  "decodedBodyBytes": 344,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1764,
+              "longTasks": [
+                {
+                  "startMs": -0.20000001788139343,
+                  "durationMs": 73
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 106.52440000000024,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 119.26370000000134
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 106.56930000000102,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 119.2413000000015
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 106.60530000000108,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 119.28400000000147
+                }
+              ],
+              "readyFromFinalActionMs": 83.5,
+              "canvasInteractionVerifiedMs": 223.69999998807907,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 111.42099999999999,
+              "rendererJsHeapUsedBytes": 39272284,
+              "driverWindowMs": 256.0524000000005
+            },
+            {
+              "role": "repeatB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 118.30000001192093,
+              "canvasHitTestableMs": 103.40000000596046,
+              "layersReadyMs": 103.40000000596046,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 118.30000001192093,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 5.700000017881393,
+                  "endMs": 17.80000001192093,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 6.0999999940395355,
+                  "endMs": 17,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 17.599999994039536,
+                  "endMs": 29,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -0.29999998211860657,
+                  "durationMs": 102
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 149.88940000000002,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 167.72699999999895
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 149.96710000000166,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 167.70650000000023
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 150.02960000000166,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 167.7451000000001
+                }
+              ],
+              "readyFromFinalActionMs": 118.30000001192093,
+              "canvasInteractionVerifiedMs": 347.7000000178814,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 180.50699999999952,
+              "rendererJsHeapUsedBytes": 13772464,
+              "driverWindowMs": 393.95140000000174
+            }
+          ]
+        },
+        {
+          "iteration": 4,
+          "wallMs": 1128.5257999999994,
+          "backend": {
+            "processCpuMs": 1140.625,
+            "workingSetBytes": 480595968,
+            "privateBytes": 463769600
+          },
+          "totals": {
+            "readyMs": 298.0999999642372,
+            "httpRequestCount": 9,
+            "transferBytes": 5456,
+            "longTaskCount": 3,
+            "rendererTaskCpuMs": 380.34100000000046
+          },
+          "steps": [
+            {
+              "role": "firstB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 121.40000000596046,
+              "canvasHitTestableMs": 110.5,
+              "layersReadyMs": 110.5,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 121.40000000596046,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 15.099999994039536,
+                  "endMs": 27,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 15.5,
+                  "endMs": 25.900000005960464,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 28.69999998807907,
+                  "endMs": 38.900000005960464,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -1.800000011920929,
+                  "durationMs": 110
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 167.5581999999995,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 180.84809999999925
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 167.6392999999989,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 180.56660000000193
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 167.70000000000073,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 180.88580000000002
+                }
+              ],
+              "readyFromFinalActionMs": 121.40000000596046,
+              "canvasInteractionVerifiedMs": 246.19999998807907,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 163.18900000000002,
+              "rendererJsHeapUsedBytes": 28614628,
+              "driverWindowMs": 302.8617000000013
+            },
+            {
+              "role": "returnA",
+              "target": {
+                "pageId": "8f16f137-ffb8-0cbb-1eb4-68ca4787813e",
+                "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                "probeNodeId": "3b28ab4e-6ee7-89c2-1f86-e1c14fc0272a",
+                "name": "Dashboard 01"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 82.7999999821186,
+              "canvasHitTestableMs": 73.39999997615814,
+              "layersReadyMs": 73.39999997615814,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 82.7999999821186,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "type": "fetch",
+                  "startMs": 4.699999988079071,
+                  "endMs": 13.799999982118607,
+                  "transferBytes": 661,
+                  "encodedBodyBytes": 361,
+                  "decodedBodyBytes": 361,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 5,
+                  "endMs": 14.299999982118607,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 15.299999982118607,
+                  "endMs": 25,
+                  "transferBytes": 644,
+                  "encodedBodyBytes": 344,
+                  "decodedBodyBytes": 344,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1764,
+              "longTasks": [
+                {
+                  "startMs": -1.2000000178813934,
+                  "durationMs": 73
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 110.52560000000085,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 122.79239999999845
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 110.94710000000123,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 122.88100000000122
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 111.04279999999926,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 122.89429999999993
+                }
+              ],
+              "readyFromFinalActionMs": 82.7999999821186,
+              "canvasInteractionVerifiedMs": 227.5,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 105.69200000000035,
+              "rendererJsHeapUsedBytes": 35419852,
+              "driverWindowMs": 264.26970000000074
+            },
+            {
+              "role": "repeatB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 93.89999997615814,
+              "canvasHitTestableMs": 85.5,
+              "layersReadyMs": 85.5,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 93.89999997615814,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 14,
+                  "endMs": 25.299999982118607,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 14.199999988079071,
+                  "endMs": 24.599999994039536,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 26,
+                  "endMs": 35.599999994039536,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -1.300000011920929,
+                  "durationMs": 85
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 124.06590000000142,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 135.98240000000078
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 124.11960000000181,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 135.96200000000317
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 124.15750000000116,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 136.0007000000005
+                }
+              ],
+              "readyFromFinalActionMs": 93.89999997615814,
+              "canvasInteractionVerifiedMs": 246.5,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 111.46000000000012,
+              "rendererJsHeapUsedBytes": 18030848,
+              "driverWindowMs": 285.28069999999934
+            }
+          ]
+        },
+        {
+          "iteration": 5,
+          "wallMs": 1148.5493999999999,
+          "backend": {
+            "processCpuMs": 390.625,
+            "workingSetBytes": 481202176,
+            "privateBytes": 464318464
+          },
+          "totals": {
+            "readyMs": 317.5,
+            "httpRequestCount": 9,
+            "transferBytes": 5456,
+            "longTaskCount": 3,
+            "rendererTaskCpuMs": 405.0640000000012
+          },
+          "steps": [
+            {
+              "role": "firstB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 101.80000001192093,
+              "canvasHitTestableMs": 90.2000000178814,
+              "layersReadyMs": 90.2000000178814,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 101.80000001192093,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 13.5,
+                  "endMs": 22.30000001192093,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 13.700000017881393,
+                  "endMs": 23.900000005960464,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 25.200000017881393,
+                  "endMs": 34.20000001788139,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -1.199999988079071,
+                  "durationMs": 90
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 134.84640000000218,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 148.0518000000011
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 134.91189999999915,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 148.1719000000012
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 134.96359999999913,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 148.25110000000132
+                }
+              ],
+              "readyFromFinalActionMs": 101.80000001192093,
+              "canvasInteractionVerifiedMs": 251.09999999403954,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 114.51900000000049,
+              "rendererJsHeapUsedBytes": 31635188,
+              "driverWindowMs": 295.8279000000002
+            },
+            {
+              "role": "returnA",
+              "target": {
+                "pageId": "8f16f137-ffb8-0cbb-1eb4-68ca4787813e",
+                "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                "probeNodeId": "3b28ab4e-6ee7-89c2-1f86-e1c14fc0272a",
+                "name": "Dashboard 01"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 72.19999998807907,
+              "canvasHitTestableMs": 64.89999997615814,
+              "layersReadyMs": 64.89999997615814,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 72.19999998807907,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "type": "fetch",
+                  "startMs": 4,
+                  "endMs": 12.5,
+                  "transferBytes": 661,
+                  "encodedBodyBytes": 361,
+                  "decodedBodyBytes": 361,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 4.299999982118607,
+                  "endMs": 13,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 14.099999994039536,
+                  "endMs": 21.599999994039536,
+                  "transferBytes": 644,
+                  "encodedBodyBytes": 344,
+                  "decodedBodyBytes": 344,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1764,
+              "longTasks": [
+                {
+                  "startMs": -0.20000001788139343,
+                  "durationMs": 64
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 95.19160000000193,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 105.61739999999918
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 95.2525999999998,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 105.63390000000072
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 95.34130000000005,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 105.64719999999943
+                }
+              ],
+              "readyFromFinalActionMs": 72.19999998807907,
+              "canvasInteractionVerifiedMs": 207.5,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 99.07200000000049,
+              "rendererJsHeapUsedBytes": 38347656,
+              "driverWindowMs": 237.44640000000072
+            },
+            {
+              "role": "repeatB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 143.5,
+              "canvasHitTestableMs": 129.2999999821186,
+              "layersReadyMs": 129.2999999821186,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 143.5,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 13.599999994039536,
+                  "endMs": 25,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 13.899999976158142,
+                  "endMs": 26,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 27.099999994039536,
+                  "endMs": 38.89999997615814,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -2.100000023841858,
+                  "durationMs": 130
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 188.14700000000084,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 205.8552000000018
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 188.20999999999913,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 206.0568999999996
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 188.26940000000104,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 206.08070000000225
+                }
+              ],
+              "readyFromFinalActionMs": 143.5,
+              "canvasInteractionVerifiedMs": 293.39999997615814,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 191.47300000000024,
+              "rendererJsHeapUsedBytes": 20550368,
+              "driverWindowMs": 352.29919999999765
+            }
+          ]
+        },
+        {
+          "iteration": 6,
+          "wallMs": 1167.3246,
+          "backend": {
+            "processCpuMs": 250,
+            "workingSetBytes": 481259520,
+            "privateBytes": 464240640
+          },
+          "totals": {
+            "readyMs": 284.90000000596046,
+            "httpRequestCount": 9,
+            "transferBytes": 5456,
+            "longTaskCount": 3,
+            "rendererTaskCpuMs": 383.61799999999937
+          },
+          "steps": [
+            {
+              "role": "firstB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 88.30000001192093,
+              "canvasHitTestableMs": 80.09999999403954,
+              "layersReadyMs": 80.09999999403954,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 88.30000001192093,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 9.700000017881393,
+                  "endMs": 18,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 10,
+                  "endMs": 19.30000001192093,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 19.900000005960464,
+                  "endMs": 28.700000017881393,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -0.29999998211860657,
+                  "durationMs": 79
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 118.67629999999917,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 129.67359999999826
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 118.71630000000005,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 129.8166999999994
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 118.7484000000004,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 129.825499999999
+                }
+              ],
+              "readyFromFinalActionMs": 88.30000001192093,
+              "canvasInteractionVerifiedMs": 206.80000001192093,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 111.50899999999986,
+              "rendererJsHeapUsedBytes": 34119144,
+              "driverWindowMs": 245.33669999999984
+            },
+            {
+              "role": "returnA",
+              "target": {
+                "pageId": "8f16f137-ffb8-0cbb-1eb4-68ca4787813e",
+                "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                "probeNodeId": "3b28ab4e-6ee7-89c2-1f86-e1c14fc0272a",
+                "name": "Dashboard 01"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 88,
+              "canvasHitTestableMs": 81.09999999403954,
+              "layersReadyMs": 81.09999999403954,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 88,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "type": "fetch",
+                  "startMs": 6.0999999940395355,
+                  "endMs": 15.199999988079071,
+                  "transferBytes": 661,
+                  "encodedBodyBytes": 361,
+                  "decodedBodyBytes": 361,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 6.5,
+                  "endMs": 15.399999976158142,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 16.19999998807907,
+                  "endMs": 23.69999998807907,
+                  "transferBytes": 644,
+                  "encodedBodyBytes": 344,
+                  "decodedBodyBytes": 344,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1764,
+              "longTasks": [
+                {
+                  "startMs": -1.300000011920929,
+                  "durationMs": 81
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 122.80409999999756,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 131.47659999999814
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 122.84760000000097,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 131.57719999999972
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 122.8849999999984,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 131.58970000000045
+                }
+              ],
+              "readyFromFinalActionMs": 88,
+              "canvasInteractionVerifiedMs": 215.5,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 122.38199999999999,
+              "rendererJsHeapUsedBytes": 40791364,
+              "driverWindowMs": 256.786500000002
+            },
+            {
+              "role": "repeatB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 108.59999999403954,
+              "canvasHitTestableMs": 99.7000000178814,
+              "layersReadyMs": 99.7000000178814,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 108.59999999403954,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 11.300000011920929,
+                  "endMs": 22,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 11.599999994039536,
+                  "endMs": 22.099999994039536,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 23.30000001192093,
+                  "endMs": 31.80000001192093,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -1.2999999821186066,
+                  "durationMs": 100
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 132.22390000000087,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 143.03859999999986
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 132.2668999999987,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 143.14960000000065
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 132.3011000000006,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 143.35329999999885
+                }
+              ],
+              "readyFromFinalActionMs": 108.59999999403954,
+              "canvasInteractionVerifiedMs": 306.2000000178814,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 149.7269999999995,
+              "rendererJsHeapUsedBytes": 14013868,
+              "driverWindowMs": 338.91129999999976
+            }
+          ]
+        },
+        {
+          "iteration": 7,
+          "wallMs": 981.9124000000011,
+          "backend": {
+            "processCpuMs": 265.625,
+            "workingSetBytes": 474361856,
+            "privateBytes": 458321920
+          },
+          "totals": {
+            "readyMs": 261.5,
+            "httpRequestCount": 9,
+            "transferBytes": 5456,
+            "longTaskCount": 3,
+            "rendererTaskCpuMs": 303.4459999999983
+          },
+          "steps": [
+            {
+              "role": "firstB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 114.39999997615814,
+              "canvasHitTestableMs": 102.2999999821186,
+              "layersReadyMs": 102.2999999821186,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 114.39999997615814,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 12.299999982118607,
+                  "endMs": 22.399999976158142,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 12.799999982118607,
+                  "endMs": 22.799999982118607,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 21.399999976158142,
+                  "endMs": 30.69999998807907,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -1.2000000178813934,
+                  "durationMs": 102
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 131.88790000000154,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 145.59619999999995
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 131.93190000000322,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 145.76740000000063
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 131.97520000000077,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 145.88670000000275
+                }
+              ],
+              "readyFromFinalActionMs": 114.39999997615814,
+              "canvasInteractionVerifiedMs": 249.89999997615814,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 125.23199999999957,
+              "rendererJsHeapUsedBytes": 27760772,
+              "driverWindowMs": 279.6169000000009
+            },
+            {
+              "role": "returnA",
+              "target": {
+                "pageId": "8f16f137-ffb8-0cbb-1eb4-68ca4787813e",
+                "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                "probeNodeId": "3b28ab4e-6ee7-89c2-1f86-e1c14fc0272a",
+                "name": "Dashboard 01"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 69.30000001192093,
+              "canvasHitTestableMs": 62.80000001192093,
+              "layersReadyMs": 62.80000001192093,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 69.30000001192093,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "type": "fetch",
+                  "startMs": 4.800000011920929,
+                  "endMs": 15.800000011920929,
+                  "transferBytes": 661,
+                  "encodedBodyBytes": 361,
+                  "decodedBodyBytes": 361,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 5.0999999940395355,
+                  "endMs": 14.300000011920929,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 16.599999994039536,
+                  "endMs": 24.80000001192093,
+                  "transferBytes": 644,
+                  "encodedBodyBytes": 344,
+                  "decodedBodyBytes": 344,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1764,
+              "longTasks": [
+                {
+                  "startMs": -1.0999999940395355,
+                  "durationMs": 63
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 93.41100000000006,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 102.05879999999888
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 93.47309999999925,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 102.0476000000017
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 93.52530000000115,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 102.06750000000102
+                }
+              ],
+              "readyFromFinalActionMs": 69.30000001192093,
+              "canvasInteractionVerifiedMs": 190.69999998807907,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 88.97799999999911,
+              "rendererJsHeapUsedBytes": 34439532,
+              "driverWindowMs": 221.07140000000072
+            },
+            {
+              "role": "repeatB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 77.80000001192093,
+              "canvasHitTestableMs": 69.80000001192093,
+              "layersReadyMs": 69.80000001192093,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 77.80000001192093,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 10.099999994039536,
+                  "endMs": 19.599999994039536,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 10.400000005960464,
+                  "endMs": 18.30000001192093,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 17.099999994039536,
+                  "endMs": 25.200000017881393,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -1.2999999821186066,
+                  "durationMs": 70
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 111.78609999999753,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 122.42719999999827
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 111.84619999999995,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 122.28119999999763
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 111.89929999999731,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 122.43689999999697
+                }
+              ],
+              "readyFromFinalActionMs": 77.80000001192093,
+              "canvasInteractionVerifiedMs": 199.2000000178814,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 89.23599999999965,
+              "rendererJsHeapUsedBytes": 41265628,
+              "driverWindowMs": 240.9860000000008
+            }
+          ]
+        },
+        {
+          "iteration": 8,
+          "wallMs": 1000.9456999999966,
+          "backend": {
+            "processCpuMs": 250,
+            "workingSetBytes": 474583040,
+            "privateBytes": 458629120
+          },
+          "totals": {
+            "readyMs": 237.2999999821186,
+            "httpRequestCount": 9,
+            "transferBytes": 5456,
+            "longTaskCount": 3,
+            "rendererTaskCpuMs": 326.0469999999991
+          },
+          "steps": [
+            {
+              "role": "firstB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 88.80000001192093,
+              "canvasHitTestableMs": 81.40000000596046,
+              "layersReadyMs": 81.40000000596046,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 88.80000001192093,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 13.5,
+                  "endMs": 21.30000001192093,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 14,
+                  "endMs": 23.099999994039536,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 24.200000017881393,
+                  "endMs": 33,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -0.29999998211860657,
+                  "durationMs": 81
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 122.80359999999928,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 133.07150000000183
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 122.84270000000106,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 133.21020000000135
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 122.87450000000172,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 133.21970000000147
+                }
+              ],
+              "readyFromFinalActionMs": 88.80000001192093,
+              "canvasInteractionVerifiedMs": 207.59999999403954,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 125.9320000000006,
+              "rendererJsHeapUsedBytes": 31251040,
+              "driverWindowMs": 249.0619000000006
+            },
+            {
+              "role": "returnA",
+              "target": {
+                "pageId": "8f16f137-ffb8-0cbb-1eb4-68ca4787813e",
+                "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                "probeNodeId": "3b28ab4e-6ee7-89c2-1f86-e1c14fc0272a",
+                "name": "Dashboard 01"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 66.7999999821186,
+              "canvasHitTestableMs": 59.599999994039536,
+              "layersReadyMs": 59.599999994039536,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 66.7999999821186,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "type": "fetch",
+                  "startMs": 3.7999999821186066,
+                  "endMs": 11.199999988079071,
+                  "transferBytes": 661,
+                  "encodedBodyBytes": 361,
+                  "decodedBodyBytes": 361,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 4.0999999940395355,
+                  "endMs": 13,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 14.099999994039536,
+                  "endMs": 20.899999976158142,
+                  "transferBytes": 644,
+                  "encodedBodyBytes": 344,
+                  "decodedBodyBytes": 344,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1764,
+              "longTasks": [
+                {
+                  "startMs": -0.10000002384185791,
+                  "durationMs": 59
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 117.41719999999987,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 127.13060000000041
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 117.49380000000019,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 127.27809999999954
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 117.571899999999,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 127.29349999999977
+                }
+              ],
+              "readyFromFinalActionMs": 66.7999999821186,
+              "canvasInteractionVerifiedMs": 190.19999998807907,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 91.24699999999919,
+              "rendererJsHeapUsedBytes": 37899384,
+              "driverWindowMs": 247.57250000000204
+            },
+            {
+              "role": "repeatB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 81.69999998807907,
+              "canvasHitTestableMs": 74,
+              "layersReadyMs": 74,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 81.69999998807907,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 10.099999994039536,
+                  "endMs": 19.299999982118607,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 10.299999982118607,
+                  "endMs": 18.099999994039536,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 20.299999982118607,
+                  "endMs": 27.19999998807907,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -1.2000000178813934,
+                  "durationMs": 74
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 114.59779999999955,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 125.25590000000011
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 114.63880000000063,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 125.24040000000241
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 114.672300000002,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 125.26850000000195
+                }
+              ],
+              "readyFromFinalActionMs": 81.69999998807907,
+              "canvasInteractionVerifiedMs": 226,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 108.8679999999993,
+              "rendererJsHeapUsedBytes": 19887984,
+              "driverWindowMs": 266.83829999999944
+            }
+          ]
+        },
+        {
+          "iteration": 9,
+          "wallMs": 964.2789999999986,
+          "backend": {
+            "processCpuMs": 234.375,
+            "workingSetBytes": 474685440,
+            "privateBytes": 459137024
+          },
+          "totals": {
+            "readyMs": 231.69999998807907,
+            "httpRequestCount": 9,
+            "transferBytes": 5456,
+            "longTaskCount": 3,
+            "rendererTaskCpuMs": 289.5509999999994
+          },
+          "steps": [
+            {
+              "role": "firstB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 87.5,
+              "canvasHitTestableMs": 78.09999999403954,
+              "layersReadyMs": 78.09999999403954,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 87.5,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 10.400000005960464,
+                  "endMs": 18.099999994039536,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 10.599999994039536,
+                  "endMs": 19.5,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 20.30000001192093,
+                  "endMs": 27.700000017881393,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -0.9000000059604645,
+                  "durationMs": 77
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 104.58269999999902,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 117.76299999999901
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 104.66809999999896,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 117.9262000000017
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 104.73389999999927,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 117.93900000000212
+                }
+              ],
+              "readyFromFinalActionMs": 87.5,
+              "canvasInteractionVerifiedMs": 208.5,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 108.55499999999907,
+              "rendererJsHeapUsedBytes": 27532372,
+              "driverWindowMs": 235.48129999999946
+            },
+            {
+              "role": "returnA",
+              "target": {
+                "pageId": "8f16f137-ffb8-0cbb-1eb4-68ca4787813e",
+                "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                "probeNodeId": "3b28ab4e-6ee7-89c2-1f86-e1c14fc0272a",
+                "name": "Dashboard 01"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 64.59999999403954,
+              "canvasHitTestableMs": 58.30000001192093,
+              "layersReadyMs": 58.30000001192093,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 64.59999999403954,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "type": "fetch",
+                  "startMs": 4.5,
+                  "endMs": 14.400000005960464,
+                  "transferBytes": 661,
+                  "encodedBodyBytes": 361,
+                  "decodedBodyBytes": 361,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 4.800000011920929,
+                  "endMs": 14.300000011920929,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 13.300000011920929,
+                  "endMs": 21.5,
+                  "transferBytes": 644,
+                  "encodedBodyBytes": 344,
+                  "decodedBodyBytes": 344,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1764,
+              "longTasks": [
+                {
+                  "startMs": -1.0999999940395355,
+                  "durationMs": 58
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 115.37610000000132,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 124.10080000000016
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 115.41570000000138,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 124.08260000000155
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 115.45010000000184,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 124.23919999999998
+                }
+              ],
+              "readyFromFinalActionMs": 64.59999999403954,
+              "canvasInteractionVerifiedMs": 181.7000000178814,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 89.5109999999999,
+              "rendererJsHeapUsedBytes": 34361140,
+              "driverWindowMs": 238.3665000000001
+            },
+            {
+              "role": "repeatB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 79.59999999403954,
+              "canvasHitTestableMs": 71.19999998807907,
+              "layersReadyMs": 71.19999998807907,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 79.59999999403954,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 9.799999982118607,
+                  "endMs": 18.099999994039536,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 10.099999994039536,
+                  "endMs": 18.69999998807907,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 20.099999994039536,
+                  "endMs": 27,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -0.9000000059604645,
+                  "durationMs": 71
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 104.36059999999998,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 115.94090000000142
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 104.40050000000338,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 116.13839999999982
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 104.4320000000007,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 116.14830000000075
+                }
+              ],
+              "readyFromFinalActionMs": 79.59999999403954,
+              "canvasInteractionVerifiedMs": 189.5,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 91.48500000000048,
+              "rendererJsHeapUsedBytes": 41252088,
+              "driverWindowMs": 222.5728999999992
+            }
+          ]
+        },
+        {
+          "iteration": 10,
+          "wallMs": 1023.1896000000015,
+          "backend": {
+            "processCpuMs": 218.75,
+            "workingSetBytes": 472170496,
+            "privateBytes": 456294400
+          },
+          "totals": {
+            "readyMs": 243.80000001192093,
+            "httpRequestCount": 9,
+            "transferBytes": 5456,
+            "longTaskCount": 3,
+            "rendererTaskCpuMs": 331.9390000000002
+          },
+          "steps": [
+            {
+              "role": "firstB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 86.09999999403954,
+              "canvasHitTestableMs": 75.69999998807907,
+              "layersReadyMs": 75.69999998807907,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 86.09999999403954,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 9.5,
+                  "endMs": 18.19999998807907,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 9.800000011920929,
+                  "endMs": 18.69999998807907,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 18,
+                  "endMs": 25.400000005960464,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -0.19999998807907104,
+                  "durationMs": 75
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 110.89800000000105,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 124.38680000000022
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 110.93829999999798,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 124.40589999999793
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 110.97019999999975,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 124.42269999999917
+                }
+              ],
+              "readyFromFinalActionMs": 86.09999999403954,
+              "canvasInteractionVerifiedMs": 208.69999998807907,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 110.40000000000028,
+              "rendererJsHeapUsedBytes": 31228456,
+              "driverWindowMs": 243.72759999999835
+            },
+            {
+              "role": "returnA",
+              "target": {
+                "pageId": "8f16f137-ffb8-0cbb-1eb4-68ca4787813e",
+                "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                "probeNodeId": "3b28ab4e-6ee7-89c2-1f86-e1c14fc0272a",
+                "name": "Dashboard 01"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 72.90000000596046,
+              "canvasHitTestableMs": 66.60000002384186,
+              "layersReadyMs": 66.60000002384186,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 72.90000000596046,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "type": "fetch",
+                  "startMs": 5.100000023841858,
+                  "endMs": 15.400000005960464,
+                  "transferBytes": 661,
+                  "encodedBodyBytes": 361,
+                  "decodedBodyBytes": 361,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 5.5,
+                  "endMs": 13.300000011920929,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 14.600000023841858,
+                  "endMs": 23.600000023841858,
+                  "transferBytes": 644,
+                  "encodedBodyBytes": 344,
+                  "decodedBodyBytes": 344,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1764,
+              "longTasks": [
+                {
+                  "startMs": -0.29999998211860657,
+                  "durationMs": 66
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 122.19340000000011,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 130.80969999999797
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 122.23649999999907,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 130.7017999999989
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 122.27009999999791,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 130.82070000000022
+                }
+              ],
+              "readyFromFinalActionMs": 72.90000000596046,
+              "canvasInteractionVerifiedMs": 190.40000000596046,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 108.39799999999933,
+              "rendererJsHeapUsedBytes": 37976624,
+              "driverWindowMs": 245.6962999999996
+            },
+            {
+              "role": "repeatB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 84.80000001192093,
+              "canvasHitTestableMs": 74,
+              "layersReadyMs": 74,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 84.80000001192093,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 9.700000017881393,
+                  "endMs": 17.200000017881393,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 10,
+                  "endMs": 19.30000001192093,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 20.30000001192093,
+                  "endMs": 27.200000017881393,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -1,
+                  "durationMs": 74
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 115.87360000000263,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 129.4256000000023
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 115.93050000000221,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 129.55880000000252
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 115.97880000000077,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 129.59280000000217
+                }
+              ],
+              "readyFromFinalActionMs": 84.80000001192093,
+              "canvasInteractionVerifiedMs": 244.2000000178814,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 113.1410000000006,
+              "rendererJsHeapUsedBytes": 19756372,
+              "driverWindowMs": 286.2579000000005
+            }
+          ]
+        },
+        {
+          "iteration": 11,
+          "wallMs": 964.9833000000035,
+          "backend": {
+            "processCpuMs": 250,
+            "workingSetBytes": 474320896,
+            "privateBytes": 458072064
+          },
+          "totals": {
+            "readyMs": 241.0999999642372,
+            "httpRequestCount": 9,
+            "transferBytes": 5456,
+            "longTaskCount": 3,
+            "rendererTaskCpuMs": 272.9789999999994
+          },
+          "steps": [
+            {
+              "role": "firstB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 84.69999998807907,
+              "canvasHitTestableMs": 76.5,
+              "layersReadyMs": 76.5,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 84.69999998807907,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 10.099999994039536,
+                  "endMs": 17.69999998807907,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 10.400000005960464,
+                  "endMs": 19.099999994039536,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 19.5,
+                  "endMs": 26.400000005960464,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -0.19999998807907104,
+                  "durationMs": 75
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 103.59820000000036,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 114.53930000000037
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 103.63850000000093,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 114.556700000001
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 103.67510000000038,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 114.56960000000254
+                }
+              ],
+              "readyFromFinalActionMs": 84.69999998807907,
+              "canvasInteractionVerifiedMs": 212.09999999403954,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 94.80199999999961,
+              "rendererJsHeapUsedBytes": 27550540,
+              "driverWindowMs": 239.42859999999928
+            },
+            {
+              "role": "returnA",
+              "target": {
+                "pageId": "8f16f137-ffb8-0cbb-1eb4-68ca4787813e",
+                "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                "probeNodeId": "3b28ab4e-6ee7-89c2-1f86-e1c14fc0272a",
+                "name": "Dashboard 01"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 77.19999998807907,
+              "canvasHitTestableMs": 70.59999999403954,
+              "layersReadyMs": 70.59999999403954,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 77.19999998807907,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "type": "fetch",
+                  "startMs": 5.0999999940395355,
+                  "endMs": 14,
+                  "transferBytes": 661,
+                  "encodedBodyBytes": 361,
+                  "decodedBodyBytes": 361,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 5.399999976158142,
+                  "endMs": 13.299999982118607,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 14.899999976158142,
+                  "endMs": 23.799999982118607,
+                  "transferBytes": 644,
+                  "encodedBodyBytes": 344,
+                  "decodedBodyBytes": 344,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1764,
+              "longTasks": [
+                {
+                  "startMs": -0.20000001788139343,
+                  "durationMs": 70
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 106.02590000000055,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 114.76250000000073
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 106.0731999999989,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 114.75310000000172
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 106.10889999999927,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 114.79799999999886
+                }
+              ],
+              "readyFromFinalActionMs": 77.19999998807907,
+              "canvasInteractionVerifiedMs": 197.2999999821186,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 87.74000000000015,
+              "rendererJsHeapUsedBytes": 34340620,
+              "driverWindowMs": 232.19950000000244
+            },
+            {
+              "role": "repeatB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 79.19999998807907,
+              "canvasHitTestableMs": 71.59999999403954,
+              "layersReadyMs": 71.59999999403954,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 79.19999998807907,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 10,
+                  "endMs": 18.400000005960464,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 10.299999982118607,
+                  "endMs": 19,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 19,
+                  "endMs": 26.099999994039536,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -0.09999999403953552,
+                  "durationMs": 70
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 106.00150000000212,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 116.76520000000164
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 106.06460000000152,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 116.83260000000155
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 106.09820000000036,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 116.93890000000101
+                }
+              ],
+              "readyFromFinalActionMs": 79.19999998807907,
+              "canvasInteractionVerifiedMs": 213.7999999821186,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 90.43699999999966,
+              "rendererJsHeapUsedBytes": 41243128,
+              "driverWindowMs": 248.23140000000058
+            }
+          ]
+        },
+        {
+          "iteration": 12,
+          "wallMs": 1026.727700000003,
+          "backend": {
+            "processCpuMs": 296.875,
+            "workingSetBytes": 474476544,
+            "privateBytes": 458121216
+          },
+          "totals": {
+            "readyMs": 257.80000001192093,
+            "httpRequestCount": 9,
+            "transferBytes": 5456,
+            "longTaskCount": 3,
+            "rendererTaskCpuMs": 350.5699999999976
+          },
+          "steps": [
+            {
+              "role": "firstB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 89.80000001192093,
+              "canvasHitTestableMs": 81.59999999403954,
+              "layersReadyMs": 81.59999999403954,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 89.80000001192093,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 11.199999988079071,
+                  "endMs": 21.69999998807907,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 11.400000005960464,
+                  "endMs": 20,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 23,
+                  "endMs": 31,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -0.19999998807907104,
+                  "durationMs": 81
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 112.33599999999569,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 123.36019999999553
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 112.38220000000001,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 123.2297999999937
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 112.42009999999573,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 123.37109999999666
+                }
+              ],
+              "readyFromFinalActionMs": 89.80000001192093,
+              "canvasInteractionVerifiedMs": 229.19999998807907,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 130.55599999999856,
+              "rendererJsHeapUsedBytes": 14332288,
+              "driverWindowMs": 259.88120000000345
+            },
+            {
+              "role": "returnA",
+              "target": {
+                "pageId": "8f16f137-ffb8-0cbb-1eb4-68ca4787813e",
+                "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                "probeNodeId": "3b28ab4e-6ee7-89c2-1f86-e1c14fc0272a",
+                "name": "Dashboard 01"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 79.40000000596046,
+              "canvasHitTestableMs": 73.10000002384186,
+              "layersReadyMs": 73.10000002384186,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 79.40000000596046,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "type": "fetch",
+                  "startMs": 4.200000017881393,
+                  "endMs": 12,
+                  "transferBytes": 661,
+                  "encodedBodyBytes": 361,
+                  "decodedBodyBytes": 361,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 4.5,
+                  "endMs": 14.100000023841858,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 15.400000005960464,
+                  "endMs": 24.600000023841858,
+                  "transferBytes": 644,
+                  "encodedBodyBytes": 344,
+                  "decodedBodyBytes": 344,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1764,
+              "longTasks": [
+                {
+                  "startMs": -1.0999999940395355,
+                  "durationMs": 73
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/516e25de-94bc-4f94-b4b0-414fe9d5d204/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 114.81059999999707,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 123.99729999999545
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 114.85280000000057,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 124.03509999999369
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "516e25de-94bc-4f94-b4b0-414fe9d5d204",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 114.88729999999487,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 124.0937999999951
+                }
+              ],
+              "readyFromFinalActionMs": 79.40000000596046,
+              "canvasInteractionVerifiedMs": 188.40000000596046,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 94.50799999999937,
+              "rendererJsHeapUsedBytes": 21255504,
+              "driverWindowMs": 229.92090000000462
+            },
+            {
+              "role": "repeatB",
+              "target": {
+                "pageId": "0c7e9d30-7e35-f779-6f27-34e1ce988620",
+                "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                "probeNodeId": "0b797238-0db8-95a8-e33f-3b8024ceb288",
+                "name": "Edit record 03"
+              },
+              "actionsMs": [
+                0
+              ],
+              "screenDisplayedMs": 88.59999999403954,
+              "canvasHitTestableMs": 80.5,
+              "layersReadyMs": 80.5,
+              "imagesReadyMs": null,
+              "previewTemplatesReadyMs": null,
+              "mainDataReadyMs": null,
+              "readyMs": 88.59999999403954,
+              "resources": [
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "type": "fetch",
+                  "startMs": 12.700000017881393,
+                  "endMs": 22.099999994039536,
+                  "transferBytes": 663,
+                  "encodedBodyBytes": 363,
+                  "decodedBodyBytes": 363,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "type": "fetch",
+                  "startMs": 13,
+                  "endMs": 22,
+                  "transferBytes": 459,
+                  "encodedBodyBytes": 159,
+                  "decodedBodyBytes": 159,
+                  "deliveryType": null
+                },
+                {
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "type": "fetch",
+                  "startMs": 23.400000005960464,
+                  "endMs": 31,
+                  "transferBytes": 724,
+                  "encodedBodyBytes": 424,
+                  "decodedBodyBytes": 424,
+                  "deliveryType": null
+                }
+              ],
+              "transferBytes": 1846,
+              "longTasks": [
+                {
+                  "startMs": -0.29999998211860657,
+                  "durationMs": 79
+                }
+              ],
+              "longTaskCount": 1,
+              "httpRequestCount": 3,
+              "requests": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/screens/301b26c1-2b5a-1bb0-dd95-1770c9a714a1/variants",
+                  "query": {
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 121.45769999999902,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 132.4380999999994
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/diagnostics",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 121.50509999999485,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 132.42339999999967
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/scenarios",
+                  "query": {
+                    "screenId": "301b26c1-2b5a-1bb0-dd95-1770c9a714a1",
+                    "revision": "2",
+                    "offset": "0",
+                    "limit": "20"
+                  },
+                  "resourceType": "fetch",
+                  "startMs": 121.54000000000087,
+                  "state": "finished",
+                  "status": 200,
+                  "endMs": 132.45379999999568
+                }
+              ],
+              "readyFromFinalActionMs": 88.59999999403954,
+              "canvasInteractionVerifiedMs": 209.09999999403954,
+              "previewInteractionVerifiedMs": null,
+              "rendererTaskCpuMs": 125.50599999999967,
+              "rendererJsHeapUsedBytes": 28073924,
+              "driverWindowMs": 249.91279999999824
+            }
+          ]
+        }
+      ],
+      "summary": {
+        "wallMs": {
+          "count": 12,
+          "min": 964.2789999999986,
+          "mean": 1108.4806333333338,
+          "p50": 1077.6267500000013,
+          "p95": 1343.337300000001,
+          "max": 1343.337300000001
+        },
+        "editConfirmedMs": null,
+        "backend": {
+          "processCpuMs": {
+            "count": 12,
+            "min": 218.75,
+            "mean": 609.375,
+            "p50": 281.25,
+            "p95": 1406.25,
+            "max": 1406.25
+          },
+          "workingSetBytes": {
+            "count": 12,
+            "min": 471904256,
+            "mean": 476140544,
+            "p50": 474634240,
+            "p95": 481259520,
+            "max": 481259520
+          },
+          "privateBytes": {
+            "count": 12,
+            "min": 456294400,
+            "mean": 460512938.6666667,
+            "p50": 460052480,
+            "p95": 464318464,
+            "max": 464318464
+          }
+        },
+        "totals": {
+          "readyMs": {
+            "count": 12,
+            "min": 231.69999998807907,
+            "mean": 280.3666666671634,
+            "p50": 273.20000000298023,
+            "p95": 358.0000000298023,
+            "max": 358.0000000298023
+          },
+          "httpRequestCount": {
+            "count": 12,
+            "min": 9,
+            "mean": 9,
+            "p50": 9,
+            "p95": 9,
+            "max": 9
+          },
+          "transferBytes": {
+            "count": 12,
+            "min": 5456,
+            "mean": 5456,
+            "p50": 5456,
+            "p95": 5456,
+            "max": 5456
+          },
+          "longTaskCount": {
+            "count": 12,
+            "min": 3,
+            "mean": 3,
+            "p50": 3,
+            "p95": 3,
+            "max": 3
+          },
+          "rendererTaskCpuMs": {
+            "count": 12,
+            "min": 272.9789999999994,
+            "mean": 357.69874999999956,
+            "p50": 362.9439999999993,
+            "p95": 437.56699999999955,
+            "max": 437.56699999999955
+          }
+        },
+        "byStep": {
+          "firstB": {
+            "screenDisplayedMs": {
+              "count": 12,
+              "min": 84.69999998807907,
+              "mean": 105.77500000347693,
+              "p50": 95.80000001192093,
+              "p95": 148.30000001192093,
+              "max": 148.30000001192093
+            },
+            "canvasHitTestableMs": {
+              "count": 12,
+              "min": 75.69999998807907,
+              "mean": 93.76666666567326,
+              "p50": 85.90000000596046,
+              "p95": 125.40000000596046,
+              "max": 125.40000000596046
+            },
+            "canvasInteractionVerifiedMs": {
+              "count": 12,
+              "min": 206.80000001192093,
+              "mean": 244.59999999652305,
+              "p50": 237.69999998807907,
+              "p95": 328.60000002384186,
+              "max": 328.60000002384186
+            },
+            "layersReadyMs": {
+              "count": 12,
+              "min": 75.69999998807907,
+              "mean": 93.76666666567326,
+              "p50": 85.90000000596046,
+              "p95": 125.40000000596046,
+              "max": 125.40000000596046
+            },
+            "mainDataReadyMs": null,
+            "imagesReadyMs": null,
+            "previewTemplatesReadyMs": null,
+            "previewInteractionVerifiedMs": null,
+            "readyMs": {
+              "count": 12,
+              "min": 84.69999998807907,
+              "mean": 105.77500000347693,
+              "p50": 95.80000001192093,
+              "p95": 148.30000001192093,
+              "max": 148.30000001192093
+            },
+            "readyFromFinalActionMs": {
+              "count": 12,
+              "min": 84.69999998807907,
+              "mean": 105.77500000347693,
+              "p50": 95.80000001192093,
+              "p95": 148.30000001192093,
+              "max": 148.30000001192093
+            },
+            "httpRequestCount": {
+              "count": 12,
+              "min": 3,
+              "mean": 3,
+              "p50": 3,
+              "p95": 3,
+              "max": 3
+            },
+            "transferBytes": {
+              "count": 12,
+              "min": 1846,
+              "mean": 1846,
+              "p50": 1846,
+              "p95": 1846,
+              "max": 1846
+            },
+            "longTaskCount": {
+              "count": 12,
+              "min": 1,
+              "mean": 1,
+              "p50": 1,
+              "p95": 1,
+              "max": 1
+            },
+            "rendererTaskCpuMs": {
+              "count": 12,
+              "min": 94.80199999999961,
+              "mean": 131.79224999999988,
+              "p50": 125.58200000000008,
+              "p95": 184.72599999999994,
+              "max": 184.72599999999994
+            },
+            "rendererJsHeapUsedBytes": {
+              "count": 12,
+              "min": 14332288,
+              "mean": 27548676.333333332,
+              "p50": 28187700,
+              "p95": 34119144,
+              "max": 34119144
+            }
+          },
+          "returnA": {
+            "screenDisplayedMs": {
+              "count": 12,
+              "min": 64.59999999403954,
+              "mean": 77.98333333184321,
+              "p50": 78.29999999701977,
+              "p95": 94.60000002384186,
+              "max": 94.60000002384186
+            },
+            "canvasHitTestableMs": {
+              "count": 12,
+              "min": 58.30000001192093,
+              "mean": 70.64166666567326,
+              "p50": 71.8500000089407,
+              "p95": 87.10000002384186,
+              "max": 87.10000002384186
+            },
+            "canvasInteractionVerifiedMs": {
+              "count": 12,
+              "min": 181.7000000178814,
+              "mean": 210.16666666418314,
+              "p50": 202.3999999910593,
+              "p95": 255.19999998807907,
+              "max": 255.19999998807907
+            },
+            "layersReadyMs": {
+              "count": 12,
+              "min": 58.30000001192093,
+              "mean": 70.64166666567326,
+              "p50": 71.8500000089407,
+              "p95": 87.10000002384186,
+              "max": 87.10000002384186
+            },
+            "mainDataReadyMs": null,
+            "imagesReadyMs": null,
+            "previewTemplatesReadyMs": null,
+            "previewInteractionVerifiedMs": null,
+            "readyMs": {
+              "count": 12,
+              "min": 64.59999999403954,
+              "mean": 77.98333333184321,
+              "p50": 78.29999999701977,
+              "p95": 94.60000002384186,
+              "max": 94.60000002384186
+            },
+            "readyFromFinalActionMs": {
+              "count": 12,
+              "min": 64.59999999403954,
+              "mean": 77.98333333184321,
+              "p50": 78.29999999701977,
+              "p95": 94.60000002384186,
+              "max": 94.60000002384186
+            },
+            "httpRequestCount": {
+              "count": 12,
+              "min": 3,
+              "mean": 3,
+              "p50": 3,
+              "p95": 3,
+              "max": 3
+            },
+            "transferBytes": {
+              "count": 12,
+              "min": 1764,
+              "mean": 1764,
+              "p50": 1764,
+              "p95": 1764,
+              "max": 1764
+            },
+            "longTaskCount": {
+              "count": 12,
+              "min": 1,
+              "mean": 1,
+              "p50": 1,
+              "p95": 1,
+              "max": 1
+            },
+            "rendererTaskCpuMs": {
+              "count": 12,
+              "min": 87.74000000000015,
+              "mean": 102.11766666666654,
+              "p50": 102.38200000000042,
+              "p95": 122.38199999999999,
+              "max": 122.38199999999999
+            },
+            "rendererJsHeapUsedBytes": {
+              "count": 12,
+              "min": 18701464,
+              "mean": 32849666.666666668,
+              "p50": 34929692,
+              "p95": 40791364,
+              "max": 40791364
+            }
+          },
+          "repeatB": {
+            "screenDisplayedMs": {
+              "count": 12,
+              "min": 77.80000001192093,
+              "mean": 96.60833333184321,
+              "p50": 86.70000000298023,
+              "p95": 143.5,
+              "max": 143.5
+            },
+            "canvasHitTestableMs": {
+              "count": 12,
+              "min": 69.09999999403954,
+              "mean": 86.46666666616996,
+              "p50": 77.25,
+              "p95": 129.2999999821186,
+              "max": 129.2999999821186
+            },
+            "canvasInteractionVerifiedMs": {
+              "count": 12,
+              "min": 189.5,
+              "mean": 246.76666666815677,
+              "p50": 237,
+              "p95": 347.7000000178814,
+              "max": 347.7000000178814
+            },
+            "layersReadyMs": {
+              "count": 12,
+              "min": 69.09999999403954,
+              "mean": 86.46666666616996,
+              "p50": 77.25,
+              "p95": 129.2999999821186,
+              "max": 129.2999999821186
+            },
+            "mainDataReadyMs": null,
+            "imagesReadyMs": null,
+            "previewTemplatesReadyMs": null,
+            "previewInteractionVerifiedMs": null,
+            "readyMs": {
+              "count": 12,
+              "min": 77.80000001192093,
+              "mean": 96.60833333184321,
+              "p50": 86.70000000298023,
+              "p95": 143.5,
+              "max": 143.5
+            },
+            "readyFromFinalActionMs": {
+              "count": 12,
+              "min": 77.80000001192093,
+              "mean": 96.60833333184321,
+              "p50": 86.70000000298023,
+              "p95": 143.5,
+              "max": 143.5
+            },
+            "httpRequestCount": {
+              "count": 12,
+              "min": 3,
+              "mean": 3,
+              "p50": 3,
+              "p95": 3,
+              "max": 3
+            },
+            "transferBytes": {
+              "count": 12,
+              "min": 1846,
+              "mean": 1846,
+              "p50": 1846,
+              "p95": 1846,
+              "max": 1846
+            },
+            "longTaskCount": {
+              "count": 12,
+              "min": 1,
+              "mean": 1,
+              "p50": 1,
+              "p95": 1,
+              "max": 1
+            },
+            "rendererTaskCpuMs": {
+              "count": 12,
+              "min": 89.23599999999965,
+              "mean": 123.78883333333324,
+              "p50": 112.30050000000037,
+              "p95": 191.47300000000024,
+              "max": 191.47300000000024
+            },
+            "rendererJsHeapUsedBytes": {
+              "count": 12,
+              "min": 13772464,
+              "mean": 25083143,
+              "p50": 20219176,
+              "p95": 41265628,
+              "max": 41265628
+            }
+          }
+        }
+      }
+    }
+  ],
+  "finishedAt": "2026-12-04T19:32:28.646Z"
+}

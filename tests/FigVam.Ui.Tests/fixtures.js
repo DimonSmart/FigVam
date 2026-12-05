@@ -9,7 +9,9 @@ async function startServer(testInfo, logName, tunnelKey) {
   const project = path.resolve(__dirname, '../../src/FigVam.Server');
   const logPath = testInfo.outputPath(logName);
   const log = createWriteStream(logPath);
-  const child = spawn('dotnet', [path.join(project, 'bin/Debug/net10.0/FigVam.Server.dll'),
+  const configuration = process.env.FIGVAM_TEST_CONFIGURATION || 'Debug';
+  if (!['Debug', 'Release'].includes(configuration)) throw new Error('Invalid FIGVAM_TEST_CONFIGURATION');
+  const child = spawn('dotnet', [path.join(project, 'bin', configuration, 'net10.0/FigVam.Server.dll'),
     '--urls', 'http://127.0.0.1:0'], {
     cwd: project,
     windowsHide: true,
@@ -61,6 +63,9 @@ async function startServer(testInfo, logName, tunnelKey) {
     const health = await fetch(`${url}/health`);
     expect(health.status, `Server health at ${url}; see ${logPath}`).toBe(200);
     await health.text();
+    const editor = await fetch(`${url}/editor.js`);
+    expect(editor.status, `Frontend bundle unavailable; build FigVam.Server in ${configuration} configuration; see ${logPath}`).toBe(200);
+    await editor.arrayBuffer();
     return { url, stop };
   } catch (error) {
     await stop();

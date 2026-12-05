@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "startedAt": "2026-12-04T09:59:47.907Z",
+  "status": "failed",
+  "baseline": "90fc72ddfbb0a95e4c63272089d46dc6f3ab8898",
+  "environment": {
+    "browser": "159.0.8154.6",
+    "playwright": "1.65.1",
+    "node": "v22.22.0",
+    "dotnetRuntimes": [
+      "Microsoft.AspNetCore.App 7.0.20",
+      "Microsoft.AspNetCore.App 8.0.34",
+      "Microsoft.AspNetCore.App 9.0.23",
+      "Microsoft.AspNetCore.App 10.0.8",
+      "Microsoft.AspNetCore.App 10.0.15",
+      "Microsoft.AspNetCore.App 11.0.0",
+      "Microsoft.NETCore.App 6.0.10",
+      "Microsoft.NETCore.App 6.0.12",
+      "Microsoft.NETCore.App 6.0.15",
+      "Microsoft.NETCore.App 6.0.36",
+      "Microsoft.NETCore.App 7.0.20",
+      "Microsoft.NETCore.App 8.0.34",
+      "Microsoft.NETCore.App 9.0.6",
+      "Microsoft.NETCore.App 9.0.23",
+      "Microsoft.NETCore.App 10.0.8",
+      "Microsoft.NETCore.App 10.0.15",
+      "Microsoft.NETCore.App 11.0.0",
+      "Microsoft.WindowsDesktop.App 6.0.10",
+      "Microsoft.WindowsDesktop.App 6.0.15",
+      "Microsoft.WindowsDesktop.App 6.0.36",
+      "Microsoft.WindowsDesktop.App 7.0.20",
+      "Microsoft.WindowsDesktop.App 8.0.34",
+      "Microsoft.WindowsDesktop.App 9.0.23",
+      "Microsoft.WindowsDesktop.App 10.0.8",
+      "Microsoft.WindowsDesktop.App 10.0.15",
+      "Microsoft.WindowsDesktop.App 11.0.0"
+    ],
+    "os": "win32",
+    "osRelease": "10.0.26200",
+    "arch": "x64",
+    "cpu": "Intel(R) Xeon(R) E-2176M  CPU @ 2.70GHz",
+    "logicalCPUs": 12,
+    "ramBytes": 68512235520,
+    "viewport": {
+      "width": 1500,
+      "height": 1000
+    },
+    "revision": "90fc72ddfbb0a95e4c63272089d46dc6f3ab8898",
+    "serverHash": "a73f1d9220e6a427ec869ac7805c71984a742a72d2f2173b7d03c9327963aaf6",
+    "assemblyHashes": {
+      "FigVam.Application.dll": "8d26c8d60c181a0753ddc2b7213624eb9a125f2777eb22cb87f16b3a2c73b99b",
+      "FigVam.Domain.dll": "cea376d02ebefb8e52c82abf851e74300032fa31be195eddc7a41ea3102a2480",
+      "FigVam.Infrastructure.dll": "b00161e9e7a467962557d034719248f95066410547efefd26628557865eaf926",
+      "FigVam.Server.dll": "a73f1d9220e6a427ec869ac7805c71984a742a72d2f2173b7d03c9327963aaf6",
+      "FigVam.ServiceDefaults.dll": "6785808062539aef6435c873f826c9cf4b05486b66e585c096bc813ac66b7014"
+    },
+    "frontendHashes": {
+      "editor-shell.css": "e8aca1a08a1048d2ad7707a5d9f4dac37b1482a005c321d07fef8ffbd5cfc836",
+      "editor.css": "3c16ffd69aa33cee460ae71f8d1faf2d0174df8692e41c957c9d59b393224f97",
+      "editor.js": "a4ae0ab31b395d4cafebb7245350f78ebfe21cd6db9eabd193b81782d382cab6",
+      "figvam-chunk-CTU_UgUo.js": "19af347e09aeb41f2c2abe2cfc4ba823f5ab1ea8bf407dbaaea9b7561432cd38",
+      "headless-preview.js": "ace2e1588deec1af19547ca9c4338d18b9f907558671eabf8fefeeb05d3a6f24",
+      "home.css": "bd94844a28acfdd4552f8b9b05bbe143c88cfd611e9b9d3b254a80b9ef5bf358",
+      "index.html": "a9a5ae5c29ce27279c6cc3526b1fafae4c92c35c1319c806f33f06d8fa98c970",
+      "render.html": "3a7e19fdbdf6a1f8cd553b2d8772e509110178ff7a777db4c8fcac2b9802f8fe"
+    },
+    "build": "Release / production frontend",
+    "hostEnvironment": "Development / loopback local authentication",
+    "readPermitLimit": "10000",
+    "headless": true,
+    "seed": 5397,
+    "warmups": 0,
+    "iterations": 1,
+    "startIteration": 1,
+    "timeoutMs": 300000,
+    "smoke": true,
+    "demo": false,
+    "profile": true,
+    "backendProcessSampling": "System.Diagnostics.Process"
+  },
+  "unavailable": {
+    "criticalPathHttpRequestCount": "Request timing does not expose application dependencies"
+  },
+  "series": [
+    {
+      "fixture": {
+        "shape": {
+          "name": "large",
+          "pages": 50,
+          "screensPerPage": 2,
+          "nodesPerScreen": 500,
+          "depth": 5
+        },
+        "documentId": "69742cf7-8b4b-2ba3-5026-2f5ba91744f2",
+        "revision": 2,
+        "owner": "local-developer",
+        "stateSha256": "cae75dd522057bd91221e7f89b97ce4f5e5837b2ecc92134eee413effc489b97",
+        "historySha256": "9f48888f9e93febee7c59deb7e36d3f37b7b89ff3d0049ea13abe7af686e2b08",
+        "manifestSha256": "dda378d379a74a8140243d5a9fa58dbdf575966444e36dc57ddcb2d1cda75349",
+        "databaseSha256": "a55d34dab097a64d40fa1d23765e1ddeea46f641fef85df332933738a6eb9642"
+      },
+      "scenario": "01",
+      "name": "Первое открытие документа",
+      "mode": "cold",
+      "samples": [],
+      "summary": {
+        "wallMs": null,
+        "editConfirmedMs": null,
+        "backend": {
+          "processCpuMs": null,
+          "workingSetBytes": null,
+          "privateBytes": null
+        },
+        "totals": {
+          "readyMs": null,
+          "httpRequestCount": null,
+          "transferBytes": null,
+          "longTaskCount": null,
+          "rendererTaskCpuMs": null
+        },
+        "byStep": {}
+      }
+    }
+  ],
+  "error": "open for Dashboard 01 failed: page.waitForFunction: Timeout 300000ms exceeded.\n{\"observer\":{\"target\":{\"pageId\":\"8f16f137-ffb8-0cbb-1eb4-68ca4787813e\",\"screenId\":\"516e25de-94bc-4f94-b4b0-414fe9d5d204\",\"name\":\"Dashboard 01\",\"type\":\"Dashboard\",\"probeNodeId\":\"3b28ab4e-6ee7-89c2-1f86-e1c14fc0272a\",\"numericInputId\":\"d7a0f08d-5b78-9626-a83e-6ebc8ccd0872\",\"tabControlId\":\"02a80fc1-edfa-3d82-5b6f-c6fe6154b368\",\"datasetId\":\"3042c131-bbae-bac0-4f0a-5d5a1fcbb017\",\"variantId\":\"8e01f677-f0f1-ec0c-3f31-1c9a66ad9d4e\",\"sourceNodes\":500,\"treeDepth\":5,\"images\":2},\"actions\":[\"a[data-navigation][href=\\\"/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2\\\"]\"],\"text\":\"Dashboard 01\",\"preview\":false,\"images\":false,\"clicks\":[1417.7000000029802],\"displayFrames\":0},\"designStatus\":\"\",\"previewStatus\":\"\",\"designNodes\":0}\nRecent HTTP requests: [{\"method\":\"GET\",\"path\":\"/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2\",\"query\":{\"fields\":\"name\"},\"resourceType\":\"fetch\",\"startMs\":66.04379999999946,\"state\":\"finished\",\"status\":200,\"profileId\":\"0HNQHTLARBB3M:00000002\",\"endMs\":95774.66200000001},{\"method\":\"GET\",\"path\":\"/api/v1/documents\",\"query\":{\"limit\":\"100\"},\"resourceType\":\"fetch\",\"startMs\":95775.7427,\"state\":\"finished\",\"status\":200,\"profileId\":\"0HNQHTLARBB3M:00000003\",\"endMs\":95782.5978},{\"method\":\"GET\",\"path\":\"/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/pages\",\"query\":{\"offset\":\"0\",\"limit\":\"100\",\"fields\":\"name,childCount\"},\"resourceType\":\"fetch\",\"startMs\":95788.2167,\"state\":\"finished\",\"status\":200,\"profileId\":\"0HNQHTLARBB3M:00000004\",\"endMs\":283876.7513},{\"method\":\"GET\",\"path\":\"/api/v1/documents/69742cf7-8b4b-2ba3-5026-2f5ba91744f2/pages/8f16f137-ffb8-0cbb-1eb4-68ca4787813e/screens\",\"query\":{\"offset\":\"0\",\"limit\":\"100\",\"fields\":\"dimensions,name,guides\",\"revision\":\"2\"},\"resourceType\":\"fetch\",\"startMs\":283878.4739,\"state\":\"pending\"}]",
+  "finishedAt": "2026-12-04T10:04:52.063Z"
+}

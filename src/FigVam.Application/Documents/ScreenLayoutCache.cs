@@ -1,0 +1,129 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using FigVam.Domain.Layout;
+
+namespace FigVam.Application.Documents;
+
+internal sealed record ScreenLayoutRow(LayoutBox Box, ScreenLayoutOverride? Override, StructureItem? RenderNode);
+
+internal sealed record CalculatedScreenLayout(IReadOnlyList<ScreenLayoutRow> Rows, IReadOnlyList<LayoutDiagnostic> Diagnostics,
+    bool HasRenderNodes)
+{
+    public ScreenLayoutResponse Page(Guid documentId, long revision, ScreenLayoutQuery query)
+    {
+        var page = Rows.Skip(query.Offset).Take(query.Limit).ToArray();
+        return new(documentId, revision, query.ScreenId, page.Select(row => row.Box).ToArray(), Diagnostics,
+            query.Offset, query.Limit, Rows.Count,
+            page.Select(row => row.Override).OfType<ScreenLayoutOverride>().ToArray(),
+            HasRenderNodes ? page.Select(row => row.RenderNode).OfType<StructureItem>().ToArray() : null);
+    }
+}
+
+internal sealed record ScreenLayoutCalculation(string Code, CalculatedScreenLayout? Layout = null);
+
+internal sealed class ScreenLayoutCache
+{
+    internal const int MaxEntries = 16;
+    internal const long MaxSerializedBytes = 16L * 1024 * 1024;
+    private static readonly JsonSerializerOptions SizeOptions = new()
+    {
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
+    };
+
+    private sealed record Key(Guid DocumentId, long Revision, string Parameters)
+    {
+        public static Key Create(Guid documentId, long revision, ScreenLayoutQuery query) =>
+            new(documentId, revision, JsonSerializer.Serialize(query with
+            {
+                Revision = null,
+                Offset = 0,
+                Limit = 100,
+                SplitRatios = Ordered(query.SplitRatios),
+                TabSelections = Ordered(query.TabSelections),
+                TabHeaderStates = Ordered(query.TabHeaderStates),
+                NumericValues = Ordered(query.NumericValues),
+                ControlPartStates = Ordered(query.ControlPartStates),
+                // Duplicate semantic addresses are last-wins, so preserve list order.
+                SemanticPartStates = query.SemanticPartStates is { Count: > 0 } states
+                    ? states.Select(state => state with { State = state.Flags.ToString() }).ToArray()
+                    : null
+            }));
+
+        private static IReadOnlyDictionary<Guid, T>? Ordered<T>(IReadOnlyDictionary<Guid, T>? values) =>
+            values is { Count: > 0 } ? values.OrderBy(pair => pair.Key).ToDictionary() : null;
+    }
+
+    private sealed record Entry(Key Key, ScreenLayoutCalculation Calculation, long SerializedBytes);
+
+    private readonly object gate = new();
+    private readonly Dictionary<Key, LinkedListNode<Entry>> entries = [];
+    private readonly LinkedList<Entry> recency = new();
+    private readonly Dictionary<Key, TaskCompletionSource<ScreenLayoutCalculation>> pending = [];
+    private long serializedBytes;
+
+    public Task<ScreenLayoutCalculation> GetOrCalculate(Guid documentId, long revision, ScreenLayoutQuery query,
+        Func<ScreenLayoutCalculation> calculate)
+    {
+        var key = Key.Create(documentId, revision, query);
+        TaskCompletionSource<ScreenLayoutCalculation>? completion = null;
+        lock (gate)
+        {
+            if (entries.TryGetValue(key, out var existing))
+            {
+                recency.Remove(existing);
+                recency.AddFirst(existing);
+                return Task.FromResult(existing.Value.Calculation);
+            }
+            if (pending.TryGetValue(key, out var running)) return running.Task;
+            if (pending.Count < MaxEntries)
+            {
+                completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                pending.Add(key, completion);
+            }
+        }
+
+        if (completion is null) return Task.FromResult(calculate());
+
+        try
+        {
+            var result = calculate();
+            var size = result.Layout is { } layout ? SerializedSize(layout) + key.Parameters.Length * sizeof(char) : 0;
+            lock (gate)
+            {
+                if (size is > 0 and <= MaxSerializedBytes)
+                {
+                    entries.Add(key, recency.AddFirst(new Entry(key, result, size)));
+                    serializedBytes += size;
+                    while (entries.Count > MaxEntries || serializedBytes > MaxSerializedBytes)
+                    {
+                        var oldest = recency.Last!;
+                        recency.RemoveLast();
+                        entries.Remove(oldest.Value.Key);
+                        serializedBytes -= oldest.Value.SerializedBytes;
+                    }
+                }
+                completion.SetResult(result);
+                pending.Remove(key);
+            }
+        }
+        catch (Exception error)
+        {
+            lock (gate)
+            {
+                completion.SetException(error);
+                _ = completion.Task.Exception;
+                pending.Remove(key);
+            }
+        }
+        return completion.Task;
+    }
+
+    private static long SerializedSize(CalculatedScreenLayout layout)
+    {
+        // The serialized weight bounds retention without holding a second copy of the layout.
+        using var writer = new Utf8JsonWriter(Stream.Null);
+        JsonSerializer.Serialize(writer, layout, SizeOptions);
+        writer.Flush();
+        return writer.BytesCommitted;
+    }
+}

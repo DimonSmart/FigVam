@@ -3,7 +3,7 @@ const { randomUUID } = require('node:crypto');
 const { layerRow, label, startLayerDrag, hoverLayer, dragLayer, waitForLayerMoveReady } = require('./layer-drag-helper');
 const headers = { Authorization: `Bearer ${bearer}` };
 
-async function setup(page, request) {
+async function setup(page, request, anotherScreen = false) {
   const documentId = randomUUID(), pageId = randomUUID(), screenId = randomUUID();
   const frameId = randomUUID(), firstId = randomUUID(), secondId = randomUUID();
   const base = `/api/v1/documents/${documentId}`;
@@ -18,13 +18,54 @@ async function setup(page, request) {
   await command('add-screen', { pageId, screenId, dimensions: { width: 800, height: 600 } });
   for (const [nodeId, kind] of [[frameId, 'Frame'], [firstId, 'Text'], [secondId, 'Button']])
     await command('add-node', { nodeId, parentId: screenId, kind });
+  const otherScreenId = randomUUID(), otherNodeId = randomUUID();
+  if (anotherScreen) {
+    await command('add-screen', { pageId, screenId: otherScreenId, dimensions: { width: 800, height: 600 } });
+    await command('add-node', { nodeId: otherNodeId, parentId: otherScreenId, kind: 'Text' });
+  }
   await page.goto(`/documents/${documentId}`);
   await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer);
   await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
   await page.locator('#screens button.screen-select').first().click();
   await expect(page.locator('[role=treeitem]')).toHaveCount(3);
-  return { base, screenId, frameId, firstId, secondId, command };
+  return { base, screenId, frameId, firstId, secondId, command, otherScreenId, otherNodeId };
 }
+
+test('superseded source-node reads cannot display the wrong screen in Canvas or Layers', async ({ page, request }) => {
+  const { base, screenId, frameId, otherScreenId, otherNodeId } = await setup(page, request, true);
+  const canvas = id => page.locator(`#screen-boundary [data-visual-node="${id}"]`);
+  const screen = id => page.locator(`#screens [data-screen-id="${id}"]`);
+  await expect(canvas(frameId)).toBeAttached();
+  let arrived, release;
+  const held = new Promise(resolve => { arrived = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const path = `**${base}/nodes?*`;
+  const cancelled = page.waitForEvent('requestfailed', { predicate: req =>
+    new URL(req.url()).searchParams.get('screenId') === otherScreenId && new URL(req.url()).pathname === `${base}/nodes` });
+  const counts = [];
+  await page.route(path, async route => {
+    const id = new URL(route.request().url()).searchParams.get('screenId');
+    counts.push(id);
+    if (id !== otherScreenId) return route.continue();
+    arrived();
+    await gate;
+    await route.continue().catch(() => {});
+  });
+  try {
+    await screen(otherScreenId).click();
+    await held;
+    await screen(screenId).click();
+    await cancelled;
+    release();
+    await page.unrouteAll({ behavior: 'wait' });
+    await expect(canvas(frameId)).toBeAttached();
+    await expect(layerRow(page, frameId)).toBeVisible();
+    await expect(canvas(otherNodeId)).toHaveCount(0);
+    await expect(layerRow(page, otherNodeId)).toHaveCount(0);
+    // Returning to the already loaded screen reuses its revision-pinned nodes.
+    expect(counts).toEqual([otherScreenId]);
+  } finally { release(); }
+});
 
 async function children(request, base, parentId) {
   const response = await request.get(`${base}/children/${parentId}?offset=0&limit=100`, { headers });

@@ -1,73 +1,146 @@
-Preflight: pending Product Intent owner idd-intent-change.
-Authorization: complete request.md, explicit section 11.
-Before: managed IDD clean at original HEAD.
-Engineering management: not required; request preserves existing rules and gives task-local implementation constraints.
-before 6010731EBE736A269D256496C11F650F19D67F5A852B91ED27B753DC3EB11334 C:\Private\FigVam\.idd\intent\IDD-0001.spec-product.md
-before 814B0E3FEF7F279A2D9191C99B7E8E129C72112944D21D3566E99D869F22FC40 C:\Private\FigVam\.idd\intent\IDD-0002.spec-portability.md
-before 3F39473CAE2E73A14A54608D907BC719A2BB3FD20108A21F3D46DDF84CF1F0A1 C:\Private\FigVam\.idd\intent\IDD-0003.spec-document.md
-before FCF81F9546A8EE0C0F4868B99686F8BD03D6ADE3D88932E7D11CCF20FBEBB4AB C:\Private\FigVam\.idd\intent\IDD-0004.spec-editor.md
-before C5949D8339EDD9EC14D30F0BD16A4289090DFDCB4DBDAF1ABB1EEDECE6992F1F C:\Private\FigVam\.idd\intent\IDD-0005.spec-layout.md
-before 0EEBC25430DA06EEA9BAA20F971EA3953DC0BFE5E05A2788D5CF60424781B625 C:\Private\FigVam\.idd\intent\IDD-0006.spec-design-system.md
-before A8F83EE48BDF18310E4E550E00DB570A6C53533B264F62823EEBD9D846BA5C78 C:\Private\FigVam\.idd\intent\IDD-0007.spec-prototyping-data.md
-before 5BD39A247E3B991E9EB84A27D8E4EB40AE9AAC4583D72D102CBA6BA05D347B77 C:\Private\FigVam\.idd\intent\IDD-0008.spec-commands-collaboration.md
-before 0F4EECCE60D33299A7A7823CB3EBEDD95F9940177AD2DA5A097D4990F04F86E1 C:\Private\FigVam\.idd\intent\IDD-0009.spec-persistence-history.md
-before 25A5E1A070B3A47EC5237439586B6775E999A8BA935B4857E1934105CBC23E94 C:\Private\FigVam\.idd\intent\IDD-0010.spec-api.md
-before 857774A4FFAC811F3109E21FCC8AACC1585583BE824D112D95E942BA508C53DC C:\Private\FigVam\.idd\intent\IDD-0011.spec-export.md
-before 499105F71BD2DBBB68492F2A7FA683167D914CB4D7E45D8606F9150A4C5B7DF2 C:\Private\FigVam\.idd\intent\IDD-0012.spec-security.md
-before 24AAD750187AE7723AB7FD539E2609909AA6F89E24DD194AA0AF73F7C7EE9A49 C:\Private\FigVam\.idd\intent\IDD-0013.spec-operations.md
-before CF21F60C62DD5EFF934B66385F576419701BC9C1752985356C7E402EBE22B0E6 C:\Private\FigVam\.idd\intent\IDD-0014.spike-portable-profile.md
-before BEB4D0DFC18015C0C222599EBC1136E930E59972962FBD192D8C12E66B135857 C:\Private\FigVam\.idd\intent\IDD-0015.spec-release-scope.md
-after 5650E76EEA748962BB7EBEF8120F3CF96BB988505CD3D3149314D36936E59164 C:\Private\FigVam\.idd\intent\IDD-0001.spec-product.md
-after AE48B84B8C08818B779F7F6B5CACBFC7B40DCBF6F1B86CB486A7E188076DF294 C:\Private\FigVam\.idd\intent\IDD-0002.spec-portability.md
-after 3F39473CAE2E73A14A54608D907BC719A2BB3FD20108A21F3D46DDF84CF1F0A1 C:\Private\FigVam\.idd\intent\IDD-0003.spec-document.md
-after B46E4F84D003D983F3299238E4419D3BFB67A2A09D43AD638A499C36979A59C3 C:\Private\FigVam\.idd\intent\IDD-0004.spec-editor.md
-after 7C8465B574C9D00D24EBDAEB58E12CD16085340672B000D655A4D3D5B51FBED4 C:\Private\FigVam\.idd\intent\IDD-0005.spec-layout.md
-after F9749645AA960593D73B5DF0C6D4799D62B3287EA980EFAC390EE3156F36BC91 C:\Private\FigVam\.idd\intent\IDD-0006.spec-design-system.md
-after A8F83EE48BDF18310E4E550E00DB570A6C53533B264F62823EEBD9D846BA5C78 C:\Private\FigVam\.idd\intent\IDD-0007.spec-prototyping-data.md
-after B9BB873F35BCB528856CC3F9A514FEFCA3B16020640B7841A28F3BA0DEA2BD29 C:\Private\FigVam\.idd\intent\IDD-0008.spec-commands-collaboration.md
-after 0F4EECCE60D33299A7A7823CB3EBEDD95F9940177AD2DA5A097D4990F04F86E1 C:\Private\FigVam\.idd\intent\IDD-0009.spec-persistence-history.md
-after 72C9A9E9E27DBE672AA970EB508F21CE7318E7C50DDB2A991B7B3FB790A5CF72 C:\Private\FigVam\.idd\intent\IDD-0010.spec-api.md
-after 595FE639E3C08791AC3EAED70B0BCFCEB6E004B169F53724B2920F6CC5DE3F32 C:\Private\FigVam\.idd\intent\IDD-0011.spec-export.md
-after 499105F71BD2DBBB68492F2A7FA683167D914CB4D7E45D8606F9150A4C5B7DF2 C:\Private\FigVam\.idd\intent\IDD-0012.spec-security.md
-after 24AAD750187AE7723AB7FD539E2609909AA6F89E24DD194AA0AF73F7C7EE9A49 C:\Private\FigVam\.idd\intent\IDD-0013.spec-operations.md
-after 9D2040A250827967357289987B0E620F34B30D5673E3D0B0F7E79C0B6254E078 C:\Private\FigVam\.idd\intent\IDD-0014.spike-portable-profile.md
-after 9C06A3E63A225C825116EF1850226186680E5DE317FFB8D250230FD8A7557C3A C:\Private\FigVam\.idd\intent\IDD-0015.spec-release-scope.md
-Owner idd-intent-change: completed; authorized changes IDD-0001, 0002, 0004, 0005, 0006, 0008, 0010, 0011, 0014, 0015. Original request sections 1-13; no Engineering mutation. Original HEAD unchanged. Effective contract: current Intent plus complete request; existing security, persistence and command guarantees preserved.
-Preflight coverage validated: request sections 1-13, compatible product intent, explicit non-goals and safe version transition; engineering structurally valid. Initial Planner Task validated. Activation.
-PENDING Worker 1: profile and version compatibility task in current/plan.md. Before: original HEAD 8d06cfee23781347f5c942e4c59796abd6675c54; Product owner changes recorded above; no other implementation changes observed. Authorized scope: profile, validation, version migration, persistence and focused tests; no editor/layout/Preview implementation or Engineering changes.
-CLOSED Worker 1: trusted normal terminal; original HEAD unchanged; Intent hashes match authorized owner checkpoint; affected implementation paths are src/FigVam.Application, Domain, Infrastructure, Server and tests/FigVam.Server.Tests as recorded by current git diff and untracked VisualNodeProfile, DocumentProfileCommands and VisualNodeProfileTests. 70 targeted tests passed. Full suite not yet verified. Task removed from plan and summary saved.
-Checkpoint reconciliation: initial plan clear command failed before modification; plan then cleared and confirmed. Worker 1 closed; no pending task or writer.
-PENDING Worker 2: atomic node creation and multi-property edit, current/plan.md. Baseline unchanged; before state comprises authorized Product Intent and closed Worker 1. Scope command handling, transport, persistence, validation and focused tests only.
-CLOSED Worker 2: trusted normal terminal; original HEAD unchanged; command, transport and tests within authorized scope; 43 targeted tests passed and src/tests diff check passed. Summary recorded and plan empty; no writer pending.
-PENDING Worker 3: document geometry and query, plan.md. Before: closed Workers 1 and 2, original HEAD unchanged; authorized scope domain layout integration, query/API and focused tests.
-CLOSED Worker 3: trusted normal terminal; original HEAD unchanged; scope domain layout integration, query/API, schema and focused tests. 71 targeted tests passed. Summary recorded and plan empty; no writer pending.
-PENDING Worker 4: browser Design/Preview rendering, plan.md. Before: closed Workers 1-3, original HEAD unchanged; authorized scope rendering, necessary data integration and focused tests.
-CLOSED Worker 4: trusted normal terminal; original HEAD unchanged; browser rendering, relevant Preview integration and focused tests within authorized scope. 26 browser and 27 server checks passed; later two browser tests rerun passed. Summary recorded and plan empty; no writer pending.
-PENDING Worker 5: profile-driven palette and inspector, first of two validated tasks in plan.md. Before: closed Workers 1-4, original HEAD unchanged; scope editor, needed API integration and focused tests.
-CLOSED Worker 5: trusted normal terminal; original HEAD unchanged; palette, inspector, bounded refresh and static-file rate-limit adjustment to preserve five-editor scenario; 16 serial tests passed, one parallel timeout passed serially. Summary recorded; second task retained; no writer pending.
-PENDING Worker 6: mouse gestures and keyboard, remaining task in plan.md. Before: Workers 1-5 closed, original HEAD unchanged; scope canvas interactions, necessary command integration and focused tests.
-CLOSED Worker 6: trusted normal terminal; original HEAD unchanged; gestures, keyboard, deletion acknowledgement and focused tests within scope. 24 browser tests passed; 7 rerun. Remaining task removed, full plan boundary confirmed, no writer pending. Known layer ACK defect recorded in completed.md for next planner.
-PENDING Worker 7: layer reorder/reparent ACK defect and focused tests; before state Workers 1-6 closed, original HEAD unchanged.
-CLOSED Worker 7: trusted normal terminal; original HEAD unchanged; layer ACK fix and tests within task scope. Build and two browser tests passed. Summary recorded; plan empty, no writer pending.
-PENDING Worker 8: upload assets via editor, first of two validated tasks. Before state Workers 1-7 closed, original HEAD unchanged; scope asset upload editor flow and focused tests.
+# Provenance
 
-RECOVERY: previous invocation ended; host agent inventory shows no surviving old writer. Worker 8 lacks a trusted terminal and remains incomplete. Existing partial upload changes and tests are preserved, including debugging output; task remains first in plan. Original HEAD remains 8d06cfee23781347f5c942e4c59796abd6675c54. New worker must inspect and finish these partial changes rather than replay blindly.
-PENDING recovery Worker: first task in current/plan.md, asset upload flow and focused tests only; baseline and previous completed checkpoints unchanged.
+Original HEAD: 90fc72ddfbb0a95e4c63272089d46dc6f3ab8898
+Pre-existing uncommitted changes: tests/FigVam.Ui.Tests/fixtures.js, tests/FigVam.Ui.Tests/playwright.navigation.config.js, tests/FigVam.Ui.Tests/screen-navigation.bench.js, docs/performance/screen-navigation/exploratory-baseline.md and exploratory JSON results; prior Factory cancellation moved temporary state to results. Preserve these as pre-existing, not Factory changes.
 
-CLOSED recovery Worker 8: trusted normal terminal; original HEAD unchanged; scoped asset upload implementation and browser tests; server build and 5 real-server browser tests passed including document switch. Intent hashes unchanged from owner checkpoint. Summary recorded, task removed, no writer pending. Git diff --check passes with cr-at-eol.
+Pending owner: idd-engineering-change. Authorization: complete request.md section 12 requests durable engineering constraints to prevent repeated navigation performance problems. Before: managed engineering paths clean at HEAD.
 
-Checkpoint reconciliation: removed residual headings from completed task after verifying exact remaining Task boundary; only second task remains. PENDING Worker: end-to-end Playwright scenario, necessary fixes and README; before state prior Workers closed; original HEAD unchanged.
+Engineering owner completed: success; added ENG-0009 and updated INDEX allocator. Mechanical validation: canonical names/headings, sections, applicability, index rows and allocator checked; no archive; git diff --check passed. Original request section 12 authorizes the new navigation guardrail. No other Engineering rules changed.
 
-CLOSED Worker 9: trusted normal terminal; original HEAD unchanged; E2E, necessary read-rate budget fix, tests and README within scope. Four browser scenarios and five API checks passed; Intent hashes match owner checkpoint; diff check passes with cr-at-eol. Summary recorded; plan empty; no writer pending; full two-task plan boundary confirmed.
+Pending owner: idd-intent-change. Authorization: original request sections 9 and 12; operation add, existing owner IDD-0013; before state is original HEAD.
 
-PENDING Worker 10: spacing token support task in plan.md, after focused audit drift finding; original HEAD unchanged; earlier Workers closed. Authorized scope profile, validation, inspector, layout, persistence and focused tests for spacing tokens.
+Product owner completed: operation add, existing owner IDD-0013. Added requested local navigation performance targets and reproducible browser verification, preserving security, integrity and API/MCP contracts. Existing operational goals remain unchanged. The full request and implementation-specific architecture remain authoritative in request.md; architecture details are not product intent.
 
-CLOSED Worker 10: trusted normal terminal, spacing-token profile, inspector, validation, layout and tests within scope; original HEAD and authorized Intent hashes unchanged; 68 server and 9 browser tests passed; diff check passes with cr-at-eol. Summary recorded and plan empty; no writer pending; full plan boundary confirmed.
+Effective preflight boundary: Engineering management success and Product Intent covered. No new product decision is required. Existing security, revision history, collaboration, editing and layout contracts remain in force. Existing exploratory work is pre-existing; it is not the required baseline. Original baseline remains 90fc72ddfbb0a95e4c63272089d46dc6f3ab8898.
 
-PENDING Worker 11: isolate authentication startup test from user secrets; first of two correction tasks; original HEAD unchanged, no writer pending, prior checks completed.
+Pending Worker 1: load generator task in plan.md; scope test infrastructure and performance measurement documentation only, no production changes before baseline; pre-existing exploratory artifacts must be preserved. Original HEAD unchanged. Authorized current IDD changes: ENG-0009, engineering INDEX and IDD-0013; no other managed changes. Await trusted terminal before checkpoint.
 
-CLOSED Worker 11: trusted normal terminal; test isolation scope; 19 auth tests and synthetic secrets test passed; HEAD unchanged; summary recorded, second task retained, no writer pending.
+Worker 1 checkpoint closed: trusted normal terminal, authorized files tests/FigVam.Navigation.Fixtures/* and docs/performance/screen-navigation/fixtures.md; verified baseline remains 90fc72ddfbb0a95e4c63272089d46dc6f3ab8898 and no production changes. Required Small/Medium/Large and custom deterministic checks completed. Pending Worker 1 resolved.
 
-PENDING Worker 12: Playwright test contract and route isolation correction, remaining task in plan.md; prior worker closed; HEAD unchanged.
+Pending Worker 2: browser benchmark harness task in plan.md; test infrastructure and performance documentation only, no production changes before baseline; preserve pre-existing exploratory artifacts. Original baseline unchanged; Worker 1 completed. Await trusted terminal before checkpoint.
 
-CLOSED Worker 12: trusted normal terminal; test corrections within scope; 30 Playwright tests passed; original HEAD unchanged; diff check passes with cr-at-eol; summary recorded, plan empty and no writer pending, full plan boundary confirmed.
+Worker 2 checkpoint closed: trusted normal terminal and authorized benchmark/doc paths confirmed; baseline unchanged. Small smoke and Medium first open verified; full baseline remains outstanding, including instrumentation. Pending Worker 2 resolved.
+
+Pending Worker 3: baseline measurement and profiling task in plan.md; no production optimization before baseline; retain pre-existing exploratory artifacts and original fixtures. Diagnostic instrumentation isolated from unchanged timing build. Await trusted terminal before checkpoint.
+
+Recovery: prior Worker 3 terminated abnormally with usage limit; host confirms no active prior Writer. Task completion remains unconfirmed. Existing baseline artifacts and report are partial and preserved; production tracked files remain unchanged, original HEAD unchanged. Continue the same pending Task by reconciling actual evidence, never assuming prior terminal success.
+
+Pending recovery Worker: baseline measurement and profiling Task in plan.md; before state includes partial docs/performance/screen-navigation/baseline outputs, baseline.md and baseline-profile.patch plus benchmark harness changes. Scope remains test infrastructure and performance documentation only; no production optimization before baseline. Await trusted terminal before checkpoint.
+
+Recovery Worker checkpoint closed: trusted normal terminal. Scope verified: measurement harness, tests and docs/performance only; no tracked src changes; original HEAD unchanged. Small has 600 samples. Medium/Large matrices remain incomplete with concrete evidence, preserved for replanning; Medium run stopped by Root after one sample and recorded honestly. Prior interrupted Worker 3 and recovery pending entries are resolved by this checkpoint.
+
+Pending Worker 4: fresh Planner task Medium 02 baseline and Large extended opening; authorized scope measurement infrastructure and documentation only, no production changes; baseline unchanged. Await trusted terminal before checkpoint.
+
+Worker 4 returned trusted normal terminal after explicit user steering; Medium 02 stopped during first measured iteration, 0 samples, partial JSON and Large 900-second timeout preserved; temporary sleep prevention removed. The prior Task is superseded, not completed; no Worker completion count. The exact user steering is in answers.md and authorizes moving to optimization using existing baseline. Original request and baseline unchanged.
+
+Pending Worker 5: fresh Planner document-state cache task, user steering in answers.md authorizes production work and accepts current baseline; original HEAD unchanged. Authorized implementation, tests and performance report; preserve prior artifacts. Await trusted terminal before checkpoint.
+
+Worker 5 checkpoint closed: trusted normal terminal. Scoped src/FigVam.Infrastructure/Documents changes, tests/FigVam.Server.Tests/DocumentStateCacheTests.cs and performance evidence. Original HEAD unchanged; existing user artifacts preserved. Release build and 39 targeted tests passed; cache limited by entry count and serialized-weight estimate, SQLite revisions and authorization remain checked. Small comparison n=8: 3125 to 804 ms median; Medium n=1: 194.1 to 24.6 s. No 100x claim. Pending Worker 5 resolved.
+
+Pending Worker 6: Planner task shared source nodes and eliminate recursive Layers HTTP; authorized src, tests and measurement docs; preserve previous work and original HEAD. Await trusted terminal before checkpoint.
+
+Recovery: Worker 6 ended with usage-limit error; Supervisor reports no prior Writer running. Completion is unconfirmed; its partial changes are preserved. Current tracked frontend diff hash: 5b10f53d6398353f79408113bafd586683cdefbc; original HEAD unchanged. Reconcile and finish the same pending Task without treating interrupted work as completed.
+
+Pending recovery Worker 6: same saved Task in plan.md; scope source nodes, Layers, related tests and bounded comparison. Existing partial implementation and all other artifacts must be preserved. Await trusted terminal before checkpoint.
+
+Recovery Worker 6 checkpoint closed: trusted normal terminal, authorized frontend, UI tests and performance report verified; original HEAD unchanged. Prior interrupted Worker 6 and recovery pending entries resolved. No unapproved managed Intent/Engineering edits reported.
+
+Pending Worker 7: Planner task isolate local navigation from Workspace synchronization; authorized frontend, related tests and bounded comparison documentation. Existing changes and original baseline retained. Await trusted terminal before checkpoint.
+
+Worker 7 checkpoint closed: trusted normal terminal, authorized frontend, UI tests and performance report verified; original HEAD unchanged. Pending Worker 7 resolved. No unapproved managed Intent/Engineering edits reported.
+
+Pending Worker 8: Planner task bounded Layout reuse across pagination; authorized relevant implementation, tests and bounded comparison documentation. Existing changes and original baseline retained. Await trusted terminal before checkpoint.
+
+Worker 8 checkpoint closed: trusted normal terminal, authorized Layout implementation, tests and measurement report verified; original HEAD unchanged. Pending Worker 8 resolved. Existing historical revision test regression explicitly remains for follow-up. No unapproved managed Intent/Engineering edits reported.
+
+Pending Worker 9: investigate and resolve historical revision cache test regression; authorized relevant implementation and tests. Existing changes and original baseline retained. Await trusted terminal before checkpoint.
+
+Worker 9 checkpoint closed: trusted normal terminal, authorized journal and historical regression tests verified; original HEAD unchanged. Pending Worker 9 resolved. No unapproved managed Intent/Engineering edits reported.
+
+Pending Worker 10: bounded frontend screen model cache; authorized relevant implementation, tests and bounded comparison. Existing changes and original baseline retained. Await trusted terminal before checkpoint.
+
+Worker 10 checkpoint closed: trusted normal terminal, authorized frontend, tests and measurement report verified; original HEAD unchanged. Pending Worker 10 resolved. No unapproved managed Intent/Engineering edits reported.
+
+Pending Worker 11: indexed bounded revision Read Model for structural navigation queries; authorized relevant implementation, tests and bounded comparison. Existing changes and original baseline retained. Await trusted terminal before checkpoint.
+
+Worker 11 checkpoint closed: trusted normal terminal, authorized server implementation, tests and measurement report verified; original HEAD unchanged. Pending Worker 11 resolved. No unapproved managed Intent/Engineering edits reported.
+
+Pending Worker 12: bounded Large diagnostic and targeted confirmed bottleneck fix; authorized relevant implementation, tests and bounded comparison. Existing changes and original baseline retained. Await trusted terminal before checkpoint.
+
+Recovery: Worker 12 ended with usage-limit error; Supervisor reports no previous Writer running. Completion is unconfirmed. Preserve existing Large diagnostic before.json and all prior changes; original HEAD remains 90fc72ddfbb0a95e4c63272089d46dc6f3ab8898. Pending recovery Worker: same saved Task in plan.md, authorized relevant implementation, tests and bounded comparison. Await trusted terminal before checkpoint.
+
+Recovery Worker 12 checkpoint closed: trusted normal terminal, authorized domain implementation, tests and measurement report verified; original HEAD unchanged. Prior interrupted Worker 12 and recovery pending entries resolved. No unapproved managed Intent/Engineering edits reported.
+
+Pending Worker 13: reuse immutable-revision diagnostics and bounded Large comparison; authorized relevant implementation, tests and performance report. Original baseline unchanged; preserve all previous work. Await trusted terminal before checkpoint.
+
+Worker 13 checkpoint closed: trusted normal terminal, authorized diagnostics implementation, tests and measurement report verified; original HEAD unchanged. Pending Worker 13 resolved; no unapproved managed Intent/Engineering edits reported.
+
+Pending Worker 14: bounded Large warm navigation profiling and targeted frontend correction if supported; authorized relevant implementation, tests and measurement report. Original baseline unchanged; preserve all previous work. Await trusted terminal before checkpoint.
+
+Worker 14 checkpoint closed: trusted normal terminal, authorized frontend implementation, tests and measurement report verified; original HEAD unchanged. Pending Worker 14 resolved; no unapproved managed Intent/Engineering edits reported.
+
+Pending Worker 15: bounded Canvas DOM rendering optimization and Large comparison; authorized relevant implementation, tests and measurement report. Original baseline unchanged; preserve all previous work. Await trusted terminal before checkpoint.
+
+Worker 15 checkpoint closed: trusted normal terminal, authorized frontend implementation, tests and measurement report verified; original HEAD unchanged. Pending Worker 15 resolved; no unapproved managed Intent/Engineering edits reported.
+
+Pending Worker 16: final bounded benchmark comparison, memory examination and report; authorized relevant implementation if needed, tests and measurement report. Original baseline unchanged; preserve all previous work. Await trusted terminal before checkpoint.
+
+Worker 16 checkpoint closed: trusted normal terminal, authorized benchmark harness and measurement report verified; original HEAD unchanged. Pending Worker 16 resolved; no unapproved managed Intent/Engineering edits reported.
+
+Pending Worker 17: optimize Large initial Layout paging and compare; authorized relevant implementation, tests and measurement report. Original baseline unchanged; preserve all previous work. Await trusted terminal before checkpoint.
+
+Recovery: Worker 17 terminated with usage limit; native host confirms previous Root and Worker are not running. Completion is unconfirmed. Preserve partial screen-layout.ts, screen-layout.test.ts and layout-concurrency benchmark artifacts, all earlier changes and original HEAD 90fc72ddfbb0a95e4c63272089d46dc6f3ab8898. Pending recovery Worker: same saved Task in plan.md; authorized relevant implementation, tests and performance report. Await trusted terminal before checkpoint.
+
+Recovery Worker 17 checkpoint closed: trusted normal terminal, authorized Layout implementation, tests and measurement report verified; original HEAD unchanged. Prior interrupted Worker 17 and recovery pending entries resolved. No unapproved managed Intent/Engineering edits reported. git diff --check reports pre-existing CRLF whitespace in Factory state and earlier test changes; preserve for final verification.
+
+Pending Worker 18: bounded Large first Layout response profiling and targeted correction if supported; authorized relevant implementation, tests and report. Original baseline unchanged; preserve all previous work. Await trusted terminal before checkpoint.
+
+Worker 18 checkpoint closed: trusted normal terminal, authorized domain projection, tests and measurement report verified; original HEAD unchanged. Pending Worker 18 resolved; no unapproved managed Intent/Engineering edits reported.
+
+Pending Worker 19: final 30-sample Large comparison, saved JSON and report; no production or managed IDD changes. Preserve existing baseline and all artifacts. Await trusted terminal before checkpoint.
+
+Worker 19 checkpoint closed: trusted normal terminal, authorized benchmark artifacts and report verified; original HEAD unchanged. Pending Worker 19 resolved; no production or managed Intent/Engineering edits reported.
+
+Pending Worker 20: bounded investigation and possible targeted improvement of cross-page Large first transition, relevant implementation, tests and report. Original baseline unchanged; preserve all artifacts. Await trusted terminal before checkpoint.
+
+Worker 20 checkpoint closed: trusted normal terminal, authorized frontend, tests and report verified; original HEAD unchanged. Pending Worker 20 resolved; no unapproved managed Intent/Engineering edits reported.
+
+Pending Worker 21: make performance summary reproducible from saved JSON and update report; measurement scripts and report only. Preserve existing results. Await trusted terminal before checkpoint.
+
+Worker 21 returned BLOCKED without edits: Root checkpoint accidentally retained prior TaskRelated headers before the remaining Task, creating a packet mismatch. Removed only those stray headers; the remaining task and Planner-selected IDD-0013 are unchanged. No Worker completion attributed; pending task remains for explicit continuation.
+
+Recovery: previous Worker 21 returned BLOCKED without edits and terminated; native host confirms no active prior Writer. The task remains uncompleted. Reconciled remaining plan, completed checkpoints, saved baseline and Git changes; preserve all measurement artifacts. Pending recovery Worker 21: same task, measurement summary script and report only; await trusted terminal before checkpoint.
+
+Recovery Worker 21 checkpoint closed: trusted normal terminal, authorized summary script, generated summary/charts and report verified; original HEAD unchanged, previous measurements preserved. Prior blocked Worker 21 and pending recovery resolved; no managed Intent or Engineering edits attributed.
+
+Pending Worker 22: bounded trace and evidence-based optimization of first Large screen transition; authorized relevant frontend implementation, tests and report. Preserve all earlier artifacts, original HEAD unchanged. Await trusted terminal before checkpoint.
+
+Worker 22 checkpoint closed: trusted normal terminal, authorized frontend, tests and report verified; original HEAD unchanged. Pending Worker 22 resolved; no managed Intent or Engineering edits attributed.
+
+Pending Worker 23: diagnose final UI test timeout and fix confirmed regression; authorized relevant application, test infrastructure and focused tests. Preserve prior evidence and original baseline. Await trusted terminal before checkpoint.
+
+Worker 23 checkpoint closed: trusted normal terminal, authorized fixture diagnostic and focused checks verified; original HEAD unchanged. Pending Worker 23 resolved; no managed Intent or Engineering edits attributed.
+
+Pending Worker 24: investigate and fix confirmed collaboration UI timeout; authorized relevant implementation, fixture and focused checks. Preserve all prior evidence and original baseline. Await trusted terminal before checkpoint.
+
+Worker 24 checkpoint closed: trusted normal terminal, authorized collaboration test correction and focused checks verified; original HEAD unchanged. Pending Worker 24 resolved; no managed Intent or Engineering edits attributed.
+
+Pending Worker 25: investigate and fix confirmed paginated Layers test failure; authorized relevant implementation, fixture and focused checks. Preserve prior evidence and original baseline. Await trusted terminal before checkpoint.
+
+Worker 25 checkpoint closed: trusted normal terminal, authorized editor test correction and focused checks verified; original HEAD unchanged. Pending Worker 25 resolved; no managed Intent or Engineering edits attributed.
+
+Pending Worker 26: investigate superseded source-node browser regression; authorized relevant frontend or fixture and focused checks. Preserve baseline and prior evidence. Await trusted terminal before checkpoint.
+
+Worker 26 checkpoint closed: trusted normal terminal, authorized layer-move test change and focused checks verified; original baseline unchanged; no managed Intent/Engineering edits attributed.
+
+Pending Worker 27: investigate node-delete browser failures; authorized relevant frontend or fixtures and focused checks. Preserve baseline and prior evidence. Await trusted terminal before checkpoint.
+
+Worker 27 checkpoint closed: trusted normal terminal, authorized node-delete fixture and focused checks verified; original baseline unchanged; no managed Intent/Engineering edits attributed.
+
+Pending Worker 28: investigate node-metadata browser timeout; authorized relevant application or test fixture and focused checks. Preserve baseline and prior evidence. Await trusted terminal before checkpoint.
+
+Worker 28 checkpoint closed: trusted normal terminal, authorized node-metadata fixture and focused checks verified; original baseline unchanged; no managed Intent/Engineering edits attributed.
+
+Pending Worker 29: investigate node-reorder and related test fixtures, no production changes; preserve baseline and prior evidence. Await trusted terminal before checkpoint.
+
+Worker 29 checkpoint closed: trusted normal terminal, authorized reorder/reparent fixtures and focused checks verified; original baseline unchanged; no production or managed Intent/Engineering edits attributed.

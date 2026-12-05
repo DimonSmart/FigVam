@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "startedAt": "2026-12-03T16:01:32.958Z",
+  "status": "failed",
+  "baseline": "90fc72ddfbb0a95e4c63272089d46dc6f3ab8898",
+  "environment": {
+    "browser": "159.0.8154.6",
+    "playwright": "1.65.1",
+    "node": "v22.22.0",
+    "os": "win32",
+    "osRelease": "10.0.26200",
+    "arch": "x64",
+    "cpu": "Intel(R) Xeon(R) E-2176M  CPU @ 2.70GHz",
+    "logicalCPUs": 12,
+    "ramBytes": 68512235520,
+    "viewport": {
+      "width": 1500,
+      "height": 1000
+    },
+    "revision": "90fc72ddfbb0a95e4c63272089d46dc6f3ab8898",
+    "serverHash": "dd02bdc407b09393e05ce288ca97dfa17ed93ca93ba388cfdbde02a182b8162b",
+    "frontendHashes": {
+      "editor-shell.css": "e8aca1a08a1048d2ad7707a5d9f4dac37b1482a005c321d07fef8ffbd5cfc836",
+      "editor.css": "3c16ffd69aa33cee460ae71f8d1faf2d0174df8692e41c957c9d59b393224f97",
+      "editor.js": "ab4edaecc563d4be96d6ed0ec2e0ad6a50e27d92cfc10ed23dd4aa793b5fb4b5",
+      "figvam-chunk-CTU_UgUo.js": "19af347e09aeb41f2c2abe2cfc4ba823f5ab1ea8bf407dbaaea9b7561432cd38",
+      "headless-preview.js": "ace2e1588deec1af19547ca9c4338d18b9f907558671eabf8fefeeb05d3a6f24",
+      "home.css": "bd94844a28acfdd4552f8b9b05bbe143c88cfd611e9b9d3b254a80b9ef5bf358",
+      "index.html": "a9a5ae5c29ce27279c6cc3526b1fafae4c92c35c1319c806f33f06d8fa98c970",
+      "render.html": "3a7e19fdbdf6a1f8cd553b2d8772e509110178ff7a777db4c8fcac2b9802f8fe"
+    },
+    "build": "Release / production frontend",
+    "hostEnvironment": "Development / loopback local authentication",
+    "readPermitLimit": "10000",
+    "headless": true,
+    "seed": 5397,
+    "warmups": 0,
+    "iterations": 1,
+    "timeoutMs": 300000,
+    "smoke": true,
+    "demo": false
+  },
+  "unavailable": {
+    "mainDataReadyMs": "No browser-observable boundary for all primary data independent of UI readiness",
+    "criticalPathHttpRequestCount": "Request timing does not expose application dependencies",
+    "backendRecoverCount": "Requires server instrumentation",
+    "backendFullDeserializationCount": "Requires server instrumentation",
+    "backendFullValidationCount": "Requires server instrumentation",
+    "backendAssetHashCountAndBytes": "Requires server instrumentation",
+    "backendDocumentIndexCount": "Requires server instrumentation",
+    "backendLayoutCount": "Requires server instrumentation",
+    "backendCpuAndMemory": "Requires server process sampling or instrumentation"
+  },
+  "series": [
+    {
+      "fixture": {
+        "shape": {
+          "name": "medium",
+          "pages": 20,
+          "screensPerPage": 2,
+          "nodesPerScreen": 250,
+          "depth": 5
+        },
+        "documentId": "d4d33f4c-d4d2-f31d-8ff4-7f07958e007a",
+        "revision": 2,
+        "owner": "local-developer",
+        "stateSha256": "dfcd6db9a5ca1b00544f4db3bec753d5e165d640ef0b15cbfef97e69946656bd",
+        "historySha256": "797c0332092980d959a2bd36d4803acbbe0a1aa45b3ed3c1f5b3390777f41516",
+        "manifestSha256": "ccf316ac5d5fc51df901f2bd4507243ece751dc8e48345ff4002dfbba022d8e2",
+        "databaseSha256": "6e1623002a92416659be7a25baa6cb5a138d868fcd4a0f21876248459ef75c76"
+      },
+      "scenario": "01",
+      "name": "Первое открытие документа",
+      "mode": "cold",
+      "samples": []
+    }
+  ],
+  "error": "open for Dashboard 01 failed: page.waitForFunction: Timeout 300000ms exceeded.\nObserver: {\"target\":{\"pageId\":\"a8385bb3-02a8-d7dd-5238-dcd3fb5c9eff\",\"screenId\":\"8aa83fb5-453f-4999-f13a-ab5bcc93dc82\",\"name\":\"Dashboard 01\",\"type\":\"Dashboard\",\"probeNodeId\":\"e864c366-bdd8-06fd-4de6-1390a0950252\",\"numericInputId\":\"44915aa3-00e6-adf7-d0ca-a978a57b9c13\",\"tabControlId\":\"c0febdb0-7fb4-34a5-8211-207708c0c9b7\",\"datasetId\":\"5f6f1a4e-7ec3-5844-b555-70ae1c8d4c9d\",\"variantId\":\"a2238e2a-6c01-ebda-c2b8-8d611519a8d7\",\"sourceNodes\":250,\"treeDepth\":5,\"images\":2},\"actions\":[\"a[data-navigation][href=\\\"/documents/d4d33f4c-d4d2-f31d-8ff4-7f07958e007a\\\"]\"],\"text\":\"Dashboard 01\",\"preview\":false,\"images\":false,\"clicks\":[1461.1999999955297],\"displayFrames\":0,\"layers\":257667.6000000015}"
+}

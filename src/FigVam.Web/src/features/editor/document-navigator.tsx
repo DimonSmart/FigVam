@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { memo, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import type { EditorMenu, MenuId } from '../../app/editor-menu';
 import { createViewModel } from '../../app/view-model';
@@ -135,19 +135,30 @@ function ScreenList({state, actions, hidden = false}: {state: NavigatorState; ac
   </ul>;
 }
 
+const PageRow = memo(function PageRow({item, canEdit, selected, expanded, draft, actions, children}: {
+  item: PageItem; canEdit: boolean; selected: boolean; expanded: boolean; draft: RenameDraft | null;
+  actions: NavigatorActions; children?: ReactNode;
+}) {
+  return <NavigatorRow kind="page" id={item.id} name={item.name} label={item.name}
+    canEdit={canEdit} selected={selected} expanded={expanded} draft={draft} actions={actions}
+    menuActions={[
+      {label:'Переименовать', accessibleLabel:'Переименовать страницу', run:()=>actions.startRename('page', item.id, item.name)},
+      {label:'Удалить страницу', accessibleLabel:'Удалить страницу', destructive:true, run:()=>actions.deletePage(item)}]}>
+    {children}
+  </NavigatorRow>;
+});
+
 function NavigatorView({state, actions}: {state: NavigatorState; actions: NavigatorActions}) {
   const nested = state.pageExpanded && state.pages.some(item => item.id === state.selectedPage);
   return <>
     <ul id="pages" aria-label="Страницы и экраны" onScroll={()=>actions.menu.closeRows()}>
       {state.pages.map(item => {
         const selected = item.id === state.selectedPage;
-        return <NavigatorRow key={item.id} kind="page" id={item.id} name={item.name} label={item.name}
-          canEdit={state.canEdit} selected={selected} expanded={selected && state.pageExpanded} draft={state.editingPageName}
-          actions={actions} menuActions={[
-            {label:'Переименовать', accessibleLabel:'Переименовать страницу', run:()=>actions.startRename('page', item.id, item.name)},
-            {label:'Удалить страницу', accessibleLabel:'Удалить страницу', destructive:true, run:()=>actions.deletePage(item)}]}>
+        return <PageRow key={item.id} item={item} canEdit={state.canEdit} selected={selected}
+          expanded={selected && state.pageExpanded} draft={state.editingPageName?.id === item.id ? state.editingPageName : null}
+          actions={actions}>
           {selected && nested && <ScreenList state={state} actions={actions}/>}
-        </NavigatorRow>;
+        </PageRow>;
       })}
     </ul>
     {!nested && <ScreenList state={state} actions={actions} hidden/>}

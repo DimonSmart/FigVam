@@ -387,6 +387,7 @@ public static class DocumentStructureValidator
         foreach (var page in document.Pages) Register(page.Id, "page");
         foreach (var screen in document.Screens) Register(screen.Id, "screen");
         foreach (var node in document.Nodes) Register(node.Id, "node");
+        var nodeIndex = document.Nodes.DistinctBy(node => node.Id).ToDictionary(node => node.Id);
         foreach (var screen in document.Screens)
         {
             if (!ScreenDimensions.IsValid(screen.Dimensions)) errors.Add(new("INVALID_SCREEN_DIMENSIONS", screen.Id, null, "Screen width and height must be finite and non-negative."));
@@ -397,7 +398,7 @@ public static class DocumentStructureValidator
             if (screen.Variants is null) { errors.Add(new("INVALID_SCREEN_VARIANT", screen.Id, null, "Screen variants are required.")); continue; }
             foreach (var variant in screen.Variants)
                 if (variant is not null) Register(variant.Id, "screen variant");
-            errors.AddRange(ScreenVariantValidator.Validate(document, screen, profile, tokens));
+            errors.AddRange(ScreenVariantValidator.Validate(document, screen, profile, tokens, nodeIndex));
         }
 
         bool Reference(Guid owner, Guid target, string expected)
@@ -456,7 +457,6 @@ public static class DocumentStructureValidator
             if (parents.GetValueOrDefault(node.Id) != 1)
                 errors.Add(new("node-ownership", node.Id, null, "Node must have exactly one structural parent."));
 
-        var nodeIndex = document.Nodes.DistinctBy(node => node.Id).ToDictionary(node => node.Id);
         errors.AddRange(TabControlDocument.ValidateStructure(document, nodeIndex));
         void ValidateSplit(NodeStructure node, IReadOnlyList<ScreenPropertyOverride>? overrides = null)
         {

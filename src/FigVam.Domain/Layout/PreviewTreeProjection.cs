@@ -23,7 +23,9 @@ public static class PreviewTreeProjection
             (!expandComponents || (document.ComponentInstances.Count == 0 && !document.Nodes.Any(n => n.Repeater is not null))))
             return document;
         var screen = document.Screens.Single(s => s.Id == screenId);
-        var original = document.Nodes.ToImmutableDictionary(n => n.Id);
+        var sourceNodes = new ComponentNodeIndex(document.Nodes);
+        var original = sourceNodes.ById;
+        var noReplacements = ImmutableDictionary<Guid, NodeStructure>.Empty;
         var instances = document.ComponentInstances.ToDictionary(i => i.NodeId);
         var definitions = document.ComponentDefinitions.ToDictionary(d => d.Id);
         var model = new ComponentModel(document, document.ComponentDefinitions, document.ComponentInstances,
@@ -39,7 +41,7 @@ public static class PreviewTreeProjection
 
         try
         {
-            var roots = screen.ChildIds.Select(id => Visit(id, original, static id => id, 1)).ToArray();
+            var roots = screen.ChildIds.Select(id => Visit(id, noReplacements, static id => id, 1)).ToArray();
             return changed ? document with
             {
                 Screens = [screen with { ChildIds = roots }],
@@ -75,6 +77,9 @@ public static class PreviewTreeProjection
             addedIds.Add(node.Id);
         }
 
+        NodeStructure Source(Guid id, ImmutableDictionary<Guid, NodeStructure> replacements) =>
+            replacements.TryGetValue(id, out var node) ? node : original[id];
+
         NodeStructure Effective(NodeStructure node)
         {
             if (runtimeOccurrence is not null) return node;
@@ -98,7 +103,7 @@ public static class PreviewTreeProjection
         Guid Visit(Guid sourceId, ImmutableDictionary<Guid, NodeStructure> context, Func<Guid, Guid> map, int depth, bool forceExpand = false, Guid scope = default)
         {
             Check(depth);
-            var source = context[sourceId];
+            var source = Source(sourceId, context);
             var id = map(sourceId);
             runtimeOccurrence?.Invoke(scope, sourceId, id);
             if ((expandComponents || forceExpand) && instances.TryGetValue(sourceId, out var instance))
@@ -112,7 +117,7 @@ public static class PreviewTreeProjection
                 foreach (var member in component.Nodes)
                     if (members.Contains(member.Id)) context = context.SetItem(member.Id, member);
                 var supplied = instance.SlotContent.Values.SelectMany(ids => ids).ToHashSet();
-                var root = context[definition.RootNodeId];
+                var root = Source(definition.RootNodeId, context);
                 context = context.SetItem(root.Id, root with
                 {
                     ChildIds = [.. root.ChildIds, .. source.ChildIds.Where(child => !supplied.Contains(child))],
@@ -210,6 +215,7 @@ public static class PreviewTreeProjection
             try
             {
                 var templateModel = model;
+                ComponentNodeIndex templateNodes;
                 if (configuration is null)
                 {
                     var seed = DefaultNumericTemplate.StableId(source.Id, "implicit");
@@ -222,10 +228,12 @@ public static class PreviewTreeProjection
                         Definitions = [standard.Definition],
                         Structure = document with { Nodes = standard.Nodes }
                     };
+                    templateNodes = new(standard.Nodes);
                 }
+                else templateNodes = sourceNodes;
                 var composition = ControlTemplateDocument.Composition(templateModel, configuration, source.Kind);
                 var template = ControlTemplateCompositionResolver.Resolve(templateModel, ControlTemplateContracts.NumericInput,
-                    composition, values, fullState, partStates, profile);
+                    composition, values, fullState, partStates, profile, templateNodes);
                 var root = definitions[template.Full.DefinitionId].RootNodeId;
                 Guid templateRootId;
                 var roleNodes = template.Parts.ToDictionary(p => p.PlacementNodeId);
@@ -341,7 +349,7 @@ public static class PreviewTreeProjection
                 {
                     var template = ControlTemplateResolver.Resolve(model, assignment,
                         TabControlSelection.HeaderContext(tab, index, active),
-                        tab.HeaderParameters ?? ImmutableDictionary<Guid, ComponentValue>.Empty, state, profile);
+                        tab.HeaderParameters ?? ImmutableDictionary<Guid, ComponentValue>.Empty, state, profile, sourceNodes);
                     var templateRoot = definitions[template.DefinitionId].RootNodeId;
                     var templateContext = context.SetItems(template.Nodes.Select(n => KeyValuePair.Create(n.Id, n)));
                     Visit(templateRoot, templateContext, child => child == templateRoot ? headerId : Derived(headerId, child, 0), depth + 1, true);
@@ -445,7 +453,7 @@ public static class PreviewTreeProjection
                     node = node with { Properties = node.Properties.SetItems(values.Select(v =>
                         new KeyValuePair<string, NodePropertyValue>(v.Property, v.Value))) };
                 if (node.Kind == "NumericInput")
-                    return ProjectNumeric(node with { DataBindings = node.DataBindings.Clear() }, node.ControlTemplate, node.Id, original, level);
+                    return ProjectNumeric(node with { DataBindings = node.DataBindings.Clear() }, node.ControlTemplate, node.Id, noReplacements, level);
                 Add(node);
                 return node.Id;
             }

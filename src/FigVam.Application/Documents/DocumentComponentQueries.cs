@@ -37,14 +37,14 @@ public sealed class DocumentComponentQueries(IDocumentAuthorization authorizatio
     {
         var read = await StateAsync(documentId, componentId, revision, 0, 1, actor, ct);
         if (read.State is not { } state) return new(read.Code);
-        var component = state.Document.ComponentDefinitions.FirstOrDefault(d => d.Id == componentId);
-        return component is null ? new("COMPONENT_NOT_FOUND") : new("OK", new(documentId, state.Revision, component));
+        return read.Model!.ComponentsById.TryGetValue(componentId, out var component)
+            ? new("OK", new(documentId, state.Revision, component)) : new("COMPONENT_NOT_FOUND");
     }
     public async Task<ComponentQueryResult<ComponentUsagesResponse>> UsagesAsync(Guid documentId, Guid componentId, long? revision, int offset, int limit, DocumentActor actor, CancellationToken ct = default)
     {
         var read = await StateAsync(documentId, componentId, revision, offset, limit, actor, ct);
         if (read.State is not { } state) return new(read.Code);
-        if (!state.Document.ComponentDefinitions.Any(d => d.Id == componentId)) return new("COMPONENT_NOT_FOUND");
+        if (!read.Model!.ComponentsById.ContainsKey(componentId)) return new("COMPONENT_NOT_FOUND");
         var items = state.Document.ComponentInstances.Where(i => i.DefinitionId == componentId).OrderBy(i => i.NodeId).ToArray();
         return new("OK", new(documentId, state.Revision, componentId, items.Skip(offset).Take(limit).ToArray(), offset, limit, items.Length));
     }

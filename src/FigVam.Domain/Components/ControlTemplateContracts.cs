@@ -43,10 +43,14 @@ public static class ControlTemplateContracts
     public static IReadOnlyList<ComponentDiagnostic> ValidateRoles(ControlTemplateContract contract,
         ComponentDefinition definition, IReadOnlyList<NodeStructure> nodes,
         IReadOnlyDictionary<Guid, string> roles, string? part = null)
+        => ValidateRoles(contract, definition, nodes.DistinctBy(n => n.Id).ToDictionary(n => n.Id), roles, part);
+
+    internal static IReadOnlyList<ComponentDiagnostic> ValidateRoles(ControlTemplateContract contract,
+        ComponentDefinition definition, IReadOnlyDictionary<Guid, NodeStructure> nodes,
+        IReadOnlyDictionary<Guid, string> roles, string? part = null)
     {
         var errors = new List<ComponentDiagnostic>();
-        var byId = nodes.DistinctBy(n => n.Id).ToDictionary(n => n.Id);
-        var members = ComponentValidator.Descendants(byId, definition.RootNodeId);
+        var members = ComponentValidator.Descendants(nodes, definition.RootNodeId);
         if (part is not null && !contract.Parts.Any(p => p.Name == part))
             errors.Add(new("UNKNOWN_CONTROL_PART", definition.Id, null, $"Unknown part '{part}'."));
 
@@ -58,7 +62,7 @@ public static class ControlTemplateContracts
                 errors.Add(new("UNKNOWN_CONTROL_PART", definition.Id, id, $"Role '{role}' is not supported here."));
                 continue;
             }
-            if (!members.Contains(id) || !byId.TryGetValue(id, out var node))
+            if (!members.Contains(id) || !nodes.TryGetValue(id, out var node))
             {
                 errors.Add(new("INVALID_CONTROL_PART_NODE", definition.Id, id, "Role must target a node in the template definition."));
                 continue;
@@ -70,7 +74,7 @@ public static class ControlTemplateContracts
                  node.Properties.GetValueOrDefault("inputType") is NodeEnumValue { Value: "Password" }))
                 errors.Add(new("INVALID_CONTROL_PART_KIND", definition.Id, id, "ValueEditor requires a single-line non-password input."));
             // A functional part owns its interaction; nested roles would create ambiguous ownership.
-            if (ComponentValidator.Descendants(byId, id).Any(child => child != id && roles.ContainsKey(child)))
+            if (ComponentValidator.Descendants(nodes, id).Any(child => child != id && roles.ContainsKey(child)))
                 errors.Add(new("NESTED_CONTROL_PART", definition.Id, id, "Functional roles must not contain other functional roles."));
         }
 

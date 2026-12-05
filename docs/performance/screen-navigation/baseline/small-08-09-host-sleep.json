@@ -1,0 +1,44 @@
+{
+  "channel": "System",
+  "benchmarks": ["small-08-recovery.json", "small-09-recovery.json"],
+  "events": [
+    {
+      "provider": "Microsoft-Windows-Kernel-Power",
+      "eventId": 42,
+      "recordId": 406701,
+      "timeCreatedUtc": "2026-12-03T23:09:30.6909201Z",
+      "reason": 4,
+      "reasonText": "Application API",
+      "effectiveState": 4
+    },
+    {
+      "provider": "Microsoft-Windows-Power-Troubleshooter",
+      "eventId": 1,
+      "recordId": 406725,
+      "timeCreatedUtc": "2026-12-03T23:09:47.7943777Z",
+      "sleepTimeUtc": "2026-12-03T23:09:28.4505687Z",
+      "wakeTimeUtc": "2026-12-03T23:09:46.5223004Z",
+      "wakeSourceType": 1,
+      "wakeSourceText": "Power Button"
+    },
+    {
+      "provider": "Microsoft-Windows-Kernel-Power",
+      "eventId": 42,
+      "recordId": 406733,
+      "timeCreatedUtc": "2026-12-03T23:11:18.7112541Z",
+      "reason": 2,
+      "reasonText": "Battery",
+      "effectiveState": 5
+    },
+    {
+      "provider": "Microsoft-Windows-Power-Troubleshooter",
+      "eventId": 1,
+      "recordId": 406765,
+      "timeCreatedUtc": "2026-12-04T08:46:20.5574376Z",
+      "sleepTimeUtc": "2026-12-03T23:11:16.8323650Z",
+      "wakeTimeUtc": "2026-12-04T08:46:19.9342369Z",
+      "wakeSourceType": 0,
+      "wakeSourceText": "Unknown"
+    }
+  ]
+}

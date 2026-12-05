@@ -1,0 +1,4279 @@
+{
+  "samples": [
+    {
+      "iteration": 1,
+      "role": "firstB",
+      "readyUs": 107320,
+      "events": [
+        {
+          "name": "EventDispatch",
+          "startUs": -26,
+          "durationUs": 72678,
+          "eventType": "click"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": -13,
+          "durationUs": 22,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 12,
+          "durationUs": 8,
+          "function": "IS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 25,
+          "durationUs": 3,
+          "function": "ua"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 31,
+          "durationUs": 16079,
+          "function": "IS"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 16115,
+          "durationUs": 56501
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 16121,
+          "durationUs": 370,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 16498,
+          "durationUs": 63,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 16567,
+          "durationUs": 25,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 26134,
+          "durationUs": 75,
+          "function": ""
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 26402,
+          "durationUs": 44,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 26500,
+          "durationUs": 24,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 26527,
+          "durationUs": 27,
+          "eventType": "DOMContentLoaded"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 26564,
+          "durationUs": 21,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 64616,
+          "durationUs": 18,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 64651,
+          "durationUs": 167,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 65154,
+          "durationUs": 58,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 65355,
+          "durationUs": 530,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 66349,
+          "durationUs": 6164,
+          "function": ""
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72522,
+          "durationUs": 12,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72535,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72539,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72542,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72545,
+          "durationUs": 1,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72547,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72550,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72553,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72556,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72559,
+          "durationUs": 1,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72561,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72564,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72567,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72570,
+          "durationUs": 1,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72573,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72575,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72578,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72581,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72584,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72587,
+          "durationUs": 10,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72598,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 72603,
+          "durationUs": 11,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 72626,
+          "durationUs": 4,
+          "function": "ua"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 72634,
+          "durationUs": 8,
+          "function": "c"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72645,
+          "durationUs": 4,
+          "eventType": "DOMActivate"
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 72698,
+          "durationUs": 9667
+        },
+        {
+          "name": "Layout",
+          "startUs": 82375,
+          "durationUs": 6316
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 88782,
+          "durationUs": 2732
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 91834,
+          "durationUs": 7
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 92070,
+          "durationUs": 147
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 92233,
+          "durationUs": 119,
+          "eventType": "pointerout"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 92244,
+          "durationUs": 42,
+          "function": "OS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 92290,
+          "durationUs": 58,
+          "function": "OS"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 92359,
+          "durationUs": 40,
+          "eventType": "pointerover"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 92363,
+          "durationUs": 11,
+          "function": "OS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 92378,
+          "durationUs": 17,
+          "function": "OS"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 92408,
+          "durationUs": 69,
+          "eventType": "mouseout"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 92414,
+          "durationUs": 12,
+          "function": "OS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 92430,
+          "durationUs": 43,
+          "function": "OS"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 92481,
+          "durationUs": 34,
+          "eventType": "mouseover"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 92486,
+          "durationUs": 17,
+          "function": "OS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 92506,
+          "durationUs": 7,
+          "function": "OS"
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 92545,
+          "durationUs": 929
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 92553,
+          "durationUs": 917,
+          "function": "observe"
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 92725,
+          "durationUs": 6
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 93475,
+          "durationUs": 772
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 93485,
+          "durationUs": 138,
+          "function": "se"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 93627,
+          "durationUs": 617
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 93632,
+          "durationUs": 597,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 94233,
+          "durationUs": 9,
+          "function": ""
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 94259,
+          "durationUs": 2742
+        },
+        {
+          "name": "Layout",
+          "startUs": 97007,
+          "durationUs": 364
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 97457,
+          "durationUs": 664
+        },
+        {
+          "name": "Paint",
+          "startUs": 98701,
+          "durationUs": 1866
+        },
+        {
+          "name": "Paint",
+          "startUs": 98722,
+          "durationUs": 1841
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 99147,
+          "durationUs": 8
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 102954,
+          "durationUs": 4,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 103005,
+          "durationUs": 3,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 103285,
+          "durationUs": 5,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 103294,
+          "durationUs": 3,
+          "eventType": "DOMContentLoaded"
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 103313,
+          "durationUs": 160
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 103485,
+          "durationUs": 3,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 103494,
+          "durationUs": 2,
+          "eventType": "load"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 103502,
+          "durationUs": 2,
+          "eventType": "pageshow"
+        },
+        {
+          "name": "Layout",
+          "startUs": 103510,
+          "durationUs": 55
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 103836,
+          "durationUs": 75,
+          "function": "G"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 103959,
+          "durationUs": 4,
+          "eventType": "load"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 103969,
+          "durationUs": 3,
+          "eventType": "load"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 104122,
+          "durationUs": 71
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 104357,
+          "durationUs": 113
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 104553,
+          "durationUs": 49,
+          "eventType": "selectionchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 104565,
+          "durationUs": 30,
+          "function": "IS"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 104722,
+          "durationUs": 19
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 104812,
+          "durationUs": 35,
+          "eventType": "selectionchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 104820,
+          "durationUs": 20,
+          "function": "IS"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 104857,
+          "durationUs": 85,
+          "eventType": "load"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 104882,
+          "durationUs": 26,
+          "function": "Xf"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 104913,
+          "durationUs": 26,
+          "function": "Yt.isConnected.Yt.dataset.assetId.Yt.onload"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 104976,
+          "durationUs": 13,
+          "function": "observer"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 105204,
+          "durationUs": 35
+        },
+        {
+          "name": "Layout",
+          "startUs": 105272,
+          "durationUs": 178
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 105511,
+          "durationUs": 132
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 105976,
+          "durationUs": 1360
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 105985,
+          "durationUs": 1348,
+          "function": "observe"
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 106072,
+          "durationUs": 5
+        }
+      ]
+    },
+    {
+      "iteration": 1,
+      "role": "returnA",
+      "readyUs": 76562,
+      "events": [
+        {
+          "name": "EventDispatch",
+          "startUs": -26,
+          "durationUs": 51492,
+          "eventType": "click"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": -13,
+          "durationUs": 23,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 12,
+          "durationUs": 7,
+          "function": "IS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 23,
+          "durationUs": 4,
+          "function": "ua"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 29,
+          "durationUs": 16453,
+          "function": "IS"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 16486,
+          "durationUs": 34945
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 16492,
+          "durationUs": 636,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 17134,
+          "durationUs": 86,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 17226,
+          "durationUs": 23,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 26421,
+          "durationUs": 103,
+          "function": ""
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 26833,
+          "durationUs": 67,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 26973,
+          "durationUs": 38,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 27017,
+          "durationUs": 32,
+          "eventType": "DOMContentLoaded"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 27062,
+          "durationUs": 33,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 46598,
+          "durationUs": 14,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 46617,
+          "durationUs": 113,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 46956,
+          "durationUs": 72,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 47169,
+          "durationUs": 355,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 47755,
+          "durationUs": 3595,
+          "function": ""
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51355,
+          "durationUs": 8,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51364,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51368,
+          "durationUs": 1,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51370,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51373,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51376,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51379,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51382,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51385,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51387,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51390,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51393,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51396,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51399,
+          "durationUs": 1,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51401,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51404,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51407,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51410,
+          "durationUs": 1,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51412,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51415,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51418,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 51421,
+          "durationUs": 8,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 51440,
+          "durationUs": 4,
+          "function": "ua"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 51449,
+          "durationUs": 7,
+          "function": "c"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 51460,
+          "durationUs": 4,
+          "eventType": "DOMActivate"
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 51510,
+          "durationUs": 9822
+        },
+        {
+          "name": "Layout",
+          "startUs": 61339,
+          "durationUs": 4844
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 66230,
+          "durationUs": 1981
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 68464,
+          "durationUs": 7
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 68655,
+          "durationUs": 861
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 68715,
+          "durationUs": 798,
+          "function": "observe"
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 68837,
+          "durationUs": 4
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 69517,
+          "durationUs": 593
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 69524,
+          "durationUs": 104,
+          "function": "se"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 69630,
+          "durationUs": 478
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 69634,
+          "durationUs": 459,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 70097,
+          "durationUs": 9,
+          "function": ""
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 70120,
+          "durationUs": 1346
+        },
+        {
+          "name": "Layout",
+          "startUs": 71472,
+          "durationUs": 229
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 71740,
+          "durationUs": 289
+        },
+        {
+          "name": "Paint",
+          "startUs": 72418,
+          "durationUs": 1671
+        },
+        {
+          "name": "Paint",
+          "startUs": 72433,
+          "durationUs": 1654
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 72784,
+          "durationUs": 5
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 72840,
+          "durationUs": 3
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 75205,
+          "durationUs": 6
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 75376,
+          "durationUs": 1203
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 75396,
+          "durationUs": 1180,
+          "function": "observe"
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 75634,
+          "durationUs": 6
+        }
+      ]
+    },
+    {
+      "iteration": 1,
+      "role": "repeatB",
+      "readyUs": 85646,
+      "events": [
+        {
+          "name": "EventDispatch",
+          "startUs": -38,
+          "durationUs": 56761,
+          "eventType": "click"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": -17,
+          "durationUs": 31,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 18,
+          "durationUs": 75,
+          "function": "IS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 101,
+          "durationUs": 10,
+          "function": "ua"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 114,
+          "durationUs": 16491,
+          "function": "IS"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 16610,
+          "durationUs": 40067
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 16615,
+          "durationUs": 572,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 17194,
+          "durationUs": 63,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 17263,
+          "durationUs": 20,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 26368,
+          "durationUs": 106,
+          "function": ""
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 26662,
+          "durationUs": 42,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 26820,
+          "durationUs": 41,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 26866,
+          "durationUs": 32,
+          "eventType": "DOMContentLoaded"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 26910,
+          "durationUs": 36,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 50294,
+          "durationUs": 11,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 50310,
+          "durationUs": 112,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 50532,
+          "durationUs": 35,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 50671,
+          "durationUs": 332,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 51132,
+          "durationUs": 5388,
+          "function": ""
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56529,
+          "durationUs": 11,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56541,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56545,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56548,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56552,
+          "durationUs": 18,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56572,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56578,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56583,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56589,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56593,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56598,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56604,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56610,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56614,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56619,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56624,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56628,
+          "durationUs": 5,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56635,
+          "durationUs": 6,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56643,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56649,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56655,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 56661,
+          "durationUs": 14,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 56686,
+          "durationUs": 4,
+          "function": "ua"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 56694,
+          "durationUs": 18,
+          "function": "c"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56715,
+          "durationUs": 5,
+          "eventType": "DOMActivate"
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 56776,
+          "durationUs": 9044
+        },
+        {
+          "name": "Layout",
+          "startUs": 65828,
+          "durationUs": 4846
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 70719,
+          "durationUs": 2968
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 74017,
+          "durationUs": 8
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 74215,
+          "durationUs": 97
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 74328,
+          "durationUs": 347,
+          "eventType": "pointerout"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 74348,
+          "durationUs": 219,
+          "function": "OS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 74576,
+          "durationUs": 94,
+          "function": "OS"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 74686,
+          "durationUs": 51,
+          "eventType": "pointerover"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 74692,
+          "durationUs": 14,
+          "function": "OS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 74710,
+          "durationUs": 23,
+          "function": "OS"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 74745,
+          "durationUs": 61,
+          "eventType": "mouseout"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 74751,
+          "durationUs": 10,
+          "function": "OS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 74764,
+          "durationUs": 38,
+          "function": "OS"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 74811,
+          "durationUs": 32,
+          "eventType": "mouseover"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 74815,
+          "durationUs": 11,
+          "function": "OS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 74830,
+          "durationUs": 10,
+          "function": "OS"
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 74877,
+          "durationUs": 1450
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 74885,
+          "durationUs": 1438,
+          "function": "observe"
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 75021,
+          "durationUs": 7
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 76329,
+          "durationUs": 788
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 76341,
+          "durationUs": 382,
+          "function": "se"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 76726,
+          "durationUs": 388
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 76731,
+          "durationUs": 370,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 77105,
+          "durationUs": 8,
+          "function": ""
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 77178,
+          "durationUs": 3282
+        },
+        {
+          "name": "Layout",
+          "startUs": 80467,
+          "durationUs": 210
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 80720,
+          "durationUs": 444
+        },
+        {
+          "name": "Paint",
+          "startUs": 81567,
+          "durationUs": 1579
+        },
+        {
+          "name": "Paint",
+          "startUs": 81583,
+          "durationUs": 1559
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 81944,
+          "durationUs": 5
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 81993,
+          "durationUs": 3
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 84301,
+          "durationUs": 7
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 84483,
+          "durationUs": 1180
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 84493,
+          "durationUs": 1167,
+          "function": "observe"
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 84598,
+          "durationUs": 5
+        }
+      ]
+    },
+    {
+      "iteration": 2,
+      "role": "firstB",
+      "readyUs": 81912,
+      "events": [
+        {
+          "name": "EventDispatch",
+          "startUs": -28,
+          "durationUs": 55200,
+          "eventType": "click"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": -15,
+          "durationUs": 25,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 13,
+          "durationUs": 7,
+          "function": "IS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 25,
+          "durationUs": 3,
+          "function": "ua"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 31,
+          "durationUs": 19080,
+          "function": "IS"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 19116,
+          "durationUs": 36018
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 19122,
+          "durationUs": 557,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 19686,
+          "durationUs": 81,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 19773,
+          "durationUs": 26,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 25837,
+          "durationUs": 98,
+          "function": ""
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 26250,
+          "durationUs": 68,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 26391,
+          "durationUs": 40,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 26436,
+          "durationUs": 31,
+          "eventType": "DOMContentLoaded"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 26480,
+          "durationUs": 31,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 47251,
+          "durationUs": 14,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 47270,
+          "durationUs": 115,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 47592,
+          "durationUs": 46,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 47736,
+          "durationUs": 285,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 48315,
+          "durationUs": 6720,
+          "function": ""
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55044,
+          "durationUs": 12,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55057,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55061,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55064,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55067,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55070,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55073,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55076,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55080,
+          "durationUs": 1,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55083,
+          "durationUs": 1,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55086,
+          "durationUs": 1,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55088,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55091,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55095,
+          "durationUs": 1,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55097,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55100,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55103,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55106,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55109,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55112,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55115,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 55119,
+          "durationUs": 13,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 55144,
+          "durationUs": 4,
+          "function": "ua"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 55152,
+          "durationUs": 10,
+          "function": "c"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55165,
+          "durationUs": 4,
+          "eventType": "DOMActivate"
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 55233,
+          "durationUs": 8904
+        },
+        {
+          "name": "Layout",
+          "startUs": 64146,
+          "durationUs": 5313
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 69510,
+          "durationUs": 2240
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 72180,
+          "durationUs": 9
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 72383,
+          "durationUs": 1112
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 72393,
+          "durationUs": 1098,
+          "function": "observe"
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 72509,
+          "durationUs": 7
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 73497,
+          "durationUs": 882
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 73508,
+          "durationUs": 161,
+          "function": "se"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 73672,
+          "durationUs": 704
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 73677,
+          "durationUs": 680,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 74362,
+          "durationUs": 12,
+          "function": ""
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 74394,
+          "durationUs": 2252
+        },
+        {
+          "name": "Layout",
+          "startUs": 76652,
+          "durationUs": 240
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 76936,
+          "durationUs": 386
+        },
+        {
+          "name": "Paint",
+          "startUs": 77775,
+          "durationUs": 1823
+        },
+        {
+          "name": "Paint",
+          "startUs": 77791,
+          "durationUs": 1805
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 78157,
+          "durationUs": 6
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 78207,
+          "durationUs": 3
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 80735,
+          "durationUs": 7
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 80943,
+          "durationUs": 983
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 80955,
+          "durationUs": 968,
+          "function": "observe"
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 81103,
+          "durationUs": 8
+        }
+      ]
+    },
+    {
+      "iteration": 2,
+      "role": "returnA",
+      "readyUs": 86559,
+      "events": [
+        {
+          "name": "EventDispatch",
+          "startUs": -48,
+          "durationUs": 55514,
+          "eventType": "click"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": -22,
+          "durationUs": 34,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 15,
+          "durationUs": 9,
+          "function": "IS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 28,
+          "durationUs": 4,
+          "function": "ua"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 35,
+          "durationUs": 18311,
+          "function": "IS"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 18348,
+          "durationUs": 37082
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 18354,
+          "durationUs": 529,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 18888,
+          "durationUs": 57,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 18952,
+          "durationUs": 21,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 27090,
+          "durationUs": 75,
+          "function": ""
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 27401,
+          "durationUs": 42,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 27495,
+          "durationUs": 24,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 27522,
+          "durationUs": 19,
+          "eventType": "DOMContentLoaded"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 27550,
+          "durationUs": 19,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 50720,
+          "durationUs": 49,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 50778,
+          "durationUs": 151,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 51117,
+          "durationUs": 86,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 51304,
+          "durationUs": 343,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 51802,
+          "durationUs": 3548,
+          "function": ""
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55356,
+          "durationUs": 7,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55364,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55367,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55370,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55373,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55376,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55379,
+          "durationUs": 1,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55381,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55384,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55387,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55390,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55393,
+          "durationUs": 1,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55396,
+          "durationUs": 1,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55398,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55401,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55404,
+          "durationUs": 1,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55406,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55409,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55412,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55415,
+          "durationUs": 1,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55417,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 55421,
+          "durationUs": 8,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 55440,
+          "durationUs": 3,
+          "function": "ua"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 55448,
+          "durationUs": 8,
+          "function": "c"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 55460,
+          "durationUs": 4,
+          "eventType": "DOMActivate"
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 55510,
+          "durationUs": 9887
+        },
+        {
+          "name": "Layout",
+          "startUs": 65407,
+          "durationUs": 5330
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 70788,
+          "durationUs": 2623
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 73675,
+          "durationUs": 7
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 73841,
+          "durationUs": 132
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 73991,
+          "durationUs": 128,
+          "eventType": "pointerout"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 74002,
+          "durationUs": 41,
+          "function": "OS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 74050,
+          "durationUs": 65,
+          "function": "OS"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 74127,
+          "durationUs": 27,
+          "eventType": "pointerover"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 74132,
+          "durationUs": 9,
+          "function": "OS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 74144,
+          "durationUs": 8,
+          "function": "OS"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 74160,
+          "durationUs": 38,
+          "eventType": "mouseout"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 74164,
+          "durationUs": 6,
+          "function": "OS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 74173,
+          "durationUs": 23,
+          "function": "OS"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 74202,
+          "durationUs": 20,
+          "eventType": "mouseover"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 74205,
+          "durationUs": 6,
+          "function": "OS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 74213,
+          "durationUs": 7,
+          "function": "OS"
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 74255,
+          "durationUs": 750
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 74275,
+          "durationUs": 728,
+          "function": "observe"
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 74390,
+          "durationUs": 5
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 75006,
+          "durationUs": 1224
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 75013,
+          "durationUs": 215,
+          "function": "se"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 75232,
+          "durationUs": 995
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 75237,
+          "durationUs": 950,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 76192,
+          "durationUs": 13,
+          "function": ""
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 76259,
+          "durationUs": 5577
+        },
+        {
+          "name": "Layout",
+          "startUs": 81842,
+          "durationUs": 209
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 82095,
+          "durationUs": 474
+        },
+        {
+          "name": "Paint",
+          "startUs": 82984,
+          "durationUs": 1597
+        },
+        {
+          "name": "Paint",
+          "startUs": 83000,
+          "durationUs": 1578
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 83364,
+          "durationUs": 5
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 83414,
+          "durationUs": 3
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 85612,
+          "durationUs": 6
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 85829,
+          "durationUs": 753
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 85840,
+          "durationUs": 739,
+          "function": "observe"
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 85938,
+          "durationUs": 4
+        }
+      ]
+    },
+    {
+      "iteration": 2,
+      "role": "repeatB",
+      "readyUs": 93310,
+      "events": [
+        {
+          "name": "EventDispatch",
+          "startUs": -38,
+          "durationUs": 58758,
+          "eventType": "click"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": -19,
+          "durationUs": 71,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 59,
+          "durationUs": 18,
+          "function": "IS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 84,
+          "durationUs": 10,
+          "function": "ua"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 98,
+          "durationUs": 20853,
+          "function": "IS"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 20957,
+          "durationUs": 37708
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 20963,
+          "durationUs": 636,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 21605,
+          "durationUs": 70,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 21683,
+          "durationUs": 23,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 28174,
+          "durationUs": 74,
+          "function": ""
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 28416,
+          "durationUs": 56,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 28580,
+          "durationUs": 31,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 28614,
+          "durationUs": 21,
+          "eventType": "DOMContentLoaded"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 28644,
+          "durationUs": 19,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 50512,
+          "durationUs": 12,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 50529,
+          "durationUs": 126,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 50775,
+          "durationUs": 40,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 50921,
+          "durationUs": 483,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 51633,
+          "durationUs": 6878,
+          "function": ""
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58523,
+          "durationUs": 16,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58541,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58546,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58550,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58555,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58559,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58563,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58567,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58571,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58575,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58590,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58595,
+          "durationUs": 6,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58602,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58606,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58610,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58615,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58620,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58624,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58628,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58633,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58637,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 58643,
+          "durationUs": 19,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 58680,
+          "durationUs": 6,
+          "function": "ua"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 58693,
+          "durationUs": 11,
+          "function": "c"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 58710,
+          "durationUs": 7,
+          "eventType": "DOMActivate"
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 58789,
+          "durationUs": 13690
+        },
+        {
+          "name": "Layout",
+          "startUs": 72490,
+          "durationUs": 5290
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 77850,
+          "durationUs": 2727
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 81012,
+          "durationUs": 11
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 81279,
+          "durationUs": 1477
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 81293,
+          "durationUs": 1459,
+          "function": "observe"
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 81496,
+          "durationUs": 7
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 82757,
+          "durationUs": 594
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 82768,
+          "durationUs": 119,
+          "function": "se"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 82890,
+          "durationUs": 422
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 82895,
+          "durationUs": 398,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 83297,
+          "durationUs": 11,
+          "function": ""
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 83370,
+          "durationUs": 1596
+        },
+        {
+          "name": "Layout",
+          "startUs": 84974,
+          "durationUs": 360
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 85385,
+          "durationUs": 522
+        },
+        {
+          "name": "Paint",
+          "startUs": 86674,
+          "durationUs": 2459
+        },
+        {
+          "name": "Paint",
+          "startUs": 86699,
+          "durationUs": 2431
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 87269,
+          "durationUs": 8
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 87351,
+          "durationUs": 5
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 91786,
+          "durationUs": 10
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 92100,
+          "durationUs": 1228
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 92113,
+          "durationUs": 1211,
+          "function": "observe"
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 92234,
+          "durationUs": 6
+        }
+      ]
+    },
+    {
+      "iteration": 3,
+      "role": "firstB",
+      "readyUs": 123545,
+      "events": [
+        {
+          "name": "EventDispatch",
+          "startUs": -30,
+          "durationUs": 81626,
+          "eventType": "click"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": -17,
+          "durationUs": 28,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 23,
+          "durationUs": 9,
+          "function": "IS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 37,
+          "durationUs": 5,
+          "function": "ua"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 44,
+          "durationUs": 22881,
+          "function": "IS"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 22929,
+          "durationUs": 58480
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 22936,
+          "durationUs": 769,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 23713,
+          "durationUs": 131,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 23853,
+          "durationUs": 32,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 33736,
+          "durationUs": 174,
+          "function": ""
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 34187,
+          "durationUs": 62,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 34324,
+          "durationUs": 37,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 34365,
+          "durationUs": 31,
+          "eventType": "DOMContentLoaded"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 34413,
+          "durationUs": 29,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 72672,
+          "durationUs": 29,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 72708,
+          "durationUs": 224,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 73278,
+          "durationUs": 55,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 73605,
+          "durationUs": 655,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 74869,
+          "durationUs": 6402,
+          "function": ""
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81281,
+          "durationUs": 15,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81297,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81302,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81307,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81311,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81315,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81320,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81324,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81328,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81332,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81337,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81341,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81346,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81350,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81355,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81359,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81364,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81367,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81371,
+          "durationUs": 6,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81379,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81383,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 81390,
+          "durationUs": 16,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 81534,
+          "durationUs": 16,
+          "function": "ua"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 81560,
+          "durationUs": 17,
+          "function": "c"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 81583,
+          "durationUs": 9,
+          "eventType": "DOMActivate"
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 81688,
+          "durationUs": 10366
+        },
+        {
+          "name": "Layout",
+          "startUs": 92065,
+          "durationUs": 8253
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 100423,
+          "durationUs": 4805
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 105762,
+          "durationUs": 14
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 106175,
+          "durationUs": 221
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 106419,
+          "durationUs": 161,
+          "eventType": "pointerout"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 106436,
+          "durationUs": 45,
+          "function": "OS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 106488,
+          "durationUs": 87,
+          "function": "OS"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 106591,
+          "durationUs": 127,
+          "eventType": "pointerover"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 106598,
+          "durationUs": 35,
+          "function": "OS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 106637,
+          "durationUs": 13,
+          "function": "OS"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 106729,
+          "durationUs": 76,
+          "eventType": "mouseout"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 106736,
+          "durationUs": 15,
+          "function": "OS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 106755,
+          "durationUs": 46,
+          "function": "OS"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 106810,
+          "durationUs": 49,
+          "eventType": "mouseover"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 106815,
+          "durationUs": 14,
+          "function": "OS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 106833,
+          "durationUs": 23,
+          "function": "OS"
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 106895,
+          "durationUs": 1724
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 106903,
+          "durationUs": 1713,
+          "function": "observe"
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 107114,
+          "durationUs": 24
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 108621,
+          "durationUs": 599
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 108631,
+          "durationUs": 118,
+          "function": "se"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 108752,
+          "durationUs": 464
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 108757,
+          "durationUs": 391,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 109152,
+          "durationUs": 59,
+          "function": ""
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 109239,
+          "durationUs": 3928
+        },
+        {
+          "name": "Layout",
+          "startUs": 113190,
+          "durationUs": 359
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 113637,
+          "durationUs": 656
+        },
+        {
+          "name": "Paint",
+          "startUs": 114837,
+          "durationUs": 1689
+        },
+        {
+          "name": "Paint",
+          "startUs": 114857,
+          "durationUs": 1666
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 115291,
+          "durationUs": 8
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 118626,
+          "durationUs": 5,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 118679,
+          "durationUs": 3,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 118963,
+          "durationUs": 4,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 118970,
+          "durationUs": 3,
+          "eventType": "DOMContentLoaded"
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 118986,
+          "durationUs": 151
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 119206,
+          "durationUs": 6,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 119218,
+          "durationUs": 3,
+          "eventType": "load"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 119227,
+          "durationUs": 3,
+          "eventType": "pageshow"
+        },
+        {
+          "name": "Layout",
+          "startUs": 119253,
+          "durationUs": 53
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 119536,
+          "durationUs": 58,
+          "function": "G"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 119640,
+          "durationUs": 4,
+          "eventType": "load"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 119650,
+          "durationUs": 4,
+          "eventType": "load"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 119852,
+          "durationUs": 87
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 120112,
+          "durationUs": 22
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 120234,
+          "durationUs": 48,
+          "eventType": "selectionchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 120246,
+          "durationUs": 29,
+          "function": "IS"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 120481,
+          "durationUs": 20
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 120566,
+          "durationUs": 70,
+          "eventType": "selectionchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 120574,
+          "durationUs": 22,
+          "function": "IS"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 120649,
+          "durationUs": 103,
+          "eventType": "load"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 120654,
+          "durationUs": 24,
+          "function": "Xf"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 120683,
+          "durationUs": 65,
+          "function": "Yt.isConnected.Yt.dataset.assetId.Yt.onload"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 120787,
+          "durationUs": 13,
+          "function": "observer"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 120938,
+          "durationUs": 28
+        },
+        {
+          "name": "Layout",
+          "startUs": 121054,
+          "durationUs": 218
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 121328,
+          "durationUs": 105
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 121833,
+          "durationUs": 1735
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 121845,
+          "durationUs": 1718,
+          "function": "observe"
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 121975,
+          "durationUs": 8
+        }
+      ]
+    },
+    {
+      "iteration": 3,
+      "role": "returnA",
+      "readyUs": 101368,
+      "events": [
+        {
+          "name": "EventDispatch",
+          "startUs": -33,
+          "durationUs": 62087,
+          "eventType": "click"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": -16,
+          "durationUs": 28,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 14,
+          "durationUs": 8,
+          "function": "IS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 27,
+          "durationUs": 3,
+          "function": "ua"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 33,
+          "durationUs": 21537,
+          "function": "IS"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 21574,
+          "durationUs": 40415
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 21581,
+          "durationUs": 851,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 22441,
+          "durationUs": 116,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 22564,
+          "durationUs": 22,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 32628,
+          "durationUs": 77,
+          "function": ""
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 32982,
+          "durationUs": 61,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 33125,
+          "durationUs": 37,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 33167,
+          "durationUs": 32,
+          "eventType": "DOMContentLoaded"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 33213,
+          "durationUs": 32,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 56082,
+          "durationUs": 17,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 56107,
+          "durationUs": 155,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 56457,
+          "durationUs": 40,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 56601,
+          "durationUs": 278,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 57128,
+          "durationUs": 4665,
+          "function": ""
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61802,
+          "durationUs": 13,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61817,
+          "durationUs": 6,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61825,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61830,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61836,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61841,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61846,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61851,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61857,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61861,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61866,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61870,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61875,
+          "durationUs": 2,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61879,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61884,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61889,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61894,
+          "durationUs": 7,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61903,
+          "durationUs": 45,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61951,
+          "durationUs": 5,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61957,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61963,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 61970,
+          "durationUs": 15,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 62013,
+          "durationUs": 8,
+          "function": "ua"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 62026,
+          "durationUs": 13,
+          "function": "c"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 62044,
+          "durationUs": 7,
+          "eventType": "DOMActivate"
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 62119,
+          "durationUs": 13081
+        },
+        {
+          "name": "Layout",
+          "startUs": 75208,
+          "durationUs": 7816
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 83079,
+          "durationUs": 3508
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 86880,
+          "durationUs": 9
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 87210,
+          "durationUs": 1502
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 87248,
+          "durationUs": 1459,
+          "function": "observe"
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 87411,
+          "durationUs": 8
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 88713,
+          "durationUs": 1049
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 88725,
+          "durationUs": 219,
+          "function": "se"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 88948,
+          "durationUs": 810
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 88955,
+          "durationUs": 783,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 89743,
+          "durationUs": 13,
+          "function": ""
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 89779,
+          "durationUs": 2342
+        },
+        {
+          "name": "Layout",
+          "startUs": 92130,
+          "durationUs": 662
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 92857,
+          "durationUs": 690
+        },
+        {
+          "name": "Paint",
+          "startUs": 94309,
+          "durationUs": 3281
+        },
+        {
+          "name": "Paint",
+          "startUs": 94378,
+          "durationUs": 3207
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 94935,
+          "durationUs": 8
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 95036,
+          "durationUs": 6
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 99370,
+          "durationUs": 8
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 99600,
+          "durationUs": 1785
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 99636,
+          "durationUs": 1746,
+          "function": "observe"
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 99896,
+          "durationUs": 8
+        }
+      ]
+    },
+    {
+      "iteration": 3,
+      "role": "repeatB",
+      "readyUs": 124950,
+      "events": [
+        {
+          "name": "EventDispatch",
+          "startUs": -47,
+          "durationUs": 70354,
+          "eventType": "click"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": -21,
+          "durationUs": 35,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 18,
+          "durationUs": 14,
+          "function": "IS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 39,
+          "durationUs": 7,
+          "function": "ua"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 51,
+          "durationUs": 19492,
+          "function": "IS"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 19547,
+          "durationUs": 50699
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 19553,
+          "durationUs": 611,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 20172,
+          "durationUs": 65,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 20243,
+          "durationUs": 19,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 29707,
+          "durationUs": 90,
+          "function": ""
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 29993,
+          "durationUs": 46,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 30103,
+          "durationUs": 26,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 30132,
+          "durationUs": 97,
+          "eventType": "DOMContentLoaded"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 30244,
+          "durationUs": 31,
+          "eventType": "readystatechange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 61277,
+          "durationUs": 17,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 61300,
+          "durationUs": 140,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 61563,
+          "durationUs": 40,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 61728,
+          "durationUs": 551,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 62652,
+          "durationUs": 7423,
+          "function": ""
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70086,
+          "durationUs": 15,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70103,
+          "durationUs": 6,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70111,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70116,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70122,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70128,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70133,
+          "durationUs": 8,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70143,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70149,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70154,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70160,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70165,
+          "durationUs": 5,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70171,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70179,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70185,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70190,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70196,
+          "durationUs": 3,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70201,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70207,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70212,
+          "durationUs": 5,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70218,
+          "durationUs": 4,
+          "eventType": "slotchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 70226,
+          "durationUs": 16,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 70261,
+          "durationUs": 8,
+          "function": "ua"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 70276,
+          "durationUs": 13,
+          "function": "c"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 70296,
+          "durationUs": 7,
+          "eventType": "DOMActivate"
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 70381,
+          "durationUs": 17046
+        },
+        {
+          "name": "Layout",
+          "startUs": 87438,
+          "durationUs": 11274
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 98790,
+          "durationUs": 5693
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 104989,
+          "durationUs": 9
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 105306,
+          "durationUs": 122
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 105464,
+          "durationUs": 210,
+          "eventType": "pointerout"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 105475,
+          "durationUs": 97,
+          "function": "OS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 105580,
+          "durationUs": 87,
+          "function": "OS"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 105705,
+          "durationUs": 117,
+          "eventType": "pointerover"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 105713,
+          "durationUs": 74,
+          "function": "OS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 105795,
+          "durationUs": 22,
+          "function": "OS"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 105832,
+          "durationUs": 71,
+          "eventType": "mouseout"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 105838,
+          "durationUs": 13,
+          "function": "OS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 105855,
+          "durationUs": 44,
+          "function": "OS"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 105909,
+          "durationUs": 38,
+          "eventType": "mouseover"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 105914,
+          "durationUs": 13,
+          "function": "OS"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 105930,
+          "durationUs": 13,
+          "function": "OS"
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 106020,
+          "durationUs": 1627
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 106029,
+          "durationUs": 1613,
+          "function": "observe"
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 106243,
+          "durationUs": 8
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 107648,
+          "durationUs": 1405
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 107660,
+          "durationUs": 129,
+          "function": "se"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 107792,
+          "durationUs": 1257
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 107797,
+          "durationUs": 1227,
+          "function": ""
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 109031,
+          "durationUs": 15,
+          "function": ""
+        },
+        {
+          "name": "UpdateLayoutTree",
+          "startUs": 109074,
+          "durationUs": 5626
+        },
+        {
+          "name": "Layout",
+          "startUs": 114710,
+          "durationUs": 320
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 115095,
+          "durationUs": 843
+        },
+        {
+          "name": "Paint",
+          "startUs": 116733,
+          "durationUs": 2595
+        },
+        {
+          "name": "Paint",
+          "startUs": 116758,
+          "durationUs": 2566
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 117305,
+          "durationUs": 7
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 117380,
+          "durationUs": 5
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 122036,
+          "durationUs": 33,
+          "function": "G"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 122094,
+          "durationUs": 6,
+          "eventType": "load"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 122152,
+          "durationUs": 6,
+          "eventType": "load"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 122167,
+          "durationUs": 43,
+          "eventType": "selectionchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 122177,
+          "durationUs": 26,
+          "function": "IS"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 122336,
+          "durationUs": 37
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 122516,
+          "durationUs": 22
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 122767,
+          "durationUs": 22
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 122870,
+          "durationUs": 62,
+          "eventType": "selectionchange"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 122902,
+          "durationUs": 22,
+          "function": "IS"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 122944,
+          "durationUs": 58,
+          "eventType": "load"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 122949,
+          "durationUs": 18,
+          "function": "Xf"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 122972,
+          "durationUs": 27,
+          "function": "Yt.isConnected.Yt.dataset.assetId.Yt.onload"
+        },
+        {
+          "name": "EventDispatch",
+          "startUs": 123011,
+          "durationUs": 31,
+          "eventType": "load"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 123015,
+          "durationUs": 10,
+          "function": "Xf"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 123028,
+          "durationUs": 12,
+          "function": "Yt.isConnected.Yt.dataset.assetId.Yt.onload"
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 123055,
+          "durationUs": 12,
+          "function": "observer"
+        },
+        {
+          "name": "RunMicrotasks",
+          "startUs": 123222,
+          "durationUs": 30
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 123365,
+          "durationUs": 9
+        },
+        {
+          "name": "FireAnimationFrame",
+          "startUs": 123760,
+          "durationUs": 1204
+        },
+        {
+          "name": "FunctionCall",
+          "startUs": 123772,
+          "durationUs": 1190,
+          "function": "observe"
+        },
+        {
+          "name": "PrePaint",
+          "startUs": 123893,
+          "durationUs": 8
+        }
+      ]
+    }
+  ]
+}

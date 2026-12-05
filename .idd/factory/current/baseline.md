@@ -1,3 +1,5 @@
-Original HEAD: 8d06cfee23781347f5c942e4c59796abd6675c54
+# Original baseline
+
 Repository: https://github.com/DimonSmart/FigVam.git
-Managed IDD status: clean before preparation
+HEAD: 90fc72ddfbb0a95e4c63272089d46dc6f3ab8898
+Managed .idd/intent and .idd/engineering paths clean at preflight. Existing unrelated working-tree changes and exploratory benchmark artifacts are not attributed to this run. No production code is modified in the working tree at this checkpoint.

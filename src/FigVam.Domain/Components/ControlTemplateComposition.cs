@@ -20,6 +20,13 @@ public static class ControlTemplateCompositionResolver
         ControlTemplateComposition composition, IReadOnlyDictionary<string, ComponentValue> context,
         ControlVisualState controlState, IReadOnlyDictionary<string, ControlVisualState> partStates,
         INodeProfile profile)
+        => Resolve(model, contract, composition, context, controlState, partStates, profile,
+            new ComponentNodeIndex(model.Structure.Nodes));
+
+    internal static ResolvedControlComposition Resolve(ComponentModel model, ControlTemplateContract contract,
+        ControlTemplateComposition composition, IReadOnlyDictionary<string, ComponentValue> context,
+        ControlVisualState controlState, IReadOnlyDictionary<string, ControlVisualState> partStates,
+        INodeProfile profile, ComponentNodeIndex sourceNodes)
     {
         if ((controlState & ~contract.States) != 0 ||
             partStates.Any(p => !contract.Parts.Any(role => role.Name == p.Key) || (p.Value & ~contract.States) != 0))
@@ -67,13 +74,13 @@ public static class ControlTemplateCompositionResolver
             var target = model.Definitions.SingleOrDefault(d => d.Id == source.Assignment.DefinitionId)
                 ?? throw new InvalidOperationException("Template component does not exist.");
             RequireValid(ControlTemplateContracts.ValidateAssignment(contract, target, source.Assignment));
-            RequireValid(ControlTemplateContracts.ValidateRoles(contract, target, model.Structure.Nodes, source.Roles, role));
+            RequireValid(ControlTemplateContracts.ValidateRoles(contract, target, sourceNodes.ById, source.Roles, role));
             return target;
         }
 
         ResolvedControlTemplate Resolve(ControlTemplateSource source, ControlVisualState state) =>
             ControlTemplateResolver.Resolve(model, source.Assignment, context,
-                source.ParameterOverrides ?? new Dictionary<Guid, ComponentValue>(), state, profile);
+                source.ParameterOverrides ?? new Dictionary<Guid, ComponentValue>(), state, profile, sourceNodes);
     }
 
     private static void RequireValid(IReadOnlyList<ComponentDiagnostic> errors)

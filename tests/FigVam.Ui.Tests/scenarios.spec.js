@@ -247,6 +247,11 @@ test('draft cancellation and selection change require explicit choice', async ({
   const f = await setup(request); await open(page, f); await resetDraft(page);
   let writes = 0;
   await page.route('**/commands/create-scenario', route => { writes++; return route.continue(); });
+  await screen(page, 'Destination');
+  await expect(page.locator('#scenario-leave-dialog')).toBeVisible();
+  await page.getByRole('button', { name: 'Продолжить редактирование' }).click();
+  await expect(page.locator('#screens .screen-select[aria-pressed="true"]')).toContainText('Start');
+  await expect(form(page)).toBeVisible();
   await page.getByRole('treeitem', { name: /Second, Button/ }).click();
   await expect(page.locator('#scenario-leave-dialog')).toBeVisible();
   await page.getByRole('button', { name: 'Продолжить редактирование' }).click();

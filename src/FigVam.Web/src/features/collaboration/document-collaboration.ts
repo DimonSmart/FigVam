@@ -62,6 +62,7 @@ export function createDocumentCollaboration({
       if (event.revision <= current) return;
       if (event.revision !== current + 1) throw new Error('Пропуск ревизии');
       await readRevision(signal, event.revision);
+      if (active() && (workspace.revision ?? -1) < event.revision) throw new Error('Не удалось применить ревизию');
       if (active()) onConnectionStatus('Подключено · изменения участников получаются автоматически.');
     }
     while (active()) {
@@ -75,6 +76,7 @@ export function createDocumentCollaboration({
         // Render the recovered revision through the same bounded, revision-pinned queries as initial loading.
         if (recovery.revision > workspace.revision) await readRevision(signal, recovery.revision);
         if (!active()) return;
+        if ((workspace.revision ?? -1) < recovery.revision) throw new Error('Не удалось восстановить ревизию');
         const response = await fetch(`${base}/events?lastSeenRevision=${workspace.revision}`, {
           signal, cache: 'no-store', credentials: auth.credentialsMode(), redirect: 'error', headers: auth.authHeaders(workspace.token ?? '')
         });

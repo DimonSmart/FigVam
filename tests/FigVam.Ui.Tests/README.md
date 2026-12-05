@@ -9,6 +9,7 @@
 ./run-ui-tests.ps1 -Test 1 -Headed        # С видимым браузером
 ./run-ui-tests.ps1 -Test 1 -Demo          # Видимый браузер, пояснения и замедление
 ./run-ui-tests.ps1 -Test 1 -Demo -SlowMo 700 -StepDelay 2000
+./run-ui-tests.ps1 -Test 33 -Demo        # Переключение экранов и страниц
 ./run-ui-tests.ps1 -Test login-flow -Debug
 ./run-ui-tests.ps1 -Test all              # Все UI-тесты
 ```

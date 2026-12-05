@@ -4,7 +4,7 @@ This index is a compact discovery projection for current Engineering Rules. Full
 
 The `Rule` column contains stable `ENG-NNNN` identifiers only. Resolve each ID to exactly one current `.idd/engineering/ENG-NNNN.rule-*.md` file.
 
-Next ID: ENG-0009
+Next ID: ENG-0010
 
 | Rule | Applicability | Applies when | Summary |
 | --- | --- | --- | --- |
@@ -16,3 +16,4 @@ Next ID: ENG-0009
 | ENG-0006 | Conditional | Разработка и сопровождение демонстрируемых браузерных UI-тестов | Деморежим поверх того же E2E-сценария без влияния на CI |
 | ENG-0007 | Conditional | Разработка и сопровождение frontend FigVam | TypeScript, React, Vite, Base UI и типизированные API-контракты |
 | ENG-0008 | Conditional | Создание и изменение автоматизированных тестов | Проверять поведение и обязательные возможности, допуская совместимые расширения |
+| ENG-0009 | Conditional | Чтение документа, навигация, слои, компоновка и связанные кеши | Масштабируемая навигация и ограниченные кеши |

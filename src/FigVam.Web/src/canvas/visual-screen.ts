@@ -3,9 +3,12 @@ import { anchor } from './parent-constraints';
 import { DocumentFontRegistry } from './document-font-registry';
 import { loadPreviewFonts } from './preview-fonts';
 import { previewSurface } from './preview-surface';
-import { initializeScrollContainers, reconcileScreen, renderScreen, type DemoValue, type RenderModel } from './screen-renderer.js';
+import { createDesignScreenTemplate, initializeScrollContainers, reconcileScreen, renderScreen, type DemoValue, type RenderModel, type RenderOptions } from './screen-renderer.js';
 import { resolvePropertyToken } from '../core/tokens/token-resolution';
-import { number, node, kind, box, properties, token, nodeProperty } from './render-model';
+import { number, kind, token, nodeProperty } from './render-model';
+import { readScreenLayout, type LayoutDiagnostic, type LayoutParameters } from './screen-layout';
+import { readScreenSourceNodes, type ScreenSourceNode } from './screen-source-nodes';
+import { ScreenModelCache } from './screen-model-cache';
 import { requiredRecord, text, array, errorMessage, aborted } from '../api/decode';
 import { ApiError, type ApiClient } from '../api/api-client';
 import type { components } from '../api/schema.generated';
@@ -21,17 +24,19 @@ interface Asset {id:string;width:number;height:number;contentType?:string}
 interface Style {id:string;name:string;type:number|string}
 interface Resources {fontFamilies?: ReadonlyMap<string,string>;kinds:Map<string,CanvasKind & {kind:string}>;assets:Map<string,Asset>;tokens:Map<string,DesignToken>;styles:Map<string,Style>}
 interface DrawingModel extends Omit<RenderModel,'theme'|'assets'|'kinds'|'tokens'>, Resources {
-  screen:string;revision:number;theme:Theme;scenarios:Scenario[];diagnostics:Diagnostic[];orderedNodes:CanvasNode[];sourceNodes:CanvasNode[];
+  screen:string;revision:number;theme:Theme;scenarios:Scenario[];diagnostics:LayoutDiagnostic[];orderedNodes:CanvasNode[];sourceNodes:ScreenSourceNode[];
 }
-interface Diagnostic {objectId:string;property:string;message:string;code:string}
+interface DesignDrawing {
+  instantiate: NonNullable<ReturnType<typeof createDesignScreenTemplate>>;
+  diagnostics: string[];
+}
 interface View {host:HTMLElement;feedback:RenderFeedback;controller:AbortController|null;key:string|null;model:DrawingModel|null;selected:HTMLElement|null}
 interface Screen {id:string;dimensions:{width:number;height:number}}
-interface InputContext {documentId:string|null;revision:number|null;screen?:Screen;selection?:{id:string}|null;selectedIds?:readonly string[];tokens:unknown[];styles?:unknown[];variantId:string|null}
-type Context=Omit<InputContext,'documentId'|'revision'|'screen'>&{documentId:string;revision:number;screen:Screen};
+type SourceNodes = ScreenSourceNode[] | { nodes: Promise<ScreenSourceNode[]>; signal: AbortSignal };
+interface InputContext {documentId:string|null;revision:number|null;navigationEpoch:number;screen?:Screen;sourceNodes?:SourceNodes;selection?:{id:string}|null;selectedIds?:readonly string[];tokens:unknown[];styles?:unknown[];variantId:string|null}
+type Context=Omit<InputContext,'documentId'|'revision'|'screen'|'sourceNodes'>&{documentId:string;revision:number;screen:Screen;sourceNodes:SourceNodes};
 interface Options {chrome:PreviewChrome;publishMode(next:boolean):void;element(id:string):HTMLElement;request:ApiClient;getContext():InputContext;closeInaccessibleDocument(status:number):void;onDesignChange():void}
 type Query=Record<string,string|number>;
-interface Page<T>{items:T[];diagnostics:Diagnostic[];overrides:{nodeId:string;properties:NodeProperties}[];renderNodes?:CanvasNode[]}
-function diagnostic(value:unknown):Diagnostic{const d=requiredRecord(value);return{objectId:text(d.objectId),property:text(d.property),message:text(d.message),code:text(d.code)};}
 function scenario(value:unknown):Scenario{const v=requiredRecord(value);return{nodeId:text(v.nodeId),event:number(v.event),actions:array(v.actions,a=>{const x=requiredRecord(a);return x.type==='setDemoValue'?{type:'setDemoValue',nodeId:text(x.nodeId)}:x.type==='resetPreview'?{type:'resetPreview'}:{type:'other'};})};}
 function playbackValue(value:unknown):Playback{const p=requiredRecord(value),selection=requiredRecord(p.selection);return{selection:{screenId:text(selection.screenId),datasetId:selection.datasetId==null?null:text(selection.datasetId),variantId:selection.variantId==null?null:text(selection.variantId)},overlays:array(p.overlays,text),values:Object.fromEntries(Object.entries(requiredRecord(p.values)).map(([id,v])=>[id,v==null?null:text(v)])),canGoBack:p.canGoBack===true};}
 function asset(value:unknown):Asset{const a=requiredRecord(value);return{id:text(a.id),width:number(a.width),height:number(a.height),contentType:typeof a.contentType==='string'?a.contentType:undefined};}
@@ -62,11 +67,11 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   const numericPartStates=new Map<string,number>(),numericDrafts=new Map<string,string>();
   const numericOwners=new Set<string>(),numericEditorStates=new Map<string,string>();
   const guid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  function tabParameters(previewMode:boolean):Query {
+  function tabParameters(previewMode:boolean):LayoutParameters {
     const values=previewMode?Object.fromEntries(Object.entries(playback?.values??{}).filter(([,v])=>v===null||typeof v==='string'&&guid.test(v))):{};
     return {tabSelections:JSON.stringify({...values,...Object.fromEntries(previewMode?previewTabs:designTabs)}),tabHeaderStates:JSON.stringify(Object.fromEntries(headerStates))};
   }
-  function numericParameters(previewMode:boolean):Query{
+  function numericParameters(previewMode:boolean):LayoutParameters{
     if(!previewMode)return {};
     const values:Record<string,number>={};
     for(const id of numericOwners){
@@ -80,7 +85,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   let previewLayoutRequest:AbortSignal|null=null;
   let splitPreviewDirty=false;
   const splitPrefix=(screen:string,variant:string|null)=>'split:'+screen+':'+(variant??'base')+':';
-  function splitParameters(screen:string,variant:string|null):Query {
+  function splitParameters(screen:string,variant:string|null):LayoutParameters {
     const prefix=splitPrefix(screen,variant);
     const entries=[...inputValues].flatMap(([key,value])=>key.startsWith(prefix)&&typeof value==='number'
       ?[[key.slice(prefix.length),value] as const]:[]);
@@ -124,7 +129,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(!target||!ctx||!baseline||isPreview)return;
     const active=splitDesignRequest=new AbortController();
     try {
-      const parameters:Query={theme:activeTheme,splitRatios:JSON.stringify({[target.id]:target.ratio})};
+      const parameters:LayoutParameters={theme:activeTheme,splitRatios:JSON.stringify({[target.id]:target.ratio})};
       if(ctx.variantId)parameters.variantId=ctx.variantId;
       const model=await readScreen(ctx.screen.id,parameters,activeTheme,active.signal);
       if(active.signal.aborted||context!==ctx||design.model!==baseline||isPreview||!splitDesignTarget)return;
@@ -141,12 +146,46 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }
   }
   function cancelDesignSplit(){splitDesignTarget=null;splitDesignRequest?.abort();splitDesignRequest=null;}
-  const screenNodes=new Map<string,Promise<Page<CanvasNode>>>(),screenScenarios=new Map<string,Promise<Page<Scenario>>>(),assetUrls=new Map<string,Promise<string>>();
-  let resources:Promise<Resources>|null=null,loadedResources:Resources|null=null;
+  const previewSourceNodes=new Map<string,Promise<ScreenSourceNode[]>>(),screenScenarios=new Map<string,Promise<Scenario[]>>(),assetUrls=new Map<string,Promise<string>>();
+  const screenModels = new ScreenModelCache<DrawingModel>();
+  const designDrawings = new Map<DrawingModel, DesignDrawing>();
+  let modelScope: string | null = null;
+  let resources:Promise<Resources>|null=null;
+  let resourceDocument: string | null = null, resourceRevision: number | null = null;
+  let resourceEpoch: number | null = null;
+  let resourceController = new AbortController();
   const fonts = new DocumentFontRegistry(async () => { throw new Error('No font asset loader'); });
   const propertyPreviews=new Map<string,Map<string,NodeProperties>>();
   function currentContext():Context{if(!context)throw new Error('No active screen');return context;}
   function documentSignal():AbortSignal{if(!controller)throw new Error('No active screen request');return controller.signal;}
+  function sourceNodes(value: SourceNodes) { return Array.isArray(value) ? value : value.nodes; }
+  function synchronizeModelScope(next: InputContext) {
+    const scope = JSON.stringify([next.navigationEpoch, next.documentId, next.revision]);
+    if (modelScope !== scope) {
+      screenModels.clear();
+      designDrawings.clear();
+      modelScope = scope;
+    }
+  }
+  function cachedSourceNodes(documentId: string, screen: string, revision: number) {
+    const next = getContext();
+    synchronizeModelScope(next);
+    if (next.documentId === documentId && next.revision === revision) return screenModels.getNodes(screen);
+  }
+  function rememberSourceNodes(documentId: string, screen: string, revision: number, nodes: ScreenSourceNode[]) {
+    const next = getContext();
+    synchronizeModelScope(next);
+    if (next.documentId === documentId && next.revision === revision) screenModels.setNodes(screen, nodes);
+  }
+  function clearResourceReads() {
+    resourceController.abort();
+    resourceController = new AbortController();
+    for (const url of assetUrls.values()) void url.then(URL.revokeObjectURL, () => {});
+    assetUrls.clear();
+    resources = null;
+    for (const host of [design.host, preview.host])
+      for (const image of host.querySelectorAll<HTMLImageElement>('img[data-loaded-asset]')) delete image.dataset.loadedAsset;
+  }
   let previewFrame = 0;
   const previewKey = (documentId:string|null, screen:string, variantId:string|null|undefined) => JSON.stringify([documentId, screen, variantId ?? null]);
   const visualProperties = new Set(['visible', 'opacity', 'text', 'textColor', 'textAlignment', 'fontSize', 'fontFamily', 'fontFallback', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wrap', 'enabled', 'placeholder', 'value', 'multiline', 'inputType', 'backgroundColor', 'borderColor', 'borderWidth', 'cornerRadius', 'shadow', 'altText', 'fit', 'overflow', 'scrollbarVisibility', 'rotation', 'transformScale', 'iconName', 'strokeColor', 'strokeWidth', 'lineDirection', 'startArrow', 'endArrow', 'borderPattern', 'imageClip', 'linearGradient', 'radiusTopLeft', 'radiusTopRight', 'radiusBottomRight', 'radiusBottomLeft',
@@ -249,9 +288,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(id&&!isPreview&&!design.selected&&context&&lastRevealedSelection!==revealKey){
       lastRevealedSelection=revealKey;
       const ctx=context;
-      void readNodes(ctx.screen.id).then(result=>{
+      void Promise.resolve(sourceNodes(ctx.sourceNodes)).then(sourceNodes=>{
         if(context!==ctx||isPreview||getContext().selection?.id!==id)return;
-        const nodes=new Map(result.items.map(n=>[n.id,n]));let child=nodes.get(id),changed=false;
+        const nodes=new Map(sourceNodes.map(n=>[n.id,n]));let child=nodes.get(id),changed=false;
         while(child){const parent=nodes.get(child.parentId);if(!parent)break;
           if(parent.tabControl?.tabs.some(t=>t.contentNodeId===child!.id)&&designTabs.get(parent.id)!==child.id&&designTabs.size<64){designTabs.set(parent.id,child.id);changed=true;}
           child=parent;
@@ -263,13 +302,25 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
 
   function refresh(nodeEdit = false) {
     const next = getContext();
-    const nextContext:Context|null=next.screen&&next.documentId&&typeof next.revision==='number'&&Number.isSafeInteger(next.revision)?{...next,screen:next.screen,documentId:next.documentId,revision:next.revision}:null;
+    synchronizeModelScope(next);
+    const nextContext:Context|null=next.screen&&next.documentId&&next.sourceNodes&&typeof next.revision==='number'&&Number.isSafeInteger(next.revision)?{...next,screen:next.screen,documentId:next.documentId,revision:next.revision,sourceNodes:next.sourceNodes}:null;
     const key = nextContext ?
-      `${nextContext.documentId}:${nextContext.screen.id}:${nextContext.revision}:${nextContext.variantId ?? "base"}` : null;
+      `${nextContext.navigationEpoch}:${nextContext.documentId}:${nextContext.screen.id}:${nextContext.revision}:${nextContext.variantId ?? "base"}` : null;
+    const documentChanged = next.documentId !== resourceDocument || next.navigationEpoch !== resourceEpoch;
+    if (documentChanged || next.revision !== resourceRevision) {
+      if (documentChanged) fonts.dispose();
+      if (!nodeEdit || documentChanged) clearResourceReads();
+      resourceDocument = next.documentId;
+      resourceRevision = next.revision;
+      resourceEpoch = next.navigationEpoch;
+    }
     chrome.patch({available:!!key});
-    if (contextKey === key) return;
-    const sameScreen = next.documentId === context?.documentId && next.screen?.id === context?.screen.id;
-    if (!nextContext || nextContext.documentId !== context?.documentId) fonts.dispose();
+    if (contextKey === key) {
+      if (!nextContext || !context || context.sourceNodes === nextContext.sourceNodes) return;
+      const previous = context.sourceNodes;
+      if (Array.isArray(nextContext.sourceNodes) && (Array.isArray(previous) || (!previous.signal.aborted && design.key !== null))) return;
+    }
+    const sameScreen = !documentChanged && next.screen?.id === context?.screen.id;
     contextKey = key;
     cancelDesignSplit();clearSplitPreviewTimer();
     if(nextContext?.revision!==context?.revision){for(const id of inputValues.keys())if(id.startsWith('split:'))inputValues.delete(id);previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();designTabs.clear();lastRevealedSelection=null;}
@@ -277,14 +328,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     controller = new AbortController();
     playbackRequest?.abort();
     playbackRequest = null;
-    // Immutable asset IDs may reuse their loaded URL while editing this screen.
-    if (!sameScreen || !key) {
-      for (const url of assetUrls.values()) url.then(URL.revokeObjectURL, () => {});
-      assetUrls.clear();
-    }
-    if (!sameScreen || !nodeEdit) loadedResources = null;
-    resources = loadedResources ? Promise.resolve(loadedResources) : null;
-    screenNodes.clear();
+    previewSourceNodes.clear();
     screenScenarios.clear();
     if (!sameScreen || !key) {
       designTabs.clear();lastRevealedSelection=null;
@@ -314,28 +358,24 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     });
   }
 
-  async function readPages<T>(path:string, params:Query, field:string, signal:AbortSignal,decode:(v:unknown)=>T):Promise<Page<T>> {
+  async function readScenarios(screenId:string, signal:AbortSignal):Promise<Scenario[]> {
     let total:number;
-    let renderNodes:CanvasNode[]|undefined;
-    const items:T[] = [], diagnostics:Diagnostic[] = [], overrides:Page<T>['overrides'] = [];
+    const items:Scenario[] = [];
     do {
-      const page = await readPath(path, { ...params, limit: 100, offset: items.length }, signal);
+      const page = await readPath('scenarios', { screenId, limit: 100, offset: items.length }, signal);
       total = number(page.total);
-      const values = page[field];
+      const values = page.items;
       if (!Array.isArray(values) || !Number.isSafeInteger(total) || total < items.length + values.length ||
         page.offset !== items.length || !values.length && items.length < total)
-        throw new Error('Сервер вернул неполный список компонентов или геометрии.');
-      if (!items.length) diagnostics.push(...array(page.diagnostics??[],diagnostic));
-      items.push(...values.map(decode));
-      if (page.renderNodes != null) (renderNodes ??= []).push(...array(page.renderNodes,node));
-      overrides.push(...array(page.overrides??[],value=>{const o=requiredRecord(value);return{nodeId:text(o.nodeId),properties:properties(o.properties)};}));
+        throw new Error('Сервер вернул неполный список сценариев.');
+      items.push(...values.map(scenario));
     } while (items.length < total);
-    return { items, diagnostics, overrides, renderNodes };
+    return items;
   }
 
   function readResources() {
     if (resources) return resources;
-    const signal=documentSignal(),ctx=currentContext();
+    const signal=resourceController.signal,ctx=currentContext();
     const tokens=new Map(ctx.tokens.map(token).map(t=>[t.id,t]));
     const styles=new Map((ctx.styles??[]).map(style).map(s=>[s.id,s]));
     const loading = Promise.all([readPath('profile', {}, signal), readPath('assets', {}, signal)])
@@ -346,10 +386,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           return request.readFont(`/api/v1/documents/${ctx.documentId}/assets/${face.assetId}?revision=${ctx.revision}`, face.contentType, fontSignal);
         });
         if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-        const result = { fontFamilies, kinds: new Map(array(profile.kinds,kind).map(k=>[k.kind,k])),
+        return { fontFamilies, kinds: new Map(array(profile.kinds,kind).map(k=>[k.kind,k])),
           assets: new Map(array(manifest.assets,asset).map(a=>[a.id,a])), tokens, styles };
-        if (resources === loading) loadedResources = result;
-        return result;
       }).catch(error => {
         if (resources === loading) resources = null;
         throw error;
@@ -370,17 +408,26 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
 
   function readNodes(screen:string) {
-    return readCached(screenNodes, screen, () => readPages('nodes',
-      { screenId: screen, fields: 'kind,properties,name,parentId,childCount,canContainChildren,tabControl,controlTemplate' }, 'items', documentSignal(),node));
+    const current = currentContext();
+    if (screen === current.screen.id) return sourceNodes(current.sourceNodes);
+    const cached = screenModels.getNodes(screen);
+    if (cached) return cached;
+    if (!previewSourceNodes.has(screen) && previewSourceNodes.size >= 4) {
+      const oldest = previewSourceNodes.keys().next().value;
+      if (oldest !== undefined) previewSourceNodes.delete(oldest);
+    }
+    return readCached(previewSourceNodes, screen, () =>
+      readScreenSourceNodes(request, current.documentId, screen, current.revision, documentSignal()));
   }
 
   async function readDesignModel() {
     const current = currentContext();
     const variant = current.variantId;
-    const [shared, structure, variants] = await Promise.all([
-      readResources(), readNodes(current.screen.id),
+    const [shared, variants, nodes] = await Promise.all([
+      readResources(),
       variant ? readPath(`screens/${current.screen.id}/variants`,
-        { variantId: variant, offset: 0, limit: 1 }, documentSignal()) : null
+        { variantId: variant, offset: 0, limit: 1 }, documentSignal()) : null,
+      sourceNodes(current.sourceNodes)
     ]);
     const overrides = new Map<string,NodeProperties>();
     const variantItem=variants?array(variants.items,requiredRecord)[0]:null;
@@ -390,36 +437,50 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }
     return {
       ...shared, overridden: new Map([...overrides].map(([id, values]) => [id, new Set(Object.keys(values))])),
-      nodes: new Map(structure.items.map(node => [node.id, {
+      nodes: new Map(nodes.map(node => [node.id, {
         ...node, properties: { ...node.properties, ...overrides.get(node.id) }
       }]))
     };
   }
 
-  async function readScreen(screen:string, parameters:Query|null, theme:Theme, signal:AbortSignal):Promise<DrawingModel> {
+  async function readScreen(screen:string, parameters:LayoutParameters|null, theme:Theme, signal:AbortSignal, cacheKey?:string):Promise<DrawingModel> {
+    if (cacheKey !== undefined) {
+      const cached = screenModels.getModel(screen, cacheKey);
+      if (cached) return cached;
+    }
+    const start = currentContext();
     const currentSignal = documentSignal();
     const [shared, structure, layout, scenarios] = await Promise.all([
       readResources(),
       readNodes(screen),
-      readPages(`screens/${screen}/layout`, parameters ?? {}, 'boxes', signal,box),
-      parameters?.previewWidth != null ? readCached(screenScenarios, screen, () => readPages('scenarios', { screenId: screen }, 'items', currentSignal,scenario)) : null
+      readScreenLayout(request, start.documentId, screen, start.revision, parameters ?? {}, signal),
+      parameters?.previewWidth != null ? readCached(screenScenarios, screen, () => readScenarios(screen, currentSignal)) : null
     ]);
-    const orderedNodes = layout.renderNodes ?? structure.items;
-    return {
-      ...shared, screen, revision: currentContext().revision, theme, scenarios: scenarios?.items ?? [], diagnostics: layout.diagnostics,
-      orderedNodes, sourceNodes:structure.items,
+    signal.throwIfAborted();
+    currentSignal.throwIfAborted();
+    const orderedNodes = layout.renderNodes ?? structure;
+    const overrides = new Map(layout.overrides.map(item => [item.nodeId, item.properties]));
+    const model: DrawingModel = {
+      ...shared, screen, revision: start.revision, theme, scenarios: scenarios ?? [], diagnostics: layout.diagnostics,
+      orderedNodes, sourceNodes:structure,
       nodes: new Map(orderedNodes.map(node => [node.id, {
         ...node, properties: { ...node.properties,
-          ...(layout.overrides ?? []).find(item => item.nodeId === node.id)?.properties }
+          ...overrides.get(node.id) }
       }])),
       boxes: new Map(layout.items.map(box => [box.objectId, box])),
-      overrides: new Map((layout.overrides ?? []).map(item => [item.nodeId, item.properties]))
+      overrides
     };
+    if (cacheKey !== undefined && model.boxes.has(screen)) {
+      if (!screenModels.getNodes(screen)) screenModels.setNodes(screen, structure);
+      const weight = JSON.stringify([layout, model.scenarios]).length * 2 + model.nodes.size * 128;
+      screenModels.setModel(screen, cacheKey, structure, model, weight);
+    }
+    return model;
   }
 
   function readAsset(id:string) {
     const { documentId, revision } = currentContext();
-    const signal = documentSignal();
+    const signal = resourceController.signal;
     return readCached(assetUrls, id, async () => {
       const data = await request.readPng(`/api/v1/documents/${documentId}/assets/${id}?revision=${revision}`, {}, signal);
       if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
@@ -445,13 +506,13 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if (isPreview) {
       const size = sizePreview();
       const selection = playback?.selection;
-      const parameters:Query = { previewWidth: size.width, previewHeight: size.height, theme: activeTheme };
+      const parameters:LayoutParameters = { previewWidth: size.width, previewHeight: size.height, theme: activeTheme };
       if (selection?.datasetId) parameters.datasetId = selection.datasetId;
       loadView(preview, [selection?.screenId ?? context.screen.id, ...(playback?.overlays ?? [])], parameters, selection ? selection.variantId : context.variantId);
     } else loadView(design, [context.screen.id], { theme: activeTheme }, context.variantId);
   }
 
-  async function loadView(view:View, screens:string[], parameters:Query|null, variantId:string|null) {
+  async function loadView(view:View, screens:string[], parameters:LayoutParameters|null, variantId:string|null) {
     const previewMode = view === preview;
     const theme = activeTheme;
     const key = JSON.stringify([screens, parameters, variantId, theme, playback?.values, tabParameters(previewMode), numericParameters(previewMode), previewMode?screens.map((screen,index)=>splitParameters(screen,index===0?variantId:null)):null]);
@@ -460,8 +521,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     view.key = key;
     const signal = (view.controller = new AbortController()).signal;
     if(previewMode)previewLayoutRequest=signal;
-    const current = () => !signal.aborted && isPreview === previewMode;
     const drawingContext = context;
+    const current = () => !signal.aborted && context === drawingContext && isPreview === previewMode;
     const acceptsInteraction = () => context === drawingContext && isPreview === previewMode &&
       (!previewMode || screens.at(-1) === (playback?.overlays.at(-1) ?? playback?.selection.screenId ?? context?.screen.id));
     view.feedback.patch({ ...(!view.host.hasChildNodes() ? {status:'Загрузка экрана…'} : {}),canRetry:false });
@@ -469,9 +530,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const reads = new Map<string,Promise<DrawingModel>>();
       const models = await Promise.all(screens.map((screen, index) => {
         const variant = index === 0 ? variantId : null;
-        const key = `${screen}:${variant ?? ''}`;
-        const ratioParameters=previewMode?splitParameters(screen,variant):{};
-        if (!reads.has(key)) reads.set(key, readScreen(screen, {...(parameters??{}),...(variant?{variantId:variant}:{}),...ratioParameters,...tabParameters(previewMode),...numericParameters(previewMode)},theme,signal));
+        const ratioParameters = previewMode ? splitParameters(screen, variant) : {};
+        const query = { ...parameters, ...(variant ? { variantId: variant } : {}), ...ratioParameters,
+          ...tabParameters(previewMode), ...numericParameters(previewMode) };
+        const cacheKey = JSON.stringify([previewMode, query]);
+        const key = JSON.stringify([screen, cacheKey]);
+        if (!reads.has(key)) reads.set(key, readScreen(screen, query, theme, signal, cacheKey));
         const read=reads.get(key);if(!read)throw new Error('Missing screen read');return read;
       }));
       if (!current()) return;
@@ -485,7 +549,11 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         }
         if (!boxes.has(screen)) continue;
         if(previewMode)for(const n of model.orderedNodes)if(n.numericPart){numericOwners.add(n.numericPart.controlId);if(n.numericPart.role==='ValueEditor')numericEditorStates.set(n.numericPart.controlId,n.numericPart.stateKey);}
-        const drawing = renderScreen({ ...(previewMode ? model : projected(model)), theme }, {
+        const renderModel = previewMode ? model : projected(model);
+        const canReuseDrawing = !previewMode && !view.host.hasChildNodes() && renderModel === model &&
+          numericDrafts.size === 0 && model.nodes.size <= 1000;
+        const renderDiagnostics: string[] = [];
+        const options: RenderOptions = {
           preview: previewMode, trigger: (id, event) => acceptsInteraction() && trigger(id, event, model.orderedNodes.some(n=>n.tabControl||n.numericTemplateOwner)&&!model.sourceNodes.some(n=>n.id===id)),
           getDemo: previewMode ? displayDemo : undefined,
           setDemo: (id, value) => { if (acceptsInteraction()) inputValues.set(id, value); },
@@ -510,13 +578,29 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           },
           setTabState:(id,state)=>{if(!acceptsInteraction()||!previewMode||!id||(headerStates.get(id)??0)===state)return;if(state===0)headerStates.delete(id);else if(headerStates.size<128||headerStates.has(id))headerStates.set(id,state);else return;renderActive();},
           setSplit: previewMode?(id,ratio)=>{if(acceptsInteraction())changePreviewSplit(screen,index===0?variantId:null,id,ratio);}:undefined,
-          report: (node, property, message) => diagnostics.add(`${node.name || node.id} · ${property}: ${message}`)
-        });
+          report: (node, property, message) => renderDiagnostics.push(`${node.name || node.id} · ${property}: ${message}`)
+        };
+        const cached = canReuseDrawing ? designDrawings.get(model) : undefined;
+        const root = cached ? cached.instantiate(options.setTab) : renderScreen(renderModel, options).root;
+        if (cached) {
+          designDrawings.delete(model);
+          designDrawings.set(model, cached);
+        } else if (canReuseDrawing) {
+          const instantiate = createDesignScreenTemplate(model, root);
+          if (instantiate) {
+            designDrawings.set(model, { instantiate, diagnostics: renderDiagnostics });
+            for (const oldest of designDrawings.keys()) {
+              if (designDrawings.size <= 2) break;
+              designDrawings.delete(oldest);
+            }
+          }
+        }
+        for (const item of cached?.diagnostics ?? renderDiagnostics) diagnostics.add(item);
         if (previewMode) {
-          const surface = previewSurface(model, drawing.root, index === models.length - 1);
+          const surface = previewSurface(model, root, index === models.length - 1);
           surface.dataset.revision = String(model.revision);
           content.append(surface);
-        } else content.append(drawing.root);
+        } else content.append(root);
         shown = true;
       }
       const focus = view.host.contains(document.activeElement) ? document.activeElement : null;
@@ -695,14 +779,27 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }, 120);
   });
   observer.observe(viewport);
+  function invalidateDocumentAccess() {
+    controller?.abort();
+    context = null;
+    contextKey = null;
+    showMode(false);
+    resetView(design);
+    screenModels.clear();
+    designDrawings.clear();
+    previewSourceNodes.clear();
+    screenScenarios.clear();
+    clearResourceReads();
+    fonts.dispose();
+  }
   function dispose() {
     cancelDesignSplit();clearSplitPreviewTimer();
     fonts.dispose();
     observer.disconnect(); clearTimeout(resizeTimer); cancelAnimationFrame(previewFrame);
     controller?.abort(); controller=null; playbackRequest?.abort(); playbackRequest=null;
     resetView(design); resetView(preview); context=null;contextKey=null;playback=null;triggers=[];
-    for(const url of assetUrls.values())url.then(URL.revokeObjectURL,()=>{});
-    assetUrls.clear();screenNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();resources=null;loadedResources=null;
+    clearResourceReads();
+    screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
-  return { dispose, openPreview, closePreview, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designSourceNodes() { return design.model?.sourceNodes??[]; }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { dispose, openPreview, closePreview, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

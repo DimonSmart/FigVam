@@ -89,17 +89,27 @@ public sealed class DocumentRevisionTests : IDisposable
     public async Task MissingSnapshotOrJournalRangeNeverSubstitutesCurrentState()
     {
         await Journal().InitializeAsync(new(id, [], [], []));
+        var cachedReader = Journal();
+        var writer = Handler();
         for (var i = 0; i < 34; i++)
-            Assert.True((await Handler().HandleAsync(new AddPageCommand(id, Guid.NewGuid(), Guid.NewGuid()), actor)).Accepted);
+            Assert.True((await writer.HandleAsync(new AddPageCommand(id, Guid.NewGuid(), Guid.NewGuid()), actor)).Accepted);
+        var early = Assert.IsType<DocumentState>((await cachedReader.ReadAsync(id, 1)).State);
+        Assert.Equal(5, (await cachedReader.ReadAsync(id, 5)).State!.Revision);
+        var later = Assert.IsType<DocumentState>((await cachedReader.ReadAsync(id, 34)).State);
+        Assert.Equal(34, later.Revision);
         Assert.Equal("INVALID_REVISION", (await Journal().ReadAsync(id, -1)).Code);
         Assert.Equal("INVALID_REVISION", (await Journal().ReadAsync(id, long.MaxValue)).Code);
         Assert.Equal("DOCUMENT_NOT_FOUND", (await Journal().ReadAsync(Guid.NewGuid(), 0)).Code);
         Sql("DELETE FROM events WHERE revision=5");
+        Assert.Same(early, (await cachedReader.ReadAsync(id, 1)).State);
+        Assert.Equal("REVISION_UNAVAILABLE", (await cachedReader.ReadAsync(id, 5)).Code);
         Assert.Equal("REVISION_UNAVAILABLE", (await Journal().ReadAsync(id, 7)).Code);
         // Even a gap immediately before the target must not produce a partial historical response.
         Assert.Equal("REVISION_UNAVAILABLE", (await Journal().ReadAsync(id, 5)).Code);
         Assert.Equal(32, (await Journal().ReadAsync(id, 32)).State!.Revision);
         Sql("DELETE FROM snapshots WHERE revision=0");
+        Assert.Equal("REVISION_UNAVAILABLE", (await cachedReader.ReadAsync(id, 1)).Code);
+        Assert.Same(later, (await cachedReader.ReadAsync(id, 34)).State);
         Assert.Equal("REVISION_UNAVAILABLE", (await Journal().ReadAsync(id, 0)).Code);
         Assert.Equal(34, (await Journal().ReadAsync(id))!.Revision);
         var queries = new DocumentStructureQueries(new Access(), Journal(), new Profile());
@@ -107,6 +117,7 @@ public sealed class DocumentRevisionTests : IDisposable
         foreach (var revision in new long[] { -1, 0, 1, long.MaxValue })
             Assert.Equal("FORBIDDEN", (await queries.QueryAsync(id, new("pages", Revision: revision), new("outsider"))).Code);
         Sql("DELETE FROM events WHERE revision=33");
+        Assert.Equal("REVISION_UNAVAILABLE", (await cachedReader.ReadAsync(id, 34)).Code);
         Assert.Equal("REVISION_UNAVAILABLE", (await Journal().ReadAsync(id, 34)).Code);
     }
 

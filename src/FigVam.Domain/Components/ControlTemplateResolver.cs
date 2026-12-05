@@ -53,6 +53,12 @@ public static class ControlTemplateResolver
     public static ResolvedControlTemplate Resolve(ComponentModel model, ControlTemplateAssignment assignment,
         IReadOnlyDictionary<string, ComponentValue> context,
         IReadOnlyDictionary<Guid, ComponentValue> userValues, ControlVisualState state, INodeProfile profile)
+        => Resolve(model, assignment, context, userValues, state, profile, new ComponentNodeIndex(model.Structure.Nodes));
+
+    internal static ResolvedControlTemplate Resolve(ComponentModel model, ControlTemplateAssignment assignment,
+        IReadOnlyDictionary<string, ComponentValue> context,
+        IReadOnlyDictionary<Guid, ComponentValue> userValues, ControlVisualState state, INodeProfile profile,
+        ComponentNodeIndex sourceNodes)
     {
         var definition = model.Definitions.SingleOrDefault(d => d.Id == assignment.DefinitionId)
             ?? throw new InvalidOperationException("Template component does not exist.");
@@ -83,7 +89,7 @@ public static class ControlTemplateResolver
                 throw new InvalidOperationException("Template value is incompatible with its parameter.");
         }
         var values = ComponentOperations.ResolveParameters(definition, variantId, overrides);
-        var nodes = ComponentPropertyBindings.Resolve(model.Structure, definition, values);
+        var nodes = ComponentPropertyBindings.Resolve(sourceNodes, definition, values);
         var tokens = new DesignTokenResolver(model.Tokens);
         foreach (var binding in definition.Bindings)
         {

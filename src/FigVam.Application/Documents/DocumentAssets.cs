@@ -36,35 +36,35 @@ public sealed class DocumentAssets(IDocumentAuthorization authorization, IDocume
 {
     public async Task<DocumentAssetsResult> ListAsync(Guid documentId, DocumentActor actor, long? revision = null, Guid? versionId = null, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanReadAsync(actor, documentId, cancellationToken)) return new("FORBIDDEN");
-        if (documentId == Guid.Empty || versionId == Guid.Empty) return new("INVALID_ID");
-        if (revision < 0) return new("INVALID_REVISION");
-        if (revision is not null && versionId is not null) return new("INVALID_QUERY");
-        DocumentState? state;
-        if (versionId is { } version)
-        {
-            var saved = await versions.ReadVersionAsync(documentId, version, cancellationToken);
-            if (saved.Version is null) return new(saved.Code);
-            state = saved.Version.Snapshot;
-        }
-        else
-        {
-            var current = await reader.ReadAsync(documentId, revision, cancellationToken);
-            if (current.State is null) return new(current.Code);
-            state = current.State;
-        }
+        var read = await ReadStateAsync(documentId, actor, revision, versionId, cancellationToken);
+        if (read.State is not { } state) return new(read.Code);
         return new("OK", new(documentId, state.Revision, state.Document.Assets) { Fonts = state.Document.Fonts });
     }
 
     public async Task<DocumentAssetReadResult> ReadAsync(Guid documentId, Guid assetId, DocumentActor actor, long? revision = null, Guid? versionId = null, CancellationToken cancellationToken = default)
     {
-        var manifest = await ListAsync(documentId, actor, revision, versionId, cancellationToken);
-        if (manifest.Response is not { } response) return new(manifest.Code);
+        var read = await ReadStateAsync(documentId, actor, revision, versionId, cancellationToken);
+        if (read.State is not { } state) return new(read.Code);
         if (assetId == Guid.Empty) return new("INVALID_ID");
-        var asset = response.Assets.FirstOrDefault(a => a.Id == assetId);
+        var asset = versionId is null ? read.Model!.AssetsById.GetValueOrDefault(assetId)
+            : state.Document.Assets.FirstOrDefault(a => a.Id == assetId);
         if (asset is null) return new("ASSET_NOT_FOUND");
         var content = await store.ReadAssetContentAsync(documentId, asset, cancellationToken);
-        return content is null ? new("ASSET_CONTENT_UNAVAILABLE") : new("OK", response.Revision, new(asset, content));
+        return content is null ? new("ASSET_CONTENT_UNAVAILABLE") : new("OK", state.Revision, new(asset, content));
+    }
+
+    private async Task<DocumentStateReadResult> ReadStateAsync(Guid documentId, DocumentActor actor, long? revision,
+        Guid? versionId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanReadAsync(actor, documentId, cancellationToken)) return new("FORBIDDEN");
+        if (documentId == Guid.Empty || versionId == Guid.Empty) return new("INVALID_ID");
+        if (revision < 0) return new("INVALID_REVISION");
+        if (revision is not null && versionId is not null) return new("INVALID_QUERY");
+        if (versionId is not { } version)
+            return await reader.ReadAsync(documentId, revision, cancellationToken);
+
+        var saved = await versions.ReadVersionAsync(documentId, version, cancellationToken);
+        return new(saved.Code, saved.Version?.Snapshot);
     }
 }
 

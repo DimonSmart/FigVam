@@ -25,13 +25,15 @@ public sealed class ControlTemplateTests
     public void ResolvesOrdinaryComponentBindingsWithoutMutatingSource()
     {
         var root = Guid.NewGuid(); var parameter = Guid.NewGuid(); var variant = Guid.NewGuid();
+        var text = Guid.NewGuid();
         var definition = new ComponentDefinition(Guid.NewGuid(), "Header", "", root,
             [new(parameter, "Title", ComponentParameterType.Text, new ComponentText("Base"))], [],
             [new(variant, "Selected", ComponentVariantKind.Selected, null,
                 new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentText("Variant") })])
-            { Bindings = [new(parameter, root, "text")] };
-        var source = new NodeStructure(root, "Text", []);
-        var document = new DocumentStructure(Guid.NewGuid(), [], [], [source]);
+            { Bindings = [new(parameter, text, "text")] };
+        var source = new NodeStructure(text, "Text", []);
+        var document = new DocumentStructure(Guid.NewGuid(), [], [],
+            [source, new(Guid.NewGuid(), "Text", []), new(root, "Frame", [text])]);
         var model = new ComponentModel(document, [definition], [], [], []);
         var assignment = new ControlTemplateAssignment(definition.Id,
             new Dictionary<Guid, string> { [parameter] = "Title" }, [new(ControlVisualState.Selected, variant)]);
@@ -39,10 +41,12 @@ public sealed class ControlTemplateTests
         var context = new Dictionary<string, ComponentValue> { ["Title"] = new ComponentText("First") };
         var resolved = ControlTemplateResolver.Resolve(model, assignment, context, userValues, ControlVisualState.Selected, new VisualNodeProfile());
         Assert.Equal(variant, resolved.VariantId);
-        Assert.Equal(new NodeStringValue("First"), Assert.Single(resolved.Nodes).Properties["text"]);
+        Assert.Equal(new[] { text, root }, resolved.Nodes.Select(node => node.Id));
+        Assert.Equal(new NodeStringValue("First"), resolved.Nodes[0].Properties["text"]);
         context["Title"] = new ComponentText("Second");
         var second = ControlTemplateResolver.Resolve(model, assignment, context, userValues, ControlVisualState.Default, new VisualNodeProfile());
-        Assert.Equal(new NodeStringValue("Second"), Assert.Single(second.Nodes).Properties["text"]);
+        Assert.Equal(new[] { text, root }, second.Nodes.Select(node => node.Id));
+        Assert.Equal(new NodeStringValue("Second"), second.Nodes[0].Properties["text"]);
         Assert.Empty(source.Properties);
         Assert.Empty(model.Instances);
         context["Title"] = new ComponentBool(true);

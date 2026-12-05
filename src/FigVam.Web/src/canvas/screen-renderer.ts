@@ -13,7 +13,7 @@ export interface RenderModel {
   fontFamilies?: ReadonlyMap<string, string>;
 }
 export type DemoValue = string | number | boolean | null;
-interface RenderOptions {
+export interface RenderOptions {
   preview: boolean;
   report(node: CanvasNode, name: string, message: string): void;
   trigger?(id: string, event: number): void;
@@ -135,6 +135,23 @@ function color(property: ResolvableValue, tokens: TokenMap, theme: Theme) {
   return 'rgba(' + [value.red, value.green, value.blue, value.alpha / 255].join(', ') + ')';
 }
 
+const cornerStyles = [
+  ['radiusTopLeft', 'borderTopLeftRadius'],
+  ['radiusTopRight', 'borderTopRightRadius'],
+  ['radiusBottomRight', 'borderBottomRightRadius'],
+  ['radiusBottomLeft', 'borderBottomLeftRadius'],
+] as const;
+const colorStyles = [
+  ['backgroundColor', 'backgroundColor'],
+  ['textColor', 'color'],
+  ['borderColor', 'borderColor'],
+] as const;
+const sizeStyles = [
+  ['borderWidth', 'borderWidth'],
+  ['cornerRadius', 'borderRadius'],
+  ['fontSize', 'fontSize'],
+] as const;
+
 function appearance(surface: HTMLElement, property: Property, tokens: TokenMap, theme: Theme, bounds: Bounds, report: Reporter, definitions: PropertyDefinitions, fontFamilies?: ReadonlyMap<string, string>) {
   function resolved(name: string) {
     const value = property(name);
@@ -149,24 +166,23 @@ function appearance(surface: HTMLElement, property: Property, tokens: TokenMap, 
   const style = surface.style;
   const pattern = scalar(property('borderPattern'));
   if (pattern === 'Solid' || pattern === 'Dashed' || pattern === 'Dotted') style.borderStyle = pattern.toLowerCase();
-  const applyCorners = () => { for (const [name, key] of Object.entries({ radiusTopLeft: 'borderTopLeftRadius', radiusTopRight: 'borderTopRightRadius', radiusBottomRight: 'borderBottomRightRadius', radiusBottomLeft: 'borderBottomLeftRadius' } as const)) {
-    const radius = resolved(name);
-    const value = radius?.type === 'geometry' ? radius.radius : scalar(radius);
-    if (finite(value)) style[key] = px(value);
-  } };
-  for (const [name, key] of Object.entries({ backgroundColor: 'backgroundColor', textColor: 'color', borderColor: 'borderColor' } as const)) {
+  for (const [name, key] of colorStyles) {
     const value = property(name);
     if (!value) continue;
     const resolved = color(value, tokens, theme);
     if (resolved) style[key] = resolved;
     else report(name, 'Не удалось разрешить цветовой токен.');
   }
-  for (const [name, key] of Object.entries({ borderWidth: 'borderWidth', cornerRadius: 'borderRadius', fontSize: 'fontSize' } as const)) {
+  for (const [name, key] of sizeStyles) {
     const propertyValue = resolved(name);
     const value = propertyValue?.type === 'geometry' ? propertyValue.radius : scalar(propertyValue);
     if (finite(value)) style[key] = px(name === 'borderWidth' ? Math.min(value, bounds.width / 2, bounds.height / 2) : value);
   }
-  applyCorners();
+  for (const [name, key] of cornerStyles) {
+    const radius = resolved(name);
+    const value = radius?.type === 'geometry' ? radius.radius : scalar(radius);
+    if (finite(value)) style[key] = px(value);
+  }
   const gradient = property('linearGradient');
   if (gradient?.type === 'linearGradient') {
     const stops = [...gradient.stops].sort((a,b)=>a.position-b.position).map(stop => {
@@ -238,8 +254,11 @@ function scrollOrigin(host: HTMLElement, axis: 'X' | 'Y') {
 export function initializeScrollContainers(root: HTMLElement, reset = false) {
   for (const host of root.querySelectorAll<HTMLElement>('[data-scroll-container]')) {
     if (!reset && initializedScrollHosts.has(host)) continue;
-    host.scrollLeft = scrollOrigin(host, 'X');
-    host.scrollTop = scrollOrigin(host, 'Y');
+    const left = scrollOrigin(host, 'X');
+    const top = scrollOrigin(host, 'Y');
+    // New hosts start at zero. Writing zero during mount forces browser layout.
+    if (reset || left !== 0) host.scrollLeft = left;
+    if (reset || top !== 0) host.scrollTop = top;
     initializedScrollHosts.add(host);
     host.addEventListener('scroll', constrainScroll);
   }
@@ -292,9 +311,10 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     const box = boxes.get(id);
     const parent = elements.get(node.parentId);
     if (!kind || !box || !parent) throw new Error('Структура компонентов не соответствует рассчитанной геометрии.');
+    const nodeOverrides = overrides.get(id);
     const property: Property = name => {
       const definition = kind.properties[name];
-      return definition && (overrides.get(id)?.[name] ?? node.properties[name] ?? definition.defaultValue);
+      return definition && (nodeOverrides?.[name] ?? node.properties[name] ?? definition.defaultValue);
     };
     const value = (name: string) => scalar(property(name));
     const role = kind.semanticRole;
@@ -517,7 +537,9 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     if (!options.preview) {
       if (customInteractiveKinds.has(node.kind)) surface.inert = true;
       if (formControl(surface)) surface.tabIndex = -1;
-      for (const child of surface.querySelectorAll('input,select,button,textarea')) if (formControl(child)) child.tabIndex = -1;
+      if (surface.firstElementChild) {
+        for (const child of surface.querySelectorAll('input,select,button,textarea')) if (formControl(child)) child.tabIndex = -1;
+      }
     }
     appearance(surface, property, tokens, theme, box.bounds, report, kind.properties, model.fontFamilies);
     if (role === 'Ellipse' || role === 'Image' && value('imageClip') === 'Ellipse') surface.style.borderRadius = '50%';
@@ -556,41 +578,47 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     }
     parent.append(wrapper);
     // Clip descendants on a square host, independently of the rounded shadow caster.
-    const childHost = document.createElement('div');
-    childHost.className = 'visual-children';
-    const overflow = value('overflow');
-    const horizontal = overflow === 'ScrollHorizontal' || overflow === 'ScrollBoth';
-    const vertical = overflow === 'ScrollVertical' || overflow === 'ScrollBoth';
-    // Design intentionally leaves scroll contents exposed and editable; geometry
-    // is unchanged. Preview (including server capture) uses native scrolling.
-    childHost.style.overflow = overflow === 'Clip' ? 'clip' : 'visible';
-    if ((options.preview || node.tabHeaderPanel) && (horizontal || vertical)) {
-      const visibility = value('scrollbarVisibility');
-      const axisOverflow = visibility === 'Always' ? 'scroll' : 'auto';
-      childHost.dataset.scrollContainer = String(overflow);
-      childHost.style.overflowX = horizontal ? axisOverflow : 'hidden';
-      childHost.style.overflowY = vertical ? axisOverflow : 'hidden';
-      childHost.style.pointerEvents = 'auto';
-      childHost.tabIndex = node.templateVisual ? -1 : 0;
-      childHost.setAttribute('aria-label', node.name || 'Scroll container');
-      childHost.dataset.scrollbarVisibility = String(visibility ?? 'Auto');
-      const origin = origins.get(id);
-      if (origin && (origin.x || origin.y)) {
-        childHost.dataset.scrollOriginX = String(origin.x);
-        childHost.dataset.scrollOriginY = String(origin.y);
-        childHost.style.setProperty('--scroll-origin-x', px(origin.x));
-        childHost.style.setProperty('--scroll-origin-y', px(origin.y));
+    const childHost = kind.canContainChildren ? document.createElement('div') : null;
+    if (childHost) {
+      childHost.className = 'visual-children';
+      const overflow = value('overflow');
+      const horizontal = overflow === 'ScrollHorizontal' || overflow === 'ScrollBoth';
+      const vertical = overflow === 'ScrollVertical' || overflow === 'ScrollBoth';
+      // Design intentionally leaves scroll contents exposed and editable; geometry
+      // is unchanged. Preview (including server capture) uses native scrolling.
+      childHost.style.overflow = overflow === 'Clip' ? 'clip' : 'visible';
+      if ((options.preview || node.tabHeaderPanel) && (horizontal || vertical)) {
+        const visibility = value('scrollbarVisibility');
+        const axisOverflow = visibility === 'Always' ? 'scroll' : 'auto';
+        childHost.dataset.scrollContainer = String(overflow);
+        childHost.style.overflowX = horizontal ? axisOverflow : 'hidden';
+        childHost.style.overflowY = vertical ? axisOverflow : 'hidden';
+        childHost.style.pointerEvents = 'auto';
+        childHost.tabIndex = node.templateVisual ? -1 : 0;
+        childHost.setAttribute('aria-label', node.name || 'Scroll container');
+        childHost.dataset.scrollbarVisibility = String(visibility ?? 'Auto');
+        const origin = origins.get(id);
+        if (origin && (origin.x || origin.y)) {
+          childHost.dataset.scrollOriginX = String(origin.x);
+          childHost.dataset.scrollOriginY = String(origin.y);
+          childHost.style.setProperty('--scroll-origin-x', px(origin.x));
+          childHost.style.setProperty('--scroll-origin-y', px(origin.y));
+        }
+      }
+      if (node.templateVisual && !node.tabHeaderPanel) {
+        childHost.inert = !numericVisuals.has(id) || !!node.numericPart;
+        childHost.style.pointerEvents = 'none';
+      }
+      if (node.tabHeaderPanel) {
+        childHost.setAttribute('role', 'tablist');
+        childHost.setAttribute('aria-orientation', value('layout') === 'Horizontal' ? 'horizontal' : 'vertical');
       }
     }
     if (node.templateVisual) {
       wrapper.dataset.templateVisual = '';
       surface.inert = true;
       surface.style.pointerEvents = 'none';
-      if (!node.tabHeaderPanel) {
-        childHost.inert = !numericVisuals.has(id) || !!node.numericPart;
-        childHost.style.pointerEvents='none';
-        wrapper.style.pointerEvents = 'none';
-      }
+      if (!node.tabHeaderPanel) wrapper.style.pointerEvents = 'none';
     }
     if (node.numericTemplateOwner) {
       wrapper.dataset.numericTemplateOwner='';
@@ -619,7 +647,6 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         }
       }
     }
-    if (node.tabHeaderPanel) { childHost.setAttribute('role','tablist'); childHost.setAttribute('aria-orientation', value('layout')==='Horizontal'?'horizontal':'vertical'); }
     if (node.tabHeader) {
       const h=node.tabHeader;
       wrapper.id='tab-'+screen+'-'+id;
@@ -631,7 +658,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     }
     const activeHeader = activeTabHeaders.get(id);
     if(activeHeader?.tabHeader?.controlId===node.parentId && activeHeader){wrapper.id='tabpanel-'+screen+'-'+id;wrapper.setAttribute('role','tabpanel');wrapper.setAttribute('aria-labelledby','tab-'+screen+'-'+activeHeader.id);}
-    if (kind.canContainChildren) wrapper.append(childHost);
+    if (childHost) wrapper.append(childHost);
     if (box.splitterBounds) {
       const rect = box.splitterBounds, splitHorizontal = value('splitOrientation') !== 'Vertical';
       const handle = document.createElement('div'), paint = document.createElement('div');
@@ -663,9 +690,28 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       }
       wrapper.append(handle);
     }
-    elements.set(id, kind.canContainChildren ? childHost : wrapper);
+    elements.set(id, childHost ?? wrapper);
   }
   return { root, images };
+}
+
+export function createDesignScreenTemplate(model: RenderModel, root: DocumentFragment) {
+  if (root.querySelectorAll('*').length > 5000) return;
+  // Capture before the editor applies selection, image URLs and local geometry.
+  const template = document.importNode(root, true);
+  const selectedIndices = Array.from(root.querySelectorAll('select'), select => select.selectedIndex);
+  return (selectTab: RenderOptions['setTab']) => {
+    const drawing = document.importNode(template, true);
+    // DOM cloning does not preserve the current selection of a native select.
+    for (const [index, select] of drawing.querySelectorAll('select').entries()) {
+      select.selectedIndex = selectedIndices[index] ?? -1;
+    }
+    for (const tab of drawing.querySelectorAll<HTMLElement>('[role="tab"][data-visual-node]')) {
+      const header = model.nodes.get(tab.dataset.visualNode ?? '')?.tabHeader;
+      if (header) bindTab(tab, { header, design: true, select: selectTab });
+    }
+    return drawing;
+  };
 }
 
 // Patch a Design view by stable node IDs. The renderer remains the source of

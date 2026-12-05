@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { ScreenModelCache } from '../src/canvas/screen-model-cache';
+import type { ScreenSourceNode } from '../src/canvas/screen-source-nodes';
+
+const source = (parentId: string): ScreenSourceNode[] => [
+  { id: parentId + '-node', parentId, childCount: 0, kind: 'Frame', properties: {} }
+];
+
+describe('screen model cache', () => {
+  it('reuses the same source nodes and matches Canvas parameters', () => {
+    const cache = new ScreenModelCache<object>();
+    const a = source('a'), layout = {};
+    cache.setNodes('a', a);
+    cache.setModel('a', 'Light', a, layout, 100);
+    cache.setNodes('b', source('b'));
+    expect(cache.getNodes('a')).toBe(a);
+    expect(cache.getModel('a', 'Light')).toBe(layout);
+    expect(cache.getModel('a', 'Dark')).toBeUndefined();
+    cache.clear();
+    expect(cache.getNodes('a')).toBeUndefined();
+    expect(cache.getModel('a', 'Light')).toBeUndefined();
+  });
+
+  it('drops the least recently visited screen and all its models', () => {
+    const cache = new ScreenModelCache<string>(2);
+    const a = source('a'), b = source('b');
+    cache.setNodes('a', a);
+    cache.setNodes('b', b);
+    cache.setModel('b', 'Light', b, 'b-light', 100);
+    expect(cache.getNodes('a')).toBe(a);
+    cache.setNodes('c', source('c'));
+    expect(cache.getNodes('b')).toBeUndefined();
+    expect(cache.getModel('b', 'Light')).toBeUndefined();
+    cache.setNodes('b', source('b'));
+    cache.setModel('b', 'Light', b, 'stale', 100);
+    expect(cache.getModel('b', 'Light')).toBeUndefined();
+  });
+
+  it('bounds total estimated weight and leaves large screens usable without caching their model', () => {
+    const cache = new ScreenModelCache<string>(8, 1024);
+    const a = source('a'), b = source('b');
+    cache.setNodes('a', a);
+    cache.setModel('a', 'Light', a, 'a-light', 600);
+    cache.setNodes('b', b);
+    cache.setModel('b', 'Light', b, 'b-light', 600);
+    expect(cache.getNodes('a')).toBeUndefined();
+    cache.setModel('b', 'Dark', b, 'too large', 2000);
+    expect(cache.getModel('b', 'Dark')).toBeUndefined();
+    expect(cache.getModel('b', 'Light')).toBe('b-light');
+    expect(cache.getNodes('b')).toBe(b);
+  });
+});

@@ -13,7 +13,7 @@ import type { ActionDraft, ScenarioDraft, EditorContext } from './interaction-ed
 import type { LayerCaptionSource } from '../../core/layer-caption';
 type Node=LayerCaptionSource & {id:string;screenId?:string;label?:string};
 interface Workspace { isEditorVisible(): boolean; documentId:string|null;selectedScreen:string|null;layerSelection:Node|null;revision:number|null;documentRole:string|null;token:string;navigationEpoch:number}
-interface Options {models:ReturnType<typeof createScenarioModels>;element(id:string):HTMLElement;request:ApiClient;pageSize:number;workspace:Workspace;findLayer(id:string):Node|undefined|null;setInteractiveNodes(ids:string[]):void;selectSource(node:Node,nodes:Node[]):void;reloadPages(revision:number|null,active:()=>boolean):Promise<unknown>;findRole(doc:string,signal?:AbortSignal):Promise<string|null|undefined>;setDocumentRole(role:string):void;closeInaccessibleDocument(status:number):void;prototypeVisible():boolean;subscribePrototype(listener:()=>void):()=>void}
+interface Options {models:ReturnType<typeof createScenarioModels>;element(id:string):HTMLElement;request:ApiClient;pageSize:number;workspace:Workspace;findLayer(id:string):Node|undefined|null;setInteractiveNodes(ids:string[]):void;selectSource(id:string):void;reloadPages(revision:number|null,active:()=>boolean):Promise<unknown>;findRole(doc:string,signal?:AbortSignal):Promise<string|null|undefined>;setDocumentRole(role:string):void;closeInaccessibleDocument(status:number):void;prototypeVisible():boolean;subscribePrototype(listener:()=>void):()=>void}
 type CommandKind='create'|'update'|'delete';
 type Operation={kind:CommandKind;body:{commandId:string;expectedRevision:number;scenarioId?:string;scenario?:ScenarioDraft};state:'ready'|'pending'|'uncertain'|'sync';mutation:DocumentCommandOperation;token:string|null;doc:string;screen:string};
 const retryable=(op:Operation|undefined)=>op?.state==='uncertain'||op?.state==='sync';
@@ -25,7 +25,7 @@ interface ScenarioListProps {
   items:(ScenarioDraft|[string,ScenarioDraft[]])[];c:EditorContext;catalog:Catalog|null;
   collapsedGroups:ReadonlySet<string>;blocked:boolean;
   name(kind:keyof Catalog,id:string|null|undefined):string;sourceName(id:string):string;description(scenario:ScenarioDraft):string;actionText(action:ActionDraft):string;
-  selectSource(node:Node,nodes:Node[]):void;edit(scenario:ScenarioDraft,opener:HTMLElement):void;remove(scenario:ScenarioDraft):void;toggle(id:string,open:boolean):void;
+  selectSource(id:string):void;edit(scenario:ScenarioDraft,opener:HTMLElement):void;remove(scenario:ScenarioDraft):void;toggle(id:string,open:boolean):void;
 }
 function ScenarioList({items,c,catalog,collapsedGroups,blocked,name,sourceName,description,actionText,selectSource,edit,remove,toggle}:ScenarioListProps){
   function renderAction(action:ActionDraft,index:number,total:number) {
@@ -50,7 +50,7 @@ function ScenarioList({items,c,catalog,collapsedGroups,blocked,name,sourceName,d
     return <li key={scenario.id} className="scenario-entry" data-scenario-id={scenario.id}>
       <div className="scenario-event">{source ?
         <Button className="scenario-source-select" aria-label={description(scenario)} title={'Выбрать элемент: ' + sourceName(source.id)}
-          onClick={() => selectSource(source,catalog?.nodes.filter(n => n.screenId === c.screen)??[])}>{event}</Button> : <span>{event}</span>}</div>
+          onClick={() => selectSource(source.id)}>{event}</Button> : <span>{event}</span>}</div>
       <ol className="scenario-actions" aria-label="Действия по порядку">
         {scenario.actions.map((action,index)=>renderAction(action,index,scenario.actions.length))}
       </ol>

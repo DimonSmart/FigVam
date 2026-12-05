@@ -1,0 +1,24 @@
+{
+  "channel": "System",
+  "benchmark": "small-06.json",
+  "events": [
+    {
+      "provider": "Microsoft-Windows-Kernel-Power",
+      "eventId": 42,
+      "recordId": 406644,
+      "timeCreatedUtc": "2026-12-03T17:32:32.1565451Z",
+      "reason": 4,
+      "reasonText": "Application API"
+    },
+    {
+      "provider": "Microsoft-Windows-Power-Troubleshooter",
+      "eventId": 1,
+      "recordId": 406671,
+      "timeCreatedUtc": "2026-12-03T22:16:08.9209152Z",
+      "sleepTimeUtc": "2026-12-03T17:32:30.9903784Z",
+      "wakeTimeUtc": "2026-12-03T22:16:03.9314206Z",
+      "wakeSourceType": 1,
+      "wakeSourceText": "Power Button"
+    }
+  ]
+}

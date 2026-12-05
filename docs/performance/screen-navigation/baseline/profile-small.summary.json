@@ -1,0 +1,807 @@
+[
+  {
+    "fixture": "small",
+    "mode": "cold",
+    "scenario": "02",
+    "samples": [
+      {
+        "iteration": 1,
+        "steps": [
+          {
+            "role": "samePage",
+            "screenId": "e034cd11-f455-9f62-cec3-02a2b8423f75",
+            "mainDataReadyMs": 241.89999999850988,
+            "readyMs": 2168.5,
+            "requestCount": 37,
+            "matchedRequestCount": 31,
+            "missing": [
+              {
+                "path": "/api/v1/documents/846d9d9e-e71d-4987-6283-8da26422c5b3/components",
+                "state": "pending",
+                "profileId": null
+              },
+              {
+                "path": "/api/v1/documents/846d9d9e-e71d-4987-6283-8da26422c5b3/datasets",
+                "state": "pending",
+                "profileId": null
+              },
+              {
+                "path": "/api/v1/documents/846d9d9e-e71d-4987-6283-8da26422c5b3/screens/e034cd11-f455-9f62-cec3-02a2b8423f75/variants",
+                "state": "pending",
+                "profileId": null
+              },
+              {
+                "path": "/api/v1/documents/846d9d9e-e71d-4987-6283-8da26422c5b3/diagnostics",
+                "state": "pending",
+                "profileId": null
+              },
+              {
+                "path": "/api/v1/documents/846d9d9e-e71d-4987-6283-8da26422c5b3/scenarios",
+                "state": "pending",
+                "profileId": null
+              },
+              {
+                "path": "/api/v1/documents/846d9d9e-e71d-4987-6283-8da26422c5b3/reconnect",
+                "state": "pending",
+                "profileId": null
+              }
+            ],
+            "metrics": {
+              "snapshotQuery": {
+                "count": 31,
+                "elapsedMs": 21.3486,
+                "bytes": 0
+              },
+              "snapshotReadRow": {
+                "count": 31,
+                "elapsedMs": 0.007299999999999997,
+                "bytes": 0
+              },
+              "snapshotReadText": {
+                "count": 31,
+                "elapsedMs": 8.9031,
+                "bytes": 0
+              },
+              "snapshotDeserialize": {
+                "count": 31,
+                "elapsedMs": 441.46739999999994,
+                "bytes": 0
+              },
+              "eventReplayed": {
+                "count": 62,
+                "elapsedMs": 4.281000000000001,
+                "bytes": 0
+              },
+              "eventReplay": {
+                "count": 31,
+                "elapsedMs": 15.3142,
+                "bytes": 0
+              },
+              "fullStructureValidation": {
+                "count": 31,
+                "elapsedMs": 2048.9739000000004,
+                "bytes": 0
+              },
+              "assetSqliteRead": {
+                "count": 343,
+                "elapsedMs": 9.166799999999999,
+                "bytes": 490148
+              },
+              "assetSha256": {
+                "count": 343,
+                "elapsedMs": 2.6778999999999997,
+                "bytes": 490148
+              },
+              "assetReadAndVerify": {
+                "count": 343,
+                "elapsedMs": 12.1684,
+                "bytes": 0
+              },
+              "validateStoredAssets": {
+                "count": 31,
+                "elapsedMs": 12.984599999999999,
+                "bytes": 0
+              },
+              "recover": {
+                "count": 31,
+                "elapsedMs": 2552.2393,
+                "bytes": 0
+              },
+              "documentNodesIndex": {
+                "count": 31,
+                "elapsedMs": 7.272200000000001,
+                "bytes": 0
+              },
+              "documentScreensIndex": {
+                "count": 23,
+                "elapsedMs": 0.07970000000000001,
+                "bytes": 0
+              },
+              "responseObjectFormatting": {
+                "count": 29,
+                "elapsedMs": 19.5008,
+                "bytes": 0
+              },
+              "documentParentsIndex": {
+                "count": 3,
+                "elapsedMs": 1.4496,
+                "bytes": 0
+              },
+              "resolveNodeStyle": {
+                "count": 466,
+                "elapsedMs": 1.9676,
+                "bytes": 0
+              },
+              "stylesVariantsBindingsProjection": {
+                "count": 2,
+                "elapsedMs": 1.6766999999999999,
+                "bytes": 0
+              },
+              "componentInstancesIndex": {
+                "count": 2,
+                "elapsedMs": 0.0131,
+                "bytes": 0
+              },
+              "componentDefinitionsIndex": {
+                "count": 2,
+                "elapsedMs": 0.0074,
+                "bytes": 0
+              },
+              "numericTemplateProjection": {
+                "count": 2,
+                "elapsedMs": 1.0866,
+                "bytes": 0
+              },
+              "tabTemplateProjection": {
+                "count": 2,
+                "elapsedMs": 0.7551,
+                "bytes": 0
+              },
+              "treeProjection": {
+                "count": 2,
+                "elapsedMs": 8.742799999999999,
+                "bytes": 0
+              },
+              "geometry": {
+                "count": 2,
+                "elapsedMs": 3.641,
+                "bytes": 0
+              },
+              "layout": {
+                "count": 2,
+                "elapsedMs": 11.169699999999999,
+                "bytes": 0
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "small",
+    "mode": "cold",
+    "scenario": "05",
+    "samples": [
+      {
+        "iteration": 1,
+        "steps": [
+          {
+            "role": "firstB",
+            "screenId": "4344a36a-476f-3d8a-90ce-68c9e0c59362",
+            "mainDataReadyMs": 4365.79999999702,
+            "readyMs": 4412,
+            "requestCount": 37,
+            "matchedRequestCount": 34,
+            "missing": [
+              {
+                "path": "/api/v1/documents/846d9d9e-e71d-4987-6283-8da26422c5b3/events",
+                "state": "pending",
+                "profileId": null
+              },
+              {
+                "path": "/api/v1/documents/846d9d9e-e71d-4987-6283-8da26422c5b3/assets/25521688-0010-c8e4-279f-c81dd01e32c2",
+                "state": "pending",
+                "profileId": null
+              },
+              {
+                "path": "/api/v1/documents/846d9d9e-e71d-4987-6283-8da26422c5b3/assets/b3f94820-ac11-b71d-5dcd-af171985ffe3",
+                "state": "pending",
+                "profileId": null
+              }
+            ],
+            "metrics": {
+              "snapshotQuery": {
+                "count": 34,
+                "elapsedMs": 24.560599999999997,
+                "bytes": 0
+              },
+              "snapshotReadRow": {
+                "count": 34,
+                "elapsedMs": 0.011999999999999999,
+                "bytes": 0
+              },
+              "snapshotReadText": {
+                "count": 34,
+                "elapsedMs": 8.8381,
+                "bytes": 0
+              },
+              "snapshotDeserialize": {
+                "count": 34,
+                "elapsedMs": 677.3817,
+                "bytes": 0
+              },
+              "eventReplayed": {
+                "count": 68,
+                "elapsedMs": 5.8503000000000025,
+                "bytes": 0
+              },
+              "eventReplay": {
+                "count": 34,
+                "elapsedMs": 40.6097,
+                "bytes": 0
+              },
+              "fullStructureValidation": {
+                "count": 35,
+                "elapsedMs": 4478.257199999999,
+                "bytes": 0
+              },
+              "assetSqliteRead": {
+                "count": 374,
+                "elapsedMs": 12.347700000000003,
+                "bytes": 534446
+              },
+              "assetSha256": {
+                "count": 374,
+                "elapsedMs": 3.271,
+                "bytes": 534446
+              },
+              "assetReadAndVerify": {
+                "count": 374,
+                "elapsedMs": 16.0529,
+                "bytes": 0
+              },
+              "validateStoredAssets": {
+                "count": 34,
+                "elapsedMs": 17.4909,
+                "bytes": 0
+              },
+              "recover": {
+                "count": 34,
+                "elapsedMs": 5164.165800000002,
+                "bytes": 0
+              },
+              "documentNodesIndex": {
+                "count": 31,
+                "elapsedMs": 6.133100000000001,
+                "bytes": 0
+              },
+              "documentScreensIndex": {
+                "count": 22,
+                "elapsedMs": 0.08559999999999998,
+                "bytes": 0
+              },
+              "responseObjectFormatting": {
+                "count": 34,
+                "elapsedMs": 15.3066,
+                "bytes": 0
+              },
+              "documentParentsIndex": {
+                "count": 3,
+                "elapsedMs": 0.9000999999999999,
+                "bytes": 0
+              },
+              "resolveNodeStyle": {
+                "count": 516,
+                "elapsedMs": 1.7292999999999998,
+                "bytes": 0
+              },
+              "stylesVariantsBindingsProjection": {
+                "count": 2,
+                "elapsedMs": 1.276,
+                "bytes": 0
+              },
+              "componentInstancesIndex": {
+                "count": 2,
+                "elapsedMs": 0.011099999999999999,
+                "bytes": 0
+              },
+              "componentDefinitionsIndex": {
+                "count": 2,
+                "elapsedMs": 0.0083,
+                "bytes": 0
+              },
+              "numericTemplateProjection": {
+                "count": 2,
+                "elapsedMs": 0.9079999999999999,
+                "bytes": 0
+              },
+              "tabTemplateProjection": {
+                "count": 2,
+                "elapsedMs": 0.6421,
+                "bytes": 0
+              },
+              "treeProjection": {
+                "count": 2,
+                "elapsedMs": 6.133500000000001,
+                "bytes": 0
+              },
+              "geometry": {
+                "count": 2,
+                "elapsedMs": 3.7144000000000004,
+                "bytes": 0
+              },
+              "layout": {
+                "count": 2,
+                "elapsedMs": 11.5908,
+                "bytes": 0
+              }
+            }
+          },
+          {
+            "role": "returnA",
+            "screenId": "cf78afa7-f964-658e-af63-8a71e832c7cc",
+            "mainDataReadyMs": 4124.30000000447,
+            "readyMs": 4159.5,
+            "requestCount": 41,
+            "matchedRequestCount": 37,
+            "missing": [
+              {
+                "path": "/api/v1/documents/846d9d9e-e71d-4987-6283-8da26422c5b3/diagnostics",
+                "state": "pending",
+                "profileId": null
+              },
+              {
+                "path": "/api/v1/documents/846d9d9e-e71d-4987-6283-8da26422c5b3/events",
+                "state": "pending",
+                "profileId": null
+              },
+              {
+                "path": "/api/v1/documents/846d9d9e-e71d-4987-6283-8da26422c5b3/assets/25521688-0010-c8e4-279f-c81dd01e32c2",
+                "state": "pending",
+                "profileId": null
+              },
+              {
+                "path": "/api/v1/documents/846d9d9e-e71d-4987-6283-8da26422c5b3/assets/516a1752-d5af-dc50-9800-c1c4c63a7c4b",
+                "state": "pending",
+                "profileId": null
+              }
+            ],
+            "metrics": {
+              "snapshotQuery": {
+                "count": 35,
+                "elapsedMs": 29.117399999999996,
+                "bytes": 0
+              },
+              "snapshotReadRow": {
+                "count": 35,
+                "elapsedMs": 0.0127,
+                "bytes": 0
+              },
+              "snapshotReadText": {
+                "count": 35,
+                "elapsedMs": 29.585600000000003,
+                "bytes": 0
+              },
+              "snapshotDeserialize": {
+                "count": 35,
+                "elapsedMs": 656.0183000000001,
+                "bytes": 0
+              },
+              "eventReplayed": {
+                "count": 70,
+                "elapsedMs": 4.975900000000001,
+                "bytes": 0
+              },
+              "eventReplay": {
+                "count": 35,
+                "elapsedMs": 21.313299999999995,
+                "bytes": 0
+              },
+              "fullStructureValidation": {
+                "count": 35,
+                "elapsedMs": 4304.897499999999,
+                "bytes": 0
+              },
+              "assetSqliteRead": {
+                "count": 385,
+                "elapsedMs": 13.8858,
+                "bytes": 550165
+              },
+              "assetSha256": {
+                "count": 385,
+                "elapsedMs": 3.6669,
+                "bytes": 550165
+              },
+              "assetReadAndVerify": {
+                "count": 385,
+                "elapsedMs": 17.9737,
+                "bytes": 0
+              },
+              "validateStoredAssets": {
+                "count": 35,
+                "elapsedMs": 19.47000000000001,
+                "bytes": 0
+              },
+              "recover": {
+                "count": 35,
+                "elapsedMs": 5066.5987000000005,
+                "bytes": 0
+              },
+              "documentNodesIndex": {
+                "count": 32,
+                "elapsedMs": 8.0685,
+                "bytes": 0
+              },
+              "documentScreensIndex": {
+                "count": 24,
+                "elapsedMs": 0.08380000000000001,
+                "bytes": 0
+              },
+              "responseObjectFormatting": {
+                "count": 37,
+                "elapsedMs": 18.3287,
+                "bytes": 0
+              },
+              "documentParentsIndex": {
+                "count": 3,
+                "elapsedMs": 1.1916,
+                "bytes": 0
+              },
+              "resolveNodeStyle": {
+                "count": 546,
+                "elapsedMs": 2.7931999999999997,
+                "bytes": 0
+              },
+              "stylesVariantsBindingsProjection": {
+                "count": 2,
+                "elapsedMs": 3.7435,
+                "bytes": 0
+              },
+              "componentInstancesIndex": {
+                "count": 2,
+                "elapsedMs": 0.0091,
+                "bytes": 0
+              },
+              "componentDefinitionsIndex": {
+                "count": 2,
+                "elapsedMs": 0.0074,
+                "bytes": 0
+              },
+              "numericTemplateProjection": {
+                "count": 2,
+                "elapsedMs": 1.3877,
+                "bytes": 0
+              },
+              "tabTemplateProjection": {
+                "count": 2,
+                "elapsedMs": 0.6373,
+                "bytes": 0
+              },
+              "treeProjection": {
+                "count": 2,
+                "elapsedMs": 9.1854,
+                "bytes": 0
+              },
+              "geometry": {
+                "count": 2,
+                "elapsedMs": 4.3274,
+                "bytes": 0
+              },
+              "layout": {
+                "count": 2,
+                "elapsedMs": 16.4213,
+                "bytes": 0
+              }
+            }
+          },
+          {
+            "role": "repeatB",
+            "screenId": "4344a36a-476f-3d8a-90ce-68c9e0c59362",
+            "mainDataReadyMs": 2439.60000000149,
+            "readyMs": 2471.39999999851,
+            "requestCount": 37,
+            "matchedRequestCount": 33,
+            "missing": [
+              {
+                "path": "/api/v1/documents/846d9d9e-e71d-4987-6283-8da26422c5b3/diagnostics",
+                "state": "pending",
+                "profileId": null
+              },
+              {
+                "path": "/api/v1/documents/846d9d9e-e71d-4987-6283-8da26422c5b3/events",
+                "state": "pending",
+                "profileId": null
+              },
+              {
+                "path": "/api/v1/documents/846d9d9e-e71d-4987-6283-8da26422c5b3/assets/25521688-0010-c8e4-279f-c81dd01e32c2",
+                "state": "pending",
+                "profileId": null
+              },
+              {
+                "path": "/api/v1/documents/846d9d9e-e71d-4987-6283-8da26422c5b3/assets/b3f94820-ac11-b71d-5dcd-af171985ffe3",
+                "state": "pending",
+                "profileId": null
+              }
+            ],
+            "metrics": {
+              "snapshotQuery": {
+                "count": 33,
+                "elapsedMs": 35.684200000000004,
+                "bytes": 0
+              },
+              "snapshotReadRow": {
+                "count": 33,
+                "elapsedMs": 0.03740000000000001,
+                "bytes": 0
+              },
+              "snapshotReadText": {
+                "count": 33,
+                "elapsedMs": 7.729,
+                "bytes": 0
+              },
+              "snapshotDeserialize": {
+                "count": 33,
+                "elapsedMs": 480.7042,
+                "bytes": 0
+              },
+              "eventReplayed": {
+                "count": 66,
+                "elapsedMs": 3.8002,
+                "bytes": 0
+              },
+              "eventReplay": {
+                "count": 33,
+                "elapsedMs": 14.355399999999998,
+                "bytes": 0
+              },
+              "fullStructureValidation": {
+                "count": 33,
+                "elapsedMs": 2649.9023,
+                "bytes": 0
+              },
+              "assetSqliteRead": {
+                "count": 363,
+                "elapsedMs": 10.620700000000003,
+                "bytes": 518727
+              },
+              "assetSha256": {
+                "count": 363,
+                "elapsedMs": 2.8453,
+                "bytes": 518727
+              },
+              "assetReadAndVerify": {
+                "count": 363,
+                "elapsedMs": 13.809800000000001,
+                "bytes": 0
+              },
+              "validateStoredAssets": {
+                "count": 33,
+                "elapsedMs": 15.0351,
+                "bytes": 0
+              },
+              "recover": {
+                "count": 33,
+                "elapsedMs": 3207.3644000000004,
+                "bytes": 0
+              },
+              "documentNodesIndex": {
+                "count": 30,
+                "elapsedMs": 7.522600000000001,
+                "bytes": 0
+              },
+              "documentScreensIndex": {
+                "count": 22,
+                "elapsedMs": 0.0652,
+                "bytes": 0
+              },
+              "responseObjectFormatting": {
+                "count": 33,
+                "elapsedMs": 13.9111,
+                "bytes": 0
+              },
+              "documentParentsIndex": {
+                "count": 3,
+                "elapsedMs": 1.8542,
+                "bytes": 0
+              },
+              "resolveNodeStyle": {
+                "count": 516,
+                "elapsedMs": 1.7661000000000002,
+                "bytes": 0
+              },
+              "stylesVariantsBindingsProjection": {
+                "count": 2,
+                "elapsedMs": 1.7037,
+                "bytes": 0
+              },
+              "componentInstancesIndex": {
+                "count": 2,
+                "elapsedMs": 0.0092,
+                "bytes": 0
+              },
+              "componentDefinitionsIndex": {
+                "count": 2,
+                "elapsedMs": 0.0069,
+                "bytes": 0
+              },
+              "numericTemplateProjection": {
+                "count": 2,
+                "elapsedMs": 0.9396,
+                "bytes": 0
+              },
+              "tabTemplateProjection": {
+                "count": 2,
+                "elapsedMs": 0.6994,
+                "bytes": 0
+              },
+              "treeProjection": {
+                "count": 2,
+                "elapsedMs": 8.9978,
+                "bytes": 0
+              },
+              "geometry": {
+                "count": 2,
+                "elapsedMs": 3.9142,
+                "bytes": 0
+              },
+              "layout": {
+                "count": 2,
+                "elapsedMs": 10.449,
+                "bytes": 0
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "small",
+    "mode": "cold",
+    "scenario": "10",
+    "samples": [
+      {
+        "iteration": 1,
+        "steps": [
+          {
+            "role": "preview",
+            "screenId": "cf78afa7-f964-658e-af63-8a71e832c7cc",
+            "mainDataReadyMs": 716.9000000059605,
+            "readyMs": 751.5,
+            "requestCount": 3,
+            "matchedRequestCount": 3,
+            "missing": [],
+            "metrics": {
+              "snapshotQuery": {
+                "count": 3,
+                "elapsedMs": 2.3526,
+                "bytes": 0
+              },
+              "snapshotReadRow": {
+                "count": 3,
+                "elapsedMs": 0.0018,
+                "bytes": 0
+              },
+              "snapshotReadText": {
+                "count": 3,
+                "elapsedMs": 0.6403000000000001,
+                "bytes": 0
+              },
+              "snapshotDeserialize": {
+                "count": 3,
+                "elapsedMs": 100.9075,
+                "bytes": 0
+              },
+              "eventReplayed": {
+                "count": 6,
+                "elapsedMs": 0.9395,
+                "bytes": 0
+              },
+              "eventReplay": {
+                "count": 3,
+                "elapsedMs": 2.156,
+                "bytes": 0
+              },
+              "fullStructureValidation": {
+                "count": 3,
+                "elapsedMs": 818.8477,
+                "bytes": 0
+              },
+              "assetSqliteRead": {
+                "count": 33,
+                "elapsedMs": 1.6027,
+                "bytes": 47157
+              },
+              "assetSha256": {
+                "count": 33,
+                "elapsedMs": 0.3782,
+                "bytes": 47157
+              },
+              "assetReadAndVerify": {
+                "count": 33,
+                "elapsedMs": 2.0849,
+                "bytes": 0
+              },
+              "validateStoredAssets": {
+                "count": 3,
+                "elapsedMs": 2.3373,
+                "bytes": 0
+              },
+              "recover": {
+                "count": 3,
+                "elapsedMs": 927.6697999999999,
+                "bytes": 0
+              },
+              "documentNodesIndex": {
+                "count": 8,
+                "elapsedMs": 4.3261,
+                "bytes": 0
+              },
+              "resolveNodeStyle": {
+                "count": 550,
+                "elapsedMs": 2.244399999999997,
+                "bytes": 0
+              },
+              "stylesVariantsBindingsProjection": {
+                "count": 2,
+                "elapsedMs": 2.6742,
+                "bytes": 0
+              },
+              "componentInstancesIndex": {
+                "count": 2,
+                "elapsedMs": 0.0157,
+                "bytes": 0
+              },
+              "componentDefinitionsIndex": {
+                "count": 2,
+                "elapsedMs": 0.011800000000000001,
+                "bytes": 0
+              },
+              "numericTemplateProjection": {
+                "count": 2,
+                "elapsedMs": 2.8796,
+                "bytes": 0
+              },
+              "componentProjection": {
+                "count": 4,
+                "elapsedMs": 9.232899999999999,
+                "bytes": 0
+              },
+              "tabTemplateProjection": {
+                "count": 2,
+                "elapsedMs": 1.4699,
+                "bytes": 0
+              },
+              "treeProjection": {
+                "count": 2,
+                "elapsedMs": 18.473,
+                "bytes": 0
+              },
+              "documentParentsIndex": {
+                "count": 2,
+                "elapsedMs": 0.1805,
+                "bytes": 0
+              },
+              "geometry": {
+                "count": 2,
+                "elapsedMs": 3.5178000000000003,
+                "bytes": 0
+              },
+              "layout": {
+                "count": 2,
+                "elapsedMs": 13.8859,
+                "bytes": 0
+              },
+              "responseObjectFormatting": {
+                "count": 3,
+                "elapsedMs": 6.936,
+                "bytes": 0
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

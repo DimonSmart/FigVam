@@ -310,24 +310,29 @@ test('reads paginated nested layers and clears selection on failures and page ch
   await page.getByLabel('Имя нового документа').fill('Layers');
   await page.getByRole('button', { name: 'Создать документ' }).click();
   await page.getByRole('button', { name: 'Создать страницу' }).click();
+  const root = '11111111-1111-1111-1111-111111111111';
+  let mode = 'ok';
+  const requests = [], childRequests = [];
+  page.on('request', request => { if (new URL(request.url()).pathname.includes('/children/')) childRequests.push(request.url()); });
+  await page.route('**/nodes?*', async route => {
+    const { searchParams } = new URL(route.request().url());
+    requests.push([searchParams.get('screenId'), Number(searchParams.get('offset'))]);
+    if (mode === 'forbidden') return route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } });
+    if (mode === 'missing') return route.fulfill({ status: 404, json: { code: 'SCREEN_NOT_FOUND' } });
+    const all = Array.from({ length: 101 }, (_, i) => ({ id: i === 0 ? root : `node-${i}`, name: i === 0 ? '' : `Layer ${i}`, kind: 'Frame', childCount: i === 0 ? 1 : 0 }));
+    all.splice(1, 0, { id: 'child', parentId: root, name: 'Nested', kind: 'Text', childCount: 0 });
+    await fulfillLayerPage(route, all);
+  });
   await show(page, 'screen'); await page.getByLabel('Ширина экрана').fill('800'); await page.getByLabel('Высота экрана').fill('600');
   await page.getByRole('button', { name: 'Создать экран' }).click();
   await expect(page.locator('#screens button.screen-select')).toHaveCount(1);
   const screenId = await page.locator('#screens button.screen-select').getAttribute('data-screen-id');
-  const root = '11111111-1111-1111-1111-111111111111';
-  let mode = 'ok', requests = [];
-  await page.route('**/children/**', async route => {
-    const url = new URL(route.request().url()), parent = url.pathname.split('/').at(-1), offset = Number(url.searchParams.get('offset'));
-    requests.push([parent, offset]);
-    if (mode === 'forbidden') return route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } });
-    if (mode === 'missing') return route.fulfill({ status: 404, json: { code: 'PARENT_NOT_FOUND' } });
-    const all = parent === screenId ? Array.from({ length: 101 }, (_, i) => ({ id: i === 0 ? root : `node-${i}`, name: i === 0 ? '' : `Layer ${i}`, kind: 'Frame', childCount: i === 0 ? 1 : 0 })) : [{ id: 'child', name: 'Nested', kind: 'Text', childCount: 0 }];
-    await fulfillLayerPage(route, all);
-  });
-  await page.getByRole('button', { name: 'Обновить страницы' }).click();
   const tree = page.getByRole('tree', { name: 'Слои экрана' });
   await expect(tree.getByRole('treeitem')).toHaveCount(101);
-  expect(requests).toContainEqual([screenId, 100]);
+  await page.getByRole('button', { name: 'Обновить страницы' }).click();
+  await expect(tree.getByRole('treeitem')).toHaveCount(101);
+  expect(requests).toEqual([[screenId, 0], [screenId, 100]]);
+  await expect(tree.getByRole('treeitem').last()).toHaveAttribute('data-id', 'node-100');
   const first = tree.getByRole('treeitem').first();
   await expect(first).toContainText('Без имени');
   await expect(first).toHaveAttribute('aria-label', 'Без имени, Frame');
@@ -343,7 +348,13 @@ test('reads paginated nested layers and clears selection on failures and page ch
   await tree.locator('[data-id="child"]').focus();
   await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft');
   await expect(tree.getByRole('treeitem')).toHaveCount(101);
-  mode = 'missing'; await page.getByRole('button', { name: 'Обновить страницы' }).click();
+  expect(requests).toEqual([[screenId, 0], [screenId, 100]]);
+  expect(childRequests).toEqual([]);
+  // A new revision requires a fresh read; changing the mock alone cannot invalidate a revision cache.
+  await page.getByRole('button', { name: 'Создать страницу' }).click();
+  await expect(page.locator('#layers-status')).toHaveText('Выберите экран.');
+  mode = 'missing';
+  await page.locator('#pages > li > .page-select').first().click();
   await expect(page.locator('#layers-status')).toContainText('больше не существует');
   await expect(page.locator('#inspector-selection')).toHaveText('Выберите слой.');
   await expect(tree.getByRole('treeitem')).toHaveCount(0);
@@ -356,7 +367,10 @@ test('reads paginated nested layers and clears selection on failures and page ch
   await expect(page.locator('#screens .screen-select')).toHaveCount(1);
   await page.locator('#screens .screen-select').first().click();
   await expect(tree.getByRole('treeitem')).toHaveCount(101);
-  mode = 'forbidden'; await page.getByRole('button', { name: 'Обновить страницы' }).click();
+  await page.getByRole('button', { name: 'Создать страницу' }).click();
+  await expect(page.locator('#layers-status')).toHaveText('Выберите экран.');
+  mode = 'forbidden';
+  await page.locator('#pages > li > .page-select').first().click();
   await expect(page.locator('#editor-view')).toBeHidden();
   await expect(page.locator('#error')).toContainText('Доступ к документу потерян');
 });

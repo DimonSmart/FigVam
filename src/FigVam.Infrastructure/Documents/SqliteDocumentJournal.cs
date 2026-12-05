@@ -32,6 +32,7 @@ public sealed partial class SqliteDocumentJournal
     private const int MaxReconnectPayloadBytes = 1024 * 1024;
     private readonly string directory;
     private readonly INodeProfile profile;
+    private readonly DocumentStateCache readStates = new();
 
     public SqliteDocumentJournal(string directory, INodeProfile profile)
     {
@@ -99,51 +100,96 @@ public sealed partial class SqliteDocumentJournal
             transaction.Commit();
         }, cancellationToken);
 
-    public Task<DocumentState?> ReadAsync(Guid documentId, CancellationToken cancellationToken = default)
-        => Task.Run(() =>
-        {
-            using var connection = Open(documentId);
-            using var transaction = connection.BeginTransaction(deferred: true);
-            return Recover(connection, transaction, documentId);
-        }, cancellationToken);
+    public async Task<DocumentState?> ReadAsync(Guid documentId, CancellationToken cancellationToken = default)
+        => (await ReadAsync(documentId, revision: null, cancellationToken)).State;
 
     public Task<DocumentStateReadResult> ReadAsync(Guid documentId, long? revision, CancellationToken cancellationToken = default)
-        => Task.Run(() =>
+        => Task.Run(() => ReadCommittedState(documentId, revision, cancellationToken), cancellationToken)
+            .WaitAsync(cancellationToken);
+
+    private Task<DocumentStateReadResult> ReadCommittedState(Guid documentId, long? revision, CancellationToken cancellationToken)
+    {
+        if (revision < 0) return Task.FromResult(new DocumentStateReadResult("INVALID_REVISION"));
+        using var connection = Open(documentId);
+        using var transaction = connection.BeginTransaction(deferred: true);
+        if (ReadActiveRevision(connection, transaction, documentId) is not long currentRevision)
+            return Task.FromResult(new DocumentStateReadResult("DOCUMENT_NOT_FOUND"));
+        if (revision > currentRevision) return Task.FromResult(new DocumentStateReadResult("INVALID_REVISION"));
+        cancellationToken.ThrowIfCancellationRequested();
+        if (revision is long historicalRevision && !HasHistoricalRecoveryRange(connection, transaction, historicalRevision))
+            return Task.FromResult(new DocumentStateReadResult("REVISION_UNAVAILABLE"));
+
+        // The winner recovers synchronously against this exact SQLite snapshot. Waiters
+        // can dispose their own transactions and await the revision's immutable result.
+        return ReadStateResult(RecoverReadState(connection, transaction, documentId, revision ?? currentRevision),
+            historical: revision is not null);
+    }
+
+    private long? ReadActiveRevision(SqliteConnection connection, SqliteTransaction transaction, Guid documentId)
+    {
+        if (IsDeleted(connection, transaction))
         {
-            if (revision < 0) return new DocumentStateReadResult("INVALID_REVISION");
-            using var connection = Open(documentId);
-            // Revision bounds, snapshot selection and replay see the same committed document stream.
-            using var transaction = connection.BeginTransaction(deferred: true);
-            if (IsDeleted(connection, transaction)) return new DocumentStateReadResult("DOCUMENT_NOT_FOUND");
-            if (revision is null)
-            {
-                var current = Recover(connection, transaction, documentId);
-                return current is null ? new DocumentStateReadResult("DOCUMENT_NOT_FOUND") : new DocumentStateReadResult("OK", current);
-            }
-            using var command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = "SELECT MAX(revision) FROM (SELECT revision FROM snapshots UNION ALL SELECT revision FROM events)";
-            if (command.ExecuteScalar() is not long currentRevision) return new DocumentStateReadResult("DOCUMENT_NOT_FOUND");
-            if (revision > currentRevision) return new DocumentStateReadResult("INVALID_REVISION");
-            try
-            {
-                var historical = Recover(connection, transaction, documentId, revision);
-                return historical is null ? new DocumentStateReadResult("REVISION_UNAVAILABLE") : new DocumentStateReadResult("OK", historical);
-            }
-            catch (InvalidDataException) { return new DocumentStateReadResult("REVISION_UNAVAILABLE"); }
-            catch (JsonException) { return new DocumentStateReadResult("REVISION_UNAVAILABLE"); }
-        }, cancellationToken);
+            readStates.RemoveDocument(documentId);
+            return null;
+        }
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT MAX(revision) FROM (
+                SELECT MAX(revision) AS revision FROM snapshots
+                UNION ALL SELECT MAX(revision) FROM events)
+            """;
+        return command.ExecuteScalar() is long revision ? revision : null;
+    }
+
+    private static bool HasHistoricalRecoveryRange(SqliteConnection connection, SqliteTransaction transaction, long revision)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        // A revision is immutable, but its recovery snapshot and event range can be pruned.
+        // The event primary key guarantees that a full range has no gaps or duplicate revisions.
+        command.CommandText = """
+            WITH snapshot AS (SELECT MAX(revision) AS revision FROM snapshots WHERE revision <= $target)
+            SELECT EXISTS (
+                SELECT 1 FROM snapshot
+                WHERE revision IS NOT NULL AND $target - revision = (
+                    SELECT COUNT(*) FROM events WHERE events.revision > snapshot.revision AND events.revision <= $target
+                )
+            )
+            """;
+        command.Parameters.AddWithValue("$target", revision);
+        return (long)command.ExecuteScalar()! != 0;
+    }
+
+    private Task<DocumentStateReadResult?> RecoverReadState(SqliteConnection connection, SqliteTransaction transaction, Guid documentId, long revision)
+        => readStates.GetOrRecover(documentId, revision, () => Recover(connection, transaction, documentId, revision));
+
+    private static async Task<DocumentStateReadResult> ReadStateResult(Task<DocumentStateReadResult?> recovery, bool historical)
+    {
+        try
+        {
+            return await recovery ?? new(historical ? "REVISION_UNAVAILABLE" : "DOCUMENT_NOT_FOUND");
+        }
+        catch (Exception error) when (historical && error is InvalidDataException or JsonException)
+        {
+            return new("REVISION_UNAVAILABLE");
+        }
+    }
 
     public Task<DocumentReconnectResult> ReadEventsAsync(Guid documentId, long lastSeenRevision,
         CancellationToken cancellationToken = default)
-        => Task.Run(() =>
+        => Task.Run(async () =>
         {
             if (documentId == Guid.Empty) return new DocumentReconnectResult("INVALID_ID");
             if (lastSeenRevision < 0) return new DocumentReconnectResult("INVALID_REVISION");
             using var connection = Open(documentId);
             // Recovery and event selection share one read transaction, including during concurrent commits.
             using var transaction = connection.BeginTransaction(deferred: true);
-            var state = Recover(connection, transaction, documentId);
+            if (ReadActiveRevision(connection, transaction, documentId) is not long currentRevision)
+                return new DocumentReconnectResult("DOCUMENT_NOT_FOUND");
+            cancellationToken.ThrowIfCancellationRequested();
+            var read = await RecoverReadState(connection, transaction, documentId, currentRevision).WaitAsync(cancellationToken);
+            var state = read?.State;
             if (state is null) return new DocumentReconnectResult("DOCUMENT_NOT_FOUND");
             if (lastSeenRevision > state.Revision) return new DocumentReconnectResult("INVALID_REVISION");
             if (state.Revision - lastSeenRevision > MaxReconnectEvents)
@@ -172,7 +218,7 @@ public sealed partial class SqliteDocumentJournal
             return revision == state.Revision
                 ? new DocumentReconnectResult("EVENTS", state.Revision, events)
                 : new DocumentReconnectResult("SNAPSHOT", state.Revision, Snapshot: state);
-        }, cancellationToken);
+        }, cancellationToken).WaitAsync(cancellationToken);
 
     private static DocumentEvent ReadEvent(SqliteDataReader reader)
     {
@@ -550,6 +596,7 @@ public sealed partial class SqliteDocumentJournal
             if (change.Event is BatchApplied && authorize is not null && await authorize() is { } finalDenial) return finalDenial;
             cancellationToken.ThrowIfCancellationRequested();
             transaction.Commit();
+            if (change.Event is DocumentDeleted) readStates.RemoveDocument(documentId);
             return change.Result;
         }, cancellationToken);
 

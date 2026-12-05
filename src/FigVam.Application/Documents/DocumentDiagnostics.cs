@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using FigVam.Domain.Documents;
 
 namespace FigVam.Application.Documents;
@@ -17,6 +18,44 @@ public interface IDocumentDiagnostics
 
 public sealed class DocumentDiagnostics(IDocumentAuthorization authorization, IDocumentStateReader reader, INodeProfile profile) : IDocumentDiagnostics
 {
+    private sealed class RevisionDiagnostics
+    {
+        private const long MaxEstimatedBytes = 512 * 1024;
+        private readonly object gate = new();
+        private Task<StructureError[]>? calculation;
+
+        public Task<StructureError[]> GetOrCalculate(Func<StructureError[]> calculate)
+        {
+            lock (gate) return calculation ??= Task.Run(() => Calculate(calculate));
+        }
+
+        private StructureError[] Calculate(Func<StructureError[]> calculate)
+        {
+            try
+            {
+                var result = calculate();
+                var size = result.Sum(error => 128L + sizeof(char) *
+                    ((long)error.Code.Length + error.Message.Length + (error.Property?.Length ?? 0)));
+                if (size > MaxEstimatedBytes) Clear();
+                return result;
+            }
+            catch
+            {
+                Clear();
+                throw;
+            }
+        }
+
+        private void Clear()
+        {
+            lock (gate) calculation = null;
+        }
+    }
+
+    // Both the installed profile and its cache belong to this service instance.
+    // Weak keys tie retention to the journal's bounded immutable read cache.
+    private readonly ConditionalWeakTable<DocumentStateReadResult, RevisionDiagnostics> revisions = new();
+
     public async Task<StructureDiagnosticsResult> ReadAsync(Guid documentId, Guid? screenId, long? revision, int offset, int limit, DocumentActor actor, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanReadAsync(actor, documentId, cancellationToken)) return new("FORBIDDEN");
@@ -25,29 +64,65 @@ public sealed class DocumentDiagnostics(IDocumentAuthorization authorization, ID
         if (offset < 0 || limit is < 1 or > 100) return new("INVALID_QUERY");
         var read = await reader.ReadAsync(documentId, revision, cancellationToken);
         if (read.State is not { } state) return new(read.Code);
-        var document = state.Document;
-        PortableUiProfileResolver.Resolve(document.Profile, profile, out var selected);
-        HashSet<Guid>? scope = null;
+        var model = read.IsValidatedImmutableRevision ? read.Model : null;
+        ScreenStructure? screen = null;
         if (screenId is { } id)
         {
-            var screen = document.Screens.FirstOrDefault(s => s.Id == id);
+            screen = model is null
+                ? state.Document.Screens.FirstOrDefault(s => s.Id == id)
+                : model.ScreensById.GetValueOrDefault(id);
             if (screen is null) return new("SCREEN_NOT_FOUND");
-            scope = [id, .. screen.Variants.Select(v => v.Id), .. document.Scenarios.Where(s => s.ScreenId == id).Select(s => s.Id)];
-            var nodes = document.Nodes.GroupBy(n => n.Id).ToDictionary(g => g.Key, g => g.ToArray());
-            var pending = new Stack<Guid>(screen.ChildIds);
-            while (pending.TryPop(out var child))
-                if (scope.Add(child) && nodes.TryGetValue(child, out var matches))
-                    foreach (var node in matches) foreach (var next in node.ChildIds) pending.Push(next);
         }
-        string Path(StructureError error)
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var diagnostics = read.IsValidatedImmutableRevision
+            ? await revisions.GetValue(read, static _ => new RevisionDiagnostics())
+                .GetOrCalculate(() => CalculateDiagnostics(state.Document)).WaitAsync(cancellationToken)
+            : CalculateDiagnostics(state.Document);
+        if (screen is not null && diagnostics.Length != 0)
         {
-            var variantScreen = document.Screens.FirstOrDefault(s => s.Variants.Any(v => v.Id == error.ObjectId));
-            var category = document.Scenarios.Any(s => s.Id == error.ObjectId) ? "/scenarios/" + error.ObjectId : variantScreen is not null ? "/screens/" + variantScreen.Id + "/variants/" + error.ObjectId : error.ObjectId == document.Id ? "" : document.Pages.Any(p => p.Id == error.ObjectId) ? "/pages/" + error.ObjectId :
-                document.Screens.Any(s => s.Id == error.ObjectId) ? "/screens/" + error.ObjectId : "/nodes/" + error.ObjectId;
-            var property = error.Property is null ? "" : "/properties/" + error.Property.Replace("~", "~0").Replace("/", "~1");
-            return "/documents/" + document.Id + category + property;
+            var scope = ScreenScope(state.Document, screen, model);
+            diagnostics = diagnostics.Where(error => scope.Contains(error.ObjectId)).ToArray();
         }
-        var errors = DocumentStructureValidator.Validate(document, profile)
+        var items = diagnostics.Skip(offset).Take(limit)
+            .Select(error => new StructureDiagnostic(error.Code, Path(state.Document, error),
+                error.Message, error.ReferenceId, error.Property)).ToArray();
+        return new("OK", new(documentId, state.Revision, screenId, items, offset, limit, diagnostics.Length));
+    }
+
+    private static HashSet<Guid> ScreenScope(DocumentStructure document, ScreenStructure screen, DocumentReadModel? model)
+    {
+        HashSet<Guid> scope = [screen.Id, .. screen.Variants.Select(v => v.Id),
+            .. document.Scenarios.Where(s => s.ScreenId == screen.Id).Select(s => s.Id)];
+        if (model is not null)
+        {
+            scope.UnionWith(model.NodesByScreenId[screen.Id].Select(item => item.Node.Id));
+            return scope;
+        }
+
+        var nodes = document.Nodes.GroupBy(n => n.Id).ToDictionary(g => g.Key, g => g.ToArray());
+        var pending = new Stack<Guid>(screen.ChildIds);
+        while (pending.TryPop(out var child))
+            if (scope.Add(child) && nodes.TryGetValue(child, out var matches))
+                foreach (var node in matches)
+                    foreach (var next in node.ChildIds)
+                        pending.Push(next);
+        return scope;
+    }
+
+    private static string Path(DocumentStructure document, StructureError error)
+    {
+        var variantScreen = document.Screens.FirstOrDefault(s => s.Variants.Any(v => v.Id == error.ObjectId));
+        var category = document.Scenarios.Any(s => s.Id == error.ObjectId) ? "/scenarios/" + error.ObjectId : variantScreen is not null ? "/screens/" + variantScreen.Id + "/variants/" + error.ObjectId : error.ObjectId == document.Id ? "" : document.Pages.Any(p => p.Id == error.ObjectId) ? "/pages/" + error.ObjectId :
+            document.Screens.Any(s => s.Id == error.ObjectId) ? "/screens/" + error.ObjectId : "/nodes/" + error.ObjectId;
+        var property = error.Property is null ? "" : "/properties/" + error.Property.Replace("~", "~0").Replace("/", "~1");
+        return "/documents/" + document.Id + category + property;
+    }
+
+    private StructureError[] CalculateDiagnostics(DocumentStructure document)
+    {
+        PortableUiProfileResolver.Resolve(document.Profile, profile, out var selected);
+        return DocumentStructureValidator.Validate(document, profile)
             .Concat(document.Nodes.Where(n => selected is not null && n.DataBindings is not null).SelectMany(node => node.DataBindings.Select(pair =>
                 (pair.Key, Binding: pair.Value, Result: NodeDataBindingEvaluator.Evaluate(document, node, pair.Key, pair.Value, selected!)))
                 .Where(item => item.Result.Diagnostic is not null)
@@ -57,9 +132,7 @@ public sealed class DocumentDiagnostics(IDocumentAuthorization authorization, ID
                 .Where(item => item.Result.Diagnostic is not null)
                 .Select(item => new StructureError(item.Result.Diagnostic!.Code, item.Node.Id, item.Node.Repeater!.DatasetId, item.Result.Diagnostic.Message, "repeater")))
             .Distinct()
-            .Where(e => scope is null || scope.Contains(e.ObjectId))
-            .Select(e => new StructureDiagnostic(e.Code, Path(e), e.Message, e.ReferenceId, e.Property)).ToArray();
-        return new("OK", new(documentId, state.Revision, screenId, errors.Skip(offset).Take(limit).ToArray(), offset, limit, errors.Length));
+            .ToArray();
     }
 }
 

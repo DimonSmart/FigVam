@@ -45,10 +45,9 @@ public static class ControlTemplateDocument
             Value("invalid") is NodeBooleanValue { Value: true });
     }
 
-    internal static IReadOnlyList<ComponentDiagnostic> Validate(ComponentModel model, INodeProfile profile)
+    internal static IReadOnlyList<ComponentDiagnostic> Validate(ComponentModel model, INodeProfile profile, ComponentNodeIndex sourceNodes)
     {
         var errors = new List<ComponentDiagnostic>();
-        var nodes = model.Structure.Nodes.DistinctBy(n => n.Id).ToDictionary(n => n.Id);
         foreach (var definition in model.Definitions.Where(d => d.ControlTemplate is not null))
         {
             var metadata = definition.ControlTemplate!;
@@ -60,13 +59,13 @@ public static class ControlTemplateDocument
             }
             // Unassigned definitions can be incomplete while being authored.
             // Unknown roles, incompatible nodes, nested roles and duplicates are not accepted.
-            var diagnostics = ControlTemplateContracts.ValidateRoles(contract, definition, model.Structure.Nodes, metadata.Roles);
+            var diagnostics = ControlTemplateContracts.ValidateRoles(contract, definition, sourceNodes.ById, metadata.Roles);
             errors.AddRange(diagnostics.Where(e => e.Code != "INVALID_CONTROL_PART_COUNT"));
             foreach (var part in contract.Parts)
                 if (metadata.Roles.Values.Count(role => role == part.Name) > part.MaximumCount)
                     errors.Add(new("INVALID_CONTROL_PART_COUNT", definition.Id, null, $"Role '{part.Name}' is duplicated."));
         }
-        foreach (var node in nodes.Values.Where(n => n.ControlTemplate is not null))
+        foreach (var node in model.Structure.Nodes.Where(n => n.ControlTemplate is not null))
         {
             if (node.Kind != "NumericInput")
             {
@@ -80,15 +79,15 @@ public static class ControlTemplateDocument
                 var context = NumericContext(node, profile);
                 var contract = ControlTemplateContracts.NumericInput;
                 ControlTemplateCompositionResolver.Resolve(model, contract, composition, context,
-                    ControlVisualState.Default, new Dictionary<string, ControlVisualState>(), profile);
+                    ControlVisualState.Default, new Dictionary<string, ControlVisualState>(), profile, sourceNodes);
                 // Check explicitly authored variant combinations without a Cartesian product of part states.
                 foreach (var variant in composition.Full.Assignment.StateVariants)
                     ControlTemplateCompositionResolver.Resolve(model, contract, composition, context,
-                        variant.State, new Dictionary<string, ControlVisualState>(), profile);
+                        variant.State, new Dictionary<string, ControlVisualState>(), profile, sourceNodes);
                 foreach (var (role, part) in composition.PartTemplates)
                     foreach (var variant in part.Assignment.StateVariants)
                         ControlTemplateCompositionResolver.Resolve(model, contract, composition, context,
-                            ControlVisualState.Default, new Dictionary<string, ControlVisualState> { [role] = variant.State }, profile);
+                            ControlVisualState.Default, new Dictionary<string, ControlVisualState> { [role] = variant.State }, profile, sourceNodes);
             }
             catch (InvalidOperationException e)
             {

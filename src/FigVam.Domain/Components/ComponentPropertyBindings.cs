@@ -104,12 +104,13 @@ internal static class ComponentPropertyBindings
 
     internal static IReadOnlyList<NodeStructure> Resolve(DocumentStructure structure, ComponentDefinition definition,
         IReadOnlyDictionary<Guid, ComponentValue> parameters)
-    {
-        var subtree = ComponentValidator.Descendants(structure.Nodes.ToDictionary(n => n.Id), definition.RootNodeId);
-        return structure.Nodes.Where(n => subtree.Contains(n.Id)).Select(node => node with
+        => Resolve(new ComponentNodeIndex(structure.Nodes), definition, parameters);
+
+    internal static IReadOnlyList<NodeStructure> Resolve(ComponentNodeIndex nodes, ComponentDefinition definition,
+        IReadOnlyDictionary<Guid, ComponentValue> parameters)
+        => nodes.InSourceOrder(definition.RootNodeId).Select(node => node with
         {
             Properties = definition.Bindings.Where(b => b.NodeId == node.Id).Aggregate(node.Properties,
                 (properties, binding) => properties.SetItem(binding.Property, Convert(parameters[binding.ParameterId])!))
         }).ToArray();
-    }
 }

@@ -1,3 +1,4 @@
+const { randomUUID } = require('node:crypto');
 const { test, expect, bearer } = require('./fixtures');
 const { show } = require('./ui-panels');
 
@@ -102,10 +103,44 @@ test('unknown outcome leaves stale Owner view and explains how to recover', asyn
   await expect(page.locator('#error')).toContainText('Не удалось подтвердить результат');
 });
 
-test('live access reconciliation demotes and restores an open document', async ({page}) => {
-  test.setTimeout(60000);
+test('live access reconciliation demotes and restores an open document', async ({page, request}) => {
+  test.setTimeout(70000);
   await openDocument(page);
   const documentUrl=page.url();
+  const root = '/api/v1' + new URL(documentUrl).pathname;
+  const pageId = randomUUID();
+  const [a, b] = Array.from({ length: 2 }, () => ({ id: randomUUID(), node: randomUUID() }));
+  async function command(name, data) {
+    const response = await request.post(`${root}/commands/${name}`, {
+      headers: { Authorization: `Bearer ${bearer}` },
+      data: { commandId: randomUUID(), ...data }
+    });
+    expect(response.ok()).toBeTruthy();
+  }
+  await command('add-page', { pageId });
+  for (const screen of [a, b]) {
+    await command('add-screen', { pageId, screenId: screen.id, dimensions: { width: 320, height: 240 } });
+    await command('add-node', { nodeId: screen.node, parentId: screen.id, kind: 'Frame' });
+  }
+  await page.reload();
+  await page.getByLabel('Bearer-токен').fill(bearer);
+  await page.getByRole('button', { name: 'Продолжить' }).click();
+  const button = screen => page.locator(`.screen-select[data-screen-id="${screen.id}"]`);
+  const visual = screen => page.locator(`#screen-boundary [data-visual-node="${screen.node}"]`);
+  await expect(visual(a)).toBeVisible();
+  await button(b).click();
+  await expect(visual(b)).toBeVisible();
+  await show(page, 'share');
+  await expect(page.locator('#member-management')).toBeVisible();
+
+  const screenReads = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === `${root}/screens/${a.id}/layout` ||
+      (url.pathname === `${root}/nodes` && url.searchParams.get('screenId') === a.id)) {
+      screenReads.push(url.pathname);
+    }
+  });
   let role='Viewer';
   await page.route('**/api/v1/documents?*', async route=>{
     const response=await route.fetch(), body=await response.json();
@@ -113,9 +148,14 @@ test('live access reconciliation demotes and restores an open document', async (
     await route.fulfill({response,json:body});
   });
   await expect(page.locator('#page-access')).toHaveText('Только просмотр страниц.',{timeout:25000});
+  await expect(visual(b)).toBeVisible();
   await expect(page.locator('#member-management')).toBeHidden();
   await expect(page.getByRole('heading',{name:'Members target'})).toBeVisible();
   expect(page.url()).toBe(documentUrl);
+  await button(a).click();
+  await expect(visual(a)).toBeVisible();
+  await expect(page.locator(`#layers [data-id="${a.node}"]`)).toBeVisible();
+  expect(screenReads).toEqual(expect.arrayContaining([`${root}/nodes`, `${root}/screens/${a.id}/layout`]));
   role='Owner';
   await expect(page.locator('#page-access')).toHaveText('',{timeout:25000});
   expect(page.url()).toBe(documentUrl);

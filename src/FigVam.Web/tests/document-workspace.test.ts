@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createDocumentRevisionState, readDocumentStructure, type DocumentStructure } from '../src/app/document-workspace';
 import { createDocumentSync } from '../src/app/document-sync';
+import { createWorkspaceSelection } from '../src/app/workspace-selection';
 import type { createDocumentQueries } from '../src/api/document-queries';
 
 function queries() {
@@ -11,6 +12,11 @@ function queries() {
     readName: vi.fn(async () => 'Document'),
   };
   return result;
+}
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(complete => { resolve = complete; });
+  return { promise, resolve };
 }
 describe('document workspace', () => {
   it('keeps the current selection and pins screen queries to the confirmed page revision', async () => {
@@ -85,14 +91,115 @@ describe('document workspace', () => {
     expect(state.revision).toBeNull();
     expect(state.catalogRevision).toBeNull();
   });
+  it('keeps bounded page lists for the active revision and forgets them on document reset', () => {
+    const selection = createWorkspaceSelection();
+    for (let i = 0; i < 9; i++) {
+      const page = `page-${i}`;
+      selection.selectPage(page);
+      selection.acceptPageScreens(page, 7, [{ id: `screen-${i}`, type: 'screen', dimensions: { width: 10, height: 10 } }]);
+    }
+    expect(selection.selectedScreen).toBe('screen-8');
+    expect(selection.cachedScreens('page-0', 7)).toBeUndefined();
+    expect(selection.cachedScreens('page-8', 7)?.[0]?.id).toBe('screen-8');
+    expect(selection.cachedScreens('page-8', 8)).toBeUndefined();
+    selection.reset();
+    expect(selection.cachedScreens('page-8', 7)).toBeUndefined();
+  });
 });
 
 describe('document synchronization', () => {
+  it('starts Canvas on the pending source read and ignores a late screen response after a round trip', async () => {
+    let selection = new AbortController();
+    const makeSnapshot = (screen: string | null, revision: number) => ({ documentId: 'doc', screen, revision, nodes: [], reveal: [] });
+    const previous = deferred<ReturnType<typeof makeSnapshot>>();
+    const current = deferred<ReturnType<typeof makeSnapshot>>();
+    const layers = { readSnapshot: vi.fn().mockReturnValueOnce(previous.promise).mockReturnValueOnce(current.promise) };
+    const startScreen = vi.fn(), applyScreen = vi.fn();
+    const api = queries();
+    const tokens = { read: vi.fn(), readSelectedUsages: vi.fn() };
+    const styles = { read: vi.fn() };
+    const sync = createDocumentSync({
+      context: () => ({ documentId: 'doc', page: 'page', screen: 'screen', navigationEpoch: 1,
+        selectionSignal: selection.signal, revision: 7, catalogRevision: 7 }),
+      shouldReportFailure: () => false, queries: api, layers, tokens, styles,
+      applyNodeEdit: vi.fn(), applyStructure: vi.fn(), startScreen, applyScreen,
+    });
+    const oldSignal = selection.signal;
+    const oldRead = sync.readLocalScreen(oldSignal, () => true);
+    expect(startScreen).toHaveBeenLastCalledWith(previous.promise, oldSignal);
+    selection.abort(); selection = new AbortController();
+    const newRead = sync.readLocalScreen(selection.signal, () => true);
+    expect(startScreen).toHaveBeenLastCalledWith(current.promise, selection.signal);
+    expect(applyScreen).not.toHaveBeenCalled();
+    expect(api.readPages).not.toHaveBeenCalled();
+    expect(tokens.read).not.toHaveBeenCalled();
+    expect(styles.read).not.toHaveBeenCalled();
+    const target = makeSnapshot('screen', 7);
+    current.resolve(target);
+    await newRead;
+    previous.resolve(makeSnapshot('screen', 7));
+    await oldRead;
+    expect(applyScreen).toHaveBeenCalledExactlyOnceWith(target);
+  });
+
+  it('continues a confirmed revision read on the page selected while synchronization was pending', async () => {
+    const selection = createWorkspaceSelection(), api = queries();
+    selection.selectPage('page');
+    vi.mocked(api.readPages).mockResolvedValue({ revision: 7, total: 2, items: [
+      { id: 'page', type: 'page', name: 'Page', childCount: 1 },
+      { id: 'new-page', type: 'page', name: 'New Page', childCount: 1 },
+    ] });
+    vi.mocked(api.readScreens).mockImplementationOnce(async (_id, _page, signal) => {
+      selection.selectPage('new-page');
+      expect(signal.aborted).toBe(true);
+      throw new DOMException('Cancelled', 'AbortError');
+    });
+    const applyStructure = vi.fn();
+    const sync = createDocumentSync({
+      context: () => ({ documentId: 'doc', page: selection.selectedPage, screen: selection.selectedScreen,
+        navigationEpoch: 1, selectionSignal: selection.navigationSignal, revision: 6, catalogRevision: 6 }),
+      shouldReportFailure: () => false, queries: api,
+      layers: { readSnapshot: vi.fn(async () => ({ documentId: 'doc', screen: 'screen', revision: 7, nodes: [], reveal: [] })) },
+      tokens: { read: async () => ({ items: [], selection: null, usages: [] }), readSelectedUsages: vi.fn() },
+      styles: { read: async () => [] }, applyNodeEdit: vi.fn(), applyStructure, startScreen: vi.fn(), applyScreen: vi.fn(),
+    });
+    expect(await sync.readPages(new AbortController().signal, 0, 7)).toBe(true);
+    expect(applyStructure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      revision: 7, selection: { page: 'new-page', screen: 'screen' },
+    }), expect.anything(), expect.anything(), expect.anything(), 'Document', undefined);
+  });
+
+  it('invalidates an in-flight layer snapshot after a newer revision is confirmed', async () => {
+    let revision = 6;
+    const selectionSignal = new AbortController().signal;
+    const applyStructure = vi.fn();
+    const sync = createDocumentSync({
+      context: () => ({ documentId: 'doc', page: 'page', screen: 'screen', navigationEpoch: 1, selectionSignal, revision, catalogRevision: 6 }),
+      shouldReportFailure: () => true,
+      queries: queries(),
+      layers: {
+        async readSnapshot({ documentId, screen, revision: requested, isCurrent, reveal }) {
+          expect(isCurrent()).toBe(true);
+          revision = 8;
+          expect(isCurrent()).toBe(false);
+          return { documentId, screen, revision: requested, nodes: [], reveal };
+        },
+      },
+      tokens: { read: async () => ({ items: [], selection: null, usages: [] }), readSelectedUsages: vi.fn() },
+      styles: { read: async () => [] },
+      applyNodeEdit: vi.fn(),
+      applyStructure,
+      startScreen: vi.fn(), applyScreen: vi.fn(),
+    });
+    expect(await sync.readPages(new AbortController().signal, 0, 7)).toBeUndefined();
+    expect(applyStructure).not.toHaveBeenCalled();
+  });
+
   it('publishes concurrent complete snapshots once without skipping explicit refreshes', async () => {
-    const view = { documentId: 'doc', page: 'page', screen: 'screen', navigationEpoch: 1, revision: 6, catalogRevision: 6 };
+    const view = { documentId: 'doc', page: 'page', screen: 'screen', navigationEpoch: 1, selectionSignal: new AbortController().signal,
+      revision: 6, catalogRevision: 6 };
     const layers = {
-      readSnapshot: vi.fn(async () => ({ screen: 'screen', roots: [], children: new Map(), expanded: new Set<string>(), initialExpansion: new Set<string>() })),
-      isExpansionCurrent: vi.fn(() => true)
+      readSnapshot: vi.fn(async () => ({ documentId: 'doc', screen: 'screen', revision: 7, nodes: [], reveal: [] })),
     };
     const tokens = {
       read: vi.fn(async () => ({ items: [], selection: null, usages: [] })),
@@ -105,7 +212,7 @@ describe('document synchronization', () => {
     });
     const sync = createDocumentSync({
       context: () => ({ ...view }), shouldReportFailure: () => false,
-      queries: queries(), layers, tokens, styles, applyNodeEdit: vi.fn(), applyStructure
+      queries: queries(), layers, tokens, styles, applyNodeEdit: vi.fn(), applyStructure, startScreen: vi.fn(), applyScreen: vi.fn(),
     });
     const signal = new AbortController().signal;
     expect(await Promise.all([sync.readPages(signal, 0, 7), sync.readPages(signal, 0, 7)])).toEqual([true, true]);

@@ -5,37 +5,30 @@ import { flushSync } from 'react-dom';
 import type { ApiClient } from '../../api/api-client';
 import { ApiError } from '../../api/api-client';
 import { requiredRecord, array, text, errorMessage, aborted } from '../../api/decode';
-import type { LayerCaptionSource } from '../../core/layer-caption';
 import type { LayerContext } from '../../canvas/layer-drag';
+import { readScreenSourceNodes, type ScreenSourceNode } from '../../canvas/screen-source-nodes';
 import type { components } from '../../api/schema.generated';
 type Schema=components['schemas'];
 interface Workspace { isEditorVisible(): boolean; documentId:string|null;documentRole:string|null;selectedScreen:string|null;revision:number|null;navigationEpoch:number;token:string|null}
 type Work=(signal:AbortSignal,current:()=>boolean)=>Promise<unknown>;
-interface Options {editLayerProperties(id:string,properties:Record<string,{type:'boolean';value:boolean}>):boolean;deleteMultiple(ids:string[]):boolean;setMoveEnabled(enabled:boolean):void;model:ReturnType<typeof createLayersModel>;element(id:string):HTMLElement;request:ApiClient;workspace:Workspace;refreshPages():Promise<unknown>;runPageRefresh(work:Work):Promise<unknown>;readCurrentPages(signal:AbortSignal,isCurrent:()=>boolean,reveal?:string[]):Promise<unknown>;closeInaccessibleDocument(status:number):void;message(status?:string,error?:string):void;onSelectionCleared():void;onLayerSelected():void;beforeSelectionChange?(next:()=>void):boolean}
+interface Options {editLayerProperties(id:string,properties:Record<string,{type:'boolean';value:boolean}>):boolean;deleteMultiple(ids:string[]):boolean;setMoveEnabled(enabled:boolean):void;model:ReturnType<typeof createLayersModel>;element(id:string):HTMLElement;request:ApiClient;workspace:Workspace;runPageRefresh(work:Work):Promise<unknown>;readCurrentPages(signal:AbortSignal,isCurrent:()=>boolean,reveal?:string[]):Promise<unknown>;closeInaccessibleDocument(status:number):void;message(status?:string,error?:string):void;onSelectionCleared():void;onLayerSelected():void;beforeSelectionChange?(next:()=>void):boolean;cachedSourceNodes(documentId:string,screen:string,revision:number):ScreenSourceNode[]|undefined}
 type State='ready'|'pending'|'uncertain'|'sync'|'rejected';
 interface Metadata {id?:string;name?:string|null;semanticKey?:string|null;error?:string}
 type MetadataOperation=({kind:'name';body:{commandId:string;nodeId:string;name:string};state:State}|{kind:'key';body:{commandId:string;nodeId:string;semanticKey:string|null};state:State}) & {mutation?:DocumentCommandOperation};
 interface DeleteOperation {doc:string;screen:string;name:string;body:{commandId:string;nodeId:string};state:State;error?:string;mutation?:DocumentCommandOperation}
 interface MoveOperation {doc:string;screen:string;name:string;reveal:string[];body:Schema['MoveNodeRequest'] & {position:number;expectedRevision:number};state:State;mutation?:DocumentCommandOperation}
-interface Snapshot {screen:string|null;roots:LayerItem[];children:Map<string,LayerItem[]>;expanded:Set<string>;initialExpansion:Set<string>}
-interface SnapshotOptions {base:string;screen:string|null;revision:number;signal:AbortSignal;isCurrent:()=>boolean;reveal:string[];shouldReportFailure:()=>boolean}
-function layer(value:unknown,parentId?:string):LayerItem{
-  const v=requiredRecord(value),props=v.properties==null?{}:requiredRecord(v.properties);
-  const childCount=v.childCount==null?0:v.childCount;
-  if(typeof childCount!=='number'||!Number.isSafeInteger(childCount)||childCount<0)throw new TypeError('Invalid layer child count');
-  return {id:text(v.id),parentId:parentId??text(v.parentId),kind:text(v.kind),name:v.name==null?null:text(v.name),childCount,canContainChildren:v.canContainChildren===true,
-    properties:Object.fromEntries(Object.entries(props).map(([key,val])=>{const p=requiredRecord(val);return[key,{...p,type:text(p.type),value:p.value}];}))};
-}
+interface Snapshot {documentId:string;screen:string|null;revision:number;nodes:ScreenSourceNode[];reveal:string[]}
+interface SnapshotOptions {documentId:string;screen:string|null;revision:number;signal:AbortSignal;isCurrent:()=>boolean;reveal:string[];shouldReportFailure:()=>boolean}
 const retryable=(op:{state:State}|undefined)=>op?.state==='uncertain'||op?.state==='sync';
 import { createLayerDrag, resolveLayerDrop } from '../../canvas/layer-drag';
 
 import { layerDisplayName } from '../../core/layer-caption';
 export { layerDisplayName };
 export function createLayers({
-  editLayerProperties,deleteMultiple,setMoveEnabled, model, element, request, workspace, refreshPages, runPageRefresh, readCurrentPages,
-  closeInaccessibleDocument, message, onSelectionCleared, onLayerSelected, beforeSelectionChange = () => true
+  editLayerProperties,deleteMultiple,setMoveEnabled, model, element, request, workspace, runPageRefresh, readCurrentPages,
+  closeInaccessibleDocument, message, onSelectionCleared, onLayerSelected, cachedSourceNodes, beforeSelectionChange = () => true
 }:Options) {
-  let layerController:AbortController|null=null,layerGeneration=0,layerSelection:LayerItem|null=null;
+  let layerGeneration=0,layerSelection:LayerItem|null=null;
   const setLayerStatus=(text:string)=>model.status.publish({text});
   const setCaption=(text:string)=>model.caption.publish({text});
   let selectedIds=new Set<string>();
@@ -49,13 +42,15 @@ export function createLayers({
   let layerSelectionEpoch = 0;
   let screenContextEpoch = 0;
   let layerRoots:LayerItem[]=[],layerExpanded=new Set<string>(),layerChildren=new Map<string,LayerItem[]>();
+  let snapshot:Snapshot|null=null;
+  let layersById=new Map<string,LayerItem>();
   let interactiveNodes=new Set<string>();
   const tree = element('layers');
   const lifetime = new AbortController();
 
   function reset() {
     drag.cancel(); clearTimeout(metadataTimer);
-    layerController?.abort(); layerController = null; layerGeneration++;
+    layerGeneration++; snapshot = null; layersById.clear();
     layerSelection = null; selectedIds.clear(); interactiveNodes = new Set(); layerRoots = []; layerExpanded = new Set(); layerChildren = new Map();
     onSelectionCleared();
     renderLayers();
@@ -256,16 +251,11 @@ export function createLayers({
   }
 
   function siblingContext(id:string|undefined):LayerContext|null {
-    function find(parent:string,items:LayerItem[],ancestors:string[]=[]):LayerContext|null {
-      const index = items.findIndex(item => item.id === id);
-      const foundItem=items[index];if(index>=0&&foundItem)return{parent,index,count:items.length,ancestors,item:foundItem};
-      for (const item of items) {
-        const found = find(item.id, layerChildren.get(item.id) || [], [...ancestors, item.id]);
-        if (found) return found;
-      }
-      return null;
-    }
-    return workspace.selectedScreen && id ? find(workspace.selectedScreen, layerRoots) : null;
+    const item = findLayer(id);
+    if (!item) return null;
+    const siblings = layerChildren.get(item.parentId) ?? [];
+    return {parent: item.parentId, index: siblings.indexOf(item), count: siblings.length,
+      ancestors: ancestorsOf(item).reverse(), item};
   }
   const moveKey = () => `${workspace.documentId}:${workspace.selectedScreen}`;
   const canMove = () => ['Owner', 'Editor'].includes(workspace.documentRole??'') && !nodeMoves.has(moveKey()) && workspace.isEditorVisible();
@@ -427,19 +417,6 @@ export function createLayers({
     else {layerSelection=null;nodeReadGeneration++;nodeMetadata=null;renderNodeMetadata();setCaption('Выберите слой.');onSelectionCleared();renderLayers();}
   }
 
-  async function readLayerChildren(base:string,parentId:string,signal:AbortSignal,revision:number|null,isCurrent?:()=>boolean):Promise<LayerItem[]> {
-    const items:LayerItem[]=[];let total:number;
-    do {
-      const query = new URLSearchParams({ offset: String(items.length), limit: '100', fields: 'name,kind,childCount,properties,canContainChildren', revision: String(revision) });
-      const result=requiredRecord(await request(`${base}/children/${encodeURIComponent(parentId)}?${query}`,{},signal,isCurrent));
-      if(typeof result.total!=='number'||!Number.isSafeInteger(result.total)||result.total<0||result.revision!==revision||result.offset!==items.length)throw new TypeError('Некорректный список слоёв');
-      total=result.total;const batch=array(result.items,v=>layer(v,parentId));
-      if ((!batch.length && items.length<total)||items.length+batch.length>total)throw new Error('Не удалось загрузить все слои. Обновите страницы.');
-      items.push(...batch);
-    } while (items.length < total);
-    return items;
-  }
-
   function layerFailure(error:unknown,current:number) {
     if (aborted(error) || current !== layerGeneration) return;
     if (error instanceof ApiError && error.status === 403) { closeInaccessibleDocument(403); return; }
@@ -447,36 +424,20 @@ export function createLayers({
     setLayerStatus(error instanceof TypeError ? 'Не удалось загрузить слои. Проверьте соединение и обновите страницы.' : `${errorMessage(error)} Обновите страницы.`);
   }
 
-  function findLayer(id:string|undefined,items:LayerItem[]=layerRoots):LayerItem|undefined {
-    for (const item of items) {
-      if (item.id === id) return item;
-      const found = findLayer(id, layerChildren.get(item.id) || []);
-      if (found) return found;
-    }
+  function findLayer(id:string|undefined):LayerItem|undefined {
+    return id === undefined ? undefined : layersById.get(id);
   }
 
-  async function toggleLayer(item:LayerItem|undefined) {
-    if(!item)return;
-    if (layerExpanded.has(item.id)) {
-      layerExpanded.delete(item.id); renderLayers(item.id); return;
-    }
-    const current = layerGeneration;
-    layerExpanded.add(item.id);
-    try {
-      if (!layerChildren.has(item.id)) {
-        setLayerStatus('Загрузка слоёв…');
-        if(!workspace.documentId||!layerController)return;
-        const base=`/api/v1/documents/${encodeURIComponent(workspace.documentId)}`,signal=layerController.signal;
-        const latest=requiredRecord(await request(`${base}/pages?limit=1&fields=name`,{},signal));
-        if (current !== layerGeneration) return;
-        if (latest.revision !== workspace.revision) { await refreshPages(); return; }
-        const items = await readLayerChildren(base,item.id,signal,workspace.revision);
-        if (current !== layerGeneration) return;
-        layerChildren.set(item.id, items);
-      }
-      renderLayers(item.id);
-      setLayerStatus('Стрелки перемещают выбор, Enter выбирает слой.');
-    } catch (error) { layerFailure(error, current); }
+  function ancestorsOf(item:LayerItem) {
+    const ids:string[] = [];
+    for (let parent = findLayer(item.parentId); parent; parent = findLayer(parent.parentId)) ids.push(parent.id);
+    return ids;
+  }
+
+  function toggleLayer(item:LayerItem) {
+    if (layerExpanded.has(item.id)) layerExpanded.delete(item.id);
+    else layerExpanded.add(item.id);
+    renderLayers(item.id);
   }
 
   element('layers').addEventListener('keydown', event => {
@@ -508,34 +469,34 @@ export function createLayers({
     if (target) { row.tabIndex = -1; target.tabIndex = 0; target.focus(); }
   }, {signal:lifetime.signal});
 
-  async function readSnapshot({base,screen,revision,signal,isCurrent,reveal,shouldReportFailure}:SnapshotOptions):Promise<Snapshot> {
-    const children=new Map<string,LayerItem[]>(), initialExpansion = new Set(layerExpanded);
-    const expanded = new Set(screen === workspace.selectedScreen ? [...initialExpansion, ...reveal] : []);
-    async function readBranch(parent:string):Promise<LayerItem[]> {
-      const items = await readLayerChildren(base, parent, signal, revision, isCurrent);
-      if (!isCurrent()) return [];
-      for (const item of items) if (item.childCount > 0 || expanded.has(item.id)) children.set(item.id, await readBranch(item.id));
-      return items;
-    }
+  async function readSnapshot({documentId,screen,revision,signal,isCurrent,reveal,shouldReportFailure}:SnapshotOptions):Promise<Snapshot> {
     try {
-      const roots = screen ? await readBranch(screen) : [];
-      return { screen, roots, children, expanded, initialExpansion };
+      signal.throwIfAborted();
+      if (!isCurrent()) throw new DOMException('Cancelled', 'AbortError');
+      const nodes = screen ? cachedSourceNodes(documentId, screen, revision) ??
+        await readScreenSourceNodes(request, documentId, screen, revision, signal, isCurrent) : [];
+      return { documentId, screen, revision, nodes, reveal };
     } catch (error) {
       if (isCurrent() && shouldReportFailure()) layerFailure(error, layerGeneration);
       throw error;
     }
   }
 
-  function isExpansionCurrent({initialExpansion}:Snapshot) {
-    return initialExpansion.size === layerExpanded.size && [...initialExpansion].every(id => layerExpanded.has(id));
-  }
-
-  function applySnapshot({screen,roots,children,expanded}:Snapshot,selection:{id:string;ids?:readonly string[]}|null|undefined) {
+  function applySnapshot(next:Snapshot,selection:{id:string;ids?:readonly string[]}|null|undefined) {
     drag.cancel();
-    layerController?.abort();
     layerGeneration++;
-    layerRoots = roots; layerChildren = children; layerExpanded = expanded;
-    layerController = new AbortController();
+    const { documentId, screen, nodes, reveal } = next;
+    const expanded = snapshot?.screen === screen && snapshot?.documentId === documentId ? layerExpanded : [];
+    snapshot = next;
+    layersById = new Map(nodes.map(node => [node.id, node]));
+    layerChildren = new Map();
+    for (const item of nodes) {
+      const siblings = layerChildren.get(item.parentId);
+      if (siblings) siblings.push(item);
+      else layerChildren.set(item.parentId, [item]);
+    }
+    layerRoots = screen ? layerChildren.get(screen) ?? [] : [];
+    layerExpanded = new Set([...expanded, ...reveal].filter(id => layersById.has(id)));
     const selected = selection && findLayer(selection.id);
     if (selected) {selectedIds=new Set((selection?.ids??[...selectedIds]).filter(id=>!!findLayer(id)));selectLayer(selected,selectedIds.has(selected.id));}
     else if (layerSelection) {
@@ -548,38 +509,27 @@ export function createLayers({
       onSelectionCleared();
     }
     renderLayers();
-    setLayerStatus(screen ? (roots.length ? 'Стрелки перемещают выбор, Enter выбирает слой.' : 'На экране нет слоёв.') : 'Выберите экран.');
+    setLayerStatus(screen ? (layerRoots.length ? 'Стрелки перемещают выбор, Enter выбирает слой.' : 'На экране нет слоёв.') : 'Выберите экран.');
   }
 
-  function selectFromCanvas(rawItem:unknown,rawNodes:unknown[],confirmed=false,mode:'replace'|'toggle'|'preserve'='replace') {
-    const item=layer(rawItem),nodes=rawNodes.map(n=>layer(n));
-    if (!confirmed && layerSelection?.id !== item.id && !beforeSelectionChange(() => selectFromCanvas(item, nodes, true,mode))) return false;
+  function selectFromCanvas(id:string,mode:'replace'|'toggle'|'preserve'='replace',confirmed=false) {
+    const item = findLayer(id);
+    if (!item) return false;
+    if (!confirmed && layerSelection?.id !== id && !beforeSelectionChange(() => selectFromCanvas(id, mode, true))) return false;
     drag.cancel();
-    const byId = new Map(nodes.map(node => [node.id, node]));
-    const branches=new Map<string,LayerItem[]>();
-    for (const node of nodes) {
-      if (!branches.has(node.parentId)) branches.set(node.parentId, []);
-      branches.get(node.parentId)?.push(node);
-    }
-    for (let parent = byId.get(item.parentId); parent; parent = byId.get(parent.parentId)) {
-      layerExpanded.add(parent.id);
-      layerChildren.set(parent.id,branches.get(parent.id)??[]);
-    }
-    layerRoots = branches.get(workspace.selectedScreen??'') ?? [];
+    for (const parent of ancestorsOf(item)) layerExpanded.add(parent);
     if(mode==='toggle')toggleSelection(item);else selectLayer(item,mode==='preserve');
     renderLayers();
     return true;
   }
 
-  function selectRegion(rawItems:unknown[],rawNodes:unknown[],add:boolean,confirmed=false){
-    if(!confirmed&&!beforeSelectionChange(()=>selectRegion(rawItems,rawNodes,add,true)))return;
-    const nodes=rawNodes.map(n=>layer(n)),items=rawItems.map(n=>layer(n));
+  function selectRegion(ids:string[],add:boolean,confirmed=false){
+    if(!confirmed&&!beforeSelectionChange(()=>selectRegion(ids,add,true)))return;
+    const selected = new Set(ids);
+    const items = snapshot?.nodes.filter(item => selected.has(item.id)) ?? [];
     if(!items.length){if(!add&&layerSelection){layerSelection=null;selectedIds.clear();nodeMetadata=null;nodeReadGeneration++;renderNodeMetadata();setCaption('Выберите слой.');onSelectionCleared();renderLayers();}return;}
-    const byId=new Map(nodes.map(n=>[n.id,n]));
-    layerChildren=new Map();for(const n of nodes){const branch=layerChildren.get(n.parentId)??[];branch.push(n);layerChildren.set(n.parentId,branch);}
-    layerRoots=layerChildren.get(workspace.selectedScreen??'')??[];
     if(!add)selectedIds.clear();
-    for(const item of items){selectedIds.add(item.id);for(let p=byId.get(item.parentId);p;p=byId.get(p.parentId))layerExpanded.add(p.id);}
+    for(const item of items){selectedIds.add(item.id);for(const parent of ancestorsOf(item))layerExpanded.add(parent);}
     const item=items.at(-1);if(item){selectLayer(item,true);onLayerSelected();}
   }
   function clearCommands() {
@@ -587,7 +537,11 @@ export function createLayers({
   }
 
   return {
-    reset, clearCommands, discardDocument(doc:string){clearTimeout(metadataTimer);for(const map of [metadataDrafts,nodeOperations,nodeDeletions,nodeMoves,nodeMoveNotices])for(const key of map.keys())if(key.startsWith(doc+':'))map.delete(key);}, dispose(){lifetime.abort();drag.dispose();layerController?.abort();clearCommands();}, deleteNode, readSnapshot, isExpansionCurrent, applySnapshot, findLayer, selectFromCanvas,selectRegion,
+    reset, clearCommands, discardDocument(doc:string){clearTimeout(metadataTimer);for(const map of [metadataDrafts,nodeOperations,nodeDeletions,nodeMoves,nodeMoveNotices])for(const key of map.keys())if(key.startsWith(doc+':'))map.delete(key);}, dispose(){lifetime.abort();drag.dispose();clearCommands();}, deleteNode, readSnapshot, applySnapshot, findLayer, selectFromCanvas,selectRegion,
+    get sourceNodes() {
+      if (snapshot && snapshot.documentId === workspace.documentId && snapshot.screen === workspace.selectedScreen && snapshot.revision === workspace.revision)
+        return snapshot.nodes;
+    },
     selectById(id:string){const item=findLayer(id);if(!item)return;const select=()=>{selectLayer(item);if(item.childCount)void toggleLayer(item);renderLayers(id);};if(layerSelection?.id===id||beforeSelectionChange(select))select();},
     refreshMoveAvailability() { if (!canMove()) drag.cancel(); renderNodeOrder(); },
     setInteractiveNodes(ids:string[]) { interactiveNodes = new Set(ids); renderLayers(); },

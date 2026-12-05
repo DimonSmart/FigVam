@@ -228,8 +228,10 @@ public static class ComponentValidator
         errors.AddRange(ComponentPropertyBindings.Validate(model, profile));
         if (errors.Count == 0)
         {
-            errors.AddRange(TabControlDocument.ValidateTemplates(model with { Structure = structure }, profile));
-            errors.AddRange(ControlTemplateDocument.Validate(model with { Structure = structure }, profile));
+            var sourceNodes = new ComponentNodeIndex(structure.Nodes);
+            var templateModel = model with { Structure = structure };
+            errors.AddRange(TabControlDocument.ValidateTemplates(templateModel, profile, sourceNodes));
+            errors.AddRange(ControlTemplateDocument.Validate(templateModel, profile, sourceNodes));
         }
         return errors;
     }

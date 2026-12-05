@@ -1,6 +1,6 @@
 import { createAuthContext } from '../api/auth-client';
 import { createDocumentCreation } from '../features/home/document-creation';
-import { createApiClient, type ApiClient } from '../api/api-client';
+import { ApiError, createApiClient, type ApiClient } from '../api/api-client';
 import { createDocumentQueries } from '../api/document-queries';
 import { createAuthenticationView, createDocumentListView, createHomeNavigation, createUserAdmin, createMcpAccess, createScreenDiagnostics, createComponents, createPresence, createMembers, createScreenVariants, createDatasets, createDocumentHistory, createEditorShell } from '../features/home/index';
 import { createDocumentCollaboration } from '../features/collaboration/document-collaboration';
@@ -60,7 +60,7 @@ const requestRunner = createRequestRunner(sessionState, {
 function run(...args: Parameters<typeof requestRunner.run>) { return requestRunner.run(...args); }
 
 const previewChrome=createPreviewChrome(),canvasChrome=createCanvasChrome();
-const editorShell = createEditorShell({ canvasChrome, zoomIn:()=>canvasViewport.zoomIn(),zoomOut:()=>canvasViewport.zoomOut(),fitCanvas:()=>canvasViewport.fit(),actualSize:()=>canvasViewport.actualSize(),setGrid:next=>canvasViewport.setGrid(next),addGuide:axis=>canvasViewport.addGuide(axis), previewChrome, openPreview:()=>visualScreens.openPreview(), closePreview:()=>visualScreens.closePreview(), changePreviewTheme:theme=>visualScreens.changeTheme(theme), resetPreview:()=>visualScreens.resetPreview(), previewBack:()=>visualScreens.goBack(), retryRender:()=>visualScreens.retry(), beforePrototypeLeave: next => scenarios.requestLeave(next), addTool: kind => visualNodeEditor.addFromToolbar(kind), signOut: () => { void signOut(); }, createPage, document: documentShell, deletion: deletionView, renameDocument, deleteDocument, retryDeletion, createScreen, refreshPages: () => { void refreshPages(); } });
+const editorShell = createEditorShell({ canvasChrome, zoomIn:()=>canvasViewport.zoomIn(),zoomOut:()=>canvasViewport.zoomOut(),fitCanvas:()=>canvasViewport.fit(),actualSize:()=>canvasViewport.actualSize(),setGrid:next=>canvasViewport.setGrid(next),addGuide:axis=>canvasViewport.addGuide(axis), previewChrome, openPreview:()=>visualScreens.openPreview(), closePreview:()=>visualScreens.closePreview(), changePreviewTheme:theme=>visualScreens.changeTheme(theme), resetPreview:()=>visualScreens.resetPreview(), previewBack:()=>visualScreens.goBack(), retryRender:()=>{if(layers.sourceNodes)visualScreens.retry();else void loadSelectedScreen();}, beforePrototypeLeave: next => scenarios.requestLeave(next), addTool: kind => visualNodeEditor.addFromToolbar(kind), signOut: () => { void signOut(); }, createPage, document: documentShell, deletion: deletionView, renameDocument, deleteDocument, retryDeletion, createScreen, refreshPages: () => { void refreshPages(); } });
 const views = createApplicationViews();
 mountApplicationRoot(createElement(ApplicationShell, { shell: editorShell, views, model: shellState, actions: {
   createDocument: () => { void documentCreation.createDocument(); }, changeDocumentName: documentName => shellState.patch({ documentName }),
@@ -83,6 +83,11 @@ const pageSize = 20;
 let documentId: string | null = null;
 const selectionState = createWorkspaceSelection();
 const revisions = createDocumentRevisionState();
+let screenRead: AbortController | null = null;
+let pendingScreen: { signal: AbortSignal; nodes: Promise<NonNullable<typeof layers.sourceNodes>> } | null = null;
+function cancelScreenRead() {
+  screenRead?.abort(); screenRead = null; pendingScreen = null;
+}
 let statusDismissTimer: ReturnType<typeof setTimeout> | undefined;
 const request: ApiClient = createApiClient({
   auth,
@@ -190,7 +195,10 @@ function discardDocumentEdits(id: string) {
 function setDocumentRole(role: string) {
   const previous=getDocumentRole();
   if(previous===role||!documentId)return;
+  selectionState.cancelNavigation();
+  cancelScreenRead();
   documentShell.patch({role});
+  visualScreens.invalidateDocumentAccess();
   const id=documentId,epoch=sessionState.navigationEpoch;
   if(canEditDocument(previous)&&!canEditDocument(role)){
     discardDocumentEdits(documentId);
@@ -208,6 +216,7 @@ function setDocumentRole(role: string) {
   renderPages(); canvasViewport.render(); screenResize.render(); visualNodeEditor.refresh(); documentExport.render();
 }
 function closeInaccessibleDocument(status: number) {
+  cancelScreenRead();
   mcpAccess.reset();
   if(documentId)discardDocumentEdits(documentId);
   visualScreens.clearPropertyPreviews(); requestRunner.clearRetry();
@@ -237,6 +246,7 @@ function message(status = '', error = '') {
 }
 
 function clearSession() {
+  cancelScreenRead();
   editorShell.menu.publish(null);
   mcpAccess.reset();
   documentCreation.reset();
@@ -296,7 +306,8 @@ const documentHistory: ReturnType<typeof createDocumentHistory> = createDocument
 const layers: ReturnType<typeof createLayers> = createLayers({
   editLayerProperties:(id,properties)=>revisions.revision!==null&&visualNodeEditor.editBatch([{action:'set',nodeId:id,properties}],revisions.revision),
   deleteMultiple:ids=>{const model=visualScreens.designModel;if(!model)return false;const selected=new Set(ids);return visualNodeEditor.editBatch(ids.filter(id=>{for(let p=model.nodes.get(id)?.parentId;p;p=model.nodes.get(p)?.parentId)if(selected.has(p))return false;return true;}).map(nodeId=>({action:'delete',nodeId})),model.revision);},
-  model: views.layers, setMoveEnabled:layerMoveEnabled=>documentShell.patch({layerMoveEnabled}), element, request, refreshPages:synchronizeWorkspace, closeInaccessibleDocument, message,
+  model: views.layers, setMoveEnabled:layerMoveEnabled=>documentShell.patch({layerMoveEnabled}), element, request, closeInaccessibleDocument, message,
+  cachedSourceNodes: (id, screen, revision) => visualScreens.cachedSourceNodes(id, screen, revision),
   workspace: {
     isEditorVisible,
     get documentId() { return documentId; },
@@ -328,7 +339,7 @@ const scenarios: ReturnType<typeof createScenarios> = createScenarios({
   },
   findLayer: layers.findLayer,
   setInteractiveNodes: layers.setInteractiveNodes,
-  selectSource: layers.selectFromCanvas,
+  selectSource: id => { layers.selectFromCanvas(id); },
   reloadPages: (targetRevision, isCurrent) =>
     runSynchronization((signal,current)=>readPages(signal,0,targetRevision,()=>current()&&isCurrent())),
   findRole,
@@ -379,16 +390,62 @@ function selectPage(id: string) {
   }
   layers.onScreenContextChanged();
   selectionState.selectPage(id);
+  cancelScreenRead();
   diagnostics.reset(); scenarios.reset(); screenVariants.reset(); layers.reset();
-  renderPages(); renderScreens(); void refreshPages();
+  renderScreens(); void loadPageScreens(id);
 }
 function selectScreen(id: string) {
   if ((selectionState.selectedScreen !== id || layers.selection) && !scenarios.requestLeave(() => selectScreen(id))) return;
   if (selectionState.selectedScreen !== id) {
-    layers.onScreenContextChanged(); selectionState.selectScreen(id); diagnostics.reset(); scenarios.reset();
-    screenVariants.reset(); screenResize.render(); void refreshPages();
-  } else layers.clearSelection();
-  renderPages(); renderCanvas();
+    layers.onScreenContextChanged(); selectionState.selectScreen(id);
+    diagnostics.reset(); scenarios.reset(); layers.reset(); screenVariants.reset();
+    void loadSelectedScreen();
+  } else {
+    layers.clearSelection();
+    renderPages(); renderCanvas();
+  }
+}
+
+async function loadPageScreens(page: string) {
+  const id = documentId, revision = revisions.revision, signal = selectionState.navigationSignal;
+  if (!id || revision === null) return;
+  const current = () => !signal.aborted && id === documentId && revision === revisions.revision &&
+    page === selectionState.selectedPage && selectionState.loading;
+  try {
+    const empty = revisions.catalogRevision === revision && selectionState.pages.some(item => item.id === page && item.childCount === 0);
+    const screens = selectionState.cachedScreens(page, revision) ??
+      (empty ? [] : (await documentQueries.readScreens(id, page, signal, current, revision))?.items);
+    if (!current() || !screens) return;
+    selectionState.acceptPageScreens(page, revision, screens);
+    await loadSelectedScreen();
+  } catch (error) {
+    if (current()) reportNavigationFailure(error);
+  }
+}
+
+async function loadSelectedScreen() {
+  const { navigationSignal, selectedScreen: screen } = selectionState;
+  if (!screen) { renderScreens(); return; }
+  cancelScreenRead();
+  const controller = new AbortController();
+  screenRead = controller;
+  const signal = AbortSignal.any([controller.signal, navigationSignal]);
+  try {
+    await documentSync.readLocalScreen(signal, () => !layers.sourceNodes);
+  } catch (error) {
+    if (!signal.aborted) reportNavigationFailure(error);
+  } finally {
+    if (screenRead === controller) screenRead = null;
+  }
+}
+
+function reportNavigationFailure(error: unknown) {
+  if (aborted(error)) return;
+  if (error instanceof ApiError && (error.status === 403 || error.code === 'DOCUMENT_NOT_FOUND')) {
+    closeInaccessibleDocument(error.status);
+    return;
+  }
+  message('', errorMessage(error));
 }
 function renderScreens() {
   renderPages();
@@ -431,7 +488,8 @@ const canvasViewport: ReturnType<typeof createCanvasViewport> = createCanvasView
 const visualScreens: ReturnType<typeof createVisualScreens> = createVisualScreens({
   chrome:previewChrome,publishMode:active=>{if(previewChrome.getSnapshot().active!==active)flushSync(()=>previewChrome.patch({active}));},
   element, request, closeInaccessibleDocument, onDesignChange: () => {canvasNodes.sync();visualNodeEditor.refresh();},
-  getContext: () => ({ documentId, revision: revisions.revision, screen: selectionState.activeScreen,
+  getContext: () => ({ documentId, revision: revisions.revision, navigationEpoch: sessionState.navigationEpoch, screen: selectionState.activeScreen,
+    sourceNodes: layers.sourceNodes ?? (!pendingScreen?.signal.aborted ? pendingScreen ?? undefined : undefined),
     selection: layers.selection, selectedIds:layers.selectedIds,tokens: tokens.items, styles: styles.items, variantId: screenVariants.selectedVariantId })
 });
 const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisualNodeEditor({
@@ -447,9 +505,9 @@ const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisual
     let synced = false;
     await runSynchronization(async (signal,current)=>{
       const active=()=>current()&&isCurrent();
-      synced = (!resourcesChanged && revisions.revision !== null && newRevision === revisions.revision + 1
-        ? await readNodeEditRevision(signal,newRevision,active,reveal,selection,resourcesChanged)
-        : await readPages(signal,0,null,active,reveal,selection))===true;
+      if (!resourcesChanged && revisions.revision !== null && newRevision === revisions.revision + 1)
+        synced = await readNodeEditRevision(signal,newRevision,active,reveal,selection,resourcesChanged) === true;
+      if (!synced && active()) synced = await readPages(signal,0,null,active,reveal,selection) === true;
     });
     return synced;
   }
@@ -457,8 +515,8 @@ const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisual
 const canvasNodes: ReturnType<typeof createCanvasNodeEditor> = createCanvasNodeEditor({
   element, getContext: () => ({ documentRole: getDocumentRole(), revision: revisions.revision, selection: layers.selection,selectedIds:layers.selectedIds }),
   getModel: () => visualScreens.designModel, getScale: () => canvasViewport.scale,getGrid:()=>canvasViewport.grid,
-  selectLayer: (node,_nodes,mode)=>{const source=visualScreens.designSourceNodes;const item=source.find(n=>n.id===node.id);return item?layers.selectFromCanvas(item,source,false,mode):false;},
-  selectRegion:(items,_nodes,add)=>{const source=visualScreens.designSourceNodes, ids=new Set(items.map(n=>n.id));layers.selectRegion(source.filter(n=>ids.has(n.id)),source,add);}, editGeometry: visualNodeEditor.editGeometry,
+  selectLayer: (node,_nodes,mode)=>layers.selectFromCanvas(node.id,mode),
+  selectRegion:(items,_nodes,add)=>layers.selectRegion(items.map(node=>node.id),add), editGeometry: visualNodeEditor.editGeometry,
   editBatch: (operations,revision,settle)=>visualNodeEditor.editBatch(operations.map(op=>op.action==='set'&&screenVariants.selectedVariantId&&selectionState.selectedScreen?{...op,screenId:selectionState.selectedScreen,variantId:screenVariants.selectedVariantId}:op),revision,settle),
   isEditPending: () => visualNodeEditor.editPending,previewSplit:visualScreens.setDesignSplitPreview,
   setHint:hint=>canvasChrome.patch({hint}),deleteSelected:layers.deleteNode
@@ -480,15 +538,36 @@ function renderRevision() {
   documentExport.render();
 }
 
+function applyLayerSnapshot(snapshot: Parameters<typeof layers.applySnapshot>[0],
+  selection: Parameters<typeof layers.applySnapshot>[1]) {
+  if (snapshot.screen) visualScreens.rememberSourceNodes(snapshot.documentId, snapshot.screen, snapshot.revision, snapshot.nodes);
+  layers.applySnapshot(snapshot, selection);
+}
+
 const documentSync = createDocumentSync({
-  context: () => ({ documentId, screen: selectionState.selectedScreen, page: selectionState.selectedPage, navigationEpoch: sessionState.navigationEpoch, revision: revisions.revision, catalogRevision: revisions.catalogRevision }),
+  context: () => ({ documentId, screen: selectionState.selectedScreen, page: selectionState.selectedPage, navigationEpoch: sessionState.navigationEpoch,
+    selectionSignal: selectionState.navigationSignal, revision: revisions.revision, catalogRevision: revisions.catalogRevision }),
   shouldReportFailure: signal => signal === sessionState.pending?.signal,
   queries: documentQueries, layers, tokens, styles,
+  startScreen(snapshot, signal) {
+    const nodes = snapshot.then(result => result.nodes);
+    void nodes.catch(() => {});
+    pendingScreen = { signal, nodes };
+    renderScreens();
+    void screenVariants.load();
+    diagnostics.refresh();
+    scenarios.refresh(selectionState.selectedScreen);
+  },
+  applyScreen(snapshot) {
+    pendingScreen = null;
+    applyLayerSnapshot(snapshot, null);
+  },
   applyNodeEdit(newRevision, screen, layerSnapshot, usages, selectionChange, resourcesChanged = false) {
+    cancelScreenRead();
     const selection = selectionAfterCommand(selectionChange);
     revisions.confirmNodeEdit(newRevision);
     tokens.applySelectedUsages(usages);
-    layers.applySnapshot(layerSnapshot, selection);
+    applyLayerSnapshot(layerSnapshot, selection);
     renderCanvas(!resourcesChanged);
     void screenVariants.load();
     scenarios.retainAfterNodeEdit(screen);
@@ -496,16 +575,17 @@ const documentSync = createDocumentSync({
     renderRevision();
   },
   applyStructure(structure, layerSnapshot, tokenSnapshot, styleSnapshot, name, selectionChange) {
+    cancelScreenRead();
     const { revision: nextRevision, selection: { screen } } = structure;
     const selection = selectionAfterCommand(selectionChange);
     const { pagesChanged, screensChanged } = selectionState.accept(structure, () => layers.reset());
     revisions.confirmStructure(nextRevision);
     tokens.apply(tokenSnapshot);
     styles.apply(styleSnapshot);
+    applyLayerSnapshot(layerSnapshot, selection);
     if (pagesChanged) renderPages();
     if (screensChanged || pagesChanged) renderScreens();
     else renderCanvas();
-    layers.applySnapshot(layerSnapshot, selection);
     const renameState=documentShell.getSnapshot();
     documentShell.patch({title:name,...(!renameState.renameBusy&&!renameState.renameRetry&&renameState.renameName===renameState.title?{renameName:name}:{})});
     document.title = `${name} — FigVam`;
@@ -607,6 +687,7 @@ const workspaceNavigation = createWorkspaceNavigation({
   deletingId:()=>documentMutations.deletingId,
   replaceCatalogRoute:()=>history.replaceState(null,'','/'),
   transition:id=>{
+    cancelScreenRead();
     presence.stop(); advanceNavigation(); diagnostics.reset(); scenarios.reset(); members.reset(); documentExport.reset();
     stopLive();
     if(id!==null){resetDocumentRename();shellState.patch({view:'none'});document.title='FigVam — открытие документа';}

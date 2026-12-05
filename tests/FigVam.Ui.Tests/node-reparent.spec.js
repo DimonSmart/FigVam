@@ -38,8 +38,8 @@ async function setup(page, request, { role = 'Owner', paged = false } = {}) {
   if (paged) for (let i = 0; i < 101; i++) add(folder, `Filler ${i}`);
   const target = add(folder, 'Destination', true), existingChild = add(target, 'Existing child');
   add(anotherScreen, 'Other screen container', true);
-  const reads = [], calls = [];
-  const item = (id, parentId) => ({ ...nodes.get(id), parentId, childCount: children.get(id).length });
+  const calls = [];
+  const item = (id, parentId) => ({ ...nodes.get(id), type: 'node', parentId, childCount: children.get(id).length });
   const descendants = parent => children.get(parent).flatMap(id => [item(id, parent), ...descendants(id)]);
   function read(route, items) {
     const params = new URL(route.request().url()).searchParams;
@@ -48,22 +48,29 @@ async function setup(page, request, { role = 'Owner', paged = false } = {}) {
       documentId: doc, revision: Number(params.get('revision') ?? 3), offset, limit, total: items.length, items: items.slice(offset, offset + limit)
     } });
   }
-  await page.route('**/children/*?*', route => {
-    const parent = new URL(route.request().url()).pathname.split('/').at(-1);
-    return read(route, (children.get(parent) ?? []).map(id => item(id, parent)));
+  await page.route('**/nodes?*', route => {
+    const target = new URL(route.request().url()).searchParams.get('screenId');
+    return read(route, children.has(target) ? descendants(target) : []);
   });
   await page.route('**/nodes/*?*', route => {
     const id = new URL(route.request().url()).pathname.split('/').at(-1);
     return read(route, nodes.has(id) ? [nodes.get(id)] : []);
   });
-  function move(nodeId, expectedParentId, targetParentId, position) {
+  let revision = 3;
+  async function advance() {
+    const response = await request.post(`${base}/commands/add-page`, { headers, data: { commandId: randomUUID(), pageId: randomUUID() } });
+    expect(response.ok()).toBeTruthy();
+    revision = (await response.json()).revision;
+  }
+  async function move(nodeId, expectedParentId, targetParentId, position) {
     const oldChildren = children.get(expectedParentId);
     oldChildren.splice(oldChildren.indexOf(nodeId), 1);
     children.get(targetParentId).splice(position, 0, nodeId);
+    await advance();
   }
-  let answer = (route, body) => { move(body.nodeId, body.expectedParentId, body.targetParentId, body.position); return ack(route, body); };
+  let answer = async (route, body) => { await move(body.nodeId, body.expectedParentId, body.targetParentId, body.position); return ack(route, body); };
   function ack(route, body) {
-    return route.fulfill({ json: { status: 'ACCEPTED', documentId: doc, commandId: body.commandId, revision: 4, pageId:null, screenId:null, nodeId:body.nodeId, versionId:null, affectedIds:[body.nodeId] } });
+    return route.fulfill({ json: { status: 'ACCEPTED', documentId: doc, commandId: body.commandId, revision, pageId:null, screenId:null, nodeId:body.nodeId, versionId:null, affectedIds:[body.nodeId] } });
   }
   await page.route('**/commands/move-node', route => {
     calls.push(route.request().postData());
@@ -75,7 +82,7 @@ async function setup(page, request, { role = 'Owner', paged = false } = {}) {
   await expect(page.locator('#screens button.screen-select')).toHaveCount(2);
   await page.locator('#screens button.screen-select').first().click();
   await expect(layer(page, source)).toBeVisible();
-  return { calls, reads, source, target, folder, descendant, leaf, existingChild, screen, anotherScreen, children, move, ack,
+  return { calls, source, target, folder, descendant, leaf, existingChild, screen, anotherScreen, children, move, advance, ack,
     answer: fn => { answer = fn; } };
 }
 
@@ -130,8 +137,8 @@ test('drag opens a collapsed paginated folder and moves a subtree back to the sc
 test('refreshes the layer tree after parent conflict and concurrent deletion', async ({ page, request }) => {
   const f = await setup(page, request);
   await selectLayer(page, f.source);
-  f.answer(route => {
-    f.move(f.source, f.screen, f.folder, 0);
+  f.answer(async route => {
+    await f.move(f.source, f.screen, f.folder, 0);
     return route.fulfill({ status: 409, json: { code: 'INVALID_LAYOUT_CONTEXT' } });
   });
   await submit(page, f);
@@ -140,8 +147,9 @@ test('refreshes the layer tree after parent conflict and concurrent deletion', a
   if (await layer(page, f.folder).getAttribute('aria-expanded') === 'false') await layer(page, f.folder).locator(':scope > .layer-label').click();
   await expect(layer(page, f.source)).toBeVisible();
   await selectLayer(page, f.source);
-  f.answer(route => {
+  f.answer(async route => {
     f.children.get(f.folder).splice(0, 1);
+    await f.advance();
     return route.fulfill({ status: 404, json: { code: 'NODE_NOT_FOUND' } });
   });
   await submit(page, f, f.screen);
@@ -155,6 +163,7 @@ test('cancels an active gesture when a refreshed snapshot removes its source', a
   await startLayerDrag(page, f.source);
   await hoverLayer(page, f.folder);
   f.children.get(f.screen).shift();
+  await f.advance();
   // Programmatic refresh avoids ending the physical pointer gesture first.
   await page.getByRole('button', { name: 'Обновить страницы' }).evaluate(button => button.click());
   await expect(layer(page, f.source)).toHaveCount(0);
@@ -170,7 +179,7 @@ test('retries the exact serialized request after losing the response and prevent
     if (f.calls.length === 1) {
       entered.resolve();
       await release.promise;
-      f.move(body.nodeId, body.expectedParentId, body.targetParentId, body.position);
+      await f.move(body.nodeId, body.expectedParentId, body.targetParentId, body.position);
       return route.abort();
     }
     return f.ack(route, body);

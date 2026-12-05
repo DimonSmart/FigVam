@@ -91,8 +91,7 @@ public sealed class DocumentScreenVariantQueries(IDocumentAuthorization authoriz
         if (offset < 0 || limit is < 1 or > 100) return new("INVALID_QUERY");
         var read = await reader.ReadAsync(documentId, revision, ct);
         if (read.State is not { } state) return new(read.Code);
-        var screen = state.Document.Screens.FirstOrDefault(s => s.Id == screenId);
-        if (screen is null) return new("SCREEN_NOT_FOUND");
+        if (!read.Model!.ScreensById.TryGetValue(screenId, out var screen)) return new("SCREEN_NOT_FOUND");
         var items = screen.Variants.Where(v => variantId is null || v.Id == variantId).ToArray();
         if (variantId is not null && items.Length == 0) return new("SCREEN_VARIANT_NOT_FOUND");
         return new("OK", new(documentId, state.Revision, screenId, items.Skip(offset).Take(limit).ToArray(), offset, limit, items.Length));

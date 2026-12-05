@@ -393,7 +393,7 @@ test('scroll containers expose overflow in Design and keep nested native scrolli
   await add(vertical, frame, 'Frame', {...geometry(20, 75, 100, 50), overflow: option('ScrollVertical'), scrollbarVisibility: option('Hidden')});
   await add(far, vertical, 'Button', geometry(0, 125, 80, 30));
   await add(horizontal, frame, 'Frame', {...geometry(20, 240, 100, 60), overflow: option('ScrollHorizontal'), scrollbarVisibility: option('Always')});
-  await add(right, horizontal, 'Button', geometry(220, 0, 80, 30));
+  await add(right, horizontal, 'Button', geometry(220, 100, 80, 30));
   await command('set-node-properties', {nodeId: child, properties: {x: number(260), y: number(240)}});
   const original = await layout();
   const document = async () => {
@@ -453,6 +453,12 @@ test('scroll containers expose overflow in Design and keep nested native scrolli
   await page.mouse.move(q.x + 10, q.y + 10);
   await page.mouse.wheel(120, 0);
   await expect.poll(() => bottom.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  await expect(bottom).toHaveJSProperty('scrollTop', 0);
+  const attemptedScrollTop = await bottom.evaluate(el => {
+    el.scrollTop = 20;
+    return el.scrollTop;
+  });
+  expect(attemptedScrollTop).toBeGreaterThan(0);
   await expect(bottom).toHaveJSProperty('scrollTop', 0);
   await expect(preview.locator(visual(right) + ' > .visual-surface')).not.toHaveAttribute('inert', '');
   await page.getByRole('button', { name: 'Вернуться в Design', exact: true }).click();

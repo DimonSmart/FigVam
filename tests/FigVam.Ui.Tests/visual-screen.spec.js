@@ -363,7 +363,14 @@ test('Design and Preview use the server bounds, clipping, typed styling and loca
 });
 
 test('paginates both snapshots, discards a delayed screen, and reports a failed asset read', async ({ page, request }) => {
-  const { base, documentId, screen, label, otherLabel, assetId, command } = await seed(request, true);
+  const { base, documentId, screen, label, otherLabel, assetId, command, read } = await seed(request, true);
+  const additionalNodes = Array.from({ length: 100 }, () => randomUUID());
+  await command('edit-nodes', {
+    expectedRevision: (await read('pages')).revision,
+    operations: additionalNodes.map(nodeId => ({
+      action: 'add', nodeId, parentId: screen, kind: 'Text', properties: { visible: flag(false) }
+    }))
+  });
   let release, entered;
   const gate = new Promise(resolve => { release = resolve; });
   const delayed = new Promise(resolve => { entered = resolve; });
@@ -380,8 +387,7 @@ test('paginates both snapshots, discards a delayed screen, and reports a failed 
       entered();
       await gate;
     }
-    url.searchParams.set('limit', '1');
-    await route.continue({ url: url.href }).catch(() => {});
+    await route.continue().catch(() => {});
   });
   await openScreen(page, documentId);
   await delayed;
@@ -392,8 +398,9 @@ test('paginates both snapshots, discards a delayed screen, and reports a failed 
   await expect(canvas.locator(visual(label))).toHaveCount(0);
   await page.locator('#screens button.screen-select').first().click();
   await expect(canvas.locator(visual(label))).toHaveText(plainText);
-  expect(offsets.nodes).toContain(1);
-  expect(offsets.layout).toContain(1);
+  expect(offsets.nodes.some(offset => offset > 0)).toBe(true);
+  expect(offsets.layout.some(offset => offset > 0)).toBe(true);
+  await expect(canvas.locator(visual(additionalNodes.at(-1)))).toBeAttached();
   await expect(page.locator('#design-render-diagnostics')).toContainText('Не удалось загрузить изображение');
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const liveText = page.locator(`#preview-viewport ${visual(label)}`);

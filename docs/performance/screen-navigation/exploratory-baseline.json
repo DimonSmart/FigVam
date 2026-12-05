@@ -1,0 +1,132 @@
+{
+  "scenario": "warm switch, 20 text nodes per screen",
+  "samples": [
+    {
+      "elapsedMs": 270.46289999999954,
+      "requests": 9
+    },
+    {
+      "elapsedMs": 215.3809000000001,
+      "requests": 9
+    },
+    {
+      "elapsedMs": 203.66200000000026,
+      "requests": 6
+    },
+    {
+      "elapsedMs": 293.3618000000006,
+      "requests": 10
+    },
+    {
+      "elapsedMs": 191.33749999999964,
+      "requests": 7
+    },
+    {
+      "elapsedMs": 178.4419999999991,
+      "requests": 7
+    },
+    {
+      "elapsedMs": 174.0031999999992,
+      "requests": 7
+    },
+    {
+      "elapsedMs": 158.3173999999999,
+      "requests": 6
+    },
+    {
+      "elapsedMs": 280.4812000000002,
+      "requests": 9
+    },
+    {
+      "elapsedMs": 172.1918000000005,
+      "requests": 8
+    },
+    {
+      "elapsedMs": 186.09610000000066,
+      "requests": 10
+    },
+    {
+      "elapsedMs": 189.04080000000067,
+      "requests": 9
+    },
+    {
+      "elapsedMs": 184.9359000000004,
+      "requests": 8
+    },
+    {
+      "elapsedMs": 218.83679999999913,
+      "requests": 8
+    },
+    {
+      "elapsedMs": 189.1295999999984,
+      "requests": 9
+    },
+    {
+      "elapsedMs": 157.4301000000014,
+      "requests": 8
+    },
+    {
+      "elapsedMs": 170.85769999999866,
+      "requests": 11
+    },
+    {
+      "elapsedMs": 184.89400000000023,
+      "requests": 10
+    },
+    {
+      "elapsedMs": 189.19930000000022,
+      "requests": 8
+    },
+    {
+      "elapsedMs": 159.04930000000058,
+      "requests": 11
+    },
+    {
+      "elapsedMs": 183.49049999999988,
+      "requests": 8
+    },
+    {
+      "elapsedMs": 174.41959999999926,
+      "requests": 12
+    },
+    {
+      "elapsedMs": 165.95869999999923,
+      "requests": 10
+    },
+    {
+      "elapsedMs": 141.77940000000126,
+      "requests": 9
+    },
+    {
+      "elapsedMs": 165.71960000000036,
+      "requests": 8
+    },
+    {
+      "elapsedMs": 181.42389999999978,
+      "requests": 9
+    },
+    {
+      "elapsedMs": 172.48090000000047,
+      "requests": 10
+    },
+    {
+      "elapsedMs": 155.97750000000087,
+      "requests": 9
+    },
+    {
+      "elapsedMs": 154.52119999999923,
+      "requests": 10
+    },
+    {
+      "elapsedMs": 172.02819999999883,
+      "requests": 10
+    }
+  ],
+  "summary": {
+    "min": 141.77940000000126,
+    "mean": 187.83032666666662,
+    "p50": 179.93294999999944,
+    "p95": 280.4812000000002,
+    "max": 293.3618000000006
+  }
+}

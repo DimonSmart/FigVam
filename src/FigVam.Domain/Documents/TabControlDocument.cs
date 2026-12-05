@@ -238,7 +238,8 @@ public static class TabControlDocument
                 if (tab?.HeaderTemplate is { } custom) yield return custom.DefinitionId;
     }
 
-    internal static IReadOnlyList<ComponentDiagnostic> ValidateTemplates(ComponentModel model, INodeProfile profile)
+    internal static IReadOnlyList<ComponentDiagnostic> ValidateTemplates(ComponentModel model, INodeProfile profile,
+        ComponentNodeIndex sourceNodes)
     {
         var errors = new List<ComponentDiagnostic>();
         foreach (var node in model.Structure.Nodes.Where(n => n.TabControl is not null))
@@ -273,7 +274,7 @@ public static class TabControlDocument
                             (enabled ? ControlVisualState.Default : ControlVisualState.Disabled);
                         ControlTemplateResolver.Resolve(model, assignment,
                             TabControlSelection.HeaderContext(item with { Enabled = enabled }, index, selected ? item.ContentNodeId : null),
-                            userValues, flags, profile);
+                            userValues, flags, profile, sourceNodes);
                     }
                 }
                 catch (InvalidOperationException e)
