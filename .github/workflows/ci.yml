@@ -3,6 +3,8 @@ name: CI
 on:
   workflow_dispatch:
   push:
+    branches:
+      - ci/button-content-slots-verify
     tags:
       - 'v*'
 
