@@ -77,12 +77,12 @@ p { line-height: 1.6; }
 .visual-node[data-semantic-role=Image] > .visual-surface { display: block; }
 
 .visual-node[data-control] > .visual-surface { box-sizing: border-box; accent-color: var(--figvam-active-color, #2f57bf); }
-.preview-screen .visual-node[data-control] > .visual-surface:hover,
-.visual-node[data-control] > .visual-surface[data-design-state=Hover] { background-color: var(--figvam-hover-bg, rgba(47,87,191,.08)) !important; }
-.preview-screen .visual-node[data-control] > .visual-surface:active,
-.visual-node[data-control] > .visual-surface[data-design-state=Pressed] { background-color: var(--figvam-pressed-bg, rgba(47,87,191,.14)) !important; }
-.preview-screen .visual-node[data-control] > .visual-surface:focus-visible,
-.visual-node[data-control] > .visual-surface[data-design-state=Focused] { outline: var(--figvam-focus-width, 2px) solid var(--figvam-focus-color, var(--ui-focus)); outline-offset: calc(-1 * var(--figvam-focus-width, 2px)); }
+:root:not([data-render-status]) .preview-screen .visual-node[data-control] > .visual-surface:hover:not(:disabled):not([data-disabled]),
+.visual-node[data-control] > .visual-surface[data-design-state~=Hover]:not(:disabled):not([data-disabled]) { background-color: var(--figvam-hover-bg, rgba(47,87,191,.08)) !important; }
+:root:not([data-render-status]) .preview-screen .visual-node[data-control] > .visual-surface:active:not(:disabled):not([data-disabled]),
+.visual-node[data-control] > .visual-surface[data-design-state~=Pressed]:not(:disabled):not([data-disabled]) { background-color: var(--figvam-pressed-bg, rgba(47,87,191,.14)) !important; }
+:root:not([data-render-status]) .preview-screen .visual-node[data-control] > .visual-surface:focus-visible:not(:disabled):not([data-disabled]),
+.visual-node[data-control] > .visual-surface[data-design-state~=Focused]:not(:disabled):not([data-disabled]) { outline: var(--figvam-focus-width, 2px) solid var(--figvam-focus-color, var(--ui-focus)); outline-offset: calc(-1 * var(--figvam-focus-width, 2px)); }
 .visual-node[data-control] > .visual-surface[data-invalid=true],
 .visual-node[data-control] > .visual-surface[data-design-state=Invalid] { border-color: var(--figvam-invalid-color, #be3737) !important; }
 .visual-node[data-control] > .visual-surface[data-design-state=Disabled] { opacity: .55; }

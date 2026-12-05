@@ -16,7 +16,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
     IDocumentPreviewFactory previews, IDocumentStateReader reader, INodeProfile profile, HeadlessPreviewCapture capture)
 {
     [McpServerTool(Name = "simulate_preview", ReadOnly = true),
-     Description("Replay up to 128 events on an isolated Preview. Click, Change and Submit target controls; optional role ClickSurface, Increment, Decrement, ValueEditor or Header addresses functional parts (Header requires tabId). Hover, Pressed, Focused, Default or SetState set transient part states. SetState takes a comma-separated flag list in value. Empty events discovers functional parts. Returns trace, values, availability and diagnostics. includeImage renders the final state. Does not modify the document; password values are not returned.")]
+     Description("Replay up to 128 events on an isolated Preview. Click, Change and Submit target controls; optional role ClickSurface, Increment, Decrement, ValueEditor or Header addresses functional parts (Header requires tabId). Hover, Pressed, Focused, Default or SetState set transient part states without actions. Omit role for Button (equivalent to ClickSurface). SetState takes a comma-separated flag list in value. Empty events discovers functional parts. Returns trace, values, availability and diagnostics. includeImage renders the final state. Does not modify the document; password values are not returned.")]
     public async Task<CallToolResult> SimulatePreview(Guid screenId, IReadOnlyList<McpPreviewEvent> events,
         string theme = "Light", bool includeImage = false, long? revision = null, CancellationToken ct = default)
     {
@@ -44,7 +44,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         var steps = new List<object>();
         var diagnostics = new List<object>();
         bool failed = false;
-        var partStates = new Dictionary<(Guid NodeId, string Role, Guid? TabId), ControlPartStateOverride>();
+        var partStates = new Dictionary<(Guid NodeId, string? Role, Guid? TabId), ControlPartStateOverride>();
 
         foreach (var interaction in events)
         {
@@ -57,14 +57,11 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 IReadOnlyList<PreviewScenario> scenarios = [];
                 if (interaction.Event is "Hover" or "Pressed" or "Focused" or "Default" or "SetState")
                 {
-                    if (interaction.Role is not { } role)
-                        throw new PreviewInteractionException("CONTROL_ROLE_REQUIRED", "A transient visual state requires a functional role.");
                     var requested = interaction.Event == "SetState" ? interaction.Value ?? "" : interaction.Event;
-                    var address = new ControlPartStateOverride(interaction.NodeId, role, requested, interaction.TabId);
+                    var address = new ControlPartStateOverride(interaction.NodeId, interaction.Role, requested, interaction.TabId);
                     if (!address.TryFlags(out var flags) || interaction.Event != "SetState" && interaction.Value is not null)
                         throw new PreviewInteractionException("INVALID_PART_STATE", "Only Default, Hover, Pressed and Focused are supported.");
-                    var part = projection.RequirePart(interaction.NodeId, role, interaction.TabId, flags != ControlVisualState.Default);
-                    address = address with { TabId = part.TabHeader?.TabId };
+                    address = projection.ResolveState(address);
                     var key = (address.NodeId, address.Role, address.TabId);
                     if (address.Flags == ControlVisualState.Default) partStates.Remove(key);
                     else partStates[key] = address;
@@ -149,6 +146,15 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 if (next.Selection.ScreenId != before || !next.Overlays.SequenceEqual(session.Overlays) ||
                     scenarios.SelectMany(s => s.Actions).Any(a => a is ResetPreview))
                     partStates.Clear();
+                if (!ReferenceEquals(next, session) && partStates.Count > 0)
+                {
+                    var updated = PreviewRuntimeProjection.Create(state.Document, selected, next, partStates.Values.ToArray());
+                    foreach (var (key, address) in partStates.ToArray())
+                    {
+                        try { updated.ResolveState(address); }
+                        catch (PreviewInteractionException) { partStates.Remove(key); }
+                    }
+                }
                 session = next;
                 steps.Add(new { interaction.NodeId, interaction.Event, interaction.Role, interaction.TabId, status = "Completed", screenIdBefore = before,
                     screenIdAfter = session.Selection.ScreenId, scenarioIds = scenarios.Select(s => s.Id).ToArray(),
@@ -251,7 +257,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         {
             var enabled = node.Properties.GetValueOrDefault("enabled") is not NodeBooleanValue { Value: false };
             var state = enabled ? states.LastOrDefault(s => s.NodeId == node.Id && s.Role == "ClickSurface")?.Flags ?? ControlVisualState.Default : ControlVisualState.Disabled;
-            return new { nodeId = node.Id, role = "ClickSurface", enabled, state = state.ToString(), actions = ActionsForRole("ClickSurface") };
+            return new { nodeId = node.Id, role = "ClickSurface", roleOptional = true, enabled, state = state.ToString(), actions = ActionsForRole("ClickSurface") };
         }
         var header = node.TabHeader!;
         var headerState = states.LastOrDefault(s => s.NodeId == header.ControlId && s.Role == "Header" && s.TabId == header.TabId)?.Flags ?? ControlVisualState.Default;

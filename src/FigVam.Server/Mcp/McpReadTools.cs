@@ -37,6 +37,13 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         return new CallToolResult { Content = [new TextContentBlock { Text = value.GetRawText() }], StructuredContent = value, IsError = failed };
     }
 
+    internal static CallToolResult StateError(SemanticStateDiagnostic diagnostic)
+    {
+        var data = JsonSerializer.SerializeToElement(new { status = "REJECTED", diagnostic.Code,
+            diagnostic.NodeId, diagnostic.Role, diagnostic.TabId, diagnostic.Message }, ResponseOptions);
+        return new CallToolResult { IsError = true, StructuredContent = data, Content = [new TextContentBlock { Text = data.GetRawText() }] };
+    }
+
     private async Task<CallToolResult> Read(StructureQuery query, CancellationToken ct)
     {
         var r = await queries.QueryAsync(Grant.DocumentId, query, Actor, ct);
@@ -106,6 +113,11 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         if (template is not null)
         {
             response["controlTemplate"] = JsonSerializer.SerializeToNode(template, ResponseOptions);
+            var metadata = response["controlTemplate"]!.AsObject();
+            metadata["primaryVisualRole"] = template.PrimaryVisualRole;
+            metadata["roleOptional"] = template.PrimaryVisualRole is not null;
+            metadata["transientStates"] = JsonSerializer.SerializeToNode(new[] { "Default", "Hover", "Pressed", "Focused" });
+            if (template.Parts.Any(p => p.Name == "Header")) metadata["headerRequiresTabId"] = true;
             response["functionalActions"] = JsonSerializer.SerializeToNode(template.Parts.ToDictionary(
                 part => part.Name, part => McpPreviewTools.ActionsForRole(part.Name)), ResponseOptions);
         }
@@ -182,7 +194,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         return Result(r.Code, r.Response);
     }
 
-    [McpServerTool(Name = "get_screen_layout"), Description("Read computed bounds, projected functional parts and diagnostics for Light (default) or Dark. preview=true or runtime overrides use the full Preview projection. partStates addresses transient states by nodeId, role and tabId; raw state-key maps remain supported.")]
+    [McpServerTool(Name = "get_screen_layout"), Description("Read computed bounds, projected functional parts and diagnostics for Light (default) or Dark. preview=true or runtime overrides use the full Preview projection. partStates addresses transient states by nodeId, optional role for Button (ClickSurface), and tabId for Header; raw state-key maps remain supported.")]
     public async Task<CallToolResult> GetScreenLayout(Guid screenId, int offset = 0, int limit = 50, long? revision = null, string theme = "Light", Dictionary<Guid, double>? numericValues = null,
         Dictionary<Guid, ControlVisualState>? controlPartStates = null, CancellationToken ct = default,
         Dictionary<Guid, Guid?>? tabSelections = null, Dictionary<Guid, ControlVisualState>? tabHeaderStates = null,
@@ -204,6 +216,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
                 NumericValues = numericValues, ControlPartStates = controlPartStates,
                 TabSelections = tabSelections, TabHeaderStates = tabHeaderStates, SemanticPartStates = partStates
             }, Actor, ct);
+        if (r.StateDiagnostic is { } diagnostic) return StateError(diagnostic);
         if (r.Response is null) return Result(r.Code, null);
         var response = JsonSerializer.SerializeToNode(r.Response, ResponseOptions)!.AsObject();
         response["theme"] = theme;

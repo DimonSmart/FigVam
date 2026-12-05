@@ -4,7 +4,7 @@ using FigVam.Domain.Documents;
 
 namespace FigVam.Server.Mcp;
 
-public sealed record ScreenCaptureResult(string Code, byte[]? Png = null, int Width = 0, int Height = 0, string? Theme = null)
+public sealed record ScreenCaptureResult(string Code, byte[]? Png = null, int Width = 0, int Height = 0, string? Theme = null, SemanticStateDiagnostic? StateDiagnostic = null)
 {
     public const int MaxPngBytes = DocumentAssetValidator.MaxAssetBytes;
 

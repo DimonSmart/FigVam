@@ -76,7 +76,8 @@ public sealed record ScreenLayoutResponse(Guid DocumentId, long Revision, Guid S
     IReadOnlyList<LayoutBox> Boxes, IReadOnlyList<LayoutDiagnostic> Diagnostics, int Offset, int Limit, int Total,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ScreenLayoutOverride>? Overrides = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<StructureItem>? RenderNodes = null);
-public sealed record ScreenLayoutQueryResult(string Code, ScreenLayoutResponse? Response = null);
+public sealed record SemanticStateDiagnostic(string Code, Guid NodeId, string? Role, Guid? TabId, string Message);
+public sealed record ScreenLayoutQueryResult(string Code, ScreenLayoutResponse? Response = null, SemanticStateDiagnostic? StateDiagnostic = null);
 
 public interface IDocumentStructureQueries
 {
@@ -116,7 +117,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         var result = await layoutCache.GetOrCalculate(documentId, state.Revision, query,
             () => CalculateScreenLayout(state.Document, read.Model!.ScreensById.GetValueOrDefault(query.ScreenId), query))
             .WaitAsync(cancellationToken);
-        return new(result.Code, result.Layout?.Page(documentId, state.Revision, query));
+        return new(result.Code, result.Layout?.Page(documentId, state.Revision, query), result.StateDiagnostic);
     }
 
     private ScreenLayoutCalculation CalculateScreenLayout(DocumentStructure document, ScreenStructure? screen, ScreenLayoutQuery query)
@@ -136,10 +137,38 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         }
         IReadOnlyDictionary<Guid, NodeStructure>? renderNodes = null;
         Dictionary<Guid, Guid>? renderParents = null;
-        if (query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button") || query.SemanticPartStates?.Any(s => s.Role == "ClickSurface") == true)
+        if (query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button") || query.SemanticPartStates is { Count: > 0 })
         {
+            var semantic = query.SemanticPartStates;
+            Dictionary<(Guid ControlId, Guid SourceTabId), Guid>? aliases = semantic is { Count: > 0 } ? new() : null;
             var projected = PreviewTreeProjection.Expand(document, query.ScreenId, profile, query.DatasetId, query.Theme, diagnostics,
-                query.TabSelections, query.TabHeaderStates, expandComponents: query.Viewport is not null, numericValues: query.NumericValues, controlPartStates: query.ControlPartStates, semanticPartStates: query.SemanticPartStates);
+                query.TabSelections, query.TabHeaderStates, expandComponents: query.Viewport is not null, numericValues: query.NumericValues, controlPartStates: query.ControlPartStates, semanticPartStates: semantic, tabAliases: aliases);
+            if (semantic is { Count: > 0 })
+            {
+                if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT")) return new("PREVIEW_EXPANSION_LIMIT");
+                var projection = PreviewRuntimeProjection.FromProjected(projected, query.ScreenId, tabAliases: aliases);
+                var canonical = new Dictionary<(Guid, string?, Guid?), ControlPartStateOverride>();
+                foreach (var address in semantic)
+                {
+                    try
+                    {
+                        var resolved = projection.ResolveState(address, requireAvailability: false);
+                        canonical[(resolved.NodeId, resolved.Role, resolved.TabId)] = resolved;
+                    }
+                    catch (PreviewInteractionException error)
+                    {
+                        return new(error.Code, StateDiagnostic: new(error.Code, address.NodeId, address.Role, address.TabId, error.Message));
+                    }
+                }
+                foreach (var address in canonical.Values)
+                {
+                    try { projection.ResolveState(address); }
+                    catch (PreviewInteractionException error)
+                    {
+                        return new(error.Code, StateDiagnostic: new(error.Code, address.NodeId, address.Role, address.TabId, error.Message));
+                    }
+                }
+            }
             if (!ReferenceEquals(projected, document))
             {
                 document = projected;

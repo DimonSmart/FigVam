@@ -17,10 +17,11 @@ public static class PreviewTreeProjection
         Action<Guid, Guid, Guid>? runtimeOccurrence = null,
         IReadOnlyDictionary<Guid, double>? numericValues = null,
         IReadOnlyDictionary<Guid, ControlVisualState>? controlPartStates = null,
-        IReadOnlyList<ControlPartStateOverride>? semanticPartStates = null)
+        IReadOnlyList<ControlPartStateOverride>? semanticPartStates = null,
+        IDictionary<(Guid ControlId, Guid SourceTabId), Guid>? tabAliases = null)
     {
         if (!document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button") &&
-            semanticPartStates?.Any(s => s.Role == "ClickSurface") != true && controlPartStates?.Count is not > 0 &&
+            semanticPartStates?.Count is not > 0 && controlPartStates?.Count is not > 0 &&
             (!expandComponents || (document.ComponentInstances.Count == 0 && !document.Nodes.Any(n => n.Repeater is not null))))
             return document;
         var screen = document.Screens.Single(s => s.Id == screenId);
@@ -171,7 +172,7 @@ public static class PreviewTreeProjection
             changed = true;
             var effective = Effective(source);
             var values = ControlTemplateDocument.Context(effective, profile);
-            var requestedState = semanticPartStates?.LastOrDefault(s => s.NodeId == id && s.Role == "ClickSurface" && s.TabId is null)?.Flags
+            var requestedState = semanticPartStates?.LastOrDefault(s => s.NodeId == id && s.MatchesRole(ControlTemplateContracts.Button, "ClickSurface") && s.TabId is null)?.Flags
                 ?? (controlPartStates?.TryGetValue(id, out var flags) == true ? flags : (ControlVisualState?)null);
             var state = requestedState ?? ControlVisualState.Default;
             // Implicit buttons still resolve through the shared template, but
@@ -477,12 +478,13 @@ public static class PreviewTreeProjection
             {
                 var tab = tabs.Tabs[index];
                 var headerId = Derived(id, tab.ContentNodeId, 17);
+                if (tabAliases is not null) tabAliases[(id, tab.ContentNodeId)] = map(tab.ContentNodeId);
                 var semanticState = semanticPartStates?.LastOrDefault(s => s.NodeId == id && s.Role == "Header" &&
                     (s.TabId == tab.ContentNodeId || s.TabId == map(tab.ContentNodeId)));
                 var state = (semanticState?.Flags ?? tabHeaderStates?.GetValueOrDefault(headerId) ?? ControlVisualState.Default) &
                     (ControlVisualState.Hover | ControlVisualState.Pressed | ControlVisualState.Focused);
                 if (tab.ContentNodeId == active) state |= ControlVisualState.Selected;
-                if (!tab.Enabled) state |= ControlVisualState.Disabled;
+                if (!tab.Enabled) state = (state & ControlVisualState.Selected) | ControlVisualState.Disabled;
                 var assignment = tab.HeaderTemplate ?? tabs.HeaderTemplate;
                 try
                 {

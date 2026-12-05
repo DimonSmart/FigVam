@@ -2,7 +2,7 @@ namespace FigVam.Domain.Components;
 
 // Semantic occurrence address. Only transient flags are caller-controlled;
 // functional Selected, Disabled and Invalid are resolved by the control.
-public sealed record ControlPartStateOverride(Guid NodeId, string Role, string State, Guid? TabId = null)
+public sealed record ControlPartStateOverride(Guid NodeId, string? Role, string State, Guid? TabId = null)
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public ControlVisualState Flags => TryFlags(out var flags) ? flags : throw new InvalidOperationException("Unsupported transient state.");
@@ -25,10 +25,25 @@ public sealed record ControlPartStateOverride(Guid NodeId, string Role, string S
         return true;
     }
 
-    public bool IsValid() => NodeId != Guid.Empty &&
-        (Role == "Header" ? TabId is Guid tab && tab != Guid.Empty :
-            Role is "Increment" or "Decrement" or "ValueEditor" or "ClickSurface" && TabId is null) &&
-        TryFlags(out _);
+    // Address semantics are checked against the effective projected control.
+    public bool IsValid() => NodeId != Guid.Empty && Role?.Length is not > 32 &&
+        TabId != Guid.Empty && TryFlags(out _);
+
+    public bool MatchesRole(ControlTemplateContract contract, string role) =>
+        (Role ?? contract.PrimaryVisualRole) == role;
+
+    // The current contracts have a single possible implicit role. Preserve
+    // Default, since it shadows a legacy state for the same surface.
+    public static IReadOnlyList<ControlPartStateOverride>? CacheStates(IReadOnlyList<ControlPartStateOverride>? states)
+    {
+        if (states is not { Count: > 0 }) return null;
+        var primaryRoles = ControlTemplateContracts.All.Select(c => c.PrimaryVisualRole)
+            .OfType<string>().Distinct().ToArray();
+        var primary = primaryRoles.Length == 1 ? primaryRoles[0] : null;
+        return states.Select(s => s with { Role = s.Role ?? primary, State = s.Flags.ToString() })
+            .GroupBy(s => (s.NodeId, s.Role, s.TabId)).Select(group => group.Last())
+            .OrderBy(s => s.NodeId).ThenBy(s => s.Role, StringComparer.Ordinal).ThenBy(s => s.TabId).ToArray();
+    }
 
     public static bool ValidList(IReadOnlyList<ControlPartStateOverride>? states) =>
         states is null || states.Count <= 128 && states.All(s => s is not null && s.IsValid());

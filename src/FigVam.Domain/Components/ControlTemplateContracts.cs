@@ -14,6 +14,8 @@ public sealed record ControlTemplateContract(string ControlKind,
     ControlVisualState States)
 {
     public IReadOnlyList<ControlContentSlotDefinition> ContentSlots { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? PrimaryVisualRole { get; init; }
 }
 
 public static class ControlTemplateContracts
@@ -48,7 +50,8 @@ public static class ControlTemplateContracts
             ["Text"] = ComponentParameterType.Text, ["Enabled"] = ComponentParameterType.Bool
         }, CommonStates)
     {
-        ContentSlots = [new("Content", 0, 1)]
+        ContentSlots = [new("Content", 0, 1)],
+        PrimaryVisualRole = "ClickSurface"
     };
 
     public static IReadOnlyList<ControlTemplateContract> FullControls { get; } = [NumericInput, Button];

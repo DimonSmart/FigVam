@@ -559,8 +559,8 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       wrapper.dataset.control = node.kind;
       const buttonState=node.buttonState;
       surface.dataset.designState = buttonState!==undefined
-        ? buttonState&16?'Disabled':buttonState&2?'Pressed':buttonState&1?'Hover':buttonState&4?'Focused':
-          options.preview?'Default':string(value('designState'))||'Default'
+        ? buttonState&16 ? 'Disabled' : [buttonState&1 ? 'Hover' : '', buttonState&2 ? 'Pressed' : '', buttonState&4 ? 'Focused' : ''].filter(Boolean).join(' ') ||
+          (options.preview?'Default':string(value('designState'))||'Default')
         : options.preview ? 'Default' : string(value('designState')) || 'Default';
       if (value('invalid') === true) surface.dataset.invalid = 'true';
     }
