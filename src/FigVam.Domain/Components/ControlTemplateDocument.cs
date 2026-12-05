@@ -57,18 +57,48 @@ public static class ControlTemplateDocument
         };
     }
 
-    // Ordinary ComponentSlot continues to append content. Control slots are
-    // resolved by semantic name and replace the fallback children.
-    public static ComponentSlot? ContentSlot(ComponentDefinition definition, string name) =>
-        definition.Slots.SingleOrDefault(slot => slot.Name == name);
-
-    public static void ValidateContent(ControlTemplateContract contract, ComponentDefinition definition, NodeStructure owner)
+    // Ordinary ComponentSlot continues to append content. Control slots replace
+    // fallback children and match by semantic name, not component-local IDs.
+    public static void ValidateSlots(ControlTemplateContract contract, ComponentDefinition definition)
     {
-        if (contract.ControlKind != "Button") return;
-        if (definition.Slots.Count > 1 || definition.Slots.Any(slot => slot.Name != "Content"))
-            throw new InvalidOperationException("Button templates accept at most one semantic slot named Content.");
-        if (owner.ChildIds.Count > 0 && ContentSlot(definition, "Content") is null)
-            throw new InvalidOperationException("Button has individual content but the assigned template does not declare Content.");
+        // Legacy contracts with no semantic content slots retain their behavior.
+        if (contract.ContentSlots.Count == 0) return;
+        foreach (var slot in definition.Slots)
+            if (!contract.ContentSlots.Any(s => s.Name == slot.Name))
+                throw new InvalidOperationException($"Unknown semantic content slot '{slot.Name}'.");
+        foreach (var slot in contract.ContentSlots)
+        {
+            var count = definition.Slots.Count(s => s.Name == slot.Name);
+            if (count < slot.MinimumCount || count > slot.MaximumCount)
+                throw new InvalidOperationException($"Semantic slot '{slot.Name}' requires {slot.MinimumCount} to {slot.MaximumCount} containers.");
+        }
+    }
+
+    public static IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> ResolveContent(ControlTemplateContract contract,
+        ComponentDefinition definition, NodeStructure owner, Func<Guid, NodeStructure> lookup)
+    {
+        if (contract.ContentSlots.Count == 0) return new Dictionary<Guid, IReadOnlyList<Guid>>();
+        ValidateSlots(contract, definition);
+        var supplied = new Dictionary<string, List<Guid>>(StringComparer.Ordinal);
+        foreach (var child in owner.ChildIds)
+        {
+            // The slot name belongs to the structural child, so it survives
+            // copying, moving, undo, persistence and template reassignment.
+            var name = (lookup(child).Properties.GetValueOrDefault("controlSlot") as NodeStringValue)?.Value;
+            if (string.IsNullOrEmpty(name)) name = "Content";
+            if (!contract.ContentSlots.Any(s => s.Name == name))
+                throw new InvalidOperationException($"'{name}' is not a content slot of {contract.ControlKind}.");
+            if (!supplied.TryGetValue(name, out var children)) supplied[name] = children = [];
+            children.Add(child);
+        }
+        var result = new Dictionary<Guid, IReadOnlyList<Guid>>();
+        foreach (var (name, children) in supplied)
+        {
+            var slot = definition.Slots.SingleOrDefault(s => s.Name == name)
+                ?? throw new InvalidOperationException($"{contract.ControlKind} has individual content but the assigned template does not declare '{name}'.");
+            result.Add(slot.ContainerNodeId, children);
+        }
+        return result;
     }
 
     internal static IReadOnlyList<ComponentDiagnostic> Validate(ComponentModel model, INodeProfile profile, ComponentNodeIndex sourceNodes)
@@ -83,10 +113,9 @@ public static class ControlTemplateDocument
                 errors.Add(new("INVALID_CONTROL_TEMPLATE", definition.Id, null, "Unknown control kind or missing role map."));
                 continue;
             }
-            if (contract.ControlKind == "Button" &&
-                (definition.Slots.Count > 1 || definition.Slots.Any(slot => slot.Name != "Content")))
-                errors.Add(new("INVALID_CONTROL_TEMPLATE", definition.Id, null,
-                    "Button templates accept at most one semantic slot named Content."));
+            try { ValidateSlots(contract, definition); }
+            catch (InvalidOperationException e)
+            { errors.Add(new("INVALID_CONTROL_TEMPLATE", definition.Id, null, e.Message)); }
             // Unassigned definitions can be incomplete while being authored.
             // Unknown roles, incompatible nodes, nested roles and duplicates are not accepted.
             var diagnostics = ControlTemplateContracts.ValidateRoles(contract, definition, sourceNodes.ById, metadata.Roles);
@@ -109,7 +138,7 @@ public static class ControlTemplateDocument
                 var composition = Composition(model, configuration, node.Kind);
                 var context = Context(node, profile);
                 var definition = model.Definitions.Single(d => d.Id == composition.Full.Assignment.DefinitionId);
-                ValidateContent(contract, definition, node);
+                _ = ResolveContent(contract, definition, node, child => sourceNodes.ById[child]);
                 if (node.Kind == "Button" && composition.PartTemplates.Count != 0)
                     throw new InvalidOperationException("Button uses one full ClickSurface template; separate part replacement is not supported.");
                 ControlTemplateCompositionResolver.Resolve(model, contract, composition, context,

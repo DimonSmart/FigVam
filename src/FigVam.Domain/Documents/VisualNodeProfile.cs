@@ -392,6 +392,7 @@ public sealed class VisualNodeProfile : INodeProfile
             ("maxWidth", Length(MaxGeometry)),
             ("minHeight", Length(0)),
             ("maxHeight", Length(MaxGeometry)),
+            ("controlSlot", String("") with { DefaultValue = null, MaxLength = 256 }),
             ("opacity", Number(1, 0, 1)),
             ("rotation", Number(0, -MaxGeometry, MaxGeometry)),
             ("transformScale", Number(1, 0.000001, MaxGeometry)),

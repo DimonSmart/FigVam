@@ -33,10 +33,10 @@ public sealed class ButtonTemplateTests
         }
 
         var projection = Expand(doc);
-        var root1 = projection.Nodes.Single(n => n.Id == projection.Nodes.Single(n => n.Id == first.Id).ChildIds.Single());
-        var root2 = projection.Nodes.Single(n => n.Id == projection.Nodes.Single(n => n.Id == second.Id).ChildIds.Single());
+        var root1 = projection.Nodes.Single(n => n.Id == first.Id);
+        var root2 = projection.Nodes.Single(n => n.Id == second.Id);
         Assert.NotEqual(root1.Id, root2.Id);
-        Assert.True(root1.TemplateVisual);
+        Assert.False(root1.TemplateVisual);
         Assert.Equal(new[] { icon.Id }, root1.ChildIds);
         Assert.Equal(new[] { text.Id }, root2.ChildIds);
         Assert.False(projection.Nodes.Single(n => n.Id == icon.Id).TemplateVisual);
@@ -47,7 +47,7 @@ public sealed class ButtonTemplateTests
         doc = DefaultButtonTemplate.CreateEditableCopy(doc, first.Id, Guid.NewGuid(), Profile);
         Assert.Empty(DocumentStructureValidator.Validate(doc, Profile));
         projection = Expand(doc);
-        Assert.Contains(projection.Nodes, n => n.TemplateVisual && n.ChildIds.SequenceEqual(new[] { icon.Id }));
+        Assert.Equal(new[] { icon.Id }, projection.Nodes.Single(n => n.Id == first.Id).ChildIds);
         doc = doc with { Nodes = doc.Nodes.Select(n => n.Id == first.Id ? n with { ControlTemplate = null } : n).ToArray() };
         Assert.Equal(new[] { icon.Id }, Expand(doc).Nodes.Single(n => n.Id == first.Id).ChildIds);
     }
@@ -65,8 +65,10 @@ public sealed class ButtonTemplateTests
         var projection = PreviewTreeProjection.Expand(doc, screen.Id, Profile, null, TokenTheme.Light, diagnostics,
             controlPartStates: new Dictionary<Guid, ControlVisualState> { [owner.Id] = ControlVisualState.Pressed });
         Assert.Empty(diagnostics);
-        var root = projection.Nodes.Single(n => n.Id == projection.Nodes.Single(n => n.Id == owner.Id).ChildIds.Single());
-        Assert.Equal(new NodeNumberValue(0.75), root.Properties["opacity"]);
-        Assert.Equal(new NodeStringValue("Saved text"), projection.Nodes.Single(n => n.Id == root.ChildIds.Single()).Properties["text"]);
+        var root = projection.Nodes.Single(n => n.Id == owner.Id);
+        Assert.Equal(ControlVisualState.Pressed, root.ButtonState);
+        Assert.Equal(new NodeEnumValue("Pressed"), root.Properties["designState"]);
+        Assert.Equal(new NodeStringValue("Saved text"), root.Properties["text"]);
+        Assert.Empty(root.ChildIds);
     }
 }
