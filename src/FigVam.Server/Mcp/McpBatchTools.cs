@@ -146,7 +146,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     var nodeId = target.Deserialize<Guid>(Options);
                     var componentId = component.Deserialize<Guid>(Options);
                     var code = scope.CreateDefaultControlTemplateCopy(nodeId, componentId);
-                    if (code != "ACCEPTED") return Fail(code, "Cannot create editable standard template.");
+                    if (code != "ACCEPTED") return Fail(code, scope.TemplateDiagnostic?.Message ?? "Cannot create editable standard template.", scope.TemplateDiagnostic?.Property);
                     var accepted = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED", ["nodeId"] = nodeId, ["componentId"] = componentId };
                     prior.Add(operation.Id, accepted); results.Add(accepted);
                     continue;
@@ -162,7 +162,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     var code = roleEdit
                         ? scope.ApplyControlTemplateRoles(targetId, resolved[configField]?.Deserialize<ControlTemplateMetadata>(Options))
                         : scope.ApplyControlTemplateEdit(targetId, resolved[configField]?.Deserialize<ControlTemplateConfiguration>(Options));
-                    if (code != "ACCEPTED") return Fail(code, "Invalid control template configuration.");
+                    if (code != "ACCEPTED") return Fail(code, scope.TemplateDiagnostic?.Message ?? "Invalid control template configuration.", scope.TemplateDiagnostic?.Property);
                     var accepted = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED", [idField] = targetId };
                     prior.Add(operation.Id, accepted); results.Add(accepted);
                     continue;

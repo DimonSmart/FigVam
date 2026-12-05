@@ -46,6 +46,7 @@ public sealed class DocumentBatchScope : IDocumentCommandJournal, IDocumentState
     private readonly DocumentActor actor;
     private readonly INodeProfile profile;
     public DocumentState State { get; private set; }
+    public StructureError? TemplateDiagnostic { get; private set; }
     public IDocumentCommandHandler Handler { get; }
     public IDocumentTokenQueries TokenQueries { get; }
 
@@ -122,8 +123,8 @@ public sealed class DocumentBatchScope : IDocumentCommandJournal, IDocumentState
 
     private string ApplyValidatedTemplateDocument(DocumentStructure document, INodeProfile selected)
     {
-        var diagnostic = DocumentStructureValidator.Validate(document, selected).FirstOrDefault();
-        if (diagnostic is not null) return diagnostic.Code;
+        TemplateDiagnostic = DocumentStructureValidator.Validate(document, selected).FirstOrDefault();
+        if (TemplateDiagnostic is { } diagnostic) return diagnostic.Code;
         State = new(document, checked(State.Revision + 1));
         return "ACCEPTED";
     }

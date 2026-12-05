@@ -496,6 +496,7 @@ export function createVisualNodeEditor({
     }:undefined;
     const controlTemplateInspector:ControlTemplateInspectorProps|undefined = node&&(node.kind==='NumericInput'||node.kind==='Button')&&context.documentId&&context.revision!==null&&!context.variantId?{
       nodeId:node.id,kind:node.kind,config:node.controlTemplate,documentId:context.documentId,revision:context.revision,
+      contentSlots:node.kind==='Button'&&model?[...new Set([...model.nodes.values()].filter(child=>child.parentId===node.id).map(child=>child.properties.controlSlot?.type==='string'&&child.properties.controlSlot.value?child.properties.controlSlot.value:'Content'))]:[],
       request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,
       apply:operations=>editBatch(operations,context.revision!),
     }:undefined;
