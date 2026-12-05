@@ -242,7 +242,7 @@ public static class PreviewTreeProjection
                         // native design state. An arbitrary native-root template can
                         // instead paint its resolved variant directly.
                         ButtonUsesNativeState = source.ControlTemplate is null ||
-                            definition.Bindings.Any(b => b.NodeId == visualRoot.Id && b.Property == "designState") });
+                            definition.Bindings.Any(b => b.NodeId == visualRoot.Id && b.Property == "designState") ? null : false });
                     return id;
                 }
                 var templateRoot = Visit(definition.RootNodeId, templateContext, Map, depth + 1, true, id);
