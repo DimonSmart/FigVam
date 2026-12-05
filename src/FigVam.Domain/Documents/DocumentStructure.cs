@@ -471,12 +471,19 @@ public static class DocumentStructureValidator
                 .DistinctBy(i => i.NodeId).ToDictionary(i => i.NodeId);
             foreach (var button in contentButtons)
             {
+                foreach (var childId in button.ChildIds)
+                    if (nodeIndex.TryGetValue(childId, out var direct) &&
+                        direct.Properties?.GetValueOrDefault("controlSlot") is NodeStringValue slot &&
+                        !string.IsNullOrEmpty(slot.Value) &&
+                        !ControlTemplateContracts.Button.ContentSlots.Any(s => s.Name == slot.Value))
+                        errors.Add(new("INVALID_BUTTON_CONTENT", button.Id, childId,
+                            $"Unknown Button content slot '{slot.Value}'.", "controlSlot"));
                 var visited = new HashSet<Guid>();
                 var pending = new Stack<Guid>(button.ChildIds);
                 while (pending.TryPop(out var id))
                 {
                     if (!visited.Add(id) || !nodeIndex.TryGetValue(id, out var child)) continue;
-                    if (interactiveKinds.Contains(child.Kind))
+                    if (interactiveKinds.Contains(child.Kind) || child.Properties?.GetValueOrDefault("layout") is NodeEnumValue { Value: "Split" })
                     {
                         errors.Add(new("INVALID_BUTTON_CONTENT", button.Id, id,
                             $"Button content must be decorative; '{child.Kind}' is independently interactive.", "childIds"));

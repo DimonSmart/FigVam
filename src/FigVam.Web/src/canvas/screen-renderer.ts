@@ -22,7 +22,7 @@ export interface RenderOptions {
   setSplit?(id: string, ratio: number): void;
   setTab?(control:string, tab:string):void;
   setTabState?(header:string,state:number):void;
-  setNumericState?(part:string,state:number):void;
+  setControlPartState?(part:string,state:number):void;
   setNumericValue?(id:string,value:number):void;
   getNumericDraft?(id:string):string|undefined;
   setNumericDraft?(id:string,value:string|undefined):void;
@@ -100,7 +100,7 @@ function bindInteraction(surface: HTMLElement, interaction: Interaction | undefi
       const next = active ? flags | flag : flags & ~flag;
       if (next === flags) return;
       flags = next;
-      current.options.setNumericState?.(current.id, flags);
+      current.options.setControlPartState?.(current.id, flags);
     };
     surface.addEventListener('pointerenter', () => state(1, true));
     surface.addEventListener('pointerleave', () => { state(1, false); state(2, false); });
@@ -559,7 +559,8 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       wrapper.dataset.control = node.kind;
       const buttonState=node.buttonState;
       surface.dataset.designState = buttonState!==undefined
-        ? buttonState&16?'Disabled':buttonState&2?'Pressed':buttonState&1?'Hover':buttonState&4?'Focused':'Default'
+        ? buttonState&16?'Disabled':buttonState&2?'Pressed':buttonState&1?'Hover':buttonState&4?'Focused':
+          options.preview?'Default':string(value('designState'))||'Default'
         : options.preview ? 'Default' : string(value('designState')) || 'Default';
       if (value('invalid') === true) surface.dataset.invalid = 'true';
     }
@@ -671,7 +672,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         const interaction:NumericInteraction={part,read:()=>demoNumber(demo(options,part.controlId,part.value),part.value),
           change:next=>options.setNumericValue?.(part.controlId,next),
           draft:next=>options.setNumericDraft?.(part.controlId,next),
-          state:flags=>options.setNumericState?.(part.stateKey,flags),
+          state:flags=>options.setControlPartState?.(part.stateKey,flags),
           trigger:event=>options.trigger?.(part.controlId,event)};
         if(part.role==='ValueEditor'&&surface instanceof HTMLInputElement){
           surface.inert=staticClip&&!intersects(box);surface.style.pointerEvents='auto';surface.disabled=!part.enabled;

@@ -59,13 +59,19 @@ public static class ControlTemplateDocument
 
     // Ordinary ComponentSlot continues to append content. Control slots replace
     // fallback children and match by semantic name, not component-local IDs.
-    public static void ValidateSlots(ControlTemplateContract contract, ComponentDefinition definition)
+    public static void ValidateSlots(ControlTemplateContract contract, ComponentDefinition definition,
+        IReadOnlyDictionary<Guid, NodeStructure>? nodes = null)
     {
         // Legacy contracts with no semantic content slots retain their behavior.
         if (contract.ContentSlots.Count == 0) return;
         foreach (var slot in definition.Slots)
             if (!contract.ContentSlots.Any(s => s.Name == slot.Name))
                 throw new InvalidOperationException($"Unknown semantic content slot '{slot.Name}'.");
+        if (nodes is not null && definition.Slots.Count > 1)
+            foreach (var slot in definition.Slots)
+                if (ComponentValidator.Descendants(nodes, slot.ContainerNodeId).Any(id =>
+                    definition.Slots.Any(other => other.Id != slot.Id && other.ContainerNodeId == id)))
+                    throw new InvalidOperationException("Semantic content slot containers cannot contain another slot.");
         foreach (var slot in contract.ContentSlots)
         {
             var count = definition.Slots.Count(s => s.Name == slot.Name);
@@ -113,7 +119,7 @@ public static class ControlTemplateDocument
                 errors.Add(new("INVALID_CONTROL_TEMPLATE", definition.Id, null, "Unknown control kind or missing role map."));
                 continue;
             }
-            try { ValidateSlots(contract, definition); }
+            try { ValidateSlots(contract, definition, sourceNodes.ById); }
             catch (InvalidOperationException e)
             { errors.Add(new("INVALID_CONTROL_TEMPLATE", definition.Id, null, e.Message)); }
             // Unassigned definitions can be incomplete while being authored.

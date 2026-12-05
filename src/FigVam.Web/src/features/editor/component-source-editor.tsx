@@ -124,7 +124,7 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
           {contract.parts.filter(part=>Object.values(metadata.roles).filter(r=>r===part.name).length<Number(part.minimumCount)).map(part=><p key={part.name} role="status">Для полного шаблона требуется {part.name}</p>)}</>}
         {contract?.contentSlots?.map(slot=><div key={slot.name}>
           <span>{slot.name}: {definition.slots.find(s=>s.name===slot.name)?.containerNodeId===p.node.id?'этот слой':definition.slots.some(s=>s.name===slot.name)?'назначен':'не назначен'}</span>
-          {!definition.slots.some(s=>s.name===slot.name)&&p.node.kind==='Frame'&&<Button type="button" onClick={()=>submit(createDocumentCommand(p.documentId,'add-component-slot',{definitionId:definition.id,slotId:crypto.randomUUID(),containerNodeId:p.node.id,name:slot.name}))}>Назначить {slot.name}</Button>}
+          {!definition.slots.some(s=>s.name===slot.name)&&(p.node.kind==='Frame'||p.node.kind==='Button'||p.node.canContainChildren===true)&&<Button type="button" onClick={()=>submit(createDocumentCommand(p.documentId,'add-component-slot',{definitionId:definition.id,slotId:crypto.randomUUID(),containerNodeId:p.node.id,name:slot.name}))}>Назначить {slot.name}</Button>}
         </div>)}
         <p>Параметр связывает свойство выбранного слоя с оформлением экземпляров и вкладок. Цвет можно связать через цветовой токен.</p>
         <label>Свойство <select value={selected} onChange={e=>{setProperty(e.target.value);setParameterName('')}}>{available.map(k=><option key={k}>{k}</option>)}</select></label>

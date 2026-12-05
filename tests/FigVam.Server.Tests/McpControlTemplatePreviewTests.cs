@@ -228,5 +228,23 @@ public sealed class McpControlTemplatePreviewTests
             Assert.Equal(rendered, simulated);
         }
         Assert.Equal(pinned, await Revision());
+
+        var buttonScreen = await Screen(page, "Button capture", 320, 120);
+        var composed = await Create(buttonScreen, "Button", new { x = 20, y = 20, width = 180, height = 50, gap = 8, text = "Search" });
+        await Create(composed, "Icon", new { iconName = "search", strokeColor = "#FFFFFF" });
+        await Create(composed, "Text", new { text = "Search", textColor = "#FFFFFF", width = 80, height = 24 });
+        await Batch(Operation("buttonStandardCopy", "create_default_control_template", new { nodeId = composed, componentId = Guid.NewGuid() }));
+        pinned = await Revision();
+        var normalButton = Png(await Raw("render_screen", new { screenId = buttonScreen, revision = pinned }));
+        foreach (var state in new[] { "Hover", "Pressed", "Focused" })
+        {
+            var partStates = new[] { new { nodeId = composed, role = "ClickSurface", state } };
+            var rendered = Png(await Raw("render_screen", new { screenId = buttonScreen, revision = pinned, partStates }));
+            Assert.False(normalButton.SequenceEqual(rendered), state + " did not change Button appearance");
+            var simulated = Png(await Raw("simulate_preview", new { screenId = buttonScreen, revision = pinned, includeImage = true,
+                events = new[] { Role(composed, "ClickSurface", state) } }));
+            Assert.Equal(rendered, simulated);
+        }
+        Assert.Equal(pinned, await Revision());
     }
 }

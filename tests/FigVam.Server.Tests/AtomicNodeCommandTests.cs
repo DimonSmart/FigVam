@@ -307,6 +307,43 @@ public sealed class AtomicNodeCommandTests : IDisposable
         Assert.Empty(DocumentStructureValidator.Validate(redone, profile));
     }
 
+    [Fact]
+    public async Task ButtonContentAndTemplateSurviveUndoRedoDuplicateAndReopening()
+    {
+        var journal = Journal();
+        var handler = await Initialize(journal);
+        var iconId = Guid.NewGuid();
+        var labelId = Guid.NewGuid();
+        Assert.True((await handler.HandleAsync(new AddNodeCommand(documentId, Guid.NewGuid(), screenId, nodeId, "Button",
+            new Dictionary<string, NodePropertyValue> { ["text"] = new NodeStringValue("Fallback") }), owner)).Accepted);
+        Assert.True((await handler.HandleAsync(new AddNodeCommand(documentId, Guid.NewGuid(), nodeId, iconId, "Icon",
+            new Dictionary<string, NodePropertyValue> { ["controlSlot"] = new NodeStringValue("Content") }), owner)).Accepted);
+        Assert.True((await handler.HandleAsync(new AddNodeCommand(documentId, Guid.NewGuid(), nodeId, labelId, "Text"), owner)).Accepted);
+        var revision = (await journal.ReadAsync(documentId))!.Revision;
+        var templateId = Guid.NewGuid();
+        var executor = new DocumentBatchExecutor(journal, journal, profile);
+        Assert.True((await executor.ExecuteAsync(documentId, Guid.NewGuid(), revision, owner,
+            scope => Task.FromResult(new BatchExecution(scope.CreateDefaultControlTemplateCopy(nodeId, templateId), "{}")))).Accepted);
+        Assert.True((await handler.HandleAsync(new UndoDocumentCommand(documentId, Guid.NewGuid()), owner)).Accepted);
+        Assert.Null((await Journal().ReadAsync(documentId))!.Document.Nodes.Single(n => n.Id == nodeId).ControlTemplate);
+        Assert.True((await handler.HandleAsync(new RedoDocumentCommand(documentId, Guid.NewGuid()), owner)).Accepted);
+        var current = (await Journal().ReadAsync(documentId))!;
+        var button = current.Document.Nodes.Single(n => n.Id == nodeId);
+        Assert.Equal(new[] { iconId, labelId }, button.ChildIds);
+        Assert.Equal(templateId, button.ControlTemplate!.Full.Assignment.DefinitionId);
+        var duplicateScreenId = Guid.NewGuid();
+        Assert.True((await handler.HandleAsync(new DuplicateScreenCommand(documentId, Guid.NewGuid(), screenId, duplicateScreenId, current.Revision), owner)).Accepted);
+        var reopened = (await Journal().ReadAsync(documentId))!.Document;
+        var copyId = reopened.Screens.Single(s => s.Id == duplicateScreenId).ChildIds.Single();
+        var copy = reopened.Nodes.Single(n => n.Id == copyId);
+        Assert.Equal(templateId, copy.ControlTemplate!.Full.Assignment.DefinitionId);
+        Assert.Equal(2, copy.ChildIds.Count);
+        Assert.Empty(copy.ChildIds.Intersect(button.ChildIds));
+        Assert.Equal(new NodeStringValue("Content"), reopened.Nodes.Single(n => n.Id == copy.ChildIds[0]).Properties["controlSlot"]);
+        Assert.Equal(new NodeStringValue("Fallback"), copy.Properties["text"]);
+        Assert.Empty(DocumentStructureValidator.Validate(reopened, profile));
+    }
+
     private static Dictionary<string, NodePropertyValue> Geometry(double x, double y, double width, double height) => new()
     {
         ["x"] = new NodeNumberValue(x),

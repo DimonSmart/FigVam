@@ -36,6 +36,7 @@ public static class PreviewTreeProjection
         var evaluated = new Dictionary<Guid, NodeRepeaterResult>();
         var result = new Dictionary<Guid, NodeStructure>();
         var addedIds = new List<Guid>();
+        var alreadyProjectedContent = new HashSet<Guid>();
         var styles = new DesignStyleResolver(document, profile);
         var changed = false;
         var work = 0;
@@ -104,6 +105,8 @@ public static class PreviewTreeProjection
         Guid Visit(Guid sourceId, ImmutableDictionary<Guid, NodeStructure> context, Func<Guid, Guid> map, int depth, bool forceExpand = false, Guid scope = default)
         {
             Check(depth);
+            if (alreadyProjectedContent.Contains(sourceId) && map(sourceId) == sourceId && result.ContainsKey(sourceId))
+                return sourceId;
             var source = Source(sourceId, context);
             var id = map(sourceId);
             runtimeOccurrence?.Invoke(scope, sourceId, id);
@@ -193,7 +196,7 @@ public static class PreviewTreeProjection
                 }
                 var composition = ControlTemplateDocument.Composition(templateModel, config, "Button");
                 var definition = templateModel.Definitions.Single(d => d.Id == composition.Full.Assignment.DefinitionId);
-                var content = ControlTemplateDocument.ResolveContent(contract, definition, source, child => Source(child, context));
+                var content = ControlTemplateDocument.ResolveContent(contract, definition, source, child => alreadyProjectedContent.Contains(child) ? result[child] : Source(child, context));
                 if (composition.PartTemplates.Count != 0)
                     throw new InvalidOperationException("Button does not support a separate ClickSurface replacement.");
                 var template = ControlTemplateCompositionResolver.Resolve(templateModel, contract, composition, values,
@@ -213,7 +216,7 @@ public static class PreviewTreeProjection
                     // A native root needs no wrapper or temporary visual identity.
                     // Both implicit and authored native roots follow this path.
                     var nativeChildren = visualRoot.ChildIds.Select(child => Visit(child, templateContext, Map, depth + 1,
-                        source.ControlTemplate is not null || forceExpand, id)).ToArray();
+                        true, id)).ToArray();
                     var nativeProperties = visualRoot.Properties.RemoveRange(PlacementProperties)
                         .SetItems(effective.Properties.Where(p => PlacementProperties.Contains(p.Key)))
                         .SetItem("enabled", new NodeBooleanValue(((ComponentBool)values["Enabled"]).Value));
@@ -584,6 +587,19 @@ public static class PreviewTreeProjection
                         new KeyValuePair<string, NodePropertyValue>(v.Property, v.Value))) };
                 if (node.Kind == "NumericInput")
                     return ProjectNumeric(node with { DataBindings = node.DataBindings.Clear() }, node.ControlTemplate, node.Id, noReplacements, level);
+                if (node.Kind == "Button")
+                {
+                    foreach (var child in children) alreadyProjectedContent.Add(child);
+                    try
+                    {
+                        return ProjectButton(node with { DataBindings = node.DataBindings.Clear() }, node.Id, noReplacements,
+                            static child => child, level, true, scope);
+                    }
+                    finally
+                    {
+                        foreach (var child in children) alreadyProjectedContent.Remove(child);
+                    }
+                }
                 Add(node);
                 return node.Id;
             }
