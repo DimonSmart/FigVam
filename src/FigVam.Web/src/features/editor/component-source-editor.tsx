@@ -122,6 +122,10 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
         {contract&&metadata&&<><label>Functional Role <select value={role} onChange={e=>{const roles={...metadata.roles};if(e.target.value)roles[p.node.id]=e.target.value;else delete roles[p.node.id];saveRoles({...metadata,roles});}}>
           <option value="">Декоративный слой</option>{contract.parts.map(part=><option key={part.name} disabled={(part.allowedKinds.length>0&&!part.allowedKinds.includes(p.node.kind))||Object.entries(metadata.roles).filter(([id,r])=>id!==p.node.id&&r===part.name).length>=Number(part.maximumCount)}>{part.name}</option>)}</select></label>
           {contract.parts.filter(part=>Object.values(metadata.roles).filter(r=>r===part.name).length<Number(part.minimumCount)).map(part=><p key={part.name} role="status">Для полного шаблона требуется {part.name}</p>)}</>}
+        {contract?.contentSlots?.map(slot=><div key={slot.name}>
+          <span>{slot.name}: {definition.slots.find(s=>s.name===slot.name)?.containerNodeId===p.node.id?'этот слой':definition.slots.some(s=>s.name===slot.name)?'назначен':'не назначен'}</span>
+          {!definition.slots.some(s=>s.name===slot.name)&&(p.node.kind==='Frame'||p.node.kind==='Button'||p.node.canContainChildren===true)&&<Button type="button" onClick={()=>submit(createDocumentCommand(p.documentId,'add-component-slot',{definitionId:definition.id,slotId:crypto.randomUUID(),containerNodeId:p.node.id,name:slot.name}))}>Назначить {slot.name}</Button>}
+        </div>)}
         <p>Параметр связывает свойство выбранного слоя с оформлением экземпляров и вкладок. Цвет можно связать через цветовой токен.</p>
         <label>Свойство <select value={selected} onChange={e=>{setProperty(e.target.value);setParameterName('')}}>{available.map(k=><option key={k}>{k}</option>)}</select></label>
         <label>Имя параметра <input value={parameterName||selected} onChange={e=>setParameterName(e.target.value)} maxLength={256}/></label>

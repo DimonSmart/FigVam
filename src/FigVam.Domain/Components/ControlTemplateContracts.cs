@@ -6,10 +6,15 @@ namespace FigVam.Domain.Components;
 public sealed record ControlPartDefinition(string Name, int MinimumCount, int MaximumCount,
     IReadOnlyList<string> AllowedKinds);
 
+public sealed record ControlContentSlotDefinition(string Name, int MinimumCount, int MaximumCount);
+
 public sealed record ControlTemplateContract(string ControlKind,
     IReadOnlyList<ControlPartDefinition> Parts,
     IReadOnlyDictionary<string, ComponentParameterType> Context,
-    ControlVisualState States);
+    ControlVisualState States)
+{
+    public IReadOnlyList<ControlContentSlotDefinition> ContentSlots { get; init; } = [];
+}
 
 public static class ControlTemplateContracts
 {
@@ -36,7 +41,18 @@ public static class ControlTemplateContracts
             ["Enabled"] = ComponentParameterType.Bool
         }, CommonStates | ControlVisualState.Selected);
 
-    public static IReadOnlyList<ControlTemplateContract> All { get; } = [NumericInput, TabHeader];
+    public static ControlTemplateContract Button { get; } = new("Button",
+        [new("ClickSurface", 1, 1, [])],
+        new Dictionary<string, ComponentParameterType>(StringComparer.Ordinal)
+        {
+            ["Text"] = ComponentParameterType.Text, ["Enabled"] = ComponentParameterType.Bool
+        }, CommonStates)
+    {
+        ContentSlots = [new("Content", 0, 1)]
+    };
+
+    public static IReadOnlyList<ControlTemplateContract> FullControls { get; } = [NumericInput, Button];
+    public static IReadOnlyList<ControlTemplateContract> All { get; } = [NumericInput, TabHeader, Button];
 
     // The map uses source node IDs within the ordinary component definition.
     // In a part template only the selected role must be present.
@@ -67,6 +83,8 @@ public static class ControlTemplateContracts
                 errors.Add(new("INVALID_CONTROL_PART_NODE", definition.Id, id, "Role must target a node in the template definition."));
                 continue;
             }
+            if (contract.ControlKind == "Button" && role == "ClickSurface" && id != definition.RootNodeId)
+                errors.Add(new("INVALID_CONTROL_PART_NODE", definition.Id, id, "ClickSurface must cover the entire Button template root."));
             if (descriptor.AllowedKinds.Count > 0 && !descriptor.AllowedKinds.Contains(node.Kind))
                 errors.Add(new("INVALID_CONTROL_PART_KIND", definition.Id, id, $"Role '{role}' does not accept '{node.Kind}'."));
             if (node.Kind == "TextInput" && role == "ValueEditor" &&

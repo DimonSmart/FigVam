@@ -351,6 +351,48 @@ public sealed class DocumentScreenLayoutTests
         Assert.Equal(1, childBox.GridColumn);
     }
 
+    [Fact]
+    public void ButtonContentUsesSharedLayoutAndRestoresTextMeasurement()
+    {
+        var icon = Node("Ellipse", properties: [("width", new NodeNumberValue(20)), ("height", new NodeNumberValue(20))]);
+        var label = Node("Text", properties: [("width", new NodeNumberValue(60)), ("height", new NodeNumberValue(16))]);
+        var button = Node("Button", [icon.Id, label.Id],
+            ("text", new NodeStringValue("Fallback")),
+            ("widthMode", new NodeEnumValue("Content")), ("heightMode", new NodeEnumValue("Content")),
+            ("paddingLeft", new NodeNumberValue(8)), ("paddingRight", new NodeNumberValue(8)),
+            ("paddingTop", new NodeNumberValue(4)), ("paddingBottom", new NodeNumberValue(4)),
+            ("gap", new NodeNumberValue(6)));
+        var document = Document([button.Id], button, icon, label);
+        var result = Calculate(document);
+        Assert.Empty(result.Diagnostics);
+        Assert.Equal(new LayoutRect(0, 0, 102, 28), Box(result, button).Bounds);
+        Assert.Equal(new LayoutRect(8, 4, 20, 20), Box(result, icon).Bounds);
+        Assert.Equal(new LayoutRect(34, 6, 60, 16), Box(result, label).Bounds);
+        Assert.Empty(DocumentStructureValidator.Validate(document, Profile));
+
+        var empty = button with { ChildIds = [] };
+        var legacy = empty with { Properties = empty.Properties.Remove("paddingLeft").Remove("paddingRight")
+            .Remove("paddingTop").Remove("paddingBottom").Remove("gap") };
+        var cleared = Calculate(Document([empty.Id], empty));
+        Assert.Empty(cleared.Diagnostics);
+        Assert.Equal(Box(Calculate(Document([legacy.Id], legacy)), legacy).Bounds, Box(cleared, empty).Bounds);
+        Assert.Equal(new NodeStringValue("Fallback"), empty.Properties["text"]);
+    }
+
+    [Theory]
+    [InlineData("Button")]
+    [InlineData("TextInput")]
+    [InlineData("Checkbox")]
+    public void ButtonRejectsIndependentlyInteractiveDescendants(string kind)
+    {
+        var interactive = Node(kind);
+        var frame = Node("Frame", [interactive.Id]);
+        var button = Node("Button", [frame.Id]);
+        var document = Document([button.Id], button, frame, interactive);
+        Assert.Contains(DocumentStructureValidator.Validate(document, Profile),
+            e => e.Code == "INVALID_BUTTON_CONTENT" && e.ObjectId == button.Id && e.ReferenceId == interactive.Id);
+    }
+
     private static NodeStructure Node(string kind, Guid[]? children = null, params (string Name, NodePropertyValue Value)[] properties) =>
         new(Guid.NewGuid(), kind, children ?? [])
         {

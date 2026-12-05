@@ -13317,6 +13317,13 @@ export interface components {
             };
         };
         ComponentVariantKind: number;
+        ControlContentSlotDefinition: {
+            /** Format: int32 */
+            maximumCount: number | string;
+            /** Format: int32 */
+            minimumCount: number | string;
+            name: string;
+        };
         ControlPartDefinition: {
             allowedKinds: string[];
             /** Format: int32 */
@@ -13340,6 +13347,7 @@ export interface components {
             };
         };
         ControlTemplateContract: {
+            contentSlots?: components["schemas"]["ControlContentSlotDefinition"][];
             context: {
                 [key: string]: components["schemas"]["ComponentParameterType"];
             };
@@ -15239,6 +15247,7 @@ export interface components {
             total: number | string;
         };
         StructureItem: {
+            buttonState?: null | components["schemas"]["ControlVisualState"];
             canContainChildren?: null | boolean;
             /** Format: int32 */
             childCount?: null | number | string;

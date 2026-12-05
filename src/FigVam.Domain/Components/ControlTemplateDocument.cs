@@ -45,6 +45,68 @@ public static class ControlTemplateDocument
             Value("invalid") is NodeBooleanValue { Value: true });
     }
 
+    public static IReadOnlyDictionary<string, ComponentValue> Context(NodeStructure node, INodeProfile profile)
+    {
+        if (node.Kind == "NumericInput") return NumericContext(node, profile);
+        if (node.Kind != "Button") throw new InvalidOperationException("Unsupported full control template kind.");
+        NodePropertyValue? Value(string name) => node.Properties.GetValueOrDefault(name) ?? profile.GetProperty(node.Kind, name)?.DefaultValue;
+        return new Dictionary<string, ComponentValue>(StringComparer.Ordinal)
+        {
+            ["Text"] = new ComponentText((Value("text") as NodeStringValue)?.Value ?? ""),
+            ["Enabled"] = new ComponentBool(Value("enabled") is not NodeBooleanValue { Value: false })
+        };
+    }
+
+    // Ordinary ComponentSlot continues to append content. Control slots replace
+    // fallback children and match by semantic name, not component-local IDs.
+    public static void ValidateSlots(ControlTemplateContract contract, ComponentDefinition definition,
+        IReadOnlyDictionary<Guid, NodeStructure>? nodes = null)
+    {
+        // Legacy contracts with no semantic content slots retain their behavior.
+        if (contract.ContentSlots.Count == 0) return;
+        foreach (var slot in definition.Slots)
+            if (!contract.ContentSlots.Any(s => s.Name == slot.Name))
+                throw new InvalidOperationException($"Unknown semantic content slot '{slot.Name}'.");
+        if (nodes is not null && definition.Slots.Count > 1)
+            foreach (var slot in definition.Slots)
+                if (ComponentValidator.Descendants(nodes, slot.ContainerNodeId).Any(id =>
+                    definition.Slots.Any(other => other.Id != slot.Id && other.ContainerNodeId == id)))
+                    throw new InvalidOperationException("Semantic content slot containers cannot contain another slot.");
+        foreach (var slot in contract.ContentSlots)
+        {
+            var count = definition.Slots.Count(s => s.Name == slot.Name);
+            if (count < slot.MinimumCount || count > slot.MaximumCount)
+                throw new InvalidOperationException($"Semantic slot '{slot.Name}' requires {slot.MinimumCount} to {slot.MaximumCount} containers.");
+        }
+    }
+
+    public static IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> ResolveContent(ControlTemplateContract contract,
+        ComponentDefinition definition, NodeStructure owner, Func<Guid, NodeStructure> lookup)
+    {
+        if (contract.ContentSlots.Count == 0) return new Dictionary<Guid, IReadOnlyList<Guid>>();
+        ValidateSlots(contract, definition);
+        var supplied = new Dictionary<string, List<Guid>>(StringComparer.Ordinal);
+        foreach (var child in owner.ChildIds)
+        {
+            // The slot name belongs to the structural child, so it survives
+            // copying, moving, undo, persistence and template reassignment.
+            var name = (lookup(child).Properties.GetValueOrDefault("controlSlot") as NodeStringValue)?.Value;
+            if (string.IsNullOrEmpty(name)) name = "Content";
+            if (!contract.ContentSlots.Any(s => s.Name == name))
+                throw new InvalidOperationException($"'{name}' is not a content slot of {contract.ControlKind}.");
+            if (!supplied.TryGetValue(name, out var children)) supplied[name] = children = [];
+            children.Add(child);
+        }
+        var result = new Dictionary<Guid, IReadOnlyList<Guid>>();
+        foreach (var (name, children) in supplied)
+        {
+            var slot = definition.Slots.SingleOrDefault(s => s.Name == name)
+                ?? throw new InvalidOperationException($"{contract.ControlKind} has individual content but the assigned template does not declare '{name}'.");
+            result.Add(slot.ContainerNodeId, children);
+        }
+        return result;
+    }
+
     internal static IReadOnlyList<ComponentDiagnostic> Validate(ComponentModel model, INodeProfile profile, ComponentNodeIndex sourceNodes)
     {
         var errors = new List<ComponentDiagnostic>();
@@ -57,6 +119,9 @@ public static class ControlTemplateDocument
                 errors.Add(new("INVALID_CONTROL_TEMPLATE", definition.Id, null, "Unknown control kind or missing role map."));
                 continue;
             }
+            try { ValidateSlots(contract, definition, sourceNodes.ById); }
+            catch (InvalidOperationException e)
+            { errors.Add(new("INVALID_CONTROL_TEMPLATE", definition.Id, null, e.Message)); }
             // Unassigned definitions can be incomplete while being authored.
             // Unknown roles, incompatible nodes, nested roles and duplicates are not accepted.
             var diagnostics = ControlTemplateContracts.ValidateRoles(contract, definition, sourceNodes.ById, metadata.Roles);
@@ -67,17 +132,21 @@ public static class ControlTemplateDocument
         }
         foreach (var node in model.Structure.Nodes.Where(n => n.ControlTemplate is not null))
         {
-            if (node.Kind != "NumericInput")
+            var contract = ControlTemplateContracts.FullControls.FirstOrDefault(c => c.ControlKind == node.Kind);
+            if (contract is null)
             {
-                errors.Add(new("INVALID_CONTROL_TEMPLATE", node.Id, null, "Only NumericInput supports full control templates.", "controlTemplate"));
+                errors.Add(new("INVALID_CONTROL_TEMPLATE", node.Id, null, "This control kind does not support full control templates.", "controlTemplate"));
                 continue;
             }
             try
             {
                 var configuration = node.ControlTemplate!;
                 var composition = Composition(model, configuration, node.Kind);
-                var context = NumericContext(node, profile);
-                var contract = ControlTemplateContracts.NumericInput;
+                var context = Context(node, profile);
+                var definition = model.Definitions.Single(d => d.Id == composition.Full.Assignment.DefinitionId);
+                _ = ResolveContent(contract, definition, node, child => sourceNodes.ById[child]);
+                if (node.Kind == "Button" && composition.PartTemplates.Count != 0)
+                    throw new InvalidOperationException("Button uses one full ClickSurface template; separate part replacement is not supported.");
                 ControlTemplateCompositionResolver.Resolve(model, contract, composition, context,
                     ControlVisualState.Default, new Dictionary<string, ControlVisualState>(), profile, sourceNodes);
                 // Check explicitly authored variant combinations without a Cartesian product of part states.

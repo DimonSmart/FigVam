@@ -22,7 +22,7 @@ export interface RenderOptions {
   setSplit?(id: string, ratio: number): void;
   setTab?(control:string, tab:string):void;
   setTabState?(header:string,state:number):void;
-  setNumericState?(part:string,state:number):void;
+  setControlPartState?(part:string,state:number):void;
   setNumericValue?(id:string,value:number):void;
   getNumericDraft?(id:string):string|undefined;
   setNumericDraft?(id:string,value:string|undefined):void;
@@ -81,7 +81,7 @@ function setDisabled(surface: HTMLElement, disabled: boolean) {
 
 // Reconciled Preview surfaces keep their DOM identity. Dispatch through the
 // latest render's interaction context instead of retaining an obsolete closure.
-interface Interaction { id: string; events: readonly number[]; options: RenderOptions }
+interface Interaction { id: string; events: readonly number[]; options: RenderOptions; templateButton?: boolean }
 const interactions = new WeakMap<HTMLElement, Interaction | undefined>();
 function bindInteraction(surface: HTMLElement, interaction: Interaction | undefined) {
   const bound = interactions.has(surface);
@@ -91,7 +91,27 @@ function bindInteraction(surface: HTMLElement, interaction: Interaction | undefi
     const current = interactions.get(surface);
     if (current?.events.includes(event)) current.options.trigger?.(current.id, event);
   };
-  if (surface instanceof HTMLButtonElement) surface.addEventListener('click', () => trigger(0));
+  if (surface instanceof HTMLButtonElement) {
+    surface.addEventListener('click', () => { if (!surface.disabled) trigger(0); });
+    let flags = 0;
+    const state = (flag: number, active: boolean) => {
+      const current = interactions.get(surface);
+      if (!current?.templateButton || surface.disabled) return;
+      const next = active ? flags | flag : flags & ~flag;
+      if (next === flags) return;
+      flags = next;
+      current.options.setControlPartState?.(current.id, flags);
+    };
+    surface.addEventListener('pointerenter', () => state(1, true));
+    surface.addEventListener('pointerleave', () => { state(1, false); state(2, false); });
+    surface.addEventListener('pointerdown', event => { if (event.button === 0) state(2, true); });
+    surface.addEventListener('pointerup', () => state(2, false));
+    surface.addEventListener('pointercancel', () => state(2, false));
+    surface.addEventListener('focus', () => state(4, true));
+    surface.addEventListener('blur', () => { state(4, false); state(2, false); });
+    surface.addEventListener('keydown', event => { if (event.key === ' ' || event.key === 'Enter') state(2, true); });
+    surface.addEventListener('keyup', event => { if (event.key === ' ' || event.key === 'Enter') state(2, false); });
+  }
   if (isInput(surface)) {
     surface.addEventListener('input', () => {
       const current = interactions.get(surface);
@@ -272,9 +292,12 @@ function constrainScroll(event: Event) {
 
 export function renderScreen(model: RenderModel, options: RenderOptions) {
   const { screen, nodes, boxes, overrides, kinds, tokens, theme, assets } = model;
+  const parentsWithContent = new Set([...nodes.values()].map(node => node.parentId));
+  const buttonVisuals = new Set<string>();
   const activeTabHeaders = new Map<string, CanvasNode>();
   const numericVisuals = new Set<string>();
   for (const node of nodes.values()) {
+    if (node.kind==='Button' || buttonVisuals.has(node.parentId)) buttonVisuals.add(node.id);
     if (node.tabHeader?.selected) activeTabHeaders.set(node.tabHeader.tabId, node);
     if (node.numericTemplateOwner || node.templateVisual && numericVisuals.has(node.parentId)) numericVisuals.add(node.id);
   }
@@ -490,8 +513,13 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       const button = document.createElement('button');
       button.type = 'button';
       surface = button;
-      surface.textContent = string(value('text'));
-      if (!surface.textContent) surface.setAttribute('aria-label', node.name || 'Кнопка');
+      const label = string(value('text'));
+      if (node.kind === 'Button' && parentsWithContent.has(id)) {
+        surface.setAttribute('aria-label', node.name || label || 'Button');
+      } else {
+        surface.textContent = label;
+        if (!surface.textContent) surface.setAttribute('aria-label', node.name || 'Кнопка');
+      }
     } else if (role === 'TextInput') {
       const input = value('multiline') ? document.createElement('textarea') : document.createElement('input');
       surface = input;
@@ -525,11 +553,15 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       if (role === 'Text') surface.textContent = string(value('text'));
     }
     if (options.preview && !node.templateVisual && !customInteractiveKinds.has(node.kind) && (isInput(surface) || surface instanceof HTMLButtonElement))
-      bindInteraction(surface, { id, events: kind.previewEvents, options });
+      bindInteraction(surface, { id, events: kind.previewEvents, options, templateButton: node.kind === 'Button' && node.buttonState !== undefined });
     surface.className = 'visual-surface';
     if (statefulKinds.has(node.kind)) {
       wrapper.dataset.control = node.kind;
-      surface.dataset.designState = options.preview ? 'Default' : string(value('designState')) || 'Default';
+      const buttonState=node.buttonState;
+      surface.dataset.designState = buttonState!==undefined
+        ? buttonState&16?'Disabled':buttonState&2?'Pressed':buttonState&1?'Hover':buttonState&4?'Focused':
+          options.preview?'Default':string(value('designState'))||'Default'
+        : options.preview ? 'Default' : string(value('designState')) || 'Default';
       if (value('invalid') === true) surface.dataset.invalid = 'true';
     }
     if (staticClip && !intersects(box)) surface.inert = true;
@@ -578,7 +610,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     }
     parent.append(wrapper);
     // Clip descendants on a square host, independently of the rounded shadow caster.
-    const childHost = kind.canContainChildren ? document.createElement('div') : null;
+    const childHost = kind.canContainChildren && (node.kind !== 'Button' || parentsWithContent.has(id)) ? document.createElement('div') : null;
     if (childHost) {
       childHost.className = 'visual-children';
       const overflow = value('overflow');
@@ -605,8 +637,14 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
           childHost.style.setProperty('--scroll-origin-y', px(origin.y));
         }
       }
+      if (options.preview && node.kind === 'Button') {
+        // The native button underneath is the only click and keyboard target.
+        childHost.inert = true;
+        childHost.tabIndex = -1;
+        childHost.style.pointerEvents = 'none';
+      }
       if (node.templateVisual && !node.tabHeaderPanel) {
-        childHost.inert = !numericVisuals.has(id) || !!node.numericPart;
+        childHost.inert = (!numericVisuals.has(id) || !!node.numericPart) && (options.preview || !buttonVisuals.has(id));
         childHost.style.pointerEvents = 'none';
       }
       if (node.tabHeaderPanel) {
@@ -634,7 +672,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         const interaction:NumericInteraction={part,read:()=>demoNumber(demo(options,part.controlId,part.value),part.value),
           change:next=>options.setNumericValue?.(part.controlId,next),
           draft:next=>options.setNumericDraft?.(part.controlId,next),
-          state:flags=>options.setNumericState?.(part.stateKey,flags),
+          state:flags=>options.setControlPartState?.(part.stateKey,flags),
           trigger:event=>options.trigger?.(part.controlId,event)};
         if(part.role==='ValueEditor'&&surface instanceof HTMLInputElement){
           surface.inert=staticClip&&!intersects(box);surface.style.pointerEvents='auto';surface.disabled=!part.enabled;

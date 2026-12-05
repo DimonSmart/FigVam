@@ -64,7 +64,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   let lastRevealedSelection:string|null=null;
   const previewTabs=new Map<string,string>();
   const headerStates=new Map<string,number>();
-  const numericPartStates=new Map<string,number>(),numericDrafts=new Map<string,string>();
+  const controlPartStates=new Map<string,number>(),numericDrafts=new Map<string,string>();
   const numericOwners=new Set<string>(),numericEditorStates=new Map<string,string>();
   const guid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   function tabParameters(previewMode:boolean):LayoutParameters {
@@ -79,7 +79,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const raw=inputValues.get(id)??playback?.values[id];
       if((typeof raw==='number'||typeof raw==='string'&&raw.trim())&&Number.isFinite(Number(raw)))values[id]=Number(raw);
     }
-    return {numericValues:JSON.stringify(values),controlPartStates:JSON.stringify(Object.fromEntries(numericPartStates))};
+    return {numericValues:JSON.stringify(values),controlPartStates:JSON.stringify(Object.fromEntries(controlPartStates))};
   }
   let splitPreviewTimer:ReturnType<typeof setTimeout>|undefined;
   let previewLayoutRequest:AbortSignal|null=null;
@@ -270,7 +270,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       playbackRequest = null;
       playback = null;
       triggers = [];
-      inputValues.clear();previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
+      inputValues.clear();previewTabs.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
       resetView(preview);
     }
   }
@@ -323,7 +323,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const sameScreen = !documentChanged && next.screen?.id === context?.screen.id;
     contextKey = key;
     cancelDesignSplit();clearSplitPreviewTimer();
-    if(nextContext?.revision!==context?.revision){for(const id of inputValues.keys())if(id.startsWith('split:'))inputValues.delete(id);previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();designTabs.clear();lastRevealedSelection=null;}
+    if(nextContext?.revision!==context?.revision){for(const id of inputValues.keys())if(id.startsWith('split:'))inputValues.delete(id);previewTabs.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();designTabs.clear();lastRevealedSelection=null;}
     controller?.abort();
     controller = new AbortController();
     playbackRequest?.abort();
@@ -558,10 +558,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           getDemo: previewMode ? displayDemo : undefined,
           setDemo: (id, value) => { if (acceptsInteraction()) inputValues.set(id, value); },
           getNumericDraft:id=>numericDrafts.get(id),
-          setNumericDraft:(id,value)=>{if(!acceptsInteraction())return;if(value===undefined){numericDrafts.delete(id);const key=numericEditorStates.get(id);if(key){const flags=(numericPartStates.get(key)??0)&~32;if(flags)numericPartStates.set(key,flags);else numericPartStates.delete(key);}}else numericDrafts.set(id,value);},
+          setNumericDraft:(id,value)=>{if(!acceptsInteraction())return;if(value===undefined){numericDrafts.delete(id);const key=numericEditorStates.get(id);if(key){const flags=(controlPartStates.get(key)??0)&~32;if(flags)controlPartStates.set(key,flags);else controlPartStates.delete(key);}}else numericDrafts.set(id,value);},
           setNumericValue:(id,value)=>{if(!acceptsInteraction())return;numericOwners.add(id);inputValues.set(id,value);renderActive();},
-          setNumericState:(id,state)=>{if(!acceptsInteraction()||!previewMode||!id||(numericPartStates.get(id)??0)===state)return;
-            if(state===0)numericPartStates.delete(id);else if(numericPartStates.size<128||numericPartStates.has(id))numericPartStates.set(id,state);else return;renderActive();},
+          setControlPartState:(id,state)=>{if(!acceptsInteraction()||!previewMode||!id||(controlPartStates.get(id)??0)===state)return;
+            if(state===0)controlPartStates.delete(id);else if(controlPartStates.size<128||controlPartStates.has(id))controlPartStates.set(id,state);else return;renderActive();},
           setTab:(id,tab)=>{
             if(!acceptsInteraction())return;
             // Document nodes can replay a typed selection through the existing session.
@@ -696,7 +696,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       for (const scenario of matchingScenarios ?? []) {
         for (const action of scenario.actions) {
           if (action.type === 'setDemoValue') { const changed=previewTabs.delete(action.nodeId); numericDrafts.delete(action.nodeId); if(inputValues.delete(action.nodeId)||changed)preview.key=null; }
-          if (action.type === 'resetPreview') { clearSplitPreviewTimer();inputValues.clear();previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear(); initializeScrollContainers(preview.host, true); preview.key = null; }
+          if (action.type === 'resetPreview') { clearSplitPreviewTimer();inputValues.clear();previewTabs.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear(); initializeScrollContainers(preview.host, true); preview.key = null; }
         }
       }
       triggers = next;
@@ -764,7 +764,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     playbackRequest = null;
     triggers = [];
     playback = null;
-    inputValues.clear();previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
+    inputValues.clear();previewTabs.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
     chrome.patch({canGoBack:false});
     resetView(preview);
     renderActive();
@@ -799,7 +799,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     controller?.abort(); controller=null; playbackRequest?.abort(); playbackRequest=null;
     resetView(design); resetView(preview); context=null;contextKey=null;playback=null;triggers=[];
     clearResourceReads();
-    screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();previewTabs.clear();headerStates.clear();numericPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
+    screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();previewTabs.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
   return { dispose, openPreview, closePreview, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

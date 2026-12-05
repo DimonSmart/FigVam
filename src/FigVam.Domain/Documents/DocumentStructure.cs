@@ -67,6 +67,7 @@ public sealed record NodeStructure(Guid Id, string Kind, IReadOnlyList<Guid> Chi
     public ControlTemplateConfiguration? ControlTemplate { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public NumericPartOccurrence? NumericPart { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public bool NumericTemplateOwner { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public ControlVisualState? ButtonState { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public TabHeaderOccurrence? TabHeader { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public bool TemplateVisual { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public bool TabHeaderPanel { get; init; }
@@ -456,6 +457,45 @@ public static class DocumentStructureValidator
         foreach (var node in document.Nodes)
             if (parents.GetValueOrDefault(node.Id) != 1)
                 errors.Add(new("node-ownership", node.Id, null, "Node must have exactly one structural parent."));
+
+        // The entire Button content subtree is decorative, including the
+        // effective structure of any referenced ordinary component.
+        var contentButtons = document.Nodes.Where(n => n.Kind == "Button" && n.ChildIds.Count > 0).ToArray();
+        if (contentButtons.Length != 0)
+        {
+            var interactiveKinds = profile.Kinds.Where(k => k.PreviewEvents.Count != 0)
+                .Select(k => k.Kind).ToHashSet(StringComparer.Ordinal);
+            var definitions = (document.ComponentDefinitions ?? []).Where(d => d is not null)
+                .DistinctBy(d => d.Id).ToDictionary(d => d.Id);
+            var instances = (document.ComponentInstances ?? []).Where(i => i is not null)
+                .DistinctBy(i => i.NodeId).ToDictionary(i => i.NodeId);
+            foreach (var button in contentButtons)
+            {
+                foreach (var childId in button.ChildIds)
+                    if (nodeIndex.TryGetValue(childId, out var direct) &&
+                        direct.Properties?.GetValueOrDefault("controlSlot") is NodeStringValue slot &&
+                        !string.IsNullOrEmpty(slot.Value) &&
+                        !ControlTemplateContracts.Button.ContentSlots.Any(s => s.Name == slot.Value))
+                        errors.Add(new("INVALID_BUTTON_CONTENT", button.Id, childId,
+                            $"Unknown Button content slot '{slot.Value}'.", "controlSlot"));
+                var visited = new HashSet<Guid>();
+                var pending = new Stack<Guid>(button.ChildIds);
+                while (pending.TryPop(out var id))
+                {
+                    if (!visited.Add(id) || !nodeIndex.TryGetValue(id, out var child)) continue;
+                    if (interactiveKinds.Contains(child.Kind) || child.Properties?.GetValueOrDefault("layout") is NodeEnumValue { Value: "Split" })
+                    {
+                        errors.Add(new("INVALID_BUTTON_CONTENT", button.Id, id,
+                            $"Button content must be decorative; '{child.Kind}' is independently interactive.", "childIds"));
+                        break;
+                    }
+                    foreach (var nested in child.ChildIds) pending.Push(nested);
+                    if (instances.TryGetValue(id, out var instance) &&
+                        definitions.TryGetValue(instance.DefinitionId, out var definition))
+                        pending.Push(definition.RootNodeId);
+                }
+            }
+        }
 
         errors.AddRange(TabControlDocument.ValidateStructure(document, nodeIndex));
         void ValidateSplit(NodeStructure node, IReadOnlyList<ScreenPropertyOverride>? overrides = null)

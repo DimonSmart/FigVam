@@ -27,7 +27,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
     };
     private static readonly HashSet<string> ComponentCommands = new(StringComparer.Ordinal)
     {
-        "create_component", "add_component_parameter", "add_component_variant",
+        "create_component", "add_component_parameter", "add_component_variant", "add_component_slot",
         "set_component_parameter_default", "set_component_variant_parameter_change", "remove_component_variant_parameter_change"
     };
     private static readonly IReadOnlyDictionary<string, MethodInfo> Methods = typeof(McpWriteTools).GetMethods()
@@ -40,7 +40,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record Operation(string Id, string Command, JsonElement Arguments);
 
-    [McpServerTool(Name = "execute_batch"), Description("Execute 1–128 document mutations atomically at expectedRevision, maximum 1 MiB. Commands: create_page, rename_page, create_screen, rename_screen, resize_screen, duplicate_screen, create_node, rename_node, move_node, delete_node, set_node_properties, remove_node_properties, create_screen_variant, set_screen_variant_properties, remove_screen_variant_override, create_token, set_token_value, rename_token, delete_token, create_scenario, update_scenario, delete_scenario, set_tab_control (arguments: nodeId, tabControl), create_component (componentId, rootNodeId, name, description), add_component_parameter (definitionId, parameterId, name, type, defaultValue, nodeId, property, optional tokenType, tokenCategory, styleType, enumValues), add_component_variant (definitionId, variantId, name, kind, baseVariantId, parameterChanges), set_component_parameter_default (definitionId, parameterId, value), set_component_variant_parameter_change (definitionId, variantId, parameterId, value), remove_component_variant_parameter_change (definitionId, variantId, parameterId), create_default_control_template (nodeId, componentId), set_control_template (nodeId, controlTemplate), set_control_template_roles (componentId, controlTemplateRoles), duplicate_tab (arguments: nodeId, newNodeId), duplicate_tab_control (arguments: nodeId, newNodeId). Arguments match the standalone tool schemas except commandId and expectedRevision are supplied by the batch. Use a unique operation id and an object {\"$ref\":\"previousId.nodeId\"} anywhere an earlier result ID (pageId, screenId, nodeId, tokenId, scenarioId) is needed. One durable revision; failures roll back all mutations. Repeat commandId to retrieve the original outcome.")]
+    [McpServerTool(Name = "execute_batch"), Description("Execute 1–128 document mutations atomically at expectedRevision, maximum 1 MiB. Commands: create_page, rename_page, create_screen, rename_screen, resize_screen, duplicate_screen, create_node, rename_node, move_node, delete_node, set_node_properties, remove_node_properties, create_screen_variant, set_screen_variant_properties, remove_screen_variant_override, create_token, set_token_value, rename_token, delete_token, create_scenario, update_scenario, delete_scenario, set_tab_control (arguments: nodeId, tabControl), create_component (componentId, rootNodeId, name, description), add_component_slot (definitionId, slotId, name, containerNodeId), add_component_parameter (definitionId, parameterId, name, type, defaultValue, nodeId, property, optional tokenType, tokenCategory, styleType, enumValues), add_component_variant (definitionId, variantId, name, kind, baseVariantId, parameterChanges), set_component_parameter_default (definitionId, parameterId, value), set_component_variant_parameter_change (definitionId, variantId, parameterId, value), remove_component_variant_parameter_change (definitionId, variantId, parameterId), create_default_control_template (nodeId, componentId), set_control_template (nodeId, controlTemplate), set_control_template_roles (componentId, controlTemplateRoles), duplicate_tab (arguments: nodeId, newNodeId), duplicate_tab_control (arguments: nodeId, newNodeId). Arguments match the standalone tool schemas except commandId and expectedRevision are supplied by the batch. Use a unique operation id and an object {\"$ref\":\"previousId.nodeId\"} anywhere an earlier result ID (pageId, screenId, nodeId, tokenId, scenarioId) is needed. One durable revision; failures roll back all mutations. Repeat commandId to retrieve the original outcome.")]
     public async Task<CallToolResult> ExecuteBatch(long expectedRevision, Operation[] operations, Guid? commandId = null, CancellationToken ct = default)
     {
         var id = commandId ?? Guid.NewGuid();
@@ -99,6 +99,11 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                                 definition.ComponentId, definition.Name, definition.Description, definition.RootNodeId), actor, ct);
                             componentItem["componentId"] = definition.ComponentId;
                             break;
+                        case "add_component_slot":
+                            var slot = Request<AddComponentSlotRequest>();
+                            result = await scope.Handler.HandleAsync(new AddComponentSlotCommand(grant.DocumentId, commandId,
+                                slot.DefinitionId, new(slot.SlotId, slot.Name, slot.ContainerNodeId)), actor, ct);
+                            break;
                         case "add_component_parameter":
                             var parameter = Request<AddComponentParameterRequest>();
                             result = await scope.Handler.HandleAsync(new AddComponentParameterCommand(grant.DocumentId, commandId,
@@ -141,7 +146,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     var nodeId = target.Deserialize<Guid>(Options);
                     var componentId = component.Deserialize<Guid>(Options);
                     var code = scope.CreateDefaultControlTemplateCopy(nodeId, componentId);
-                    if (code != "ACCEPTED") return Fail(code, "Cannot create editable standard template.");
+                    if (code != "ACCEPTED") return Fail(code, scope.TemplateDiagnostic?.Message ?? "Cannot create editable standard template.", scope.TemplateDiagnostic?.Property);
                     var accepted = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED", ["nodeId"] = nodeId, ["componentId"] = componentId };
                     prior.Add(operation.Id, accepted); results.Add(accepted);
                     continue;
@@ -157,7 +162,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     var code = roleEdit
                         ? scope.ApplyControlTemplateRoles(targetId, resolved[configField]?.Deserialize<ControlTemplateMetadata>(Options))
                         : scope.ApplyControlTemplateEdit(targetId, resolved[configField]?.Deserialize<ControlTemplateConfiguration>(Options));
-                    if (code != "ACCEPTED") return Fail(code, "Invalid control template configuration.");
+                    if (code != "ACCEPTED") return Fail(code, scope.TemplateDiagnostic?.Message ?? "Invalid control template configuration.", scope.TemplateDiagnostic?.Property);
                     var accepted = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED", [idField] = targetId };
                     prior.Add(operation.Id, accepted); results.Add(accepted);
                     continue;

@@ -17,7 +17,7 @@ public sealed class VisualNodeProfileTests : IDisposable
     [InlineData("Frame", NodeSemanticRole.Container, true, null)]
     [InlineData("Group", NodeSemanticRole.Container, true, null)]
     [InlineData("Text", NodeSemanticRole.Text, false, null)]
-    [InlineData("Button", NodeSemanticRole.Button, false, PreviewEvent.Click)]
+    [InlineData("Button", NodeSemanticRole.Button, true, PreviewEvent.Click)]
     [InlineData("TextInput", NodeSemanticRole.TextInput, false, PreviewEvent.Change)]
     [InlineData("Checkbox", NodeSemanticRole.Button, false, PreviewEvent.Change)]
     [InlineData("RadioButton", NodeSemanticRole.Button, false, PreviewEvent.Change)]

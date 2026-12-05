@@ -61,7 +61,13 @@ public sealed class PreviewRuntimeProjection
     {
         var owner = RequireControl(id, requireAvailable);
         NodeStructure? part;
-        if (role == "Header")
+        if (role == "ClickSurface")
+        {
+            if (owner.Kind != "Button" || tabId is not null)
+                throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "ClickSurface belongs to a Button and does not accept tabId.");
+            part = owner;
+        }
+        else if (role == "Header")
         {
             if (owner.TabControl is null)
                 throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "This control has no Header role.");
