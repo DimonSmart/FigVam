@@ -39,31 +39,12 @@ public sealed class VisualNodeProfile : INodeProfile
         [
             .. Decoration(Transparent, 0, Transparent, 0),
             ("borderStyle", new(NodePropertyType.StyleReference, StyleType: DesignStyleType.BorderStyle)),
-            ("layout", Options(LayoutFlow.Free, LayoutFlow.Horizontal, LayoutFlow.Vertical, LayoutFlow.Grid, LayoutFlow.Split)),
+            .. ContainerLayout(button: false),
             ("editorGroup", Boolean(false)),
-            ("paddingTop", Spacing()),
-            ("paddingRight", Spacing()),
-            ("paddingBottom", Spacing()),
-            ("paddingLeft", Spacing()),
-            ("gap", Spacing()),
-            ("layoutWrap", Boolean(false)),
-            ("lineGap", Spacing()),
             ("splitOrientation", Options(SplitOrientation.Horizontal, SplitOrientation.Vertical)),
             ("splitRatio", Number(0.5, 0, 1)),
             ("splitterThickness", Length(6)),
-            ("splitterColor", Color(Outline)),
-            ("gridColumns", GridTracks("Fill:1, Fill:1")),
-            ("gridRows", GridTracks("Content")),
-            ("gridColumnGap", Spacing()),
-            ("gridRowGap", Spacing()),
-            ("gridHorizontalAlignment", Alignment),
-            ("gridVerticalAlignment", Alignment),
-            ("mainAlignment", Options(LayoutAlignment.Start, LayoutAlignment.Center, LayoutAlignment.End,
-                LayoutAlignment.SpaceBetween, LayoutAlignment.SpaceAround, LayoutAlignment.SpaceEvenly)),
-            ("crossAlignment", Alignment),
-            ("overflow", Options(LayoutOverflow.Visible, LayoutOverflow.Clip, LayoutOverflow.ScrollVertical,
-                LayoutOverflow.ScrollHorizontal, LayoutOverflow.ScrollBoth)),
-            ("scrollbarVisibility", Options(ScrollbarVisibility.Auto, ScrollbarVisibility.Always, ScrollbarVisibility.Hidden))
+            ("splitterColor", Color(Outline))
         ]),
         Kind("TabControl", NodeSemanticRole.Container, 420, 300, children: true, events: [PreviewEvent.Change], demoValue: true, properties:
         [
@@ -96,8 +77,9 @@ public sealed class VisualNodeProfile : INodeProfile
             ("lineHeight", Number(1.25, 0.1, 10)),
             ("wrap", Boolean(true))
         ]),
-        Kind("Button", NodeSemanticRole.Button, 120, 40, events: [PreviewEvent.Click], properties:
+        Kind("Button", NodeSemanticRole.Button, 120, 40, children: true, events: [PreviewEvent.Click], properties:
         [
+            .. ContainerLayout(button: true),
             ("text", String("Button")),
             ("textStyle", new(NodePropertyType.StyleReference, StyleType: DesignStyleType.TextStyle)),
             ("borderStyle", new(NodePropertyType.StyleReference, StyleType: DesignStyleType.BorderStyle)),
@@ -432,6 +414,31 @@ public sealed class VisualNodeProfile : INodeProfile
         return new(name, role, children, all.ToFrozenDictionary(pair => pair.Name, pair => pair.Definition, StringComparer.Ordinal),
             Array.AsReadOnly(events ?? []), demoValue);
     }
+
+    private static (string, NodePropertyDefinition)[] ContainerLayout(bool button) =>
+    [
+        ("layout", button ? Options(LayoutFlow.Horizontal, LayoutFlow.Vertical, LayoutFlow.Free, LayoutFlow.Grid) :
+            Options(LayoutFlow.Free, LayoutFlow.Horizontal, LayoutFlow.Vertical, LayoutFlow.Grid, LayoutFlow.Split)),
+        ("paddingTop", Spacing()),
+        ("paddingRight", Spacing()),
+        ("paddingBottom", Spacing()),
+        ("paddingLeft", Spacing()),
+        ("gap", Spacing()),
+        ("layoutWrap", Boolean(false)),
+        ("lineGap", Spacing()),
+        ("gridColumns", GridTracks("Fill:1, Fill:1")),
+        ("gridRows", GridTracks("Content")),
+        ("gridColumnGap", Spacing()),
+        ("gridRowGap", Spacing()),
+        ("gridHorizontalAlignment", Alignment),
+        ("gridVerticalAlignment", Alignment),
+        ("mainAlignment", Options(button ? LayoutAlignment.Center : LayoutAlignment.Start, button ? LayoutAlignment.Start : LayoutAlignment.Center, LayoutAlignment.End,
+            LayoutAlignment.SpaceBetween, LayoutAlignment.SpaceAround, LayoutAlignment.SpaceEvenly)),
+        ("crossAlignment", button ? Options(LayoutAlignment.Center, LayoutAlignment.Start, LayoutAlignment.End) : Alignment),
+        ("overflow", Options(button ? LayoutOverflow.Clip : LayoutOverflow.Visible, button ? LayoutOverflow.Visible : LayoutOverflow.Clip, LayoutOverflow.ScrollVertical,
+            LayoutOverflow.ScrollHorizontal, LayoutOverflow.ScrollBoth)),
+        ("scrollbarVisibility", Options(ScrollbarVisibility.Auto, ScrollbarVisibility.Always, ScrollbarVisibility.Hidden))
+    ];
 
     private static (string, NodePropertyDefinition)[] ControlState(NodeColorValue active,
         NodeColorValue? hover = null, NodeColorValue? pressed = null, bool focusByDefault = true) =>

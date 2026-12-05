@@ -457,6 +457,38 @@ public static class DocumentStructureValidator
             if (parents.GetValueOrDefault(node.Id) != 1)
                 errors.Add(new("node-ownership", node.Id, null, "Node must have exactly one structural parent."));
 
+        // The entire Button content subtree is decorative, including the
+        // effective structure of any referenced ordinary component.
+        var contentButtons = document.Nodes.Where(n => n.Kind == "Button" && n.ChildIds.Count > 0).ToArray();
+        if (contentButtons.Length != 0)
+        {
+            var interactiveKinds = profile.Kinds.Where(k => k.PreviewEvents.Count != 0)
+                .Select(k => k.Kind).ToHashSet(StringComparer.Ordinal);
+            var definitions = (document.ComponentDefinitions ?? []).Where(d => d is not null)
+                .DistinctBy(d => d.Id).ToDictionary(d => d.Id);
+            var instances = (document.ComponentInstances ?? []).Where(i => i is not null)
+                .DistinctBy(i => i.NodeId).ToDictionary(i => i.NodeId);
+            foreach (var button in contentButtons)
+            {
+                var visited = new HashSet<Guid>();
+                var pending = new Stack<Guid>(button.ChildIds);
+                while (pending.TryPop(out var id))
+                {
+                    if (!visited.Add(id) || !nodeIndex.TryGetValue(id, out var child)) continue;
+                    if (interactiveKinds.Contains(child.Kind))
+                    {
+                        errors.Add(new("INVALID_BUTTON_CONTENT", button.Id, id,
+                            $"Button content must be decorative; '{child.Kind}' is independently interactive.", "childIds"));
+                        break;
+                    }
+                    foreach (var nested in child.ChildIds) pending.Push(nested);
+                    if (instances.TryGetValue(id, out var instance) &&
+                        definitions.TryGetValue(instance.DefinitionId, out var definition))
+                        pending.Push(definition.RootNodeId);
+                }
+            }
+        }
+
         errors.AddRange(TabControlDocument.ValidateStructure(document, nodeIndex));
         void ValidateSplit(NodeStructure node, IReadOnlyList<ScreenPropertyOverride>? overrides = null)
         {

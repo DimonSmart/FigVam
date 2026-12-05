@@ -138,8 +138,11 @@ public static class DocumentScreenLayout
             Rotation = profile.GetProperty(node.Kind, "rotation") is null ? 0 : Number("rotation"),
             TransformScale = profile.GetProperty(node.Kind, "transformScale") is null ? 1 : Number("transformScale")
         };
-        if (!group && (projected.Width.Mode == LayoutSizeMode.Content || projected.Height.Mode == LayoutSizeMode.Content) &&
-            profile.GetProperty(node.Kind, "layout") is null)
+        // Empty buttons retain the legacy intrinsic text measurement. Structural
+        // content uses the same layout engine as ordinary containers.
+        var hasLayout = profile.GetProperty(node.Kind, "layout") is not null &&
+            (node.Kind != "Button" || children.Count != 0);
+        if (!group && (projected.Width.Mode == LayoutSizeMode.Content || projected.Height.Mode == LayoutSizeMode.Content) && !hasLayout)
         {
             var intrinsic = PortableContentMeasurement.Create(node.Kind, EffectiveValue,
                 new(DefaultNumber("width"), DefaultNumber("height")), assets);
@@ -151,7 +154,7 @@ public static class DocumentScreenLayout
             else
                 projected = projected with { IntrinsicSize = intrinsic.Measure(null) };
         }
-        if (profile.GetProperty(node.Kind, "layout") is null)
+        if (!hasLayout)
             return projected;
 
         return projected with

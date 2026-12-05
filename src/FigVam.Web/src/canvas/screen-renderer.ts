@@ -272,6 +272,7 @@ function constrainScroll(event: Event) {
 
 export function renderScreen(model: RenderModel, options: RenderOptions) {
   const { screen, nodes, boxes, overrides, kinds, tokens, theme, assets } = model;
+  const parentsWithContent = new Set([...nodes.values()].map(node => node.parentId));
   const activeTabHeaders = new Map<string, CanvasNode>();
   const numericVisuals = new Set<string>();
   for (const node of nodes.values()) {
@@ -490,8 +491,13 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       const button = document.createElement('button');
       button.type = 'button';
       surface = button;
-      surface.textContent = string(value('text'));
-      if (!surface.textContent) surface.setAttribute('aria-label', node.name || 'Кнопка');
+      const label = string(value('text'));
+      if (node.kind === 'Button' && parentsWithContent.has(id)) {
+        surface.setAttribute('aria-label', node.name || label || 'Button');
+      } else {
+        surface.textContent = label;
+        if (!surface.textContent) surface.setAttribute('aria-label', node.name || 'Кнопка');
+      }
     } else if (role === 'TextInput') {
       const input = value('multiline') ? document.createElement('textarea') : document.createElement('input');
       surface = input;
@@ -578,7 +584,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     }
     parent.append(wrapper);
     // Clip descendants on a square host, independently of the rounded shadow caster.
-    const childHost = kind.canContainChildren ? document.createElement('div') : null;
+    const childHost = kind.canContainChildren && (node.kind !== 'Button' || parentsWithContent.has(id)) ? document.createElement('div') : null;
     if (childHost) {
       childHost.className = 'visual-children';
       const overflow = value('overflow');
@@ -604,6 +610,12 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
           childHost.style.setProperty('--scroll-origin-x', px(origin.x));
           childHost.style.setProperty('--scroll-origin-y', px(origin.y));
         }
+      }
+      if (options.preview && node.kind === 'Button') {
+        // The native button underneath is the only click and keyboard target.
+        childHost.inert = true;
+        childHost.tabIndex = -1;
+        childHost.style.pointerEvents = 'none';
       }
       if (node.templateVisual && !node.tabHeaderPanel) {
         childHost.inert = !numericVisuals.has(id) || !!node.numericPart;
