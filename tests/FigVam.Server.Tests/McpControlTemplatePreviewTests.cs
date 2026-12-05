@@ -364,5 +364,60 @@ public sealed class McpControlTemplatePreviewTests
         Assert.Equal("Default", Part(await Sim(plainScreen), plain, "ClickSurface").GetProperty("state").GetString());
         Assert.Equal(saved, (await Call("get_node", new { nodeId = plain })).GetRawText());
         Assert.Equal(pinned, await Revision());
+
+        // A custom visual root uses its own variant geometry, not native Button CSS.
+        var authoredScreen = await Screen(page, "Authored Button states", 440, 220);
+        var authored = await Create(authoredScreen, "Button", new { x = 20, y = 20, width = 300, height = 100 });
+        var authoredRoot = await Create(library, "Frame", new { layout = "Horizontal", width = 300, height = 100 });
+        var authoredShape = await Create(authoredRoot, "Ellipse", new { width = 30, height = 30, backgroundColor = "#AA3344" });
+        var authoredDefinition = Guid.NewGuid(); var widthParameter = Guid.NewGuid();
+        var hoverVariant = Guid.NewGuid(); var combinedVariant = Guid.NewGuid();
+        object Width(double value) => new { valueType = "number", value };
+        await Batch(
+            Operation("authored", "create_component", new { componentId = authoredDefinition, rootNodeId = authoredRoot, name = "Authored button", description = "" }),
+            Operation("width", "add_component_parameter", new { definitionId = authoredDefinition, parameterId = widthParameter, name = "Shape width", type = "Number", defaultValue = Width(30), nodeId = authoredShape, property = "width" }),
+            Operation("hoverVariant", "add_component_variant", new { definitionId = authoredDefinition, variantId = hoverVariant, name = "Hover", kind = "Hover", baseVariantId = (Guid?)null, parameterChanges = new Dictionary<Guid, object> { [widthParameter] = Width(50) } }),
+            Operation("combinedVariant", "add_component_variant", new { definitionId = authoredDefinition, variantId = combinedVariant, name = "Hover and focus", kind = "Custom", baseVariantId = (Guid?)null, parameterChanges = new Dictionary<Guid, object> { [widthParameter] = Width(70) } }),
+            Operation("roles", "set_control_template_roles", new { componentId = authoredDefinition, controlTemplateRoles = new
+                { controlKind = "Button", roles = new Dictionary<Guid, string> { [authoredRoot] = "ClickSurface" } } }),
+            Operation("assign", "set_control_template", new { nodeId = authored, controlTemplate = new { full = new { assignment = new
+                { definitionId = authoredDefinition, contextBindings = new { }, stateVariants = new[] { new { state = 1, variantId = hoverVariant }, new { state = 5, variantId = combinedVariant } } }, parameterOverrides = new { } }, partTemplates = new { } } }));
+        pinned = await Revision();
+        foreach (var (state, width) in new[] { ("Default", 30d), ("Focused", 30d), ("Hover", 50d), ("Hover, Pressed", 50d), ("Hover, Focused", 70d), ("Hover, Pressed, Focused", 70d) })
+        {
+            var partStates = new[] { new { nodeId = authored, state } };
+            var layout = await Call("get_screen_layout", new { screenId = authoredScreen, revision = pinned, partStates, limit = 100 });
+            var shape = layout.GetProperty("renderNodes").EnumerateArray().Single(n => n.GetProperty("kind").GetString() == "Ellipse").GetProperty("id").GetGuid();
+            var box = layout.GetProperty("boxes").EnumerateArray().Single(b => b.GetProperty("objectId").GetGuid() == shape);
+            Assert.Equal(width, box.GetProperty("bounds").GetProperty("width").GetDouble());
+            var rendered = Png(await Raw("render_screen", new { screenId = authoredScreen, revision = pinned, partStates }));
+            Assert.Equal(rendered, Png(await Raw("simulate_preview", new { screenId = authoredScreen, revision = pinned, includeImage = true, events = new[] { Visual(authored, "SetState", state) } })));
+        }
+        Assert.Equal(pinned, await Revision());
+
+        // The MCP catalog has no insert-component-instance operation. Use the existing
+        // document command for fixture creation; all occurrence queries and states use MCP.
+        var occurrencesScreen = await Screen(page, "Component occurrences", 440, 220);
+        var reusableRoot = await Create(library, "Frame", new { width = 180, height = 70 });
+        var sourceButton = await Create(reusableRoot, "Button", new { width = 150, height = 40 });
+        var reusableDefinition = Guid.NewGuid();
+        await Batch(Operation("reusable", "create_component", new { componentId = reusableDefinition, rootNodeId = reusableRoot, name = "Reusable button container", description = "" }));
+        for (var position = 0; position < 2; position++)
+        {
+            using var inserted = await user.PostAsJsonAsync($"/api/v1/documents/{doc}/commands/insert-component-instance",
+                new { commandId = Guid.NewGuid(), nodeId = Guid.NewGuid(), definitionId = reusableDefinition, parentId = occurrencesScreen, position });
+            Assert.True(inserted.IsSuccessStatusCode, await inserted.Content.ReadAsStringAsync());
+        }
+        pinned = await Revision();
+        var occurrences = (await Sim(occurrencesScreen)).GetProperty("functionalParts").EnumerateArray()
+            .Where(p => p.GetProperty("role").GetString() == "ClickSurface").Select(p => p.GetProperty("nodeId").GetGuid()).ToArray();
+        Assert.Equal(2, occurrences.Length);
+        Assert.DoesNotContain(sourceButton, occurrences);
+        Assert.NotEqual(occurrences[0], occurrences[1]);
+        var occurrenceStates = await Sim(occurrencesScreen, Visual(occurrences[0], "Hover"));
+        Assert.Equal("Hover", Part(occurrenceStates, occurrences[0], "ClickSurface").GetProperty("state").GetString());
+        Assert.Equal("Default", Part(occurrenceStates, occurrences[1], "ClickSurface").GetProperty("state").GetString());
+        Assert.Equal("Default", Part(await Sim(occurrencesScreen), occurrences[0], "ClickSurface").GetProperty("state").GetString());
+        Assert.Equal(pinned, await Revision());
     }
 }

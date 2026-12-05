@@ -715,7 +715,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const nextPlayback = playbackValue(result.session);
       const previousSelection = playback?.selection;
       if ((previousSelection?.screenId ?? screen.id) !== nextPlayback.selection.screenId ||
-          (previousSelection?.variantId ?? context.variantId) !== nextPlayback.selection.variantId ||
+          (previousSelection ? previousSelection.variantId : context.variantId) !== nextPlayback.selection.variantId ||
           JSON.stringify(playback?.overlays ?? []) !== JSON.stringify(nextPlayback.overlays)) {
         headerStates.clear();controlPartStates.clear();
       }
