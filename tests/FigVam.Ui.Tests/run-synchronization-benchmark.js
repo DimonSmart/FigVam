@@ -15,7 +15,8 @@ const { openMcp } = require('./synchronization-mcp');
 const scenarios = {
   '01': 'Изменение свойства элемента активного экрана',
   '02': 'Изменение независимого неактивного экрана',
-  '03': 'Серия команд через MCP'
+  '03': 'Серия команд через MCP',
+  '04': 'Атомарный пакет через MCP'
 };
 const documentRoute = /^\/api\/v1\/documents\/[^/]+/;
 const catalogRoute = /^\/(pages|assets|tokens|styles|components|datasets|scenarios|versions)$|^\/pages\/[^/]+\/screens$|^\/screens\/[^/]+\/variants$/;
@@ -103,6 +104,44 @@ async function mcpOperation(mcp, first, second, active, inactive, revision, valu
   };
 }
 
+async function batchOperation(mcp, first, second, active, inactive, revision, value, timeout) {
+  const text = { active: value + ' A', inactive: value + ' B' };
+  const renamedScreen = { id: active.screenId, name: value + ' Screen' };
+  const [firstLayouts, secondLayouts] = await Promise.all([
+    arm(first, active, revision, text.active, renamedScreen),
+    arm(second, inactive, revision, text.inactive, renamedScreen)
+  ]);
+  const operations = [
+    { id: 'active', command: 'set_node_properties', arguments: { nodeId: active.probeNodeId, properties: { text: text.active } } },
+    { id: 'inactive', command: 'set_node_properties', arguments: { nodeId: inactive.probeNodeId, properties: { text: text.inactive } } },
+    { id: 'screen', command: 'rename_screen', arguments: { screenId: active.screenId, name: renamedScreen.name } }
+  ];
+  const command = await mcp.command('execute_batch', { expectedRevision: revision - 1, operations }, revision);
+  const [firstDisplay, secondDisplay] = await Promise.all([waitForDisplay(first, timeout), waitForDisplay(second, timeout)]);
+  const readyAt = Math.max(firstDisplay.readyAt, secondDisplay.readyAt);
+  const [firstTraffic, secondTraffic] = await Promise.all([
+    finish(first, firstDisplay, firstLayouts, readyAt, timeout),
+    finish(second, secondDisplay, secondLayouts, readyAt, timeout)
+  ]);
+  for (const traffic of [firstTraffic, secondTraffic]) {
+    const errors = traffic.requests.filter(request => request.status >= 400);
+    if (errors.length) throw new Error('HTTP errors during batch: ' + JSON.stringify(errors));
+    const revisions = traffic.events.map(event => event.revision);
+    if (traffic.streamError) throw new Error('SSE observer failed: ' + traffic.streamError);
+    if (revisions.length !== 1 || revisions[0] !== revision) {
+      throw new Error('Expected exactly one published final revision: ' + JSON.stringify(traffic.events));
+    }
+  }
+  return {
+    revision, text, renamedScreen, acknowledgedAt: command.acknowledgedAt, readyAt,
+    latencyMs: Math.max(0, readyAt - command.acknowledgedAt), signedLatencyMs: readyAt - command.acknowledgedAt,
+    seriesToDisplayMs: readyAt - command.startedAt,
+    mcp: { commands: [command], httpRequests: 1, requestBodyBytes: command.requestBodyBytes, responseBodyBytes: command.responseBodyBytes },
+    firstObserver: measureMcpObserver(firstTraffic, active, [command]),
+    secondObserver: measureMcpObserver(secondTraffic, inactive, [command])
+  };
+}
+
 async function operation(writer, observer, active, target, revision, text, timeout) {
   const [writerLayouts, observerLayouts] = await Promise.all([
     arm(writer, target, revision, text),
@@ -159,23 +198,23 @@ async function runSeries(browser, options, fixture, series, checkpoint) {
   const server = await startServer(options.server, fixture.database);
   let writer, observer;
   try {
-    writer = await openClient(browser, server, bearer, fixture, options.timeoutMs);
-    if (series.scenario !== '01') observer = await openClient(browser, server, bearer, fixture, options.timeoutMs);
+    writer = await openClient(browser, server, bearer, fixture, options.timeoutMs, series.scenario === '04');
+    if (series.scenario !== '01') observer = await openClient(browser, server, bearer, fixture, options.timeoutMs, series.scenario === '04');
     await selectProbe(writer, target, target.name, options.timeoutMs);
     let mcp;
-    if (series.scenario === '03') {
+    if (['03', '04'].includes(series.scenario)) {
       await selectProbe(observer, inactive, inactive.name, options.timeoutMs);
       mcp = await openMcp(writer.page, server, options.timeoutMs);
       series.mcp = { protocolVersion: mcp.protocolVersion, initializeContentType: mcp.initializeContentType };
     }
     const demo = createDemo(writer.page, options.warmups + options.iterations, { enabled: options.demo });
     for (let index = 0; index < options.warmups + options.iterations; index++) {
-      const revision = fixture.identity.revision + (index + 1) * (mcp ? 3 : 1);
+      const revision = fixture.identity.revision + (index + 1) * (series.scenario === '03' ? 3 : 1);
       const phase = index < options.warmups ? 'warmup' : 'measurement';
       await demo.step(series.name, fixture.identity.shape.name + ' · ' + (index + 1));
       const value = 'Synchronization ' + String(index + 1).padStart(3, '0');
       const sample = mcp
-        ? await mcpOperation(mcp, writer, observer, active, inactive, revision, value, options.timeoutMs)
+        ? await (series.scenario === '04' ? batchOperation : mcpOperation)(mcp, writer, observer, active, inactive, revision, value, options.timeoutMs)
         : await operation(writer, observer, active, target, revision, value, options.timeoutMs);
       series.samples.push({ phase, ...sample });
       series.summary = summarizeSeries(series);
@@ -192,7 +231,7 @@ async function runSeries(browser, options, fixture, series, checkpoint) {
 function summarizeSeries(series) {
   const samples = series.samples.filter(sample => sample.phase === 'measurement');
   const stats = (client, metric) => summarize(samples.map(sample => sample[client]?.[metric]));
-  if (series.scenario === '03') {
+  if (['03', '04'].includes(series.scenario)) {
     const observerStats = observer => ({
       httpRequests: stats(observer, 'httpRequests'),
       responseTransferBytes: stats(observer, 'responseTransferBytes'),
@@ -247,7 +286,7 @@ function targets(fixture) {
 async function main() {
   const { values } = parseArgs({ options: {
     fixture: { type: 'string', multiple: true }, server: { type: 'string' }, revision: { type: 'string' },
-    output: { type: 'string' }, scenarios: { type: 'string', default: '01,02,03' },
+    output: { type: 'string' }, scenarios: { type: 'string', default: '01,02,03,04' },
     iterations: { type: 'string', default: '20' }, warmups: { type: 'string', default: '3' },
     'timeout-ms': { type: 'string', default: '15000' }, smoke: { type: 'boolean' }, demo: { type: 'boolean' }
   } });

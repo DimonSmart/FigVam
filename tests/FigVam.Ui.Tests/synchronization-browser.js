@@ -5,8 +5,33 @@ const { createNavigation } = require('./navigation-scenarios');
 const viewport = { width: 1500, height: 1000 };
 const textField = '#visual-property-text';
 
-function installSynchronizationObserver() {
+function installSynchronizationObserver({ observeEvents }) {
   let step;
+  const originalFetch = window.fetch;
+  if (observeEvents) window.fetch = async (...args) => {
+    const response = await originalFetch(...args);
+    if (new URL(response.url).pathname.endsWith('/events') && response.ok) {
+      const reader = response.clone().body.getReader();
+      const decoder = new TextDecoder();
+      (async () => {
+        let pending = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          pending += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+          let end;
+          while ((end = pending.indexOf('\n\n')) >= 0) {
+            const frame = pending.slice(0, end);
+            pending = pending.slice(end + 2);
+            const type = frame.match(/^event: (.*)$/m)?.[1];
+            const data = frame.match(/^data: (.*)$/m)?.[1];
+            if (step && type === 'CHANGE') step.events.push(JSON.parse(data));
+          }
+        }
+      })().catch(error => { if (step) step.streamError = String(error); });
+    }
+    return response;
+  };
   const pick = target => document.querySelector('#screen-boundary [data-visual-node="' + target.probeNodeId + '"]');
   const probeMutations = new MutationObserver(records => {
     step.mutations += records.length;
@@ -39,7 +64,7 @@ function installSynchronizationObserver() {
       probeMutations.disconnect();
       const wrapper = pick(config.target);
       if (!wrapper) throw new Error('Canvas probe must be rendered before arming');
-      step = { ...config, wrapper, frames: 0, mutations: 0 };
+      step = { ...config, wrapper, frames: 0, mutations: 0, events: [] };
       probeMutations.observe(wrapper, { subtree: true, childList: true, characterData: true, attributes: true });
     },
     done() { return Boolean(step?.readyAt); },
@@ -48,6 +73,7 @@ function installSynchronizationObserver() {
       probeMutations.disconnect();
       return {
         readyAt: step.readyAt,
+        events: step.events, streamError: step.streamError,
         probeDomMutationRecords: step.mutations,
         probeWrapperReplaced: step.wrapper !== pick(step.target)
       };
@@ -110,11 +136,11 @@ function recordNetwork(page, cdp) {
   };
 }
 
-async function openClient(browser, server, bearer, fixture, timeout) {
+async function openClient(browser, server, bearer, fixture, timeout, observeEvents = false) {
   const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
   try {
     await context.addInitScript(installNavigationObserver);
-    await context.addInitScript(installSynchronizationObserver);
+    await context.addInitScript(installSynchronizationObserver, { observeEvents });
     const page = await context.newPage();
     page.setDefaultTimeout(timeout);
     await page.goto(server.url + '/', { waitUntil: 'domcontentloaded' });
