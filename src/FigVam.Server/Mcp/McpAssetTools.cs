@@ -39,7 +39,7 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
             McpReadTools.Result("OK", new { response.DocumentId, response.Revision, asset });
     }
 
-    [McpServerTool(Name = "upload_asset"), Description("Upload a binary resource to the granted document using standard padded Base64 (no data URI, URL or file path). Use list_assets to discover supported MIME types. Maximum decoded size 5 MiB. Supply a unique commandId for safe retries. For Image nodes use the returned assetId in properties.asset. For fonts supply font metadata with familyId, familyName, faceId, faceName, weightFrom, weightTo and style (0 normal, 1 italic), then use familyName as fontFamily.")]
+    [McpServerTool(Name = "upload_asset"), Description("Upload a binary resource to the granted document using standard padded Base64 (no data URI, URL or file path). Use list_assets to discover supported MIME types. Maximum decoded size 5 MiB. Supply a unique commandId for safe retries. For Image nodes use the returned assetId in properties.asset. For fonts supply font metadata with familyId, familyName, faceId, faceName, weightFrom, weightTo and style (Normal or Italic), then use familyName as fontFamily.")]
     public async Task<CallToolResult> UploadAsset(string contentType, string contentBase64,
         Guid? assetId = null, Guid? commandId = null, FontUploadMetadata? font = null, CancellationToken ct = default)
     {

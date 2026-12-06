@@ -90,6 +90,10 @@ public sealed class McpTunnelProtocolTests
             Assert.Contains(discoveredTools, t => t.Name == "get_document");
             Assert.Contains(discoveredTools, t => t.Name == "create_page");
             Assert.Contains(discoveredTools, t => t.Name == "list_guides");
+            var uploadTypes = discoveredTools.Single(t => t.Name == "upload_asset").JsonSchema
+                .GetProperty("properties").GetProperty("contentType").GetProperty("enum").EnumerateArray()
+                .Select(t => t.GetString()!).Order(StringComparer.Ordinal).ToArray();
+            Assert.Equal(FigVam.Application.Documents.DocumentAssetContentFormat.SupportedContentTypes.ToArray(), uploadTypes);
             await Denied(mcp);
             var status = await alice.GetFromJsonAsync<JsonElement>(PathFor(a));
             Assert.True(status.GetProperty("tunnel").GetProperty("configured").GetBoolean());
@@ -108,6 +112,9 @@ public sealed class McpTunnelProtocolTests
             (await bob.DeleteAsync(TunnelFor(a))).EnsureSuccessStatusCode();
             (await alice.DeleteAsync(TunnelFor(b))).EnsureSuccessStatusCode();
             Assert.Equal(a, (await Call(mcp, "get_document")).GetProperty("documentId").GetGuid());
+            var advertisedTypes = (await Call(mcp, "list_assets")).GetProperty("supportedContentTypes").EnumerateArray()
+                .Select(t => t.GetString()!).Order(StringComparer.Ordinal).ToArray();
+            Assert.Equal(uploadTypes, advertisedTypes);
             var pageA = (await Call(mcp, "create_page")).GetProperty("pageId").GetGuid();
             var asset = (await Call(mcp, "upload_asset", new { contentType = "image/png",
                 contentBase64 = Convert.ToBase64String(DocumentAssetTests.Png()) })).GetProperty("assetId").GetGuid();

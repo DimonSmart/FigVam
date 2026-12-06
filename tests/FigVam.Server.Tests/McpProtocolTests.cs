@@ -986,7 +986,7 @@ public sealed class McpProtocolTests
             var familyId = Guid.NewGuid();
             var faceId = Guid.NewGuid();
             var font = new { familyId, familyName = "Probe " + type[5..], faceId, faceName = "Regular",
-                weightFrom = 400, weightTo = 400, style = 0 };
+                weightFrom = 400, weightTo = 400, style = "Normal" };
             var uploaded = await Call("upload_asset", new { contentType = type, contentBase64 = Convert.ToBase64String(bytes), font });
             var uploadedId = uploaded.GetProperty("assetId").GetGuid();
             Assert.Equal(type, uploaded.GetProperty("asset").GetProperty("contentType").GetString());

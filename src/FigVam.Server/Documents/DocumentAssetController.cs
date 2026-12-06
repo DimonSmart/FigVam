@@ -80,7 +80,8 @@ public sealed class DocumentAssetController(IDocumentCommandHandler handler, IDo
     }
 }
 
-internal sealed class DocumentAssetProducesAttribute()
-    : ProducesAttribute("application/json", DocumentAssetContentFormat.SupportedContentTypes.ToArray())
+internal sealed class DocumentAssetProducesAttribute : ProducesAttribute
 {
+    public DocumentAssetProducesAttribute()
+        : base("application/json", DocumentAssetContentFormat.SupportedContentTypes.ToArray()) { }
 }
