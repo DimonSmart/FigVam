@@ -307,6 +307,9 @@ public sealed partial class SqliteDocumentJournal
             using var connection = Open(documentId);
             // BEGIN IMMEDIATE takes the cross-process writer lock before recovery or deduplication.
             using var transaction = connection.BeginTransaction(deferred: false);
+            var transactionStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+            try
+            {
             if (authorize is not null && await authorize() is { } denial) return denial;
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
@@ -598,6 +601,13 @@ public sealed partial class SqliteDocumentJournal
             transaction.Commit();
             if (change.Event is DocumentDeleted) readStates.RemoveDocument(documentId);
             return change.Result;
+            }
+            finally
+            {
+                // Dispose first on rejection/exception so the measurement includes rollback.
+                transaction.Dispose();
+                DocumentMutationMetrics.TransactionCompleted(transactionStarted);
+            }
         }, cancellationToken);
 
     public Task<DocumentCommandHistoryResult> ReadHistoryAsync(Guid documentId, string actorId, CancellationToken cancellationToken = default)
@@ -715,6 +725,7 @@ public sealed partial class SqliteDocumentJournal
 
     private DocumentState? Recover(SqliteConnection connection, SqliteTransaction transaction, Guid documentId, long? targetRevision = null)
     {
+        DocumentMutationMetrics.Recovery();
         if (IsDeleted(connection, transaction)) return null;
         using var command = connection.CreateCommand();
         command.Transaction = transaction;

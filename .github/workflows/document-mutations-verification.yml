@@ -1,0 +1,26 @@
+name: Document mutation verification
+on:
+  push:
+    branches: [performance/document-mutations]
+    paths:
+      - '.github/workflows/document-mutations-verification.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Restore
+        run: dotnet restore tests/FigVam.Navigation.Fixtures --locked-mode
+      - name: Baseline benchmark
+        run: dotnet run --project tests/FigVam.Navigation.Fixtures -c Release --no-restore -- mutations baseline.json 5
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: document-mutation-baseline
+          path: baseline.json

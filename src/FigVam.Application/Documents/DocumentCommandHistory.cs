@@ -36,7 +36,10 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
     [System.Text.Json.Serialization.JsonRequired]
     public NameChange? Name { get; init; }
 
-    public static DocumentPatch Between(DocumentStructure before, DocumentStructure after) => new(
+    public static DocumentPatch Between(DocumentStructure before, DocumentStructure after)
+    {
+        DocumentMutationMetrics.PatchCalculation();
+        return new(
         Diff(before.Pages, after.Pages, p => p.Id), Diff(before.Screens, after.Screens, s => s.Id),
         Diff(before.Nodes, after.Nodes, n => n.Id))
     {
@@ -49,7 +52,8 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
         Styles = Diff(before.Styles, after.Styles, s => s.Id),
         ComponentInstances = Diff(before.ComponentInstances, after.ComponentInstances, i => i.NodeId),
         ComponentDefinitions = Diff(before.ComponentDefinitions, after.ComponentDefinitions, d => d.Id)
-    };
+        };
+    }
 
     private static bool Equal<T>(T? left, T? right) => JsonSerializer.Serialize(left) == JsonSerializer.Serialize(right);
     private static EntityChange<T>[] Diff<T>(IReadOnlyList<T> before, IReadOnlyList<T> after, Func<T, Guid> id) where T : class

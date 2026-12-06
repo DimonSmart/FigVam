@@ -330,6 +330,7 @@ public static class DocumentStructureValidator
 {
     public static IReadOnlyList<StructureError> Validate(DocumentStructure document, INodeProfile profile)
     {
+        DocumentMutationMetrics.FullValidation();
         ArgumentNullException.ThrowIfNull(document);
         if (PortableUiProfileResolver.Resolve(document.Profile, profile, out var selected) is { } error)
             return [new(error.Code, document.Id, null, error.Message, "profile")];
