@@ -54,6 +54,19 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
         };
     }
 
+    // Node property events are independently replayed and checked at the journal
+    // boundary, so they need not diff unrelated collections or search every node.
+    public static DocumentPatch ForNodeEdit(DocumentStructure before, DocumentStructure after, Guid nodeId)
+    {
+        DocumentMutationMetrics.PatchCalculation();
+        var beforeIndex = DocumentStructureEditor.FindNodeIndex(before, nodeId);
+        var afterIndex = DocumentStructureEditor.FindNodeIndex(after, nodeId);
+        if (beforeIndex < 0 || beforeIndex != afterIndex) throw new InvalidOperationException("Invalid local node edit.");
+        var old = before.Nodes[beforeIndex];
+        var next = after.Nodes[afterIndex];
+        return new([], [], DocumentStructuralEquality.Equal(old, next) ? [] : [new(nodeId, old, next, beforeIndex, afterIndex)]);
+    }
+
     private static EntityChange<T>[] Diff<T>(IReadOnlyList<T> before, IReadOnlyList<T> after, Func<T, Guid> id) where T : class
     {
         if (ReferenceEquals(before, after)) return [];

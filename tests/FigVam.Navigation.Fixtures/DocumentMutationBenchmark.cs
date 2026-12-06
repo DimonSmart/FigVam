@@ -44,7 +44,9 @@ internal static class DocumentMutationBenchmark
                 var bob = new DocumentActor("benchmark-bob");
                 var carol = new DocumentActor("benchmark-carol");
                 var handler = new DocumentCommandHandler(journal, journal, profile);
-                var batch = new DocumentBatchExecutor(journal, journal, profile);
+                var isolateBatchAuth = Environment.GetEnvironmentVariable("FIGVAM_BENCHMARK_ISOLATE_BATCH_AUTH") == "1";
+                IDocumentAuthorization batchAuth = isolateBatchAuth ? new BenchmarkAuthorization() : journal;
+                var batch = new DocumentBatchExecutor(batchAuth, journal, profile);
                 var fixture = new FixtureBuilder(new("mutation-" + size, size / 100, 1, 100, 5));
                 var initial = fixture.Build();
                 var doc = initial.Id;
@@ -145,10 +147,18 @@ internal static class DocumentMutationBenchmark
             await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new
             {
                 runtime = RuntimeInformation.FrameworkDescription, os = RuntimeInformation.OSDescription,
+                isolatedBatchAuth = Environment.GetEnvironmentVariable("FIGVAM_BENCHMARK_ISOLATE_BATCH_AUTH") == "1",
                 cpuCount = Environment.ProcessorCount, results
             }, new JsonSerializerOptions { WriteIndented = true }));
             return 0;
         }
         finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    private sealed class BenchmarkAuthorization : IDocumentAuthorization
+    {
+        public ValueTask<bool> CanEditAsync(DocumentActor actor, Guid documentId, CancellationToken token) => ValueTask.FromResult(true);
+        public ValueTask<bool> CanReadAsync(DocumentActor actor, Guid documentId, CancellationToken token) => ValueTask.FromResult(true);
+        public ValueTask<bool> CanDeleteAsync(DocumentActor actor, Guid documentId, CancellationToken token) => ValueTask.FromResult(false);
     }
 }

@@ -514,8 +514,8 @@ public sealed partial class SqliteDocumentJournal
                     {
                         var candidate = next.Document;
                         var compatible = true;
-                        foreach (var entry in ReadHistory(connection, transaction, redoActor)
-                            .Where(e => e.Status == "UNDONE").OrderByDescending(e => e.HistoryOrder))
+                        foreach (var entry in ReadHistory(connection, transaction, redoActor, undoneOnly: true)
+                            .OrderByDescending(e => e.HistoryOrder))
                         {
                             var applied = entry.Patch!.Apply(candidate);
                             if (applied is null || DocumentStructureValidator.Validate(applied, profile).Count != 0)
@@ -540,6 +540,8 @@ public sealed partial class SqliteDocumentJournal
                     ScreenDuplicated screen => screen.Patch,
                     ComponentDefinitionDeleted component => component.Patch,
                     ComponentInstanceDetached instance => instance.Patch,
+                    NodePropertySet property => DocumentPatch.ForNodeEdit(previous.Document, next.Document, property.NodeId),
+                    NodePropertiesSet properties => DocumentPatch.ForNodeEdit(previous.Document, next.Document, properties.NodeId),
                     _ => change.HistoryPatch ?? DocumentPatch.Between(previous.Document, next.Document)
                 };
                 // Only adjacent, compatible edits from the same actor and editing session
@@ -637,12 +639,13 @@ public sealed partial class SqliteDocumentJournal
             return new DocumentCommandHistoryResult("HISTORY", ReadHistory(connection, transaction, actorId));
         }, cancellationToken);
 
-    private static IReadOnlyList<DocumentCommandHistoryEntry> ReadHistory(SqliteConnection connection, SqliteTransaction transaction, string actorId)
+    private static IReadOnlyList<DocumentCommandHistoryEntry> ReadHistory(SqliteConnection connection, SqliteTransaction transaction, string actorId, bool undoneOnly = false)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT result,type,patch,status,history_order FROM command_history WHERE actor_id=$actor ORDER BY history_order,command_id";
+        command.CommandText = "SELECT result,type,patch,status,history_order FROM command_history WHERE actor_id=$actor AND ($undoneOnly=0 OR status='UNDONE') ORDER BY history_order,command_id";
         command.Parameters.AddWithValue("$actor", actorId);
+        command.Parameters.AddWithValue("$undoneOnly", undoneOnly ? 1 : 0);
         using var reader = command.ExecuteReader();
         var entries = new List<DocumentCommandHistoryEntry>();
         while (reader.Read()) entries.Add(new(JsonSerializer.Deserialize<CommandResult>(reader.GetString(0))!,

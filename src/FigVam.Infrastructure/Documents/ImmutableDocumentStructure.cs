@@ -19,7 +19,7 @@ internal static class ImmutableDocumentStructure
                 Overrides = variant.Overrides.Select(item => item with { Value = CopyProperty(item.Value) }).ToImmutableList()
             }).ToImmutableList()
         }),
-        Nodes = Freeze(document.Nodes, previous?.Nodes, CopyNode),
+        Nodes = FreezeNodes(document.Nodes, previous?.Nodes),
         Assets = document.Assets.ToImmutableList(),
         Fonts = Freeze(document.Fonts, previous?.Fonts, font => font with { Faces = font.Faces.ToImmutableList() }),
         Scenarios = Freeze(document.Scenarios, previous?.Scenarios, scenario => scenario with { Actions = scenario.Actions.ToImmutableList() }),
@@ -57,6 +57,26 @@ internal static class ImmutableDocumentStructure
         }
         var frozen = previous is null ? null : new HashSet<T>(previous, ReferenceEqualityComparer.Instance);
         return items.Select(item => frozen?.Contains(item) == true ? item : copy(item)).ToImmutableList();
+    }
+
+    private static ImmutableList<NodeStructure> FreezeNodes(IReadOnlyList<NodeStructure> items, IReadOnlyList<NodeStructure>? previous)
+    {
+        if (ReferenceEquals(items, previous) && previous is ImmutableList<NodeStructure> unchanged) return unchanged;
+        if (previous is ImmutableList<NodeStructure> prior && items.Count == prior.Count)
+        {
+            var result = prior;
+            using var old = prior.GetEnumerator();
+            var position = 0;
+            foreach (var item in items)
+            {
+                old.MoveNext();
+                if (!ReferenceEquals(item, old.Current))
+                    result = DocumentStructureEditor.ReplaceNodeAt(result, position, CopyNode(item));
+                position++;
+            }
+            return result;
+        }
+        return Freeze(items, previous, CopyNode);
     }
 
     private static NodeStructure CopyNode(NodeStructure node) => node with
