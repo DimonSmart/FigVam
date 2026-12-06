@@ -138,12 +138,12 @@ export function createDocumentSync(deps: Dependencies) {
   /** Applies a validated suffix once; an unsupported impact uses the pinned
    * recovery read rather than guessing which derived models are unaffected. */
   async function applyConfirmedEvents(signal: AbortSignal, targetRevision: number,
-    input?: readonly CommittedChange[]): Promise<true | undefined> {
+    input?: readonly CommittedChange[], isCurrent = () => true): Promise<true | undefined> {
     const start = context();
-    if (signal.aborted || !start.documentId || start.revision === null) return;
+    if (signal.aborted || !isCurrent() || !start.documentId || start.revision === null) return;
     if (start.revision >= targetRevision) return true;
     const current = () => !signal.aborted && context().documentId === start.documentId &&
-      context().navigationEpoch === start.navigationEpoch;
+      context().navigationEpoch === start.navigationEpoch && isCurrent();
     const changes = input ? contiguousChanges(start.documentId, start.revision, targetRevision, input) : null;
     const impact = changes ? changedScreens(changes) : null;
     // A selected page can be loading independently. A full read will settle its
@@ -177,10 +177,13 @@ export function createDocumentSync(deps: Dependencies) {
   function readConfirmedEvents(signal: AbortSignal, revision: number, changes?: readonly CommittedChange[]) {
     return enqueue(signal, () => applyConfirmedEvents(signal, revision, changes));
   }
-  function readAcknowledgedEdit(signal: AbortSignal, revision: number, isCurrent: () => boolean) {
+  function readAcknowledgedEdit(signal: AbortSignal, revision: number, isCurrent: () => boolean, reveal: string[] = [], change?: SelectionChange, refreshSelection = false) {
     return enqueue(signal, async () => {
       const start = context();
       if (!isCurrent() || !start.documentId || start.revision === null) return;
+      if (refreshSelection || reveal.length || change) {
+        return readPages(signal, 0, null, isCurrent, reveal, change);
+      }
       if (start.revision >= revision) return true;
       const response = await deps.readChanges?.(start.documentId, start.revision, signal);
       if (!isCurrent() || signal.aborted) return;
@@ -188,10 +191,13 @@ export function createDocumentSync(deps: Dependencies) {
           typeof response.revision === 'number' && Number.isSafeInteger(response.revision) && response.revision >= revision) {
         const changes = 'code' in response && response.code === 'EVENTS' && 'events' in response && Array.isArray(response.events)
           ? contiguousChanges(start.documentId, start.revision, response.revision, response.events) : null;
-        return applyConfirmedEvents(signal, response.revision, changes ?? undefined);
+        return applyConfirmedEvents(signal, response.revision, changes ?? undefined, isCurrent);
       }
-      return applyConfirmedEvents(signal, revision);
+      return applyConfirmedEvents(signal, revision, undefined, isCurrent);
     });
   }
-  return { readLocalScreen, readNodeEditRevision, readPages, readConfirmedEvents, readAcknowledgedEdit };
+  function refreshWorkspace(...args: Parameters<typeof readPages>) {
+    return enqueue(args[0], () => readPages(...args));
+  }
+  return { readLocalScreen, readNodeEditRevision, readPages, readConfirmedEvents, readAcknowledgedEdit, refreshWorkspace };
 }

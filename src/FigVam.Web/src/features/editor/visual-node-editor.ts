@@ -556,7 +556,7 @@ export function createVisualNodeEditor({
     const visible=()=>getContext().documentId===op.documentId&&getContext().token===view.token&&getContext().navigationEpoch===view.navigationEpoch;
     const current=()=>uploads.get(op.documentId)===op&&visible()&&canEdit(getContext().documentRole);
     op.state='pending';op.draft.uploadError=op.draft.uploadStatus='';
-    updateControls();stopLive();
+    updateControls();
     try {
       const result=await op.mutation.execute({request,isCurrent:current,
         validate:ack=>{if(!ack.affectedIds.includes(op.assetId))throw new TypeError('Некорректное подтверждение загрузки');},
@@ -579,7 +579,7 @@ export function createVisualNodeEditor({
         }else op.draft.uploadError=errorMessage(error);
       }
     }finally{
-      if(visible()){startLive();refresh();}
+      if(visible())refresh();
     }
   }
 

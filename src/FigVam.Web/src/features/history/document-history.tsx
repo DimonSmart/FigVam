@@ -16,7 +16,7 @@ interface SaveOperation extends Operation {body:Schema['SaveDocumentRequest'];ve
 interface RestoreOperation extends Operation {body:Schema['RestoreDocumentRequest']}
 interface HistoryOperation extends Operation {action:Action;commandId:string;sending?:boolean}
 interface Workspace { isEditorVisible(): boolean; documentId:string|null;documentRole:string|null;navigationEpoch:number;token:string|null;revision:number|null}
-interface Options {models:ReturnType<typeof createDocumentHistoryModels>;request:ApiClient;pageSize:number;refreshPages():Promise<boolean>;workspace:Workspace}
+interface Options {models:ReturnType<typeof createDocumentHistoryModels>;request:ApiClient;pageSize:number;refreshPages(revision?: number):Promise<boolean>;workspace:Workspace}
 interface Version {id:string;name:string|null;authorId:string;timestamp:string;revision:number}
 interface ListState {versions:Version[];status:string;error:string;index:number;next:number|null;loading:boolean;loaded:boolean}
 const initial=():ListState=>({versions:[],status:'',error:'',index:0,next:null,loading:false,loaded:false});
@@ -98,7 +98,7 @@ export function createDocumentHistory({models,request,pageSize,refreshPages,work
     op.state='pending';op.error='';renderForm();
     const result=await op.mutation.execute({request,isCurrent:current,
       validate:ack=>{if(!ack.versionId)throw new TypeError('Отсутствует идентификатор версии');},
-      synchronize:async ack=>{op.versionId=ack.versionId??undefined;return loadVersions();}});
+      synchronize:async ack=>{op.versionId=ack.versionId??undefined;return await refreshPages(ack.revision)&&await loadVersions();}});
     if(result.kind==='confirmed')op.versionId=result.confirmation.versionId??undefined;
     updateOperation(op,result);
     if(get(versionOperations)===op&&workspace.isEditorVisible()){
@@ -123,7 +123,7 @@ export function createDocumentHistory({models,request,pageSize,refreshPages,work
     const token=workspace.token,epoch=workspace.navigationEpoch,current=()=>active(id,token,epoch)&&workspace.isEditorVisible();
     operation.sending=true;operation.state='pending';operation.error='';renderAction();
     try{
-      const result=await operation.mutation.execute({request,isCurrent:()=>current()&&historyActions.get(id)===operation&&canEdit(),synchronize:refreshPages});
+      const result=await operation.mutation.execute({request,isCurrent:()=>current()&&historyActions.get(id)===operation&&canEdit(),synchronize:ack=>refreshPages(ack.revision)});
       updateOperation(operation,result);
       if(result.kind==='rejected'||result.kind==='conflict'){
         const code=result.error instanceof ApiError?result.error.code:undefined;
@@ -170,8 +170,8 @@ export function createDocumentHistory({models,request,pageSize,refreshPages,work
   async function submitRestore(id:string,op:RestoreOperation){
     const token=workspace.token,epoch=workspace.navigationEpoch;op.state='pending';op.error='';if(workspace.documentId===id)renderList();
     const current=()=>restoreOperations.get(id)===op&&active(id,token,epoch)&&canEdit();
-    const result=await op.mutation.execute({request,isCurrent:current,synchronize:async()=>{
-      if(!await refreshPages()||!current())return false;
+    const result=await op.mutation.execute({request,isCurrent:current,synchronize:async ack=>{
+      if(!await refreshPages(ack.revision)||!current())return false;
       return loadVersions();
     }});
     updateOperation(op,result);

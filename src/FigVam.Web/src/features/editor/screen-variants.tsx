@@ -10,7 +10,7 @@ import type { components } from '../../api/schema.generated';
 type VariantCommand=components['schemas']['AddScreenVariantRequest'];
 interface Variant {id:string;name:string;empty:boolean}
 interface Workspace { isEditorVisible(): boolean; documentId:string|null;documentRole:string|null;selectedScreen:string|null;revision:number|null;catalogRevision:number|null;token:string|null;navigationEpoch:number}
-interface Options {model:ReturnType<typeof createScreenVariantsModel>;element(id:string):HTMLElement;request:ApiClient;refreshPages():Promise<unknown>;onSelectionChanged?():void;onStructureAvailabilityChanged?():void;pageSize:number;workspace:Workspace}
+interface Options {model:ReturnType<typeof createScreenVariantsModel>;element(id:string):HTMLElement;request:ApiClient;refreshPages(revision?: number): Promise<unknown>;onSelectionChanged?():void;onStructureAvailabilityChanged?():void;pageSize:number;workspace:Workspace}
 interface Operation {body:VariantCommand;mutation:DocumentCommandOperation;selectionEpoch:number;state:'ready'|'pending'|'uncertain'|'sync'}
 interface State {items:Variant[];status:string;error:string;retry:boolean;offset:number;total:number;formKey:number;hasBase:boolean}
 const initial=():State=>({items:[],status:'Выберите экран.',error:'',retry:false,offset:0,total:0,formKey:0,hasBase:false});
@@ -78,7 +78,7 @@ export function createScreenVariants({model,element,request,refreshPages,onSelec
     try{
       const result=await op.mutation.execute({request,isCurrent:active,synchronize:async confirmation=>{
         if(visible()){render({formKey:state.formKey+1});if(selectionEpoch===op.selectionEpoch)selectVariant(op.body.variantId);}
-        await refreshPages();
+        await refreshPages(confirmation.revision);
         return active()&&(workspace.revision??-1)>=confirmation.revision;
       }});
       if(operations.get(k)!==op)return;

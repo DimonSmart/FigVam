@@ -14,7 +14,7 @@ import type { DesignToken, NodePropertyValue, TokenType, TokenCategory, Theme, T
 
 interface Usage {label?:string;kind:string;property?:string;theme?:string|number|null;indirect?:boolean;ownerId:string;chain?:string[]}
 interface Context {documentId:string|null;documentRole:string|null;revision:number|null;generation:number;navigationEpoch:number}
-interface Options {models:ReturnType<typeof createStyleModels>;selectLayer(id:string):void;request:ApiClient;getContext():Context;getTokens():DesignToken[];startRequest():{signal:AbortSignal;current:number};stopLive():void;startLive():void;readPages(signal:AbortSignal):Promise<unknown>}
+interface Options {models:ReturnType<typeof createStyleModels>;selectLayer(id:string):void;request:ApiClient;getContext():Context;getTokens():DesignToken[];startRequest():{signal:AbortSignal;current:number};readPages(signal:AbortSignal, revision?:number):Promise<unknown>}
 function style(value:unknown):DesignStyle{const s=requiredRecord(value);return{id:text(s.id),name:text(s.name),type:typeof s.type==='number'?s.type:text(s.type),fields:Object.fromEntries(Object.entries(requiredRecord(s.fields)).map(([name,v])=>[name,nodeProperty(v)])),basedOnStyleId:s.basedOnStyleId==null?null:text(s.basedOnStyleId)};}
 function usage(value:unknown):Usage{const v=requiredRecord(value);return{kind:text(v.kind),ownerId:text(v.ownerId),label:v.label==null?undefined:text(v.label),property:v.property==null?undefined:text(v.property),theme:v.theme==null?null:typeof v.theme==='number'?v.theme:text(v.theme),indirect:v.indirect===true,chain:array(v.chain??[],text)};}
 import { normalizedTokenType, normalizedTokenCategory, resolveTokenValue, resolveInlineTypography, tokenValueText } from '../../core/tokens/token-resolution';
@@ -103,7 +103,7 @@ function StylePanel(p:StylePanelProps) {
 }
 export function createStyleModels(){return {panel:createViewModel(StylePanel),fields:createViewModel(StyleFields),usage:createViewModel(ResourceUsages)};}
 
-export function createStyles({ models, selectLayer, request, getContext, getTokens, startRequest, stopLive, startLive, readPages }:Options) {
+export function createStyles({ models, selectLayer, request, getContext, getTokens, startRequest, readPages }:Options) {
   let items:DesignStyle[]=[], selectedId:string|null=null,busy=false,tokenSignature='';
   type StyleValue=NodePropertyValue|string|null;
   type Change={base:StyleValue;value:StyleValue;ready:boolean;blocked:boolean};
@@ -366,12 +366,12 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
   async function executeStyleCommand(entry:Entry){
     const doc=entry.operation.documentId,epoch=getContext().navigationEpoch;
     if(entry.running||!editable()||getContext().documentId!==doc||pendingCommands.get(doc)!==entry)return;
-    entry.running=true;busy=true;let generation=getContext().generation;const originSelection=selectedId;stopLive();error='';status='Сохранение…';publishPanel();
+    entry.running=true;busy=true;const originSelection=selectedId;error='';status='Сохранение…';publishPanel();
     const active=()=>getContext().documentId===doc&&getContext().navigationEpoch===epoch&&pendingCommands.get(doc)===entry;
     try{
       const result=await entry.operation.execute({request,isCurrent:()=>active()&&editable(),
         synchronize:async confirmation=>{
-          const {signal,current}=startRequest();generation=current;
+          const {signal,current}=startRequest();
           persistDraft();
           if(entry.auto)acknowledgeAuto(entry.auto,doc);
           else {
@@ -379,7 +379,7 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
             if(stored&&sameStyleDraft(stored.local,entry.submitted))drafts.delete(entry.draftKey);
             if(selectedId===originSelection){selectedId=entry.selection;render(true);}
           }
-          const refreshed=await readPages(signal);
+          const refreshed=await readPages(signal, confirmation.revision);
           return active()&&!signal.aborted&&current===getContext().generation&&refreshed===true&&(getContext().revision??-1)>=confirmation.revision;
         }});
       if(result.kind==='confirmed'&&result.synchronization==='synced'){
@@ -400,7 +400,7 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
       }else if(active()){status='';error=result.kind==='confirmed'?'Команда подтверждена. Повторите обновление.':'Результат неизвестен. Повторите ту же операцию.';}
     }finally{
       entry.running=false;
-      if(getContext().documentId===doc&&getContext().navigationEpoch===epoch){busy=false;render();if(generation===getContext().generation)startLive();if(!pending())schedule(0);}
+      if(getContext().documentId===doc&&getContext().navigationEpoch===epoch){busy=false;render();if(!pending())schedule(0);}
     }
   }
 
