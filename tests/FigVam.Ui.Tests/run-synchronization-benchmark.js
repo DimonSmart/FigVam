@@ -10,10 +10,12 @@ const { bearer, loadFixture, startServer } = require('./run-navigation-benchmark
 const { summarize } = require('./navigation-browser');
 const { createDemo } = require('./demo-overlay');
 const { arm, finish, openClient, selectProbe, textField, viewport, waitForDisplay } = require('./synchronization-browser');
+const { openMcp } = require('./synchronization-mcp');
 
 const scenarios = {
   '01': 'Изменение свойства элемента активного экрана',
-  '02': 'Изменение независимого неактивного экрана'
+  '02': 'Изменение независимого неактивного экрана',
+  '03': 'Серия команд через MCP'
 };
 const documentRoute = /^\/api\/v1\/documents\/[^/]+/;
 const catalogRoute = /^\/(pages|assets|tokens|styles|components|datasets|scenarios|versions)$|^\/pages\/[^/]+\/screens$|^\/screens\/[^/]+\/variants$/;
@@ -41,10 +43,63 @@ function measureClient(client, activeScreen) {
     catalogReads: catalogReads.map(request => request.path),
     activeNodeReads: activeNodes.length,
     activeLayoutReads: activeLayout.length,
-    fullReadSignature: catalogReads.some(request => route(request) === '/pages') &&
-      catalogReads.some(request => /^\/pages\/[^/]+\/screens$/.test(route(request))) &&
-      catalogReads.some(request => route(request) === '/tokens') &&
-      catalogReads.some(request => route(request) === '/styles')
+    fullReadSignature: hasFullReadSignature(catalogReads)
+  };
+}
+
+function hasFullReadSignature(reads) {
+  return reads.some(request => route(request) === '/pages') &&
+    reads.some(request => /^\/pages\/[^/]+\/screens$/.test(route(request))) &&
+    reads.some(request => route(request) === '/tokens') &&
+    reads.some(request => route(request) === '/styles');
+}
+
+function measureMcpObserver(traffic, target, commands) {
+  const client = measureClient(traffic, target);
+  const readsByRevision = Object.groupBy(traffic.requests.filter(request => read(request) && !request.sse),
+    request => request.query.revision ?? 'unpinned');
+  const seriesRevisions = new Set(commands.map(command => String(command.revision)));
+  return {
+    ...client,
+    fullReadSignatureRevisions: commands.filter(command => hasFullReadSignature(readsByRevision[command.revision] ?? []))
+      .map(command => command.revision),
+    otherFullReadSignatureGroups: Object.entries(readsByRevision)
+      .filter(([revision, reads]) => !seriesRevisions.has(revision) && hasFullReadSignature(reads))
+      .map(([revision]) => revision)
+  };
+}
+
+async function mcpOperation(mcp, first, second, active, inactive, revision, value, timeout) {
+  const text = { active: value + ' A', inactive: value + ' B' };
+  const renamedScreen = { id: active.screenId, name: value + ' Screen' };
+  const [firstLayouts, secondLayouts] = await Promise.all([
+    arm(first, active, revision, text.active, renamedScreen),
+    arm(second, inactive, revision, text.inactive, renamedScreen)
+  ]);
+  const commands = [];
+  for (const [screen, expectedText] of [[active, text.active], [inactive, text.inactive]]) {
+    const expectedRevision = revision - 3 + commands.length;
+    commands.push(await mcp.command('set_node_properties',
+      { nodeId: screen.probeNodeId, properties: { text: expectedText }, expectedRevision }, expectedRevision + 1));
+  }
+  commands.push(await mcp.command('rename_screen', { screenId: renamedScreen.id, name: renamedScreen.name }, revision));
+  const [firstDisplay, secondDisplay] = await Promise.all([waitForDisplay(first, timeout), waitForDisplay(second, timeout)]);
+  const readyAt = Math.max(firstDisplay.readyAt, secondDisplay.readyAt);
+  const [firstTraffic, secondTraffic] = await Promise.all([
+    finish(first, firstDisplay, firstLayouts, readyAt, timeout),
+    finish(second, secondDisplay, secondLayouts, readyAt, timeout)
+  ]);
+  const errors = [...firstTraffic.requests, ...secondTraffic.requests].filter(request => request.status >= 400);
+  if (errors.length) throw new Error('HTTP errors during MCP series: ' + JSON.stringify(errors));
+  const acknowledgedAt = commands.at(-1).acknowledgedAt;
+  return {
+    revision, text, renamedScreen, acknowledgedAt, readyAt, latencyMs: Math.max(0, readyAt - acknowledgedAt),
+    signedLatencyMs: readyAt - acknowledgedAt, seriesToDisplayMs: readyAt - commands[0].startedAt,
+    mcp: { commands, httpRequests: commands.length,
+      requestBodyBytes: commands.reduce((sum, command) => sum + command.requestBodyBytes, 0),
+      responseBodyBytes: commands.reduce((sum, command) => sum + command.responseBodyBytes, 0) },
+    firstObserver: measureMcpObserver(firstTraffic, active, commands),
+    secondObserver: measureMcpObserver(secondTraffic, inactive, commands)
   };
 }
 
@@ -100,20 +155,28 @@ async function operation(writer, observer, active, target, revision, text, timeo
 
 async function runSeries(browser, options, fixture, series, checkpoint) {
   const { active, inactive } = series.targets;
-  const target = series.scenario === '01' ? active : inactive;
+  const target = series.scenario === '02' ? inactive : active;
   const server = await startServer(options.server, fixture.database);
   let writer, observer;
   try {
     writer = await openClient(browser, server, bearer, fixture, options.timeoutMs);
-    if (series.scenario === '02') observer = await openClient(browser, server, bearer, fixture, options.timeoutMs);
+    if (series.scenario !== '01') observer = await openClient(browser, server, bearer, fixture, options.timeoutMs);
     await selectProbe(writer, target, target.name, options.timeoutMs);
+    let mcp;
+    if (series.scenario === '03') {
+      await selectProbe(observer, inactive, inactive.name, options.timeoutMs);
+      mcp = await openMcp(writer.page, server, options.timeoutMs);
+      series.mcp = { protocolVersion: mcp.protocolVersion, initializeContentType: mcp.initializeContentType };
+    }
     const demo = createDemo(writer.page, options.warmups + options.iterations, { enabled: options.demo });
     for (let index = 0; index < options.warmups + options.iterations; index++) {
-      const revision = fixture.identity.revision + index + 1;
+      const revision = fixture.identity.revision + (index + 1) * (mcp ? 3 : 1);
       const phase = index < options.warmups ? 'warmup' : 'measurement';
       await demo.step(series.name, fixture.identity.shape.name + ' · ' + (index + 1));
       const value = 'Synchronization ' + String(index + 1).padStart(3, '0');
-      const sample = await operation(writer, observer, active, target, revision, value, options.timeoutMs);
+      const sample = mcp
+        ? await mcpOperation(mcp, writer, observer, active, inactive, revision, value, options.timeoutMs)
+        : await operation(writer, observer, active, target, revision, value, options.timeoutMs);
       series.samples.push({ phase, ...sample });
       series.summary = summarizeSeries(series);
       await checkpoint();
@@ -129,6 +192,32 @@ async function runSeries(browser, options, fixture, series, checkpoint) {
 function summarizeSeries(series) {
   const samples = series.samples.filter(sample => sample.phase === 'measurement');
   const stats = (client, metric) => summarize(samples.map(sample => sample[client]?.[metric]));
+  if (series.scenario === '03') {
+    const observerStats = observer => ({
+      httpRequests: stats(observer, 'httpRequests'),
+      responseTransferBytes: stats(observer, 'responseTransferBytes'),
+      activeLayoutReads: stats(observer, 'activeLayoutReads'),
+      browserLayoutCount: stats(observer, 'browserLayoutCount'),
+      browserHttpCacheHits: stats(observer, 'browserHttpCacheHits'),
+      probeDomMutationRecords: stats(observer, 'probeDomMutationRecords'),
+      probeWrappersReplaced: samples.filter(sample => sample[observer].probeWrapperReplaced).length,
+      revisionsWithFullReadSignature: samples.flatMap(sample => sample[observer].fullReadSignatureRevisions).length,
+      seriesWithFullReadOnEveryRevision: samples.filter(sample =>
+        sample[observer].fullReadSignatureRevisions.length === sample.mcp.commands.length).length,
+      otherFullReadSignatureGroups: samples.flatMap(sample => sample[observer].otherFullReadSignatureGroups).length
+    });
+    return {
+      latencyMs: summarize(samples.map(sample => sample.latencyMs)),
+      signedLatencyMs: summarize(samples.map(sample => sample.signedLatencyMs)),
+      seriesToDisplayMs: summarize(samples.map(sample => sample.seriesToDisplayMs)),
+      measuredRevisions: samples.reduce((sum, sample) => sum + sample.mcp.commands.length, 0),
+      mcpRequests: stats('mcp', 'httpRequests'),
+      mcpRequestBodyBytes: stats('mcp', 'requestBodyBytes'),
+      mcpResponseBodyBytes: stats('mcp', 'responseBodyBytes'),
+      firstObserver: observerStats('firstObserver'),
+      secondObserver: observerStats('secondObserver')
+    };
+  }
   return {
     latencyMs: summarize(samples.map(sample => sample.latencyMs)),
     signedLatencyMs: summarize(samples.map(sample => sample.signedLatencyMs)),
@@ -158,7 +247,7 @@ function targets(fixture) {
 async function main() {
   const { values } = parseArgs({ options: {
     fixture: { type: 'string', multiple: true }, server: { type: 'string' }, revision: { type: 'string' },
-    output: { type: 'string' }, scenarios: { type: 'string', default: '01,02' },
+    output: { type: 'string' }, scenarios: { type: 'string', default: '01,02,03' },
     iterations: { type: 'string', default: '20' }, warmups: { type: 'string', default: '3' },
     'timeout-ms': { type: 'string', default: '15000' }, smoke: { type: 'boolean' }, demo: { type: 'boolean' }
   } });
@@ -177,7 +266,7 @@ async function main() {
     server: path.resolve(values.server)
   };
   const selected = [...new Set(values.scenarios.split(','))];
-  if (selected.some(id => !Object.hasOwn(scenarios, id))) throw new Error('Available scenarios: 01,02');
+  if (selected.some(id => !Object.hasOwn(scenarios, id))) throw new Error('Available scenarios: ' + Object.keys(scenarios).join(','));
   const fixtures = await Promise.all(values.fixture.map(directory => loadFixture(path.resolve(directory))));
   const sha256 = async file => createHash('sha256').update(await fs.readFile(file)).digest('hex');
   const environment = {
@@ -198,6 +287,7 @@ async function main() {
       canvasUpdates: 'Mutation records and node replacement are scoped to the visible probe. Internal renderer calls and model reconstruction are unavailable.',
       serverLayoutRecomputations: 'HTTP layout reads and Chromium DOM layout counts do not measure server layout computations.',
       applicationCacheHitsMissesAndSize: 'No uninstrumented server or frontend model cache counters. Chromium HTTP cache hits are separate.',
+      mcpWireBytes: 'MCP captures UTF-8 request and decoded response bodies. HTTP headers and transport framing are unavailable.',
       sseBytes: 'Open streams span operations. A completed HTTP response byte count does not describe SSE payload per operation.'
     },
     series: []

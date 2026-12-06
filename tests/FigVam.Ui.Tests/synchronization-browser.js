@@ -14,7 +14,7 @@ function installSynchronizationObserver() {
   function observe() {
     requestAnimationFrame(observe);
     if (!step || step.readyAt) return;
-    const { target, revision, text } = step;
+    const { target, revision, text, renamedScreen } = step;
     const wrapper = pick(target);
     const surface = wrapper?.querySelector(':scope > .visual-surface');
     const row = document.querySelector('#layers [role=treeitem][data-id="' + target.probeNodeId + '"]');
@@ -22,7 +22,9 @@ function installSynchronizationObserver() {
     const status = document.getElementById('revision')?.textContent;
     const field = document.getElementById('visual-property-text');
     const visible = element => element?.checkVisibility({ checkVisibilityCSS: true });
-    const ready = selection && status?.endsWith('ревизия ' + revision) &&
+    const renamed = renamedScreen && document.querySelector('#screens [data-screen-id="' + renamedScreen.id + '"]');
+    const nameReady = !renamedScreen || (visible(renamed) && renamed.textContent.includes(renamedScreen.name));
+    const ready = selection && nameReady && status?.endsWith('ревизия ' + revision) &&
       visible(surface) && surface.textContent.trim() === text && visible(row) &&
       row.getAttribute('aria-selected') === 'true' && field?.value === text && !field.disabled &&
       !wrapper.closest('[inert], [data-editor-locked]');
@@ -151,9 +153,9 @@ async function browserLayoutCount(client) {
   return metrics.find(metric => metric.name === 'LayoutCount')?.value ?? null;
 }
 
-async function arm(client, target, revision, text) {
+async function arm(client, target, revision, text, renamedScreen) {
   const layouts = await browserLayoutCount(client);
-  await client.page.evaluate(config => window.synchronizationBenchmark.arm(config), { target, revision, text });
+  await client.page.evaluate(config => window.synchronizationBenchmark.arm(config), { target, revision, text, renamedScreen });
   client.network.start();
   return layouts;
 }
