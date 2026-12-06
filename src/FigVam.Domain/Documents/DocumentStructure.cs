@@ -190,6 +190,13 @@ public static class DocumentStructureEditor
     public static DocumentStructure SetNodeProperties(DocumentStructure document, Guid nodeId,
         IEnumerable<KeyValuePair<string, NodePropertyValue>> properties)
     {
+        if (document.Nodes is ImmutableList<NodeStructure> immutable)
+        {
+            var index = immutable.FindIndex(node => node.Id == nodeId);
+            if (index < 0) throw new InvalidOperationException("Node does not exist.");
+            var node = immutable[index];
+            return document with { Nodes = immutable.SetItem(index, node with { Properties = node.Properties.SetItems(properties) }) };
+        }
         if (!document.Nodes.Any(n => n.Id == nodeId)) throw new InvalidOperationException("Node does not exist.");
         return document with { Nodes = document.Nodes.Select(n => n.Id == nodeId
             ? n with { Properties = n.Properties.SetItems(properties) } : n).ToArray() };
@@ -342,7 +349,7 @@ public static class DocumentStructureValidator
             document.ComponentDefinitions is null || document.ComponentDefinitions.Any(d => d is null ||
                 d.Parameters is null || d.Slots is null || d.Variants is null || d.Bindings is null))
             return [new("invalid-components", document.Id, null, "Component definitions, instances and their contracts are required.")];
-        return ComponentValidator.Validate(new(document, document.ComponentDefinitions, document.ComponentInstances, document.Tokens, document.Assets.Select(a => a.Id).ToArray()), profile)
+        return ComponentValidator.ValidateValidatedStructure(new(document, document.ComponentDefinitions, document.ComponentInstances, document.Tokens, document.Assets.Select(a => a.Id).ToArray()), profile)
             .Select(e => new StructureError(e.Code, e.ObjectId, e.ReferenceId, e.Message, e.Property)).ToArray();
     }
 

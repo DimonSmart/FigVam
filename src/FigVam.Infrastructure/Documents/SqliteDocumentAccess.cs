@@ -74,9 +74,52 @@ public sealed partial class SqliteDocumentJournal : IDocumentAuthorization, IDoc
     public async ValueTask<bool> CanDeleteAsync(DocumentActor actor, Guid documentId, CancellationToken cancellationToken)
         => await ReadRoleAsync(actor, documentId, cancellationToken, includeDeleted: true) is DocumentRole.Owner;
 
+    // Reentrant authorization for this document runs in the writer's own SQLite
+    // transaction. A second connection can deadlock after a large batch spills pages.
+    private readonly AsyncLocal<AuthorizationRead?> authorizationRead = new();
+
+    private sealed class AuthorizationRead(Guid documentId, SqliteConnection connection, SqliteTransaction transaction)
+    {
+        private readonly object gate = new();
+        private bool active = true;
+
+        public bool TryRead(Guid id, string actorId, bool includeDeleted, out DocumentRole? role)
+        {
+            lock (gate)
+            {
+                role = null;
+                if (!active || id != documentId) return false;
+                if (includeDeleted || !IsDeleted(connection, transaction))
+                    role = ReadRole(connection, transaction, actorId);
+                return true;
+            }
+        }
+
+        public void Close() { lock (gate) active = false; }
+    }
+
+    private async ValueTask<CommandResult?> CheckAuthorization(Guid documentId, SqliteConnection connection,
+        SqliteTransaction transaction, Func<ValueTask<CommandResult?>>? authorize)
+    {
+        if (authorize is null) return null;
+        var previous = authorizationRead.Value;
+        var scope = new AuthorizationRead(documentId, connection, transaction);
+        authorizationRead.Value = scope;
+        try { return await authorize(); }
+        finally
+        {
+            scope.Close();
+            authorizationRead.Value = previous;
+        }
+    }
+
     private Task<DocumentRole?> ReadRoleAsync(DocumentActor actor, Guid documentId, CancellationToken cancellationToken, bool includeDeleted = false)
     {
         ArgumentNullException.ThrowIfNull(actor);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (documentId != Guid.Empty && !string.IsNullOrWhiteSpace(actor.Id) &&
+            authorizationRead.Value is { } scope && scope.TryRead(documentId, actor.Id, includeDeleted, out var role))
+            return Task.FromResult(role);
         return Task.Run(() =>
         {
             if (documentId == Guid.Empty || string.IsNullOrWhiteSpace(actor.Id) ||

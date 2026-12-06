@@ -197,7 +197,11 @@ public sealed record NodeAdded(Guid ParentId, Guid NodeId, string Kind,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     ImmutableSortedDictionary<string, NodePropertyValue>? Properties = null,
      [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name = null) : DocumentEvent;
-public sealed record DocumentChange(CommandResult Result, DocumentState? State, DocumentEvent? Event = null, SavedDocumentVersion? Version = null, DocumentAssetContent? AssetContent = null, Guid? HistoryGroupId = null);
+public sealed record DocumentChange(CommandResult Result, DocumentState? State, DocumentEvent? Event = null, SavedDocumentVersion? Version = null, DocumentAssetContent? AssetContent = null, Guid? HistoryGroupId = null)
+{
+    // Calculated by handlers which already need the complete patch for affected IDs.
+    public DocumentPatch? HistoryPatch { get; internal init; }
+}
 
 public interface IDocumentCommandResultReader
 {
@@ -930,8 +934,9 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
                 DocumentStructureValidator.Validate(version.Snapshot.Document, profile).Count != 0)
                 return new(Result("INVALID_VERSION"), null);
             var next = new DocumentState(version.Snapshot.Document, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision) with { AffectedIds = ChangedIds(DocumentPatch.Between(state.Document, next.Document)) }, next,
-                new VersionRestored(command.VersionId, next.Document));
+            var historyPatch = DocumentPatch.Between(state.Document, next.Document);
+            return new(Result("ACCEPTED", next.Revision) with { AffectedIds = ChangedIds(historyPatch) }, next,
+                new VersionRestored(command.VersionId, next.Document)) { HistoryPatch = historyPatch };
         }, cancellationToken, authorize: async () =>
             await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
@@ -1234,8 +1239,9 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             var document = DocumentStructureEditor.DeleteNode(state.Document, command.NodeId);
             if (DocumentStructureValidator.Validate(document, profile) is { Count: > 0 } deleteErrors)
                 return new(Result(deleteErrors.Any(e => e.Code == "INVALID_SCENARIO") ? "SCENARIO_IN_USE" : deleteErrors.Any(e => e.Code == "INVALID_VARIANT_NODE") ? "SCREEN_VARIANT_IN_USE" : deleteErrors.Any(e => e.Code == "INVALID_REPEATER") ? "INVALID_REPEATER" : "INVALID_COMPONENT"), null);
-            return new(Result("ACCEPTED", revision) with { AffectedIds = ChangedIds(DocumentPatch.Between(state.Document, document)) },
-                new(document, revision), new NodeDeleted(command.NodeId));
+            var historyPatch = DocumentPatch.Between(state.Document, document);
+            return new(Result("ACCEPTED", revision) with { AffectedIds = ChangedIds(historyPatch) },
+                new(document, revision), new NodeDeleted(command.NodeId)) { HistoryPatch = historyPatch };
         }, cancellationToken, authorize: async () =>
             await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }

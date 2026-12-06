@@ -308,9 +308,10 @@ public sealed partial class SqliteDocumentJournal
             // BEGIN IMMEDIATE takes the cross-process writer lock before recovery or deduplication.
             using var transaction = connection.BeginTransaction(deferred: false);
             var transactionStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+            var committedTransaction = false;
             try
             {
-            if (authorize is not null && await authorize() is { } denial) return denial;
+            if (await CheckAuthorization(documentId, connection, transaction, authorize) is { } denial) return denial;
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = "SELECT result FROM results WHERE command_id=$id";
@@ -318,7 +319,8 @@ public sealed partial class SqliteDocumentJournal
             if (command.ExecuteScalar() is string original)
                 return JsonSerializer.Deserialize<CommandResult>(original)!;
 
-            var previous = Recover(connection, transaction, documentId);
+            var previous = ReadActiveRevision(connection, transaction, documentId) is long committedRevision
+                ? (await RecoverReadState(connection, transaction, documentId, committedRevision))?.State : null;
             var change = await apply(previous, versionId =>
             {
                 try { return ReadVersion(connection, transaction, documentId, versionId); }
@@ -332,15 +334,17 @@ public sealed partial class SqliteDocumentJournal
                     next.Document.Id != documentId || change.Result.Revision != next.Revision)
                     throw new InvalidOperationException("Invalid document transaction.");
                 Validate(next.Document);
+                if (change.Event is not null and not DocumentDeleted &&
+                    !DocumentStructuralEquality.Equal(ReplayEvent(previous.Document, change.Event, documentId, validateIntermediate: false), next.Document))
+                    throw new InvalidOperationException("Document event does not reproduce the accepted state.");
                 var (eventType, subjectId, screenId, nodeId, kind) = change.Event switch
                 {
-                    BatchApplied batch when JsonSerializer.Serialize(batch.Patch.Apply(previous.Document)) == JsonSerializer.Serialize(next.Document)
+                    BatchApplied
                         => ("EXECUTE_BATCH", documentId, (Guid?)null, (Guid?)null, (string?)null),
                     DocumentDeleted => ("DELETE_DOCUMENT", documentId, (Guid?)null, (Guid?)null, (string?)null),
                     HistoryCompensated compensation when change.Version is null
                         => (compensation.IsRedo ? "REDO" : "UNDO", compensation.TargetCommandId, (Guid?)null, (Guid?)null, (string?)null),
-                    VersionRestored restored when change.Version is null && change.Result.VersionId == restored.VersionId &&
-                        JsonSerializer.Serialize(restored.Document) == JsonSerializer.Serialize(next.Document)
+                    VersionRestored restored when change.Version is null && change.Result.VersionId == restored.VersionId
                         => ("RESTORE_VERSION", restored.VersionId, (Guid?)null, (Guid?)null, (string?)null),
                     VersionSaved saved when change.Result.VersionId == saved.VersionId && change.Version is not null
                         => ("SAVE_VERSION", saved.VersionId, (Guid?)null, (Guid?)null, (string?)null),
@@ -353,8 +357,7 @@ public sealed partial class SqliteDocumentJournal
                         => ("ADD_PAGE", page.PageId, (Guid?)null, (Guid?)null, (string?)null),
                     ScreenAdded screen when change.Result.PageId == screen.PageId && change.Result.ScreenId == screen.ScreenId
                         => ("ADD_SCREEN", screen.PageId, (Guid?)screen.ScreenId, (Guid?)null, (string?)null),
-                    ScreenDuplicated screen when change.Result.ScreenId == screen.ScreenId &&
-                        JsonSerializer.Serialize(screen.Patch.Apply(previous.Document)) == JsonSerializer.Serialize(next.Document)
+                    ScreenDuplicated screen when change.Result.ScreenId == screen.ScreenId
                         => ("DUPLICATE_SCREEN", screen.ScreenId, (Guid?)null, (Guid?)null, (string?)null),
                     ScreenResized screen => ("RESIZE_SCREEN", screen.ScreenId, (Guid?)null, (Guid?)null, (string?)null),
                     ScreenRenamed screen when change.Result.ScreenId == screen.ScreenId => ("RENAME_SCREEN", screen.ScreenId, (Guid?)null, (Guid?)null, (string?)null),
@@ -368,10 +371,9 @@ public sealed partial class SqliteDocumentJournal
                     DatasetFixtureReplaced dataset => ("REPLACE_DATASET_FIXTURE", dataset.DatasetId, (Guid?)null, (Guid?)null, (string?)null),
                     TokenValueSet token => ("SET_TOKEN_VALUE", token.TokenId, (Guid?)null, (Guid?)null, (string?)null),
                     TokenRenamed token => ("RENAME_TOKEN", token.TokenId, (Guid?)null, (Guid?)null, (string?)null),
-                    ComponentDefinitionDeleted component when JsonSerializer.Serialize(component.Patch.Apply(previous.Document)) == JsonSerializer.Serialize(next.Document)
+                    ComponentDefinitionDeleted component
                         => ("DELETE_COMPONENT_DEFINITION", component.DefinitionId, (Guid?)null, (Guid?)null, (string?)null),
-                    ComponentInstanceDetached instance when change.Result.NodeId == instance.NodeId &&
-                        JsonSerializer.Serialize(instance.Patch.Apply(previous.Document)) == JsonSerializer.Serialize(next.Document)
+                    ComponentInstanceDetached instance when change.Result.NodeId == instance.NodeId
                         => ("DETACH_COMPONENT_INSTANCE", instance.NodeId, (Guid?)null, (Guid?)null, (string?)null),
                     ComponentInstanceInserted instance => ("INSERT_COMPONENT_INSTANCE", instance.Instance.NodeId, (Guid?)null, (Guid?)null, (string?)null),
                     ComponentVariantParameterChangeSet parameter => (parameter.Value is null ? "REMOVE_COMPONENT_VARIANT_PARAMETER_CHANGE" : "SET_COMPONENT_VARIANT_PARAMETER_CHANGE", parameter.DefinitionId, (Guid?)null, (Guid?)null, (string?)null),
@@ -415,8 +417,8 @@ public sealed partial class SqliteDocumentJournal
                     var version = change.Version!;
                     if (version.Id != savedEvent.VersionId || version.Timestamp != change.Result.Timestamp ||
                         version.AuthorId != change.Result.ActorId || version.Snapshot.Revision != next.Revision ||
-                        JsonSerializer.Serialize(version.Snapshot.Document) != JsonSerializer.Serialize(previous.Document) ||
-                        JsonSerializer.Serialize(next.Document) != JsonSerializer.Serialize(previous.Document))
+                        !DocumentStructuralEquality.Equal(version.Snapshot.Document, previous.Document) ||
+                        !DocumentStructuralEquality.Equal(next.Document, previous.Document))
                         throw new InvalidOperationException("Invalid saved version transaction.");
                     var payload = JsonSerializer.Serialize(version);
                     var hash = SHA256.HashData(Encoding.UTF8.GetBytes(payload));
@@ -531,7 +533,15 @@ public sealed partial class SqliteDocumentJournal
                         }
                     }
                 }
-                var patch = change.Event is DocumentDeleted or VersionSaved or HistoryCompensated ? null : DocumentPatch.Between(previous.Document, next.Document);
+                var patch = change.Event switch
+                {
+                    DocumentDeleted or VersionSaved or HistoryCompensated => null,
+                    BatchApplied batch => batch.Patch,
+                    ScreenDuplicated screen => screen.Patch,
+                    ComponentDefinitionDeleted component => component.Patch,
+                    ComponentInstanceDetached instance => instance.Patch,
+                    _ => change.HistoryPatch ?? DocumentPatch.Between(previous.Document, next.Document)
+                };
                 // Only adjacent, compatible edits from the same actor and editing session
                 // may merge. Preserve every event/result for recovery and idempotency.
                 if (patch is not null && change.HistoryGroupId is { } groupId && groupId != Guid.Empty)
@@ -596,17 +606,24 @@ public sealed partial class SqliteDocumentJournal
             command.Parameters.AddWithValue("$result", JsonSerializer.Serialize(change.Result));
             command.ExecuteNonQuery();
             cancellationToken.ThrowIfCancellationRequested();
-            if (change.Event is BatchApplied && authorize is not null && await authorize() is { } finalDenial) return finalDenial;
+            if (change.Event is BatchApplied && await CheckAuthorization(documentId, connection, transaction, authorize) is { } finalDenial) return finalDenial;
             cancellationToken.ThrowIfCancellationRequested();
             transaction.Commit();
+            committedTransaction = true;
+            DocumentMutationMetrics.TransactionCompleted(transactionStarted);
             if (change.Event is DocumentDeleted) readStates.RemoveDocument(documentId);
+            else if (change.State is { } committed)
+                readStates.Publish(committed, previous?.Document);
             return change.Result;
             }
             finally
             {
                 // Dispose first on rejection/exception so the measurement includes rollback.
-                transaction.Dispose();
-                DocumentMutationMetrics.TransactionCompleted(transactionStarted);
+                if (!committedTransaction)
+                {
+                    transaction.Dispose();
+                    DocumentMutationMetrics.TransactionCompleted(transactionStarted);
+                }
             }
         }, cancellationToken);
 
@@ -749,219 +766,7 @@ public sealed partial class SqliteDocumentJournal
             {
                 if (reader.GetInt64(0) != checked(revision + 1))
                     throw new InvalidDataException("Invalid document journal sequence.");
-                switch (ReadEvent(reader))
-                {
-                    case AssetAdded asset:
-                        document = asset.Apply(document);
-                        break;
-                    case BatchApplied batch:
-                        document = batch.Patch.Apply(document)
-                            ?? throw new InvalidDataException("Batch preconditions failed during recovery.");
-                        break;
-                    case HistoryCompensated compensation:
-                        document = compensation.Patch.Apply(document)
-                            ?? throw new InvalidDataException("Compensation preconditions failed during recovery.");
-                        break;
-                    case VersionRestored restored:
-                        if (restored.Document.Id != documentId)
-                            throw new InvalidDataException("Restored document identity mismatch.");
-                        Validate(restored.Document);
-                        document = restored.Document;
-                        break;
-                    case VersionSaved:
-                        break;
-                    case ScenarioChanged scenario:
-                        document = DocumentScenarioEditor.Set(document, scenario.ScenarioId, scenario.Scenario);
-                        break;
-                    case ScreenVariantChanged variant:
-                        document = ScreenVariantEditor.Set(document, variant.ScreenId, variant.Variant);
-                        break;
-                    case NodeRepeaterSet repeater:
-                        document = DocumentStructureEditor.SetNodeRepeater(document, repeater.NodeId, repeater.Repeater);
-                        break;
-                    case NodeDataBindingSet binding:
-                        if (!document.Nodes.Any(n => n.Id == binding.NodeId)) throw new InvalidDataException("Binding node does not exist.");
-                        document = DocumentStructureEditor.SetNodeDataBinding(document, binding.NodeId, binding.Property, binding.Binding);
-                        break;
-                    case DatasetConnectorSet dataset:
-                        if (!document.Datasets.Any(d => d.Id == dataset.DatasetId)) throw new InvalidDataException("Dataset does not exist.");
-                        document = document with { Datasets = document.Datasets.Select(d => d.Id == dataset.DatasetId ? d with { ConnectorId = dataset.ConnectorId } : d).ToArray() };
-                        break;
-                    case DatasetDeleted dataset:
-                        if (!document.Datasets.Any(d => d.Id == dataset.DatasetId)) throw new InvalidDataException("Dataset does not exist.");
-                        document = document with { Datasets = document.Datasets.Where(d => d.Id != dataset.DatasetId).ToArray() };
-                        break;
-                    case DatasetAdded dataset:
-                        document = document with { Datasets = [.. document.Datasets, dataset.Dataset] };
-                        break;
-                    case DatasetFixtureReplaced dataset:
-                        if (!document.Datasets.Any(d => d.Id == dataset.DatasetId)) throw new InvalidDataException("Dataset does not exist.");
-                        document = document with { Datasets = document.Datasets.Select(d => d.Id == dataset.DatasetId ? d with { FixtureJson = dataset.FixtureJson } : d).ToArray() };
-                        break;
-                    case TokenValueSet token:
-                        var existingToken = document.Tokens.FirstOrDefault(t => t.Id == token.TokenId);
-                        if (existingToken is null || !Enum.IsDefined(token.Theme) || token.Value is null)
-                            throw new InvalidDataException("Token value event references an invalid token or theme.");
-                        var values = existingToken.Values.ToDictionary(v => v.Key, v => v.Value);
-                        values[token.Theme] = token.Value;
-                        document = document with { Tokens = document.Tokens.Select(t => t.Id == token.TokenId ? t with { Values = values } : t).ToArray() };
-                        break;
-                    case TokenRenamed token:
-                        if (!document.Tokens.Any(t => t.Id == token.TokenId) || !FigVam.Domain.Tokens.DesignTokenValidator.IsValidName(token.Name))
-                            throw new InvalidDataException("Token rename event references an invalid token or name.");
-                        document = document with { Tokens = document.Tokens.Select(t => t.Id == token.TokenId ? t with { Name = token.Name } : t).ToArray() };
-                        break;
-                    case ComponentDefinitionDeleted deleted:
-                        document = deleted.Patch.Apply(document)
-                            ?? throw new InvalidDataException("Component deletion preconditions failed during recovery.");
-                        break;
-                    case ComponentInstanceDetached detached:
-                        document = detached.Patch.Apply(document)
-                            ?? throw new InvalidDataException("Detachment preconditions failed during recovery.");
-                        break;
-                    case ComponentInstanceInserted instance:
-                        document = DocumentStructureEditor.InsertComponentInstance(document, instance.ParentId, instance.Position, instance.Anchor, instance.Instance);
-                        break;
-                    case ComponentSlotAdded slot:
-                        document = DocumentStructureEditor.AddComponentSlot(document, slot.DefinitionId, slot.Slot);
-                        break;
-                    case ComponentSlotContentSet slot:
-                        document = DocumentStructureEditor.SetComponentSlotContent(document, slot.NodeId, slot.SlotId, slot.ContentNodeIds);
-                        break;
-                    case ComponentVariantAdded variant:
-                        document = DocumentStructureEditor.AddComponentVariant(document, variant.DefinitionId, variant.Variant);
-                        break;
-                    case ComponentInstanceVariantSet variant:
-                        document = DocumentStructureEditor.SetComponentInstanceVariant(document, variant.NodeId, variant.VariantId);
-                        break;
-                    case ComponentVariantParameterChangeSet parameter:
-                        document = DocumentStructureEditor.SetComponentVariantParameterChange(document, parameter.DefinitionId, parameter.VariantId, parameter.ParameterId, parameter.Value);
-                        break;
-                    case ComponentParameterDefaultSet parameter:
-                        document = DocumentStructureEditor.SetComponentParameterDefault(document, parameter.DefinitionId, parameter.ParameterId, parameter.Value);
-                        break;
-                    case ComponentParameterOverrideSet parameter:
-                        document = DocumentStructureEditor.SetComponentParameterOverride(document, parameter.NodeId, parameter.ParameterId, parameter.Value);
-                        break;
-                    case ComponentParameterAdded parameter:
-                        document = DocumentStructureEditor.AddComponentParameter(document, parameter.DefinitionId, parameter.Parameter, parameter.Binding);
-                        break;
-                    case ComponentDefinitionAdded component:
-                        document = document with { ComponentDefinitions = [.. document.ComponentDefinitions, component.Definition] };
-                        break;
-                    case TokensImported imported:
-                        document = document with { Tokens = [.. document.Tokens, .. imported.Tokens] };
-                        break;
-                    case TokenAdded token:
-                        document = document with { Tokens = document.Tokens.Append(token.Token).ToArray() };
-                        break;
-                    case TokenDeleted token:
-                        if (!document.Tokens.Any(t => t.Id == token.TokenId))
-                            throw new InvalidDataException("Token delete event refers to a missing token.");
-                        document = document with { Tokens = document.Tokens.Where(t => t.Id != token.TokenId).ToArray() };
-                        Validate(document);
-                        break;
-                    case StyleUpserted style:
-                        document = document with { Styles = document.Styles.Any(item => item.Id == style.Style.Id)
-                            ? document.Styles.Select(item => item.Id == style.Style.Id ? style.Style : item).ToArray()
-                            : [.. document.Styles, style.Style] };
-                        Validate(document);
-                        break;
-                    case StyleDeleted style:
-                        if (!document.Styles.Any(item => item.Id == style.StyleId))
-                            throw new InvalidDataException("Style event references a missing design style.");
-                        document = document with { Styles = document.Styles.Where(item => item.Id != style.StyleId).ToArray() };
-                        Validate(document);
-                        break;
-                    case NodePropertiesRemoved removed:
-                        var resetTarget = document.Nodes.FirstOrDefault(n => n.Id == removed.NodeId);
-                        if (resetTarget is null || removed.Properties is not { Count: > 0 } ||
-                            removed.Properties.Any(property => !resetTarget.Properties.ContainsKey(property)))
-                            throw new InvalidDataException("Style reset event has invalid node or properties.");
-                        document = document with { Nodes = document.Nodes.Select(n => n.Id == removed.NodeId
-                            ? n with { Properties = n.Properties.RemoveRange(removed.Properties) } : n).ToArray() };
-                        Validate(document);
-                        break;
-                    case DocumentRenamed renamed:
-                        if (!DocumentNameValidator.IsValid(renamed.Name)) throw new InvalidDataException("Invalid document rename event.");
-                        document = document with { Name = renamed.Name };
-                        break;
-                    case PageRenamed page:
-                        if (!document.Pages.Any(p => p.Id == page.PageId) || !PageNameValidator.IsValid(page.Name)) throw new InvalidDataException("Invalid page rename event.");
-                        document = document with { Pages = document.Pages.Select(p => p.Id == page.PageId ? p with { Name = page.Name } : p).ToArray() };
-                        break;
-                    case PageDeleted page:
-                        document = DocumentStructureEditor.DeletePage(document, page.PageId);
-                        break;
-                    case ScreenDeleted screen:
-                        document = DocumentStructureEditor.DeleteScreen(document, screen.ScreenId);
-                        break;
-                    case PageAdded page:
-                        if (page.Name is not null && !PageNameValidator.IsValid(page.Name)) throw new InvalidDataException("Invalid page name in creation event.");
-                        document = document with { Pages = document.Pages.Append(new PageStructure(page.PageId, []) { Name = page.Name ?? "Page" }).ToArray() };
-                        break;
-                    case ScreenRenamed screen:
-                        if (!document.Screens.Any(s => s.Id == screen.ScreenId) || !ScreenNameValidator.IsValid(screen.Name)) throw new InvalidDataException("Invalid screen rename event.");
-                        document = document with { Screens = document.Screens.Select(s => s.Id == screen.ScreenId ? s with { Name = screen.Name } : s).ToArray() };
-                        break;
-                    case ScreenResized screen:
-                        if (!document.Screens.Any(s => s.Id == screen.ScreenId) || !ScreenDimensions.IsValid(screen.Dimensions)) throw new InvalidDataException("Invalid screen resize event.");
-                        document = document with { Screens = document.Screens.Select(s => s.Id == screen.ScreenId ? s with { Dimensions = screen.Dimensions } : s).ToArray() };
-                        break;
-                    case ScreenAdded screen:
-                        if (screen.Name is not null && !ScreenNameValidator.IsValid(screen.Name)) throw new InvalidDataException("Invalid screen name in creation event.");
-                        if (!document.Pages.Any(p => p.Id == screen.PageId))
-                            throw new InvalidDataException("Screen event references a missing page.");
-                        document = DocumentStructureEditor.AddScreen(document, screen.PageId, screen.ScreenId, screen.Dimensions, screen.Name);
-                        break;
-                    case ScreenDuplicated duplicate:
-                        document = duplicate.Patch.Apply(document)
-                            ?? throw new InvalidDataException("Screen duplication preconditions failed during recovery.");
-                        break;
-                    case NodeAdded node:
-                        if (node.Name is not null && !NodeMetadataValidator.IsValidName(node.Name)) throw new InvalidDataException("Invalid node name in creation event.");
-                        if (!document.Screens.Any(s => s.Id == node.ParentId) && !document.Nodes.Any(n => n.Id == node.ParentId))
-                            throw new InvalidDataException("Node event references a missing parent.");
-                        document = DocumentStructureEditor.AddNode(document, node.ParentId, node.NodeId, node.Kind, node.Properties, node.Name);
-                        if (node.Properties is not null) Validate(document);
-                        break;
-                    case NodeNameSet name:
-                        if (!document.Nodes.Any(n => n.Id == name.NodeId) || !NodeMetadataValidator.IsValidName(name.Name))
-                            throw new InvalidDataException("Invalid node name event.");
-                        document = document with { Nodes = document.Nodes.Select(n => n.Id == name.NodeId ? n with { Name = name.Name } : n).ToArray() };
-                        break;
-                    case NodeSemanticKeySet key:
-                        if (!document.Nodes.Any(n => n.Id == key.NodeId) || !NodeMetadataValidator.IsValidSemanticKey(key.SemanticKey))
-                            throw new InvalidDataException("Invalid semantic key event.");
-                        document = document with { Nodes = document.Nodes.Select(n => n.Id == key.NodeId ? n with { SemanticKey = key.SemanticKey } : n).ToArray() };
-                        break;
-                    case NodePropertySet property:
-                        var target = document.Nodes.FirstOrDefault(n => n.Id == property.NodeId);
-                        if (target is null || NodePropertyValidator.Validate(PortableUiProfileResolver.Require(document.Profile, profile),
-                            target.Kind, property.Property, property.Value) is not null)
-                            throw new InvalidDataException("Property event references a missing node or invalid property value.");
-                        document = DocumentStructureEditor.SetNodeProperty(document, property.NodeId, property.Property, property.Value);
-                        break;
-                    case NodePropertiesSet properties:
-                        if (!document.Nodes.Any(n => n.Id == properties.NodeId))
-                            throw new InvalidDataException("Properties event references a missing node.");
-                        document = DocumentStructureEditor.SetNodeProperties(document, properties.NodeId, properties.Properties);
-                        Validate(document);
-                        break;
-                    case NodeMoved move:
-                        if (!document.Nodes.Any(n => n.Id == move.NodeId) ||
-                            (!document.Screens.Any(s => s.Id == move.TargetParentId) && !document.Nodes.Any(n => n.Id == move.TargetParentId)))
-                            throw new InvalidDataException("Move event references a missing node or parent.");
-                        document = DocumentStructureEditor.MoveNode(document, move.NodeId, move.TargetParentId, move.Position);
-                        break;
-                    case NodeDeleted deleted:
-                        if (!document.Nodes.Any(n => n.Id == deleted.NodeId))
-                            throw new InvalidDataException("Delete event references a missing node.");
-                        document = DocumentStructureEditor.DeleteNode(document, deleted.NodeId);
-                        break;
-                    default:
-                        throw new InvalidDataException("Invalid document event type or payload.");
-                }
+                document = ReplayEvent(document, ReadEvent(reader), documentId, validateIntermediate: true);
                 revision++;
             }
             state = new(document, revision);
@@ -971,6 +776,224 @@ public sealed partial class SqliteDocumentJournal
         if (targetRevision is { } requestedRevision && state.Revision != requestedRevision)
             throw new InvalidDataException("The requested revision is not available in the journal.");
         return state;
+    }
+
+    private DocumentStructure ReplayEvent(DocumentStructure document, DocumentEvent @event, Guid documentId, bool validateIntermediate)
+    {
+        switch (@event)
+        {
+            case AssetAdded asset:
+                document = asset.Apply(document);
+                break;
+            case BatchApplied batch:
+                document = batch.Patch.Apply(document)
+                    ?? throw new InvalidDataException("Batch preconditions failed during recovery.");
+                break;
+            case HistoryCompensated compensation:
+                document = compensation.Patch.Apply(document)
+                    ?? throw new InvalidDataException("Compensation preconditions failed during recovery.");
+                break;
+            case VersionRestored restored:
+                if (restored.Document.Id != documentId)
+                    throw new InvalidDataException("Restored document identity mismatch.");
+                if (validateIntermediate) Validate(restored.Document);
+                document = restored.Document;
+                break;
+            case VersionSaved:
+                break;
+            case ScenarioChanged scenario:
+                document = DocumentScenarioEditor.Set(document, scenario.ScenarioId, scenario.Scenario);
+                break;
+            case ScreenVariantChanged variant:
+                document = ScreenVariantEditor.Set(document, variant.ScreenId, variant.Variant);
+                break;
+            case NodeRepeaterSet repeater:
+                document = DocumentStructureEditor.SetNodeRepeater(document, repeater.NodeId, repeater.Repeater);
+                break;
+            case NodeDataBindingSet binding:
+                if (!document.Nodes.Any(n => n.Id == binding.NodeId)) throw new InvalidDataException("Binding node does not exist.");
+                document = DocumentStructureEditor.SetNodeDataBinding(document, binding.NodeId, binding.Property, binding.Binding);
+                break;
+            case DatasetConnectorSet dataset:
+                if (!document.Datasets.Any(d => d.Id == dataset.DatasetId)) throw new InvalidDataException("Dataset does not exist.");
+                document = document with { Datasets = document.Datasets.Select(d => d.Id == dataset.DatasetId ? d with { ConnectorId = dataset.ConnectorId } : d).ToArray() };
+                break;
+            case DatasetDeleted dataset:
+                if (!document.Datasets.Any(d => d.Id == dataset.DatasetId)) throw new InvalidDataException("Dataset does not exist.");
+                document = document with { Datasets = document.Datasets.Where(d => d.Id != dataset.DatasetId).ToArray() };
+                break;
+            case DatasetAdded dataset:
+                document = document with { Datasets = [.. document.Datasets, dataset.Dataset] };
+                break;
+            case DatasetFixtureReplaced dataset:
+                if (!document.Datasets.Any(d => d.Id == dataset.DatasetId)) throw new InvalidDataException("Dataset does not exist.");
+                document = document with { Datasets = document.Datasets.Select(d => d.Id == dataset.DatasetId ? d with { FixtureJson = dataset.FixtureJson } : d).ToArray() };
+                break;
+            case TokenValueSet token:
+                var existingToken = document.Tokens.FirstOrDefault(t => t.Id == token.TokenId);
+                if (existingToken is null || !Enum.IsDefined(token.Theme) || token.Value is null)
+                    throw new InvalidDataException("Token value event references an invalid token or theme.");
+                var values = existingToken.Values.ToDictionary(v => v.Key, v => v.Value);
+                values[token.Theme] = token.Value;
+                document = document with { Tokens = document.Tokens.Select(t => t.Id == token.TokenId ? t with { Values = values } : t).ToArray() };
+                break;
+            case TokenRenamed token:
+                if (!document.Tokens.Any(t => t.Id == token.TokenId) || !FigVam.Domain.Tokens.DesignTokenValidator.IsValidName(token.Name))
+                    throw new InvalidDataException("Token rename event references an invalid token or name.");
+                document = document with { Tokens = document.Tokens.Select(t => t.Id == token.TokenId ? t with { Name = token.Name } : t).ToArray() };
+                break;
+            case ComponentDefinitionDeleted deleted:
+                document = deleted.Patch.Apply(document)
+                    ?? throw new InvalidDataException("Component deletion preconditions failed during recovery.");
+                break;
+            case ComponentInstanceDetached detached:
+                document = detached.Patch.Apply(document)
+                    ?? throw new InvalidDataException("Detachment preconditions failed during recovery.");
+                break;
+            case ComponentInstanceInserted instance:
+                document = DocumentStructureEditor.InsertComponentInstance(document, instance.ParentId, instance.Position, instance.Anchor, instance.Instance);
+                break;
+            case ComponentSlotAdded slot:
+                document = DocumentStructureEditor.AddComponentSlot(document, slot.DefinitionId, slot.Slot);
+                break;
+            case ComponentSlotContentSet slot:
+                document = DocumentStructureEditor.SetComponentSlotContent(document, slot.NodeId, slot.SlotId, slot.ContentNodeIds);
+                break;
+            case ComponentVariantAdded variant:
+                document = DocumentStructureEditor.AddComponentVariant(document, variant.DefinitionId, variant.Variant);
+                break;
+            case ComponentInstanceVariantSet variant:
+                document = DocumentStructureEditor.SetComponentInstanceVariant(document, variant.NodeId, variant.VariantId);
+                break;
+            case ComponentVariantParameterChangeSet parameter:
+                document = DocumentStructureEditor.SetComponentVariantParameterChange(document, parameter.DefinitionId, parameter.VariantId, parameter.ParameterId, parameter.Value);
+                break;
+            case ComponentParameterDefaultSet parameter:
+                document = DocumentStructureEditor.SetComponentParameterDefault(document, parameter.DefinitionId, parameter.ParameterId, parameter.Value);
+                break;
+            case ComponentParameterOverrideSet parameter:
+                document = DocumentStructureEditor.SetComponentParameterOverride(document, parameter.NodeId, parameter.ParameterId, parameter.Value);
+                break;
+            case ComponentParameterAdded parameter:
+                document = DocumentStructureEditor.AddComponentParameter(document, parameter.DefinitionId, parameter.Parameter, parameter.Binding);
+                break;
+            case ComponentDefinitionAdded component:
+                document = document with { ComponentDefinitions = [.. document.ComponentDefinitions, component.Definition] };
+                break;
+            case TokensImported imported:
+                document = document with { Tokens = [.. document.Tokens, .. imported.Tokens] };
+                break;
+            case TokenAdded token:
+                document = document with { Tokens = document.Tokens.Append(token.Token).ToArray() };
+                break;
+            case TokenDeleted token:
+                if (!document.Tokens.Any(t => t.Id == token.TokenId))
+                    throw new InvalidDataException("Token delete event refers to a missing token.");
+                document = document with { Tokens = document.Tokens.Where(t => t.Id != token.TokenId).ToArray() };
+                if (validateIntermediate) Validate(document);
+                break;
+            case StyleUpserted style:
+                document = document with { Styles = document.Styles.Any(item => item.Id == style.Style.Id)
+                    ? document.Styles.Select(item => item.Id == style.Style.Id ? style.Style : item).ToArray()
+                    : [.. document.Styles, style.Style] };
+                if (validateIntermediate) Validate(document);
+                break;
+            case StyleDeleted style:
+                if (!document.Styles.Any(item => item.Id == style.StyleId))
+                    throw new InvalidDataException("Style event references a missing design style.");
+                document = document with { Styles = document.Styles.Where(item => item.Id != style.StyleId).ToArray() };
+                if (validateIntermediate) Validate(document);
+                break;
+            case NodePropertiesRemoved removed:
+                var resetTarget = document.Nodes.FirstOrDefault(n => n.Id == removed.NodeId);
+                if (resetTarget is null || removed.Properties is not { Count: > 0 } ||
+                    removed.Properties.Any(property => !resetTarget.Properties.ContainsKey(property)))
+                    throw new InvalidDataException("Style reset event has invalid node or properties.");
+                document = document with { Nodes = document.Nodes.Select(n => n.Id == removed.NodeId
+                    ? n with { Properties = n.Properties.RemoveRange(removed.Properties) } : n).ToArray() };
+                if (validateIntermediate) Validate(document);
+                break;
+            case DocumentRenamed renamed:
+                if (!DocumentNameValidator.IsValid(renamed.Name)) throw new InvalidDataException("Invalid document rename event.");
+                document = document with { Name = renamed.Name };
+                break;
+            case PageRenamed page:
+                if (!document.Pages.Any(p => p.Id == page.PageId) || !PageNameValidator.IsValid(page.Name)) throw new InvalidDataException("Invalid page rename event.");
+                document = document with { Pages = document.Pages.Select(p => p.Id == page.PageId ? p with { Name = page.Name } : p).ToArray() };
+                break;
+            case PageDeleted page:
+                document = DocumentStructureEditor.DeletePage(document, page.PageId);
+                break;
+            case ScreenDeleted screen:
+                document = DocumentStructureEditor.DeleteScreen(document, screen.ScreenId);
+                break;
+            case PageAdded page:
+                if (page.Name is not null && !PageNameValidator.IsValid(page.Name)) throw new InvalidDataException("Invalid page name in creation event.");
+                document = document with { Pages = document.Pages.Append(new PageStructure(page.PageId, []) { Name = page.Name ?? "Page" }).ToArray() };
+                break;
+            case ScreenRenamed screen:
+                if (!document.Screens.Any(s => s.Id == screen.ScreenId) || !ScreenNameValidator.IsValid(screen.Name)) throw new InvalidDataException("Invalid screen rename event.");
+                document = document with { Screens = document.Screens.Select(s => s.Id == screen.ScreenId ? s with { Name = screen.Name } : s).ToArray() };
+                break;
+            case ScreenResized screen:
+                if (!document.Screens.Any(s => s.Id == screen.ScreenId) || !ScreenDimensions.IsValid(screen.Dimensions)) throw new InvalidDataException("Invalid screen resize event.");
+                document = document with { Screens = document.Screens.Select(s => s.Id == screen.ScreenId ? s with { Dimensions = screen.Dimensions } : s).ToArray() };
+                break;
+            case ScreenAdded screen:
+                if (screen.Name is not null && !ScreenNameValidator.IsValid(screen.Name)) throw new InvalidDataException("Invalid screen name in creation event.");
+                if (!document.Pages.Any(p => p.Id == screen.PageId))
+                    throw new InvalidDataException("Screen event references a missing page.");
+                document = DocumentStructureEditor.AddScreen(document, screen.PageId, screen.ScreenId, screen.Dimensions, screen.Name);
+                break;
+            case ScreenDuplicated duplicate:
+                document = duplicate.Patch.Apply(document)
+                    ?? throw new InvalidDataException("Screen duplication preconditions failed during recovery.");
+                break;
+            case NodeAdded node:
+                if (node.Name is not null && !NodeMetadataValidator.IsValidName(node.Name)) throw new InvalidDataException("Invalid node name in creation event.");
+                if (!document.Screens.Any(s => s.Id == node.ParentId) && !document.Nodes.Any(n => n.Id == node.ParentId))
+                    throw new InvalidDataException("Node event references a missing parent.");
+                document = DocumentStructureEditor.AddNode(document, node.ParentId, node.NodeId, node.Kind, node.Properties, node.Name);
+                if (validateIntermediate && node.Properties is not null) Validate(document);
+                break;
+            case NodeNameSet name:
+                if (!document.Nodes.Any(n => n.Id == name.NodeId) || !NodeMetadataValidator.IsValidName(name.Name))
+                    throw new InvalidDataException("Invalid node name event.");
+                document = document with { Nodes = document.Nodes.Select(n => n.Id == name.NodeId ? n with { Name = name.Name } : n).ToArray() };
+                break;
+            case NodeSemanticKeySet key:
+                if (!document.Nodes.Any(n => n.Id == key.NodeId) || !NodeMetadataValidator.IsValidSemanticKey(key.SemanticKey))
+                    throw new InvalidDataException("Invalid semantic key event.");
+                document = document with { Nodes = document.Nodes.Select(n => n.Id == key.NodeId ? n with { SemanticKey = key.SemanticKey } : n).ToArray() };
+                break;
+            case NodePropertySet property:
+                var target = document.Nodes.FirstOrDefault(n => n.Id == property.NodeId);
+                if (target is null || NodePropertyValidator.Validate(PortableUiProfileResolver.Require(document.Profile, profile),
+                    target.Kind, property.Property, property.Value) is not null)
+                    throw new InvalidDataException("Property event references a missing node or invalid property value.");
+                document = DocumentStructureEditor.SetNodeProperty(document, property.NodeId, property.Property, property.Value);
+                break;
+            case NodePropertiesSet properties:
+                if (!document.Nodes.Any(n => n.Id == properties.NodeId))
+                    throw new InvalidDataException("Properties event references a missing node.");
+                document = DocumentStructureEditor.SetNodeProperties(document, properties.NodeId, properties.Properties);
+                if (validateIntermediate) Validate(document);
+                break;
+            case NodeMoved move:
+                if (!document.Nodes.Any(n => n.Id == move.NodeId) ||
+                    (!document.Screens.Any(s => s.Id == move.TargetParentId) && !document.Nodes.Any(n => n.Id == move.TargetParentId)))
+                    throw new InvalidDataException("Move event references a missing node or parent.");
+                document = DocumentStructureEditor.MoveNode(document, move.NodeId, move.TargetParentId, move.Position);
+                break;
+            case NodeDeleted deleted:
+                if (!document.Nodes.Any(n => n.Id == deleted.NodeId))
+                    throw new InvalidDataException("Delete event references a missing node.");
+                document = DocumentStructureEditor.DeleteNode(document, deleted.NodeId);
+                break;
+            default:
+                throw new InvalidDataException("Invalid document event type or payload.");
+        }
+        return document;
     }
 
     private void Validate(DocumentStructure document)
