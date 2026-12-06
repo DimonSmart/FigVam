@@ -61,6 +61,7 @@ public static class DocumentChangeImpact
         HashSet<Guid>? sourceScreens = null;
         DocumentReadModel? model = null;
         CommittedDocumentEvent[]? result = null;
+        var resourceGraphChangedLater = false;
         for (var index = events.Count - 1; index >= 0; index--)
         {
             var change = events[index];
@@ -68,6 +69,11 @@ public static class DocumentChangeImpact
             var nodeIds = ScalarNodes(change.Payload);
             var resources = Resources(change.Payload);
             if (nodeIds is null && resources is null) break;
+            // A replay suffix may be delivered one revision at a time. Never use
+            // a later reference graph to prove an earlier resource change harmless.
+            var resourceGraphStable = !resourceGraphChangedLater;
+            resourceGraphChangedLater = true;
+            if (resources is not null && !resourceGraphStable) continue;
             model ??= read.Model;
             if (model is null) break;
             var document = read.State!.Document;
@@ -124,11 +130,11 @@ public static class DocumentChangeImpact
                 {
                     consumers ??= BuildConsumers(model, document);
                     if (consumers is null) continue;
-                var pending = new Queue<Guid>(affected);
-                while (pending.TryDequeue(out var source))
-                    if (consumers.TryGetValue(source, out var targets))
-                        foreach (var target in targets)
-                            if (affected.Add(target)) pending.Enqueue(target);
+                    var pending = new Queue<Guid>(affected);
+                    while (pending.TryDequeue(out var source))
+                        if (consumers.TryGetValue(source, out var targets))
+                            foreach (var target in targets)
+                                if (affected.Add(target)) pending.Enqueue(target);
                 }
             }
             result ??= events.ToArray();

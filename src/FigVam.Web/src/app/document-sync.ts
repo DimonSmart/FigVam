@@ -151,7 +151,9 @@ export function createDocumentSync(deps: Dependencies) {
     const previous = deps.currentLayers?.();
     if (!deps.applyScoped || !start.documentId || !previous || previous.revision !== start.revision ||
         previous.documentId !== start.documentId || previous.screen !== start.screen) return;
-    const valid = () => current() && sameSelection(start, context()) && context().revision === start.revision;
+    const valid = () => !signal.aborted && !start.selectionSignal.aborted && current() &&
+      context().documentId === start.documentId && context().navigationEpoch === start.navigationEpoch &&
+      sameSelection(start, context()) && context().revision === start.revision;
     const readSignal = AbortSignal.any([signal, start.selectionSignal]);
     const base = `/api/v1/documents/${encodeURIComponent(start.documentId)}`;
     const resourceChanged = areas.has('tokens') || areas.has('styles');
