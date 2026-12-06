@@ -30,10 +30,12 @@ export function bindNumericPart(node:HTMLElement,interaction:NumericInteraction|
   const report=()=>bindings.get(node)?.state((hover?1:0)|(pressed?2:0)|(focused?4:0)|(invalid()?32:0));
   const step=(direction:1|-1)=>{
     const b=bindings.get(node);if(!b?.part.enabled)return;
-    const next=nextNumeric(b.read(),b.part,direction);if(next===null)return;
-    edited=false;committed=next;b.draft(undefined);
-    if(node instanceof HTMLInputElement)node.value=String(next);
-    b.change(next);b.trigger(b.part.role==='ValueEditor'?1:0,b.part.role,b.part.role==='ValueEditor'?next:undefined);report();
+    if(direction>0?!b.part.canIncrement:!b.part.canDecrement)return;
+    edited=false;b.draft(undefined);
+    // Keyboard and pointer activation use the same semantic step. The server
+    // determines the next value; this adapter does not predict it.
+    b.trigger(0,direction>0?'Increment':'Decrement');
+    report();
   };
   node.addEventListener('pointerenter',()=>{hover=true;report();});
   node.addEventListener('pointerleave',()=>{hover=false;pressed=false;report();});

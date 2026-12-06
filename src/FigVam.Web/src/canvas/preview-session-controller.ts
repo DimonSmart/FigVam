@@ -91,7 +91,7 @@ export class PreviewSessionController {
 
   isCurrent(state: ConfirmedPreviewSession) {
     const scope = this.scope;
-    return !!scope && scope.state?.sessionId === state.sessionId && !scope.abort.signal.aborted;
+    return !!scope && scope.state?.sessionId === state.sessionId && scope.state.version === state.version && !scope.abort.signal.aborted;
   }
 
   close() {

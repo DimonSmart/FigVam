@@ -29,7 +29,7 @@ public static class ControlInteractionEngine
         if (legacy is null && !SupportedEvents.Contains(interaction.Event))
             throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "The requested event is not supported.");
         var session = preview.Session;
-        var before = session.Selection.ScreenId;
+        var before = session.Selection;
         var hasValue = interaction.HasValue || interaction.Value is not null;
         var partStates = (states ?? []).ToDictionary(s => (s.NodeId, s.Role, s.TabId));
         var projection = preview.Data.ProjectRuntime(session, partStates.Values.ToArray());
@@ -143,7 +143,7 @@ public static class ControlInteractionEngine
             }
         }
         if (next.Overlays.Count > 32) throw new PreviewInteractionException("PREVIEW_OVERLAY_LIMIT", "Preview overlay limit exceeded.");
-        if (next.Selection.ScreenId != before || !next.Overlays.SequenceEqual(session.Overlays) ||
+        if (next.Selection != before || !next.Overlays.SequenceEqual(session.Overlays) ||
             scenarios.SelectMany(s => s.Actions).Any(a => a is ResetPreview))
             partStates.Clear();
         if (!ReferenceEquals(next, session) && partStates.Count > 0)

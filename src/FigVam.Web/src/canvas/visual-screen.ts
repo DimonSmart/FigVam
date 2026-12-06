@@ -78,7 +78,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const values:Record<string,number>={};
     for(const id of numericOwners){
       if(Object.keys(values).length>=128)break;
-      const raw=inputValues.get(id)??playback?.values[id];
+      const raw=playback?.values[id];
       if((typeof raw==='number'||typeof raw==='string'&&raw.trim())&&Number.isFinite(Number(raw)))values[id]=Number(raw);
     }
     return {numericValues:JSON.stringify(values),controlPartStates:JSON.stringify(Object.fromEntries(controlPartStates))};
@@ -582,9 +582,13 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           setDemo: (id, value) => { if (acceptsInteraction()) setDraft(id, value); },
           getNumericDraft:id=>numericDrafts.get(id),
           setNumericDraft:(id,value)=>{if(!acceptsInteraction())return;if(value===undefined){numericDrafts.delete(id);const key=numericEditorStates.get(id);if(key){const flags=(controlPartStates.get(key)??0)&~32;if(flags)controlPartStates.set(key,flags);else controlPartStates.delete(key);}}else numericDrafts.set(id,value);},
-          setNumericValue:(id,value)=>{if(!acceptsInteraction())return;numericOwners.add(id);setDraft(id,value);renderActive();},
+          setNumericValue:(id,value)=>{if(!acceptsInteraction())return;numericOwners.add(id);setDraft(id,value);},
           setControlPartState:(id,state)=>{if(!acceptsInteraction()||!previewMode||!id||(controlPartStates.get(id)??0)===state)return;
-            if(state===0)controlPartStates.delete(id);else if(controlPartStates.size<128||controlPartStates.has(id))controlPartStates.set(id,state);else return;renderActive();},
+            const previous=controlPartStates.get(id)??0;
+            if(state===0)controlPartStates.delete(id);else if(controlPartStates.size<128||controlPartStates.has(id))controlPartStates.set(id,state);else return;
+            const part=model.orderedNodes.find(n=>n.numericPart?.stateKey===id)?.numericPart;
+            if((previous&7)!==(state&7))setVisualState(part?.controlId??id,part?.role??'ClickSurface',state);
+            renderActive();},
           setTab:(id,tab)=>{
             if(!acceptsInteraction())return;
             // Document nodes can replay a typed selection through the existing session.
@@ -597,7 +601,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
             if(values.get(id)===tab||values.size>=64&&!values.has(id))return;
             values.set(id,tab);renderActive();
           },
-          setTabState:(id,state)=>{if(!acceptsInteraction()||!previewMode||!id||(headerStates.get(id)??0)===state)return;if(state===0)headerStates.delete(id);else if(headerStates.size<128||headerStates.has(id))headerStates.set(id,state);else return;renderActive();},
+          setTabState:(id,state)=>{if(!acceptsInteraction()||!previewMode||!id||(headerStates.get(id)??0)===state)return;if(state===0)headerStates.delete(id);else if(headerStates.size<128||headerStates.has(id))headerStates.set(id,state);else return;
+            const header=model.nodes.get(id)?.tabHeader;
+            if(header)setVisualState(header.controlId,'Header',state,header.tabId);
+            renderActive();},
           setSplit: previewMode?(id,ratio)=>{if(acceptsInteraction())changePreviewSplit(screen,index===0?variantId:null,id,ratio);}:undefined,
           commitSplit:previewMode?(id,ratio)=>{if(acceptsInteraction())void executePreview(0,{nodeId:id,event:'Split',value:String(ratio),hasValue:true},splitPrefix(screen,index===0?variantId:null)+id);}:undefined,
           report: (node, property, message) => renderDiagnostics.push(`${node.name || node.id} · ${property}: ${message}`)
@@ -723,7 +730,6 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }
     playback=nextPlayback;
     chrome.patch({canGoBack:playback.canGoBack});
-    preview.key=null;
     renderActive();
   }
 
@@ -751,17 +757,24 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const submittedEpoch=draftKey?draftEpochs.get(draftKey):undefined;
     try {
       const result=await sessionController.execute(operation,interaction?[interaction]:undefined);
+      if(!sessionController.isCurrent(result))return;
       if(operation!==0){clearPreviewDrafts();initializeScrollContainers(preview.host,true);}
       if(draftKey&&draftKey!==interaction?.nodeId&&draftEpochs.get(draftKey)===submittedEpoch){inputValues.delete(draftKey);draftEpochs.delete(draftKey);}
-      applyPlayback(result,interaction,submittedEpoch);
+      applyPlayback(result,interaction?.event==='SetState'?undefined:interaction,submittedEpoch);
     } catch(error) {
+      if(aborted(error))return;
       if(draftKey&&draftKey!==interaction?.nodeId&&draftEpochs.get(draftKey)===submittedEpoch){inputValues.delete(draftKey);draftEpochs.delete(draftKey);}
       if(sessionController.confirmed)applyPlayback(sessionController.confirmed,interaction,submittedEpoch);
-      if(interaction&&draftEpochs.get(interaction.nodeId)===submittedEpoch){
+      if(interaction&&interaction.event!=='SetState'&&draftEpochs.get(interaction.nodeId)===submittedEpoch){
         inputValues.delete(interaction.nodeId);draftEpochs.delete(interaction.nodeId);numericDrafts.delete(interaction.nodeId);
       }
       preview.key=null;renderActive();previewError(error);
     }
+  }
+
+  function setVisualState(nodeId:string,role:string,flags:number,tabId?:string) {
+    const value=[...(flags&1?['Hover']:[]),...(flags&2?['Pressed']:[]),...(flags&4?['Focused']:[])].join(', ')||'Default';
+    void executePreview(0,{nodeId,role,tabId,event:'SetState',value,hasValue:true});
   }
 
   function trigger(nodeId:string,event:number,role?:string,value?:number) {
