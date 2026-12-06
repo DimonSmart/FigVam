@@ -204,6 +204,9 @@ test('creates, previews, saves and reopens a visual design after a server restar
 
 
 test('uploads image formats and animates Image in Design and Preview', async ({ page, server }) => {
+  test.setTimeout(90000);
+  let externalRequests = 0;
+  await page.route('https://example.invalid/**', route => { externalRequests++; return route.abort(); });
   await page.setViewportSize({ width: 1700, height: 1100 });
   await page.goto(server.url);
   await signIn(page);
@@ -215,6 +218,8 @@ test('uploads image formats and animates Image in Design and Preview', async ({ 
   await page.getByLabel('Ширина экрана').fill('800');
   await page.getByLabel('Высота экрана').fill('600');
   await page.getByRole('button', { name: 'Создать экран', exact: true }).click();
+  const frame = await addLayer(page, 'Frame');
+  await editLayer(page, position(0, 0, 800, 600));
   const formats = [
     ['image.png', 'image/png', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAACAAAAAgAAAAAAAAAAAAEAAgAA5keNuAAAABZJREFUeJxj/M/AwMDAwMTAwMDAwAAADR0BA2rCm+kAAAAaZmNUTAAAAAEAAAACAAAAAgAAAAAAAAAAAAEAAgAAfTRnbAAAABpmZEFUAAAAAnicY2Rg+M/AwMDEwMDAwMAAAAsfAQM5oA0PAAAAAElFTkSuQmCC', 'base64'), true],
     ['image.apng', 'image/apng', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAACAAAAAgAAAAAAAAAAAAEAAgAA5keNuAAAABZJREFUeJxj/M/AwMDAwMTAwMDAwAAADR0BA2rCm+kAAAAaZmNUTAAAAAEAAAACAAAAAgAAAAAAAAAAAAEAAgAAfTRnbAAAABpmZEFUAAAAAnicY2Rg+M/AwMDEwMDAwMAAAAsfAQM5oA0PAAAAAElFTkSuQmCC', 'base64'), true],
@@ -233,7 +238,7 @@ test('uploads image formats and animates Image in Design and Preview', async ({ 
     const response = await upload;
     expect(response.ok(), await response.text()).toBeTruthy();
     await expect(page.locator('#asset-upload-status')).toContainText('Изображение загружено');
-    const id = await addLayer(page, 'Image', null, new URL(response.url()).pathname.split('/').pop());
+    const id = await addLayer(page, 'Image', frame, new URL(response.url()).pathname.split('/').pop());
     await editLayer(page, position(20 + ids.length * 110, 30, 90, 90));
     ids.push({ id, animated, mimeType });
   }
@@ -250,6 +255,7 @@ test('uploads image formats and animates Image in Design and Preview', async ({ 
       }
     }
     expect(await page.evaluate(() => window.__figvamSvgExecuted)).toBeUndefined();
+    expect(externalRequests).toBe(0);
   }
   await check(design);
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
