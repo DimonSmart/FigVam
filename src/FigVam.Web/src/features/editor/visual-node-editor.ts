@@ -658,7 +658,9 @@ export function createVisualNodeEditor({
     op.state = 'pending';
     op.draft.error = op.draft.status = '';
     updateControls();
-    if (getContext().documentId === op.documentId) stopLive();
+    // Selection-changing commands still need their command-specific reveal/selection transaction.
+    const pauseLive = !['set-node-property','set-node-properties','remove-node-properties','set-screen-variant-properties','remove-screen-variant-override'].includes(op.command);
+    if (pauseLive && getContext().documentId === op.documentId) stopLive();
     let confirmed = false;
     try {
       if(!op.mutation){
@@ -727,7 +729,7 @@ export function createVisualNodeEditor({
     } finally {
       op.settlePreview?.(confirmed);
       op.settlePreview = null;
-      if(getContext().token===token && getContext().documentId===op.documentId)startLive();
+      if(pauseLive && getContext().token===token && getContext().documentId===op.documentId)startLive();
       refresh();
       planApply();
     }

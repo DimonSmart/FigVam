@@ -56,7 +56,7 @@ export function createDocumentCollaboration({
       const batch = pending.splice(0, pending.length);
       const current = workspace.revision;
       if (!isRevision(current)) throw new Error('Некорректная текущая ревизия');
-      const target = batch[batch.length - 1]!.revision;
+      const target = Math.max(...batch.map(change => change.revision));
       if (target <= current) return;
       const changes = contiguousChanges(id, current, target, batch);
       if (!changes) throw new Error('Пропуск ревизии');

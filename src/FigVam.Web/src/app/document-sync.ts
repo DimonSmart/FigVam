@@ -30,6 +30,7 @@ interface Dependencies {
   queries: ReturnType<typeof createDocumentQueries>;
   layers: Pick<Layers, 'readSnapshot'>;
   currentLayers?(): LayerSnapshot | undefined;
+  readChanges?(documentId: string, since: number, signal: AbortSignal): Promise<unknown>;
   tokens: Pick<Tokens, 'read' | 'readSelectedUsages'>;
   styles: Pick<Styles, 'read'>;
   applyNodeEdit(revision: number, screen: string | null, layers: LayerSnapshot, usages: UsageSnapshot,
@@ -136,7 +137,7 @@ export function createDocumentSync(deps: Dependencies) {
   }
   /** Applies a validated suffix once; an unsupported impact uses the pinned
    * recovery read rather than guessing which derived models are unaffected. */
-  async function readConfirmedEvents(signal: AbortSignal, targetRevision: number,
+  async function applyConfirmedEvents(signal: AbortSignal, targetRevision: number,
     input?: readonly CommittedChange[]): Promise<true | undefined> {
     const start = context();
     if (signal.aborted || !start.documentId || start.revision === null) return;
@@ -158,5 +159,39 @@ export function createDocumentSync(deps: Dependencies) {
     }
     return readPages(signal, 0, targetRevision, current);
   }
-  return { readLocalScreen, readNodeEditRevision, readPages, readConfirmedEvents };
+  // Serialize ACK and SSE application within a workspace, not across document lifetimes.
+  let lane: { epoch: number; documentId: string | null; tail: Promise<unknown> } | undefined;
+  function enqueue(signal: AbortSignal, work: () => Promise<true | undefined>): Promise<true | undefined> {
+    const start = context();
+    if (!lane || lane.epoch !== start.navigationEpoch || lane.documentId !== start.documentId)
+      lane = { epoch: start.navigationEpoch, documentId: start.documentId, tail: Promise.resolve() };
+    const currentLane = lane;
+    const pending = currentLane.tail.then(() => {
+      const now = context();
+      if (signal.aborted || now.navigationEpoch !== start.navigationEpoch || now.documentId !== start.documentId) return;
+      return work();
+    });
+    currentLane.tail = pending.catch(() => {});
+    return pending;
+  }
+  function readConfirmedEvents(signal: AbortSignal, revision: number, changes?: readonly CommittedChange[]) {
+    return enqueue(signal, () => applyConfirmedEvents(signal, revision, changes));
+  }
+  function readAcknowledgedEdit(signal: AbortSignal, revision: number, isCurrent: () => boolean) {
+    return enqueue(signal, async () => {
+      const start = context();
+      if (!isCurrent() || !start.documentId || start.revision === null) return;
+      if (start.revision >= revision) return true;
+      const response = await deps.readChanges?.(start.documentId, start.revision, signal);
+      if (!isCurrent() || signal.aborted) return;
+      if (response && typeof response === 'object' && 'revision' in response &&
+          typeof response.revision === 'number' && Number.isSafeInteger(response.revision) && response.revision >= revision) {
+        const changes = 'code' in response && response.code === 'EVENTS' && 'events' in response && Array.isArray(response.events)
+          ? contiguousChanges(start.documentId, start.revision, response.revision, response.events) : null;
+        return applyConfirmedEvents(signal, response.revision, changes ?? undefined);
+      }
+      return applyConfirmedEvents(signal, revision);
+    });
+  }
+  return { readLocalScreen, readNodeEditRevision, readPages, readConfirmedEvents, readAcknowledgedEdit };
 }

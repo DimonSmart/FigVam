@@ -503,9 +503,11 @@ const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisual
     let synced = false;
     await runSynchronization(async (signal,current)=>{
       const active=()=>current()&&isCurrent();
-      if (!resourcesChanged && revisions.revision !== null && newRevision === revisions.revision + 1)
-        synced = await readNodeEditRevision(signal,newRevision,active,reveal,selection,resourcesChanged) === true;
-      if (!synced && active()) synced = await readPages(signal,0,null,active,reveal,selection) === true;
+      if (!resourcesChanged && !reveal.length && !selection) {
+        synced = await documentSync.readAcknowledgedEdit(signal,newRevision,active) === true;
+      } else if (active()) {
+        synced = await readPages(signal,0,null,active,reveal,selection) === true;
+      }
     });
     return synced;
   }
@@ -547,6 +549,7 @@ const documentSync = createDocumentSync({
     selectionSignal: selectionState.navigationSignal, revision: revisions.revision, catalogRevision: revisions.catalogRevision }),
   shouldReportFailure: signal => signal === sessionState.pending?.signal,
   queries: documentQueries, layers, tokens, styles, currentLayers: layers.currentSnapshot,
+  readChanges: (id, since, signal) => request(`/api/v1/documents/${encodeURIComponent(id)}/reconnect?lastSeenRevision=${since}`, {}, signal),
   startScreen(snapshot, signal) {
     const nodes = snapshot.then(result => result.nodes);
     void nodes.catch(() => {});
@@ -601,7 +604,6 @@ const documentSync = createDocumentSync({
   }
 });
 function readPages(...args: Parameters<typeof documentSync.readPages>) { return documentSync.readPages(...args); }
-function readNodeEditRevision(...args: Parameters<typeof documentSync.readNodeEditRevision>) { return documentSync.readNodeEditRevision(...args); }
 
 function resetDocumentRename() {
   documentShell.patch({ renameName: '', renameBusy: false, renameRetry: false, renameStatus: '', renameError: '' });
