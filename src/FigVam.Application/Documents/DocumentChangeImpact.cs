@@ -38,6 +38,18 @@ public static class DocumentChangeImpact
         return nodes;
     }
 
+    private static IReadOnlyList<(string Kind, Guid Id)>? Resources(DocumentEvent payload) => payload switch
+    {
+        TokenValueSet token => [("token", token.TokenId)],
+        TokenRenamed token => [("token", token.TokenId)],
+        TokenAdded token => [("token", token.Token.Id)],
+        TokenDeleted token => [("token", token.TokenId)],
+        TokensImported imported => imported.Tokens.Select(token => ("token", token.Id)).ToArray(),
+        StyleUpserted style => [("style", style.Style.Id)],
+        StyleDeleted style => [("style", style.StyleId)],
+        _ => null
+    };
+
     public static IReadOnlyList<CommittedDocumentEvent> Annotate(
         IReadOnlyList<CommittedDocumentEvent> events, DocumentStateReadResult read)
     {
@@ -45,39 +57,79 @@ public static class DocumentChangeImpact
         // Walk only the suffix whose topology and component definitions are known
         // to be identical to the final read revision. Earlier events remain broad.
         Dictionary<Guid, HashSet<Guid>>? consumers = null;
+        DesignResourceDependencies? resourceDependencies = null;
+        HashSet<Guid>? sourceScreens = null;
         DocumentReadModel? model = null;
         CommittedDocumentEvent[]? result = null;
         for (var index = events.Count - 1; index >= 0; index--)
         {
             var change = events[index];
-            if (change.Payload is DocumentRenamed or VersionSaved) continue;
-            if (ScalarNodes(change.Payload) is not { } nodeIds) break;
-            if (nodeIds.Count == 0) continue;
+            if (change.Payload is DocumentRenamed or PageRenamed or ScreenRenamed or VersionSaved) continue;
+            var nodeIds = ScalarNodes(change.Payload);
+            var resources = Resources(change.Payload);
+            if (nodeIds is null && resources is null) break;
             model ??= read.Model;
             if (model is null) break;
+            var document = read.State!.Document;
             var affected = new HashSet<Guid>();
-            foreach (var nodeId in nodeIds)
+            if (resources is not null)
             {
-                if (FindScreen(model, nodeId) is not Guid screenId)
+                resourceDependencies ??= new DesignResourceDependencies(document);
+                var complete = true;
+                foreach (var resource in resources)
                 {
-                    affected.Clear();
-                    break;
+                    foreach (var (kind, ownerId) in resourceDependencies.AffectedOwners(resource.Kind, resource.Id))
+                    {
+                        var screenId = kind switch
+                        {
+                            "nodeProperty" or "componentInstanceParameterOverride" or "tabHeaderParameterOverride" or
+                                "controlTemplateParameterOverride" => FindScreen(model, ownerId),
+                            "screenVariantOverride" => document.Screens.FirstOrDefault(screen =>
+                                screen.Variants.Any(variant => variant.Id == ownerId))?.Id,
+                            "componentParameterDefault" => model.ComponentsById.TryGetValue(ownerId, out var definition)
+                                ? FindScreen(model, definition.RootNodeId) : null,
+                            "componentVariantParameterChange" => document.ComponentDefinitions.FirstOrDefault(definition =>
+                                definition.Variants.Any(variant => variant.Id == ownerId)) is { } owner
+                                ? FindScreen(model, owner.RootNodeId) : null,
+                            _ => null
+                        };
+                        if (screenId is not Guid screen) { complete = false; break; }
+                        affected.Add(screen);
+                    }
+                    if (!complete) break;
                 }
-                affected.Add(screenId);
+                if (!complete) continue;
             }
-            if (affected.Count == 0) continue;
-            // The structure and all template/component links are unchanged across
-            // this scalar suffix. Follow the reverse source-screen dependency graph
-            // including nested instances and ordinary/full/part control templates.
-            if (model.ComponentsById.Count != 0)
+            else
             {
-                consumers ??= BuildConsumers(model, read.State!.Document);
-                if (consumers is null) continue;
+                if (nodeIds!.Count == 0) continue;
+                foreach (var nodeId in nodeIds)
+                {
+                    if (FindScreen(model, nodeId) is not Guid screenId)
+                    {
+                        affected.Clear();
+                        break;
+                    }
+                    affected.Add(screenId);
+                }
+                if (affected.Count == 0) continue;
+            }
+            // Source-screen reachability is conservative for an entire screen but
+            // complete for nested component instances and control templates.
+            if (model.ComponentsById.Count != 0 && affected.Count != 0)
+            {
+                sourceScreens ??= model.ComponentsById.Values.Select(definition => FindScreen(model, definition.RootNodeId))
+                    .OfType<Guid>().ToHashSet();
+                if (affected.Overlaps(sourceScreens))
+                {
+                    consumers ??= BuildConsumers(model, document);
+                    if (consumers is null) continue;
                 var pending = new Queue<Guid>(affected);
                 while (pending.TryDequeue(out var source))
                     if (consumers.TryGetValue(source, out var targets))
                         foreach (var target in targets)
                             if (affected.Add(target)) pending.Enqueue(target);
+                }
             }
             result ??= events.ToArray();
             result[index] = change with { AffectedScreenIds = affected.Order().ToArray() };

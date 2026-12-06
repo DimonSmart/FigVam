@@ -174,13 +174,20 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
   /** Advance only when the server proved that other screens and shared resources
    * are unchanged. Keep the existing LRU/weight limits and discard affected drawings. */
-  function advanceKnownRevision(previous: number, revision: number, affected: ReadonlySet<string>) {
+  function advanceKnownRevision(previous: number, revision: number, affected: ReadonlySet<string>, nextTokens?: unknown[], nextStyles?: unknown[]) {
     const next = getContext();
     if (next.revision !== previous ||
         modelScope !== JSON.stringify([next.navigationEpoch, next.documentId, previous])) return;
     const retainedDrawings = new Map<DrawingModel, DesignDrawing>();
+    const tokenMap = nextTokens ? new Map(nextTokens.map(token).map(t => [t.id, t])) : undefined;
+    const styleMap = nextStyles ? new Map(nextStyles.map(style).map(s => [s.id, s])) : undefined;
+    if (resources && (tokenMap || styleMap)) {
+      const loading = resources.then(shared => ({ ...shared, tokens: tokenMap ?? shared.tokens, styles: styleMap ?? shared.styles }));
+      resources = loading;
+      void loading.catch(() => { if (resources === loading) resources = null; });
+    }
     screenModels.advanceRevision(affected, model => {
-      const rebased = { ...model, revision };
+      const rebased = { ...model, revision, tokens: tokenMap ?? model.tokens, styles: styleMap ?? model.styles };
       const drawing = designDrawings.get(model);
       if (drawing) retainedDrawings.set(rebased, drawing);
       return rebased;

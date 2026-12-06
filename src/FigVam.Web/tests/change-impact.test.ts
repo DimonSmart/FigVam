@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changedAreas, changedScreens, contiguousChanges, decodeCommittedChange } from '../src/app/change-impact';
+import { catalogScreenImpact, changedAreas, changedScreens, contiguousChanges, decodeCommittedChange } from '../src/app/change-impact';
 
 const change = (revision: number, affectedScreenId: string | null = 'screen-a', type = 'SET_NODE_PROPERTY') =>
   ({ documentId: 'doc', revision, commandId: 'command-' + revision, type, affectedScreenIds: affectedScreenId ? [affectedScreenId] : null });
@@ -21,6 +21,9 @@ describe('confirmed event impact', () => {
     expect(changedScreens([{ ...change(5), affectedScreenIds: ['screen-a', 'screen-b'] }])).toEqual(new Set(['screen-a','screen-b']));
     expect(changedAreas([change(5, null, 'RENAME_DOCUMENT'), change(6, null, 'SET_TOKEN_VALUE')])).toEqual(new Set(['name','tokens']));
     expect(changedAreas([change(5, null, 'RENAME_DOCUMENT'), change(6, null, 'MOVE_NODE')])).toBeNull();
+    expect(catalogScreenImpact([{ ...change(5,null,'SET_TOKEN_VALUE'), affectedScreenIds: [] }])).toEqual(new Set());
+    expect(catalogScreenImpact([change(5, 'screen-b','SET_TOKEN_VALUE')])).toEqual(new Set(['screen-b']));
+    expect(catalogScreenImpact([change(5,null,'SET_TOKEN_VALUE')])).toBeNull();
   });
   it('requires server-proven impact for the complete range, including atomic batches', () => {
     expect(changedScreens([change(5, 'screen-a', 'EXECUTE_BATCH')])).toEqual(new Set(['screen-a']));
