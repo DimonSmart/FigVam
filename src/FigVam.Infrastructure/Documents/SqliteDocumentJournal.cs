@@ -216,7 +216,7 @@ public sealed partial class SqliteDocumentJournal
                     reader.GetString(9), reader.GetString(1), payload) { Source = reader.GetString(15) });
             }
             return revision == state.Revision
-                ? new DocumentReconnectResult("EVENTS", state.Revision, events)
+                ? new DocumentReconnectResult("EVENTS", state.Revision, DocumentChangeImpact.Annotate(events, read!))
                 : new DocumentReconnectResult("SNAPSHOT", state.Revision, Snapshot: state);
         }, cancellationToken).WaitAsync(cancellationToken);
 

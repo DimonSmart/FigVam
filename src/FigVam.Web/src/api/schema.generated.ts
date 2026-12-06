@@ -13503,6 +13503,8 @@ export interface components {
         CommittedDocumentEvent: {
             actorId: string;
             /** Format: uuid */
+            affectedScreenId?: null | string;
+            /** Format: uuid */
             commandId: string;
             /** Format: uuid */
             documentId: string;
