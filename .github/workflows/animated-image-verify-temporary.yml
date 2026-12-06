@@ -30,7 +30,7 @@ jobs:
       - name: Check generated API contracts
         working-directory: src/FigVam.Web
         run: npm run generate:api -- --no-build --check
-      - name: Asset regression tests
+      - name: Verify the asset regressions
         run: dotnet test tests/FigVam.Server.Tests --no-build --filter "FullyQualifiedName~DocumentAsset|FullyQualifiedName~AnimatedImageAssets|FullyQualifiedName~McpProtocolTests"
       - name: Install server Chromium
         if: always()
@@ -46,7 +46,7 @@ jobs:
         if: always()
         working-directory: tests/FigVam.Ui.Tests
         run: npx playwright install chromium
-      - name: Verify native animation in the browser
+      - name: Verify native animation with explicit image parent
         if: always()
         working-directory: tests/FigVam.Ui.Tests
         run: npx playwright test visual-editor-workflow.spec.js --workers=1 --trace retain-on-failure
