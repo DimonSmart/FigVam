@@ -158,19 +158,19 @@ const documentExport: ReturnType<typeof createDocumentExport> = createDocumentEx
 const tokens: ReturnType<typeof createTokens> = createTokens({
   models:views.tokens,showEditor:editorShell.showEditor,selectLayer:id=>layers.selectById(id),request,
   getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, generation: sessionState.navigationEpoch, navigationEpoch: sessionState.navigationEpoch }),
-  startRequest: startSynchronization, stopLive, startLive, readPages
+  startRequest: startSynchronization, readPages: (signal, revision) => revision === undefined ? readPages(signal) : synchronizeConfirmation(signal, revision, () => true, [], undefined, true)
 });
 const styles: ReturnType<typeof createStyles> = createStyles({
   models:views.styles,selectLayer:id=>layers.selectById(id),request, getTokens: () => tokens.items,
   getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, generation: sessionState.navigationEpoch, navigationEpoch: sessionState.navigationEpoch }),
-  startRequest: startSynchronization, stopLive, startLive, readPages
+  startRequest: startSynchronization, readPages: (signal, revision) => revision === undefined ? readPages(signal) : synchronizeConfirmation(signal, revision, () => true, [], undefined, true)
 });
 const components: ReturnType<typeof createComponents> = createComponents({
   model: views.components, request, pageSize,
   getContext: () => ({ documentId: workspace.documentId, revision: revisions.revision, catalogRevision: revisions.catalogRevision })
 });
 const screenVariants: ReturnType<typeof createScreenVariants> = createScreenVariants({ model: views.screenVariants,
-  element, request, refreshPages: () => refreshPages(),
+  element, request, refreshPages: revision => synchronizeWorkspace(revision, true),
   onSelectionChanged: () => renderCanvas(), onStructureAvailabilityChanged: () => visualNodeEditor.refresh(), pageSize,
   workspace: {
     isEditorVisible,
@@ -183,7 +183,7 @@ const screenVariants: ReturnType<typeof createScreenVariants> = createScreenVari
 const datasets: ReturnType<typeof createDatasets> = createDatasets({
   model: views.datasets, request, pageSize,
   getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, catalogRevision: revisions.catalogRevision, token: sessionState.token, generation: sessionState.navigationEpoch, navigationEpoch: sessionState.navigationEpoch }),
-  startRequest: startSynchronization, stopLive, startLive, readPages, run
+  startRequest: startSynchronization, readPages: (signal, revision) => revision === undefined ? readPages(signal) : synchronizeConfirmation(signal, revision, () => true, [], undefined, true), run
 });
 function discardDocumentEdits(id: string) {
   scenarios.clearDocumentCommands(id); pageCommands.discard(id); visualNodeEditor.clearDocument(id);
@@ -316,7 +316,7 @@ const layers: ReturnType<typeof createLayers> = createLayers({
     get token() { return sessionState.token; }
   },
   runPageRefresh: runSynchronization,
-  readCurrentPages: (signal, isCurrent, reveal) => readPages(signal, 0, null, isCurrent, reveal),
+  readCurrentPages: (signal, isCurrent, reveal, revision) => revision === undefined ? readPages(signal, 0, null, isCurrent, reveal) : synchronizeConfirmation(signal, revision, isCurrent, reveal),
   beforeSelectionChange: next => scenarios.requestLeave(next),
   onSelectionCleared: () => { scenarios.clearLayerSelection(); visualScreens.syncSelection(); visualNodeEditor.refresh(); },
   onLayerSelected: () => { scenarios.onLayerSelected(); visualScreens.syncSelection(); visualNodeEditor.refresh(); }
@@ -339,7 +339,7 @@ const scenarios: ReturnType<typeof createScenarios> = createScenarios({
   setInteractiveNodes: layers.setInteractiveNodes,
   selectSource: id => { layers.selectFromCanvas(id); },
   reloadPages: (targetRevision, isCurrent) =>
-    runSynchronization((signal,current)=>readPages(signal,0,targetRevision,()=>current()&&isCurrent())),
+    runSynchronization((signal,current)=>targetRevision === null ? readPages(signal,0,null,()=>current()&&isCurrent()) : synchronizeConfirmation(signal,targetRevision,()=>current()&&isCurrent())),
   findRole,
   setDocumentRole,
   closeInaccessibleDocument
@@ -503,11 +503,7 @@ const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisual
     let synced = false;
     await runSynchronization(async (signal,current)=>{
       const active=()=>current()&&isCurrent();
-      if (!resourcesChanged && !reveal.length && !selection) {
-        synced = await documentSync.readAcknowledgedEdit(signal,newRevision,active) === true;
-      } else if (active()) {
-        synced = await readPages(signal,0,null,active,reveal,selection) === true;
-      }
+      synced = await synchronizeConfirmation(signal,newRevision,active,reveal,selection,resourcesChanged) === true;
     });
     return synced;
   }
@@ -581,6 +577,32 @@ const documentSync = createDocumentSync({
     diagnostics.refresh();
     renderRevision();
   },
+  applyScoped(snapshot) {
+    cancelScreenRead();
+    const previous = revisions.revision, next = snapshot.layers.revision;
+    const { areas } = snapshot;
+    const sharedChanged = areas.has('tokens') || areas.has('styles') || areas.has('datasets') || areas.has('assets') || areas.has('scenarios');
+    if (!sharedChanged && previous !== null) visualScreens.advanceKnownRevision(previous, next, new Set());
+    selectionState.applyMetadata(next, snapshot.pages?.items, snapshot.screens?.items);
+    revisions.confirmNodeEdit(next);
+    layers.rebaseSnapshot(snapshot.layers);
+    if (snapshot.tokens) tokens.apply(snapshot.tokens);
+    if (snapshot.usages) tokens.applySelectedUsages(snapshot.usages);
+    if (snapshot.styles || snapshot.tokens) styles.apply(snapshot.styles ?? styles.items);
+    if (snapshot.name !== undefined) {
+      const name = snapshot.name, renameState = documentShell.getSnapshot();
+      documentShell.patch({title:name,...(!renameState.renameBusy&&!renameState.renameRetry&&renameState.renameName===renameState.title?{renameName:name}:{})});
+      document.title = `${name} — FigVam`;
+    }
+    if (snapshot.pages || snapshot.screens) renderScreens();
+    else renderCanvas(!sharedChanged);
+    if (areas.has('datasets')) void datasets.load();
+    if (areas.has('history')) void documentHistory.refreshVersions();
+    void screenVariants.load();
+    scenarios.refresh(selectionState.selectedScreen);
+    diagnostics.refresh();
+    renderRevision();
+  },
   applyStructure(structure, layerSnapshot, tokenSnapshot, styleSnapshot, name, selectionChange) {
     cancelScreenRead();
     const { revision: nextRevision, selection: { screen } } = structure;
@@ -603,7 +625,10 @@ const documentSync = createDocumentSync({
     renderRevision();
   }
 });
-function readPages(...args: Parameters<typeof documentSync.readPages>) { return documentSync.readPages(...args); }
+function readPages(...args: Parameters<typeof documentSync.readPages>) { return documentSync.refreshWorkspace(...args); }
+function synchronizeConfirmation(signal: AbortSignal, revision: number, active = () => true, reveal: string[] = [], selection?: SelectionChange, refreshSelection = false) {
+  return documentSync.readAcknowledgedEdit(AbortSignal.any([signal, workspace.signal]), revision, active, reveal, selection, refreshSelection);
+}
 
 function resetDocumentRename() {
   documentShell.patch({ renameName: '', renameBusy: false, renameRetry: false, renameStatus: '', renameError: '' });
@@ -613,7 +638,7 @@ function resetDocumentRename() {
 
 const documentMutations=createDocumentMutations({
   sessionState,shellState,documentShell,deletionView,request,getDocumentId:()=>workspace.documentId,getRevision:()=>revisions.revision,
-  loadList,openDocument,refresh:(signal,current)=>readPages(signal,0,null,current),stopLive,startLive,message,setRetry:requestRunner.setRetry,
+  loadList,openDocument,refresh:(signal,current,revision)=>revision === undefined ? readPages(signal,0,null,current) : synchronizeConfirmation(signal,revision,current),stopLive,startLive,message,setRetry:requestRunner.setRetry,
   navigateHome:()=>history.pushState(null,'','/'),confirmDeletion:message=>confirm(message),
 });
 function deleteDocument(){documentMutations.deleteDocument();}
@@ -627,9 +652,9 @@ async function runSynchronization(work:Parameters<typeof requestRunner.run>[1]):
   try{await work(signal,current);}
   catch(error){if(current()&&!aborted(error))message('',errorMessage(error));}
 }
-async function synchronizeWorkspace():Promise<boolean>{
+async function synchronizeWorkspace(revision?: number, refreshSelection = false):Promise<boolean>{
   let synced=false;
-  await runSynchronization(async(signal,current)=>{synced=await readPages(signal,0,null,current)===true;});
+  await runSynchronization(async(signal,current)=>{synced=(revision === undefined ? await readPages(signal,0,null,current) : await synchronizeConfirmation(signal,revision,current,[],undefined,refreshSelection))===true;});
   return synced;
 }
 async function openTemplateSource(rootId:string):Promise<void>{
@@ -682,7 +707,7 @@ const pageCommands = createPageCommands({
   stopLive,startLive,setBusy:pageBusy=>{documentShell.patch({pageBusy});canvasViewport.render();},
   setRetry:requestRunner.setRetry,message,
   select:selectionState.selectAfterCommand,
-  refresh:(signal,current)=>readPages(signal,0,null,current),
+  refresh:(signal,current,revision)=>revision === undefined ? readPages(signal,0,null,current) : synchronizeConfirmation(signal,revision,current,[],undefined,true),
 });
 const pageCommand=pageCommands.start;
 

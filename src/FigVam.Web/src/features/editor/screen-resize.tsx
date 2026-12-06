@@ -49,7 +49,7 @@ interface ResizeOptions {
   model:ReturnType<typeof createScreenResizeModel>;
   element(id: string): HTMLElement;
   request(path: string, options: RequestInit): Promise<unknown>;
-  refreshPages(): Promise<unknown>;
+  refreshPages(revision?: number): Promise<unknown>;
   workspace: ResizeWorkspace;
 }
 export function createScreenResizeModel(){return createViewModel(ResizeView);}
@@ -122,7 +122,7 @@ export function createScreenResize({ model, element, request, refreshPages, work
     operation.state='pending';renderScreenSize();
     try{
       const result=await operation.mutation.execute({request,isCurrent:active,synchronize:async confirmation=>{
-        await refreshPages();
+        await refreshPages(confirmation.revision);
         return active()&&(workspace.revision??-1)>=confirmation.revision;
       }});
       if(resizeOperations.get(key)!==operation)return;

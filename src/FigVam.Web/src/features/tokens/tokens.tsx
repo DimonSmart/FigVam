@@ -34,7 +34,7 @@ function prepareTokenCommand(doc:string,...[command,data]:TokenCommandInput):Doc
 }
 interface PendingTokenCommand{operation:DocumentCommandOperation;input:TokenCommandInput;running:boolean;}
 interface Context {documentId:string|null;documentRole:string|null;revision:number|null;generation:number;navigationEpoch:number}
-interface Options {models:ReturnType<typeof createTokenModels>;selectLayer(id:string):void;showEditor():void;request:ApiClient;getContext():Context;startRequest():{signal:AbortSignal;current:number};stopLive():void;startLive():void;readPages(signal:AbortSignal):Promise<unknown>}
+interface Options {models:ReturnType<typeof createTokenModels>;selectLayer(id:string):void;showEditor():void;request:ApiClient;getContext():Context;startRequest():{signal:AbortSignal;current:number};readPages(signal:AbortSignal, revision?:number):Promise<unknown>}
 interface Usage {label?:string;kind:string;property?:string|null;theme?:number|string|null;indirect:boolean;ownerId:string;chain:string[]}
 interface UsageSnapshot {selection:string|null;usages:Usage[]}
 interface Snapshot extends UsageSnapshot {items:DesignToken[]}
@@ -44,7 +44,7 @@ import { splitTokenBundle } from '../../core/tokens/token-exchange';
 import { tokenSegments, buildTokenGroups, shortTokenName, tokenNameError, tokenNameDiagnostics, filteredTokens, tokensInGroup, matchesTokenSearch, qualifyTokenName } from '../../core/tokens/token-groups';
 import { normalizedTokenType, normalizedTokenCategory, resolveTokenValue, tokenValueText } from '../../core/tokens/token-resolution';
 
-export function createTokens({ models, selectLayer, showEditor, request, getContext, startRequest, stopLive, startLive, readPages }:Options) {
+export function createTokens({ models, selectLayer, showEditor, request, getContext, startRequest, readPages }:Options) {
   let tokenItems:DesignToken[]=[],selectedToken:string|null=null,tokenUsages:Usage[]=[],tokenLoad=0,rendered=false;
   const editable=()=>['Owner','Editor'].includes(getContext().documentRole??'');
   let group:string[]=[],collapsed=new Set<string>(), creating = false, usagesReady = false;
@@ -406,15 +406,15 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
     const doc=entry.operation.documentId,epoch=getContext().navigationEpoch;
     if(entry.running||!editable()||getContext().documentId!==doc||pendingCommands.get(doc)!==entry)return false;
     const [command,data,selection]=entry.input;
-    stopLive();let generation=getContext().generation;const originSelection=selectedToken;
+    const originSelection=selectedToken;
     const active=()=>getContext().documentId===doc&&getContext().navigationEpoch===epoch&&pendingCommands.get(doc)===entry;
     entry.running=true;commandBusy=true;detailBusy=command!=='set-token-value';error='';status='Сохранение…';publishPanel();
     try{
       const result=await entry.operation.execute({request,isCurrent:()=>active()&&editable(),
         synchronize:async confirmation=>{
-          const {signal,current}=startRequest();generation=current;
+          const {signal,current}=startRequest();
           if(selectedToken===originSelection&&selection&&'name' in data&&'type' in data){revealToken({id:selection,name:data.name,type:data.type});selectedToken=selection;creating=false;}
-          const refreshed=await readPages(signal);
+          const refreshed=await readPages(signal, confirmation.revision);
           return active()&&!signal.aborted&&current===getContext().generation&&refreshed===true&&(getContext().revision??-1)>=confirmation.revision;
         }});
       if(result.kind==='confirmed'&&result.synchronization==='synced'){
@@ -437,7 +437,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
       return false;
     }finally{
       entry.running=false;
-      if(getContext().documentId===doc&&getContext().navigationEpoch===epoch){status='';commandBusy=false;detailBusy=false;publishPanel();if(generation===getContext().generation)startLive();}
+      if(getContext().documentId===doc&&getContext().navigationEpoch===epoch){status='';commandBusy=false;detailBusy=false;publishPanel();}
     }
   }
 

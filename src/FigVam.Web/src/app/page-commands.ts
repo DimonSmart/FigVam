@@ -27,7 +27,7 @@ interface Dependencies {
   setRetry(retry: (() => Promise<unknown>) | null): void;
   message(status?: string, error?: string): void;
   select(page?: string | null, screen?: string): void;
-  refresh(signal: AbortSignal, current: () => boolean): Promise<true | undefined>;
+  refresh(signal: AbortSignal, current: () => boolean, revision?: number): Promise<true | undefined>;
 }
 interface Pending {
   operation: DocumentCommandOperation;
@@ -75,7 +75,7 @@ export function createPageCommands(deps: Dependencies) {
           if (context.navigationEpoch === entry.origin.navigationEpoch &&
               deps.context().page === entry.origin.page && deps.context().screen === entry.origin.screen)
             deps.select(entry.nextPage, entry.nextScreen);
-          const refreshed = await deps.refresh(controller.signal, current);
+          const refreshed = await deps.refresh(controller.signal, current, confirmation.revision);
           return refreshed === true && (deps.context().revision ?? -1) >= confirmation.revision;
         },
       });

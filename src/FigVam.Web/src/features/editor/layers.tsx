@@ -11,7 +11,7 @@ import type { components } from '../../api/schema.generated';
 type Schema=components['schemas'];
 interface Workspace { isEditorVisible(): boolean; documentId:string|null;documentRole:string|null;selectedScreen:string|null;revision:number|null;navigationEpoch:number;token:string|null}
 type Work=(signal:AbortSignal,current:()=>boolean)=>Promise<unknown>;
-interface Options {editLayerProperties(id:string,properties:Record<string,{type:'boolean';value:boolean}>):boolean;deleteMultiple(ids:string[]):boolean;setMoveEnabled(enabled:boolean):void;model:ReturnType<typeof createLayersModel>;element(id:string):HTMLElement;request:ApiClient;workspace:Workspace;runPageRefresh(work:Work):Promise<unknown>;readCurrentPages(signal:AbortSignal,isCurrent:()=>boolean,reveal?:string[]):Promise<unknown>;closeInaccessibleDocument(status:number):void;message(status?:string,error?:string):void;onSelectionCleared():void;onLayerSelected():void;beforeSelectionChange?(next:()=>void):boolean;cachedSourceNodes(documentId:string,screen:string,revision:number):ScreenSourceNode[]|undefined}
+interface Options {editLayerProperties(id:string,properties:Record<string,{type:'boolean';value:boolean}>):boolean;deleteMultiple(ids:string[]):boolean;setMoveEnabled(enabled:boolean):void;model:ReturnType<typeof createLayersModel>;element(id:string):HTMLElement;request:ApiClient;workspace:Workspace;runPageRefresh(work:Work):Promise<unknown>;readCurrentPages(signal:AbortSignal,isCurrent:()=>boolean,reveal?:string[],revision?:number):Promise<unknown>;closeInaccessibleDocument(status:number):void;message(status?:string,error?:string):void;onSelectionCleared():void;onLayerSelected():void;beforeSelectionChange?(next:()=>void):boolean;cachedSourceNodes(documentId:string,screen:string,revision:number):ScreenSourceNode[]|undefined}
 type State='ready'|'pending'|'uncertain'|'sync'|'rejected';
 interface Metadata {id?:string;name?:string|null;semanticKey?:string|null;error?:string}
 type MetadataOperation=({kind:'name';body:{commandId:string;nodeId:string;name:string};state:State}|{kind:'key';body:{commandId:string;nodeId:string;semanticKey:string|null};state:State}) & {mutation?:DocumentCommandOperation};
@@ -169,9 +169,9 @@ export function createLayers({
     op.state = 'pending'; if (active()) renderNodeMetadata();
     try {
       op.mutation??=op.kind==='name'?prepareDocumentCommand(doc,'set-node-name',op.body):prepareDocumentCommand(doc,'set-node-semantic-key',op.body);
-      const result=await op.mutation.execute({request,isCurrent:active,synchronize:async()=>{
+      const result=await op.mutation.execute({request,isCurrent:active,synchronize:async ack=>{
         let synced=false;
-        await runPageRefresh(async signal=>{synced=await readCurrentPages(signal,active)===true;});
+        await runPageRefresh(async signal=>{synced=await readCurrentPages(signal,active,undefined,ack.revision)===true;});
         return synced;
       }});
       if(nodeOperations.get(key)!==op)return;
@@ -228,9 +228,9 @@ export function createLayers({
     op.state = 'pending'; renderNodeDeletion();
     try {
       op.mutation??=prepareDocumentCommand(op.doc,'delete-node',op.body);
-      const result=await op.mutation.execute({request,isCurrent:active,synchronize:async()=>{
+      const result=await op.mutation.execute({request,isCurrent:active,synchronize:async ack=>{
         let synced=false;
-        await runPageRefresh(async signal=>{synced=await readCurrentPages(signal,active)===true;});
+        await runPageRefresh(async signal=>{synced=await readCurrentPages(signal,active,undefined,ack.revision)===true;});
         return synced;
       }});
       if(result.kind==='rejected'||result.kind==='conflict')throw result.error;
