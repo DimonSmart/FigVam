@@ -1,0 +1,246 @@
+using FigVam.Domain.Components;
+using FigVam.Domain.Documents;
+using FigVam.Domain.Preview;
+
+namespace FigVam.Application.Documents;
+
+// Scope is null for an authenticated browser actor; MCP uses a unique grant ID.
+public sealed record PreviewSessionOwner(DocumentActor Actor, Guid? Scope = null);
+
+public sealed record PreviewSessionSnapshot(Guid SessionId, long Version, DocumentPreview Preview,
+    IReadOnlyList<ControlPartStateOverride> PartStates);
+
+public enum PreviewSessionOperation { Interact, Back, Reset, Restart }
+
+public sealed record PreviewSessionCommand(Guid OperationId, long ExpectedVersion, PreviewSessionOperation Operation,
+    IReadOnlyList<ControlInteraction>? Interactions = null);
+
+public sealed record PreviewInteractionStep(Guid NodeId, string Event, string? Role, Guid? TabId,
+    Guid ScreenIdBefore, Guid ScreenIdAfter, IReadOnlyList<PreviewScenario> Scenarios,
+    string? Code = null, string? Message = null);
+
+public sealed record PreviewSessionStoreResult(string Code, PreviewSessionSnapshot? State = null,
+    IReadOnlyList<PreviewInteractionStep>? Steps = null);
+
+/// <summary>Bounded, process-local preview state. No document journal or database writes.</summary>
+public sealed class PreviewSessionStore : IDisposable
+{
+    private const int MaxSessions = 16;
+    private const int MaxSessionsPerActor = 4;
+    private const int MaxDocumentBytes = 8 * 1024 * 1024;
+    private const int MaxValueBytes = 64 * 1024;
+    private readonly IDocumentPreviewFactory factory;
+    private readonly IDocumentAuthorization authorization;
+    private readonly TimeProvider clock;
+    private readonly TimeSpan idleTimeout;
+    private readonly ITimer timer;
+    private readonly object sync = new();
+    private readonly Dictionary<Guid, Entry> entries = [];
+
+    private sealed class Entry(PreviewSessionOwner owner, PreviewSessionSnapshot state, DateTimeOffset lastAccess)
+    {
+        public PreviewSessionOwner Owner { get; } = owner;
+        public PreviewSessionSnapshot State { get; set; } = state;
+        public DateTimeOffset LastAccess { get; set; } = lastAccess;
+        public SemaphoreSlim Gate { get; } = new(1, 1);
+        public PreviewSessionCommand? LastCommand { get; set; }
+        public PreviewSessionStoreResult? LastResult { get; set; }
+    }
+
+    public PreviewSessionStore(IDocumentPreviewFactory factory, IDocumentAuthorization authorization,
+        TimeProvider? clock = null, TimeSpan? idleTimeout = null)
+    {
+        this.factory = factory;
+        this.authorization = authorization;
+        this.clock = clock ?? TimeProvider.System;
+        this.idleTimeout = idleTimeout ?? TimeSpan.FromMinutes(10);
+        timer = this.clock.CreateTimer(_ => Sweep(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+    }
+
+    public async Task<PreviewSessionStoreResult> StartAsync(Guid documentId, long? revision, PreviewSelection selection,
+        PreviewSessionOwner owner, CancellationToken ct = default)
+    {
+        if (selection is null) return new("INVALID_PREVIEW_REQUEST");
+        var created = await factory.CreateAsync(documentId, revision, selection, owner.Actor, ct);
+        if (created.Preview is not { } preview) return new(created.Code);
+        if (preview.Data.DocumentBytes > MaxDocumentBytes) return new("PREVIEW_SESSION_MEMORY_LIMIT");
+        if (!await authorization.CanReadAsync(owner.Actor, documentId, ct)) return new("FORBIDDEN");
+        ct.ThrowIfCancellationRequested();
+        lock (sync)
+        {
+            SweepLocked();
+            if (entries.Values.Count(e => e.Owner.Actor.Id == owner.Actor.Id) >= MaxSessionsPerActor &&
+                !EvictLocked(e => e.Owner.Actor.Id == owner.Actor.Id))
+                return new("PREVIEW_SESSION_LIMIT");
+            if (entries.Count >= MaxSessions && !EvictLocked(_ => true)) return new("PREVIEW_SESSION_LIMIT");
+            var snapshot = new PreviewSessionSnapshot(Guid.NewGuid(), 0, preview, []);
+            entries.Add(snapshot.SessionId, new(owner, snapshot, clock.GetUtcNow()));
+            return new("OK", snapshot);
+        }
+    }
+
+    public Task<PreviewSessionStoreResult> GetAsync(Guid documentId, Guid sessionId, PreviewSessionOwner owner,
+        CancellationToken ct = default)
+        => AccessAsync(documentId, sessionId, owner, e => new("OK", e.State), ct);
+
+    public Task<PreviewSessionStoreResult> CloseAsync(Guid documentId, Guid sessionId, PreviewSessionOwner owner,
+        CancellationToken ct = default)
+        => AccessAsync(documentId, sessionId, owner, e =>
+        {
+            lock (sync) entries.Remove(sessionId);
+            return new("OK");
+        }, ct);
+
+    public async Task<PreviewSessionStoreResult> ExecuteAsync(Guid documentId, Guid sessionId,
+        PreviewSessionOwner owner, PreviewSessionCommand command, CancellationToken ct = default)
+    {
+        if (command is null || command.OperationId == Guid.Empty || command.ExpectedVersion < 0 ||
+            !Enum.IsDefined(command.Operation) ||
+            command.Operation == PreviewSessionOperation.Interact && (command.Interactions is not { Count: > 0 and <= 128 } ||
+                command.Interactions.Any(i => i is null || i.NodeId == Guid.Empty || string.IsNullOrEmpty(i.Event) ||
+                    i.Event.Length > 32 || i.Value?.Length > 4096 || i.Role?.Length > 32 || i.TabId == Guid.Empty)) ||
+            command.Operation != PreviewSessionOperation.Interact && command.Interactions is { Count: > 0 })
+            return new("INVALID_PREVIEW_REQUEST");
+
+        // Detach caller-owned collections, including the idempotency fingerprint.
+        command = command with { Interactions = command.Interactions?.ToArray() };
+        return await AccessAsync(documentId, sessionId, owner, entry =>
+        {
+            if (entry.LastCommand is { } previous && previous.OperationId == command.OperationId)
+                return SameCommand(previous, command) ? entry.LastResult! : new("PREVIEW_OPERATION_CONFLICT", entry.State);
+            if (command.ExpectedVersion != entry.State.Version)
+                return new("PREVIEW_VERSION_CONFLICT", entry.State);
+
+            var original = entry.State;
+            var preview = original.Preview;
+            var partStates = original.PartStates;
+            var steps = new List<PreviewInteractionStep>();
+            if (command.Operation == PreviewSessionOperation.Interact)
+            {
+                foreach (var interaction in command.Interactions!)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var before = preview.Session.Selection.ScreenId;
+                    try
+                    {
+                        var next = ControlInteractionEngine.Execute(preview, interaction, partStates);
+                        if (next.PartStates.Count > 128 || ValueBytes(next.Session) > MaxValueBytes)
+                            throw new PreviewInteractionException("PREVIEW_SESSION_MEMORY_LIMIT", "Preview state exceeds its resource budget.");
+                        preview = preview with { Session = next.Session };
+                        partStates = next.PartStates;
+                        steps.Add(new(interaction.NodeId, interaction.Event, next.Role, next.TabId, before,
+                            preview.Session.Selection.ScreenId, next.Scenarios));
+                    }
+                    catch (InvalidOperationException error)
+                    {
+                        var specific = error as PreviewInteractionException;
+                        steps.Add(new(interaction.NodeId, interaction.Event, interaction.Role, interaction.TabId,
+                            before, before, [], specific?.Code ?? "INVALID_PREVIEW_EVENT",
+                            specific?.Message ?? "Event is outside the active screen or its scenario cannot execute."));
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                preview = preview with { Session = command.Operation switch
+                {
+                    PreviewSessionOperation.Back => preview.Session.Back(),
+                    PreviewSessionOperation.Reset => preview.Session.Reset(),
+                    PreviewSessionOperation.Restart => preview.Session.RestartFlow(),
+                    _ => throw new InvalidOperationException("Unsupported preview operation.")
+                } };
+                partStates = [];
+            }
+
+            ct.ThrowIfCancellationRequested();
+            var rejection = steps.LastOrDefault()?.Code;
+            var changed = command.Operation != PreviewSessionOperation.Interact || steps.Any(step => step.Code is null);
+            if (changed)
+                entry.State = original with { Version = original.Version + 1, Preview = preview, PartStates = partStates };
+            var result = new PreviewSessionStoreResult(rejection ?? "OK", entry.State, steps.ToArray());
+            entry.LastCommand = command;
+            entry.LastResult = result;
+            return result;
+        }, ct);
+    }
+
+    private async Task<PreviewSessionStoreResult> AccessAsync(Guid documentId, Guid id, PreviewSessionOwner owner,
+        Func<Entry, PreviewSessionStoreResult> operation, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(owner.Actor.Id) ||
+            !await authorization.CanReadAsync(owner.Actor, documentId, ct)) return new("FORBIDDEN");
+        Entry? entry;
+        lock (sync)
+        {
+            SweepLocked();
+            if (!entries.TryGetValue(id, out entry) || entry.State.Preview.DocumentId != documentId ||
+                entry.Owner.Actor.Id != owner.Actor.Id || entry.Owner.Scope != owner.Scope)
+                return new("PREVIEW_SESSION_NOT_FOUND");
+        }
+        await entry.Gate.WaitAsync(ct);
+        try
+        {
+            if (!await authorization.CanReadAsync(owner.Actor, documentId, ct))
+            {
+                lock (sync) entries.Remove(id);
+                return new("FORBIDDEN");
+            }
+            lock (sync)
+            {
+                if (!entries.TryGetValue(id, out var current) || !ReferenceEquals(current, entry) ||
+                    clock.GetUtcNow() - entry.LastAccess >= idleTimeout)
+                    return new("PREVIEW_SESSION_NOT_FOUND");
+                entry.LastAccess = clock.GetUtcNow();
+            }
+            var result = operation(entry);
+            if (!await authorization.CanReadAsync(owner.Actor, documentId, ct))
+            {
+                lock (sync) entries.Remove(id);
+                return new("FORBIDDEN");
+            }
+            lock (sync) entry.LastAccess = clock.GetUtcNow();
+            return result;
+        }
+        finally { entry.Gate.Release(); }
+    }
+
+    private static bool SameCommand(PreviewSessionCommand first, PreviewSessionCommand second) =>
+        first.ExpectedVersion == second.ExpectedVersion && first.Operation == second.Operation &&
+        (first.Interactions ?? []).SequenceEqual(second.Interactions ?? []);
+
+    private static long ValueBytes(PreviewSession session) =>
+        session.Values.Sum(pair => 64L + 2L * (pair.Value?.Length ?? 0));
+
+    private void Sweep()
+    {
+        lock (sync) SweepLocked();
+    }
+
+    private void SweepLocked()
+    {
+        var cutoff = clock.GetUtcNow() - idleTimeout;
+        foreach (var pair in entries.Where(p => p.Value.LastAccess <= cutoff).ToArray())
+            RemoveIdleLocked(pair.Key, pair.Value);
+    }
+
+    private bool EvictLocked(Func<Entry, bool> predicate)
+    {
+        foreach (var pair in entries.Where(p => predicate(p.Value)).OrderBy(p => p.Value.LastAccess).ToArray())
+            if (RemoveIdleLocked(pair.Key, pair.Value)) return true;
+        return false;
+    }
+
+    private bool RemoveIdleLocked(Guid id, Entry entry)
+    {
+        if (!entry.Gate.Wait(0)) return false;
+        try { return entries.Remove(id); }
+        finally { entry.Gate.Release(); }
+    }
+
+    public void Dispose()
+    {
+        timer.Dispose();
+        lock (sync) entries.Clear();
+    }
+}

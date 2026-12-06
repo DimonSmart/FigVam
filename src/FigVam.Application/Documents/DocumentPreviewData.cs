@@ -25,10 +25,14 @@ public sealed class DocumentPreviewData
     private readonly object gate = new();
     private readonly Dictionary<Guid, Entry> entries = [];
 
+    internal int DocumentBytes { get; }
+
     internal DocumentPreviewData(DocumentStructure document, IDocumentAuthorization authorization, INodeProfile profile, IRemoteJsonReader reader)
     {
         // Detach mutable collection implementations supplied by a state reader.
-        this.document = JsonSerializer.Deserialize<DocumentStructure>(JsonSerializer.Serialize(document))!;
+        var serialized = JsonSerializer.Serialize(document);
+        DocumentBytes = Encoding.UTF8.GetByteCount(serialized);
+        this.document = JsonSerializer.Deserialize<DocumentStructure>(serialized)!;
         this.authorization = authorization;
         this.profile = profile;
         this.reader = reader;
