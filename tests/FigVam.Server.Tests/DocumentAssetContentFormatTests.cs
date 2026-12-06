@@ -45,10 +45,10 @@ public sealed class DocumentAssetContentFormatTests
     [InlineData("<rect fill='url(https://example.org/a.svg#p)'/>")]
     [InlineData("<rect onclick='alert(1)'/>")]
     [InlineData("<style>@import 'https://example.org/a.css';</style>")]
-    public void SvgRejectsActiveAndExternalContent(string body)
+    public void SvgRetainsContentForImageContext(string body)
     {
         var bytes = System.Text.Encoding.UTF8.GetBytes($"<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'>{body}</svg>");
-        Assert.Null(DocumentAssetContentFormat.Inspect(Guid.NewGuid(), "image/svg+xml", bytes));
+        Assert.NotNull(DocumentAssetContentFormat.Inspect(Guid.NewGuid(), "image/svg+xml", bytes));
     }
 
     [Fact]

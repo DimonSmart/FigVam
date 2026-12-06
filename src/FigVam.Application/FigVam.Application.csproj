@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <PackageReference Include="JsonSchema.Net" Version="9.7.0" />
+    <PackageReference Include="Sdcb.SimdCodecs" Version="2.1.0" />
   </ItemGroup>
 
   <PropertyGroup>

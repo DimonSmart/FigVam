@@ -129,7 +129,7 @@ export function createApiClient({ auth = createAuthContext(), getToken, getSessi
   };
   request.readPng = async (...args: RequestArgs): Promise<Blob> => {
     const { response, assertCurrent } = await readResponse(...args);
-    if (!['image/png', 'image/svg+xml'].includes(response.headers.get('Content-Type') ?? ''))
+    if (!['image/png', 'image/apng', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'].includes(response.headers.get('Content-Type') ?? ''))
       throw new TypeError('Получен неподдерживаемый формат изображения.');
     const png = await response.blob();
     assertCurrent();

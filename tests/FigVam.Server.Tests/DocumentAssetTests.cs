@@ -145,7 +145,6 @@ public sealed class DocumentAssetTests : IDisposable
         var crc = Png(); crc[29] ^= 1; yield return crc;
         yield return Png(filter: 5); yield return Png(width: 4097); yield return Png(width: 4096, height: 4096);
         yield return Png(raw: [0, 1]); yield return Png(raw: [0, 255,0,0,0,255,0, 1]);
-        yield return Png(extra: Chunk("tEXt", Encoding.UTF8.GetBytes("link\0https://example.com")));
         yield return Png(extra: Chunk("acTL", new byte[8]));
         using (var compressed = new MemoryStream())
         {

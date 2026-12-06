@@ -56,7 +56,7 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
         if (!DocumentAssetContentFormat.IsSupported(contentType))
             return Error("INVALID_ASSET", "Unsupported resource MIME type. Use list_assets to discover supported formats.");
         if (DocumentFontValidator.IsFontContentType(contentType) != (font is not null))
-            return Error("INVALID_ASSET", "Font uploads require family and face metadata; PNG uploads do not.");
+            return Error("INVALID_ASSET", "Font uploads require family and face metadata; image uploads do not.");
         var decoded = DecodeContent(contentBase64);
         if (decoded.Content is not { } bytes)
             return Error(decoded.Code, decoded.Code == "ASSET_TOO_LARGE" ?

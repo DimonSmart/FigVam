@@ -575,7 +575,7 @@ export function createVisualNodeEditor({
           if(error.code==='DOCUMENT_NOT_FOUND'){if(visible())closeInaccessibleDocument(error.status);return;}
           op.draft.uploadError=error.code==='ASSET_LIMIT_EXCEEDED'?'Достигнут лимит ассетов документа.':
             error.status===413?'Файл превышает 5 МиБ.':
-            error.status===400||error.status===415?'Сервер отклонил изображение. Выберите допустимый PNG или SVG.':error.message;
+            error.status===400||error.status===415?'Сервер отклонил изображение. Выберите допустимый PNG, APNG, JPEG, GIF, WebP или SVG.':error.message;
         }else op.draft.uploadError=errorMessage(error);
       }
     }finally{

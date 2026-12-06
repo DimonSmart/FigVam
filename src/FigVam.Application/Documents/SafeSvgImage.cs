@@ -1,30 +1,15 @@
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text.RegularExpressions;
 using System.Xml;
-using System.Xml.Linq;
 using FigVam.Domain.Documents;
 
 namespace FigVam.Application.Documents;
 
-// Reject rather than rewrite unsafe input: stored bytes always match the validated SHA.
-public static partial class SafeSvgImage
+// User SVG is an opaque image resource (ENG-0010), never inline markup.
+// Validate XML and bound structural complexity without interpreting SVG graphics.
+public static class SafeSvgImage
 {
-    private static readonly XNamespace Svg = "http://www.w3.org/2000/svg";
-    private static readonly HashSet<string> Elements = new(StringComparer.Ordinal)
-    {
-        "svg", "g", "defs", "title", "desc", "path", "rect", "circle", "ellipse",
-        "line", "polyline", "polygon", "linearGradient", "radialGradient", "stop", "clipPath"
-    };
-    private static readonly HashSet<string> Attributes = new(StringComparer.Ordinal)
-    {
-        "id", "version", "viewBox", "width", "height", "preserveAspectRatio", "x", "y",
-        "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "fx", "fy", "fr", "d", "points",
-        "transform", "fill", "fill-rule", "fill-opacity", "stroke", "stroke-width", "stroke-linecap",
-        "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "stroke-opacity",
-        "opacity", "color", "display", "visibility", "vector-effect", "clip-path", "clip-rule", "clipPathUnits",
-        "gradientUnits", "gradientTransform", "spreadMethod", "offset", "stop-color", "stop-opacity"
-    };
+    private const string SvgNamespace = "http://www.w3.org/2000/svg";
 
     public static DocumentAsset? Inspect(Guid id, string? contentType, byte[]? content)
     {
@@ -38,48 +23,26 @@ public static partial class SafeSvgImage
                 DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null,
                 MaxCharactersInDocument = DocumentAssetValidator.MaxAssetBytes
             });
-            // Validate depth before allocating an XML tree.
-            while (reader.Read())
-                if (reader.Depth > 64 || reader.NodeType == XmlNodeType.ProcessingInstruction) return null;
-            stream.Position = 0;
-            using var treeReader = XmlReader.Create(stream, new XmlReaderSettings
-            {
-                DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null,
-                MaxCharactersInDocument = DocumentAssetValidator.MaxAssetBytes
-            });
-            var doc = XDocument.Load(treeReader);
-            if (doc.Root is not { } root || root.Name != Svg + "svg") return null;
             var count = 0;
-            foreach (var element in root.DescendantsAndSelf())
+            var width = 0;
+            var height = 0;
+            while (reader.Read())
             {
-                if (++count > 10000 || element.Name.Namespace != Svg || !Elements.Contains(element.Name.LocalName)) return null;
-                foreach (var attribute in element.Attributes())
-                {
-                    if (attribute.IsNamespaceDeclaration)
-                    {
-                        if (attribute.Value != Svg.NamespaceName) return null;
-                        continue;
-                    }
-                    if (attribute.Name.Namespace != XNamespace.None || !Attributes.Contains(attribute.Name.LocalName)) return null;
-                    var value = attribute.Value;
-                    // No CSS escapes, comments, or remote URL forms. A paint/clip URL must be
-                    // exactly a local fragment; all other attributes use ordinary SVG syntax.
-                    if (value.Contains('\\') || value.Contains("/*", StringComparison.Ordinal)) return null;
-                    if (value.Contains("url", StringComparison.OrdinalIgnoreCase) && !LocalUrl().IsMatch(value)) return null;
-                    if (value.Contains("://", StringComparison.Ordinal) || value.Contains("data:", StringComparison.OrdinalIgnoreCase) ||
-                        value.Contains("javascript:", StringComparison.OrdinalIgnoreCase)) return null;
-                }
+                if (reader.Depth > 64) return null;
+                if (reader.NodeType != XmlNodeType.Element) continue;
+                if (++count > 10000) return null;
+                if (count != 1) continue;
+                if (reader.LocalName != "svg" || reader.NamespaceURI != SvgNamespace) return null;
+                var viewBox = reader.GetAttribute("viewBox")?.Split([' ', ',', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+                double vw = 300, vh = 150;
+                if (viewBox is not null &&
+                    (viewBox.Length != 4 || !Parse(viewBox[0], out _) || !Parse(viewBox[1], out _) ||
+                    !Parse(viewBox[2], out vw) || !Parse(viewBox[3], out vh) || vw <= 0 || vh <= 0)) return null;
+                if (!Dimension(reader.GetAttribute("width"), vw, out width) ||
+                    !Dimension(reader.GetAttribute("height"), vh, out height) ||
+                    (long)width * height > DocumentAssetValidator.MaxPixels) return null;
             }
-            var viewBox = ((string?)root.Attribute("viewBox"))?.Split([' ', ',', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-            double vw = 0, vh = 0;
-            if (viewBox is not null)
-            {
-                if (viewBox.Length != 4 || !Parse(viewBox[0], out _) || !Parse(viewBox[1], out _) ||
-                    !Parse(viewBox[2], out vw) || !Parse(viewBox[3], out vh) || vw <= 0 || vh <= 0) return null;
-            }
-            if (!Dimension((string?)root.Attribute("width"), vw, out var width) ||
-                !Dimension((string?)root.Attribute("height"), vh, out var height) ||
-                (long)width * height > DocumentAssetValidator.MaxPixels) return null;
+            if (count == 0) return null;
             return new(id, contentType, Convert.ToHexStringLower(SHA256.HashData(content)), content.Length, width, height);
         }
         catch (XmlException) { return null; }
@@ -92,12 +55,30 @@ public static partial class SafeSvgImage
     {
         size = 0;
         var value = fallback;
-        if (text is not null && !Parse(text.EndsWith("px", StringComparison.Ordinal) ? text[..^2] : text, out value)) return false;
-        if (value <= 0 || value > DocumentAssetValidator.MaxDimension) return false;
+        if (text is not null)
+        {
+            text = text.Trim();
+            // Relative dimensions resolve against the intrinsic viewport for manifest metadata.
+            if (text.EndsWith('%'))
+            {
+                if (!Parse(text[..^1], out var percent)) return false;
+                value = fallback * percent / 100;
+            }
+            else
+            {
+                var factor = 1.0;
+                foreach (var (unit, scale) in new (string, double)[] { ("px", 1), ("in", 96), ("cm", 96 / 2.54),
+                    ("mm", 96 / 25.4), ("pt", 96.0 / 72), ("pc", 16), ("q", 96 / 101.6) })
+                {
+                    if (!text.EndsWith(unit, StringComparison.OrdinalIgnoreCase)) continue;
+                    text = text[..^unit.Length]; factor = scale; break;
+                }
+                if (!Parse(text, out value)) return false;
+                value *= factor;
+            }
+        }
+        if (!double.IsFinite(value) || value <= 0 || value > DocumentAssetValidator.MaxDimension) return false;
         size = (int)Math.Ceiling(value);
         return true;
     }
-
-    [GeneratedRegex(@"\Aurl\(#[A-Za-z_][A-Za-z0-9_.:-]*\)\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
-    private static partial Regex LocalUrl();
 }
