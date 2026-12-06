@@ -40,7 +40,7 @@ export function contiguousChanges(documentId: string, applied: number, target: n
   return previous === target ? result : null;
 }
 
-const scalarTypes = new Set(['SET_NODE_PROPERTY', 'SET_NODE_PROPERTIES', 'REMOVE_NODE_PROPERTIES', 'EXECUTE_BATCH', 'UNDO', 'REDO']);
+const scalarTypes = new Set(['SET_NODE_PROPERTY', 'SET_NODE_PROPERTIES', 'REMOVE_NODE_PROPERTIES', 'SET_NODE_NAME', 'SET_NODE_SEMANTIC_KEY', 'ADD_NODE', 'MOVE_NODE', 'DELETE_NODE', 'EXECUTE_BATCH', 'UNDO', 'REDO']);
 /** Null is a broad invalidation. An unknown event or unproven dependency must never
  * be treated as an unchanged screen, including events from an older server. */
 export function changedScreens(changes: readonly CommittedChange[]): ReadonlySet<string> | null {

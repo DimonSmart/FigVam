@@ -49,6 +49,23 @@ public sealed class DocumentChangeImpactTests
     }
 
     [Fact]
+    public void MoveInvalidatesBothScreenOwnersWhenPreviousStateIsAvailable()
+    {
+        var documentId = Guid.NewGuid();
+        var page = Guid.NewGuid();
+        var source = Guid.NewGuid();
+        var target = Guid.NewGuid();
+        var node = Guid.NewGuid();
+        DocumentStateReadResult State(bool moved) => new("OK", new DocumentState(
+            new DocumentStructure(documentId, [new(page, [source, target])],
+                [new(source, moved ? [] : [node], new(100, 100)), new(target, moved ? [node] : [], new(100, 100))],
+                [new(node, "Button", [])]), moved ? 2 : 1));
+        var change = new CommittedDocumentEvent(documentId, 2, Guid.NewGuid(), "actor", "MOVE_NODE", new NodeMoved(node, target, 0));
+        var events = DocumentChangeImpact.Annotate([change], State(true), State(false));
+        Assert.Equal(new[] { source, target }.Order(), events[0].AffectedScreenIds!);
+    }
+
+    [Fact]
     public void AStructuralChangePreventsUsingFinalParentIndexForEarlierEvents()
     {
         var documentId = Guid.NewGuid();
