@@ -18,18 +18,32 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Refresh dependency locks
-        run: dotnet restore FigVam.sln --force-evaluate
-      - name: Report refreshed lockfiles
+      - name: Restore solution in locked mode
+        run: dotnet restore FigVam.sln --locked-mode
+      - name: Refresh navigation fixture lock
+        run: dotnet restore tests/FigVam.Navigation.Fixtures --force-evaluate
+      - name: Report fixture lock
         if: always()
-        run: git diff -- '**/packages.lock.json'
+        run: git diff -- tests/FigVam.Navigation.Fixtures/packages.lock.json
       - name: Build
         run: dotnet build FigVam.sln --no-restore
-      - name: Generate API contracts
+      - name: Check generated API contracts
         working-directory: src/FigVam.Web
-        run: npm run generate:api -- --no-build
-      - name: Report generated contract changes
-        if: always()
-        run: git diff -- src/FigVam.Web/src/api/schema.generated.ts
+        run: npm run generate:api -- --no-build --check
       - name: Asset regression tests
-        run: dotnet test tests/FigVam.Server.Tests --no-build --filter FullyQualifiedName~DocumentAsset
+        run: dotnet test tests/FigVam.Server.Tests --no-build --filter "FullyQualifiedName~DocumentAsset|FullyQualifiedName~AnimatedImageAssets|FullyQualifiedName~McpProtocolTests"
+      - name: Install server Chromium
+        if: always()
+        run: pwsh src/FigVam.Server/bin/Debug/net10.0/playwright.ps1 install chromium
+      - name: Install UI dependencies
+        if: always()
+        working-directory: tests/FigVam.Ui.Tests
+        run: npm ci
+      - name: Install Chromium
+        if: always()
+        working-directory: tests/FigVam.Ui.Tests
+        run: npx playwright install chromium
+      - name: Verify native animation in the browser
+        if: always()
+        working-directory: tests/FigVam.Ui.Tests
+        run: npx playwright test visual-editor-workflow.spec.js --workers=1 --trace retain-on-failure
