@@ -11308,7 +11308,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": unknown;
+                    };
                 };
                 /** @description Bad Request */
                 400: {
@@ -13673,7 +13675,7 @@ export interface components {
         ControlInteraction: {
             event: string;
             /** @default false */
-            hasValue?: boolean;
+            hasValue: boolean;
             /** Format: uuid */
             nodeId: string;
             role?: null | string;
@@ -15068,6 +15070,10 @@ export interface components {
             selection: components["schemas"]["PreviewSelection"];
             triggers: components["schemas"]["PreviewTrigger"][];
         };
+        PreviewPresentation: {
+            theme: components["schemas"]["TokenTheme"];
+            viewport: components["schemas"]["PreviewViewport"];
+        };
         PreviewScenario: {
             actions: components["schemas"]["PreviewAction"][];
             event: components["schemas"]["PreviewEvent"];
@@ -15106,6 +15112,7 @@ export interface components {
             operation: components["schemas"]["PreviewSessionOperation"];
             /** Format: uuid */
             operationId: string;
+            presentation?: null | components["schemas"]["PreviewPresentation"];
         };
         PreviewSessionOperation: number;
         PreviewSessionSnapshot: {

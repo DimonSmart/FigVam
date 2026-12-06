@@ -137,6 +137,55 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task StoreExecutesTenThousandNewActionsWithoutReplayingHistory()
+    {
+        var f = new Fixture();
+        var document = f.Document with { Scenarios = [
+            f.Scenario(f.Screen, f.Node, PreviewEvent.Click, new SetDemoValue(f.Child, "clicked"))
+        ] };
+        var authorization = new Authorization();
+        var reader = new Reader(document);
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new Profile(), new NoRemoteReader()), authorization);
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var started = await store.StartAsync(document.Id, 7, f.Selection, owner);
+        Assert.Equal("OK", started.Code);
+        var state = started.State!;
+        var action = new ControlInteraction(f.Node, "Click");
+        for (var index = 0; index < 10_000; index++)
+        {
+            var result = await store.ExecuteAsync(document.Id, state.SessionId, owner,
+                new(Guid.NewGuid(), state.Version, PreviewSessionOperation.Interact, [action]));
+            Assert.Equal("OK", result.Code);
+            Assert.Single(result.Steps!);
+            state = result.State!;
+        }
+        Assert.Equal(10_000, state.Version);
+        Assert.Equal(1, reader.Reads);
+        Assert.Equal("clicked", state.Preview.Session.Values[f.Child]);
+        Assert.Equal("OK", (await store.CloseAsync(document.Id, state.SessionId, owner)).Code);
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(document.Id, state.SessionId, owner)).Code);
+    }
+
+    [Fact]
+    public async Task PresentationChangeRetainsNavigationValuesAndResetUsesNewTheme()
+    {
+        var f = new Fixture();
+        var document = f.Document with { Scenarios = [
+            f.Scenario(f.Screen, f.Node, PreviewEvent.Click, new SetDemoValue(f.Child, "clicked"), new Navigate(f.Other))
+        ] };
+        var session = (await f.Create(document)).Preview!.Session.Trigger(f.Node, PreviewEvent.Click);
+        var viewport = new PreviewViewport(420, 300);
+        var changed = session.WithPresentation(TokenTheme.Light, viewport);
+        Assert.Equal(f.Other, changed.Selection.ScreenId);
+        Assert.Equal("clicked", changed.Values[f.Child]);
+        Assert.Equal(viewport, changed.Selection.Viewport);
+        Assert.Equal(TokenTheme.Light, changed.Back().Selection.Theme);
+        Assert.Equal(f.Screen, changed.Back().Selection.ScreenId);
+        Assert.Equal(viewport, changed.Reset().Selection.Viewport);
+        Assert.Empty(changed.Reset().Values);
+    }
+
+    [Fact]
     public async Task BackHistoryIsBoundedWithoutLimitingInteractions()
     {
         var f = new Fixture();

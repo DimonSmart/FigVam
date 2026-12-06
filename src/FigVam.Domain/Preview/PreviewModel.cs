@@ -305,6 +305,17 @@ public sealed class PreviewSession
         var start = new Snapshot(copy.InitialSelection, EmptyValues(), Array.AsReadOnly(Array.Empty<Guid>()));
         return new(copy, start, start, []);
     }
+    // Presentation axes are not navigation events. Apply them to all retained
+    // snapshots so Back and Reset do not undo a viewport resize or theme switch.
+    public PreviewSession WithPresentation(TokenTheme theme, PreviewViewport viewport)
+    {
+        if (!Enum.IsDefined(theme) || viewport is null || !double.IsFinite(viewport.Width) ||
+            !double.IsFinite(viewport.Height) || viewport.Width <= 0 || viewport.Height <= 0)
+            throw new InvalidOperationException("Invalid preview presentation.");
+        Snapshot Update(Snapshot snapshot) => snapshot with
+        { Selection = snapshot.Selection with { Theme = theme, Viewport = viewport } };
+        return new(definition, Update(initial), Update(current), history.Select(Update).ToArray());
+    }
     public PreviewSession Select(PreviewSelection selection)
     {
         var errors = PreviewValidator.Validate(definition with { InitialSelection = selection });

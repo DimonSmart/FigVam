@@ -10,10 +10,12 @@ public sealed record PreviewSessionOwner(DocumentActor Actor, Guid? Scope = null
 public sealed record PreviewSessionSnapshot(Guid SessionId, long Version, DocumentPreview Preview,
     IReadOnlyList<ControlPartStateOverride> PartStates);
 
-public enum PreviewSessionOperation { Interact, Back, Reset, Restart }
+public enum PreviewSessionOperation { Interact, Back, Reset, Restart, Presentation }
 
 public sealed record PreviewSessionCommand(Guid OperationId, long ExpectedVersion, PreviewSessionOperation Operation,
-    IReadOnlyList<ControlInteraction>? Interactions = null);
+    IReadOnlyList<ControlInteraction>? Interactions = null, PreviewPresentation? Presentation = null);
+
+public sealed record PreviewPresentation(FigVam.Domain.Tokens.TokenTheme Theme, PreviewViewport Viewport);
 
 public sealed record PreviewInteractionStep(Guid NodeId, string Event, string? Role, Guid? TabId,
     Guid ScreenIdBefore, Guid ScreenIdAfter, IReadOnlyList<PreviewScenario> Scenarios,
@@ -99,7 +101,13 @@ public sealed class PreviewSessionStore : IDisposable
             command.Operation == PreviewSessionOperation.Interact && (command.Interactions is not { Count: > 0 and <= 128 } ||
                 command.Interactions.Any(i => i is null || i.NodeId == Guid.Empty || string.IsNullOrEmpty(i.Event) ||
                     i.Event.Length > 32 || i.Value?.Length > 4096 || i.Role?.Length > 32 || i.TabId == Guid.Empty)) ||
-            command.Operation != PreviewSessionOperation.Interact && command.Interactions is { Count: > 0 })
+            command.Operation != PreviewSessionOperation.Interact && command.Interactions is { Count: > 0 } ||
+            (command.Operation == PreviewSessionOperation.Presentation) != (command.Presentation is not null))
+            return new("INVALID_PREVIEW_REQUEST");
+
+        if (command.Presentation is { } presentation && (!Enum.IsDefined(presentation.Theme) || presentation.Viewport is null ||
+            !double.IsFinite(presentation.Viewport.Width) || !double.IsFinite(presentation.Viewport.Height) ||
+            presentation.Viewport.Width <= 0 || presentation.Viewport.Height <= 0))
             return new("INVALID_PREVIEW_REQUEST");
 
         // Detach caller-owned collections, including the idempotency fingerprint.
@@ -148,9 +156,10 @@ public sealed class PreviewSessionStore : IDisposable
                     PreviewSessionOperation.Back => preview.Session.Back(),
                     PreviewSessionOperation.Reset => preview.Session.Reset(),
                     PreviewSessionOperation.Restart => preview.Session.RestartFlow(),
+                    PreviewSessionOperation.Presentation => preview.Session.WithPresentation(command.Presentation!.Theme, command.Presentation.Viewport),
                     _ => throw new InvalidOperationException("Unsupported preview operation.")
                 } };
-                partStates = [];
+                if (command.Operation != PreviewSessionOperation.Presentation) partStates = [];
             }
 
             ct.ThrowIfCancellationRequested();
@@ -206,7 +215,7 @@ public sealed class PreviewSessionStore : IDisposable
     }
 
     private static bool SameCommand(PreviewSessionCommand first, PreviewSessionCommand second) =>
-        first.ExpectedVersion == second.ExpectedVersion && first.Operation == second.Operation &&
+        first.ExpectedVersion == second.ExpectedVersion && first.Operation == second.Operation && first.Presentation == second.Presentation &&
         (first.Interactions ?? []).SequenceEqual(second.Interactions ?? []);
 
     private static long ValueBytes(PreviewSession session) =>
