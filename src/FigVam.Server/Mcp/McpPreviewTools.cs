@@ -9,7 +9,7 @@ using ModelContextProtocol.Server;
 
 namespace FigVam.Server.Mcp;
 
-public sealed record McpPreviewEvent(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null);
+public sealed record McpPreviewEvent(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null, bool HasValue = false);
 
 [McpServerToolType]
 public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStructureQueries queries,
@@ -65,7 +65,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         {
             var executed = await sessions.ExecuteAsync(grant.DocumentId, snapshot.SessionId, owner,
                 new(operationId ?? Guid.NewGuid(), sessionVersion ?? snapshot.Version, PreviewSessionOperation.Interact,
-                    events.Select(e => new ControlInteraction(e.NodeId, e.Event, e.Value, e.Role, e.TabId)).ToArray()), ct);
+                    events.Select(e => new ControlInteraction(e.NodeId, e.Event, e.Value, e.Role, e.TabId, e.HasValue)).ToArray()), ct);
             if (executed.State is not { } next || executed.Steps is null)
                 return McpReadTools.Result(executed.Code, null);
             snapshot = next;

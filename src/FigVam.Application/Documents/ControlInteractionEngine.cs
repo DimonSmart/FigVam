@@ -13,6 +13,7 @@ public sealed record ControlInteractionResult(PreviewSession Session, IReadOnlyL
 // Transient overrides are copied before execution so rejected actions cannot publish partial state.
 public static class ControlInteractionEngine
 {
+    public static IReadOnlyList<string> SupportedEvents { get; } = Array.AsReadOnly(new[] { "Click", "Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState", "ScenarioHover", "Leave", "Split" });
     public static ControlInteractionResult Execute(DocumentPreview preview, ControlInteraction interaction,
         IReadOnlyList<ControlPartStateOverride>? states = null)
         => ExecuteCore(preview, interaction, states, null);
@@ -25,6 +26,8 @@ public static class ControlInteractionEngine
     private static ControlInteractionResult ExecuteCore(DocumentPreview preview, ControlInteraction interaction,
         IReadOnlyList<ControlPartStateOverride>? states, PreviewTrigger? legacy)
     {
+        if (legacy is null && !SupportedEvents.Contains(interaction.Event))
+            throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "The requested event is not supported.");
         var session = preview.Session;
         var before = session.Selection.ScreenId;
         var hasValue = interaction.HasValue || interaction.Value is not null;
