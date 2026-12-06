@@ -49,7 +49,7 @@ async function loadFixture(directory) {
       stateSha256: manifest.stateSha256, historySha256: manifest.historySha256,
       manifestSha256: sha256(manifestBytes), databaseSha256: sha256(await fs.readFile(database))
     },
-    database, screens
+    database, screens, structure: manifest.structure
   };
 }
 
@@ -410,4 +410,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { summarizeSeries };
+module.exports = { summarizeSeries, loadFixture, startServer, bearer };
