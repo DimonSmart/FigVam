@@ -101,5 +101,17 @@ For a fixed 100-node screen, increasing the total document from 100 to 10,000 no
 - No schema, transport, or history-format changes intended. The large batch authorization re-entry issue is addressed by checking access inside the current write transaction.
 - Small scenarios are not uniformly faster: at 100 nodes UndoRedo and ParallelDifferent regressed in this run; at 1,000 nodes SetProperty was slightly slower. These timings require repeated measurements to distinguish fixed costs/runner variance from code regressions. Large UndoRedo improved less than 2×. Do not treat the largest batch speedup as a guarantee for arbitrary edits.
 - No CPU sampling profile was captured; the benchmark counters and direct code inspection identify the repeated recoveries, full validations and patches. Asset-byte verification, full final validation, structural edits and redo compatibility checks remain further optimization opportunities.
-- The matched comparison predates the final test and cache-index-accounting commit. Production-authorization benchmark and latest full regression results are tracked in [this run](https://github.com/DimonSmart/FigVam/actions/runs/47644162464). Do not merge until those results are checked.
+- The matched comparison predates the final test and cache-index-accounting commit. The separate production-authorization run below measures the final code including cache-index accounting. Full regression status is tracked in the same workflow.
 
+## Real authorization verification
+
+[Run 47644162464](https://github.com/DimonSmart/FigVam/actions/runs/47644162464), candidate `ad90023d72fe8b08f04597c0677d8e449862f076`, completed all 52 benchmark scenarios without error. Environment: .NET 10.0.15, Ubuntu 26.04.1 LTS, 4 logical CPUs. Real authorization was enabled for every command and batch. This is a separate runner, so its numbers are not used in the matched speedup ratios.
+
+| Nodes | SetProperty mean ms | Batch100 mean ms | Recoveries (all measured scenarios) |
+|---:|---:|---:|---:|
+| 100 | 6.97 | 73.74 | 0 |
+| 1000 | 14.51 | 78.76 | 0 |
+| 5000 | 80.63 | 115.68 | 0 |
+| 10000 | 167.12 | 292.92 | 0 |
+
+Full raw results: [after-real-auth.json](after-real-auth.json).
