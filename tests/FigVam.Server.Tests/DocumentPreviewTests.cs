@@ -71,8 +71,7 @@ public sealed class DocumentPreviewTests
         document = DocumentStructureEditor.AddNode(document, screen, button, "Button");
         document = DocumentStructureEditor.AddNode(document, screen, input, "TextInput");
         document = document with { Scenarios = [
-            new(Guid.NewGuid(), screen, button, PreviewEvent.Click, [new SetDemoValue(input, "clicked")]),
-            new(Guid.NewGuid(), screen, button, PreviewEvent.Hover, [new SetDemoValue(input, "hovered")])
+            new(Guid.NewGuid(), screen, button, PreviewEvent.Click, [new SetDemoValue(input, "clicked")])
         ] };
         var factory = new DocumentPreviewFactory(new Authorization(), new Reader(document), new VisualNodeProfile(), new NoRemoteReader());
         var selection = new PreviewSelection(screen, null, null, TokenTheme.Light, new(800, 600));
@@ -86,8 +85,12 @@ public sealed class DocumentPreviewTests
         Assert.Equal("clicked", clicked.Session.Values[input]);
         var replay = await factory.ReplayAsync(document.Id, 7, selection, [new(button, PreviewEvent.Click)], new("viewer"));
         Assert.Equal(clicked.Session.Values[input], replay.Preview!.Session.Values[input]);
-        var hoverReplay = ControlInteractionEngine.ExecuteReplay(preview, new(button, PreviewEvent.Hover));
-        Assert.Equal("hovered", hoverReplay.Session.Values[input]);
+        var f = new Fixture();
+        var legacy = (await f.Create(f.Document with { Scenarios = [
+            f.Scenario(f.Screen, f.Node, PreviewEvent.Hover, new SetDemoValue(f.Child, "hovered"))
+        ] })).Preview!;
+        var hoverReplay = ControlInteractionEngine.ExecuteReplay(legacy, new(f.Node, PreviewEvent.Hover));
+        Assert.Equal("hovered", hoverReplay.Session.Values[f.Child]);
         Assert.Throws<PreviewInteractionException>(() => ControlInteractionEngine.Execute(preview,
             new(button, "SetState", "Disabled"), visual.PartStates));
         Assert.Single(visual.PartStates);
