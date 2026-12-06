@@ -1,0 +1,35 @@
+name: Animated image verification (temporary)
+on:
+  push:
+    branches:
+      - feature/animated-image-assets
+    paths:
+      - '.github/workflows/animated-image-verify-temporary.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Refresh dependency locks
+        run: dotnet restore FigVam.sln --force-evaluate
+      - name: Report refreshed lockfiles
+        if: always()
+        run: git diff -- '**/packages.lock.json'
+      - name: Build
+        run: dotnet build FigVam.sln --no-restore
+      - name: Generate API contracts
+        working-directory: src/FigVam.Web
+        run: npm run generate:api -- --no-build
+      - name: Report generated contract changes
+        if: always()
+        run: git diff -- src/FigVam.Web/src/api/schema.generated.ts
+      - name: Asset regression tests
+        run: dotnet test tests/FigVam.Server.Tests --no-build --filter FullyQualifiedName~DocumentAsset
