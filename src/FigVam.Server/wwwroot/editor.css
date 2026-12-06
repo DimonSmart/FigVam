@@ -68,21 +68,22 @@ p { line-height: 1.6; }
 .visual-children[data-scrollbar-visibility=Hidden]::-webkit-scrollbar { display: none; }
 .visual-surface { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0; margin: 0; border: 0 solid transparent; border-radius: 0; background: transparent; color: inherit; pointer-events: auto; }
 .visual-surface:disabled, .visual-surface[data-disabled=true] { cursor: default; opacity: .55; }
-.visual-surface:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -3px; }
+:root:not([data-render-status]) .visual-surface:focus-visible:not(:disabled):not([data-disabled]):not([data-runtime-state]) { outline: 2px solid var(--ui-focus); outline-offset: -3px; }
 .visual-node[data-semantic-role=TextInput] > .visual-surface { padding-inline: 4px; resize: none; box-sizing: border-box; }
 .visual-node[data-semantic-role=TextInput] > .visual-surface::placeholder { color: var(--figvam-placeholder-color, revert); }
-.preview-screen .visual-surface[data-custom-focus=true]:focus { outline: var(--figvam-focus-width, 2px) solid var(--figvam-focus-color, var(--ui-focus)); outline-offset: calc(-1 * var(--figvam-focus-width, 2px)); }
-.preview-screen .visual-surface[data-custom-focus=true]:focus-visible { outline-width: max(1px, var(--figvam-focus-width, 2px)); }
+:root:not([data-render-status]) .preview-screen .visual-surface[data-custom-focus=true]:focus:not(:disabled):not([data-disabled]):not([data-runtime-state]) { outline: var(--figvam-focus-width, 2px) solid var(--figvam-focus-color, var(--ui-focus)); outline-offset: calc(-1 * var(--figvam-focus-width, 2px)); }
+:root:not([data-render-status]) .preview-screen .visual-surface[data-custom-focus=true]:focus-visible:not(:disabled):not([data-disabled]):not([data-runtime-state]) { outline-width: max(1px, var(--figvam-focus-width, 2px)); }
 .visual-node[data-semantic-role=Text] > .visual-surface { overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 .visual-node[data-semantic-role=Image] > .visual-surface { display: block; }
 
 .visual-node[data-control] > .visual-surface { box-sizing: border-box; accent-color: var(--figvam-active-color, #2f57bf); }
-.preview-screen .visual-node[data-control] > .visual-surface:hover,
-.visual-node[data-control] > .visual-surface[data-design-state=Hover] { background-color: var(--figvam-hover-bg, rgba(47,87,191,.08)) !important; }
-.preview-screen .visual-node[data-control] > .visual-surface:active,
-.visual-node[data-control] > .visual-surface[data-design-state=Pressed] { background-color: var(--figvam-pressed-bg, rgba(47,87,191,.14)) !important; }
-.preview-screen .visual-node[data-control] > .visual-surface:focus-visible,
-.visual-node[data-control] > .visual-surface[data-design-state=Focused] { outline: var(--figvam-focus-width, 2px) solid var(--figvam-focus-color, var(--ui-focus)); outline-offset: calc(-1 * var(--figvam-focus-width, 2px)); }
+:root:not([data-render-status]) .preview-screen .visual-node[data-control] > .visual-surface:hover:not(:disabled):not([data-disabled]):not([data-runtime-state]),
+.visual-node[data-control] > .visual-surface[data-design-state~=Hover]:not(:disabled):not([data-disabled]) { background-color: var(--figvam-hover-bg, rgba(47,87,191,.08)) !important; }
+:root:not([data-render-status]) .preview-screen .visual-node[data-control] > .visual-surface:active:not(:disabled):not([data-disabled]):not([data-runtime-state]),
+.visual-node[data-control] > .visual-surface[data-design-state~=Pressed]:not(:disabled):not([data-disabled]) { background-color: var(--figvam-pressed-bg, rgba(47,87,191,.14)) !important; }
+:root:not([data-render-status]) .preview-screen .visual-node[data-control] > .visual-surface:focus-visible:not(:disabled):not([data-disabled]):not([data-runtime-state]),
+:root:not([data-render-status]) .preview-screen .visual-node[data-control=Button] > .visual-surface:focus:not(:disabled):not([data-disabled]):not([data-runtime-state]),
+.visual-node[data-control] > .visual-surface[data-design-state~=Focused]:not(:disabled):not([data-disabled]) { outline: var(--figvam-focus-width, 2px) solid var(--figvam-focus-color, var(--ui-focus)); outline-offset: calc(-1 * var(--figvam-focus-width, 2px)); }
 .visual-node[data-control] > .visual-surface[data-invalid=true],
 .visual-node[data-control] > .visual-surface[data-design-state=Invalid] { border-color: var(--figvam-invalid-color, #be3737) !important; }
 .visual-node[data-control] > .visual-surface[data-design-state=Disabled] { opacity: .55; }

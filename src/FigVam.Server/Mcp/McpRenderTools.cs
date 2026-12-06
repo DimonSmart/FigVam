@@ -12,14 +12,14 @@ public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStruc
     IScreenCaptureService capture)
 {
     [McpServerTool(Name = "render_screen", ReadOnly = true),
-     Description("Render any screen at its design dimensions in Light or Dark theme (default Light), with optional ephemeral numeric values, tab selections and transient partStates addressed by nodeId, role and tabId. Uses the same Preview projection as get_screen_layout. Returns PNG and revision metadata without modifying the document.")]
+     Description("Render any screen at its design dimensions in Light or Dark theme (default Light), with optional ephemeral numeric values, tab selections and transient partStates addressed by nodeId, optional role for Button (ClickSurface), and tabId for Header. Uses the same Preview projection as get_screen_layout. Returns PNG and revision metadata without modifying the document.")]
     public async Task<CallToolResult> RenderScreen(Guid screenId, long? revision = null, string? theme = null, CancellationToken ct = default,
         Dictionary<Guid, double>? numericValues = null, Dictionary<Guid, ControlVisualState>? controlPartStates = null,
         Dictionary<Guid, Guid?>? tabSelections = null, Dictionary<Guid, ControlVisualState>? tabHeaderStates = null,
         IReadOnlyList<ControlPartStateOverride>? partStates = null)
     {
         if (theme is not null && theme is not ("Light" or "Dark")) return Error("INVALID_THEME");
-        if (!ControlPartStateOverride.ValidList(partStates)) return Error("INVALID_PART_STATE");
+        if (McpReadTools.ValidatePartStates(partStates) is { } invalid) return invalid;
         var http = accessor.HttpContext!;
         var grant = (McpDocumentGrant)http.Items[McpServiceRegistration.GrantKey]!;
         var actor = new DocumentActor(grant.UserId);
@@ -42,6 +42,7 @@ public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStruc
             !await McpServiceRegistration.CanEditAsync(http.RequestServices, grant.DocumentId, grant.UserId, ct) ||
             grant.CaptureRevoked.IsCancellationRequested)
             return Error("ACCESS_DENIED");
+        if (result.StateDiagnostic is { } diagnostic) return McpReadTools.StateError(diagnostic);
         if (result.Png is null) return Error(result.Code switch
         {
             "RENDERER_UNAVAILABLE" => "RENDER_UNAVAILABLE",

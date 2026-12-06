@@ -96,9 +96,9 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                         NumericValues = runtimeOverrides?.NumericValues ?? session.NumericValues(),
                         TabHeaderStates = runtimeOverrides?.TabHeaderStates,
                         ControlPartStates = runtimeOverrides?.ControlPartStates,
-                        SemanticPartStates = runtimeOverrides?.PartStates
+                        SemanticPartStates = index == session.Overlays.Count ? runtimeOverrides?.PartStates : null
                     }, actor, token);
-                    if (page.Response is not { } response) return new(page.Code);
+                    if (page.Response is not { } response) return new(page.Code, StateDiagnostic: page.StateDiagnostic);
                     boxes.AddRange(response.Boxes);
                     overrides.AddRange(response.Overrides ?? []);
                     if (response.RenderNodes is not null) (renderNodes ??= []).AddRange(response.RenderNodes);

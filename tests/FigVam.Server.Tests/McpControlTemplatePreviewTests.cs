@@ -141,13 +141,22 @@ public sealed class McpControlTemplatePreviewTests
         await Batch(Operation("buttonCopy", "create_default_control_template", new { nodeId = composite, componentId = buttonTemplate }));
         var buttonSchema = await Call("get_node_schema", new { kind = "Button" });
         Assert.Contains(buttonSchema.GetProperty("functionalActions").GetProperty("ClickSurface").EnumerateArray(), v => v.GetString() == "Click");
+        Assert.Equal("ClickSurface", buttonSchema.GetProperty("controlTemplate").GetProperty("primaryVisualRole").GetString());
+        Assert.True(buttonSchema.GetProperty("controlTemplate").GetProperty("roleOptional").GetBoolean());
         var clickScenario = await Call("create_scenario", new { screenId = screen, nodeId = composite, @event = "Click",
             actions = new[] { new { type = "navigate", screenId = scenarioTarget } } });
         Assert.Single((await Sim(screen, Role(composite, "ClickSurface"))).GetProperty("steps")[0].GetProperty("executedActions").EnumerateArray());
+        var buttonStates = await Sim(screen, new { nodeId = composite, @event = "Pressed" });
+        Assert.Equal(screen, buttonStates.GetProperty("activeScreenId").GetGuid());
+        Assert.Empty(buttonStates.GetProperty("steps")[0].GetProperty("executedActions").EnumerateArray());
         await Call("delete_scenario", new { scenarioId = clickScenario.GetProperty("scenarioId").GetGuid(), expectedRevision = await Revision() });
-        var buttonStates = await Sim(screen, Role(composite, "ClickSurface", "Pressed"));
         Assert.Equal("Pressed", Part(buttonStates, composite, "ClickSurface").GetProperty("state").GetString());
         await Reject(screen, "PREVIEW_CONTROL_DISABLED", Role(disabledButton, "ClickSurface"));
+        await Reject(screen, "PREVIEW_CONTROL_DISABLED", new { nodeId = disabledButton, @event = "Hover" });
+        Assert.Equal("Disabled", Part(await Sim(screen, new { nodeId = disabledButton, @event = "Default" }), disabledButton, "ClickSurface").GetProperty("state").GetString());
+        var roleRequired = await Reject(screen, "CONTROL_ROLE_REQUIRED", new { nodeId = standard, @event = "Hover" });
+        Assert.Contains("Increment", roleRequired.GetProperty("diagnostics")[0].GetProperty("message").GetString());
+        await Reject(screen, "CONTROL_ROLE_NOT_FOUND", Role(composite, "Increment", "Hover"));
         var buttonLayout = await Call("get_screen_layout", new { screenId = screen, limit = 100 });
         var buttonNodes = buttonLayout.GetProperty("renderNodes").EnumerateArray().ToArray();
         Assert.Contains(buttonNodes, n => n.GetProperty("id").GetGuid() == icon);
@@ -245,6 +254,170 @@ public sealed class McpControlTemplatePreviewTests
                 events = new[] { Role(composed, "ClickSurface", state) } }));
             Assert.Equal(rendered, simulated);
         }
+        Assert.Equal(pinned, await Revision());
+
+        // These buttons never receive create_default_control_template or set_control_template.
+        var plainScreen = await Screen(page, "Implicit Button visual states", 440, 220);
+        var plain = await Create(plainScreen, "Button", new { x = 20, y = 20, width = 180, height = 50, text = "Native",
+            cornerRadius = 0, borderWidth = 0, backgroundColor = "#112233", hoverBackgroundColor = "#44AA66",
+            pressedBackgroundColor = "#AA3344", focusBorderColor = "#EECC11", focusBorderWidth = 4 });
+        var independent = await Create(plainScreen, "Button", new { x = 230, y = 20, width = 180, height = 50, text = "Independent" });
+        var inactive = await Create(plainScreen, "Button", new { x = 20, y = 90, enabled = false });
+        var hidden = await Create(plainScreen, "Button", new { x = 230, y = 90, visible = false });
+        var stepper = await Create(plainScreen, "NumericInput", new { x = 20, y = 150, value = 5, maximum = 10 });
+        await Call("create_scenario", new { screenId = plainScreen, nodeId = plain, @event = "Click",
+            actions = new[] { new { type = "navigate", screenId = scenarioTarget } } });
+        pinned = await Revision();
+        var saved = (await Call("get_node", new { nodeId = plain })).GetRawText();
+
+        static object Visual(Guid nodeId, string @event, string? value = null) => new { nodeId, @event, value };
+        var pressed = await Sim(plainScreen, Visual(plain, "Pressed"));
+        Assert.Equal(plainScreen, pressed.GetProperty("activeScreenId").GetGuid());
+        Assert.Empty(pressed.GetProperty("steps")[0].GetProperty("executedActions").EnumerateArray());
+        Assert.Equal("ClickSurface", pressed.GetProperty("steps")[0].GetProperty("role").GetString());
+
+        var plainDefault = Png(await Raw("render_screen", new { screenId = plainScreen, revision = pinned }));
+        using var playwright = await Microsoft.Playwright.Playwright.CreateAsync();
+        await using var pixelBrowser = await playwright.Chromium.LaunchAsync(new() { Headless = true, ChromiumSandbox = true });
+        var pixelPage = await pixelBrowser.NewPageAsync();
+        async Task<int[]> Pixel(byte[] png, int x, int y) => await pixelPage.EvaluateAsync<int[]>(
+            """
+            async ({ data, x, y }) => {
+                const image = new Image(); image.src = 'data:image/png;base64,' + data; await image.decode();
+                const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+                const ctx = canvas.getContext('2d'); ctx.drawImage(image, 0, 0);
+                return Array.from(ctx.getImageData(x, y, 1, 1).data);
+            }
+            """, new { data = Convert.ToBase64String(png), x, y });
+        Assert.Equal(new[] { 17, 34, 51, 255 }, await Pixel(plainDefault, 35, 35));
+        foreach (var (state, rgb, focused) in new[]
+        {
+            ("Hover", new[] { 68, 170, 102, 255 }, false),
+            ("Pressed", new[] { 170, 51, 68, 255 }, false),
+            ("Focused", new[] { 17, 34, 51, 255 }, true),
+            ("Hover, Focused", new[] { 68, 170, 102, 255 }, true),
+            ("Pressed, Focused", new[] { 170, 51, 68, 255 }, true),
+            ("Hover, Pressed", new[] { 170, 51, 68, 255 }, false),
+            ("Hover, Pressed, Focused", new[] { 170, 51, 68, 255 }, true)
+        })
+        {
+            var partStates = new[] { new { nodeId = plain, state } };
+            var rendered = Png(await Raw("render_screen", new { screenId = plainScreen, revision = pinned, partStates }));
+            Assert.Equal(rgb, await Pixel(rendered, 35, 35));
+            Assert.Equal(focused ? new[] { 238, 204, 17, 255 } : rgb, await Pixel(rendered, 70, 21));
+            var simulated = Png(await Raw("simulate_preview", new { screenId = plainScreen, revision = pinned, includeImage = true,
+                events = new[] { Visual(plain, "SetState", state) } }));
+            Assert.Equal(rendered, simulated);
+            var layout = await Call("get_screen_layout", new { screenId = plainScreen, revision = pinned, partStates, limit = 100 });
+            Assert.Equal(state, layout.GetProperty("renderNodes").EnumerateArray().Single(n => n.GetProperty("id").GetGuid() == plain)
+                .GetProperty("buttonState").GetString());
+        }
+
+        var explicitHover = Png(await Raw("render_screen", new { screenId = plainScreen,
+            partStates = new[] { new { nodeId = plain, role = "ClickSurface", state = "Hover" } } }));
+        var implicitHover = Png(await Raw("render_screen", new { screenId = plainScreen,
+            partStates = new[] { new { nodeId = plain, state = "Hover" } } }));
+        Assert.Equal(explicitHover, implicitHover);
+        foreach (var events in new[]
+        {
+            new[] { Visual(plain, "Hover"), Role(plain, "ClickSurface", "Default") },
+            new[] { Role(plain, "ClickSurface", "Hover"), Visual(plain, "Default") }
+        })
+            Assert.Equal(plainDefault, Png(await Raw("simulate_preview", new { screenId = plainScreen, includeImage = true, events })));
+
+        var mixed = await Sim(plainScreen, Visual(plain, "Hover"), Role(plain, "ClickSurface", "Focused"), Visual(independent, "Pressed"));
+        Assert.Equal("Focused", Part(mixed, plain, "ClickSurface").GetProperty("state").GetString());
+        Assert.Equal("Pressed", Part(mixed, independent, "ClickSurface").GetProperty("state").GetString());
+        Assert.Equal(2, mixed.GetProperty("partStates").GetArrayLength());
+        var lastWins = Png(await Raw("render_screen", new { screenId = plainScreen, partStates = new object[]
+        {
+            new { nodeId = plain, state = "Pressed" }, new { nodeId = plain, role = "ClickSurface", state = "Hover" }
+        } }));
+        Assert.Equal(implicitHover, lastWins);
+        var legacyReset = Png(await Raw("render_screen", new { screenId = plainScreen,
+            controlPartStates = new Dictionary<Guid, int> { [plain] = 1 }, partStates = new[] { new { nodeId = plain, state = "Default" } } }));
+        Assert.Equal(plainDefault, legacyReset);
+
+        foreach (var (id, role, code) in new (Guid, string?, string)[]
+        {
+            (inactive, null, "PREVIEW_CONTROL_DISABLED"), (hidden, null, "PREVIEW_NODE_UNAVAILABLE"),
+            (Guid.NewGuid(), null, "PREVIEW_NODE_UNAVAILABLE"), (plain, "Increment", "CONTROL_ROLE_NOT_FOUND"),
+            (stepper, null, "CONTROL_ROLE_REQUIRED")
+        })
+        {
+            var result = await Reject(plainScreen, code, new { nodeId = id, role, @event = "Hover" });
+            Assert.Equal(id, result.GetProperty("diagnostics")[0].GetProperty("nodeId").GetGuid());
+            foreach (var tool in new[] { "get_screen_layout", "render_screen" })
+            {
+                var response = await Raw(tool, new { screenId = plainScreen, partStates = new[] { new { nodeId = id, role, state = "Hover" } } });
+                Assert.True(response.IsError == true, response.StructuredContent?.GetRawText());
+                Assert.Equal(code, response.StructuredContent!.Value.GetProperty("code").GetString());
+                Assert.Equal(id, response.StructuredContent!.Value.GetProperty("nodeId").GetGuid());
+                Assert.Empty(response.Content.OfType<ImageContentBlock>());
+            }
+        }
+        var parallel = await Task.WhenAll(Raw("render_screen", new { screenId = plainScreen, partStates = new[] { new { nodeId = plain, state = "Hover" } } }),
+            Raw("render_screen", new { screenId = plainScreen, partStates = new[] { new { nodeId = plain, state = "Pressed" } } }));
+        Assert.Equal(implicitHover, Png(parallel[0]));
+        Assert.Equal(new[] { 170, 51, 68, 255 }, await Pixel(Png(parallel[1]), 35, 35));
+        Assert.Equal(plainDefault, Png(await Raw("render_screen", new { screenId = plainScreen })));
+        Assert.Equal("Default", Part(await Sim(plainScreen), plain, "ClickSurface").GetProperty("state").GetString());
+        Assert.Equal(saved, (await Call("get_node", new { nodeId = plain })).GetRawText());
+        Assert.Equal(pinned, await Revision());
+
+        // A custom visual root uses its own variant geometry, not native Button CSS.
+        var authoredScreen = await Screen(page, "Authored Button states", 440, 220);
+        var authored = await Create(authoredScreen, "Button", new { x = 20, y = 20, width = 300, height = 100 });
+        var authoredRoot = await Create(library, "Frame", new { layout = "Horizontal", width = 300, height = 100 });
+        var authoredShape = await Create(authoredRoot, "Ellipse", new { width = 30, height = 30, backgroundColor = "#AA3344" });
+        var authoredDefinition = Guid.NewGuid(); var widthParameter = Guid.NewGuid();
+        var hoverVariant = Guid.NewGuid(); var combinedVariant = Guid.NewGuid();
+        object Width(double value) => new { valueType = "number", value };
+        await Batch(
+            Operation("authored", "create_component", new { componentId = authoredDefinition, rootNodeId = authoredRoot, name = "Authored button", description = "" }),
+            Operation("width", "add_component_parameter", new { definitionId = authoredDefinition, parameterId = widthParameter, name = "Shape width", type = "Number", defaultValue = Width(30), nodeId = authoredShape, property = "width" }),
+            Operation("hoverVariant", "add_component_variant", new { definitionId = authoredDefinition, variantId = hoverVariant, name = "Hover", kind = "Hover", baseVariantId = (Guid?)null, parameterChanges = new Dictionary<Guid, object> { [widthParameter] = Width(50) } }),
+            Operation("combinedVariant", "add_component_variant", new { definitionId = authoredDefinition, variantId = combinedVariant, name = "Hover and focus", kind = "Custom", baseVariantId = (Guid?)null, parameterChanges = new Dictionary<Guid, object> { [widthParameter] = Width(70) } }),
+            Operation("roles", "set_control_template_roles", new { componentId = authoredDefinition, controlTemplateRoles = new
+                { controlKind = "Button", roles = new Dictionary<Guid, string> { [authoredRoot] = "ClickSurface" } } }),
+            Operation("assign", "set_control_template", new { nodeId = authored, controlTemplate = new { full = new { assignment = new
+                { definitionId = authoredDefinition, contextBindings = new { }, stateVariants = new[] { new { state = 1, variantId = hoverVariant }, new { state = 5, variantId = combinedVariant } } }, parameterOverrides = new { } }, partTemplates = new { } } }));
+        pinned = await Revision();
+        foreach (var (state, width) in new[] { ("Default", 30d), ("Focused", 30d), ("Hover", 50d), ("Hover, Pressed", 50d), ("Hover, Focused", 70d), ("Hover, Pressed, Focused", 70d) })
+        {
+            var partStates = new[] { new { nodeId = authored, state } };
+            var layout = await Call("get_screen_layout", new { screenId = authoredScreen, revision = pinned, partStates, limit = 100 });
+            var shape = layout.GetProperty("renderNodes").EnumerateArray().Single(n => n.GetProperty("kind").GetString() == "Ellipse").GetProperty("id").GetGuid();
+            var box = layout.GetProperty("boxes").EnumerateArray().Single(b => b.GetProperty("objectId").GetGuid() == shape);
+            Assert.Equal(width, box.GetProperty("bounds").GetProperty("width").GetDouble());
+            var rendered = Png(await Raw("render_screen", new { screenId = authoredScreen, revision = pinned, partStates }));
+            Assert.Equal(rendered, Png(await Raw("simulate_preview", new { screenId = authoredScreen, revision = pinned, includeImage = true, events = new[] { Visual(authored, "SetState", state) } })));
+        }
+        Assert.Equal(pinned, await Revision());
+
+        // The MCP catalog has no insert-component-instance operation. Use the existing
+        // document command for fixture creation; all occurrence queries and states use MCP.
+        var occurrencesScreen = await Screen(page, "Component occurrences", 440, 220);
+        var reusableRoot = await Create(library, "Frame", new { width = 180, height = 70 });
+        var sourceButton = await Create(reusableRoot, "Button", new { width = 150, height = 40 });
+        var reusableDefinition = Guid.NewGuid();
+        await Batch(Operation("reusable", "create_component", new { componentId = reusableDefinition, rootNodeId = reusableRoot, name = "Reusable button container", description = "" }));
+        for (var position = 0; position < 2; position++)
+        {
+            using var inserted = await user.PostAsJsonAsync($"/api/v1/documents/{doc}/commands/insert-component-instance",
+                new { commandId = Guid.NewGuid(), nodeId = Guid.NewGuid(), definitionId = reusableDefinition, parentId = occurrencesScreen, position });
+            Assert.True(inserted.IsSuccessStatusCode, await inserted.Content.ReadAsStringAsync());
+        }
+        pinned = await Revision();
+        var occurrences = (await Sim(occurrencesScreen)).GetProperty("functionalParts").EnumerateArray()
+            .Where(p => p.GetProperty("role").GetString() == "ClickSurface").Select(p => p.GetProperty("nodeId").GetGuid()).ToArray();
+        Assert.Equal(2, occurrences.Length);
+        Assert.DoesNotContain(sourceButton, occurrences);
+        Assert.NotEqual(occurrences[0], occurrences[1]);
+        var occurrenceStates = await Sim(occurrencesScreen, Visual(occurrences[0], "Hover"));
+        Assert.Equal("Hover", Part(occurrenceStates, occurrences[0], "ClickSurface").GetProperty("state").GetString());
+        Assert.Equal("Default", Part(occurrenceStates, occurrences[1], "ClickSurface").GetProperty("state").GetString());
+        Assert.Equal("Default", Part(await Sim(occurrencesScreen), occurrences[0], "ClickSurface").GetProperty("state").GetString());
         Assert.Equal(pinned, await Revision());
     }
 }

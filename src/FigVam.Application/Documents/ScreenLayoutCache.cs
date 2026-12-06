@@ -19,7 +19,7 @@ internal sealed record CalculatedScreenLayout(IReadOnlyList<ScreenLayoutRow> Row
     }
 }
 
-internal sealed record ScreenLayoutCalculation(string Code, CalculatedScreenLayout? Layout = null);
+internal sealed record ScreenLayoutCalculation(string Code, CalculatedScreenLayout? Layout = null, SemanticStateDiagnostic? StateDiagnostic = null);
 
 internal sealed class ScreenLayoutCache
 {
@@ -43,10 +43,7 @@ internal sealed class ScreenLayoutCache
                 TabHeaderStates = Ordered(query.TabHeaderStates),
                 NumericValues = Ordered(query.NumericValues),
                 ControlPartStates = Ordered(query.ControlPartStates),
-                // Duplicate semantic addresses are last-wins, so preserve list order.
-                SemanticPartStates = query.SemanticPartStates is { Count: > 0 } states
-                    ? states.Select(state => state with { State = state.Flags.ToString() }).ToArray()
-                    : null
+                SemanticPartStates = FigVam.Domain.Components.ControlPartStateOverride.CacheStates(query.SemanticPartStates)
             }));
 
         private static IReadOnlyDictionary<Guid, T>? Ordered<T>(IReadOnlyDictionary<Guid, T>? values) =>
@@ -74,7 +71,7 @@ internal sealed class ScreenLayoutCache
                 recency.AddFirst(existing);
                 return Task.FromResult(existing.Value.Calculation);
             }
-            if (pending.TryGetValue(key, out var running)) return running.Task;
+            if (pending.TryGetValue(key, out var running)) return RecheckRejectedAsync(running.Task, calculate);
             if (pending.Count < MaxEntries)
             {
                 completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -116,6 +113,14 @@ internal sealed class ScreenLayoutCache
             }
         }
         return completion.Task;
+    }
+
+    // Canonical keys share successful layouts, not diagnostics tied to the caller's original address.
+    private static async Task<ScreenLayoutCalculation> RecheckRejectedAsync(Task<ScreenLayoutCalculation> running,
+        Func<ScreenLayoutCalculation> calculate)
+    {
+        var result = await running.ConfigureAwait(false);
+        return result.StateDiagnostic is null ? result : calculate();
     }
 
     private static long SerializedSize(CalculatedScreenLayout layout)

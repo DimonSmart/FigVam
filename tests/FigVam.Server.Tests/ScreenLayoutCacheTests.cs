@@ -71,14 +71,16 @@ public sealed class ScreenLayoutCacheTests
         var query = fixture.Query with { Viewport = new(350, 240) };
         var firstKey = Guid.NewGuid();
         var secondKey = Guid.NewGuid();
+        var button = Guid.NewGuid();
+        fixture.Document = DocumentStructureEditor.AddNode(fixture.Document, fixture.Screen, button, "Button");
         ScreenLayoutQuery[] states =
         [
             query with { TabSelections = new Dictionary<Guid, Guid?> { [firstKey] = secondKey } },
             query with { TabHeaderStates = new Dictionary<Guid, ControlVisualState> { [firstKey] = ControlVisualState.Hover } },
             query with { NumericValues = new Dictionary<Guid, double> { [firstKey] = 2, [secondKey] = 3 } },
             query with { ControlPartStates = new Dictionary<Guid, ControlVisualState> { [firstKey] = ControlVisualState.Pressed } },
-            query with { SemanticPartStates = [new(firstKey, "Increment", "Hover")] },
-            query with { SemanticPartStates = [new(firstKey, "Increment", "Pressed")] }
+            query with { SemanticPartStates = [new(button, null, "Hover")] },
+            query with { SemanticPartStates = [new(button, "ClickSurface", "Pressed")] }
         ];
         await fixture.Layout(query);
         foreach (var state in states)
@@ -103,6 +105,38 @@ public sealed class ScreenLayoutCacheTests
         {
             SplitRatios = new Dictionary<Guid, double> { [fixture.Text] = 0.5 }
         })).Code);
+    }
+
+    [Fact]
+    public async Task ButtonAliasesAndEffectiveFlagsReuseTheCacheWithoutChangingTheDocument()
+    {
+        var fixture = new Fixture();
+        var button = Guid.NewGuid();
+        fixture.Document = DocumentStructureEditor.AddNode(fixture.Document, fixture.Screen, button, "Button");
+        var query = fixture.Query with { Viewport = new(800, 600) };
+        var baseline = fixture.Document;
+        var hover = query with { SemanticPartStates = [new(button, null, "Hover, Focused")] };
+        var first = await fixture.Layout(hover);
+        var calls = fixture.Profile.Calls;
+        var equivalent = await fixture.Layout(query with
+        {
+            SemanticPartStates = [new(button, "ClickSurface", "Pressed"), new(button, "ClickSurface", "Focused, Hover")]
+        });
+        Assert.Equal(calls, fixture.Profile.Calls);
+        Assert.Equal(first.RenderNodes!.ToArray(), equivalent.RenderNodes!.ToArray());
+        Assert.Equal(ControlVisualState.Hover | ControlVisualState.Focused,
+            first.RenderNodes!.Single(n => n.Id == button).ButtonState);
+        var reset = await fixture.Layout(query with
+        {
+            ControlPartStates = new Dictionary<Guid, ControlVisualState> { [button] = ControlVisualState.Hover },
+            SemanticPartStates = [new(button, "ClickSurface", "Pressed"), new(button, null, "Default")]
+        });
+        Assert.Equal(ControlVisualState.Default, reset.RenderNodes!.Single(n => n.Id == button).ButtonState);
+        Assert.Null((await fixture.Layout(query)).RenderNodes!.Single(n => n.Id == button).ButtonState);
+        var invalid = await fixture.Read(query with { SemanticPartStates = [new(fixture.Text, null, "Hover")] });
+        Assert.Equal("CONTROL_ROLE_REQUIRED", invalid.Code);
+        Assert.Equal(fixture.Text, invalid.StateDiagnostic!.NodeId);
+        Assert.Same(baseline, fixture.Document);
     }
 
     [Fact]

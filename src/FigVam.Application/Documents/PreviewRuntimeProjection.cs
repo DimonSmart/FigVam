@@ -15,10 +15,12 @@ public sealed class PreviewInteractionException(string code, string message) : I
 public sealed class PreviewRuntimeProjection
 {
     private readonly Dictionary<Guid, NodeStructure> nodes;
-    private readonly PreviewSession session;
+    private readonly PreviewSession? session;
+    private readonly IReadOnlyDictionary<(Guid ControlId, Guid SourceTabId), Guid>? tabAliases;
 
-    private PreviewRuntimeProjection(Dictionary<Guid, NodeStructure> nodes, PreviewSession session)
-        => (this.nodes, this.session) = (nodes, session);
+    private PreviewRuntimeProjection(Dictionary<Guid, NodeStructure> nodes, PreviewSession? session,
+        IReadOnlyDictionary<(Guid ControlId, Guid SourceTabId), Guid>? tabAliases)
+        => (this.nodes, this.session, this.tabAliases) = (nodes, session, tabAliases);
 
     public IEnumerable<NodeStructure> Nodes => nodes.Values;
 
@@ -35,6 +37,12 @@ public sealed class PreviewRuntimeProjection
             diagnostics, session.TabSelections(), numericValues: session.NumericValues(), semanticPartStates: partStates);
         if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
             throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "The active screen exceeds preview expansion limits.");
+        return FromProjected(projected, screenId, session);
+    }
+
+    public static PreviewRuntimeProjection FromProjected(DocumentStructure projected, Guid screenId,
+        PreviewSession? session = null, IReadOnlyDictionary<(Guid ControlId, Guid SourceTabId), Guid>? tabAliases = null)
+    {
         var byId = projected.Nodes.ToDictionary(n => n.Id);
         var nodes = new Dictionary<Guid, NodeStructure>();
         var pending = new Stack<Guid>(projected.Screens.Single(s => s.Id == screenId).ChildIds);
@@ -44,7 +52,7 @@ public sealed class PreviewRuntimeProjection
             if (!nodes.TryAdd(id, node)) continue;
             foreach (var child in node.ChildIds) pending.Push(child);
         }
-        return new(nodes, session);
+        return new(nodes, session, tabAliases);
     }
 
     public NodeStructure RequireControl(Guid id, bool requireEnabled = true)
@@ -55,6 +63,25 @@ public sealed class PreviewRuntimeProjection
             nodes.Values.Any(n => n.NumericPart is { } p && p.ControlId == id && !p.ControlEnabled)))
             throw new PreviewInteractionException("PREVIEW_CONTROL_DISABLED", "The control is disabled.");
         return node;
+    }
+
+    public ControlPartStateOverride ResolveState(ControlPartStateOverride address, bool requireAvailability = true)
+    {
+        if (!address.TryFlags(out var flags))
+            throw new PreviewInteractionException("INVALID_PART_STATE", "Only Default, Hover, Pressed and Focused are supported.");
+        var owner = RequireControl(address.NodeId, false);
+        var kind = owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind;
+        var contract = ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == kind);
+        var role = address.Role ?? contract?.PrimaryVisualRole;
+        if (role is null)
+        {
+            var roles = contract is null ? "none" : string.Join(", ", contract.Parts.Select(p => p.Name));
+            throw new PreviewInteractionException("CONTROL_ROLE_REQUIRED", $"Specify a functional role. Available roles: {roles}.");
+        }
+        if (contract?.Parts.Any(p => p.Name == role) != true)
+            throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", $"The control does not support role '{role}'.");
+        var part = RequirePart(address.NodeId, role, address.TabId, requireAvailability && flags != ControlVisualState.Default);
+        return address with { Role = role, State = flags.ToString(), TabId = part.TabHeader?.TabId };
     }
 
     public NodeStructure RequirePart(Guid id, string role, Guid? tabId = null, bool requireAvailable = true)
@@ -72,7 +99,8 @@ public sealed class PreviewRuntimeProjection
             if (owner.TabControl is null)
                 throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "This control has no Header role.");
             if (tabId is not Guid tab) throw new PreviewInteractionException("TAB_ID_REQUIRED", "Header requires a tab ID.");
-            var resolved = session.ResolveTabId(id, tab);
+            var resolved = session?.ResolveTabId(id, tab) ?? tabAliases?.GetValueOrDefault((id, tab)) ?? tab;
+            if (resolved == Guid.Empty) resolved = tab;
             part = nodes.Values.FirstOrDefault(n => n.TabHeader is { } h && h.ControlId == id && h.TabId == resolved);
             if (part is null)
                 throw new PreviewInteractionException("TAB_NOT_FOUND", "The requested tab header is not present.");
