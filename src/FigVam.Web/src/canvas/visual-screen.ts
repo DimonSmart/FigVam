@@ -66,6 +66,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   const designTabs=new Map<string,string>();
   let lastRevealedSelection:string|null=null;
   const headerStates=new Map<string,number>();
+  let activePreviewNodes:CanvasNode[]=[];
+  const pendingVisual=new Map<string,number>();
+  const visualKey=(id:string,role:string,tabId?:string|null)=>`${id}:${role}:${tabId??''}`;
   const controlPartStates=new Map<string,number>(),numericDrafts=new Map<string,string>();
   const numericOwners=new Set<string>(),numericEditorStates=new Map<string,string>();
   const guid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -269,7 +272,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if (!next) {
       sessionController.close();
       playback = null;
-      draftEpochs.clear();
+      draftEpochs.clear();pendingVisual.clear();activePreviewNodes=[];
       inputValues.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
       resetView(preview);
     }
@@ -549,6 +552,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         const read=reads.get(key);if(!read)throw new Error('Missing screen read');return read;
       }));
       if (!current()) return;
+      if(previewMode)activePreviewNodes=models.at(-1)?.orderedNodes??[];
       if (previewMode && (controlPartStates.size || headerStates.size)) {
         const active = models.at(-1);
         const parts = new Set<string>(), headers = new Set<string>();
@@ -594,7 +598,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
             // Document nodes can replay a typed selection through the existing session.
             // Derived component occurrences have their own transient identity and state.
             if(previewMode){
-              void executePreview(0,{nodeId:id,event:'Click',role:'Header',tabId:tab});
+              void executePreview(0,{nodeId:id,event:'Click',role:'Header',tabId:tab,hasValue:false});
               return;
             }
             const values=designTabs;
@@ -706,7 +710,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
 
   function clearPreviewDrafts() {
     clearSplitPreviewTimer();
-    inputValues.clear();draftEpochs.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
+    inputValues.clear();draftEpochs.clear();pendingVisual.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
 
   function applyPlayback(result:ConfirmedPreviewSession, interaction?:ControlInteraction, submittedEpoch?:number) {
@@ -729,6 +733,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       if(interaction.event==='Change'||interaction.event==='Submit')numericDrafts.delete(interaction.nodeId);
     }
     playback=nextPlayback;
+    reconcileVisualStates(result);
     chrome.patch({canGoBack:playback.canGoBack});
     renderActive();
   }
@@ -764,7 +769,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     } catch(error) {
       if(aborted(error))return;
       if(draftKey&&draftKey!==interaction?.nodeId&&draftEpochs.get(draftKey)===submittedEpoch){inputValues.delete(draftKey);draftEpochs.delete(draftKey);}
-      if(sessionController.confirmed)applyPlayback(sessionController.confirmed,interaction,submittedEpoch);
+      if(sessionController.confirmed)applyPlayback(sessionController.confirmed,interaction?.event==='SetState'?undefined:interaction,submittedEpoch);
       if(interaction&&interaction.event!=='SetState'&&draftEpochs.get(interaction.nodeId)===submittedEpoch){
         inputValues.delete(interaction.nodeId);draftEpochs.delete(interaction.nodeId);numericDrafts.delete(interaction.nodeId);
       }
@@ -772,9 +777,33 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }
   }
 
+  function reconcileVisualStates(result:ConfirmedPreviewSession) {
+    const confirmed=new Map(result.partStates.map(p=>[visualKey(p.nodeId,p.role??'ClickSurface',p.tabId),
+      (p.state.includes('Hover')?1:0)|(p.state.includes('Pressed')?2:0)|(p.state.includes('Focused')?4:0)]));
+    for(const node of activePreviewNodes) {
+      const part=node.numericPart,header=node.tabHeader;
+      if(!part&&!header&&node.kind!=='Button')continue;
+      const owner=part?.controlId??header?.controlId??node.id;
+      const key=visualKey(owner,part?.role??(header?'Header':'ClickSurface'),header?.tabId);
+      if(pendingVisual.has(key))continue;
+      const target=header?headerStates:controlPartStates;
+      const id=part?.stateKey??node.id;
+      const flags=(confirmed.get(key)??0)|((target.get(id)??0)&32);
+      if(flags)target.set(id,flags);else target.delete(id);
+    }
+  }
+
   function setVisualState(nodeId:string,role:string,flags:number,tabId?:string) {
     const value=[...(flags&1?['Hover']:[]),...(flags&2?['Pressed']:[]),...(flags&4?['Focused']:[])].join(', ')||'Default';
-    void executePreview(0,{nodeId,role,tabId,event:'SetState',value,hasValue:true});
+    const key=visualKey(nodeId,role,tabId);
+    const sequence=++draftEpoch;
+    pendingVisual.set(key,sequence);
+    void executePreview(0,{nodeId,role,tabId,event:'SetState',value,hasValue:true}).finally(()=>{
+      if(pendingVisual.get(key)!==sequence)return;
+      pendingVisual.delete(key);
+      const confirmed=sessionController.confirmed;
+      if(confirmed&&isPreview){reconcileVisualStates(confirmed);renderActive();}
+    });
   }
 
   function trigger(nodeId:string,event:number,role?:string,value?:number) {

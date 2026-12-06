@@ -10,6 +10,7 @@ export interface ConfirmedPreviewSession {
   sessionId: string;
   version: number;
   preview: Record<string, unknown>;
+  partStates: Schema['ControlPartStateOverride'][];
 }
 interface Scope {
   documentId: string;
@@ -41,7 +42,8 @@ export class PreviewSessionController {
         preview.documentId !== scope.documentId || Number(preview.revision) !== scope.revision ||
         scope.state && scope.state.sessionId !== sessionId)
       throw new Error('Получен некорректный результат Preview.');
-    return { sessionId, version, preview };
+    const partStates = Array.isArray(result.partStates) ? result.partStates as Schema['ControlPartStateOverride'][] : [];
+    return { sessionId, version, preview, partStates };
   }
 
   open(documentId: string, revision: number, selection: Schema['PreviewSelection']): Promise<ConfirmedPreviewSession> {

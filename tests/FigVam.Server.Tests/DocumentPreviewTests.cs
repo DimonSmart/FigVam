@@ -137,6 +137,36 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task StoreExecutesTenThousandNewActionsWithoutReplayingHistory()
+    {
+        var f = new Fixture();
+        var document = f.Document with { Scenarios = [
+            f.Scenario(f.Screen, f.Node, PreviewEvent.Click, new SetDemoValue(f.Child, "clicked"))
+        ] };
+        var authorization = new Authorization();
+        var reader = new Reader(document);
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new Profile(), new NoRemoteReader()), authorization);
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var started = await store.StartAsync(document.Id, 7, f.Selection, owner);
+        Assert.Equal("OK", started.Code);
+        var state = started.State!;
+        var action = new ControlInteraction(f.Node, "Click");
+        for (var index = 0; index < 10_000; index++)
+        {
+            var result = await store.ExecuteAsync(document.Id, state.SessionId, owner,
+                new(Guid.NewGuid(), state.Version, PreviewSessionOperation.Interact, [action]));
+            Assert.Equal("OK", result.Code);
+            Assert.Single(result.Steps!);
+            state = result.State!;
+        }
+        Assert.Equal(10_000, state.Version);
+        Assert.Equal(1, reader.Reads);
+        Assert.Equal("clicked", state.Preview.Session.Values[f.Child]);
+        Assert.Equal("OK", (await store.CloseAsync(document.Id, state.SessionId, owner)).Code);
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(document.Id, state.SessionId, owner)).Code);
+    }
+
+    [Fact]
     public async Task PresentationChangeRetainsNavigationValuesAndResetUsesNewTheme()
     {
         var f = new Fixture();
