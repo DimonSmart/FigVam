@@ -13,6 +13,8 @@ public static class DocumentChangeImpact
         NodePropertySet property => [property.NodeId],
         NodePropertiesSet properties => [properties.NodeId],
         NodePropertiesRemoved removed => [removed.NodeId],
+        NodeNameSet named => [named.NodeId],
+        NodeSemanticKeySet keyed => [keyed.NodeId],
         BatchApplied batch => ScalarPatchNodes(batch.Patch),
         HistoryCompensated compensation => ScalarPatchNodes(compensation.Patch),
         _ => null
@@ -51,9 +53,11 @@ public static class DocumentChangeImpact
     };
 
     public static IReadOnlyList<CommittedDocumentEvent> Annotate(
-        IReadOnlyList<CommittedDocumentEvent> events, DocumentStateReadResult read)
+        IReadOnlyList<CommittedDocumentEvent> events, DocumentStateReadResult read, DocumentStateReadResult? previous = null)
     {
         if (events.Count == 0) return events;
+        if (events.Count == 1 && previous is not null && StructuralImpact(events[0].Payload, previous, read) is { } structural)
+            return [events[0] with { AffectedScreenIds = structural }];
         // Walk only the suffix whose topology and component definitions are known
         // to be identical to the final read revision. Earlier events remain broad.
         Dictionary<Guid, HashSet<Guid>>? consumers = null;
@@ -141,6 +145,38 @@ public static class DocumentChangeImpact
             result[index] = change with { AffectedScreenIds = affected.Order().ToArray() };
         }
         return result ?? events;
+    }
+
+    public static bool NeedsPreviousState(DocumentEvent payload) => payload is NodeAdded or NodeMoved or NodeDeleted;
+
+    private static IReadOnlyList<Guid>? StructuralImpact(DocumentEvent payload, DocumentStateReadResult previous, DocumentStateReadResult current)
+    {
+        if (previous.State is not { } oldState || current.State is not { } newState ||
+            previous.Model is not { } oldModel || current.Model is not { } newModel) return null;
+        var before = oldState.Document;
+        var after = newState.Document;
+        // A structural edit can also modify reusable definitions or their usage graph.
+        // Keep the recovery path unless this is an ordinary screen-local tree edit.
+        if (before.ComponentDefinitions.Count != 0 || after.ComponentDefinitions.Count != 0 ||
+            before.ComponentInstances.Count != 0 || after.ComponentInstances.Count != 0 ||
+            !DocumentStructuralEquality.Equal(before with { Nodes = after.Nodes, Screens = after.Screens }, after) ||
+            before.Screens.Count != after.Screens.Count) return null;
+        for (var index = 0; index < before.Screens.Count; index++)
+        {
+            var oldScreen = before.Screens[index];
+            var newScreen = after.Screens[index];
+            if (!DocumentStructuralEquality.Equal(oldScreen with { ChildIds = newScreen.ChildIds }, newScreen)) return null;
+        }
+        Guid? oldScreenId = null, newScreenId = null;
+        switch (payload)
+        {
+            case NodeAdded added: newScreenId = FindScreen(newModel, added.NodeId); if (newScreenId is null) return null; break;
+            case NodeDeleted deleted: oldScreenId = FindScreen(oldModel, deleted.NodeId); if (oldScreenId is null) return null; break;
+            case NodeMoved moved: oldScreenId = FindScreen(oldModel, moved.NodeId); newScreenId = FindScreen(newModel, moved.NodeId);
+                if (oldScreenId is null || newScreenId is null) return null; break;
+            default: return null;
+        }
+        return new[] { oldScreenId, newScreenId }.OfType<Guid>().Distinct().Order().ToArray();
     }
 
     private static Dictionary<Guid, HashSet<Guid>>? BuildConsumers(DocumentReadModel model, DocumentStructure document)
