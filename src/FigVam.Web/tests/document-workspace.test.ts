@@ -258,3 +258,55 @@ describe('document workspace lifetime', () => {
     expect(reset).toHaveBeenCalledTimes(3);
   });
 });
+
+describe('incremental confirmed event synchronization', () => {
+  function fixture() {
+    const view = { documentId: 'doc', page: 'page', screen: 'screen', navigationEpoch: 1,
+      selectionSignal: new AbortController().signal, revision: 6, catalogRevision: 6 };
+    const previous = { documentId: 'doc', screen: 'screen', revision: 6, nodes: [], reveal: [] };
+    const snapshot = { ...previous, revision: 7 };
+    const layers = { readSnapshot: vi.fn(async () => snapshot) };
+    const tokens = { read: vi.fn(async () => ({ items: [], selection: null, usages: [] })),
+      readSelectedUsages: vi.fn(async () => ({ selection: null, usages: [] })) };
+    const styles = { read: vi.fn(async () => []) };
+    const api = queries();
+    const applyNodeEdit = vi.fn((revision: number) => { view.revision = revision; });
+    const applyStructure = vi.fn((structure: DocumentStructure) => { view.revision = structure.revision; });
+    const sync = createDocumentSync({ context: () => ({ ...view }), shouldReportFailure: () => false,
+      queries: api, layers, tokens, styles, currentLayers: () => previous, applyNodeEdit, applyStructure,
+      startScreen: vi.fn(), applyScreen: vi.fn() });
+    const signal = new AbortController().signal;
+    const change = (affectedScreenId: string | null) => ({ documentId: 'doc', revision: 7,
+      commandId: 'command-7', type: 'SET_NODE_PROPERTY', affectedScreenId });
+    return { sync, view, signal, change, previous, layers, tokens, styles, api, applyNodeEdit, applyStructure };
+  }
+  it('reuses active layers for an independently changed screen and ignores a duplicate', async () => {
+    const f = fixture();
+    expect(await f.sync.readConfirmedEvents(f.signal, 7, [f.change('other-screen')])).toBe(true);
+    expect(f.layers.readSnapshot).not.toHaveBeenCalled();
+    expect(f.api.readPages).not.toHaveBeenCalled();
+    expect(f.tokens.read).not.toHaveBeenCalled();
+    expect(f.styles.read).not.toHaveBeenCalled();
+    expect(f.applyNodeEdit).toHaveBeenCalledOnce();
+    expect(f.applyNodeEdit.mock.calls[0]?.[0]).toBe(7);
+    expect(await f.sync.readConfirmedEvents(f.signal, 7, [f.change('other-screen')])).toBe(true);
+    expect(f.applyNodeEdit).toHaveBeenCalledOnce();
+  });
+  it('reloads only active layers and usages when the current screen is affected', async () => {
+    const f = fixture();
+    expect(await f.sync.readConfirmedEvents(f.signal, 7, [f.change('screen')])).toBe(true);
+    expect(f.layers.readSnapshot).toHaveBeenCalledOnce();
+    expect(f.tokens.readSelectedUsages).toHaveBeenCalledOnce();
+    expect(f.api.readPages).not.toHaveBeenCalled();
+    expect(f.tokens.read).not.toHaveBeenCalled();
+    expect(f.styles.read).not.toHaveBeenCalled();
+    expect(f.applyNodeEdit).toHaveBeenCalledOnce();
+  });
+  it('falls back to the full pinned read when a shared dependency is not proven independent', async () => {
+    const f = fixture();
+    expect(await f.sync.readConfirmedEvents(f.signal, 7, [f.change(null)])).toBe(true);
+    expect(f.applyStructure).toHaveBeenCalledOnce();
+    expect(f.applyNodeEdit).not.toHaveBeenCalled();
+    expect(f.api.readPages).toHaveBeenCalledOnce();
+  });
+});
