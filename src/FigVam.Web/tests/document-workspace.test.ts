@@ -1,5 +1,6 @@
+import { createSessionLifecycle } from '../src/core/session';
 import { describe, expect, it, vi } from 'vitest';
-import { createDocumentRevisionState, readDocumentStructure, type DocumentStructure } from '../src/app/document-workspace';
+import { createDocumentRevisionState, createDocumentWorkspace, readDocumentStructure, type DocumentStructure } from '../src/app/document-workspace';
 import { createDocumentSync } from '../src/app/document-sync';
 import { createWorkspaceSelection } from '../src/app/workspace-selection';
 import type { createDocumentQueries } from '../src/api/document-queries';
@@ -222,5 +223,38 @@ describe('document synchronization', () => {
     view.catalogRevision = 6;
     await sync.readPages(signal, 0, 7);
     expect(applyStructure).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('document workspace lifetime', () => {
+  it('invalidates the previous context on reopening the same id, but not on screen navigation', () => {
+    const session = createSessionLifecycle();
+    session.setToken('token');
+    const reset = vi.fn();
+    const workspace = createDocumentWorkspace(session, reset);
+    expect(workspace.phase).toBe('Closed');
+    workspace.transition('doc');
+    const first = workspace.signal;
+    expect(workspace.phase).toBe('Opening');
+    workspace.revisions.confirmStructure(7);
+    workspace.markReady();
+    workspace.selection.selectScreen('screen');
+    expect(first.aborted).toBe(false);
+    expect(workspace.phase).toBe('Ready');
+    workspace.markRecovering();
+    expect(workspace.phase).toBe('Recovering');
+    workspace.markReady();
+    expect(workspace.phase).toBe('Ready');
+    workspace.transition('doc');
+    expect(first.aborted).toBe(true);
+    expect(workspace.revisions.revision).toBeNull();
+    expect(workspace.selection.selectedScreen).toBeNull();
+    expect(session.token).toBe('token');
+    const second = workspace.signal;
+    workspace.transition(null);
+    expect(second.aborted).toBe(true);
+    expect(workspace.documentId).toBeNull();
+    expect(workspace.phase).toBe('Closed');
+    expect(reset).toHaveBeenCalledTimes(3);
   });
 });

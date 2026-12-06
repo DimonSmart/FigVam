@@ -1,3 +1,5 @@
+import type { SessionLifecycle } from '../core/session';
+import { createWorkspaceSelection } from './workspace-selection';
 import type { PageItem, ScreenItem, createDocumentQueries } from '../api/document-queries';
 
 type Queries = ReturnType<typeof createDocumentQueries>;
@@ -40,5 +42,44 @@ export function createDocumentRevisionState() {
     },
     confirmNodeEdit(next: number) { if (revision === null || next >= revision) revision = next; },
     reset() { revision = catalogRevision = null; },
+  };
+}
+
+export type WorkspacePhase = 'Closed' | 'Opening' | 'Ready' | 'Recovering' | 'Closing';
+
+/** The document lifetime is distinct from the authentication and screen lifetimes.
+ * A transition always invalidates the previous navigation signal, even for the same id.
+ * View/resource cleanup is registered once by the application composition root. */
+export function createDocumentWorkspace(
+  session: Pick<SessionLifecycle, 'advanceNavigation' | 'navigationSignal'>,
+  resetViews: () => void,
+) {
+  let documentId: string | null = null;
+  let phase: WorkspacePhase = 'Closed';
+  const revisions = createDocumentRevisionState();
+  const selection = createWorkspaceSelection();
+
+  function transition(next: string | null) {
+    phase = 'Closing';
+    session.advanceNavigation();
+    documentId = next;
+    revisions.reset();
+    selection.reset();
+    phase = next === null ? 'Closed' : 'Opening';
+    resetViews();
+  }
+
+  return {
+    get documentId() { return documentId; },
+    get phase() { return phase; },
+    get signal() { return session.navigationSignal; },
+    revisions, selection, transition,
+    markReady() {
+      if (documentId !== null && revisions.revision !== null &&
+          (phase === 'Opening' || phase === 'Recovering')) phase = 'Ready';
+    },
+    markRecovering() {
+      if (phase === 'Ready') phase = 'Recovering';
+    },
   };
 }
