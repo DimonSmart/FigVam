@@ -199,3 +199,47 @@ jobs:
           & $aspire --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./tests/FigVam.Ui.Tests/aspire-tunnel-smoke.ps1 -AspireExecutable $aspire
+
+  preview-benchmark:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --global npm@11
+      - name: Measure original revision on the identical fixture
+        shell: pwsh
+        run: |
+          $baseline = Join-Path $env:RUNNER_TEMP 'figvam-baseline'
+          git worktree add --detach $baseline bd6b1cc58420b8579663b6911986d9544f599b7a
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item tests/FigVam.Server.Tests/PreviewInteractionBenchmark.cs "$baseline/tests/FigVam.Server.Tests/"
+          $env:FIGVAM_PREVIEW_BENCHMARK = '1'
+          $env:FIGVAM_PREVIEW_BENCHMARK_OUTPUT = Join-Path $env:GITHUB_WORKSPACE 'preview-baseline.json'
+          Push-Location $baseline
+          dotnet test tests/FigVam.Server.Tests -c Release -p:DefineConstants=PREVIEW_BASELINE --filter FullyQualifiedName~PreviewInteractionBenchmark --logger "console;verbosity=detailed"
+          $result = $LASTEXITCODE
+          Pop-Location
+          if ($result -ne 0) { exit $result }
+      - name: Measure incremental implementation
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $env:FIGVAM_PREVIEW_BENCHMARK = '1'
+          $env:FIGVAM_PREVIEW_BENCHMARK_OUTPUT = Join-Path $env:GITHUB_WORKSPACE 'preview-candidate.json'
+          dotnet test tests/FigVam.Server.Tests -c Release --filter FullyQualifiedName~PreviewInteractionBenchmark --logger "console;verbosity=detailed"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: preview-benchmark
+          path: |
+            preview-baseline.json
+            preview-candidate.json

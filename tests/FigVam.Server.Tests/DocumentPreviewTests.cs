@@ -136,6 +136,38 @@ public sealed class DocumentPreviewTests
         Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(document.Id, id, owner)).Code);
     }
 
+    private sealed class ManualPreviewClock : TimeProvider
+    {
+        private DateTimeOffset now = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => now;
+        public void Advance(TimeSpan delta) => now += delta;
+    }
+
+    [Fact]
+    public async Task IdleSessionsExpireAndCapacityEvictionDoesNotTouchTheDocument()
+    {
+        var f = new Fixture();
+        var authorization = new Authorization();
+        var reader = new Reader(f.Document);
+        var clock = new ManualPreviewClock();
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new Profile(), new NoRemoteReader()),
+            authorization, clock, TimeSpan.FromMinutes(5));
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var ids = new List<Guid>();
+        for (var index = 0; index < 5; index++)
+        {
+            var started = await store.StartAsync(f.Document.Id, 7, f.Selection, owner);
+            Assert.Equal("OK", started.Code);
+            ids.Add(started.State!.SessionId);
+            clock.Advance(TimeSpan.FromSeconds(1));
+        }
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(f.Document.Id, ids[0], owner)).Code);
+        Assert.Equal("OK", (await store.GetAsync(f.Document.Id, ids[^1], owner)).Code);
+        clock.Advance(TimeSpan.FromMinutes(6));
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(f.Document.Id, ids[^1], owner)).Code);
+        Assert.Equal(5, reader.Reads);
+    }
+
     [Fact]
     public async Task StoreExecutesTenThousandNewActionsWithoutReplayingHistory()
     {
