@@ -1,6 +1,8 @@
 name: Frontend comparison
 on:
   workflow_dispatch:
+  push:
+    branches: ['verify/incremental-workspace-benchmark']
 permissions:
   contents: read
 concurrency:
@@ -21,7 +23,7 @@ jobs:
       - run: npm install --global npm@11
       - name: Checkout reference revision
         env:
-          BASELINE_SHA: ${{ github.event.pull_request.base.sha || '3175ca59599861f290bfffdac70af44cd905ba5b' }}
+          BASELINE_SHA: ${{ github.event.pull_request.base.sha || '1da0fd65be9b67a7215a0901a7c6a969b326f43e' }}
         run: |
           git fetch origin $env:BASELINE_SHA
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
