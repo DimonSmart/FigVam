@@ -62,6 +62,63 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task InteractionEnginePreservesReplayAndSeparatesVisualStateFromScenarios()
+    {
+        var screen = Guid.NewGuid();
+        var button = Guid.NewGuid();
+        var input = Guid.NewGuid();
+        var document = new DocumentStructure(Guid.NewGuid(), [], [new(screen, [], new(800, 600))], []);
+        document = DocumentStructureEditor.AddNode(document, screen, button, "Button");
+        document = DocumentStructureEditor.AddNode(document, screen, input, "TextInput");
+        document = document with { Scenarios = [
+            new(Guid.NewGuid(), screen, button, PreviewEvent.Click, [new SetDemoValue(input, "clicked")]),
+            new(Guid.NewGuid(), screen, button, PreviewEvent.Hover, [new SetDemoValue(input, "hovered")])
+        ] };
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(document), new VisualNodeProfile(), new NoRemoteReader());
+        var selection = new PreviewSelection(screen, null, null, TokenTheme.Light, new(800, 600));
+        var preview = (await factory.CreateAsync(document.Id, 7, selection, new("viewer"))).Preview!;
+        var visual = ControlInteractionEngine.Execute(preview, new(button, "Hover"));
+        Assert.Empty(visual.Scenarios);
+        Assert.Empty(visual.Session.Values);
+        Assert.Equal("ClickSurface", Assert.Single(visual.PartStates).Role);
+        var clicked = ControlInteractionEngine.Execute(preview, new(button, "Click", Role: "ClickSurface"), visual.PartStates);
+        Assert.Single(clicked.Scenarios);
+        Assert.Equal("clicked", clicked.Session.Values[input]);
+        var replay = await factory.ReplayAsync(document.Id, 7, selection, [new(button, PreviewEvent.Click)], new("viewer"));
+        Assert.Equal(clicked.Session.Values[input], replay.Preview!.Session.Values[input]);
+        var hoverReplay = ControlInteractionEngine.ExecuteReplay(preview, new(button, PreviewEvent.Hover));
+        Assert.Equal("hovered", hoverReplay.Session.Values[input]);
+        Assert.Throws<PreviewInteractionException>(() => ControlInteractionEngine.Execute(preview,
+            new(button, "SetState", "Disabled"), visual.PartStates));
+        Assert.Single(visual.PartStates);
+        Assert.Empty(preview.Session.Values);
+    }
+
+    [Fact]
+    public async Task BackHistoryIsBoundedWithoutLimitingInteractions()
+    {
+        var f = new Fixture();
+        var document = f.Document with { Scenarios = [
+            f.Scenario(f.Screen, f.Node, PreviewEvent.Click, new SetDemoValue(f.Child, "clicked"))
+        ] };
+        var start = (await f.Create(document)).Preview!.Session;
+        var current = start;
+        for (var index = 0; index < 10_000; index++)
+            current = current.Trigger(f.Node, PreviewEvent.Click);
+        Assert.Equal("clicked", current.Values[f.Child]);
+        var count = 0;
+        while (current.CanGoBack)
+        {
+            current = current.Back();
+            count++;
+        }
+        Assert.Equal(256, count);
+        Assert.Empty(current.Reset().Values);
+        Assert.False(current.RestartFlow().CanGoBack);
+        Assert.Empty(start.Values);
+    }
+
+    [Fact]
     public async Task TabInstancesReplayLocalScenariosAndDoNotShareSelection()
     {
         var library = Guid.NewGuid(); var screen = Guid.NewGuid(); var page = Guid.NewGuid();

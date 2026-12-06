@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using FigVam.Application.Connectors;
 using FigVam.Domain.Documents;
+using FigVam.Domain.Components;
 
 namespace FigVam.Application.Documents;
 

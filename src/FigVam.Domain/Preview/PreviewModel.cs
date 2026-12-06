@@ -359,7 +359,10 @@ public sealed class PreviewSession
     public PreviewSession Back() => history.Count == 0 ? this : new(definition, initial, history[^1], history.Take(history.Count - 1).ToArray());
     public PreviewSession Reset() => new(definition, initial, initial, []);
     public PreviewSession RestartFlow() => Reset();
-    private PreviewSession Commit(Snapshot next) => new(definition, initial, next, [.. history, current]);
+    // Bound the retained demonstration Back history independently of interaction count.
+    private const int MaxBackEntries = 256;
+    private PreviewSession Commit(Snapshot next) => new(definition, initial, next,
+        [.. history.Skip(Math.Max(0, history.Count - MaxBackEntries + 1)), current]);
     private Snapshot Apply(Snapshot state, PreviewAction action) => action switch
     {
         Navigate a => state with { Selection = state.Selection with { ScreenId = a.ScreenId, VariantId = a.ScreenId == state.Selection.ScreenId ? state.Selection.VariantId : null }, Overlays = Array.AsReadOnly(Array.Empty<Guid>()) },

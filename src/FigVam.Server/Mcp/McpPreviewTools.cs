@@ -166,9 +166,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
 
     private static string[] AvailableActions(string role, bool enabled) => enabled ? ActionsForRole(role) : ["Default"];
 
-    internal static string[] ActionsForRole(string role) => role == "ValueEditor"
-        ? ["Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState"]
-        : ["Click", "Hover", "Pressed", "Focused", "Default", "SetState"];
+    internal static string[] ActionsForRole(string role) => ControlTemplateContracts.ActionsForRole(role);
 
     private static string RenderMessage(string code) => code switch
     {

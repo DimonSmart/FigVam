@@ -57,6 +57,14 @@ public static class ControlTemplateContracts
     public static IReadOnlyList<ControlTemplateContract> FullControls { get; } = [NumericInput, Button];
     public static IReadOnlyList<ControlTemplateContract> All { get; } = [NumericInput, TabHeader, Button];
 
+    public static string[] ActionsForRole(string role)
+    {
+        if (!All.Any(contract => contract.Parts.Any(part => part.Name == role))) return [];
+        return role == "ValueEditor"
+            ? ["Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState"]
+            : ["Click", "Hover", "Pressed", "Focused", "Default", "SetState"];
+    }
+
     // The map uses source node IDs within the ordinary component definition.
     // In a part template only the selected role must be present.
     public static IReadOnlyList<ComponentDiagnostic> ValidateRoles(ControlTemplateContract contract,
