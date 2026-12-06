@@ -1,0 +1,6 @@
+large 05 Изменение общего вложенного компонента
+HTTP ERROR BODY http://127.0.0.1:52347/api/v1/documents/886fd097-dfa1-d2fd-61f5-8befbb5d6bff/preview/sessions {"type":"urn:figvam:error:preview_session_memory_limit","title":"PREVIEW_SESSION_MEMORY_LIMIT","status":400,"code":"PREVIEW_SESSION_MEMORY_LIMIT","detail":"The server could not complete the operation.","nodeId":null,"property":null,"diagnostics":null}
+Error: HTTP errors during component edit: [{"method":"POST","path":"/api/v1/documents/886fd097-dfa1-d2fd-61f5-8befbb5d6bff/preview/sessions","query":{},"requestBodyBytes":161,"startedAt":1796599901648.252,"status":400,"responseAt":1796599905005.117,"diskCache":false,"sse":false,"finishedAt":1796599905004.697,"receivedBytes":419}]
+    at componentOperation (C:\Private\FigVam\tests\FigVam.Ui.Tests\run-synchronization-benchmark.js:159:28)
+    at async runSeries (C:\Private\FigVam\tests\FigVam.Ui.Tests\run-synchronization-benchmark.js:245:13)
+    at async main (C:\Private\FigVam\tests\FigVam.Ui.Tests\run-synchronization-benchmark.js:391:15)

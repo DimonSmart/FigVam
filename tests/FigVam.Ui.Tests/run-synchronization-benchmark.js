@@ -16,7 +16,8 @@ const scenarios = {
   '01': 'Изменение свойства элемента активного экрана',
   '02': 'Изменение независимого неактивного экрана',
   '03': 'Серия команд через MCP',
-  '04': 'Атомарный пакет через MCP'
+  '04': 'Атомарный пакет через MCP',
+  '05': 'Изменение общего вложенного компонента'
 };
 const documentRoute = /^\/api\/v1\/documents\/[^/]+/;
 const catalogRoute = /^\/(pages|assets|tokens|styles|components|datasets|scenarios|versions)$|^\/pages\/[^/]+\/screens$|^\/screens\/[^/]+\/variants$/;
@@ -142,6 +143,28 @@ async function batchOperation(mcp, first, second, active, inactive, revision, va
   };
 }
 
+async function componentOperation(mcp, first, second, active, inactive, componentNodeId, revision, value, timeout) {
+  const [firstLayouts, secondLayouts] = await Promise.all([
+    arm(first, active, revision, active.name, null, value),
+    arm(second, inactive, revision, inactive.name)
+  ]);
+  const command = await mcp.command('set_node_properties',
+    { nodeId: componentNodeId, properties: { text: value }, expectedRevision: revision - 1 }, revision);
+  const [firstDisplay, secondDisplay] = await Promise.all([waitForDisplay(first, timeout), waitForDisplay(second, timeout)]);
+  const readyAt = Math.max(firstDisplay.readyAt, secondDisplay.readyAt);
+  const [firstTraffic, secondTraffic] = await Promise.all([
+    finish(first, firstDisplay, firstLayouts, readyAt, timeout), finish(second, secondDisplay, secondLayouts, readyAt, timeout)
+  ]);
+  const errors = [...firstTraffic.requests, ...secondTraffic.requests].filter(request => request.status >= 400);
+  if (errors.length) throw new Error('HTTP errors during component edit: ' + JSON.stringify(errors));
+  return { revision, text: value, acknowledgedAt: command.acknowledgedAt, readyAt,
+    latencyMs: Math.max(0, readyAt - command.acknowledgedAt), signedLatencyMs: readyAt - command.acknowledgedAt,
+    seriesToDisplayMs: readyAt - command.startedAt,
+    mcp: { commands: [command], httpRequests: 1, requestBodyBytes: command.requestBodyBytes, responseBodyBytes: command.responseBodyBytes },
+    firstObserver: measureMcpObserver(firstTraffic, active, [command]),
+    secondObserver: measureMcpObserver(secondTraffic, inactive, [command]) };
+}
+
 async function operation(writer, observer, active, target, revision, text, timeout) {
   const [writerLayouts, observerLayouts] = await Promise.all([
     arm(writer, target, revision, text),
@@ -202,10 +225,14 @@ async function runSeries(browser, options, fixture, series, checkpoint) {
     if (series.scenario !== '01') observer = await openClient(browser, server, bearer, fixture, options.timeoutMs, series.scenario === '04');
     await selectProbe(writer, target, target.name, options.timeoutMs);
     let mcp;
-    if (['03', '04'].includes(series.scenario)) {
+    if (['03', '04', '05'].includes(series.scenario)) {
       await selectProbe(observer, inactive, inactive.name, options.timeoutMs);
       mcp = await openMcp(writer.page, server, options.timeoutMs);
       series.mcp = { protocolVersion: mcp.protocolVersion, initializeContentType: mcp.initializeContentType };
+      if (series.scenario === '05') {
+        await writer.page.getByRole('button', { name: 'Preview', exact: true }).click();
+        await writer.page.locator('#preview-viewport').getByText('In review', { exact: true }).first().waitFor();
+      }
     }
     const demo = createDemo(writer.page, options.warmups + options.iterations, { enabled: options.demo });
     for (let index = 0; index < options.warmups + options.iterations; index++) {
@@ -214,7 +241,9 @@ async function runSeries(browser, options, fixture, series, checkpoint) {
       await demo.step(series.name, fixture.identity.shape.name + ' · ' + (index + 1));
       const value = 'Synchronization ' + String(index + 1).padStart(3, '0');
       const sample = mcp
-        ? await (series.scenario === '04' ? batchOperation : mcpOperation)(mcp, writer, observer, active, inactive, revision, value, options.timeoutMs)
+        ? series.scenario === '05'
+          ? await componentOperation(mcp, writer, observer, active, inactive, fixture.structure.synchronization.componentTextNodeId, revision, value, options.timeoutMs)
+          : await (series.scenario === '04' ? batchOperation : mcpOperation)(mcp, writer, observer, active, inactive, revision, value, options.timeoutMs)
         : await operation(writer, observer, active, target, revision, value, options.timeoutMs);
       series.samples.push({ phase, ...sample });
       series.summary = summarizeSeries(series);
@@ -231,7 +260,7 @@ async function runSeries(browser, options, fixture, series, checkpoint) {
 function summarizeSeries(series) {
   const samples = series.samples.filter(sample => sample.phase === 'measurement');
   const stats = (client, metric) => summarize(samples.map(sample => sample[client]?.[metric]));
-  if (['03', '04'].includes(series.scenario)) {
+  if (['03', '04', '05'].includes(series.scenario)) {
     const observerStats = observer => ({
       httpRequests: stats(observer, 'httpRequests'),
       responseTransferBytes: stats(observer, 'responseTransferBytes'),
@@ -286,7 +315,7 @@ function targets(fixture) {
 async function main() {
   const { values } = parseArgs({ options: {
     fixture: { type: 'string', multiple: true }, server: { type: 'string' }, revision: { type: 'string' },
-    output: { type: 'string' }, scenarios: { type: 'string', default: '01,02,03,04' },
+    output: { type: 'string' }, scenarios: { type: 'string', default: '01,02,03,04,05' },
     iterations: { type: 'string', default: '20' }, warmups: { type: 'string', default: '3' },
     'timeout-ms': { type: 'string', default: '15000' }, smoke: { type: 'boolean' }, demo: { type: 'boolean' }
   } });
@@ -380,3 +409,4 @@ main().catch(error => {
   console.error(error);
   process.exitCode = 1;
 });
+

@@ -39,7 +39,7 @@ function installSynchronizationObserver({ observeEvents }) {
   function observe() {
     requestAnimationFrame(observe);
     if (!step || step.readyAt) return;
-    const { target, revision, text, renamedScreen } = step;
+    const { target, revision, text, renamedScreen, previewText } = step;
     const wrapper = pick(target);
     const surface = wrapper?.querySelector(':scope > .visual-surface');
     const row = document.querySelector('#layers [role=treeitem][data-id="' + target.probeNodeId + '"]');
@@ -49,12 +49,16 @@ function installSynchronizationObserver({ observeEvents }) {
     const visible = element => element?.checkVisibility({ checkVisibilityCSS: true });
     const renamed = renamedScreen && document.querySelector('#screens [data-screen-id="' + renamedScreen.id + '"]');
     const nameReady = !renamedScreen || (visible(renamed) && renamed.textContent.includes(renamedScreen.name));
-    const ready = selection && nameReady && status?.endsWith('ревизия ' + revision) &&
+    const preview = document.querySelector('#preview-viewport');
+    const previewReady = !previewText || (visible(preview) && [...preview.querySelectorAll('.visual-surface')].some(element =>
+      visible(element) && element.textContent.trim() === previewText) &&
+      document.querySelector('#preview-render-status')?.textContent === '');
+    const ready = selection && nameReady && previewReady && status?.endsWith('ревизия ' + revision) &&
       visible(surface) && surface.textContent.trim() === text && visible(row) &&
       row.getAttribute('aria-selected') === 'true' && field?.value === text && !field.disabled &&
       !wrapper.closest('[inert], [data-editor-locked]');
     const rect = ready ? surface.getBoundingClientRect() : null;
-    const hit = rect && document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    const hit = previewText ? surface : rect && document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
     step.frames = hit && surface.contains(hit) ? step.frames + 1 : 0;
     if (step.frames === 2) step.readyAt = performance.timeOrigin + performance.now();
   }
@@ -179,9 +183,9 @@ async function browserLayoutCount(client) {
   return metrics.find(metric => metric.name === 'LayoutCount')?.value ?? null;
 }
 
-async function arm(client, target, revision, text, renamedScreen) {
+async function arm(client, target, revision, text, renamedScreen, previewText) {
   const layouts = await browserLayoutCount(client);
-  await client.page.evaluate(config => window.synchronizationBenchmark.arm(config), { target, revision, text, renamedScreen });
+  await client.page.evaluate(config => window.synchronizationBenchmark.arm(config), { target, revision, text, renamedScreen, previewText });
   client.network.start();
   return layouts;
 }
