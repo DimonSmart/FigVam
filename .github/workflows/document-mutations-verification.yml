@@ -9,6 +9,7 @@ permissions:
   contents: read
 jobs:
   benchmark:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -29,6 +30,7 @@ jobs:
           path: |
             candidate.json
   regression:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -49,3 +51,17 @@ jobs:
         with:
           name: mutation-test-results
           path: TestResults
+  mutation-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --global npm@11
+      - run: dotnet restore tests/FigVam.Server.Tests --locked-mode
+      - run: dotnet test tests/FigVam.Server.Tests --no-restore --filter "FullyQualifiedName~DocumentMutationPerformanceTests|FullyQualifiedName~DocumentStateCacheTests|FullyQualifiedName~DocumentCommandHistoryTests|FullyQualifiedName~NodePropertyTests" --logger "console;verbosity=normal" --blame-hang --blame-hang-timeout 60s
