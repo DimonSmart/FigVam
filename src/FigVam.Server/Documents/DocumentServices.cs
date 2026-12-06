@@ -40,6 +40,7 @@ public static class DocumentServices
         builder.Services.AddSingleton<IDocumentScenarioQueries, DocumentScenarioQueries>();
         builder.Services.AddSingleton<IScenarioCapabilitiesQuery, ScenarioCapabilitiesQuery>();
         builder.Services.AddSingleton<IDocumentPreviewFactory, DocumentPreviewFactory>();
+        builder.Services.AddSingleton<PreviewSessionStore>();
         builder.Services.AddSingleton<IDocumentScreenVariantQueries, DocumentScreenVariantQueries>();
         builder.Services.AddSingleton<IDocumentScreenVariantDiff, DocumentScreenVariantDiff>();
         builder.Services.AddSingleton<IDocumentRepeaterQueries, DocumentRepeaterQueries>();

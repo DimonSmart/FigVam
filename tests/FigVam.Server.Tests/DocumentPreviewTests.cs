@@ -62,6 +62,186 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task InteractionEnginePreservesReplayAndSeparatesVisualStateFromScenarios()
+    {
+        var screen = Guid.NewGuid();
+        var button = Guid.NewGuid();
+        var input = Guid.NewGuid();
+        var document = new DocumentStructure(Guid.NewGuid(), [], [new(screen, [], new(800, 600))], []);
+        document = DocumentStructureEditor.AddNode(document, screen, button, "Button");
+        document = DocumentStructureEditor.AddNode(document, screen, input, "TextInput");
+        document = document with { Scenarios = [
+            new(Guid.NewGuid(), screen, button, PreviewEvent.Click, [new SetDemoValue(input, "clicked")])
+        ] };
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(document), new VisualNodeProfile(), new NoRemoteReader());
+        var selection = new PreviewSelection(screen, null, null, TokenTheme.Light, new(800, 600));
+        var preview = (await factory.CreateAsync(document.Id, 7, selection, new("viewer"))).Preview!;
+        var visual = ControlInteractionEngine.Execute(preview, new(button, "Hover"));
+        Assert.Empty(visual.Scenarios);
+        Assert.Empty(visual.Session.Values);
+        Assert.Equal("ClickSurface", Assert.Single(visual.PartStates).Role);
+        var clicked = ControlInteractionEngine.Execute(preview, new(button, "Click", Role: "ClickSurface"), visual.PartStates);
+        Assert.Single(clicked.Scenarios);
+        Assert.Equal("clicked", clicked.Session.Values[input]);
+        var replay = await factory.ReplayAsync(document.Id, 7, selection, [new(button, PreviewEvent.Click)], new("viewer"));
+        Assert.Equal(clicked.Session.Values[input], replay.Preview!.Session.Values[input]);
+        var f = new Fixture();
+        var legacy = (await f.Create(f.Document with { Scenarios = [
+            f.Scenario(f.Screen, f.Node, PreviewEvent.Hover, new SetDemoValue(f.Child, "hovered"))
+        ] })).Preview!;
+        var hoverReplay = ControlInteractionEngine.ExecuteReplay(legacy, new(f.Node, PreviewEvent.Hover));
+        Assert.Equal("hovered", hoverReplay.Session.Values[f.Child]);
+        Assert.Throws<PreviewInteractionException>(() => ControlInteractionEngine.Execute(preview,
+            new(button, "SetState", "Disabled"), visual.PartStates));
+        Assert.Single(visual.PartStates);
+        Assert.Empty(preview.Session.Values);
+    }
+
+    [Fact]
+    public async Task IncrementalStoreRejectsStaleAndForeignOperationsAndReplaysConfirmedRetry()
+    {
+        var f = new Fixture();
+        var document = f.Document with { Scenarios = [
+            f.Scenario(f.Screen, f.Node, PreviewEvent.Click, new SetDemoValue(f.Child, "clicked"), new Navigate(f.Other))
+        ] };
+        var authorization = new Authorization();
+        var reader = new Reader(document);
+        var factory = new DocumentPreviewFactory(authorization, reader, new Profile(), new NoRemoteReader());
+        using var store = new PreviewSessionStore(factory, authorization);
+        var owner = new PreviewSessionOwner(new("viewer"), Guid.NewGuid());
+        var started = await store.StartAsync(document.Id, 7, f.Selection, owner);
+        Assert.Equal("OK", started.Code);
+        var id = started.State!.SessionId;
+        var command = new PreviewSessionCommand(Guid.NewGuid(), 0, PreviewSessionOperation.Interact,
+            [new(f.Node, "Click")]);
+        var first = await store.ExecuteAsync(document.Id, id, owner, command);
+        Assert.Equal("OK", first.Code);
+        Assert.Equal(1, first.State!.Version);
+        Assert.Equal(f.Other, first.State.Preview.Session.Selection.ScreenId);
+        Assert.Single(first.Steps!);
+        var retried = await store.ExecuteAsync(document.Id, id, owner, command);
+        Assert.Same(first, retried);
+        Assert.Equal("PREVIEW_OPERATION_CONFLICT", (await store.ExecuteAsync(document.Id, id, owner,
+            command with { Operation = PreviewSessionOperation.Reset, Interactions = null })).Code);
+        Assert.Equal("PREVIEW_VERSION_CONFLICT", (await store.ExecuteAsync(document.Id, id, owner,
+            command with { OperationId = Guid.NewGuid() })).Code);
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(document.Id, id,
+            owner with { Scope = Guid.NewGuid() })).Code);
+        Assert.Equal("FORBIDDEN", (await store.GetAsync(document.Id, id, new(new("outsider")))).Code);
+        var back = await store.ExecuteAsync(document.Id, id, owner, new(Guid.NewGuid(), 1, PreviewSessionOperation.Back));
+        Assert.Equal(f.Selection, back.State!.Preview.Session.Selection);
+        Assert.Empty(back.State.Preview.Session.Values);
+        Assert.Equal(1, reader.Reads);
+        Assert.Equal("OK", (await store.CloseAsync(document.Id, id, owner)).Code);
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(document.Id, id, owner)).Code);
+    }
+
+    private sealed class ManualPreviewClock : TimeProvider
+    {
+        private DateTimeOffset now = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => now;
+        public void Advance(TimeSpan delta) => now += delta;
+    }
+
+    [Fact]
+    public async Task IdleSessionsExpireAndCapacityEvictionDoesNotTouchTheDocument()
+    {
+        var f = new Fixture();
+        var authorization = new Authorization();
+        var reader = new Reader(f.Document);
+        var clock = new ManualPreviewClock();
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new Profile(), new NoRemoteReader()),
+            authorization, clock, TimeSpan.FromMinutes(5));
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var ids = new List<Guid>();
+        for (var index = 0; index < 5; index++)
+        {
+            var started = await store.StartAsync(f.Document.Id, 7, f.Selection, owner);
+            Assert.Equal("OK", started.Code);
+            ids.Add(started.State!.SessionId);
+            clock.Advance(TimeSpan.FromSeconds(1));
+        }
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(f.Document.Id, ids[0], owner)).Code);
+        Assert.Equal("OK", (await store.GetAsync(f.Document.Id, ids[^1], owner)).Code);
+        clock.Advance(TimeSpan.FromMinutes(6));
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(f.Document.Id, ids[^1], owner)).Code);
+        Assert.Equal(5, reader.Reads);
+    }
+
+    [Fact]
+    public async Task StoreExecutesTenThousandNewActionsWithoutReplayingHistory()
+    {
+        var f = new Fixture();
+        var document = f.Document with { Scenarios = [
+            f.Scenario(f.Screen, f.Node, PreviewEvent.Click, new SetDemoValue(f.Child, "clicked"))
+        ] };
+        var authorization = new Authorization();
+        var reader = new Reader(document);
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new Profile(), new NoRemoteReader()), authorization);
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var started = await store.StartAsync(document.Id, 7, f.Selection, owner);
+        Assert.Equal("OK", started.Code);
+        var state = started.State!;
+        var action = new ControlInteraction(f.Node, "Click");
+        for (var index = 0; index < 10_000; index++)
+        {
+            var result = await store.ExecuteAsync(document.Id, state.SessionId, owner,
+                new(Guid.NewGuid(), state.Version, PreviewSessionOperation.Interact, [action]));
+            Assert.Equal("OK", result.Code);
+            Assert.Single(result.Steps!);
+            state = result.State!;
+        }
+        Assert.Equal(10_000, state.Version);
+        Assert.Equal(1, reader.Reads);
+        Assert.Equal("clicked", state.Preview.Session.Values[f.Child]);
+        Assert.Equal("OK", (await store.CloseAsync(document.Id, state.SessionId, owner)).Code);
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(document.Id, state.SessionId, owner)).Code);
+    }
+
+    [Fact]
+    public async Task PresentationChangeRetainsNavigationValuesAndResetUsesNewTheme()
+    {
+        var f = new Fixture();
+        var document = f.Document with { Scenarios = [
+            f.Scenario(f.Screen, f.Node, PreviewEvent.Click, new SetDemoValue(f.Child, "clicked"), new Navigate(f.Other))
+        ] };
+        var session = (await f.Create(document)).Preview!.Session.Trigger(f.Node, PreviewEvent.Click);
+        var viewport = new PreviewViewport(420, 300);
+        var changed = session.WithPresentation(TokenTheme.Light, viewport);
+        Assert.Equal(f.Other, changed.Selection.ScreenId);
+        Assert.Equal("clicked", changed.Values[f.Child]);
+        Assert.Equal(viewport, changed.Selection.Viewport);
+        Assert.Equal(TokenTheme.Light, changed.Back().Selection.Theme);
+        Assert.Equal(f.Screen, changed.Back().Selection.ScreenId);
+        Assert.Equal(viewport, changed.Reset().Selection.Viewport);
+        Assert.Empty(changed.Reset().Values);
+    }
+
+    [Fact]
+    public async Task BackHistoryIsBoundedWithoutLimitingInteractions()
+    {
+        var f = new Fixture();
+        var document = f.Document with { Scenarios = [
+            f.Scenario(f.Screen, f.Node, PreviewEvent.Click, new SetDemoValue(f.Child, "clicked"))
+        ] };
+        var start = (await f.Create(document)).Preview!.Session;
+        var current = start;
+        for (var index = 0; index < 10_000; index++)
+            current = current.Trigger(f.Node, PreviewEvent.Click);
+        Assert.Equal("clicked", current.Values[f.Child]);
+        var count = 0;
+        while (current.CanGoBack)
+        {
+            current = current.Back();
+            count++;
+        }
+        Assert.Equal(256, count);
+        Assert.Empty(current.Reset().Values);
+        Assert.False(current.RestartFlow().CanGoBack);
+        Assert.Empty(start.Values);
+    }
+
+    [Fact]
     public async Task TabInstancesReplayLocalScenariosAndDoNotShareSelection()
     {
         var library = Guid.NewGuid(); var screen = Guid.NewGuid(); var page = Guid.NewGuid();

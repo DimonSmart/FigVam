@@ -168,6 +168,20 @@ public sealed class McpControlTemplatePreviewTests
         Assert.Equal(5d, Part(initial, custom, "Increment").GetProperty("value").GetDouble());
         Assert.False(Part(initial, disabled, "ValueEditor").GetProperty("enabled").GetBoolean());
         Assert.Equal("5.5", Value(await Sim(screen, Role(standard, "Increment")), standard));
+        var continuedStart = await Sim(screen, Role(standard, "Increment"));
+        var operation = Guid.NewGuid();
+        var continuation = new
+        {
+            screenId = screen, sessionId = continuedStart.GetProperty("sessionId").GetGuid(),
+            sessionVersion = continuedStart.GetProperty("sessionVersion").GetInt64(),
+            operationId = operation, events = new[] { Role(standard, "Increment") }
+        };
+        var continued = await Call("simulate_preview", continuation);
+        Assert.Equal("6", Value(continued, standard));
+        Assert.Equal(continued.GetProperty("sessionVersion").GetInt64(),
+            (await Call("simulate_preview", continuation)).GetProperty("sessionVersion").GetInt64());
+        Assert.Equal("6", Value(await Call("simulate_preview", continuation), standard));
+
         Assert.Equal("-2.5", Value(await Sim(screen, Role(shared, "Decrement")), shared));
         var stepped = await Sim(screen, Role(custom, "Increment"), Role(custom, "Decrement"), Role(custom, "Increment"));
         Assert.Equal("5.5", Value(stepped, custom));

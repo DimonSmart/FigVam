@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using FigVam.Application.Connectors;
 using FigVam.Domain.Documents;
+using FigVam.Domain.Components;
 
 namespace FigVam.Application.Documents;
 
@@ -24,17 +25,24 @@ public sealed class DocumentPreviewData
     private readonly object gate = new();
     private readonly Dictionary<Guid, Entry> entries = [];
 
+    internal int DocumentBytes { get; }
+
     internal DocumentPreviewData(DocumentStructure document, IDocumentAuthorization authorization, INodeProfile profile, IRemoteJsonReader reader)
     {
         // Detach mutable collection implementations supplied by a state reader.
-        this.document = JsonSerializer.Deserialize<DocumentStructure>(JsonSerializer.Serialize(document))!;
+        var serialized = JsonSerializer.Serialize(document);
+        DocumentBytes = Encoding.UTF8.GetByteCount(serialized);
+        this.document = JsonSerializer.Deserialize<DocumentStructure>(serialized)!;
         this.authorization = authorization;
         this.profile = profile;
         this.reader = reader;
     }
 
-    internal PreviewRuntimeProjection ProjectRuntime(FigVam.Domain.Preview.PreviewSession session)
-        => PreviewRuntimeProjection.Create(document, profile, session);
+    internal INodeProfile Profile => profile;
+
+    internal PreviewRuntimeProjection ProjectRuntime(FigVam.Domain.Preview.PreviewSession session,
+        IReadOnlyList<ControlPartStateOverride>? partStates = null)
+        => PreviewRuntimeProjection.Create(document, profile, session, partStates);
 
     private async Task<bool> Allowed(DocumentActor actor, CancellationToken ct)
         => !string.IsNullOrWhiteSpace(actor.Id) && await authorization.CanReadAsync(actor, document.Id, ct);

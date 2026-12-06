@@ -2,7 +2,7 @@ import type { NumericPart } from './canvas-model';
 
 export interface NumericInteraction {
   part:NumericPart;read():number;change(value:number):void;draft(value:string|undefined):void;
-  state(flags:number):void;trigger(event:number):void;
+  state(flags:number):void;trigger(event:number,role?:string,value?:number):void;
 }
 const bindings=new WeakMap<HTMLElement,NumericInteraction>();
 const installed=new WeakSet<HTMLElement>();
@@ -30,10 +30,12 @@ export function bindNumericPart(node:HTMLElement,interaction:NumericInteraction|
   const report=()=>bindings.get(node)?.state((hover?1:0)|(pressed?2:0)|(focused?4:0)|(invalid()?32:0));
   const step=(direction:1|-1)=>{
     const b=bindings.get(node);if(!b?.part.enabled)return;
-    const next=nextNumeric(b.read(),b.part,direction);if(next===null)return;
-    edited=false;committed=next;b.draft(undefined);
-    if(node instanceof HTMLInputElement)node.value=String(next);
-    b.change(next);b.trigger(1);report();
+    if(direction>0?!b.part.canIncrement:!b.part.canDecrement)return;
+    edited=false;b.draft(undefined);
+    // Keyboard and pointer activation use the same semantic step. The server
+    // determines the next value; this adapter does not predict it.
+    b.trigger(0,direction>0?'Increment':'Decrement');
+    report();
   };
   node.addEventListener('pointerenter',()=>{hover=true;report();});
   node.addEventListener('pointerleave',()=>{hover=false;pressed=false;report();});
@@ -50,11 +52,11 @@ export function bindNumericPart(node:HTMLElement,interaction:NumericInteraction|
       if(!bad){edited=n!==committed;if(n!==b.read())b.change(n);}
       report();
     });
-    node.addEventListener('change',()=>{const b=bindings.get(node);if(b?.part.enabled&&!invalid()&&edited){edited=false;committed=node.valueAsNumber;b.trigger(1);}});
+    node.addEventListener('change',()=>{const b=bindings.get(node);if(b?.part.enabled&&!invalid()&&edited){edited=false;committed=node.valueAsNumber;b.trigger(1,'ValueEditor',node.valueAsNumber);}});
     node.addEventListener('keydown',e=>{
       const b=bindings.get(node);if(!b?.part.enabled||e.isComposing)return;
       if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();e.stopPropagation();step(e.key==='ArrowUp'?1:-1);}
-      else if(e.key==='Enter'&&validNumeric(node.valueAsNumber,b.part)){e.preventDefault();e.stopPropagation();b.trigger(4);}
+      else if(e.key==='Enter'&&validNumeric(node.valueAsNumber,b.part)){e.preventDefault();e.stopPropagation();b.trigger(4,'ValueEditor',node.valueAsNumber);}
     });
   }else{
     const activate=()=>{const b=bindings.get(node);if(b)step(b.part.role==='Increment'?1:-1);};

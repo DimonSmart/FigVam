@@ -17,9 +17,11 @@ export interface RenderOptions {
   preview: boolean;
   report(node: CanvasNode, name: string, message: string): void;
   trigger?(id: string, event: number): void;
+  triggerNumeric?(id:string,event:number,role?:string,value?:number):void;
   getDemo?(id: string, fallback: DemoValue): DemoValue;
   setDemo?(id: string, value: DemoValue): void;
   setSplit?(id: string, ratio: number): void;
+  commitSplit?(id: string, ratio: number): void;
   setTab?(control:string, tab:string):void;
   setTabState?(header:string,state:number):void;
   setControlPartState?(part:string,state:number):void;
@@ -423,7 +425,6 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
               if (other === button || other.dataset.radioGroup !== group) continue;
               if (other.getAttribute('aria-checked') === 'true') {
                 other.setAttribute('aria-checked', 'false'); other.dataset.checked = 'false';
-                const otherId = other.dataset.controlNode; if (otherId) options.setDemo?.(otherId, false);
               }
             }
           } else if (triState)
@@ -679,7 +680,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
           change:next=>options.setNumericValue?.(part.controlId,next),
           draft:next=>options.setNumericDraft?.(part.controlId,next),
           state:flags=>options.setControlPartState?.(part.stateKey,flags),
-          trigger:event=>options.trigger?.(part.controlId,event)};
+          trigger:(event,role,value)=>{if(options.triggerNumeric)options.triggerNumeric(part.controlId,event,role,value);else options.trigger?.(part.controlId,event===0?1:event);}};
         if(part.role==='ValueEditor'&&surface instanceof HTMLInputElement){
           surface.inert=staticClip&&!intersects(box);surface.style.pointerEvents='auto';surface.disabled=!part.enabled;
           bindNumericPart(surface,interaction);
@@ -730,7 +731,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         handle.tabIndex=0;
         const change=options.setSplit;
         const stored=value('splitRatio');
-        bindPreviewSplitter(handle,{box,horizontal:splitHorizontal,savedRatio:finite(stored)?stored:0.5,change:ratio=>change(id,ratio)});
+        bindPreviewSplitter(handle,{box,horizontal:splitHorizontal,savedRatio:finite(stored)?stored:0.5,change:ratio=>change(id,ratio),commit:ratio=>options.commitSplit?.(id,ratio)});
       }
       wrapper.append(handle);
     }

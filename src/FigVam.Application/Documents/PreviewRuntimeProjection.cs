@@ -15,6 +15,8 @@ public sealed class PreviewInteractionException(string code, string message) : I
 public sealed class PreviewRuntimeProjection
 {
     private readonly Dictionary<Guid, NodeStructure> nodes;
+    private DocumentStructure? projectedDocument;
+    private Guid projectedScreen;
     private readonly PreviewSession? session;
     private readonly IReadOnlyDictionary<(Guid ControlId, Guid SourceTabId), Guid>? tabAliases;
 
@@ -52,7 +54,31 @@ public sealed class PreviewRuntimeProjection
             if (!nodes.TryAdd(id, node)) continue;
             foreach (var child in node.ChildIds) pending.Push(child);
         }
-        return new(nodes, session, tabAliases);
+        return new(nodes, session, tabAliases) { projectedDocument = projected, projectedScreen = screenId };
+    }
+
+    public double ResolveSplitRatio(Guid id, double proposed, INodeProfile profile)
+    {
+        var owner = RequireControl(id);
+        if (owner.Kind != "Frame" || owner.Properties.GetValueOrDefault("layout") is not NodeEnumValue { Value: "Split" } ||
+            !double.IsFinite(proposed) || proposed is < 0 or > 1 || projectedDocument is null || session is null)
+            throw new PreviewInteractionException("INVALID_SPLIT_RATIO", "Split requires an active split Frame and a ratio between zero and one.");
+        var variant = projectedScreen == session.Selection.ScreenId && session.Overlays.Count == 0 ? session.Selection.VariantId : null;
+        var ratios = session.SplitRatiosFor(projectedScreen, variant).ToDictionary(p => p.Key, p => p.Value);
+        ratios[id] = proposed;
+        var document = projectedDocument with
+        {
+            Nodes = projectedDocument.Nodes.Select(n => nodes.ContainsKey(n.Id) && ratios.TryGetValue(n.Id, out var ratio)
+                ? n with { Properties = n.Properties.SetItem("splitRatio", new NodeNumberValue(ratio)) } : n).ToArray()
+        };
+        var viewport = session.Selection.Viewport;
+        var layout = DocumentScreenLayout.Calculate(document, projectedScreen, profile,
+            new ScreenDimensions(viewport.Width, viewport.Height), session.Selection.Theme, projectControls: false);
+        var box = layout.Boxes.FirstOrDefault(b => b.ObjectId == id);
+        if (box?.SplitActualRatio is null)
+            throw new PreviewInteractionException("INVALID_SPLIT_RATIO", "The active split has no valid layout.");
+        // The stored ratio is a preference; Reference Layout clamps it to the actual geometry.
+        return proposed;
     }
 
     public NodeStructure RequireControl(Guid id, bool requireEnabled = true)

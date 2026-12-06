@@ -1,0 +1,169 @@
+using FigVam.Domain.Components;
+using FigVam.Domain.Documents;
+using FigVam.Domain.Preview;
+
+namespace FigVam.Application.Documents;
+
+public sealed record ControlInteraction(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null, bool HasValue = false);
+
+public sealed record ControlInteractionResult(PreviewSession Session, IReadOnlyList<ControlPartStateOverride> PartStates,
+    string? Role, Guid? TabId, IReadOnlyList<PreviewScenario> Scenarios);
+
+// Transport-neutral execution over an immutable, revision-pinned PreviewSession.
+// Transient overrides are copied before execution so rejected actions cannot publish partial state.
+public static class ControlInteractionEngine
+{
+    public static IReadOnlyList<string> SupportedEvents { get; } = Array.AsReadOnly(new[] { "Click", "Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState", "ScenarioHover", "Leave", "Split" });
+    public static ControlInteractionResult Execute(DocumentPreview preview, ControlInteraction interaction,
+        IReadOnlyList<ControlPartStateOverride>? states = null)
+        => ExecuteCore(preview, interaction, states, null);
+
+    // The historical Replay wire contract distinguishes scenario Hover from visual Hover.
+    public static ControlInteractionResult ExecuteReplay(DocumentPreview preview, PreviewTrigger trigger,
+        IReadOnlyList<ControlPartStateOverride>? states = null)
+        => ExecuteCore(preview, new(trigger.NodeId, trigger.Event.ToString(), TabId: trigger.TabId), states, trigger);
+
+    private static ControlInteractionResult ExecuteCore(DocumentPreview preview, ControlInteraction interaction,
+        IReadOnlyList<ControlPartStateOverride>? states, PreviewTrigger? legacy)
+    {
+        if (legacy is null && !SupportedEvents.Contains(interaction.Event))
+            throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "The requested event is not supported.");
+        var session = preview.Session;
+        var before = session.Selection;
+        var hasValue = interaction.HasValue || interaction.Value is not null;
+        var partStates = (states ?? []).ToDictionary(s => (s.NodeId, s.Role, s.TabId));
+        var projection = preview.Data.ProjectRuntime(session, partStates.Values.ToArray());
+        var next = session;
+        IReadOnlyList<PreviewScenario> scenarios = [];
+        string? resolvedRole = interaction.Role;
+        Guid? resolvedTabId = interaction.TabId;
+        if (legacy is { } trigger)
+        {
+            projection.RequireLegacyAction(trigger.NodeId, trigger.Event, trigger.TabId);
+            if (trigger.NumericValue is { } number)
+                next = next.WithNumericInput(trigger.NodeId, number);
+            scenarios = next.MatchingScenarios(trigger.NodeId, trigger.Event);
+            next = trigger.TabId is Guid tabId ? next.SelectTab(trigger.NodeId, tabId) : next.Trigger(trigger.NodeId, trigger.Event);
+            if (trigger.TabId is not null && ReferenceEquals(next, session)) scenarios = [];
+        }
+        else if (interaction.Event == "Split")
+        {
+            if (interaction.Role is not null || interaction.TabId is not null ||
+                !double.TryParse(interaction.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ratio))
+                throw new PreviewInteractionException("INVALID_SPLIT_RATIO", "Split accepts a numeric ratio without a role or tab ID.");
+            next = session.WithSplitRatio(interaction.NodeId, projection.ResolveSplitRatio(interaction.NodeId, ratio, preview.Data.Profile));
+        }
+        else if (interaction.Event is "Hover" or "Pressed" or "Focused" or "Default" or "SetState")
+        {
+            var requested = interaction.Event == "SetState" ? interaction.Value ?? "" : interaction.Event;
+            var address = new ControlPartStateOverride(interaction.NodeId, interaction.Role, requested, interaction.TabId);
+            if (!address.TryFlags(out var flags) || interaction.Event != "SetState" && hasValue)
+                throw new PreviewInteractionException("INVALID_PART_STATE", "Only Default, Hover, Pressed and Focused are supported.");
+            address = projection.ResolveState(address);
+            resolvedRole = address.Role;
+            resolvedTabId = address.TabId;
+            var key = (address.NodeId, address.Role, address.TabId);
+            if (address.Flags == ControlVisualState.Default) partStates.Remove(key);
+            else partStates[key] = address;
+        }
+        else
+        {
+            var owner = projection.RequireControl(interaction.NodeId);
+            var kind = owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind;
+            if (interaction.Event is not ("Click" or "Change" or "Submit" or "ScenarioHover" or "Leave"))
+                throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "The requested event is not supported.");
+            var @event = interaction.Event == "ScenarioHover" ? PreviewEvent.Hover : Enum.Parse<PreviewEvent>(interaction.Event);
+            if (interaction.Role is { } role)
+            {
+                var part = projection.RequirePart(interaction.NodeId, role, interaction.TabId);
+                if (role == "ClickSurface" && part.Kind == "Button")
+                {
+                    if (@event != PreviewEvent.Click || hasValue)
+                        throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "ClickSurface accepts Click without a value.");
+                    scenarios = next.MatchingScenarios(interaction.NodeId, @event);
+                    next = next.Trigger(interaction.NodeId, @event);
+                }
+                else if (part.NumericPart is { } numeric)
+                {
+                    if (role is "Increment" or "Decrement")
+                    {
+                        if (@event != PreviewEvent.Click || hasValue)
+                            throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Increment and Decrement accept Click without a value.");
+                        var stepped = NumericInputTemplateContext.TryStep(numeric.Value, numeric.Minimum, numeric.Maximum, numeric.Step, role == "Increment" ? 1 : -1);
+                        if (stepped is not double value)
+                            throw new PreviewInteractionException("NUMERIC_RANGE_LIMIT", "No further valid step is available in this direction.");
+                        next = next.WithNumericInput(interaction.NodeId, value);
+                        @event = PreviewEvent.Change;
+                    }
+                    else
+                    {
+                        if (@event is not (PreviewEvent.Change or PreviewEvent.Submit) || @event == PreviewEvent.Change && interaction.Value is null)
+                            throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "ValueEditor accepts Change with a value, or Submit.");
+                        if (interaction.Value is { } value)
+                            next = SetNumericInput(next, interaction.NodeId, value);
+                    }
+                    scenarios = next.MatchingScenarios(interaction.NodeId, @event);
+                    next = next.Trigger(interaction.NodeId, @event);
+                }
+                else if (part.TabHeader is { } header)
+                {
+                    if (@event != PreviewEvent.Click || hasValue)
+                        throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Header accepts Click without a value.");
+                    scenarios = session.MatchingScenarios(interaction.NodeId, PreviewEvent.Change);
+                    next = session.SelectTab(interaction.NodeId, header.TabId);
+                    if (ReferenceEquals(next, session)) scenarios = [];
+                }
+            }
+            else
+            {
+                if (interaction.TabId is not null || !preview.Data.Profile.SupportsPreviewEvent(kind, @event))
+                    throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "The event is not supported by this node kind.");
+                if (session.IsTabControl(interaction.NodeId) && @event == PreviewEvent.Change)
+                {
+                    if (!Guid.TryParse(interaction.Value, out var tabId))
+                        throw new PreviewInteractionException("TAB_ID_REQUIRED", "Tab Change requires a tab ID.");
+                    projection.RequireLegacyAction(interaction.NodeId, @event, tabId);
+                    scenarios = session.MatchingScenarios(interaction.NodeId, @event);
+                    next = session.SelectTab(interaction.NodeId, tabId);
+                    if (ReferenceEquals(next, session)) scenarios = [];
+                }
+                else
+                {
+                    projection.RequireLegacyAction(interaction.NodeId, @event);
+                    if (hasValue)
+                    {
+                        if (@event is not (PreviewEvent.Change or PreviewEvent.Submit) || !preview.Data.Profile.SupportsDemoValue(kind))
+                            throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "A value can only be supplied for Change or Submit on a demo input.");
+                        next = kind == "NumericInput" ? SetNumericInput(next, interaction.NodeId, interaction.Value ?? "")
+                            : next.WithInput(interaction.NodeId, interaction.Value);
+                    }
+                    scenarios = next.MatchingScenarios(interaction.NodeId, @event);
+                    next = next.Trigger(interaction.NodeId, @event);
+                }
+            }
+        }
+        if (next.Overlays.Count > 32) throw new PreviewInteractionException("PREVIEW_OVERLAY_LIMIT", "Preview overlay limit exceeded.");
+        if (next.Selection != before || !next.Overlays.SequenceEqual(session.Overlays) ||
+            scenarios.SelectMany(s => s.Actions).Any(a => a is ResetPreview))
+            partStates.Clear();
+        if (!ReferenceEquals(next, session) && partStates.Count > 0)
+        {
+            var updated = preview.Data.ProjectRuntime(next, partStates.Values.ToArray());
+            foreach (var (key, address) in partStates.ToArray())
+            {
+                try { updated.ResolveState(address); }
+                catch (PreviewInteractionException) { partStates.Remove(key); }
+            }
+        }
+
+        return new(next, partStates.Values.ToArray(), resolvedRole, resolvedTabId, scenarios);
+    }
+
+    private static PreviewSession SetNumericInput(PreviewSession session, Guid nodeId, string value)
+    {
+        try { return session.WithInput(nodeId, value); }
+        catch (InvalidOperationException)
+        { throw new PreviewInteractionException("INVALID_NUMERIC_VALUE", "Value must be finite and satisfy the control's range and step."); }
+    }
+
+}

@@ -92,6 +92,7 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                     var page = await queries.ReadScreenLayoutAsync(grant.DocumentId, new(id, revision, boxes.Count, 100,
                         dimensions, index == 0 ? session.Selection.VariantId : null, session.Selection.DatasetId, theme)
                     {
+                        SplitRatios = session.SplitRatiosFor(id, index == 0 ? session.Selection.VariantId : null),
                         TabSelections = runtimeOverrides?.TabSelections ?? session.TabSelections(),
                         NumericValues = runtimeOverrides?.NumericValues ?? session.NumericValues(),
                         TabHeaderStates = runtimeOverrides?.TabHeaderStates,

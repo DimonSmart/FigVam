@@ -11141,6 +11141,310 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/preview/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a revision-pinned ephemeral preview session */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["PreviewSessionStartRequest"];
+                    "application/json": components["schemas"]["PreviewSessionStartRequest"];
+                    "text/json": components["schemas"]["PreviewSessionStartRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PreviewSessionSnapshot"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/preview/sessions/{sessionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the confirmed state of a preview session */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PreviewSessionSnapshot"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        /** Close a preview session and release its retained state */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/preview/sessions/{sessionId}/interact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply a versioned preview interaction, Back, Reset or Restart */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["PreviewSessionCommand"];
+                    "application/json": components["schemas"]["PreviewSessionCommand"];
+                    "text/json": components["schemas"]["PreviewSessionCommand"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PreviewSessionSnapshot"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/profile": {
         parameters: {
             query?: never;
@@ -13368,6 +13672,17 @@ export interface components {
             minimumCount: number | string;
             name: string;
         };
+        ControlInteraction: {
+            event: string;
+            /** @default false */
+            hasValue: boolean;
+            /** Format: uuid */
+            nodeId: string;
+            role?: null | string;
+            /** Format: uuid */
+            tabId?: null | string;
+            value?: null | string;
+        };
         ControlPartDefinition: {
             allowedKinds: string[];
             /** Format: int32 */
@@ -13375,6 +13690,15 @@ export interface components {
             /** Format: int32 */
             minimumCount: number | string;
             name: string;
+        };
+        ControlPartStateOverride: {
+            /** Format: uuid */
+            nodeId: string;
+            role?: null | string;
+            /** @default  */
+            state: string;
+            /** Format: uuid */
+            tabId?: null | string;
         };
         ControlTemplateAssignment: {
             contextBindings: {
@@ -14746,6 +15070,10 @@ export interface components {
             selection: components["schemas"]["PreviewSelection"];
             triggers: components["schemas"]["PreviewTrigger"][];
         };
+        PreviewPresentation: {
+            theme: components["schemas"]["TokenTheme"];
+            viewport: components["schemas"]["PreviewViewport"];
+        };
         PreviewScenario: {
             actions: components["schemas"]["PreviewAction"][];
             event: components["schemas"]["PreviewEvent"];
@@ -14770,9 +15098,35 @@ export interface components {
             canGoBack?: boolean;
             overlays?: null | string[];
             selection?: components["schemas"]["PreviewSelection"];
+            splitRatios?: null | {
+                [key: string]: number | string;
+            };
             values?: null | {
                 [key: string]: string;
             };
+        };
+        PreviewSessionCommand: {
+            /** Format: int64 */
+            expectedVersion: number | string;
+            interactions?: null | components["schemas"]["ControlInteraction"][];
+            operation: components["schemas"]["PreviewSessionOperation"];
+            /** Format: uuid */
+            operationId: string;
+            presentation?: null | components["schemas"]["PreviewPresentation"];
+        };
+        PreviewSessionOperation: number;
+        PreviewSessionSnapshot: {
+            partStates: components["schemas"]["ControlPartStateOverride"][];
+            preview: components["schemas"]["DocumentPreview"];
+            /** Format: uuid */
+            sessionId: string;
+            /** Format: int64 */
+            version: number | string;
+        };
+        PreviewSessionStartRequest: {
+            /** Format: int64 */
+            revision: number | string;
+            selection: components["schemas"]["PreviewSelection"];
         };
         PreviewTrigger: {
             event: components["schemas"]["PreviewEvent"];
