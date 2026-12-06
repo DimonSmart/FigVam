@@ -115,3 +115,9 @@ For a fixed 100-node screen, increasing the total document from 100 to 10,000 no
 | 10000 | 167.12 | 292.92 | 0 |
 
 Full raw results: [after-real-auth.json](after-real-auth.json).
+
+## Regression verification
+
+- [Focused regression gate](https://github.com/DimonSmart/FigVam/actions/runs/47644702044): 38/38 tests passed, including patch round trips, committed-cache behavior, large-batch authorization, history and node property tests.
+- Earlier full server run: 768/769 passed; the sole failure was a test that attempted to mutate the journal callback's previously private state. The callback now receives an immutable shared revision. The test was strengthened to assert that the mutation is rejected, and passes in the focused gate.
+- Latest complete server-suite rerun is tracked in [47644162464](https://github.com/DimonSmart/FigVam/actions/runs/47644162464). Its benchmark job passed; its server-suite conclusion has not yet been observed.
