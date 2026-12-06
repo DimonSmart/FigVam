@@ -4,7 +4,7 @@ using FigVam.Domain.Preview;
 
 namespace FigVam.Application.Documents;
 
-public sealed record ControlInteraction(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null);
+public sealed record ControlInteraction(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null, bool HasValue = false);
 
 public sealed record ControlInteractionResult(PreviewSession Session, IReadOnlyList<ControlPartStateOverride> PartStates,
     string? Role, Guid? TabId, IReadOnlyList<PreviewScenario> Scenarios);
@@ -27,6 +27,7 @@ public static class ControlInteractionEngine
     {
         var session = preview.Session;
         var before = session.Selection.ScreenId;
+        var hasValue = interaction.HasValue || interaction.Value is not null;
         var partStates = (states ?? []).ToDictionary(s => (s.NodeId, s.Role, s.TabId));
         var projection = preview.Data.ProjectRuntime(session, partStates.Values.ToArray());
         var next = session;
@@ -46,7 +47,7 @@ public static class ControlInteractionEngine
         {
             var requested = interaction.Event == "SetState" ? interaction.Value ?? "" : interaction.Event;
             var address = new ControlPartStateOverride(interaction.NodeId, interaction.Role, requested, interaction.TabId);
-            if (!address.TryFlags(out var flags) || interaction.Event != "SetState" && interaction.Value is not null)
+            if (!address.TryFlags(out var flags) || interaction.Event != "SetState" && hasValue)
                 throw new PreviewInteractionException("INVALID_PART_STATE", "Only Default, Hover, Pressed and Focused are supported.");
             address = projection.ResolveState(address);
             resolvedRole = address.Role;
@@ -59,15 +60,15 @@ public static class ControlInteractionEngine
         {
             var owner = projection.RequireControl(interaction.NodeId);
             var kind = owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind;
-            if (interaction.Event is not ("Click" or "Change" or "Submit"))
+            if (interaction.Event is not ("Click" or "Change" or "Submit" or "ScenarioHover" or "Leave"))
                 throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "The requested event is not supported.");
-            var @event = Enum.Parse<PreviewEvent>(interaction.Event);
+            var @event = interaction.Event == "ScenarioHover" ? PreviewEvent.Hover : Enum.Parse<PreviewEvent>(interaction.Event);
             if (interaction.Role is { } role)
             {
                 var part = projection.RequirePart(interaction.NodeId, role, interaction.TabId);
                 if (role == "ClickSurface" && part.Kind == "Button")
                 {
-                    if (@event != PreviewEvent.Click || interaction.Value is not null)
+                    if (@event != PreviewEvent.Click || hasValue)
                         throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "ClickSurface accepts Click without a value.");
                     scenarios = next.MatchingScenarios(interaction.NodeId, @event);
                     next = next.Trigger(interaction.NodeId, @event);
@@ -76,7 +77,7 @@ public static class ControlInteractionEngine
                 {
                     if (role is "Increment" or "Decrement")
                     {
-                        if (@event != PreviewEvent.Click || interaction.Value is not null)
+                        if (@event != PreviewEvent.Click || hasValue)
                             throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Increment and Decrement accept Click without a value.");
                         var stepped = NumericInputTemplateContext.TryStep(numeric.Value, numeric.Minimum, numeric.Maximum, numeric.Step, role == "Increment" ? 1 : -1);
                         if (stepped is not double value)
@@ -96,7 +97,7 @@ public static class ControlInteractionEngine
                 }
                 else if (part.TabHeader is { } header)
                 {
-                    if (@event != PreviewEvent.Click || interaction.Value is not null)
+                    if (@event != PreviewEvent.Click || hasValue)
                         throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Header accepts Click without a value.");
                     scenarios = session.MatchingScenarios(interaction.NodeId, PreviewEvent.Change);
                     next = session.SelectTab(interaction.NodeId, header.TabId);
@@ -119,11 +120,11 @@ public static class ControlInteractionEngine
                 else
                 {
                     projection.RequireLegacyAction(interaction.NodeId, @event);
-                    if (interaction.Value is not null)
+                    if (hasValue)
                     {
-                        if (@event != PreviewEvent.Change || !preview.Data.Profile.SupportsDemoValue(kind))
-                            throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "A value can only be supplied for Change on a demo input.");
-                        next = kind == "NumericInput" ? SetNumericInput(next, interaction.NodeId, interaction.Value)
+                        if (@event is not (PreviewEvent.Change or PreviewEvent.Submit) || !preview.Data.Profile.SupportsDemoValue(kind))
+                            throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "A value can only be supplied for Change or Submit on a demo input.");
+                        next = kind == "NumericInput" ? SetNumericInput(next, interaction.NodeId, interaction.Value ?? "")
                             : next.WithInput(interaction.NodeId, interaction.Value);
                     }
                     scenarios = next.MatchingScenarios(interaction.NodeId, @event);
