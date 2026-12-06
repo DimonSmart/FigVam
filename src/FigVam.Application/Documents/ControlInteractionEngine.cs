@@ -43,6 +43,13 @@ public static class ControlInteractionEngine
             next = trigger.TabId is Guid tabId ? next.SelectTab(trigger.NodeId, tabId) : next.Trigger(trigger.NodeId, trigger.Event);
             if (trigger.TabId is not null && ReferenceEquals(next, session)) scenarios = [];
         }
+        else if (interaction.Event == "Split")
+        {
+            if (interaction.Role is not null || interaction.TabId is not null ||
+                !double.TryParse(interaction.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ratio))
+                throw new PreviewInteractionException("INVALID_SPLIT_RATIO", "Split accepts a numeric ratio without a role or tab ID.");
+            next = session.WithSplitRatio(interaction.NodeId, projection.ResolveSplitRatio(interaction.NodeId, ratio, preview.Data.Profile));
+        }
         else if (interaction.Event is "Hover" or "Pressed" or "Focused" or "Default" or "SetState")
         {
             var requested = interaction.Event == "SetState" ? interaction.Value ?? "" : interaction.Event;

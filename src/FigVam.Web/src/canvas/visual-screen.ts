@@ -19,7 +19,7 @@ import type { CanvasNode, CanvasKind, LayoutBox, NodeProperties } from './canvas
 type Schema=components['schemas'];
 type PreviewAction={type:'setDemoValue';nodeId:string}|{type:'resetPreview'}|{type:'other'};
 interface Scenario {nodeId:string;event:number;actions:PreviewAction[]}
-interface Playback {selection:{screenId:string;datasetId:string|null;variantId:string|null};overlays:string[];values:Record<string,string|null>;canGoBack:boolean}
+interface Playback {selection:{screenId:string;datasetId:string|null;variantId:string|null};overlays:string[];values:Record<string,string|null>;splitRatios:Record<string,number>;canGoBack:boolean}
 interface Asset {id:string;width:number;height:number;contentType?:string}
 interface Style {id:string;name:string;type:number|string}
 interface Resources {fontFamilies?: ReadonlyMap<string,string>;kinds:Map<string,CanvasKind & {kind:string}>;assets:Map<string,Asset>;tokens:Map<string,DesignToken>;styles:Map<string,Style>}
@@ -38,7 +38,7 @@ type Context=Omit<InputContext,'documentId'|'revision'|'screen'|'sourceNodes'>&{
 interface Options {chrome:PreviewChrome;publishMode(next:boolean):void;element(id:string):HTMLElement;request:ApiClient;getContext():InputContext;closeInaccessibleDocument(status:number):void;onDesignChange():void}
 type Query=Record<string,string|number>;
 function scenario(value:unknown):Scenario{const v=requiredRecord(value);return{nodeId:text(v.nodeId),event:number(v.event),actions:array(v.actions,a=>{const x=requiredRecord(a);return x.type==='setDemoValue'?{type:'setDemoValue',nodeId:text(x.nodeId)}:x.type==='resetPreview'?{type:'resetPreview'}:{type:'other'};})};}
-function playbackValue(value:unknown):Playback{const p=requiredRecord(value),selection=requiredRecord(p.selection);return{selection:{screenId:text(selection.screenId),datasetId:selection.datasetId==null?null:text(selection.datasetId),variantId:selection.variantId==null?null:text(selection.variantId)},overlays:array(p.overlays,text),values:Object.fromEntries(Object.entries(requiredRecord(p.values)).map(([id,v])=>[id,v==null?null:text(v)])),canGoBack:p.canGoBack===true};}
+function playbackValue(value:unknown):Playback{const p=requiredRecord(value),selection=requiredRecord(p.selection);return{selection:{screenId:text(selection.screenId),datasetId:selection.datasetId==null?null:text(selection.datasetId),variantId:selection.variantId==null?null:text(selection.variantId)},overlays:array(p.overlays,text),values:Object.fromEntries(Object.entries(requiredRecord(p.values)).map(([id,v])=>[id,v==null?null:text(v)])),splitRatios:Object.fromEntries(Object.entries(requiredRecord(p.splitRatios??{})).map(([id,v])=>[id,Number(v)])),canGoBack:p.canGoBack===true};}
 function asset(value:unknown):Asset{const a=requiredRecord(value);return{id:text(a.id),width:number(a.width),height:number(a.height),contentType:typeof a.contentType==='string'?a.contentType:undefined};}
 function style(value:unknown):Style{const a=requiredRecord(value);return{id:text(a.id),name:text(a.name),type:typeof a.type==='number'?a.type:text(a.type)};}
 function scalar(value:ResolvableValue|null|undefined):unknown{return value&&'value' in value?value.value:undefined;}
@@ -89,7 +89,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   const splitPrefix=(screen:string,variant:string|null)=>'split:'+screen+':'+(variant??'base')+':';
   function splitParameters(screen:string,variant:string|null):LayoutParameters {
     const prefix=splitPrefix(screen,variant);
-    const entries=[...inputValues].flatMap(([key,value])=>key.startsWith(prefix)&&typeof value==='number'
+    const entries=[...Object.entries(playback?.splitRatios??{}),...inputValues].flatMap(([key,value])=>key.startsWith(prefix)&&typeof value==='number'
       ?[[key.slice(prefix.length),value] as const]:[]);
     return entries.length?{splitRatios:JSON.stringify(Object.fromEntries(entries))}:{};
   }
@@ -98,7 +98,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(inputValues.get(key)===ratio)return;
     const prefix=splitPrefix(screen,variant);
     if(!inputValues.has(key)&&[...inputValues.keys()].filter(k=>k.startsWith(prefix)).length>=64)return;
-    inputValues.set(key,ratio);
+    setDraft(key,ratio);
     splitPreviewDirty=true;
     scheduleSplitPreview();
   }
@@ -577,7 +577,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         const renderDiagnostics: string[] = [];
         const options: RenderOptions = {
           preview: previewMode, trigger: (id, event) => { if(acceptsInteraction()) trigger(id,event); },
-          triggerNumeric:(id,event,role)=>{if(acceptsInteraction())trigger(id,event,role);},
+          triggerNumeric:(id,event,role,value)=>{if(acceptsInteraction())trigger(id,event,role,value);},
           getDemo: previewMode ? displayDemo : undefined,
           setDemo: (id, value) => { if (acceptsInteraction()) setDraft(id, value); },
           getNumericDraft:id=>numericDrafts.get(id),
@@ -599,6 +599,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           },
           setTabState:(id,state)=>{if(!acceptsInteraction()||!previewMode||!id||(headerStates.get(id)??0)===state)return;if(state===0)headerStates.delete(id);else if(headerStates.size<128||headerStates.has(id))headerStates.set(id,state);else return;renderActive();},
           setSplit: previewMode?(id,ratio)=>{if(acceptsInteraction())changePreviewSplit(screen,index===0?variantId:null,id,ratio);}:undefined,
+          commitSplit:previewMode?(id,ratio)=>{if(acceptsInteraction())void executePreview(0,{nodeId:id,event:'Split',value:String(ratio),hasValue:true},splitPrefix(screen,index===0?variantId:null)+id);}:undefined,
           report: (node, property, message) => renderDiagnostics.push(`${node.name || node.id} · ${property}: ${message}`)
         };
         const cached = canReuseDrawing ? designDrawings.get(model) : undefined;
@@ -746,13 +747,16 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     renderActive();
   }
 
-  async function executePreview(operation:PreviewOperation,interaction?:ControlInteraction) {
-    const submittedEpoch=interaction?draftEpochs.get(interaction.nodeId):undefined;
+  async function executePreview(operation:PreviewOperation,interaction?:ControlInteraction,draftKey=interaction?.nodeId) {
+    const submittedEpoch=draftKey?draftEpochs.get(draftKey):undefined;
     try {
       const result=await sessionController.execute(operation,interaction?[interaction]:undefined);
       if(operation!==0){clearPreviewDrafts();initializeScrollContainers(preview.host,true);}
+      if(draftKey&&draftKey!==interaction?.nodeId&&draftEpochs.get(draftKey)===submittedEpoch){inputValues.delete(draftKey);draftEpochs.delete(draftKey);}
       applyPlayback(result,interaction,submittedEpoch);
     } catch(error) {
+      if(draftKey&&draftKey!==interaction?.nodeId&&draftEpochs.get(draftKey)===submittedEpoch){inputValues.delete(draftKey);draftEpochs.delete(draftKey);}
+      if(sessionController.confirmed)applyPlayback(sessionController.confirmed,interaction,submittedEpoch);
       if(interaction&&draftEpochs.get(interaction.nodeId)===submittedEpoch){
         inputValues.delete(interaction.nodeId);draftEpochs.delete(interaction.nodeId);numericDrafts.delete(interaction.nodeId);
       }
@@ -760,11 +764,11 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }
   }
 
-  function trigger(nodeId:string,event:number,role?:string) {
+  function trigger(nodeId:string,event:number,role?:string,value?:number) {
     const name=({0:'Click',1:'Change',2:'ScenarioHover',3:'Leave',4:'Submit'} as Record<number,string>)[event];
     if(!name)return;
-    const hasValue=(event===1||event===4)&&inputValues.has(nodeId);
-    const raw=inputValues.get(nodeId);
+    const hasValue=(event===1||event===4)&&(value!==undefined||inputValues.has(nodeId));
+    const raw=value??inputValues.get(nodeId);
     void executePreview(0,{nodeId,event:name,role,hasValue,...(hasValue?{value:raw==null?null:String(raw)}:{})});
   }
 

@@ -26,6 +26,7 @@ export class PreviewSessionController {
   private scope: Scope | null = null;
   constructor(private readonly request: ApiClient) {}
   get pending() { return (this.scope?.pending ?? 0) > 0; }
+  get confirmed() { return this.scope?.state ?? null; }
 
   private path(scope: Scope) {
     return `/api/v1/documents/${scope.documentId}/preview/sessions`;
@@ -89,7 +90,8 @@ export class PreviewSessionController {
   }
 
   isCurrent(state: ConfirmedPreviewSession) {
-    return this.scope?.state?.sessionId === state.sessionId && !this.scope.abort.signal.aborted;
+    const scope = this.scope;
+    return !!scope && scope.state?.sessionId === state.sessionId && !scope.abort.signal.aborted;
   }
 
   close() {

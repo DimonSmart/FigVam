@@ -229,7 +229,11 @@ public static class PreviewValidator
 
 public sealed class PreviewSession
 {
-    private sealed record Snapshot(PreviewSelection Selection, IReadOnlyDictionary<Guid, PreviewDemoValue?> Values, IReadOnlyList<Guid> Overlays);
+    private sealed record Snapshot(PreviewSelection Selection, IReadOnlyDictionary<Guid, PreviewDemoValue?> Values, IReadOnlyList<Guid> Overlays)
+    {
+        public IReadOnlyDictionary<string, double> SplitRatios { get; init; } =
+            new System.Collections.ObjectModel.ReadOnlyDictionary<string, double>(new Dictionary<string, double>());
+    }
     private readonly PreviewDefinition definition;
     private readonly Snapshot initial;
     private readonly Snapshot current;
@@ -243,6 +247,30 @@ public sealed class PreviewSession
         current.Values.ToDictionary(pair => pair.Key, pair => PreviewDemoValues.Serialize(pair.Value)));
     public IReadOnlyList<Guid> Overlays => current.Overlays;
     public bool CanGoBack => history.Count > 0;
+    public IReadOnlyDictionary<string, double> SplitRatios => current.SplitRatios;
+    private static string SplitPrefix(Guid screen, Guid? variant) => $"split:{screen:D}:{(variant?.ToString("D") ?? "base")}:";
+    public IReadOnlyDictionary<Guid, double> SplitRatiosFor(Guid screen, Guid? variant)
+    {
+        var prefix = SplitPrefix(screen, variant);
+        return current.SplitRatios.Where(p => p.Key.StartsWith(prefix, StringComparison.Ordinal))
+            .ToDictionary(p => Guid.Parse(p.Key[prefix.Length..]), p => p.Value);
+    }
+    public PreviewSession WithSplitRatio(Guid id, double ratio)
+    {
+        if (id == Guid.Empty || !double.IsFinite(ratio) || ratio is < 0 or > 1)
+            throw new InvalidOperationException("Split ratio must be finite and between zero and one.");
+        var screen = current.Overlays.Count > 0 ? current.Overlays[^1] : current.Selection.ScreenId;
+        var variant = current.Overlays.Count > 0 ? null : current.Selection.VariantId;
+        var ratios = new Dictionary<string, double>(current.SplitRatios)
+        {
+            [SplitPrefix(screen, variant) + id.ToString("D")] = ratio
+        };
+        if (ratios.Count > 64) throw new InvalidOperationException("Preview split state limit exceeded.");
+        return new(definition, initial, current with
+        {
+            SplitRatios = new System.Collections.ObjectModel.ReadOnlyDictionary<string, double>(ratios)
+        }, history);
+    }
 
     public static PreviewSession Start(PreviewDefinition definition)
     {

@@ -15092,6 +15092,9 @@ export interface components {
             canGoBack?: boolean;
             overlays?: null | string[];
             selection?: components["schemas"]["PreviewSelection"];
+            splitRatios?: null | {
+                [key: string]: number | string;
+            };
             values?: null | {
                 [key: string]: string;
             };

@@ -12,6 +12,7 @@ interface PreviewSplitter {
   horizontal: boolean;
   savedRatio: number;
   change(ratio: number): void;
+  commit?(ratio: number): void;
 }
 const interactions = new WeakMap<HTMLElement, PreviewSplitter | undefined>();
 const listeners = new WeakSet<HTMLElement>();
@@ -57,7 +58,9 @@ export function bindPreviewSplitter(handle: HTMLElement, interaction: PreviewSpl
   handle.addEventListener('pointerup', event => {
     if (drag?.pointer !== event.pointerId) return;
     move(event);
+    const completed=drag;
     drag = null;
+    if(completed&&completed.last!==null)completed.interaction.commit?.(completed.last===completed.interaction.box.splitActualRatio?completed.interaction.savedRatio:completed.last);
     if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
   });
   function cancel(event:PointerEvent) {
@@ -78,7 +81,7 @@ export function bindPreviewSplitter(handle: HTMLElement, interaction: PreviewSpl
     const length = current.box.splitAvailableLength ?? 0;
     const ratio = splitRatioAfterDelta(current.box, event.key === 'Home' ? -length :
       event.key === 'End' ? length : event.key === negative ? -10 : 10);
-    if (ratio !== null) current.change(ratio);
+    if (ratio !== null) {current.change(ratio);current.commit?.(ratio);}
   });
 }
 
