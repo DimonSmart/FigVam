@@ -1,5 +1,6 @@
 name: Document mutation verification
 on:
+  workflow_dispatch:
   push:
     branches: [performance/document-mutations]
     paths:
@@ -10,8 +11,6 @@ jobs:
   benchmark:
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    env:
-      FIGVAM_BENCHMARK_ISOLATE_BATCH_AUTH: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,20 +20,13 @@ jobs:
           global-json-file: global.json
       - name: Build candidate
         run: dotnet build tests/FigVam.Navigation.Fixtures -c Release
-      - name: Compare baseline and candidate on this runner
-        shell: bash
-        run: |
-          set -euo pipefail
-          git worktree add --detach "$RUNNER_TEMP/figvam-before" 39c6bde791f3bea9a7018f6ab189a2a6bdca37cb
-          cp tests/FigVam.Navigation.Fixtures/DocumentMutationBenchmark.cs "$RUNNER_TEMP/figvam-before/tests/FigVam.Navigation.Fixtures/"
-          (cd "$RUNNER_TEMP/figvam-before" && dotnet restore tests/FigVam.Navigation.Fixtures --locked-mode && dotnet run --project tests/FigVam.Navigation.Fixtures -c Release --no-restore -- mutations "$GITHUB_WORKSPACE/baseline.json" 5)
-          dotnet run --project tests/FigVam.Navigation.Fixtures -c Release --no-build -- mutations candidate.json 5
+      - name: Candidate benchmark with real authorization
+        run: dotnet run --project tests/FigVam.Navigation.Fixtures -c Release --no-build -- mutations candidate.json 5
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: document-mutation-comparison
+          name: document-mutation-real-authorization
           path: |
-            baseline.json
             candidate.json
   regression:
     runs-on: windows-latest

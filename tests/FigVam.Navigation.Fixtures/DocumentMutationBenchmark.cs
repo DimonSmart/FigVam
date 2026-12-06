@@ -14,6 +14,8 @@ internal static class DocumentMutationBenchmark
         var directory = Path.Combine(Path.GetTempPath(), "figvam-mutations-" + Guid.NewGuid());
         Directory.CreateDirectory(directory);
         var results = new List<object>();
+        Console.WriteLine(JsonSerializer.Serialize(new { runtime = RuntimeInformation.FrameworkDescription, os = RuntimeInformation.OSDescription,
+            cpuCount = Environment.ProcessorCount, isolatedBatchAuth = Environment.GetEnvironmentVariable("FIGVAM_BENCHMARK_ISOLATE_BATCH_AUTH") == "1" }));
         long recoveries = 0, validations = 0, patches = 0, transactionMicros = 0;
         using var listener = new MeterListener();
         listener.InstrumentPublished = (instrument, owner) =>
@@ -88,7 +90,7 @@ internal static class DocumentMutationBenchmark
                     }
                     times.Sort();
                     var row = new { size, name, samples, commandsPerSample = commands, meanMs = times.Average(),
-                        medianMs = times[samples / 2], p95Ms = times[(int)Math.Ceiling(samples * .95) - 1],
+                        medianMs = (times[(samples - 1) / 2] + times[samples / 2]) / 2, p95Ms = times[(int)Math.Ceiling(samples * .95) - 1],
                         commandsPerSecond = commands * samples * 1000 / times.Sum(), allocatedBytes = allocations.Average(),
                         recoveries = recoveries - r, fullValidations = validations - v, patchCalculations = patches - p,
                         transactionMs = (transactionMicros - t) / 1000.0, samplesMs = times };
