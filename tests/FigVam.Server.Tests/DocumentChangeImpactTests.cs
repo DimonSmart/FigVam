@@ -7,21 +7,31 @@ namespace FigVam.Server.Tests;
 public sealed class DocumentChangeImpactTests
 {
     [Fact]
-    public void ScalarChangesInIndependentScreenAreLocalButSharedSourceIsBroad()
+    public void ScalarChangesFollowTransitiveComponentConsumers()
     {
         var documentId = Guid.NewGuid();
         var page = Guid.NewGuid();
         var source = Guid.NewGuid();
+        var middle = Guid.NewGuid();
+        var target = Guid.NewGuid();
         var independent = Guid.NewGuid();
+        var sourceDefinition = Guid.NewGuid();
+        var middleDefinition = Guid.NewGuid();
+        var middleRoot = Guid.NewGuid();
+        var targetRoot = Guid.NewGuid();
         var definitionRoot = Guid.NewGuid();
         var leaf = Guid.NewGuid();
         var node = new NodeStructure(leaf, "Button", []);
         var state = new DocumentStateReadResult("OK", new DocumentState(
-            new DocumentStructure(documentId, [new(page, [source, independent])],
-                [new(source, [definitionRoot], new(100, 100)), new(independent, [leaf], new(100, 100))],
-                [new(definitionRoot, "Frame", []), node])
+            new DocumentStructure(documentId, [new(page, [source, middle, target, independent])],
+                [new(source, [definitionRoot], new(100, 100)), new(middle, [middleRoot], new(100, 100)),
+                    new(target, [targetRoot], new(100, 100)), new(independent, [leaf], new(100, 100))],
+                [new(definitionRoot, "Frame", []), node, new(middleRoot, "Frame", []), new(targetRoot, "Frame", [])])
             {
-                ComponentDefinitions = [new ComponentDefinition(Guid.NewGuid(), "Source", "", definitionRoot, [], [], [])]
+                ComponentDefinitions = [new ComponentDefinition(sourceDefinition, "Source", "", definitionRoot, [], [], []),
+                    new ComponentDefinition(middleDefinition, "Middle", "", middleRoot, [], [], [])],
+                ComponentInstances = [new ComponentInstance(middleRoot, sourceDefinition, null, new Dictionary<Guid, ComponentValue>(), new Dictionary<Guid, IReadOnlyList<Guid>>()),
+                    new ComponentInstance(targetRoot, middleDefinition, null, new Dictionary<Guid, ComponentValue>(), new Dictionary<Guid, IReadOnlyList<Guid>>())]
             }, 3));
         CommittedDocumentEvent Event(long revision, string type, DocumentEvent payload) =>
             new(documentId, revision, Guid.NewGuid(), "actor", type, payload);
@@ -33,9 +43,9 @@ public sealed class DocumentChangeImpactTests
             Event(2, "SET_NODE_PROPERTY", property),
             Event(3, "EXECUTE_BATCH", new BatchApplied(patch)),
         ], state);
-        Assert.Null(events[0].AffectedScreenId);
-        Assert.Equal(independent, events[1].AffectedScreenId);
-        Assert.Equal(independent, events[2].AffectedScreenId);
+        Assert.Equal(new[] { source, middle, target }.Order(), events[0].AffectedScreenIds!);
+        Assert.Equal(new[] { independent }, events[1].AffectedScreenIds!);
+        Assert.Equal(new[] { independent }, events[2].AffectedScreenIds!);
     }
 
     [Fact]
@@ -58,8 +68,8 @@ public sealed class DocumentChangeImpactTests
             Event(2, "MOVE_NODE", new NodeMoved(node, after, 0)),
             Event(3, "SET_NODE_PROPERTY", change),
         ], state);
-        Assert.Null(events[0].AffectedScreenId);
-        Assert.Null(events[1].AffectedScreenId);
-        Assert.Equal(after, events[2].AffectedScreenId);
+        Assert.Null(events[0].AffectedScreenIds);
+        Assert.Null(events[1].AffectedScreenIds);
+        Assert.Equal(new[] { after }, events[2].AffectedScreenIds!);
     }
 }

@@ -445,9 +445,9 @@ function reportNavigationFailure(error: unknown) {
   }
   message('', errorMessage(error));
 }
-function renderScreens() {
+function renderScreens(reuseResources = false) {
   renderPages();
-  renderCanvas(); screenResize.render();
+  renderCanvas(reuseResources); screenResize.render();
   const activeScreen = selectionState.activeScreen;
   documentShell.patch({ layersTitle: activeScreen
     ? `Слои · ${activeScreen.name ?? 'Экран ' + (selectionState.screens.indexOf(activeScreen) + 1)}`
@@ -594,7 +594,7 @@ const documentSync = createDocumentSync({
       documentShell.patch({title:name,...(!renameState.renameBusy&&!renameState.renameRetry&&renameState.renameName===renameState.title?{renameName:name}:{})});
       document.title = `${name} — FigVam`;
     }
-    if (snapshot.pages || snapshot.screens) renderScreens();
+    if (snapshot.pages || snapshot.screens) renderScreens(!sharedChanged);
     else renderCanvas(!sharedChanged);
     if (areas.has('datasets')) void datasets.load();
     if (areas.has('history')) void documentHistory.refreshVersions();

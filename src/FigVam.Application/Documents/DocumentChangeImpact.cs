@@ -1,4 +1,5 @@
 using FigVam.Domain.Documents;
+using FigVam.Domain.Components;
 
 namespace FigVam.Application.Documents;
 
@@ -43,7 +44,7 @@ public static class DocumentChangeImpact
         if (events.Count == 0) return events;
         // Walk only the suffix whose topology and component definitions are known
         // to be identical to the final read revision. Earlier events remain broad.
-        HashSet<Guid>? sourceScreens = null;
+        Dictionary<Guid, HashSet<Guid>>? consumers = null;
         DocumentReadModel? model = null;
         CommittedDocumentEvent[]? result = null;
         for (var index = events.Count - 1; index >= 0; index--)
@@ -54,27 +55,55 @@ public static class DocumentChangeImpact
             if (nodeIds.Count == 0) continue;
             model ??= read.Model;
             if (model is null) break;
-            // Do not infer independence for a source screen containing any reusable
-            // definition. Its layout or nested templates can affect other screens.
-            sourceScreens ??= model.ComponentsById.Values
-                .Select(component => FindScreen(model, component.RootNodeId))
-                .OfType<Guid>().ToHashSet();
-            Guid? affected = null;
+            var affected = new HashSet<Guid>();
             foreach (var nodeId in nodeIds)
             {
-                if (FindScreen(model, nodeId) is not Guid screenId || sourceScreens.Contains(screenId) ||
-                    affected is Guid previous && previous != screenId)
+                if (FindScreen(model, nodeId) is not Guid screenId)
                 {
-                    affected = null;
+                    affected.Clear();
                     break;
                 }
-                affected = screenId;
+                affected.Add(screenId);
             }
-            if (affected is null) continue;
+            if (affected.Count == 0) continue;
+            // The structure and all template/component links are unchanged across
+            // this scalar suffix. Follow the reverse source-screen dependency graph
+            // including nested instances and ordinary/full/part control templates.
+            if (model.ComponentsById.Count != 0)
+            {
+                consumers ??= BuildConsumers(model, read.State!.Document);
+                if (consumers is null) continue;
+                var pending = new Queue<Guid>(affected);
+                while (pending.TryDequeue(out var source))
+                    if (consumers.TryGetValue(source, out var targets))
+                        foreach (var target in targets)
+                            if (affected.Add(target)) pending.Enqueue(target);
+            }
             result ??= events.ToArray();
-            result[index] = change with { AffectedScreenId = affected };
+            result[index] = change with { AffectedScreenIds = affected.Order().ToArray() };
         }
         return result ?? events;
+    }
+
+    private static Dictionary<Guid, HashSet<Guid>>? BuildConsumers(DocumentReadModel model, DocumentStructure document)
+    {
+        var result = new Dictionary<Guid, HashSet<Guid>>();
+        bool Add(Guid nodeId, Guid definitionId)
+        {
+            if (!model.ComponentsById.TryGetValue(definitionId, out var definition) ||
+                FindScreen(model, definition.RootNodeId) is not Guid source ||
+                FindScreen(model, nodeId) is not Guid target) return false;
+            if (!result.TryGetValue(source, out var targets)) result[source] = targets = [];
+            targets.Add(target);
+            return true;
+        }
+        foreach (var instance in document.ComponentInstances)
+            if (!Add(instance.NodeId, instance.DefinitionId)) return null;
+        foreach (var node in document.Nodes)
+            foreach (var definition in TabControlDocument.TemplateDependencies(node.TabControl)
+                .Concat(ControlTemplateDocument.Dependencies(node.ControlTemplate)))
+                if (!Add(node.Id, definition)) return null;
+        return result;
     }
 
     private static Guid? FindScreen(DocumentReadModel model, Guid nodeId)

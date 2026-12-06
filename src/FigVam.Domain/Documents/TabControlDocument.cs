@@ -230,7 +230,7 @@ public static class TabControlDocument
         return errors;
     }
 
-    internal static IEnumerable<Guid> TemplateDependencies(TabControlDefinition? definition)
+    public static IEnumerable<Guid> TemplateDependencies(TabControlDefinition? definition)
     {
         if (definition?.HeaderTemplate is { } header) yield return header.DefinitionId;
         if (definition?.Tabs is { } tabs)
