@@ -45,7 +45,7 @@ internal static class ImmutableDocumentStructure
         if (previous is ImmutableList<T> prior && items.Count == prior.Count)
         {
             var result = prior;
-            using var old = prior.GetEnumerator();
+            using var old = ((IEnumerable<T>)prior).GetEnumerator();
             var position = 0;
             foreach (var item in items)
             {
@@ -65,7 +65,7 @@ internal static class ImmutableDocumentStructure
         if (previous is ImmutableList<NodeStructure> prior && items.Count == prior.Count)
         {
             var result = prior;
-            using var old = prior.GetEnumerator();
+            using var old = ((IEnumerable<NodeStructure>)prior).GetEnumerator();
             var position = 0;
             foreach (var item in items)
             {

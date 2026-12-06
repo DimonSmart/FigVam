@@ -70,7 +70,8 @@ public sealed class DocumentReadModel
     public static long EstimateIndexBytes(DocumentStructure document) =>
         512L + 96L * (2L * document.Nodes.Count + 2L * document.Screens.Count + document.Pages.Count
             + document.ComponentDefinitions.Count + document.Assets.Count)
-        + 16L * (document.Pages.Count + document.Nodes.Count);
+        + 16L * (document.Pages.Count + document.Nodes.Count)
+        + 64L * document.Nodes.Count; // Immutable node-position lookup.
 
     private static IReadOnlyDictionary<Guid, T> IndexById<T>(IReadOnlyList<T> items, Func<T, Guid> id)
         => new ReadOnlyDictionary<Guid, T>(items.ToDictionary(id));
