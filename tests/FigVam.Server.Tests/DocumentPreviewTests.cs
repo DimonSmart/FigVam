@@ -98,6 +98,45 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task IncrementalStoreRejectsStaleAndForeignOperationsAndReplaysConfirmedRetry()
+    {
+        var f = new Fixture();
+        var document = f.Document with { Scenarios = [
+            f.Scenario(f.Screen, f.Node, PreviewEvent.Click, new SetDemoValue(f.Child, "clicked"), new Navigate(f.Other))
+        ] };
+        var authorization = new Authorization();
+        var reader = new Reader(document);
+        var factory = new DocumentPreviewFactory(authorization, reader, new Profile(), new NoRemoteReader());
+        using var store = new PreviewSessionStore(factory, authorization);
+        var owner = new PreviewSessionOwner(new("viewer"), Guid.NewGuid());
+        var started = await store.StartAsync(document.Id, 7, f.Selection, owner);
+        Assert.Equal("OK", started.Code);
+        var id = started.State!.SessionId;
+        var command = new PreviewSessionCommand(Guid.NewGuid(), 0, PreviewSessionOperation.Interact,
+            [new(f.Node, "Click")]);
+        var first = await store.ExecuteAsync(document.Id, id, owner, command);
+        Assert.Equal("OK", first.Code);
+        Assert.Equal(1, first.State!.Version);
+        Assert.Equal(f.Other, first.State.Preview.Session.Selection.ScreenId);
+        Assert.Single(first.Steps!);
+        var retried = await store.ExecuteAsync(document.Id, id, owner, command);
+        Assert.Same(first, retried);
+        Assert.Equal("PREVIEW_OPERATION_CONFLICT", (await store.ExecuteAsync(document.Id, id, owner,
+            command with { Operation = PreviewSessionOperation.Reset, Interactions = null })).Code);
+        Assert.Equal("PREVIEW_VERSION_CONFLICT", (await store.ExecuteAsync(document.Id, id, owner,
+            command with { OperationId = Guid.NewGuid() })).Code);
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(document.Id, id,
+            owner with { Scope = Guid.NewGuid() })).Code);
+        Assert.Equal("FORBIDDEN", (await store.GetAsync(document.Id, id, new(new("outsider")))).Code);
+        var back = await store.ExecuteAsync(document.Id, id, owner, new(Guid.NewGuid(), 1, PreviewSessionOperation.Back));
+        Assert.Equal(f.Selection, back.State!.Preview.Session.Selection);
+        Assert.Empty(back.State.Preview.Session.Values);
+        Assert.Equal(1, reader.Reads);
+        Assert.Equal("OK", (await store.CloseAsync(document.Id, id, owner)).Code);
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(document.Id, id, owner)).Code);
+    }
+
+    [Fact]
     public async Task BackHistoryIsBoundedWithoutLimitingInteractions()
     {
         var f = new Fixture();

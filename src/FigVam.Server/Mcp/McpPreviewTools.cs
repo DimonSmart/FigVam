@@ -13,12 +13,13 @@ public sealed record McpPreviewEvent(Guid NodeId, string Event, string? Value = 
 
 [McpServerToolType]
 public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStructureQueries queries,
-    IDocumentPreviewFactory previews, IDocumentStateReader reader, INodeProfile profile, HeadlessPreviewCapture capture)
+    PreviewSessionStore sessions, IDocumentStateReader reader, INodeProfile profile, HeadlessPreviewCapture capture)
 {
     [McpServerTool(Name = "simulate_preview", ReadOnly = true),
-     Description("Replay up to 128 events on an isolated Preview. Click, Change and Submit target controls; optional role ClickSurface, Increment, Decrement, ValueEditor or Header addresses functional parts (Header requires tabId). Hover, Pressed, Focused, Default or SetState set transient part states without actions. Omit role for Button (equivalent to ClickSurface). SetState takes a comma-separated flag list in value. Empty events discovers functional parts. Returns trace, values, availability and diagnostics. includeImage renders the final state. Does not modify the document; password values are not returned.")]
+     Description("Apply up to 128 events per request on an isolated Preview session. The response includes sessionId and sessionVersion. Continue with sessionId, sessionVersion and a fresh operationId; reuse the same operationId and version for retries. Click, Change and Submit target controls; optional role ClickSurface, Increment, Decrement, ValueEditor or Header addresses functional parts (Header requires tabId). Hover, Pressed, Focused, Default or SetState set transient part states without actions. Omit role for Button (equivalent to ClickSurface). SetState takes a comma-separated flag list in value. Empty events discovers functional parts. Returns trace, values, availability and diagnostics. includeImage renders the final state. Does not modify the document; password values are not returned.")]
     public async Task<CallToolResult> SimulatePreview(Guid screenId, IReadOnlyList<McpPreviewEvent> events,
-        string theme = "Light", bool includeImage = false, long? revision = null, CancellationToken ct = default)
+        string theme = "Light", bool includeImage = false, long? revision = null, CancellationToken ct = default,
+        Guid? sessionId = null, long? sessionVersion = null, Guid? operationId = null)
     {
         if (theme is not ("Light" or "Dark")) return McpReadTools.Result("INVALID_THEME", null);
         if (events is null || events.Count > 128 ||
@@ -27,54 +28,64 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
 
         var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
         var actor = new DocumentActor(grant.UserId);
-        var screen = await queries.QueryAsync(grant.DocumentId, new("screen", screenId, Fields: "dimensions", Revision: revision), actor, ct);
-        if (screen.Response is null) return McpReadTools.Result(screen.Code, null);
-        var dimensions = screen.Response.Items.Single().Dimensions!;
-        var pinned = screen.Response.Revision;
-        var created = await previews.CreateAsync(grant.DocumentId, pinned,
-            new(screenId, null, null, Enum.Parse<TokenTheme>(theme), new(dimensions.Width, dimensions.Height)), actor, ct);
-        if (created.Preview is not { } preview)
-            return McpReadTools.Result(created.Code, null);
+        var owner = new PreviewSessionOwner(actor, grant.PreviewScope);
+        if (grant.CaptureRevoked.IsCancellationRequested)
+            return McpReadTools.Result("ACCESS_DENIED", null);
+        PreviewSessionStoreResult opened;
+        if (sessionId is Guid existing)
+        {
+            if (events.Count > 0 && (sessionVersion is null || operationId is null))
+                return McpReadTools.Result("PREVIEW_VERSION_AND_OPERATION_REQUIRED", null);
+            opened = await sessions.GetAsync(grant.DocumentId, existing, owner, ct);
+        }
+        else
+        {
+            var screen = await queries.QueryAsync(grant.DocumentId, new("screen", screenId, Fields: "dimensions", Revision: revision), actor, ct);
+            if (screen.Response is null) return McpReadTools.Result(screen.Code, null);
+            var dimensions = screen.Response.Items.Single().Dimensions!;
+            opened = await sessions.StartAsync(grant.DocumentId, screen.Response.Revision,
+                new(screenId, null, null, Enum.Parse<TokenTheme>(theme), new(dimensions.Width, dimensions.Height)), owner, ct);
+        }
+        if (opened.State is not { } snapshot)
+            return McpReadTools.Result(opened.Code, null);
+        var pinned = snapshot.Preview.Revision;
+        if (snapshot.Preview.Session.Reset().Selection.ScreenId != screenId ||
+            revision is long requestedRevision && requestedRevision != pinned)
+            return McpReadTools.Result("PREVIEW_SESSION_CONTEXT_CONFLICT", null);
         var read = await reader.ReadAsync(grant.DocumentId, pinned, ct);
         if (read.State is not { } state) return McpReadTools.Result(read.Code, null);
         var selected = PortableUiProfileResolver.Require(state.Document.Profile, profile);
         var resolver = new DesignStyleResolver(state.Document, selected);
         var nodes = state.Document.Nodes.ToDictionary(n => n.Id);
-        var session = preview.Session;
         var steps = new List<object>();
         var diagnostics = new List<object>();
         bool failed = false;
-        var partStates = new Dictionary<(Guid NodeId, string? Role, Guid? TabId), ControlPartStateOverride>();
 
-        foreach (var interaction in events)
+        if (events.Count > 0)
         {
-            ct.ThrowIfCancellationRequested();
-            var before = session.Selection.ScreenId;
-            try
+            var executed = await sessions.ExecuteAsync(grant.DocumentId, snapshot.SessionId, owner,
+                new(operationId ?? Guid.NewGuid(), sessionVersion ?? snapshot.Version, PreviewSessionOperation.Interact,
+                    events.Select(e => new ControlInteraction(e.NodeId, e.Event, e.Value, e.Role, e.TabId)).ToArray()), ct);
+            if (executed.State is not { } next || executed.Steps is null)
+                return McpReadTools.Result(executed.Code, null);
+            snapshot = next;
+            foreach (var step in executed.Steps)
             {
-                var executed = ControlInteractionEngine.Execute(preview with { Session = session },
-                    new(interaction.NodeId, interaction.Event, interaction.Value, interaction.Role, interaction.TabId),
-                    partStates.Values.ToArray());
-                session = executed.Session;
-                partStates = executed.PartStates.ToDictionary(s => (s.NodeId, s.Role, s.TabId));
-                var resolvedRole = executed.Role;
-                var resolvedTabId = executed.TabId;
-                var scenarios = executed.Scenarios;
-                steps.Add(new { interaction.NodeId, interaction.Event, role = resolvedRole, tabId = resolvedTabId, status = "Completed", screenIdBefore = before,
-                    screenIdAfter = session.Selection.ScreenId, scenarioIds = scenarios.Select(s => s.Id).ToArray(),
-                    executedActions = scenarios.SelectMany(s => s.Actions).Select(ActionSummary).ToArray() });
-            }
-            catch (InvalidOperationException error)
-            {
-                failed = true;
-                var specific = error as PreviewInteractionException;
-                var code = specific?.Code ?? "INVALID_PREVIEW_EVENT";
-                steps.Add(new { interaction.NodeId, interaction.Event, interaction.Role, interaction.TabId, status = "Rejected", code });
-                diagnostics.Add(new { code, interaction.NodeId, interaction.Event, interaction.Role, interaction.TabId,
-                    message = specific?.Message ?? "Event is outside the active screen or its scenario cannot execute." });
-                break;
+                if (step.Code is { } code)
+                {
+                    failed = true;
+                    steps.Add(new { step.NodeId, step.Event, step.Role, step.TabId, status = "Rejected", code });
+                    diagnostics.Add(new { code, step.NodeId, step.Event, step.Role, step.TabId, message = step.Message });
+                    break;
+                }
+                steps.Add(new { step.NodeId, step.Event, role = step.Role, tabId = step.TabId, status = "Completed",
+                    screenIdBefore = step.ScreenIdBefore, screenIdAfter = step.ScreenIdAfter,
+                    scenarioIds = step.Scenarios.Select(s => s.Id).ToArray(),
+                    executedActions = step.Scenarios.SelectMany(s => s.Actions).Select(ActionSummary).ToArray() });
             }
         }
+        var session = snapshot.Preview.Session;
+        var partStates = snapshot.PartStates.ToDictionary(s => (s.NodeId, s.Role, s.TabId));
 
         bool Password(Guid id)
         {
@@ -126,6 +137,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         var render = new { status = !includeImage ? "NotRequested" : image is null ? "Skipped" : image.Png is null ? "Failed" : "Completed",
             code = image?.Code };
         var response = new { status = failed ? "Rejected" : "Completed", simulationStatus, render, revision = pinned,
+            sessionId = snapshot.SessionId, sessionVersion = snapshot.Version,
             initialScreenId = screenId, activeScreenId = session.Selection.ScreenId, theme = session.Selection.Theme,
             session.Selection.VariantId, session.Selection.DatasetId, session.Overlays, steps, diagnostics,
             partStates = partStates.Values.ToArray(), functionalParts, functionalPartsTotal,

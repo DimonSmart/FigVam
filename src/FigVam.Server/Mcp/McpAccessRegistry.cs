@@ -19,6 +19,7 @@ public sealed class McpDocumentGrant
     public string UserId { get; }
     public string Token { get; }
     public DateTimeOffset CreatedAt { get; }
+    internal Guid PreviewScope { get; } = Guid.NewGuid();
     internal SemaphoreSlim Gate { get; } = new(1, 1);
     private readonly CancellationTokenSource captureRevocation = new();
     public CancellationToken CaptureRevoked => captureRevocation.Token;
