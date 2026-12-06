@@ -50,7 +50,7 @@ public sealed class DocumentAssetController(IDocumentCommandHandler handler, IDo
         return result.Response is { } response ? Ok(response) : Error(result.Code);
     }
 
-    [HttpGet("{assetId}"), Produces("image/apng", "image/gif", "image/jpeg", "image/png", "image/svg+xml", "image/webp", "font/woff2", "font/woff", "font/ttf", "font/otf", "application/json"), ProducesResponseType<FileContentResult>(200)]
+    [HttpGet("{assetId}"), DocumentAssetProduces, ProducesResponseType<FileContentResult>(200)]
     [EndpointSummary("Read verified image or font bytes from a document snapshot")]
     [EndpointDescription("Requires current document read permission and asset membership in the selected draft revision or saved version. revision and versionId are mutually exclusive. Returns the asset MIME type with no-store, nosniff, sandbox CSP and SHA-256 ETag; no public storage URLs or redirects. At most 5 MiB.")]
     public async Task<IActionResult> Read(Guid documentId, Guid assetId, [FromQuery] long? revision, [FromQuery] Guid? versionId, CancellationToken ct)
@@ -78,4 +78,9 @@ public sealed class DocumentAssetController(IDocumentCommandHandler handler, IDo
         };
         return StatusCode(status, ApiErrors.Create(status, code));
     }
+}
+
+internal sealed class DocumentAssetProducesAttribute()
+    : ProducesAttribute("application/json", DocumentAssetContentFormat.SupportedContentTypes.ToArray())
+{
 }

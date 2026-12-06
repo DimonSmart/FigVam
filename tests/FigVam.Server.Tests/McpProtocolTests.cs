@@ -907,7 +907,20 @@ public sealed class McpProtocolTests
 
         var initial = await Call("list_assets");
         Assert.Empty(initial.GetProperty("assets").EnumerateArray());
-        Assert.Contains(initial.GetProperty("supportedContentTypes").EnumerateArray(), t => t.GetString() == "image/png");
+        var supported = initial.GetProperty("supportedContentTypes").EnumerateArray()
+            .Select(t => t.GetString()!).Order(StringComparer.Ordinal).ToArray();
+        var uploadSchema = tools.Single(t => t.Name == "upload_asset").JsonSchema.GetProperty("properties");
+        var schemaTypes = uploadSchema.GetProperty("contentType").GetProperty("enum").EnumerateArray()
+            .Select(t => t.GetString()!).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(supported, schemaTypes);
+        Assert.Equal(FigVam.Application.Documents.DocumentAssetContentFormat.SupportedContentTypes.ToArray(), supported);
+        Assert.Equal(supported.Distinct(StringComparer.Ordinal).Count(), supported.Length);
+        Assert.Equal(FigVam.Server.Mcp.McpAssetTools.MaxEncodedAssetLength,
+            uploadSchema.GetProperty("contentBase64").GetProperty("maxLength").GetInt32());
+        var images = AnimatedImageAssetsTests.Formats().ToArray();
+        var fonts = McpAssetFontFixtures.Formats().ToArray();
+        Assert.Equal(supported, images.Select(f => (string)f[0]).Concat(fonts.Select(f => f.Type))
+            .Order(StringComparer.Ordinal).ToArray());
         var revision = initial.GetProperty("revision").GetInt64();
         // Incompressible RGB pixels force the request above the old 16 KiB MCP limit.
         var raw = new byte[128 * (128 * 3 + 1)];
@@ -936,6 +949,7 @@ public sealed class McpProtocolTests
         foreach (var invalid in new[] { "", "!!!!", "AAAA AAA", "data:image/png;base64,AAAA", Convert.ToBase64String(new byte[] { 1, 2, 3 }) })
             Assert.Equal("INVALID_ASSET", (await Call("upload_asset", new { contentType = "image/png", contentBase64 = invalid }, true)).GetProperty("code").GetString());
         Assert.Equal("INVALID_ASSET", (await Call("upload_asset", new { contentType = "font/woff2", contentBase64 }, true)).GetProperty("code").GetString());
+        Assert.Equal("INVALID_ASSET", (await Call("upload_asset", new { contentType = "application/octet-stream", contentBase64 }, true)).GetProperty("code").GetString());
         // 5 MiB + 1 has the same encoded length as 5 MiB, so the decoded bound must be checked too.
         var oversized = Convert.ToBase64String(new byte[FigVam.Domain.Documents.DocumentAssetValidator.MaxAssetBytes + 1]);
         Assert.Equal("ASSET_TOO_LARGE", (await Call("upload_asset", new { contentType = "image/png", contentBase64 = oversized }, true)).GetProperty("code").GetString());
@@ -956,15 +970,30 @@ public sealed class McpProtocolTests
             properties = new { asset = new { assetId }, fit = "Contain", altText = "Uploaded" } })).GetProperty("nodeId").GetGuid();
         var node = await Call("get_node", new { nodeId });
         Assert.Equal(assetId, node.GetProperty("items")[0].GetProperty("properties").GetProperty("asset").GetProperty("assetId").GetGuid());
-        foreach (var fixture in AnimatedImageAssetsTests.Formats())
+        foreach (var fixture in images)
         {
             var type = (string)fixture[0]; var bytes = (byte[])fixture[2];
             Assert.Contains(initial.GetProperty("supportedContentTypes").EnumerateArray(), t => t.GetString() == type);
             var uploaded = await Call("upload_asset", new { contentType = type, contentBase64 = Convert.ToBase64String(bytes) });
             var uploadedId = uploaded.GetProperty("assetId").GetGuid();
+            Assert.Equal(type, uploaded.GetProperty("asset").GetProperty("contentType").GetString());
             Assert.Equal(bytes, await user.GetByteArrayAsync(root + $"/assets/{uploadedId}"));
             var newNode = await Call("create_node", new { parentId = screenId, kind = "Image", properties = new { asset = new { assetId = uploadedId } } });
             Assert.NotEqual(Guid.Empty, newNode.GetProperty("nodeId").GetGuid());
+        }
+        foreach (var (type, bytes) in fonts)
+        {
+            var familyId = Guid.NewGuid();
+            var faceId = Guid.NewGuid();
+            var font = new { familyId, familyName = "Probe " + type[5..], faceId, faceName = "Regular",
+                weightFrom = 400, weightTo = 400, style = 0 };
+            var uploaded = await Call("upload_asset", new { contentType = type, contentBase64 = Convert.ToBase64String(bytes), font });
+            var uploadedId = uploaded.GetProperty("assetId").GetGuid();
+            Assert.Equal(type, uploaded.GetProperty("asset").GetProperty("contentType").GetString());
+            Assert.Equal(bytes, await user.GetByteArrayAsync(root + $"/assets/{uploadedId}"));
+            var family = (await Call("list_assets")).GetProperty("fonts").EnumerateArray()
+                .Single(f => f.GetProperty("id").GetGuid() == familyId);
+            Assert.Equal(uploadedId, Assert.Single(family.GetProperty("faces").EnumerateArray()).GetProperty("assetId").GetGuid());
         }
         var history = await user.GetFromJsonAsync<JsonElement>(root + "/reconnect?lastSeenRevision=0");
         Assert.Contains(history.GetProperty("events").EnumerateArray(), e =>
