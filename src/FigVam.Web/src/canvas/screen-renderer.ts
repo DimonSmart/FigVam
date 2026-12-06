@@ -17,6 +17,7 @@ export interface RenderOptions {
   preview: boolean;
   report(node: CanvasNode, name: string, message: string): void;
   trigger?(id: string, event: number): void;
+  triggerNumeric?(id:string,event:number,role?:string):void;
   getDemo?(id: string, fallback: DemoValue): DemoValue;
   setDemo?(id: string, value: DemoValue): void;
   setSplit?(id: string, ratio: number): void;
@@ -423,7 +424,6 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
               if (other === button || other.dataset.radioGroup !== group) continue;
               if (other.getAttribute('aria-checked') === 'true') {
                 other.setAttribute('aria-checked', 'false'); other.dataset.checked = 'false';
-                const otherId = other.dataset.controlNode; if (otherId) options.setDemo?.(otherId, false);
               }
             }
           } else if (triState)
@@ -679,7 +679,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
           change:next=>options.setNumericValue?.(part.controlId,next),
           draft:next=>options.setNumericDraft?.(part.controlId,next),
           state:flags=>options.setControlPartState?.(part.stateKey,flags),
-          trigger:event=>options.trigger?.(part.controlId,event)};
+          trigger:(event,role)=>{if(options.triggerNumeric)options.triggerNumeric(part.controlId,event,role);else options.trigger?.(part.controlId,event===0?1:event);}};
         if(part.role==='ValueEditor'&&surface instanceof HTMLInputElement){
           surface.inert=staticClip&&!intersects(box);surface.style.pointerEvents='auto';surface.disabled=!part.enabled;
           bindNumericPart(surface,interaction);
