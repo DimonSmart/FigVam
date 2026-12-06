@@ -38,18 +38,22 @@ internal sealed class FixtureBuilder(FixtureShape shape)
     private readonly List<NodeStructure> screenNodes = [];
     private Guid TextStyle => Id("style/label");
     private Guid AccentToken => Id("token/accent");
+    private Guid BadgeColorToken => Id("token/badge-color");
+    private Guid BadgeAliasToken => Id("token/badge-alias");
     public IReadOnlyList<DocumentAssetContent> Assets => assets;
 
     public IEnumerable<(string Type, Guid Id, Guid TitleId)> ScreenTargets =>
         screens.Select((screen, index) => (ScreenTypes[index % ScreenTypes.Length], screen.Id, Id($"screen/{index}/title")));
 
     public Guid Id(string key) => new(SHA256.HashData(Encoding.UTF8.GetBytes(
-        $"figvam-navigation-v1/{shape.Name}/{shape.Pages}/{shape.ScreensPerPage}/{shape.NodesPerScreen}/{shape.Depth}/{key}")).AsSpan(0, 16));
+        $"{(shape.Synchronization ? "figvam-synchronization-v1" : "figvam-navigation-v1")}/{shape.Name}/{shape.Pages}/{shape.ScreensPerPage}/{shape.NodesPerScreen}/{shape.Depth}/{key}")).AsSpan(0, 16));
 
     public DocumentStructure Build()
     {
         var sharedAsset = AddArtwork("shared", 0);
         var badge = AddBadge("shared", "In review", Accents[0]);
+        if (shape.Synchronization)
+            badge = AddBadgeContainer(badge);
         var numeric = AddNumericTemplate();
         var header = AddTabTemplate();
         for (var pageIndex = 0; pageIndex < shape.Pages; pageIndex++)
@@ -63,6 +67,28 @@ internal sealed class FixtureBuilder(FixtureShape shape)
             pages.Add(new(Id($"page/{pageIndex}"), screenIds) { Name = $"Workspace {pageIndex + 1:00}" });
         }
 
+        var tokens = new List<DesignToken>
+        {
+            new(AccentToken, "navigation.accent", TokenType.Color, new Dictionary<TokenTheme, TokenExpression>
+            {
+                [TokenTheme.Light] = new LiteralTokenValue(new ColorValue(43, 82, 135)),
+                [TokenTheme.Dark] = new LiteralTokenValue(new ColorValue(147, 191, 249))
+            })
+        };
+        if (shape.Synchronization)
+        {
+            tokens.Add(new(BadgeColorToken, "synchronization.badge.color", TokenType.Color, new Dictionary<TokenTheme, TokenExpression>
+            {
+                [TokenTheme.Light] = new LiteralTokenValue(new ColorValue(44, 104, 170)),
+                [TokenTheme.Dark] = new LiteralTokenValue(new ColorValue(18, 60, 72))
+            }));
+            tokens.Add(new(BadgeAliasToken, "synchronization.badge.background", TokenType.Color, new Dictionary<TokenTheme, TokenExpression>
+            {
+                [TokenTheme.Light] = new TokenAlias(BadgeColorToken),
+                [TokenTheme.Dark] = new TokenAlias(BadgeColorToken)
+            }));
+        }
+
         return new(Id("document"), pages, screens, screenNodes)
         {
             Name = $"Navigation fixture {shape.Name}",
@@ -71,14 +97,7 @@ internal sealed class FixtureBuilder(FixtureShape shape)
             ComponentInstances = instances,
             Datasets = datasets,
             Scenarios = scenarios,
-            Tokens =
-            [
-                new(AccentToken, "navigation.accent", TokenType.Color, new Dictionary<TokenTheme, TokenExpression>
-                {
-                    [TokenTheme.Light] = new LiteralTokenValue(new ColorValue(43, 82, 135)),
-                    [TokenTheme.Dark] = new LiteralTokenValue(new ColorValue(147, 191, 249))
-                })
-            ],
+            Tokens = tokens,
             Styles =
             [
                 new(TextStyle, "Workspace label", DesignStyleType.TextStyle,
@@ -127,6 +146,8 @@ internal sealed class FixtureBuilder(FixtureShape shape)
         tree.Update(stepper, node => node with { ControlTemplate = numeric });
         foreach (var (key, definition) in new[] { ("shared", sharedBadge), ("unique", uniqueBadge) })
         {
+            if (shape.Synchronization && key == "shared" && index % shape.ScreensPerPage != 0)
+                continue;
             var badge = Add(toolbar, $"badge/{key}", "Frame", $"{key} status badge", ("width", N(158)), ("height", N(38)));
             instances.Add(new(badge, definition, null, new Dictionary<Guid, ComponentValue>(), new Dictionary<Guid, IReadOnlyList<Guid>>()));
         }
@@ -239,12 +260,27 @@ internal sealed class FixtureBuilder(FixtureShape shape)
         var root = Id($"{scope}/badge/root");
         var text = Id($"{scope}/badge/text");
         var definition = Id($"{scope}/badge/definition");
+        NodePropertyValue background = shape.Synchronization && scope == "shared" ? new NodeTokenValue(BadgeAliasToken) : accent;
         definitionNodes.Add(new(root, "Frame", [text]) { Name = "Status badge",
-            Properties = Props(("width", N(158)), ("height", N(38)), ("backgroundColor", accent), ("cornerRadius", N(8))) });
+            Properties = Props(("width", N(158)), ("height", N(38)), ("backgroundColor", background), ("cornerRadius", N(8))) });
         definitionNodes.Add(new(text, "Text", []) { Name = label,
             Properties = Props(("x", N(12)), ("y", N(7)), ("width", N(132)), ("text", S(label)),
                 ("textColor", new NodeColorValue(255, 255, 255))) });
         definitions.Add(new(definition, scope == "shared" ? "Shared review badge" : $"{label} {scope}", "", root, [], [], []));
+        return definition;
+    }
+
+    private Guid AddBadgeContainer(Guid badgeDefinition)
+    {
+        var definition = Id("shared/badge-container/definition");
+        var root = Id("shared/badge-container/root");
+        var anchor = Id("shared/badge-container/instance");
+        definitionNodes.Add(new(root, "Frame", [anchor]) { Name = "Review status",
+            Properties = Props(("width", N(158)), ("height", N(38))) });
+        definitionNodes.Add(new(anchor, "Frame", []) { Name = "Nested review badge",
+            Properties = Props(("width", N(158)), ("height", N(38))) });
+        definitions.Add(new(definition, "Shared review status", "", root, [], [], []));
+        instances.Add(new(anchor, badgeDefinition, null, new Dictionary<Guid, ComponentValue>(), new Dictionary<Guid, IReadOnlyList<Guid>>()));
         return definition;
     }
 

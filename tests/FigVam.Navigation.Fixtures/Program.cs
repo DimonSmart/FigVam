@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Globalization;
 using FigVam.Application.Documents;
 using FigVam.Domain.Documents;
@@ -7,6 +8,7 @@ using FigVam.Infrastructure.Documents;
 
 const string usage = """
     Usage: FigVam.Navigation.Fixtures <new-output-directory> <small|medium|large|all> [depth]
+           FigVam.Navigation.Fixtures <new-output-directory> synchronization
            FigVam.Navigation.Fixtures <new-output-directory> custom <pages> <screens-per-page> <nodes-per-screen> <depth>
     Custom fixtures support 1–100 pages, 1–10 screens per page, up to 200 screens in total,
     up to 1,000 source nodes per screen and a tree depth of 4–32. Minimum nodes per screen is depth + 34.
@@ -107,6 +109,9 @@ catch (Exception error)
 
 internal sealed record FixtureShape(string Name, int Pages, int ScreensPerPage, int NodesPerScreen, int Depth)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Synchronization { get; init; }
+
     public static FixtureShape[] Parse(string[] args)
     {
         static int Number(string value) => int.Parse(value, System.Globalization.NumberStyles.None,
@@ -123,6 +128,12 @@ internal sealed record FixtureShape(string Name, int Pages, int ScreensPerPage, 
             [_, "custom", var pages, var screens, var nodes, var depth] =>
                 [new("custom", Number(pages), Number(screens), Number(nodes), Number(depth))],
             [_, "all"] => presets,
+            [_, "synchronization"] =>
+            [
+                new("small", 5, 2, 100, 5) { Synchronization = true },
+                new("medium", 15, 2, 200, 5) { Synchronization = true },
+                new("large", 30, 2, 350, 5) { Synchronization = true }
+            ],
             [_, "all", var depth] => presets.Select(shape => shape with { Depth = Number(depth) }).ToArray(),
             [_, var name] => [presets.Single(shape => shape.Name == name)],
             [_, var name, var depth] => [presets.Single(shape => shape.Name == name) with { Depth = Number(depth) }],

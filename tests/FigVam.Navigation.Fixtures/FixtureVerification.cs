@@ -1,14 +1,23 @@
+using System.Text.Json.Serialization;
 using FigVam.Domain.Documents;
 using FigVam.Domain.Layout;
+using FigVam.Domain.Tokens;
 
 internal sealed record ScreenEntry(Guid PageId, Guid ScreenId, string Name, string Type, Guid ProbeNodeId,
     Guid NumericInputId, Guid TabControlId, Guid DatasetId, Guid VariantId, int SourceNodes, int TreeDepth, int Images);
+
+internal sealed record SynchronizationTargets(Guid ComponentDefinitionId, Guid NestedDefinitionId, Guid ComponentTextNodeId,
+    Guid ColorTokenId, Guid AliasTokenId, IReadOnlyList<Guid> DependentScreens, IReadOnlyList<Guid> IndependentScreens);
 
 internal sealed record FixtureStructure(int SourceNodes, int DefinitionNodes, int Assets, long AssetBytes, int SharedImages,
     int ScreenSpecificImages, int ComponentDefinitions, int ComponentInstances, int SharedComponents,
     int ScreenSpecificComponents, int NumericTemplates, int TabHeaderTemplates, int Datasets, int Scenarios, int Styles,
     int Tokens, IReadOnlyDictionary<string, int> NodeKinds, IReadOnlyDictionary<string, int> FrameLayouts,
-    IReadOnlyList<Guid> LayoutVerifiedScreens, IReadOnlyList<ScreenEntry> Screens);
+    IReadOnlyList<Guid> LayoutVerifiedScreens, IReadOnlyList<ScreenEntry> Screens)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SynchronizationTargets? Synchronization { get; init; }
+}
 
 internal static class FixtureVerification
 {
@@ -97,7 +106,43 @@ internal static class FixtureVerification
             imageScreens.Values.Count(count => count == 1), definitions.Count, instances.Count,
             componentScreens.Values.Count(count => count > 1), componentScreens.Values.Count(count => count == 1),
             numericTemplates.Count, tabTemplates.Count, document.Datasets.Count, document.Scenarios.Count, document.Styles.Count,
-            document.Tokens.Count, Counts(sourceNodes.Select(node => node.Kind)), frameLayouts, layouts, entries);
+            document.Tokens.Count, Counts(sourceNodes.Select(node => node.Kind)), frameLayouts, layouts, entries)
+        {
+            Synchronization = shape.Synchronization ? CheckSynchronization() : null
+        };
+
+        SynchronizationTargets CheckSynchronization()
+        {
+            var container = definitions[fixture.Id("shared/badge-container/definition")];
+            var nested = definitions[fixture.Id("shared/badge/definition")];
+            var text = fixture.Id("shared/badge/text");
+            var color = fixture.Id("token/badge-color");
+            var alias = fixture.Id("token/badge-alias");
+            var anchor = nodes[container.RootNodeId].ChildIds.Single();
+            Require(instances[anchor].DefinitionId == nested.Id &&
+                nodes[nested.RootNodeId].ChildIds.Contains(text) &&
+                nodes[nested.RootNodeId].Properties["backgroundColor"] is NodeTokenValue { TokenId: var reference } && reference == alias &&
+                document.Tokens.Single(token => token.Id == alias).Values.Values.All(value => value is TokenAlias target && target.TokenId == color),
+                "The shared badge must resolve through a nested instance and a color alias.");
+
+            var dependent = new List<Guid>();
+            var independent = new List<Guid>();
+            foreach (var page in document.Pages)
+            {
+                foreach (var screenId in page.ScreenIds)
+                {
+                    var screenInstances = screens[screenId].ChildIds.SelectMany(root => Subtree(root, 1))
+                        .Select(item => instances.GetValueOrDefault(item.Node.Id))
+                        .Where(instance => instance is not null).ToArray();
+                    var consumer = screenId == page.ScreenIds[0];
+                    Require(screenInstances.Count(instance => instance!.DefinitionId == container.Id) == (consumer ? 1 : 0) &&
+                        screenInstances.Count(instance => instance!.DefinitionId == nested.Id) == (screenId == entries[0].ScreenId ? 1 : 0),
+                        $"Unexpected nested badge dependency in {screens[screenId].Name}.");
+                    (consumer ? dependent : independent).Add(screenId);
+                }
+            }
+            return new(container.Id, nested.Id, text, color, alias, dependent, independent);
+        }
 
         IEnumerable<(NodeStructure Node, int Depth)> Subtree(Guid id, int depth)
         {
