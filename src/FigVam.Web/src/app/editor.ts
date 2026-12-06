@@ -134,7 +134,9 @@ const { start: startLive, stop: stopLive } = createDocumentCollaboration({
     get token() { return sessionState.token; }
   },
   isEditorVisible,
-  readRevision: (signal, targetRevision) => readPages(signal, 0, targetRevision),
+  readRevision: (signal, targetRevision, changes) => documentSync.readConfirmedEvents(signal, targetRevision, changes),
+  onRecovering: () => workspace.markRecovering(),
+  onConnected: () => workspace.markReady(),
   onConnectionStatus: connectionStatus => documentShell.patch({ connectionStatus }),
   onAccessLost: closeInaccessibleDocument,
   readRole: documentQueries.findRole, onRoleChanged: setDocumentRole,
@@ -544,7 +546,7 @@ const documentSync = createDocumentSync({
   context: () => ({ documentId: workspace.documentId, screen: selectionState.selectedScreen, page: selectionState.selectedPage, navigationEpoch: sessionState.navigationEpoch,
     selectionSignal: selectionState.navigationSignal, revision: revisions.revision, catalogRevision: revisions.catalogRevision }),
   shouldReportFailure: signal => signal === sessionState.pending?.signal,
-  queries: documentQueries, layers, tokens, styles,
+  queries: documentQueries, layers, tokens, styles, currentLayers: layers.currentSnapshot,
   startScreen(snapshot, signal) {
     const nodes = snapshot.then(result => result.nodes);
     void nodes.catch(() => {});
@@ -558,12 +560,18 @@ const documentSync = createDocumentSync({
     pendingScreen = null;
     applyLayerSnapshot(snapshot, null);
   },
-  applyNodeEdit(newRevision, screen, layerSnapshot, usages, selectionChange, resourcesChanged = false) {
+  applyNodeEdit(newRevision, screen, layerSnapshot, usages, selectionChange, resourcesChanged = false, affectedScreens, reuseLayers = false) {
     cancelScreenRead();
     const selection = selectionAfterCommand(selectionChange);
+    const previous = revisions.revision;
+    if (affectedScreens && previous !== null) {
+      visualScreens.advanceKnownRevision(previous, newRevision, affectedScreens);
+      selectionState.advanceUnchangedRevision(previous, newRevision);
+    }
     revisions.confirmNodeEdit(newRevision);
     tokens.applySelectedUsages(usages);
-    applyLayerSnapshot(layerSnapshot, selection);
+    if (reuseLayers) layers.rebaseSnapshot(layerSnapshot);
+    else applyLayerSnapshot(layerSnapshot, selection);
     renderCanvas(!resourcesChanged);
     void screenVariants.load();
     scenarios.retainAfterNodeEdit(screen);

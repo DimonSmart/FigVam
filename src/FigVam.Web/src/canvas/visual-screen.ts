@@ -172,6 +172,23 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       modelScope = scope;
     }
   }
+  /** Advance only when the server proved that other screens and shared resources
+   * are unchanged. Keep the existing LRU/weight limits and discard affected drawings. */
+  function advanceKnownRevision(previous: number, revision: number, affected: ReadonlySet<string>) {
+    const next = getContext();
+    if (next.revision !== previous ||
+        modelScope !== JSON.stringify([next.navigationEpoch, next.documentId, previous])) return;
+    const retainedDrawings = new Map<DrawingModel, DesignDrawing>();
+    screenModels.advanceRevision(affected, model => {
+      const rebased = { ...model, revision };
+      const drawing = designDrawings.get(model);
+      if (drawing) retainedDrawings.set(rebased, drawing);
+      return rebased;
+    });
+    designDrawings.clear();
+    for (const [model, drawing] of retainedDrawings) designDrawings.set(model, drawing);
+    modelScope = JSON.stringify([next.navigationEpoch, next.documentId, revision]);
+  }
   function cachedSourceNodes(documentId: string, screen: string, revision: number) {
     const next = getContext();
     synchronizeModelScope(next);
@@ -877,5 +894,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     clearResourceReads();
     screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
-  return { dispose, openPreview, closePreview, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { dispose, openPreview, closePreview, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

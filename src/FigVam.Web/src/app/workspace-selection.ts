@@ -42,6 +42,9 @@ export function createWorkspaceSelection() {
     selectPage(id: string) { cancelNavigation(); page = id; screen = null; screens = []; expanded = true; loading = true; },
     selectScreen(id: string) { cancelNavigation(); screen = id; },
     cachedScreens(id: string, revision: number) { return screensRevision === revision ? pageScreens.get(id) : undefined; },
+    advanceUnchangedRevision(previous: number, next: number) {
+      if (screensRevision === previous) screensRevision = next;
+    },
     acceptPageScreens(id: string, revision: number, items: ScreenItem[]) {
       rememberScreens(id, revision, items);
       screens = items; screen = items[0]?.id ?? null; loading = false;

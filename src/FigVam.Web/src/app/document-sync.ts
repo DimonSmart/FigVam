@@ -1,3 +1,4 @@
+import { changedScreens, contiguousChanges, type CommittedChange } from './change-impact';
 import type { createDocumentQueries } from '../api/document-queries';
 import { aborted } from '../api/decode';
 import type { createLayers } from '../features/editor/layers';
@@ -28,10 +29,11 @@ interface Dependencies {
   shouldReportFailure(signal: AbortSignal): boolean;
   queries: ReturnType<typeof createDocumentQueries>;
   layers: Pick<Layers, 'readSnapshot'>;
+  currentLayers?(): LayerSnapshot | undefined;
   tokens: Pick<Tokens, 'read' | 'readSelectedUsages'>;
   styles: Pick<Styles, 'read'>;
   applyNodeEdit(revision: number, screen: string | null, layers: LayerSnapshot, usages: UsageSnapshot,
-    change?: SelectionChange, resourcesChanged?: boolean): void;
+    change?: SelectionChange, resourcesChanged?: boolean, affectedScreens?: ReadonlySet<string>, reuseLayers?: boolean): void;
   applyStructure(structure: DocumentStructure, layers: LayerSnapshot, tokens: TokenSnapshot,
     styles: StyleSnapshot, name: string, change?: SelectionChange): void;
   startScreen(snapshot: Promise<LayerSnapshot>, signal: AbortSignal): void;
@@ -60,7 +62,7 @@ export function createDocumentSync(deps: Dependencies) {
     if (valid()) deps.applyScreen(result);
   }
   async function readNodeEditRevision(signal: AbortSignal, newRevision: number, isCurrent: () => boolean,
-    reveal: string[], change?: SelectionChange, resourcesChanged = false): Promise<true | undefined> {
+    reveal: string[], change?: SelectionChange, resourcesChanged = false, affectedScreens?: ReadonlySet<string>): Promise<true | undefined> {
     const start = context();
     if (!start.documentId || (start.revision !== null && newRevision < start.revision)) return;
     const valid = () => {
@@ -70,14 +72,20 @@ export function createDocumentSync(deps: Dependencies) {
     };
     const readSignal = AbortSignal.any([signal, start.selectionSignal]);
     const base = `/api/v1/documents/${encodeURIComponent(start.documentId)}`;
+    const previousLayers = affectedScreens && start.screen && !affectedScreens.has(start.screen.toLowerCase())
+      ? deps.currentLayers?.() : undefined;
+    const reuseLayers = previousLayers !== undefined && previousLayers.documentId === start.documentId &&
+      previousLayers.screen === start.screen && previousLayers.revision === start.revision;
+    const layerRead = reuseLayers && previousLayers
+      ? Promise.resolve({ ...previousLayers, revision: newRevision, reveal })
+      : layers.readSnapshot({ documentId: start.documentId, screen: start.screen, revision: newRevision, signal: readSignal,
+        isCurrent: valid, reveal, shouldReportFailure: () => deps.shouldReportFailure(signal) });
     const result = await Promise.all([
-      layers.readSnapshot({ documentId: start.documentId, screen: start.screen, revision: newRevision, signal: readSignal,
-        isCurrent: valid, reveal, shouldReportFailure: () => deps.shouldReportFailure(signal) }),
-      tokens.readSelectedUsages(base, newRevision, readSignal, valid)
+      layerRead, tokens.readSelectedUsages(base, newRevision, readSignal, valid)
     ]).catch(error => { if (!valid() && aborted(error)) return undefined; throw error; });
     if (!result || !valid()) return;
     const [snapshot, usages] = result;
-    deps.applyNodeEdit(newRevision, start.screen, snapshot, usages, change, resourcesChanged);
+    deps.applyNodeEdit(newRevision, start.screen, snapshot, usages, change, resourcesChanged, affectedScreens, reuseLayers);
     return true;
   }
 
@@ -126,5 +134,29 @@ export function createDocumentSync(deps: Dependencies) {
     deps.applyStructure(structure, snapshot, tokenSnapshot, styleSnapshot, name, change);
     return true;
   }
-  return { readLocalScreen, readNodeEditRevision, readPages };
+  /** Applies a validated suffix once; an unsupported impact uses the pinned
+   * recovery read rather than guessing which derived models are unaffected. */
+  async function readConfirmedEvents(signal: AbortSignal, targetRevision: number,
+    input?: readonly CommittedChange[]): Promise<true | undefined> {
+    const start = context();
+    if (signal.aborted || !start.documentId || start.revision === null) return;
+    if (start.revision >= targetRevision) return true;
+    const current = () => !signal.aborted && context().documentId === start.documentId &&
+      context().navigationEpoch === start.navigationEpoch;
+    const changes = input ? contiguousChanges(start.documentId, start.revision, targetRevision, input) : null;
+    const impact = changes ? changedScreens(changes) : null;
+    // A selected page can be loading independently. A full read will settle its
+    // structure if there is not yet a screen or coherent layer snapshot to update.
+    if (impact && start.screen && deps.currentLayers?.()) {
+      try {
+        if (await readNodeEditRevision(signal, targetRevision, current, [], undefined, false, impact)) return true;
+      } catch (error) {
+        if (!aborted(error)) throw error;
+      }
+      if (!current()) return;
+      if ((context().revision ?? -1) >= targetRevision) return true;
+    }
+    return readPages(signal, 0, targetRevision, current);
+  }
+  return { readLocalScreen, readNodeEditRevision, readPages, readConfirmedEvents };
 }

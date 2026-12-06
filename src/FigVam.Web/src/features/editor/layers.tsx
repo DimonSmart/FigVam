@@ -482,6 +482,15 @@ export function createLayers({
     }
   }
 
+  function currentSnapshot(): Snapshot | undefined {
+    if (snapshot && snapshot.documentId === workspace.documentId && snapshot.screen === workspace.selectedScreen && snapshot.revision === workspace.revision)
+      return snapshot;
+  }
+  function rebaseSnapshot(next: Snapshot) {
+    // The synchronizer checked the previous revision, identity and selection.
+    // Retaining the tree also retains expansion, selection and local edit state.
+    snapshot = next;
+  }
   function applySnapshot(next:Snapshot,selection:{id:string;ids?:readonly string[]}|null|undefined) {
     drag.cancel();
     layerGeneration++;
@@ -537,10 +546,9 @@ export function createLayers({
   }
 
   return {
-    reset, clearCommands, discardDocument(doc:string){clearTimeout(metadataTimer);for(const map of [metadataDrafts,nodeOperations,nodeDeletions,nodeMoves,nodeMoveNotices])for(const key of map.keys())if(key.startsWith(doc+':'))map.delete(key);}, dispose(){lifetime.abort();drag.dispose();clearCommands();}, deleteNode, readSnapshot, applySnapshot, findLayer, selectFromCanvas,selectRegion,
+    reset, clearCommands, discardDocument(doc:string){clearTimeout(metadataTimer);for(const map of [metadataDrafts,nodeOperations,nodeDeletions,nodeMoves,nodeMoveNotices])for(const key of map.keys())if(key.startsWith(doc+':'))map.delete(key);}, dispose(){lifetime.abort();drag.dispose();clearCommands();}, deleteNode, readSnapshot, currentSnapshot, rebaseSnapshot, applySnapshot, findLayer, selectFromCanvas,selectRegion,
     get sourceNodes() {
-      if (snapshot && snapshot.documentId === workspace.documentId && snapshot.screen === workspace.selectedScreen && snapshot.revision === workspace.revision)
-        return snapshot.nodes;
+      return currentSnapshot()?.nodes;
     },
     selectById(id:string){const item=findLayer(id);if(!item)return;const select=()=>{selectLayer(item);if(item.childCount)void toggleLayer(item);renderLayers(id);};if(layerSelection?.id===id||beforeSelectionChange(select))select();},
     refreshMoveAvailability() { if (!canMove()) drag.cancel(); renderNodeOrder(); },
