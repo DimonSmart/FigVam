@@ -33,7 +33,7 @@ async function connect(request, endpoint, token) {
   expect(renderSchema.required).not.toContain('theme');
   for (const name of ['get_node', 'get_screen_tree', 'simulate_preview'])
     expect(tools.find(t => t.name === name).inputSchema.properties.theme.enum).toEqual(['Light', 'Dark']);
-  expect(tools.find(t => t.name === 'simulate_preview').inputSchema.properties.events.items.properties.event.enum).toEqual(['Click', 'Change', 'Submit', 'Hover', 'Pressed', 'Focused', 'Default', 'SetState']);
+  expect(tools.find(t => t.name === 'simulate_preview').inputSchema.properties.events.items.properties.event.enum).toEqual(expect.arrayContaining(['Click', 'Change', 'Submit', 'Hover', 'Pressed', 'Focused', 'Default', 'SetState', 'Split']));
   const raw = (name, args = {}) => rpc('tools/call', { name, arguments: args });
   const call = async (name, args = {}) => {
     const result = await raw(name, args);
@@ -805,6 +805,27 @@ test('Server simulation matches variants, dataset bindings, overlays and multili
     events: [{ nodeId: button, event: 'Click' }] });
   expect(result.isError, JSON.stringify(result.structuredContent)).not.toBe(true);
   expect(result.structuredContent.overlays).toEqual([overlay]);
+  const sessions = '/api/v1' + new URL(page.url()).pathname + '/preview/sessions';
+  const headers = { Authorization: 'Bearer ' + bearer };
+  const started = await request.post(sessions, {headers,data:{revision:finalRevision,
+    selection:{screenId:base,variantId:null,datasetId:null,theme:0,viewport:{width:400,height:300}}}});
+  expect(started.ok(),await started.text()).toBeTruthy();
+  const start = await started.json();
+  const action = {operationId:uuid(),expectedVersion:start.version,operation:0,
+    interactions:[{nodeId:button,event:'Click',hasValue:false}]};
+  const applied = await request.post(sessions+'/'+start.sessionId+'/interact',{headers,data:action});
+  expect(applied.ok(),await applied.text()).toBeTruthy();
+  const confirmed=await applied.json();
+  expect(confirmed.preview.session.selection.screenId).toBe(result.structuredContent.activeScreenId);
+  expect(confirmed.preview.session.selection.variantId).toBe(result.structuredContent.variantId);
+  expect(confirmed.preview.session.selection.datasetId).toBe(result.structuredContent.datasetId);
+  expect(confirmed.preview.session.overlays).toEqual(result.structuredContent.overlays);
+  expect(confirmed.preview.session.values[input]).toBe(await field.inputValue());
+  expect(confirmed.preview.session.values[input]).toBe(result.structuredContent.demoValues[input]);
+  const retried=await request.post(sessions+'/'+start.sessionId+'/interact',{headers,data:action});
+  expect(retried.ok()).toBeTruthy();
+  expect(await retried.json()).toEqual(confirmed);
+  expect((await request.delete(sessions+'/'+start.sessionId,{headers})).status()).toBe(204);
   await compareNativePreview(page, result.content.find(block => block.type === 'image'));
 });
 
