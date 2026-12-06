@@ -7,10 +7,10 @@ namespace FigVam.Infrastructure.Documents;
 internal static class ImmutableDocumentStructure
 {
     // The domain records are init-only, but their collection interfaces also admit mutable implementations.
-    public static DocumentStructure Copy(DocumentStructure document) => document with
+    public static DocumentStructure Copy(DocumentStructure document, DocumentStructure? previous = null) => document with
     {
-        Pages = document.Pages.Select(page => page with { ScreenIds = page.ScreenIds.ToImmutableList() }).ToImmutableList(),
-        Screens = document.Screens.Select(screen => screen with
+        Pages = Freeze(document.Pages, previous?.Pages, page => page with { ScreenIds = page.ScreenIds.ToImmutableList() }),
+        Screens = Freeze(document.Screens, previous?.Screens, screen => screen with
         {
             ChildIds = screen.ChildIds.ToImmutableList(),
             Guides = screen.Guides.ToImmutableList(),
@@ -18,25 +18,66 @@ internal static class ImmutableDocumentStructure
             {
                 Overrides = variant.Overrides.Select(item => item with { Value = CopyProperty(item.Value) }).ToImmutableList()
             }).ToImmutableList()
-        }).ToImmutableList(),
-        Nodes = document.Nodes.Select(CopyNode).ToImmutableList(),
+        }),
+        Nodes = FreezeNodes(document.Nodes, previous?.Nodes),
         Assets = document.Assets.ToImmutableList(),
-        Fonts = document.Fonts.Select(font => font with { Faces = font.Faces.ToImmutableList() }).ToImmutableList(),
-        Scenarios = document.Scenarios.Select(scenario => scenario with { Actions = scenario.Actions.ToImmutableList() }).ToImmutableList(),
+        Fonts = Freeze(document.Fonts, previous?.Fonts, font => font with { Faces = font.Faces.ToImmutableList() }),
+        Scenarios = Freeze(document.Scenarios, previous?.Scenarios, scenario => scenario with { Actions = scenario.Actions.ToImmutableList() }),
         Datasets = document.Datasets.ToImmutableList(),
-        Tokens = document.Tokens.Select(token => token with { Values = token.Values.ToImmutableSortedDictionary() }).ToImmutableList(),
-        Styles = document.Styles.Select(style => style with
+        Tokens = Freeze(document.Tokens, previous?.Tokens, token => token with { Values = token.Values.ToImmutableSortedDictionary() }),
+        Styles = Freeze(document.Styles, previous?.Styles, style => style with
         {
             Fields = style.Fields.ToImmutableSortedDictionary(field => field.Key, field => CopyProperty(field.Value), StringComparer.Ordinal)
-        }).ToImmutableList(),
-        ComponentDefinitions = document.ComponentDefinitions.Select(CopyDefinition).ToImmutableList(),
-        ComponentInstances = document.ComponentInstances.Select(instance => instance with
+        }),
+        ComponentDefinitions = Freeze(document.ComponentDefinitions, previous?.ComponentDefinitions, CopyDefinition),
+        ComponentInstances = Freeze(document.ComponentInstances, previous?.ComponentInstances, instance => instance with
         {
             ParameterOverrides = instance.ParameterOverrides.ToImmutableSortedDictionary(),
             SlotContent = instance.SlotContent.ToImmutableSortedDictionary(slot => slot.Key,
                 slot => (IReadOnlyList<Guid>)slot.Value.ToImmutableList())
-        }).ToImmutableList()
+        })
     };
+
+    // Only references from the previous confirmed immutable revision may be reused.
+    private static ImmutableList<T> Freeze<T>(IReadOnlyList<T> items, IReadOnlyList<T>? previous, Func<T, T> copy) where T : class
+    {
+        if (ReferenceEquals(items, previous) && previous is ImmutableList<T> unchanged) return unchanged;
+        if (previous is ImmutableList<T> prior && items.Count == prior.Count)
+        {
+            var result = prior;
+            using var old = ((IEnumerable<T>)prior).GetEnumerator();
+            var position = 0;
+            foreach (var item in items)
+            {
+                old.MoveNext();
+                if (!ReferenceEquals(item, old.Current)) result = result.SetItem(position, copy(item));
+                position++;
+            }
+            return result;
+        }
+        var frozen = previous is null ? null : new HashSet<T>(previous, ReferenceEqualityComparer.Instance);
+        return items.Select(item => frozen?.Contains(item) == true ? item : copy(item)).ToImmutableList();
+    }
+
+    private static ImmutableList<NodeStructure> FreezeNodes(IReadOnlyList<NodeStructure> items, IReadOnlyList<NodeStructure>? previous)
+    {
+        if (ReferenceEquals(items, previous) && previous is ImmutableList<NodeStructure> unchanged) return unchanged;
+        if (previous is ImmutableList<NodeStructure> prior && items.Count == prior.Count)
+        {
+            var result = prior;
+            using var old = ((IEnumerable<NodeStructure>)prior).GetEnumerator();
+            var position = 0;
+            foreach (var item in items)
+            {
+                old.MoveNext();
+                if (!ReferenceEquals(item, old.Current))
+                    result = DocumentStructureEditor.ReplaceNodeAt(result, position, CopyNode(item));
+                position++;
+            }
+            return result;
+        }
+        return Freeze(items, previous, CopyNode);
+    }
 
     private static NodeStructure CopyNode(NodeStructure node) => node with
     {

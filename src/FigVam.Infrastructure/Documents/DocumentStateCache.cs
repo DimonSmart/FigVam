@@ -14,7 +14,7 @@ internal sealed class DocumentStateCache(int maxEntries = 16, long maxEstimatedB
     private long estimatedBytes;
 
     // The first caller owns recovery in its read transaction. Other callers only await its result.
-    public Task<DocumentStateReadResult?> GetOrRecover(Guid documentId, long revision, Func<DocumentState?> recover)
+    public Task<DocumentStateReadResult?> GetOrRecover(Guid documentId, long revision, Func<DocumentState?> recover, FigVam.Domain.Documents.DocumentStructure? previous = null)
     {
         var key = (documentId, revision);
         TaskCompletionSource<DocumentStateReadResult?> completion;
@@ -38,13 +38,13 @@ internal sealed class DocumentStateCache(int maxEntries = 16, long maxEstimatedB
             long size = 0;
             if (state is not null)
             {
-                state = state with { Document = ImmutableDocumentStructure.Copy(state.Document) };
+                state = state with { Document = ImmutableDocumentStructure.Copy(state.Document, previous) };
                 read = DocumentStateReadResult.FromValidatedImmutableRevision(state);
                 // Serialized size is a proxy for the retained graph. Asset binaries are never held here.
                 using var writer = new Utf8JsonWriter(Stream.Null);
                 JsonSerializer.Serialize(writer, state.Document);
                 writer.Flush();
-                size = writer.BytesCommitted + read.Model!.EstimatedIndexBytes;
+                size = writer.BytesCommitted + DocumentReadModel.EstimateIndexBytes(state.Document);
             }
             lock (gate)
             {
@@ -75,6 +75,11 @@ internal sealed class DocumentStateCache(int maxEntries = 16, long maxEstimatedB
         }
         return completion.Task;
     }
+
+    // Called only after SQLite has successfully committed this exact revision.
+    // GetOrRecover handles concurrent readers and observes any cache preparation error.
+    public void Publish(DocumentState state, FigVam.Domain.Documents.DocumentStructure? previous)
+        => _ = GetOrRecover(state.Document.Id, state.Revision, () => state, previous);
 
     public void RemoveDocument(Guid documentId)
     {

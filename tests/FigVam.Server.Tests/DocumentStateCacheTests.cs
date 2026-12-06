@@ -264,7 +264,7 @@ public sealed class DocumentStateCacheTests : IDisposable
         var commandId = Guid.NewGuid();
         var result = await journal.ExecuteAsync(id, commandId, (privateState, _, _) =>
         {
-            ((IList<Guid>)privateState!.Document.Pages[0].ScreenIds)[0] = Guid.NewGuid();
+            Assert.Throws<NotSupportedException>(() => ((IList<Guid>)privateState!.Document.Pages[0].ScreenIds)[0] = Guid.NewGuid());
             return new(new(id, commandId, "FORBIDDEN", null, owner.Id, null, DateTimeOffset.UtcNow), null);
         });
         Assert.Equal("FORBIDDEN", result.Code);

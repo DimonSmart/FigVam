@@ -4,7 +4,7 @@ This index is a compact discovery projection for current Engineering Rules. Full
 
 The `Rule` column contains stable `ENG-NNNN` identifiers only. Resolve each ID to exactly one current `.idd/engineering/ENG-NNNN.rule-*.md` file.
 
-Next ID: ENG-0011
+Next ID: ENG-0012
 
 | Rule | Applicability | Applies when | Summary |
 | --- | --- | --- | --- |
@@ -18,3 +18,4 @@ Next ID: ENG-0011
 | ENG-0008 | Conditional | Создание и изменение автоматизированных тестов | Проверять поведение и обязательные возможности, допуская совместимые расширения |
 | ENG-0009 | Conditional | Чтение документа, навигация, слои, компоновка и связанные кеши | Масштабируемая навигация и ограниченные кеши |
 | ENG-0010 | Always | Every implementation task | Пользовательские SVG отображаются только через HTML img |
+| ENG-0011 | Conditional | Модель документа, команды, история, валидация и хранение | Масштабируемые мутации документа |

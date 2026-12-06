@@ -73,12 +73,17 @@ public static class ComponentValidator
     internal static IReadOnlyList<ComponentDiagnostic> ValidateWithoutRepeaters(ComponentModel model, INodeProfile profile)
         => Validate(model, profile, false);
 
-    private static IReadOnlyList<ComponentDiagnostic> Validate(ComponentModel model, INodeProfile profile, bool validateRepeaters)
+    // The document validator has already checked the exact same structure and profile.
+    internal static IReadOnlyList<ComponentDiagnostic> ValidateValidatedStructure(ComponentModel model, INodeProfile profile)
+        => Validate(model, profile, true, structureAlreadyValidated: true);
+
+    private static IReadOnlyList<ComponentDiagnostic> Validate(ComponentModel model, INodeProfile profile, bool validateRepeaters,
+        bool structureAlreadyValidated = false)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(profile);
         var structure = model.Structure with { ComponentDefinitions = model.Definitions, ComponentInstances = model.Instances };
-        var errors = DocumentStructureValidator.ValidateStructure(structure, profile, validateRepeaters)
+        var errors = structureAlreadyValidated ? new List<ComponentDiagnostic>() : DocumentStructureValidator.ValidateStructure(structure, profile, validateRepeaters)
             .Select(e => new ComponentDiagnostic(e.Code, e.ObjectId, e.ReferenceId, e.Message, e.Property)).ToList();
         var kinds = new Dictionary<Guid, string>();
         void Register(Guid id, string kind)

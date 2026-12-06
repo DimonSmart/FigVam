@@ -23,8 +23,11 @@ public sealed class DocumentStateReadResult(string code, DocumentState? state = 
     internal bool IsValidatedImmutableRevision { get; private init; }
 
     // The reader has validated the document and made the state immutable before sharing it.
-    public static DocumentStateReadResult FromValidatedImmutableRevision(DocumentState state) =>
-        new("OK", state) { IsValidatedImmutableRevision = true };
+    public static DocumentStateReadResult FromValidatedImmutableRevision(DocumentState state)
+    {
+        state.MarkValidatedImmutable();
+        return new("OK", state) { IsValidatedImmutableRevision = true };
+    }
 }
 
 public sealed record StructureQuery(string Resource, Guid? ObjectId = null, int Offset = 0, int Limit = 50,

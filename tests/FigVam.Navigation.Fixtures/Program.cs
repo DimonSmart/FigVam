@@ -12,6 +12,8 @@ const string usage = """
     up to 1,000 source nodes per screen and a tree depth of 4–32. Minimum nodes per screen is depth + 34.
     """;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+if (args is ["mutations", var mutationOutput, var samples])
+    return await DocumentMutationBenchmark.RunAsync(mutationOutput, int.Parse(samples, CultureInfo.InvariantCulture));
 if (args is ["--help"] or []) { Console.WriteLine(usage); return 0; }
 try
 {

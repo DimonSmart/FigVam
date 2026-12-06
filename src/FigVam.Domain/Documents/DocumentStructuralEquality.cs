@@ -1,0 +1,106 @@
+using FigVam.Domain.Components;
+using FigVam.Domain.Preview;
+using FigVam.Domain.Tokens;
+
+namespace FigVam.Domain.Documents;
+
+// Persisted document equality: order matters for sequences, not for keyed maps.
+// Projection-only NodeStructure fields are deliberately excluded, just as in the journal.
+public static class DocumentStructuralEquality
+{
+    public static bool Equal<T>(T? left, T? right)
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left is null || right is null) return false;
+        if (left.GetType() != right.GetType() && left is not IReadOnlyList<Guid>) return false;
+        return (left, right) switch
+        {
+            (DocumentStructure a, DocumentStructure b) =>
+                a.Id == b.Id && a.Name == b.Name && a.Profile == b.Profile &&
+                Seq(a.Pages, b.Pages) && Seq(a.Screens, b.Screens) && Seq(a.Nodes, b.Nodes) &&
+                Seq(a.Assets, b.Assets) && Seq(a.Fonts, b.Fonts) && Seq(a.Scenarios, b.Scenarios) &&
+                Seq(a.Datasets, b.Datasets) && Seq(a.Tokens, b.Tokens) && Seq(a.Styles, b.Styles) &&
+                Seq(a.ComponentDefinitions, b.ComponentDefinitions) && Seq(a.ComponentInstances, b.ComponentInstances),
+            (PageStructure a, PageStructure b) => a.Id == b.Id && a.Name == b.Name && Seq(a.ScreenIds, b.ScreenIds),
+            (ScreenStructure a, ScreenStructure b) =>
+                a.Id == b.Id && a.Name == b.Name && a.Dimensions == b.Dimensions &&
+                Seq(a.ChildIds, b.ChildIds) && Seq(a.Variants, b.Variants) && Seq(a.Guides, b.Guides),
+            (NodeStructure a, NodeStructure b) =>
+                a.Id == b.Id && a.Kind == b.Kind && a.Name == b.Name && a.SemanticKey == b.SemanticKey &&
+                Seq(a.ChildIds, b.ChildIds) && Map(a.Properties, b.Properties) && Map(a.DataBindings, b.DataBindings) &&
+                Equal(a.Repeater, b.Repeater) && Equal(a.TabControl, b.TabControl) && Equal(a.ControlTemplate, b.ControlTemplate),
+            (NodeLinearGradientValue a, NodeLinearGradientValue b) => a.Angle == b.Angle && Seq(a.Stops, b.Stops),
+            (NodeDataBinding a, NodeDataBinding b) => a.DatasetId == b.DatasetId && Equal(a.Binding, b.Binding),
+            (DataBinding a, DataBinding b) =>
+                a.Operation == b.Operation && a.ExpectedType == b.ExpectedType && Seq(a.Path, b.Path),
+            (RepeaterItemBinding a, RepeaterItemBinding b) =>
+                a.NodeId == b.NodeId && a.Property == b.Property && Equal(a.Binding, b.Binding),
+            (NodeRepeater a, NodeRepeater b) =>
+                a.DatasetId == b.DatasetId && a.TemplateNodeId == b.TemplateNodeId && a.EmptyViewNodeId == b.EmptyViewNodeId &&
+                Equal(a.Items, b.Items) && Seq(a.Bindings, b.Bindings),
+            (TabControlDefinition a, TabControlDefinition b) =>
+                a.DefaultTabId == b.DefaultTabId && a.Placement == b.Placement &&
+                Seq(a.Tabs, b.Tabs) && Equal(a.HeaderTemplate, b.HeaderTemplate),
+            (TabItem a, TabItem b) =>
+                a.ContentNodeId == b.ContentNodeId && a.Title == b.Title && a.Enabled == b.Enabled &&
+                Map(a.HeaderParameters, b.HeaderParameters) && Equal(a.HeaderTemplate, b.HeaderTemplate),
+            (ControlTemplateConfiguration a, ControlTemplateConfiguration b) => Equal(a.Full, b.Full) && Map(a.PartTemplates, b.PartTemplates),
+            (ControlTemplateUse a, ControlTemplateUse b) => Equal(a.Assignment, b.Assignment) && Map(a.ParameterOverrides, b.ParameterOverrides),
+            (ControlTemplateAssignment a, ControlTemplateAssignment b) =>
+                a.DefinitionId == b.DefinitionId && Map(a.ContextBindings, b.ContextBindings) && Seq(a.StateVariants, b.StateVariants),
+            (ControlTemplateMetadata a, ControlTemplateMetadata b) => a.ControlKind == b.ControlKind && Map(a.Roles, b.Roles),
+            (ScreenVariant a, ScreenVariant b) => a.Id == b.Id && a.Name == b.Name && Seq(a.Overrides, b.Overrides),
+            (ScreenPropertyOverride a, ScreenPropertyOverride b) =>
+                a.NodeId == b.NodeId && a.Property == b.Property && Equal(a.Value, b.Value),
+            (DocumentFontFamily a, DocumentFontFamily b) => a.Id == b.Id && a.Name == b.Name && Seq(a.Faces, b.Faces),
+            (PreviewScenario a, PreviewScenario b) =>
+                a.Id == b.Id && a.ScreenId == b.ScreenId && a.NodeId == b.NodeId && a.Event == b.Event && Seq(a.Actions, b.Actions),
+            (DesignToken a, DesignToken b) =>
+                a.Id == b.Id && a.Name == b.Name && a.Type == b.Type && a.Category == b.Category && Map(a.Values, b.Values),
+            (DesignStyle a, DesignStyle b) =>
+                a.Id == b.Id && a.Name == b.Name && a.Type == b.Type && a.BasedOnStyleId == b.BasedOnStyleId && Map(a.Fields, b.Fields),
+            (ComponentDefinition a, ComponentDefinition b) =>
+                a.Id == b.Id && a.Name == b.Name && a.Description == b.Description && a.RootNodeId == b.RootNodeId &&
+                Seq(a.Parameters, b.Parameters) && Seq(a.Slots, b.Slots) && Seq(a.Variants, b.Variants) &&
+                Seq(a.Bindings, b.Bindings) && Equal(a.ControlTemplate, b.ControlTemplate),
+            (ComponentParameter a, ComponentParameter b) =>
+                a.Id == b.Id && a.Name == b.Name && a.Type == b.Type && Equal(a.DefaultValue, b.DefaultValue) &&
+                a.TokenType == b.TokenType && a.TokenCategory == b.TokenCategory && a.StyleType == b.StyleType &&
+                Seq(a.EnumValues, b.EnumValues),
+            (ComponentVariant a, ComponentVariant b) =>
+                a.Id == b.Id && a.Name == b.Name && a.Kind == b.Kind && a.BaseVariantId == b.BaseVariantId &&
+                Map(a.ParameterChanges, b.ParameterChanges),
+            (ComponentInstance a, ComponentInstance b) =>
+                a.NodeId == b.NodeId && a.DefinitionId == b.DefinitionId && a.VariantId == b.VariantId &&
+                Map(a.ParameterOverrides, b.ParameterOverrides) && Map(a.SlotContent, b.SlotContent),
+            (IReadOnlyList<Guid> a, IReadOnlyList<Guid> b) => Seq(a, b),
+            // Remaining persisted values are scalar records (including the polymorphic
+            // property, token-expression, component-value and preview-action leaves).
+            _ => EqualityComparer<T>.Default.Equals(left, right)
+        };
+    }
+
+    private static bool Seq<T>(IReadOnlyList<T>? left, IReadOnlyList<T>? right)
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left is null || right is null || left.Count != right.Count) return false;
+        using var a = left.GetEnumerator();
+        using var b = right.GetEnumerator();
+        while (a.MoveNext())
+            if (!b.MoveNext() || !Equal(a.Current, b.Current)) return false;
+        return !b.MoveNext();
+    }
+
+    private static bool Map<TKey, TValue>(IReadOnlyDictionary<TKey, TValue>? left, IReadOnlyDictionary<TKey, TValue>? right)
+        where TKey : notnull
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left is null || right is null || left.Count != right.Count) return false;
+        // The serialized key identity is ordinal/default, even when a caller
+        // supplies a dictionary with a custom comparer.
+        var keys = right.ToDictionary(pair => pair.Key, pair => pair.Value);
+        foreach (var (key, value) in left)
+            if (!keys.TryGetValue(key, out var other) || !Equal(value, other)) return false;
+        return true;
+    }
+}

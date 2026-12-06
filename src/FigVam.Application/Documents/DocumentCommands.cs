@@ -65,7 +65,14 @@ public sealed record SetNodePropertiesCommand(Guid DocumentId, Guid CommandId, G
     IReadOnlyDictionary<string, NodePropertyValue> Properties, Guid? ExpectedParentId = null, long? ExpectedRevision = null, Guid? HistoryGroupId = null);
 public sealed record AddNodeCommand(Guid DocumentId, Guid CommandId, Guid ParentId, Guid NodeId, string Kind,
     IReadOnlyDictionary<string, NodePropertyValue>? Properties = null, string? Name = null);
-public sealed record DocumentState(DocumentStructure Document, long Revision);
+public sealed record DocumentState(DocumentStructure Document, long Revision)
+{
+    // A weak identity marker, not a second cache. Only validated immutable
+    // revisions and proven scalar edits can carry this evidence.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DocumentState, object> Validated = new();
+    internal bool IsValidatedImmutable => Validated.TryGetValue(this, out _);
+    internal void MarkValidatedImmutable() => Validated.GetValue(this, _ => new object());
+}
 public sealed record CommandResult(Guid DocumentId, Guid CommandId, string Code, long? Revision,
     string ActorId, Guid? PageId, DateTimeOffset Timestamp, Guid? ScreenId = null, Guid? NodeId = null, Guid? VersionId = null, string? Explanation = null, string? Property = null, IReadOnlyList<Guid>? AffectedIds = null, IReadOnlyList<TokenImportDiagnostic>? Diagnostics = null)
 {
@@ -197,7 +204,11 @@ public sealed record NodeAdded(Guid ParentId, Guid NodeId, string Kind,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     ImmutableSortedDictionary<string, NodePropertyValue>? Properties = null,
      [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name = null) : DocumentEvent;
-public sealed record DocumentChange(CommandResult Result, DocumentState? State, DocumentEvent? Event = null, SavedDocumentVersion? Version = null, DocumentAssetContent? AssetContent = null, Guid? HistoryGroupId = null);
+public sealed record DocumentChange(CommandResult Result, DocumentState? State, DocumentEvent? Event = null, SavedDocumentVersion? Version = null, DocumentAssetContent? AssetContent = null, Guid? HistoryGroupId = null)
+{
+    // Calculated by handlers which already need the complete patch for affected IDs.
+    public DocumentPatch? HistoryPatch { get; internal init; }
+}
 
 public interface IDocumentCommandResultReader
 {
@@ -778,13 +789,15 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
         return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
-            var node = state.Document.Nodes.FirstOrDefault(n => n.Id == command.NodeId);
+            var node = DocumentStructureEditor.FindNode(state.Document, command.NodeId);
             if (node is null) return new(Result("NODE_NOT_FOUND", explanation: "The target node does not exist."), null);
             if (NodePropertyValidator.Validate(ProfileFor(state.Document), node.Kind, command.Property, command.Value) is { } error)
                 return new(Result(error.Code, explanation: error.Reason), null);
             var next = new DocumentState(DocumentStructureEditor.SetNodeProperty(state.Document, node.Id, command.Property, command.Value),
                 checked(state.Revision + 1));
-            if (DocumentStructureValidator.Validate(next.Document, profile).FirstOrDefault() is { } validation)
+            if (CanValidateScalarTextEdit(state, node, [new(command.Property, command.Value)]))
+                next.MarkValidatedImmutable();
+            else if (DocumentStructureValidator.Validate(next.Document, profile).FirstOrDefault() is { } validation)
                 return new(Result("INVALID_PROPERTY_VALUE", explanation: validation.Message), null);
             return new(Result("ACCEPTED", next.Revision), next, new NodePropertySet(node.Id, command.Property, command.Value));
         }, cancellationToken, authorize: async () =>
@@ -809,7 +822,8 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var document = state.Document;
-            if (!document.Nodes.Any(n => n.Id == command.NodeId))
+            var node = DocumentStructureEditor.FindNode(document, command.NodeId);
+            if (node is null)
                 return new(Result("NODE_NOT_FOUND"), null);
             if (command.ExpectedParentId is { } parentId &&
                 !document.Screens.Any(s => s.Id == parentId && s.ChildIds.Contains(command.NodeId)) &&
@@ -824,14 +838,28 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
 
             var properties = command.Properties.ToImmutableSortedDictionary(StringComparer.Ordinal);
             var updated = DocumentStructureEditor.SetNodeProperties(document, command.NodeId, properties);
-            if (DocumentStructureValidator.Validate(updated, profile).FirstOrDefault() is { } invalid)
+            var local = CanValidateScalarTextEdit(state, node, properties);
+            if (!local && DocumentStructureValidator.Validate(updated, profile).FirstOrDefault() is { } invalid)
                 return new(WithReferenceDiagnostic(Result(NodePropertyDiagnosticCode(invalid, properties), explanation: invalid.Message,
                     property: invalid.Property), invalid, properties), null);
             var next = new DocumentState(updated, checked(state.Revision + 1));
+            if (local) next.MarkValidatedImmutable();
             return new(Result("ACCEPTED", next.Revision), next, new NodePropertiesSet(command.NodeId, properties), HistoryGroupId: command.HistoryGroupId);
         }, cancellationToken, authorize: async () =>
             await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
+
+    // Text literals and literal font sizes on Text do not affect ownership, references,
+    // component contracts, layout modes, scenario constraints or control combinations.
+    // All other edits retain the full validation path, including invalid scalar input
+    // so that the original diagnostic selection is preserved. The journal still
+    // validates every accepted final state independently.
+    private bool CanValidateScalarTextEdit(DocumentState state, NodeStructure node,
+        IEnumerable<KeyValuePair<string, NodePropertyValue>> properties)
+        => state.IsValidatedImmutable && node.Kind == "Text" && ProfileFor(state.Document) is VisualNodeProfile visual &&
+            properties.All(pair =>
+                (pair is { Key: "text", Value: NodeStringValue } or { Key: "fontSize", Value: NodeNumberValue }) &&
+                NodePropertyValidator.Validate(visual, node.Kind, pair.Key, pair.Value) is null);
 
     private static CommandResult WithReferenceDiagnostic(CommandResult result, StructureError error,
         IReadOnlyDictionary<string, NodePropertyValue>? properties)
@@ -930,8 +958,9 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
                 DocumentStructureValidator.Validate(version.Snapshot.Document, profile).Count != 0)
                 return new(Result("INVALID_VERSION"), null);
             var next = new DocumentState(version.Snapshot.Document, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision) with { AffectedIds = ChangedIds(DocumentPatch.Between(state.Document, next.Document)) }, next,
-                new VersionRestored(command.VersionId, next.Document));
+            var historyPatch = DocumentPatch.Between(state.Document, next.Document);
+            return new(Result("ACCEPTED", next.Revision) with { AffectedIds = ChangedIds(historyPatch) }, next,
+                new VersionRestored(command.VersionId, next.Document)) { HistoryPatch = historyPatch };
         }, cancellationToken, authorize: async () =>
             await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
@@ -1192,7 +1221,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             while (pending.TryPop(out var id))
             {
                 if (id == command.TargetParentId) return new(Result("CYCLE_NOT_ALLOWED"), null);
-                foreach (var child in document.Nodes.First(n => n.Id == id).ChildIds) pending.Push(child);
+                foreach (var child in DocumentStructureEditor.FindNode(document, id)!.ChildIds) pending.Push(child);
             }
             var children = screen?.ChildIds ?? parent!.ChildIds;
             var count = children.Count - (command.ExpectedParentId == command.TargetParentId ? 1 : 0);
@@ -1234,8 +1263,9 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             var document = DocumentStructureEditor.DeleteNode(state.Document, command.NodeId);
             if (DocumentStructureValidator.Validate(document, profile) is { Count: > 0 } deleteErrors)
                 return new(Result(deleteErrors.Any(e => e.Code == "INVALID_SCENARIO") ? "SCENARIO_IN_USE" : deleteErrors.Any(e => e.Code == "INVALID_VARIANT_NODE") ? "SCREEN_VARIANT_IN_USE" : deleteErrors.Any(e => e.Code == "INVALID_REPEATER") ? "INVALID_REPEATER" : "INVALID_COMPONENT"), null);
-            return new(Result("ACCEPTED", revision) with { AffectedIds = ChangedIds(DocumentPatch.Between(state.Document, document)) },
-                new(document, revision), new NodeDeleted(command.NodeId));
+            var historyPatch = DocumentPatch.Between(state.Document, document);
+            return new(Result("ACCEPTED", revision) with { AffectedIds = ChangedIds(historyPatch) },
+                new(document, revision), new NodeDeleted(command.NodeId)) { HistoryPatch = historyPatch };
         }, cancellationToken, authorize: async () =>
             await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }

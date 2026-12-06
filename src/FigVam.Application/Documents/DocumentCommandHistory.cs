@@ -1,4 +1,3 @@
-using System.Text.Json;
 using FigVam.Domain.Documents;
 using FigVam.Domain.Tokens;
 using FigVam.Domain.Components;
@@ -36,7 +35,10 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
     [System.Text.Json.Serialization.JsonRequired]
     public NameChange? Name { get; init; }
 
-    public static DocumentPatch Between(DocumentStructure before, DocumentStructure after) => new(
+    public static DocumentPatch Between(DocumentStructure before, DocumentStructure after)
+    {
+        DocumentMutationMetrics.PatchCalculation();
+        return new(
         Diff(before.Pages, after.Pages, p => p.Id), Diff(before.Screens, after.Screens, s => s.Id),
         Diff(before.Nodes, after.Nodes, n => n.Id))
     {
@@ -49,20 +51,50 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
         Styles = Diff(before.Styles, after.Styles, s => s.Id),
         ComponentInstances = Diff(before.ComponentInstances, after.ComponentInstances, i => i.NodeId),
         ComponentDefinitions = Diff(before.ComponentDefinitions, after.ComponentDefinitions, d => d.Id)
-    };
+        };
+    }
 
-    private static bool Equal<T>(T? left, T? right) => JsonSerializer.Serialize(left) == JsonSerializer.Serialize(right);
+    // Node property events are independently replayed and checked at the journal
+    // boundary, so they need not diff unrelated collections or search every node.
+    public static DocumentPatch ForNodeEdit(DocumentStructure before, DocumentStructure after, Guid nodeId)
+    {
+        DocumentMutationMetrics.PatchCalculation();
+        var beforeIndex = DocumentStructureEditor.FindNodeIndex(before, nodeId);
+        var afterIndex = DocumentStructureEditor.FindNodeIndex(after, nodeId);
+        if (beforeIndex < 0 || beforeIndex != afterIndex) throw new InvalidOperationException("Invalid local node edit.");
+        var old = before.Nodes[beforeIndex];
+        var next = after.Nodes[afterIndex];
+        return new([], [], DocumentStructuralEquality.Equal(old, next) ? [] : [new(nodeId, old, next, beforeIndex, afterIndex)]);
+    }
+
     private static EntityChange<T>[] Diff<T>(IReadOnlyList<T> before, IReadOnlyList<T> after, Func<T, Guid> id) where T : class
     {
-        var beforeIds = before.Select(id).ToArray();
-        var afterIds = after.Select(id).ToArray();
-        var common = beforeIds.Intersect(afterIds).ToHashSet();
-        var reordered = !beforeIds.Where(common.Contains).SequenceEqual(afterIds.Where(common.Contains));
-        return beforeIds.Union(afterIds).Select(key => new EntityChange<T>(key,
-            before.FirstOrDefault(x => id(x) == key), after.FirstOrDefault(x => id(x) == key),
-            Array.IndexOf(beforeIds, key), Array.IndexOf(afterIds, key), reordered && common.Contains(key)))
-            .Where(change => change.Reorder || !Equal(change.Before, change.After)).ToArray();
+        if (ReferenceEquals(before, after)) return [];
+        var old = Index(before, id);
+        var next = Index(after, id);
+        var reordered = !before.Select(id).Where(next.ContainsKey)
+            .SequenceEqual(after.Select(id).Where(old.ContainsKey));
+        var changes = new List<EntityChange<T>>();
+        foreach (var item in before)
+        {
+            var key = id(item);
+            var prior = old[key];
+            if (!next.TryGetValue(key, out var updated))
+                changes.Add(new(key, item, null, prior.Index, -1));
+            else if (reordered || !DocumentStructuralEquality.Equal(item, updated.Item))
+                changes.Add(new(key, item, updated.Item, prior.Index, updated.Index, reordered));
+        }
+        foreach (var item in after)
+        {
+            var key = id(item);
+            if (!old.ContainsKey(key))
+                changes.Add(new(key, null, item, -1, next[key].Index));
+        }
+        return changes.ToArray();
     }
+
+    private static Dictionary<Guid, (T Item, int Index)> Index<T>(IReadOnlyList<T> items, Func<T, Guid> id)
+        => items.Select((item, index) => (Item: item, Index: index)).ToDictionary(x => id(x.Item));
 
     public DocumentPatch Reverse() => new(Reverse(Pages), Reverse(Screens), Reverse(Nodes))
     {
@@ -109,18 +141,40 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
             ComponentInstances = instances
         };
     }
-    private static T[]? Apply<T>(IReadOnlyList<T> current, IReadOnlyList<EntityChange<T>> changes, Func<T, Guid> id) where T : class
+    private static IReadOnlyList<T>? Apply<T>(IReadOnlyList<T> current, IReadOnlyList<EntityChange<T>> changes, Func<T, Guid> id) where T : class
     {
-        if (changes.Any(c => !Equal(current.FirstOrDefault(x => id(x) == c.Id), c.Before) ||
-            (c.Reorder && current.ToList().FindIndex(x => id(x) == c.Id) != c.BeforeIndex))) return null;
-        var result = current.ToList();
-        foreach (var c in changes.Where(c => c.Before is not null))
+        if (changes.Count == 0) return current;
+        var index = Index(current, id);
+        var byId = new Dictionary<Guid, EntityChange<T>>(changes.Count);
+        foreach (var change in changes)
         {
-            var index = result.FindIndex(x => id(x) == c.Id);
-            if (c.After is null || c.Reorder) result.RemoveAt(index); else result[index] = c.After;
+            if (!byId.TryAdd(change.Id, change)) return null;
+            var found = index.TryGetValue(change.Id, out var prior);
+            if (!DocumentStructuralEquality.Equal(found ? prior.Item : null, change.Before) ||
+                (change.Reorder && (!found || prior.Index != change.BeforeIndex))) return null;
         }
-        foreach (var c in changes.Where(c => (c.Before is null || c.Reorder) && c.After is not null).OrderBy(c => c.AfterIndex))
-            result.Insert(Math.Min(c.AfterIndex, result.Count), c.After!);
+
+        // Retain unrelated objects and their relative ordering. Merge insertions in
+        // target-index order instead of repeatedly shifting and scanning the list.
+        var retained = new List<T>(current.Count);
+        foreach (var item in current)
+        {
+            if (!byId.TryGetValue(id(item), out var change)) retained.Add(item);
+            else if (change.After is not null && !change.Reorder) retained.Add(change.After);
+        }
+        var result = new List<T>(retained.Count + changes.Count);
+        var position = 0;
+        var previousIndex = -1;
+        foreach (var change in changes.Where(c => (c.Before is null || c.Reorder) && c.After is not null).OrderBy(c => c.AfterIndex))
+        {
+            // Generated patches have unique nonnegative target indices.
+            if (change.AfterIndex < 0 || change.AfterIndex == previousIndex) return null;
+            previousIndex = change.AfterIndex;
+            while (position < retained.Count && result.Count < change.AfterIndex)
+                result.Add(retained[position++]);
+            result.Add(change.After!);
+        }
+        while (position < retained.Count) result.Add(retained[position++]);
         return result.ToArray();
     }
 }

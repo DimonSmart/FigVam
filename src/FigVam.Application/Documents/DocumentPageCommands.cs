@@ -24,8 +24,9 @@ public sealed partial class DocumentCommandHandler
             var errors = DocumentStructureValidator.Validate(document, profile);
             if (errors.Count != 0) return new(Result("PAGE_IN_USE", explanation: errors[0].Message), null);
             var next = new DocumentState(document, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision) with { AffectedIds = ChangedIds(DocumentPatch.Between(state.Document, document)) },
-                next, new PageDeleted(command.PageId));
+            var historyPatch = DocumentPatch.Between(state.Document, document);
+            return new(Result("ACCEPTED", next.Revision) with { AffectedIds = ChangedIds(historyPatch) },
+                next, new PageDeleted(command.PageId)) { HistoryPatch = historyPatch };
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
 
@@ -49,8 +50,9 @@ public sealed partial class DocumentCommandHandler
             var errors = DocumentStructureValidator.Validate(document, profile);
             if (errors.Count != 0) return new(Result("SCREEN_IN_USE", explanation: errors[0].Message), null);
             var next = new DocumentState(document, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision) with { AffectedIds = ChangedIds(DocumentPatch.Between(state.Document, document)) },
-                next, new ScreenDeleted(command.ScreenId));
+            var historyPatch = DocumentPatch.Between(state.Document, document);
+            return new(Result("ACCEPTED", next.Revision) with { AffectedIds = ChangedIds(historyPatch) },
+                next, new ScreenDeleted(command.ScreenId)) { HistoryPatch = historyPatch };
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
 }

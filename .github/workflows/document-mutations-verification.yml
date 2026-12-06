@@ -1,0 +1,67 @@
+name: Document mutation verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [performance/document-mutations]
+    paths:
+      - '.github/workflows/document-mutations-verification.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Build candidate
+        run: dotnet build tests/FigVam.Navigation.Fixtures -c Release
+      - name: Candidate benchmark with real authorization
+        run: dotnet run --project tests/FigVam.Navigation.Fixtures -c Release --no-build -- mutations candidate.json 5
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: document-mutation-real-authorization
+          path: |
+            candidate.json
+  regression:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --global npm@11
+      - run: dotnet restore tests/FigVam.Server.Tests --locked-mode
+      - run: dotnet build tests/FigVam.Server.Tests --no-restore
+      - run: pwsh src/FigVam.Server/bin/Debug/net10.0/playwright.ps1 install chromium
+      - run: dotnet test tests/FigVam.Server.Tests --no-build --logger "trx;LogFileName=server-tests.trx" --results-directory TestResults
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-test-results
+          path: TestResults
+  mutation-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --global npm@11
+      - run: dotnet restore tests/FigVam.Server.Tests --locked-mode
+      - run: dotnet test tests/FigVam.Server.Tests --no-restore --filter "FullyQualifiedName~DocumentMutationPerformanceTests|FullyQualifiedName~DocumentStateCacheTests|FullyQualifiedName~DocumentCommandHistoryTests|FullyQualifiedName~NodePropertyTests" --logger "console;verbosity=normal" --blame-hang --blame-hang-timeout 60s

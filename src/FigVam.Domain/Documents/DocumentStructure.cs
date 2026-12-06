@@ -100,6 +100,38 @@ public sealed record NodeStructure(Guid Id, string Kind, IReadOnlyList<Guid> Chi
 
 public static class DocumentStructureEditor
 {
+    // The positions depend only on the identity and order of an immutable node list.
+    // Property edits share this index; structural edits receive a fresh index lazily.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ImmutableList<NodeStructure>, Dictionary<Guid, int>> NodePositions = new();
+
+    public static int FindNodeIndex(DocumentStructure document, Guid nodeId)
+    {
+        if (document.Nodes is ImmutableList<NodeStructure> immutable)
+            return NodePositions.GetValue(immutable, nodes => nodes.Select((node, index) => (node.Id, index))
+                .ToDictionary(item => item.Id, item => item.index)).GetValueOrDefault(nodeId, -1);
+        var index = 0;
+        foreach (var node in document.Nodes)
+        {
+            if (node.Id == nodeId) return index;
+            index++;
+        }
+        return -1;
+    }
+
+    public static NodeStructure? FindNode(DocumentStructure document, Guid nodeId)
+    {
+        var index = FindNodeIndex(document, nodeId);
+        return index < 0 ? null : document.Nodes[index];
+    }
+
+    public static ImmutableList<NodeStructure> ReplaceNodeAt(ImmutableList<NodeStructure> nodes, int index, NodeStructure replacement)
+    {
+        var result = nodes.SetItem(index, replacement);
+        if (!ReferenceEquals(nodes, result) && nodes[index].Id == replacement.Id && NodePositions.TryGetValue(nodes, out var positions))
+            NodePositions.GetValue(result, _ => positions);
+        return result;
+    }
+
     public static DocumentStructure SetNodeRepeater(DocumentStructure document, Guid nodeId, NodeRepeater? repeater)
         => document with { Nodes = document.Nodes.Select(n => n.Id == nodeId ? n with { Repeater = repeater } : n).ToArray() };
 
@@ -190,6 +222,13 @@ public static class DocumentStructureEditor
     public static DocumentStructure SetNodeProperties(DocumentStructure document, Guid nodeId,
         IEnumerable<KeyValuePair<string, NodePropertyValue>> properties)
     {
+        if (document.Nodes is ImmutableList<NodeStructure> immutable)
+        {
+            var index = FindNodeIndex(document, nodeId);
+            if (index < 0) throw new InvalidOperationException("Node does not exist.");
+            var node = immutable[index];
+            return document with { Nodes = ReplaceNodeAt(immutable, index, node with { Properties = node.Properties.SetItems(properties) }) };
+        }
         if (!document.Nodes.Any(n => n.Id == nodeId)) throw new InvalidOperationException("Node does not exist.");
         return document with { Nodes = document.Nodes.Select(n => n.Id == nodeId
             ? n with { Properties = n.Properties.SetItems(properties) } : n).ToArray() };
@@ -330,6 +369,7 @@ public static class DocumentStructureValidator
 {
     public static IReadOnlyList<StructureError> Validate(DocumentStructure document, INodeProfile profile)
     {
+        DocumentMutationMetrics.FullValidation();
         ArgumentNullException.ThrowIfNull(document);
         if (PortableUiProfileResolver.Resolve(document.Profile, profile, out var selected) is { } error)
             return [new(error.Code, document.Id, null, error.Message, "profile")];
@@ -341,7 +381,7 @@ public static class DocumentStructureValidator
             document.ComponentDefinitions is null || document.ComponentDefinitions.Any(d => d is null ||
                 d.Parameters is null || d.Slots is null || d.Variants is null || d.Bindings is null))
             return [new("invalid-components", document.Id, null, "Component definitions, instances and their contracts are required.")];
-        return ComponentValidator.Validate(new(document, document.ComponentDefinitions, document.ComponentInstances, document.Tokens, document.Assets.Select(a => a.Id).ToArray()), profile)
+        return ComponentValidator.ValidateValidatedStructure(new(document, document.ComponentDefinitions, document.ComponentInstances, document.Tokens, document.Assets.Select(a => a.Id).ToArray()), profile)
             .Select(e => new StructureError(e.Code, e.ObjectId, e.ReferenceId, e.Message, e.Property)).ToArray();
     }
 
