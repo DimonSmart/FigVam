@@ -184,7 +184,9 @@ const screenVariants: ReturnType<typeof createScreenVariants> = createScreenVari
 const datasets: ReturnType<typeof createDatasets> = createDatasets({
   model: views.datasets, request, pageSize,
   getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, catalogRevision: revisions.catalogRevision, token: sessionState.token, generation: sessionState.navigationEpoch, navigationEpoch: sessionState.navigationEpoch }),
-  startRequest: startSynchronization, readPages: (signal, revision) => revision === undefined ? readPages(signal) : synchronizeConfirmation(signal, revision, () => true, [], undefined, false, 'datasets'), run
+  startRequest: startSynchronization,
+  synchronizeConfirmation: (signal, revision, current) => synchronizeConfirmation(signal, revision, current, [], undefined, false, 'datasets'),
+  refreshWorkspace: (signal, current) => readPages(signal, 0, null, current), run
 });
 function discardDocumentEdits(id: string) {
   scenarios.clearDocumentCommands(id); pageCommands.discard(id); visualNodeEditor.clearDocument(id);

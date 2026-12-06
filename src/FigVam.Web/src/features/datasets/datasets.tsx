@@ -21,8 +21,9 @@ interface Context {documentId:string|null;documentRole:string|null;revision:numb
 interface Options {
   model:ReturnType<typeof createDatasetsModel>;request:ApiClient;getContext():Context;pageSize:number;
   startRequest():{signal:AbortSignal;current:number};
-  readPages(signal:AbortSignal, revision?:number):Promise<unknown>;
-  run(action:()=>Promise<unknown>,work:(signal:AbortSignal)=>Promise<unknown>):Promise<unknown>;
+  synchronizeConfirmation(signal:AbortSignal, revision:number, current:()=>boolean):Promise<unknown>;
+  refreshWorkspace(signal:AbortSignal,current:()=>boolean):Promise<unknown>;
+  run(action:()=>Promise<unknown>,work:(signal:AbortSignal,current:()=>boolean)=>Promise<unknown>):Promise<unknown>;
 }
 interface State {items:Summary[];selection:string|null;detail:{name:string;fixture:string}|null;offset:number;total:number;status:string;error:string;retry:boolean;formKey:number}
 const initial=():State=>({items:[],selection:null,detail:null,offset:0,total:0,status:'',error:'',retry:false,formKey:0});
@@ -56,7 +57,7 @@ function View({state,editable,op,pageSize,select,move,reload,retryCommand,create
   </>;
 }
 export function createDatasetsModel(){return createViewModel(View);}
-export function createDatasets({model,request,getContext,pageSize,startRequest, readPages,run}:Options){
+export function createDatasets({model,request,getContext,pageSize,startRequest,synchronizeConfirmation,refreshWorkspace,run}:Options){
   const operations=new Map<string,Operation>();let state=initial(),generation=0,selectionEpoch=0;
   let readController:AbortController|null=null;
   const editable=()=>['Owner','Editor'].includes(getContext().documentRole??'');
@@ -64,7 +65,7 @@ export function createDatasets({model,request,getContext,pageSize,startRequest, 
     state={...state,...patch};const doc=getContext().documentId,op=doc?operations.get(doc):undefined;
     model.publish({state,editable:editable(),op,pageSize,
       select:id=>{selectionEpoch++;state.selection=id;void load();},move:delta=>{state.offset=Math.max(0,state.offset+delta*pageSize);void load();},
-      reload:()=>{if(getContext().documentId)void run(load,readPages);},retryCommand:()=>{if(op)void command(op);},
+      reload:()=>{if(getContext().documentId){const refresh=()=>run(refresh,refreshWorkspace);void refresh();}},retryCommand:()=>{if(op)void command(op);},
       create,replace,remove});
   }
   function reset(){readController?.abort();readController=null;generation++;selectionEpoch++;state={...initial(),formKey:state.formKey+1};render();}
@@ -101,7 +102,7 @@ export function createDatasets({model,request,getContext,pageSize,startRequest, 
       const result=await op.mutation.execute({request,isCurrent:active,synchronize:async confirmation=>{
         const {signal,current}=startRequest();
         if(selectionEpoch===op.selectionEpoch)state.selection=op.selection;
-        const refreshed=await readPages(signal, confirmation.revision);
+        const refreshed=await synchronizeConfirmation(signal, confirmation.revision, active);
         return active()&&current===getContext().generation&&!signal.aborted&&refreshed===true&&(getContext().revision??-1)>=confirmation.revision;
       }});
       if(operations.get(doc)!==op)return;
