@@ -5,7 +5,7 @@ export interface CommittedChange {
   revision: number;
   commandId: string;
   type: string;
-  affectedScreenId: string | null;
+  affectedScreenIds: readonly string[] | null;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -18,8 +18,9 @@ export function decodeCommittedChange(value: unknown, documentId: string): Commi
       typeof value.commandId !== 'string' || !value.commandId ||
       typeof value.type !== 'string' || !value.type) return null;
   return { documentId: value.documentId, revision: value.revision, commandId: value.commandId,
-    type: value.type, affectedScreenId: typeof value.affectedScreenId === 'string' && value.affectedScreenId
-      ? value.affectedScreenId.toLowerCase() : null };
+    type: value.type, affectedScreenIds: Array.isArray(value.affectedScreenIds) &&
+      value.affectedScreenIds.every(id => typeof id === 'string' && !!id)
+      ? value.affectedScreenIds.map(id => id.toLowerCase()) : null };
 }
 
 /** A range may contain already applied changes, but never a gap or reordering. */
@@ -45,8 +46,8 @@ const scalarTypes = new Set(['SET_NODE_PROPERTY', 'SET_NODE_PROPERTIES', 'REMOVE
 export function changedScreens(changes: readonly CommittedChange[]): ReadonlySet<string> | null {
   const result = new Set<string>();
   for (const event of changes) {
-    if (!scalarTypes.has(event.type) || !event.affectedScreenId) return null;
-    result.add(event.affectedScreenId.toLowerCase());
+    if (!scalarTypes.has(event.type) || !event.affectedScreenIds?.length) return null;
+    for (const id of event.affectedScreenIds) result.add(id.toLowerCase());
   }
   return result.size ? result : null;
 }
@@ -71,4 +72,17 @@ export function changedAreas(changes: readonly CommittedChange[]): ReadonlySet<C
     result.add(area);
   }
   return result.size ? result : null;
+}
+
+/** A scoped catalog read may also carry a complete layout dependency scope.
+ * Missing dependency evidence is distinct from a proven empty screen set. */
+export function catalogScreenImpact(changes: readonly CommittedChange[]): ReadonlySet<string> | null {
+  const result = new Set<string>();
+  for (const change of changes) {
+    const area = areas[change.type];
+    if (area === 'name' || area === 'pages' || area === 'screens' || area === 'history') continue;
+    if ((area !== 'tokens' && area !== 'styles') || change.affectedScreenIds === null) return null;
+    for (const id of change.affectedScreenIds) result.add(id);
+  }
+  return result;
 }

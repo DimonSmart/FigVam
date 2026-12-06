@@ -1,4 +1,4 @@
-import { changedAreas, changedScreens, contiguousChanges, type ChangedArea, type CommittedChange } from './change-impact';
+import { catalogScreenImpact, changedAreas, changedScreens, contiguousChanges, type ChangedArea, type CommittedChange } from './change-impact';
 import type { createDocumentQueries } from '../api/document-queries';
 import { aborted } from '../api/decode';
 import type { createLayers } from '../features/editor/layers';
@@ -16,6 +16,7 @@ type TokenSnapshot = Awaited<ReturnType<Tokens['read']>>;
 type StyleSnapshot = Awaited<ReturnType<Styles['read']>>;
 export interface ScopedSnapshot {
   areas: ReadonlySet<ChangedArea>;
+  affectedScreens: ReadonlySet<string> | null;
   layers: LayerSnapshot;
   pages?: NonNullable<Awaited<ReturnType<ReturnType<typeof createDocumentQueries>['readPages']>>>;
   screens?: NonNullable<Awaited<ReturnType<ReturnType<typeof createDocumentQueries>['readScreens']>>>;
@@ -146,11 +147,13 @@ export function createDocumentSync(deps: Dependencies) {
     deps.applyStructure(structure, snapshot, tokenSnapshot, styleSnapshot, name, change);
     return true;
   }
-  async function readScoped(signal: AbortSignal, start: Context, revision: number, areas: ReadonlySet<ChangedArea>, current: () => boolean): Promise<true | undefined> {
+  async function readScoped(signal: AbortSignal, start: Context, revision: number, areas: ReadonlySet<ChangedArea>, current: () => boolean, affectedScreens: ReadonlySet<string> | null): Promise<true | undefined> {
     const previous = deps.currentLayers?.();
     if (!deps.applyScoped || !start.documentId || !previous || previous.revision !== start.revision ||
         previous.documentId !== start.documentId || previous.screen !== start.screen) return;
-    const valid = () => current() && sameSelection(start, context()) && context().revision === start.revision;
+    const valid = () => !signal.aborted && !start.selectionSignal.aborted && current() &&
+      context().documentId === start.documentId && context().navigationEpoch === start.navigationEpoch &&
+      sameSelection(start, context()) && context().revision === start.revision;
     const readSignal = AbortSignal.any([signal, start.selectionSignal]);
     const base = `/api/v1/documents/${encodeURIComponent(start.documentId)}`;
     const resourceChanged = areas.has('tokens') || areas.has('styles');
@@ -163,7 +166,7 @@ export function createDocumentSync(deps: Dependencies) {
       areas.has('styles') ? styles.read(base, revision, readSignal, valid) : undefined,
     ]);
     if (!valid() || (areas.has('pages') && !pages) || (areas.has('screens') && start.page && !screens)) return;
-    deps.applyScoped({ areas, layers: { ...previous, revision, reveal: [] },
+    deps.applyScoped({ areas, affectedScreens, layers: { ...previous, revision, reveal: [] },
       ...(pages ? { pages } : {}), ...(screens ? { screens } : {}), ...(name !== undefined ? { name } : {}),
       ...(tokenSnapshot ? { tokens: tokenSnapshot } : {}), ...(usages ? { usages } : {}), ...(styleSnapshot ? { styles: styleSnapshot } : {}) });
     return true;
@@ -181,7 +184,7 @@ export function createDocumentSync(deps: Dependencies) {
     const impact = changes ? changedScreens(changes) : null;
     const areas = changes ? changedAreas(changes) : null;
     if (areas && deps.applyScoped) {
-      try { if (await readScoped(signal, start, targetRevision, areas, current)) return true; }
+      try { if (await readScoped(signal, start, targetRevision, areas, current, catalogScreenImpact(changes!))) return true; }
       catch (error) { if (!aborted(error)) throw error; }
       if (!current()) return;
       if ((context().revision ?? -1) >= targetRevision) return true;
@@ -218,11 +221,12 @@ export function createDocumentSync(deps: Dependencies) {
   function readConfirmedEvents(signal: AbortSignal, revision: number, changes?: readonly CommittedChange[]) {
     return enqueue(signal, () => applyConfirmedEvents(signal, revision, changes));
   }
-  function readAcknowledgedEdit(signal: AbortSignal, revision: number, isCurrent: () => boolean, reveal: string[] = [], change?: SelectionChange, refreshSelection = false) {
+  function readAcknowledgedEdit(signal: AbortSignal, revision: number, isCurrent: () => boolean, reveal: string[] = [], change?: SelectionChange, refreshSelection = false, refreshArea?: ChangedArea) {
     return enqueue(signal, async () => {
       const start = context();
       if (!isCurrent() || !start.documentId || start.revision === null) return;
       if (start.revision >= revision) {
+        if (refreshArea && await readScoped(signal, start, start.revision, new Set([refreshArea]), isCurrent, new Set())) return true;
         return refreshSelection || reveal.length || change ? readPages(signal, 0, null, isCurrent, reveal, change) : true;
       }
       if (reveal.length || change) return readPages(signal, 0, null, isCurrent, reveal, change);

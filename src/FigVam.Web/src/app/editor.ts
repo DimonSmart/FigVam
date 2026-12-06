@@ -38,6 +38,7 @@ import { createNavigation } from './navigation';
 import { createWorkspaceNavigation } from './workspace-navigation';
 import { createDocumentWorkspace } from './document-workspace';
 import { createDocumentSync, type SelectionChange } from './document-sync';
+import type { ChangedArea } from './change-impact';
 import { isValidBearerToken, logoutGoogleSession, readAuthenticationMode, restoreGoogleSession } from '../features/home/session-authentication';
 import { createDocumentNavigator, type NavigatorKind, type RenameDraft } from '../features/editor/document-navigator';
 const sessionState = createSessionLifecycle();
@@ -158,12 +159,12 @@ const documentExport: ReturnType<typeof createDocumentExport> = createDocumentEx
 const tokens: ReturnType<typeof createTokens> = createTokens({
   models:views.tokens,showEditor:editorShell.showEditor,selectLayer:id=>layers.selectById(id),request,
   getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, generation: sessionState.navigationEpoch, navigationEpoch: sessionState.navigationEpoch }),
-  startRequest: startSynchronization, readPages: (signal, revision) => revision === undefined ? readPages(signal) : synchronizeConfirmation(signal, revision, () => true, [], undefined, true)
+  startRequest: startSynchronization, readPages: (signal, revision) => revision === undefined ? readPages(signal) : synchronizeConfirmation(signal, revision, () => true, [], undefined, false, 'tokens')
 });
 const styles: ReturnType<typeof createStyles> = createStyles({
   models:views.styles,selectLayer:id=>layers.selectById(id),request, getTokens: () => tokens.items,
   getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, generation: sessionState.navigationEpoch, navigationEpoch: sessionState.navigationEpoch }),
-  startRequest: startSynchronization, readPages: (signal, revision) => revision === undefined ? readPages(signal) : synchronizeConfirmation(signal, revision, () => true, [], undefined, true)
+  startRequest: startSynchronization, readPages: (signal, revision) => revision === undefined ? readPages(signal) : synchronizeConfirmation(signal, revision, () => true, [], undefined, false, 'styles')
 });
 const components: ReturnType<typeof createComponents> = createComponents({
   model: views.components, request, pageSize,
@@ -183,7 +184,7 @@ const screenVariants: ReturnType<typeof createScreenVariants> = createScreenVari
 const datasets: ReturnType<typeof createDatasets> = createDatasets({
   model: views.datasets, request, pageSize,
   getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, catalogRevision: revisions.catalogRevision, token: sessionState.token, generation: sessionState.navigationEpoch, navigationEpoch: sessionState.navigationEpoch }),
-  startRequest: startSynchronization, readPages: (signal, revision) => revision === undefined ? readPages(signal) : synchronizeConfirmation(signal, revision, () => true, [], undefined, true), run
+  startRequest: startSynchronization, readPages: (signal, revision) => revision === undefined ? readPages(signal) : synchronizeConfirmation(signal, revision, () => true, [], undefined, false, 'datasets'), run
 });
 function discardDocumentEdits(id: string) {
   scenarios.clearDocumentCommands(id); pageCommands.discard(id); visualNodeEditor.clearDocument(id);
@@ -445,9 +446,9 @@ function reportNavigationFailure(error: unknown) {
   }
   message('', errorMessage(error));
 }
-function renderScreens() {
+function renderScreens(reuseResources = false) {
   renderPages();
-  renderCanvas(); screenResize.render();
+  renderCanvas(reuseResources); screenResize.render();
   const activeScreen = selectionState.activeScreen;
   documentShell.patch({ layersTitle: activeScreen
     ? `Слои · ${activeScreen.name ?? 'Экран ' + (selectionState.screens.indexOf(activeScreen) + 1)}`
@@ -581,8 +582,9 @@ const documentSync = createDocumentSync({
     cancelScreenRead();
     const previous = revisions.revision, next = snapshot.layers.revision;
     const { areas } = snapshot;
-    const sharedChanged = areas.has('tokens') || areas.has('styles') || areas.has('datasets') || areas.has('assets') || areas.has('scenarios');
-    if (!sharedChanged && previous !== null) visualScreens.advanceKnownRevision(previous, next, new Set());
+    const reuseResources = snapshot.affectedScreens !== null;
+    if (snapshot.affectedScreens !== null && previous !== null)
+      visualScreens.advanceKnownRevision(previous, next, snapshot.affectedScreens, snapshot.tokens?.items, snapshot.styles);
     selectionState.applyMetadata(next, snapshot.pages?.items, snapshot.screens?.items);
     revisions.confirmNodeEdit(next);
     layers.rebaseSnapshot(snapshot.layers);
@@ -594,8 +596,8 @@ const documentSync = createDocumentSync({
       documentShell.patch({title:name,...(!renameState.renameBusy&&!renameState.renameRetry&&renameState.renameName===renameState.title?{renameName:name}:{})});
       document.title = `${name} — FigVam`;
     }
-    if (snapshot.pages || snapshot.screens) renderScreens();
-    else renderCanvas(!sharedChanged);
+    if (snapshot.pages || snapshot.screens) renderScreens(reuseResources);
+    else renderCanvas(reuseResources);
     if (areas.has('datasets')) void datasets.load();
     if (areas.has('history')) void documentHistory.refreshVersions();
     void screenVariants.load();
@@ -626,8 +628,8 @@ const documentSync = createDocumentSync({
   }
 });
 function readPages(...args: Parameters<typeof documentSync.readPages>) { return documentSync.refreshWorkspace(...args); }
-function synchronizeConfirmation(signal: AbortSignal, revision: number, active = () => true, reveal: string[] = [], selection?: SelectionChange, refreshSelection = false) {
-  return documentSync.readAcknowledgedEdit(AbortSignal.any([signal, workspace.signal]), revision, active, reveal, selection, refreshSelection);
+function synchronizeConfirmation(signal: AbortSignal, revision: number, active = () => true, reveal: string[] = [], selection?: SelectionChange, refreshSelection = false, refreshArea?: ChangedArea) {
+  return documentSync.readAcknowledgedEdit(AbortSignal.any([signal, workspace.signal]), revision, active, reveal, selection, refreshSelection, refreshArea);
 }
 
 function resetDocumentRename() {

@@ -272,16 +272,17 @@ describe('incremental confirmed event synchronization', () => {
     const api = queries();
     const applyNodeEdit = vi.fn((revision: number) => { view.revision = revision; });
     const applyStructure = vi.fn((structure: DocumentStructure) => { view.revision = structure.revision; });
+    const applyScoped = vi.fn((snapshot: { layers: { revision: number } }) => { view.revision = snapshot.layers.revision; });
     const readChanges = vi.fn(async () => ({ code: 'EVENTS', revision: 7, events: [{ documentId: 'doc', revision: 7,
-      commandId: 'command-7', type: 'SET_NODE_PROPERTY', affectedScreenId: 'screen' }] }));
+      commandId: 'command-7', type: 'SET_NODE_PROPERTY', affectedScreenIds: ['screen'] }] }));
     const sync = createDocumentSync({ context: () => ({ ...view }), shouldReportFailure: () => false,
-      queries: api, layers, tokens, styles, currentLayers: () => previous, applyNodeEdit, applyStructure,
+      queries: api, layers, tokens, styles, currentLayers: () => previous, applyNodeEdit, applyStructure, applyScoped,
       readChanges,
       startScreen: vi.fn(), applyScreen: vi.fn() });
     const signal = new AbortController().signal;
     const change = (affectedScreenId: string | null) => ({ documentId: 'doc', revision: 7,
-      commandId: 'command-7', type: 'SET_NODE_PROPERTY', affectedScreenId });
-    return { sync, view, signal, change, previous, layers, tokens, styles, api, applyNodeEdit, applyStructure, readChanges };
+      commandId: 'command-7', type: 'SET_NODE_PROPERTY', affectedScreenIds: affectedScreenId ? [affectedScreenId] : null });
+    return { sync, view, signal, change, previous, layers, tokens, styles, api, applyNodeEdit, applyStructure, applyScoped, readChanges };
   }
   it('reuses active layers for an independently changed screen and ignores a duplicate', async () => {
     const f = fixture();
@@ -311,6 +312,24 @@ describe('incremental confirmed event synchronization', () => {
     expect(f.applyStructure).toHaveBeenCalledOnce();
     expect(f.applyNodeEdit).not.toHaveBeenCalled();
     expect(f.api.readPages).toHaveBeenCalledOnce();
+  });
+  it('refreshes only document metadata for a rename', async () => {
+    const f = fixture();
+    expect(await f.sync.readConfirmedEvents(f.signal, 7, [{ ...f.change(null), type: 'RENAME_DOCUMENT' }])).toBe(true);
+    expect(f.api.readName).toHaveBeenCalledOnce();
+    expect(f.api.readPages).not.toHaveBeenCalled();
+    expect(f.layers.readSnapshot).not.toHaveBeenCalled();
+    expect(f.tokens.read).not.toHaveBeenCalled();
+    expect(f.applyScoped).toHaveBeenCalledOnce();
+  });
+  it('reads the token catalog and reuses layers when a token value changes', async () => {
+    const f = fixture();
+    expect(await f.sync.readConfirmedEvents(f.signal, 7, [{ ...f.change(null), type: 'SET_TOKEN_VALUE', affectedScreenIds: ['other-screen'] }])).toBe(true);
+    expect(f.tokens.read).toHaveBeenCalledOnce();
+    expect(f.styles.read).not.toHaveBeenCalled();
+    expect(f.api.readPages).not.toHaveBeenCalled();
+    expect(f.layers.readSnapshot).not.toHaveBeenCalled();
+    expect(f.applyScoped).toHaveBeenCalledWith(expect.objectContaining({ affectedScreens: new Set(['other-screen']) }));
   });
   it('applies ACK and SSE for the same revision only once, regardless of arrival order', async () => {
     for (const ackFirst of [true, false]) {

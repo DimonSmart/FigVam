@@ -75,14 +75,15 @@ test('five open editors converge within the five-stream actor limit', async ({ p
   }
 });
 
-test('refreshes the expanded layer tree and selected object, then clears a remotely deleted page', async ({ page, context, request }) => {
+test('page rename retains the expanded layer tree and selection without rereading nodes; deletion clears them', async ({ page, context, request }) => {
   const id = await create(request, 'Layers'), pageId = randomUUID(), screenId = randomUUID();
-  // Install the revision-dependent fixture before the editor caches its first layer snapshot.
+  // Install the fixture before the editor caches its first layer snapshot.
+  let nodeReads = 0;
   await page.route('**/nodes?*', async route => {
-    const url = new URL(route.request().url());
+    nodeReads++;
     const items = [
       { id: 'root', name: 'Fixture group', kind: 'FixtureContainer', childCount: 1 },
-      { id: 'child', parentId: 'root', name: Number(url.searchParams.get('revision')) >= 3 ? 'Updated fixture' : 'Original fixture', kind: 'FixtureLeaf', childCount: 0 }
+      { id: 'child', parentId: 'root', name: 'Original fixture', kind: 'FixtureLeaf', childCount: 0 }
     ];
     await fulfillLayerPage(route, items);
   });
@@ -95,10 +96,14 @@ test('refreshes the expanded layer tree and selected object, then clears a remot
   await page.locator('#layers [data-id=root] .layer-label').click();
   await page.locator('#layers [data-id=child] .layer-label').click();
   await expect(page.locator('#inspector-selection')).toContainText('Original fixture');
+  const readsBeforeRename = nodeReads;
   await command(other, 'rename-page', { pageId, name: 'Remote rename' });
-  await expect(page.locator('#layers [data-id=child] .layer-name')).toHaveText('Updated fixture');
+  await expect(page.locator('#pages > li > .page-select')).toHaveText('Remote rename');
+  await expect(page.locator('#revision')).toContainText('ревизия 3');
+  await expect(page.locator('#layers [data-id=child] .layer-name')).toHaveText('Original fixture');
+  expect(nodeReads).toBe(readsBeforeRename);
   await expect(page.locator('#layers [data-id=child]')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('#inspector-selection')).toContainText('Updated fixture');
+  await expect(page.locator('#inspector-selection')).toContainText('Original fixture');
   await expect(page.locator('#layers [data-id=root]')).toHaveAttribute('aria-expanded', 'true');
   await command(other, 'delete-page', { pageId, expectedRevision: 3 });
   await expect(page.locator('#pages > li > .page-select')).toHaveCount(0);
@@ -127,7 +132,7 @@ test('logout cancels a held remote refresh without showing its revision or objec
   await expect(page.locator('#connection-status')).toHaveText('');
 });
 
-test('a local command supersedes a held remote refresh without regressing the cursor', async ({ page, context, request }) => {
+test('a local command converges with a held remote refresh without regressing the cursor', async ({ page, context, request }) => {
   const id = await create(request, 'Concurrent commands'), other = await context.newPage();
   await open(page, id); await open(other, id); await connected(page);
   let release, entered, heldOnce = false;
@@ -140,10 +145,12 @@ test('a local command supersedes a held remote refresh without regressing the cu
     await route.continue().catch(() => {});
   });
   await command(other, 'add-page', { pageId: randomUUID() }); await held;
+  const ack = page.waitForResponse(response => response.url().endsWith('/commands/add-page') && response.ok());
   await page.getByRole('button', { name: 'Создать страницу' }).click();
+  await ack;
+  release(); await connected(page);
   await expect(page.locator('#pages > li > .page-select')).toHaveCount(2);
   await expect(page.locator('#revision')).toContainText('ревизия 2');
-  release(); await connected(page);
   await expect(other.locator('#pages > li > .page-select')).toHaveCount(2);
   await expect(page.locator('#revision')).toContainText('ревизия 2');
   await expect(page.locator('#pages > li > .page-select')).toHaveCount(2);

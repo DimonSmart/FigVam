@@ -1,4 +1,5 @@
 using FigVam.Domain.Documents;
+using FigVam.Domain.Components;
 
 namespace FigVam.Application.Documents;
 
@@ -37,44 +38,130 @@ public static class DocumentChangeImpact
         return nodes;
     }
 
+    private static IReadOnlyList<(string Kind, Guid Id)>? Resources(DocumentEvent payload) => payload switch
+    {
+        TokenValueSet token => [("token", token.TokenId)],
+        TokenRenamed token => [("token", token.TokenId)],
+        TokenAdded token => [("token", token.Token.Id)],
+        TokenDeleted token => [("token", token.TokenId)],
+        TokensImported imported => imported.Tokens.Select(token => ("token", token.Id)).ToArray(),
+        StyleUpserted style => [("style", style.Style.Id)],
+        StyleDeleted style => [("style", style.StyleId)],
+        _ => null
+    };
+
     public static IReadOnlyList<CommittedDocumentEvent> Annotate(
         IReadOnlyList<CommittedDocumentEvent> events, DocumentStateReadResult read)
     {
         if (events.Count == 0) return events;
         // Walk only the suffix whose topology and component definitions are known
         // to be identical to the final read revision. Earlier events remain broad.
+        Dictionary<Guid, HashSet<Guid>>? consumers = null;
+        DesignResourceDependencies? resourceDependencies = null;
         HashSet<Guid>? sourceScreens = null;
         DocumentReadModel? model = null;
         CommittedDocumentEvent[]? result = null;
+        var resourceGraphChangedLater = false;
         for (var index = events.Count - 1; index >= 0; index--)
         {
             var change = events[index];
-            if (change.Payload is DocumentRenamed or VersionSaved) continue;
-            if (ScalarNodes(change.Payload) is not { } nodeIds) break;
-            if (nodeIds.Count == 0) continue;
+            if (change.Payload is DocumentRenamed or PageRenamed or ScreenRenamed or VersionSaved) continue;
+            var nodeIds = ScalarNodes(change.Payload);
+            var resources = Resources(change.Payload);
+            if (nodeIds is null && resources is null) break;
+            // A replay suffix may be delivered one revision at a time. Never use
+            // a later reference graph to prove an earlier resource change harmless.
+            var resourceGraphStable = !resourceGraphChangedLater;
+            resourceGraphChangedLater = true;
+            if (resources is not null && !resourceGraphStable) continue;
             model ??= read.Model;
             if (model is null) break;
-            // Do not infer independence for a source screen containing any reusable
-            // definition. Its layout or nested templates can affect other screens.
-            sourceScreens ??= model.ComponentsById.Values
-                .Select(component => FindScreen(model, component.RootNodeId))
-                .OfType<Guid>().ToHashSet();
-            Guid? affected = null;
-            foreach (var nodeId in nodeIds)
+            var document = read.State!.Document;
+            var affected = new HashSet<Guid>();
+            if (resources is not null)
             {
-                if (FindScreen(model, nodeId) is not Guid screenId || sourceScreens.Contains(screenId) ||
-                    affected is Guid previous && previous != screenId)
+                resourceDependencies ??= new DesignResourceDependencies(document);
+                var complete = true;
+                foreach (var resource in resources)
                 {
-                    affected = null;
-                    break;
+                    foreach (var (kind, ownerId) in resourceDependencies.AffectedOwners(resource.Kind, resource.Id))
+                    {
+                        var screenId = kind switch
+                        {
+                            "nodeProperty" or "componentInstanceParameterOverride" or "tabHeaderParameterOverride" or
+                                "controlTemplateParameterOverride" => FindScreen(model, ownerId),
+                            "screenVariantOverride" => document.Screens.FirstOrDefault(screen =>
+                                screen.Variants.Any(variant => variant.Id == ownerId))?.Id,
+                            "componentParameterDefault" => model.ComponentsById.TryGetValue(ownerId, out var definition)
+                                ? FindScreen(model, definition.RootNodeId) : null,
+                            "componentVariantParameterChange" => document.ComponentDefinitions.FirstOrDefault(definition =>
+                                definition.Variants.Any(variant => variant.Id == ownerId)) is { } owner
+                                ? FindScreen(model, owner.RootNodeId) : null,
+                            _ => null
+                        };
+                        if (screenId is not Guid screen) { complete = false; break; }
+                        affected.Add(screen);
+                    }
+                    if (!complete) break;
                 }
-                affected = screenId;
+                if (!complete) continue;
             }
-            if (affected is null) continue;
+            else
+            {
+                if (nodeIds!.Count == 0) continue;
+                foreach (var nodeId in nodeIds)
+                {
+                    if (FindScreen(model, nodeId) is not Guid screenId)
+                    {
+                        affected.Clear();
+                        break;
+                    }
+                    affected.Add(screenId);
+                }
+                if (affected.Count == 0) continue;
+            }
+            // Source-screen reachability is conservative for an entire screen but
+            // complete for nested component instances and control templates.
+            if (model.ComponentsById.Count != 0 && affected.Count != 0)
+            {
+                sourceScreens ??= model.ComponentsById.Values.Select(definition => FindScreen(model, definition.RootNodeId))
+                    .OfType<Guid>().ToHashSet();
+                if (affected.Overlaps(sourceScreens))
+                {
+                    consumers ??= BuildConsumers(model, document);
+                    if (consumers is null) continue;
+                    var pending = new Queue<Guid>(affected);
+                    while (pending.TryDequeue(out var source))
+                        if (consumers.TryGetValue(source, out var targets))
+                            foreach (var target in targets)
+                                if (affected.Add(target)) pending.Enqueue(target);
+                }
+            }
             result ??= events.ToArray();
-            result[index] = change with { AffectedScreenId = affected };
+            result[index] = change with { AffectedScreenIds = affected.Order().ToArray() };
         }
         return result ?? events;
+    }
+
+    private static Dictionary<Guid, HashSet<Guid>>? BuildConsumers(DocumentReadModel model, DocumentStructure document)
+    {
+        var result = new Dictionary<Guid, HashSet<Guid>>();
+        bool Add(Guid nodeId, Guid definitionId)
+        {
+            if (!model.ComponentsById.TryGetValue(definitionId, out var definition) ||
+                FindScreen(model, definition.RootNodeId) is not Guid source ||
+                FindScreen(model, nodeId) is not Guid target) return false;
+            if (!result.TryGetValue(source, out var targets)) result[source] = targets = [];
+            targets.Add(target);
+            return true;
+        }
+        foreach (var instance in document.ComponentInstances)
+            if (!Add(instance.NodeId, instance.DefinitionId)) return null;
+        foreach (var node in document.Nodes)
+            foreach (var definition in TabControlDocument.TemplateDependencies(node.TabControl)
+                .Concat(ControlTemplateDocument.Dependencies(node.ControlTemplate)))
+                if (!Add(node.Id, definition)) return null;
+        return result;
     }
 
     private static Guid? FindScreen(DocumentReadModel model, Guid nodeId)
