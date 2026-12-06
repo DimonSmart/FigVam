@@ -12,7 +12,7 @@ const statusOf=(error:unknown)=>error instanceof ApiError?error.status:undefined
 interface Options {
   sessionState:SessionLifecycle; shellState:ApplicationShellModel; documentShell:DocumentShellModel; deletionView:DeletionViewModel;
   request:ApiClient; getDocumentId():string|null; getRevision():number|null;
-  loadList():Promise<void>;openDocument(id:string):Promise<void>;refresh(signal:AbortSignal,current:()=>boolean):Promise<unknown>;
+  loadList():Promise<void>;openDocument(id:string):Promise<void>;refresh(signal:AbortSignal,current:()=>boolean,revision?:number):Promise<unknown>;
   stopLive():void;startLive():void;message(status?:string,error?:string):void;setRetry(retry:()=>Promise<void>):void;
   navigateHome():void;confirmDeletion(message:string):boolean;
 }
@@ -134,11 +134,10 @@ async function renameDocument(retry=false) {
   const {operation}=entry;
   renames.set(id,entry);
   const active=()=>renames.get(id)===entry&&sessionState.sessionEpoch===sessionEpoch&&sessionState.navigationEpoch===epoch&&getDocumentId()===id&&canEditDocument(getDocumentRole());
-  stopLive();
   documentShell.patch({renameBusy:true,renameStatus:'Сохранение имени…',renameError:''});
   try{
     const result=await operation.execute({request,isCurrent:active,synchronize:async confirmation=>{
-      const synchronized=await refresh(sessionState.signal,active);
+      const synchronized=await refresh(sessionState.navigationSignal,active,confirmation.revision);
       return synchronized===true&&(getRevision()??-1)>=confirmation.revision;
     }});
     if(!active()){
@@ -154,7 +153,7 @@ async function renameDocument(retry=false) {
     }
   }finally{
     if(sessionState.sessionEpoch===sessionEpoch&&sessionState.navigationEpoch===epoch&&getDocumentId()===id){
-      documentShell.patch({renameBusy:false});startLive();
+      documentShell.patch({renameBusy:false});
     }
   }
 }

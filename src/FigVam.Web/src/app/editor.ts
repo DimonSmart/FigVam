@@ -36,14 +36,14 @@ import { createRequestRunner } from './request-runner';
 import { createDocumentCatalog } from './document-catalog';
 import { createNavigation } from './navigation';
 import { createWorkspaceNavigation } from './workspace-navigation';
-import { createDocumentRevisionState } from './document-workspace';
-import { createWorkspaceSelection } from './workspace-selection';
+import { createDocumentWorkspace } from './document-workspace';
 import { createDocumentSync, type SelectionChange } from './document-sync';
+import type { ChangedArea } from './change-impact';
 import { isValidBearerToken, logoutGoogleSession, readAuthenticationMode, restoreGoogleSession } from '../features/home/session-authentication';
 import { createDocumentNavigator, type NavigatorKind, type RenameDraft } from '../features/editor/document-navigator';
 const sessionState = createSessionLifecycle();
 const auth = createAuthContext();
-const { setToken, advanceNavigation, cancelRequest, startRequest } = sessionState;
+const { setToken, cancelRequest, startRequest } = sessionState;
 // Synchronization reads must not supersede unrelated foreground work.
 const startSynchronization = () => ({signal:sessionState.navigationSignal,current:sessionState.navigationEpoch});
 const catalog = createDocumentCatalog();
@@ -80,9 +80,8 @@ function selectHomeView(view: 'users' | 'documents') {
   homeNavigation.select(users ? 'users' : 'documents');
 }
 const pageSize = 20;
-let documentId: string | null = null;
-const selectionState = createWorkspaceSelection();
-const revisions = createDocumentRevisionState();
+const workspace = createDocumentWorkspace(sessionState, resetWorkspaceViews);
+const { selection: selectionState, revisions } = workspace;
 let screenRead: AbortController | null = null;
 let pendingScreen: { signal: AbortSignal; nodes: Promise<NonNullable<typeof layers.sourceNodes>> } | null = null;
 function cancelScreenRead() {
@@ -108,13 +107,13 @@ const documentCreation = createDocumentCreation({
 
 const diagnostics: ReturnType<typeof createScreenDiagnostics> = createScreenDiagnostics({ model: views.diagnostics,
   request, pageSize,
-  getContext: () => ({ documentId, screen: selectionState.selectedScreen, revision: revisions.revision, token: sessionState.token, navigationEpoch: sessionState.navigationEpoch, isEditorVisible: isEditorVisible() })
+  getContext: () => ({ documentId: workspace.documentId, screen: selectionState.selectedScreen, revision: revisions.revision, token: sessionState.token, navigationEpoch: sessionState.navigationEpoch, isEditorVisible: isEditorVisible() })
 });
 const screenResize: ReturnType<typeof createScreenResize> = createScreenResize({ model: views.screenResize,
   element, request, refreshPages: synchronizeWorkspace,
   workspace: {
     isEditorVisible,
-    get documentId() { return documentId; }, get documentRole() { return getDocumentRole(); },
+    get documentId() { return workspace.documentId; }, get documentRole() { return getDocumentRole(); },
     get selectedScreen() { return selectionState.selectedScreen; }, get screensItems() { return selectionState.screens; },
     get generation() { return sessionState.generation; }, get token() { return sessionState.token; },
     get navigationEpoch() { return sessionState.navigationEpoch; }, get revision() { return revisions.revision; }
@@ -124,19 +123,21 @@ const screenResize: ReturnType<typeof createScreenResize> = createScreenResize({
 const documentQueries = createDocumentQueries(request);
 const findRole = documentQueries.findRole;
 
-const mcpContext = () => ({ documentId, token: sessionState.token, navigationEpoch: sessionState.navigationEpoch, role: getDocumentRole(), title: documentShell.getSnapshot().title, theme: visualScreens.currentTheme });
+const mcpContext = () => ({ documentId: workspace.documentId, token: sessionState.token, navigationEpoch: sessionState.navigationEpoch, role: getDocumentRole(), title: documentShell.getSnapshot().title, theme: visualScreens.currentTheme });
 const mcpAccess: ReturnType<typeof createMcpAccess> = createMcpAccess({ model: views.mcp, request, menu: editorShell.menu, getContext: mcpContext });
 
 const { start: startLive, stop: stopLive } = createDocumentCollaboration({
   auth,
   request,
   workspace: {
-    get documentId() { return documentId; },
+    get documentId() { return workspace.documentId; },
     get revision() { return revisions.revision; },
     get token() { return sessionState.token; }
   },
   isEditorVisible,
-  readRevision: (signal, targetRevision) => readPages(signal, 0, targetRevision),
+  readRevision: (signal, targetRevision, changes) => documentSync.readConfirmedEvents(signal, targetRevision, changes),
+  onRecovering: () => workspace.markRecovering(),
+  onConnected: () => workspace.markReady(),
   onConnectionStatus: connectionStatus => documentShell.patch({ connectionStatus }),
   onAccessLost: closeInaccessibleDocument,
   readRole: documentQueries.findRole, onRoleChanged: setDocumentRole,
@@ -148,7 +149,7 @@ const { start: startLive, stop: stopLive } = createDocumentCollaboration({
 
 const documentExport: ReturnType<typeof createDocumentExport> = createDocumentExport({
   auth,
-  model: views.documentExport, isEditorVisible, getContext: () => ({ token: sessionState.token, documentId, documentRole: getDocumentRole(), revision: revisions.revision, navigationEpoch: sessionState.navigationEpoch }),
+  model: views.documentExport, isEditorVisible, getContext: () => ({ token: sessionState.token, documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, navigationEpoch: sessionState.navigationEpoch }),
   onUnauthorized: () => {
     clearSession();
     message('', 'Сессия завершена. Войдите повторно.');
@@ -157,24 +158,24 @@ const documentExport: ReturnType<typeof createDocumentExport> = createDocumentEx
 
 const tokens: ReturnType<typeof createTokens> = createTokens({
   models:views.tokens,showEditor:editorShell.showEditor,selectLayer:id=>layers.selectById(id),request,
-  getContext: () => ({ documentId, documentRole: getDocumentRole(), revision: revisions.revision, generation: sessionState.navigationEpoch, navigationEpoch: sessionState.navigationEpoch }),
-  startRequest: startSynchronization, stopLive, startLive, readPages
+  getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, generation: sessionState.navigationEpoch, navigationEpoch: sessionState.navigationEpoch }),
+  startRequest: startSynchronization, readPages: (signal, revision) => revision === undefined ? readPages(signal) : synchronizeConfirmation(signal, revision, () => true, [], undefined, false, 'tokens')
 });
 const styles: ReturnType<typeof createStyles> = createStyles({
   models:views.styles,selectLayer:id=>layers.selectById(id),request, getTokens: () => tokens.items,
-  getContext: () => ({ documentId, documentRole: getDocumentRole(), revision: revisions.revision, generation: sessionState.navigationEpoch, navigationEpoch: sessionState.navigationEpoch }),
-  startRequest: startSynchronization, stopLive, startLive, readPages
+  getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, generation: sessionState.navigationEpoch, navigationEpoch: sessionState.navigationEpoch }),
+  startRequest: startSynchronization, readPages: (signal, revision) => revision === undefined ? readPages(signal) : synchronizeConfirmation(signal, revision, () => true, [], undefined, false, 'styles')
 });
 const components: ReturnType<typeof createComponents> = createComponents({
   model: views.components, request, pageSize,
-  getContext: () => ({ documentId, revision: revisions.revision, catalogRevision: revisions.catalogRevision })
+  getContext: () => ({ documentId: workspace.documentId, revision: revisions.revision, catalogRevision: revisions.catalogRevision })
 });
 const screenVariants: ReturnType<typeof createScreenVariants> = createScreenVariants({ model: views.screenVariants,
-  element, request, refreshPages: () => refreshPages(),
+  element, request, refreshPages: revision => synchronizeWorkspace(revision, true),
   onSelectionChanged: () => renderCanvas(), onStructureAvailabilityChanged: () => visualNodeEditor.refresh(), pageSize,
   workspace: {
     isEditorVisible,
-    get documentId() { return documentId; }, get documentRole() { return getDocumentRole(); },
+    get documentId() { return workspace.documentId; }, get documentRole() { return getDocumentRole(); },
     get selectedScreen() { return selectionState.selectedScreen; }, get revision() { return revisions.revision; },
     get catalogRevision() { return revisions.catalogRevision; },
     get token() { return sessionState.token; }, get navigationEpoch() { return sessionState.navigationEpoch; }
@@ -182,8 +183,10 @@ const screenVariants: ReturnType<typeof createScreenVariants> = createScreenVari
 });
 const datasets: ReturnType<typeof createDatasets> = createDatasets({
   model: views.datasets, request, pageSize,
-  getContext: () => ({ documentId, documentRole: getDocumentRole(), revision: revisions.revision, catalogRevision: revisions.catalogRevision, token: sessionState.token, generation: sessionState.navigationEpoch, navigationEpoch: sessionState.navigationEpoch }),
-  startRequest: startSynchronization, stopLive, startLive, readPages, run
+  getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, catalogRevision: revisions.catalogRevision, token: sessionState.token, generation: sessionState.navigationEpoch, navigationEpoch: sessionState.navigationEpoch }),
+  startRequest: startSynchronization,
+  synchronizeConfirmation: (signal, revision, current) => synchronizeConfirmation(signal, revision, current, [], undefined, false, 'datasets'),
+  refreshWorkspace: (signal, current) => readPages(signal, 0, null, current), run
 });
 function discardDocumentEdits(id: string) {
   scenarios.clearDocumentCommands(id); pageCommands.discard(id); visualNodeEditor.clearDocument(id);
@@ -194,42 +197,46 @@ function discardDocumentEdits(id: string) {
 }
 function setDocumentRole(role: string) {
   const previous=getDocumentRole();
-  if(previous===role||!documentId)return;
+  if(previous===role||!workspace.documentId)return;
   selectionState.cancelNavigation();
   cancelScreenRead();
   documentShell.patch({role});
   visualScreens.invalidateDocumentAccess();
-  const id=documentId,epoch=sessionState.navigationEpoch;
+  const id=workspace.documentId,epoch=sessionState.navigationEpoch;
   if(canEditDocument(previous)&&!canEditDocument(role)){
-    discardDocumentEdits(documentId);
+    discardDocumentEdits(workspace.documentId);
     scenarios.reset(); datasets.reset(); tokens.reset(); styles.reset();
     screenResize.resetDraft(); documentExport.reset(); mcpAccess.reset(); resetDocumentRename(); documentHistory.reset();
     documentShell.patch({pageBusy:false,renameBusy:false});
   }
   // Reload read-only data on demotion and restore controls on promotion.
-  void readPages(sessionState.navigationSignal,0,null,()=>documentId===id&&sessionState.navigationEpoch===epoch&&getDocumentRole()===role).catch(error=>{
-    if(!aborted(error)&&documentId===id&&sessionState.navigationEpoch===epoch&&getDocumentRole()===role)message('',errorMessage(error));
+  void readPages(sessionState.navigationSignal,0,null,()=>workspace.documentId===id&&sessionState.navigationEpoch===epoch&&getDocumentRole()===role).catch(error=>{
+    if(!aborted(error)&&workspace.documentId===id&&sessionState.navigationEpoch===epoch&&getDocumentRole()===role)message('',errorMessage(error));
   });
   documentHistory.prepare(); void documentHistory.load();
   members.prepare(role);
   datasets.refreshAccess(); tokens.refreshAccess(); layers.refreshMoveAvailability();
   renderPages(); canvasViewport.render(); screenResize.render(); visualNodeEditor.refresh(); documentExport.render();
 }
-function closeInaccessibleDocument(status: number) {
+/** All document-scoped views and subscriptions are reset through one transition. */
+function resetWorkspaceViews() {
   cancelScreenRead();
-  mcpAccess.reset();
-  if(documentId)discardDocumentEdits(documentId);
-  visualScreens.clearPropertyPreviews(); requestRunner.clearRetry();
-  cancelRequest(); advanceNavigation();
-  documentShell.patch({role:null}); shellState.patch({view:'none',busy:false,controlsDisabled:false});
-  diagnostics.reset(); scenarios.reset(); layers.reset(); documentHistory.reset();
-  tokens.reset(); styles.reset(); components.reset(); datasets.reset(); screenVariants.reset(); screenResize.resetDraft();
-  documentId = null;
-  members.reset(); documentExport.reset(); documentShell.patch({ role: null }); revisions.reset(); selectionState.reset();
-  documentShell.patch({ pageBusy: false, revisionLabel: '', title: '' });
+  presence.stop(); stopLive();
+  mcpAccess.reset(); diagnostics.reset(); scenarios.reset(); members.reset(); documentExport.reset();
+  documentHistory.reset(); tokens.reset(); styles.reset(); components.reset(); datasets.reset();
+  screenVariants.reset(); screenResize.resetDraft(); resetDocumentRename();
+  visualScreens.clearPropertyPreviews();
+  documentShell.patch({ role: null, pageBusy: false, revisionLabel: '', title: '' });
+  layers.reset(); renderPages(); renderCanvas();
+}
+function closeInaccessibleDocument(status: number) {
+  if (workspace.documentId) discardDocumentEdits(workspace.documentId);
+  requestRunner.clearRetry(); cancelRequest();
+  shellState.patch({ view: 'none', busy: false, controlsDisabled: false });
+  workspace.transition(null);
   document.title = 'FigVam — доступ потерян';
-  renderPages(); renderScreens(); shellState.patch({ view: 'none' });
-  presence.stop(); stopLive(); message('', status === 404 ? 'Документ удалён или больше недоступен.' : 'Доступ к документу потерян. Запросите права у владельца и откройте документ снова.');
+  renderScreens();
+  message('', status === 404 ? 'Документ удалён или больше недоступен.' : 'Доступ к документу потерян. Запросите права у владельца и откройте документ снова.');
 }
 
 function message(status = '', error = '') {
@@ -246,29 +253,23 @@ function message(status = '', error = '') {
 }
 
 function clearSession() {
-  cancelScreenRead();
   editorShell.menu.publish(null);
-  mcpAccess.reset();
   documentCreation.reset();
   pageCommands.clear();
   documentMutations.clear(); datasets.clearCommands(); screenVariants.clearCommands(); tokens.clearCommands(); styles.clearCommands();
-  presence.stop(); advanceNavigation(); diagnostics.reset(); scenarios.reset(); members.reset(); documentExport.reset(); scenarios.clearCommands(); layers.clearCommands();
-  stopLive();
+  scenarios.clearCommands(); layers.clearCommands();
+  workspace.transition(null);
   setToken('');
   auth.setCsrf('');
   userAdmin.hide();
   homeNavigation.setAdmin(false);
   selectHomeView('documents');
-  documentHistory.clearCommands(); screenResize.clear(); documentHistory.reset();
-  visualNodeEditor.clear(); visualScreens.clearPropertyPreviews();
+  documentHistory.clearCommands(); screenResize.clear();
+  visualNodeEditor.clear();
   cancelRequest();
   authenticationView.clearToken();
   shellState.patch({ documentName: '' });
   documentListView.clear();
-  documentId = null; documentShell.patch({ role: null }); revisions.reset(); selectionState.reset();
-  renderPages();
-  layers.reset();
-  tokens.reset(); styles.reset(); components.reset(); datasets.reset(); screenVariants.reset();
   renderCanvas();
   documentShell.patch({ screenPreset: '1440x900', screenWidth: '1440', screenHeight: '900', pageBusy: false, title: '', revisionLabel: '' });
   resetDocumentRename();
@@ -284,7 +285,7 @@ const members: ReturnType<typeof createMembers> = createMembers({ model: views.m
   element, request, findRole, openDocument, loadList, message, stopLive, startLive,
   workspace: {
     isEditorVisible,
-    get documentId() { return documentId; },
+    get documentId() { return workspace.documentId; },
     get documentRole() { return getDocumentRole(); },
     get navigationEpoch() { return sessionState.navigationEpoch; },
     get token() { return sessionState.token; }
@@ -295,7 +296,7 @@ const documentHistory: ReturnType<typeof createDocumentHistory> = createDocument
   request, pageSize, refreshPages: synchronizeWorkspace,
   workspace: {
     isEditorVisible,
-    get documentId() { return documentId; },
+    get documentId() { return workspace.documentId; },
     get documentRole() { return getDocumentRole(); },
     get navigationEpoch() { return sessionState.navigationEpoch; },
     get token() { return sessionState.token; },
@@ -310,7 +311,7 @@ const layers: ReturnType<typeof createLayers> = createLayers({
   cachedSourceNodes: (id, screen, revision) => visualScreens.cachedSourceNodes(id, screen, revision),
   workspace: {
     isEditorVisible,
-    get documentId() { return documentId; },
+    get documentId() { return workspace.documentId; },
     get documentRole() { return getDocumentRole(); },
     get selectedScreen() { return selectionState.selectedScreen; },
     get revision() { return revisions.revision; },
@@ -318,7 +319,7 @@ const layers: ReturnType<typeof createLayers> = createLayers({
     get token() { return sessionState.token; }
   },
   runPageRefresh: runSynchronization,
-  readCurrentPages: (signal, isCurrent, reveal) => readPages(signal, 0, null, isCurrent, reveal),
+  readCurrentPages: (signal, isCurrent, reveal, revision) => revision === undefined ? readPages(signal, 0, null, isCurrent, reveal) : synchronizeConfirmation(signal, revision, isCurrent, reveal),
   beforeSelectionChange: next => scenarios.requestLeave(next),
   onSelectionCleared: () => { scenarios.clearLayerSelection(); visualScreens.syncSelection(); visualNodeEditor.refresh(); },
   onLayerSelected: () => { scenarios.onLayerSelected(); visualScreens.syncSelection(); visualNodeEditor.refresh(); }
@@ -329,7 +330,7 @@ const scenarios: ReturnType<typeof createScenarios> = createScenarios({
   prototypeVisible:()=>editorShell.rightTab.getSnapshot()==='prototype',subscribePrototype:editorShell.rightTab.subscribe,
   workspace: {
     isEditorVisible,
-    get documentId() { return documentId; },
+    get documentId() { return workspace.documentId; },
     get documentRole() { return getDocumentRole(); },
     get revision() { return revisions.revision; },
     get selectedScreen() { return selectionState.selectedScreen; },
@@ -341,7 +342,7 @@ const scenarios: ReturnType<typeof createScenarios> = createScenarios({
   setInteractiveNodes: layers.setInteractiveNodes,
   selectSource: id => { layers.selectFromCanvas(id); },
   reloadPages: (targetRevision, isCurrent) =>
-    runSynchronization((signal,current)=>readPages(signal,0,targetRevision,()=>current()&&isCurrent())),
+    runSynchronization((signal,current)=>targetRevision === null ? readPages(signal,0,null,()=>current()&&isCurrent()) : synchronizeConfirmation(signal,targetRevision,()=>current()&&isCurrent())),
   findRole,
   setDocumentRole,
   closeInaccessibleDocument
@@ -407,9 +408,9 @@ function selectScreen(id: string) {
 }
 
 async function loadPageScreens(page: string) {
-  const id = documentId, revision = revisions.revision, signal = selectionState.navigationSignal;
+  const id = workspace.documentId, revision = revisions.revision, signal = selectionState.navigationSignal;
   if (!id || revision === null) return;
-  const current = () => !signal.aborted && id === documentId && revision === revisions.revision &&
+  const current = () => !signal.aborted && id === workspace.documentId && revision === revisions.revision &&
     page === selectionState.selectedPage && selectionState.loading;
   try {
     const empty = revisions.catalogRevision === revision && selectionState.pages.some(item => item.id === page && item.childCount === 0);
@@ -447,9 +448,9 @@ function reportNavigationFailure(error: unknown) {
   }
   message('', errorMessage(error));
 }
-function renderScreens() {
+function renderScreens(reuseResources = false) {
   renderPages();
-  renderCanvas(); screenResize.render();
+  renderCanvas(reuseResources); screenResize.render();
   const activeScreen = selectionState.activeScreen;
   documentShell.patch({ layersTitle: activeScreen
     ? `Слои · ${activeScreen.name ?? 'Экран ' + (selectionState.screens.indexOf(activeScreen) + 1)}`
@@ -471,14 +472,14 @@ const presence: ReturnType<typeof createPresence> = createPresence({
   isEditorVisible,
   models: views.presence,
   element,
-  getContext: () => ({ token: sessionState.token, documentId, navigationEpoch: sessionState.navigationEpoch, selectedScreen: selectionState.selectedScreen, selectedLayer: layers.selection }),
+  getContext: () => ({ token: sessionState.token, documentId: workspace.documentId, navigationEpoch: sessionState.navigationEpoch, selectedScreen: selectionState.selectedScreen, selectedLayer: layers.selection }),
   toViewportPoint: point => canvasViewport.toViewportPoint(point)
 });
 const canvasViewport: ReturnType<typeof createCanvasViewport> = createCanvasViewport({
   chrome:canvasChrome,element,
   getScreen: () => selectionState.activeScreen,
   getSelectedScreen: () => selectionState.selectedScreen,
-  getDocumentId:()=>documentId,
+  getDocumentId:()=>workspace.documentId,
   getRevision:()=>revisions.revision,
   canEditGuides:()=>canEditDocument(getDocumentRole())&&!documentShell.getSnapshot().pageBusy,
   editGuides:(screenId,action,guides,expectedRevision,onAccepted,onSettled)=>{void pageCommand('edit-screen-guides',{screenId,action,guides:[...guides],expectedRevision},undefined,undefined,onAccepted,onSettled);},
@@ -488,7 +489,7 @@ const canvasViewport: ReturnType<typeof createCanvasViewport> = createCanvasView
 const visualScreens: ReturnType<typeof createVisualScreens> = createVisualScreens({
   chrome:previewChrome,publishMode:active=>{if(previewChrome.getSnapshot().active!==active)flushSync(()=>previewChrome.patch({active}));},
   element, request, closeInaccessibleDocument, onDesignChange: () => {canvasNodes.sync();visualNodeEditor.refresh();},
-  getContext: () => ({ documentId, revision: revisions.revision, navigationEpoch: sessionState.navigationEpoch, screen: selectionState.activeScreen,
+  getContext: () => ({ documentId: workspace.documentId, revision: revisions.revision, navigationEpoch: sessionState.navigationEpoch, screen: selectionState.activeScreen,
     sourceNodes: layers.sourceNodes ?? (!pendingScreen?.signal.aborted ? pendingScreen ?? undefined : undefined),
     selection: layers.selection, selectedIds:layers.selectedIds,tokens: tokens.items, styles: styles.items, variantId: screenVariants.selectedVariantId })
 });
@@ -499,15 +500,13 @@ const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisual
   onDrawingToolsChanged: editorShell.setDrawingTools,
   removeSelection:()=>layers.deleteNode(),
   openTemplate:rootId=>{void openTemplateSource(rootId);},
-  getContext: () => ({ documentId, documentRole: getDocumentRole(), revision: revisions.revision, screen: selectionState.selectedScreen,
+  getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, screen: selectionState.selectedScreen,
     variantId: screenVariants.selectedVariantId, selection: layers.selection, selectedIds:layers.selectedIds,navigationEpoch: sessionState.navigationEpoch, token: sessionState.token, theme:visualScreens.currentTheme }),
   refreshDocument: async (newRevision, isCurrent, reveal, selection, resourcesChanged = false) => {
     let synced = false;
     await runSynchronization(async (signal,current)=>{
       const active=()=>current()&&isCurrent();
-      if (!resourcesChanged && revisions.revision !== null && newRevision === revisions.revision + 1)
-        synced = await readNodeEditRevision(signal,newRevision,active,reveal,selection,resourcesChanged) === true;
-      if (!synced && active()) synced = await readPages(signal,0,null,active,reveal,selection) === true;
+      synced = await synchronizeConfirmation(signal,newRevision,active,reveal,selection,resourcesChanged) === true;
     });
     return synced;
   }
@@ -545,10 +544,11 @@ function applyLayerSnapshot(snapshot: Parameters<typeof layers.applySnapshot>[0]
 }
 
 const documentSync = createDocumentSync({
-  context: () => ({ documentId, screen: selectionState.selectedScreen, page: selectionState.selectedPage, navigationEpoch: sessionState.navigationEpoch,
+  context: () => ({ documentId: workspace.documentId, screen: selectionState.selectedScreen, page: selectionState.selectedPage, navigationEpoch: sessionState.navigationEpoch,
     selectionSignal: selectionState.navigationSignal, revision: revisions.revision, catalogRevision: revisions.catalogRevision }),
   shouldReportFailure: signal => signal === sessionState.pending?.signal,
-  queries: documentQueries, layers, tokens, styles,
+  queries: documentQueries, layers, tokens, styles, currentLayers: layers.currentSnapshot,
+  readChanges: (id, since, signal) => request(`/api/v1/documents/${encodeURIComponent(id)}/reconnect?lastSeenRevision=${since}`, {}, signal),
   startScreen(snapshot, signal) {
     const nodes = snapshot.then(result => result.nodes);
     void nodes.catch(() => {});
@@ -562,15 +562,48 @@ const documentSync = createDocumentSync({
     pendingScreen = null;
     applyLayerSnapshot(snapshot, null);
   },
-  applyNodeEdit(newRevision, screen, layerSnapshot, usages, selectionChange, resourcesChanged = false) {
+  applyNodeEdit(newRevision, screen, layerSnapshot, usages, selectionChange, resourcesChanged = false, affectedScreens, reuseLayers = false) {
     cancelScreenRead();
     const selection = selectionAfterCommand(selectionChange);
+    const previous = revisions.revision;
+    if (affectedScreens && previous !== null) {
+      visualScreens.advanceKnownRevision(previous, newRevision, affectedScreens);
+      selectionState.advanceUnchangedRevision(previous, newRevision);
+    }
     revisions.confirmNodeEdit(newRevision);
     tokens.applySelectedUsages(usages);
-    applyLayerSnapshot(layerSnapshot, selection);
+    if (reuseLayers) layers.rebaseSnapshot(layerSnapshot);
+    else applyLayerSnapshot(layerSnapshot, selection);
     renderCanvas(!resourcesChanged);
     void screenVariants.load();
     scenarios.retainAfterNodeEdit(screen);
+    diagnostics.refresh();
+    renderRevision();
+  },
+  applyScoped(snapshot) {
+    cancelScreenRead();
+    const previous = revisions.revision, next = snapshot.layers.revision;
+    const { areas } = snapshot;
+    const reuseResources = snapshot.affectedScreens !== null;
+    if (snapshot.affectedScreens !== null && previous !== null)
+      visualScreens.advanceKnownRevision(previous, next, snapshot.affectedScreens, snapshot.tokens?.items, snapshot.styles);
+    selectionState.applyMetadata(next, snapshot.pages?.items, snapshot.screens?.items);
+    revisions.confirmNodeEdit(next);
+    layers.rebaseSnapshot(snapshot.layers);
+    if (snapshot.tokens) tokens.apply(snapshot.tokens);
+    if (snapshot.usages) tokens.applySelectedUsages(snapshot.usages);
+    if (snapshot.styles || snapshot.tokens) styles.apply(snapshot.styles ?? styles.items);
+    if (snapshot.name !== undefined) {
+      const name = snapshot.name, renameState = documentShell.getSnapshot();
+      documentShell.patch({title:name,...(!renameState.renameBusy&&!renameState.renameRetry&&renameState.renameName===renameState.title?{renameName:name}:{})});
+      document.title = `${name} — FigVam`;
+    }
+    if (snapshot.pages || snapshot.screens) renderScreens(reuseResources);
+    else renderCanvas(reuseResources);
+    if (areas.has('datasets')) void datasets.load();
+    if (areas.has('history')) void documentHistory.refreshVersions();
+    void screenVariants.load();
+    scenarios.refresh(selectionState.selectedScreen);
     diagnostics.refresh();
     renderRevision();
   },
@@ -596,8 +629,10 @@ const documentSync = createDocumentSync({
     renderRevision();
   }
 });
-function readPages(...args: Parameters<typeof documentSync.readPages>) { return documentSync.readPages(...args); }
-function readNodeEditRevision(...args: Parameters<typeof documentSync.readNodeEditRevision>) { return documentSync.readNodeEditRevision(...args); }
+function readPages(...args: Parameters<typeof documentSync.readPages>) { return documentSync.refreshWorkspace(...args); }
+function synchronizeConfirmation(signal: AbortSignal, revision: number, active = () => true, reveal: string[] = [], selection?: SelectionChange, refreshSelection = false, refreshArea?: ChangedArea) {
+  return documentSync.readAcknowledgedEdit(AbortSignal.any([signal, workspace.signal]), revision, active, reveal, selection, refreshSelection, refreshArea);
+}
 
 function resetDocumentRename() {
   documentShell.patch({ renameName: '', renameBusy: false, renameRetry: false, renameStatus: '', renameError: '' });
@@ -606,8 +641,8 @@ function resetDocumentRename() {
 
 
 const documentMutations=createDocumentMutations({
-  sessionState,shellState,documentShell,deletionView,request,getDocumentId:()=>documentId,getRevision:()=>revisions.revision,
-  loadList,openDocument,refresh:(signal,current)=>readPages(signal,0,null,current),stopLive,startLive,message,setRetry:requestRunner.setRetry,
+  sessionState,shellState,documentShell,deletionView,request,getDocumentId:()=>workspace.documentId,getRevision:()=>revisions.revision,
+  loadList,openDocument,refresh:(signal,current,revision)=>revision === undefined ? readPages(signal,0,null,current) : synchronizeConfirmation(signal,revision,current),stopLive,startLive,message,setRetry:requestRunner.setRetry,
   navigateHome:()=>history.pushState(null,'','/'),confirmDeletion:message=>confirm(message),
 });
 function deleteDocument(){documentMutations.deleteDocument();}
@@ -616,23 +651,23 @@ function renameDocument(retry=false){return documentMutations.renameDocument(ret
 
 // A confirmed mutation must not seize or cancel the foreground navigation lane.
 async function runSynchronization(work:Parameters<typeof requestRunner.run>[1]):Promise<void>{
-  const signal=sessionState.navigationSignal,epoch=sessionState.navigationEpoch,id=documentId;
-  const current=()=>!signal.aborted&&epoch===sessionState.navigationEpoch&&id===documentId;
+  const signal=sessionState.navigationSignal,epoch=sessionState.navigationEpoch,id=workspace.documentId;
+  const current=()=>!signal.aborted&&epoch===sessionState.navigationEpoch&&id===workspace.documentId;
   try{await work(signal,current);}
   catch(error){if(current()&&!aborted(error))message('',errorMessage(error));}
 }
-async function synchronizeWorkspace():Promise<boolean>{
+async function synchronizeWorkspace(revision?: number, refreshSelection = false):Promise<boolean>{
   let synced=false;
-  await runSynchronization(async(signal,current)=>{synced=await readPages(signal,0,null,current)===true;});
+  await runSynchronization(async(signal,current)=>{synced=(revision === undefined ? await readPages(signal,0,null,current) : await synchronizeConfirmation(signal,revision,current,[],undefined,refreshSelection))===true;});
   return synced;
 }
 async function openTemplateSource(rootId:string):Promise<void>{
   if(!scenarios.requestLeave(()=>{void openTemplateSource(rootId);}))return;
-  const id=documentId,revision=revisions.revision;
+  const id=workspace.documentId,revision=revisions.revision;
   if(!id||revision===null)return;
   await run(()=>openTemplateSource(rootId),async(signal,current)=>{
     const originalPage=selectionState.selectedPage,originalScreen=selectionState.selectedScreen;
-    const valid=()=>current()&&documentId===id&&revisions.revision===revision&&selectionState.selectedPage===originalPage&&selectionState.selectedScreen===originalScreen;
+    const valid=()=>current()&&workspace.documentId===id&&revisions.revision===revision&&selectionState.selectedPage===originalPage&&selectionState.selectedScreen===originalScreen;
     const pages=await documentQueries.readPages(id,signal,valid,revision);
     if(!pages||!valid())return;
     const screenPages=new Map<string,string>();
@@ -671,12 +706,12 @@ async function refreshPages(offset = 0): Promise<void> {
 
 const pageCommands = createPageCommands({
   request,
-  context: () => ({documentId,revision:revisions.revision,navigationEpoch:sessionState.navigationEpoch,
+  context: () => ({documentId: workspace.documentId,revision:revisions.revision,navigationEpoch:sessionState.navigationEpoch,
     sessionEpoch:sessionState.sessionEpoch,page:selectionState.selectedPage,screen:selectionState.selectedScreen,canEdit:canEditDocument(getDocumentRole())}),
   stopLive,startLive,setBusy:pageBusy=>{documentShell.patch({pageBusy});canvasViewport.render();},
   setRetry:requestRunner.setRetry,message,
   select:selectionState.selectAfterCommand,
-  refresh:(signal,current)=>readPages(signal,0,null,current),
+  refresh:(signal,current,revision)=>revision === undefined ? readPages(signal,0,null,current) : synchronizeConfirmation(signal,revision,current,[],undefined,true),
 });
 const pageCommand=pageCommands.start;
 
@@ -687,12 +722,8 @@ const workspaceNavigation = createWorkspaceNavigation({
   deletingId:()=>documentMutations.deletingId,
   replaceCatalogRoute:()=>history.replaceState(null,'','/'),
   transition:id=>{
-    cancelScreenRead();
-    presence.stop(); advanceNavigation(); diagnostics.reset(); scenarios.reset(); members.reset(); documentExport.reset();
-    stopLive();
-    if(id!==null){resetDocumentRename();shellState.patch({view:'none'});document.title='FigVam — открытие документа';}
-    documentHistory.reset();tokens.reset();styles.reset();components.reset();datasets.reset();screenVariants.reset();screenResize.resetDraft();
-    documentId=id;documentShell.patch({role:null,pageBusy:false});revisions.reset();selectionState.reset();layers.reset();renderCanvas();
+    if(id!==null){shellState.patch({view:'none'});document.title='FigVam — открытие документа';}
+    workspace.transition(id);
   },
   showCatalog:()=>{
     shellState.patch({view:'documents'});selectHomeView('documents');documentListView.clear();
@@ -702,12 +733,12 @@ const workspaceNavigation = createWorkspaceNavigation({
     documentListView.render(items);shellState.patch({catalog:{count:items.length,index,canGoBack,canGoForward}});
   },
   prepareDocument:(name,role)=>{
-    documentShell.patch({role,title:name,renameName:name});documentMutations.restoreRename(documentId);members.prepare(role);document.title=`${name} — FigVam`;
+    documentShell.patch({role,title:name,renameName:name});documentMutations.restoreRename(workspace.documentId);members.prepare(role);document.title=`${name} — FigVam`;
     tokens.refreshAccess();datasets.refreshAccess();documentHistory.prepare();
   },
   readPages:signal=>readPages(signal,0),
   showDocument:()=>{
-    shellState.patch({view:'editor'});diagnostics.refresh();presence.start();layers.refreshMoveAvailability();documentHistory.load();
+    workspace.markReady(); shellState.patch({view:'editor'});diagnostics.refresh();presence.start();layers.refreshMoveAvailability();documentHistory.load();
     if(selectionState.selectedScreen)requestAnimationFrame(fitScreen);
     message();pageCommands.resume();
   },
@@ -717,7 +748,7 @@ const navigation = createNavigation({
   isAuthenticated: () => !!sessionState.token,
   openDocument, loadList,
   requestLeave: resume => scenarios.requestLeave(resume),
-  currentDocument: () => documentId,
+  currentDocument: () => workspace.documentId,
   focusContent: () => element('content').focus(),
   hasDirtyDraft: () => scenarios.hasDirtyDraft(),
 });

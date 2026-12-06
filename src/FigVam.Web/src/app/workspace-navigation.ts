@@ -19,7 +19,7 @@ interface Options {
   showCatalog(): void;
   publishCatalog(items:DocumentListItem[],index:number,canGoBack:boolean,canGoForward:boolean):void;
   prepareDocument(name:string,role:ReturnType<ReturnType<typeof createDocumentShellModel>['getSnapshot']>['role']):void;
-  readPages(signal:AbortSignal):Promise<unknown>;
+  readPages(signal:AbortSignal):Promise<true | undefined>;
   showDocument():void;
   message(status?:string):void;
 }
@@ -48,8 +48,8 @@ export function createWorkspaceNavigation(o:Options){
       const role=await o.queries.findRole(id,signal);
       if(!current())return;
       o.prepareDocument(name,role);
-      await o.readPages(signal);
-      if(current())o.showDocument();
+      const synchronized = await o.readPages(signal);
+      if (current() && synchronized) o.showDocument();
     });
   }
   return {loadList,openDocument};

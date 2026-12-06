@@ -4,6 +4,9 @@ public sealed record CommittedDocumentEvent(Guid DocumentId, long Revision, Guid
     string ActorId, string Type, DocumentEvent Payload)
 {
     public string Source { get; init; } = "UI";
+    // Null means that the server cannot prove a complete screen dependency scope.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Guid>? AffectedScreenIds { get; init; }
 }
 
 // Successful reads return either a complete contiguous event suffix or the current snapshot.

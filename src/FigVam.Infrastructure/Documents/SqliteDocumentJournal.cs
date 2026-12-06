@@ -215,8 +215,16 @@ public sealed partial class SqliteDocumentJournal
                 events.Add(new(documentId, ++revision, Guid.Parse(reader.GetString(8)),
                     reader.GetString(9), reader.GetString(1), payload) { Source = reader.GetString(15) });
             }
+            reader.Close();
+            DocumentStateReadResult? previous = null;
+            if (events.Count == 1 && DocumentChangeImpact.NeedsPreviousState(events[0].Payload))
+            {
+                try { previous = await RecoverReadState(connection, transaction, documentId, lastSeenRevision).WaitAsync(cancellationToken); }
+                catch (InvalidDataException) { /* Historical scope is unavailable; recover broadly. */ }
+                catch (JsonException) { /* Historical scope is unavailable; recover broadly. */ }
+            }
             return revision == state.Revision
-                ? new DocumentReconnectResult("EVENTS", state.Revision, events)
+                ? new DocumentReconnectResult("EVENTS", state.Revision, DocumentChangeImpact.Annotate(events, read!, previous))
                 : new DocumentReconnectResult("SNAPSHOT", state.Revision, Snapshot: state);
         }, cancellationToken).WaitAsync(cancellationToken);
 

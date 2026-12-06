@@ -84,6 +84,16 @@ export class ScreenModelCache<Model> {
     this.evict();
   }
 
+  advanceRevision(affected: ReadonlySet<string>, rebase: (model: Model) => Model) {
+    for (const [screen, entry] of this.screens) {
+      if (affected.has(screen.toLowerCase())) {
+        this.remove(screen, entry);
+      } else {
+        for (const model of entry.models.values()) model.model = rebase(model.model);
+      }
+    }
+  }
+
   clear() {
     this.screens.clear();
     this.weight = 0;

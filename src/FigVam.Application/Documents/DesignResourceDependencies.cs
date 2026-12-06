@@ -117,6 +117,29 @@ public sealed class DesignResourceDependencies
         if (value is ComponentStyle style) Add("style", style.StyleId, kind, owner, null, null, parameter);
     }
 
+    // Complete transitive reachability for invalidation. Unlike the UI usage list,
+    // this must not truncate at a display limit or omit alternate theme paths.
+    public IReadOnlySet<(string Kind, Guid OwnerId)> AffectedOwners(string resourceKind, Guid resourceId)
+    {
+        var result = new HashSet<(string, Guid)>();
+        var visited = new HashSet<(string, Guid)> { (resourceKind, resourceId) };
+        var pending = new Queue<(string, Guid)>();
+        pending.Enqueue((resourceKind, resourceId));
+        while (pending.TryDequeue(out var source))
+        {
+            if (!incoming.TryGetValue(source, out var edges)) continue;
+            foreach (var edge in edges)
+            {
+                if (edge.NextKind is { } next && edge.NextId is { } id)
+                {
+                    if (visited.Add((next, id))) pending.Enqueue((next, id));
+                }
+                else result.Add((edge.Kind, edge.OwnerId));
+            }
+        }
+        return result;
+    }
+
     public IReadOnlyList<DesignResourceUse> Usages(string resourceKind, Guid resourceId, int maxDepth = 32)
     {
         if (resourceKind is not ("token" or "style") || resourceId == Guid.Empty || maxDepth is < 1 or > 32)

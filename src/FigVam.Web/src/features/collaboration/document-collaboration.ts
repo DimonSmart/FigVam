@@ -1,11 +1,14 @@
 import type { AuthPolicy } from '../../api/auth-client.js';
 import { ApiError } from '../../api/api-client.js';
+import { contiguousChanges, decodeCommittedChange, type CommittedChange } from '../../app/change-impact';
 interface CollaborationOptions {
   auth: AuthPolicy;
   request(path: string, options: RequestInit, signal: AbortSignal): Promise<unknown>;
   workspace: { documentId: string | null; revision: number | null; token: string | null };
   isEditorVisible(): boolean;
-  readRevision(signal: AbortSignal, revision: number): Promise<unknown>;
+  readRevision(signal: AbortSignal, revision: number, changes?: readonly CommittedChange[]): Promise<unknown>;
+  onRecovering?(): void;
+  onConnected?(): void;
   onConnectionStatus(status: string): void;
   onAccessLost(status: number): void;
   readRole(id: string, signal: AbortSignal): Promise<string | null>;
@@ -20,7 +23,7 @@ function isRevision(value: unknown): value is number {
 }
 
 export function createDocumentCollaboration({
-  auth, request, workspace, isEditorVisible, readRevision, onConnectionStatus, onAccessLost, readRole, onRoleChanged, onUnauthorized
+  auth, request, workspace, isEditorVisible, readRevision, onConnectionStatus, onAccessLost, readRole, onRoleChanged, onUnauthorized, onRecovering, onConnected
 }: CollaborationOptions) {
   let liveController: AbortController | null = null;
   function stop() {
@@ -47,34 +50,57 @@ export function createDocumentCollaboration({
       if(role===null)throw new ApiError(403,{});
       onRoleChanged(role);
     }
+    const pending: CommittedChange[] = [];
+    async function flushChanges() {
+      if (!pending.length || !active()) { pending.length = 0; return; }
+      const batch = pending.splice(0, pending.length);
+      const current = workspace.revision;
+      if (!isRevision(current)) throw new Error('Некорректная текущая ревизия');
+      const target = Math.max(...batch.map(change => change.revision));
+      if (target <= current) return;
+      const changes = contiguousChanges(id, current, target, batch);
+      if (!changes) throw new Error('Пропуск ревизии');
+      await readRevision(signal, target, changes);
+      if (active() && (workspace.revision ?? -1) < target) throw new Error('Не удалось применить ревизию');
+      if (active()) onConnectionStatus('Подключено · изменения участников получаются автоматически.');
+    }
     async function frame(raw: string) {
       const data = raw.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
       if (!data || !active()) return;
       const event: unknown = JSON.parse(data);
       if (!isRecord(event) || typeof event.code !== 'string') throw new Error('Некорректное событие');
-      if (event.code === 'FORBIDDEN') { throw new ApiError(403, {}); }
+      if (event.code === 'FORBIDDEN') throw new ApiError(403, {});
       if (event.code === 'RECONNECT_REQUIRED') throw new Error('Требуется восстановление');
-      if (event.code === 'HEARTBEAT') { await reconcileRole(); return; }
-      if (event.code !== 'CHANGE') return;
-      if (!isRevision(event.revision) || !isRecord(event.change) || typeof event.change.documentId !== 'string' || event.change.documentId.toLowerCase() !== id.toLowerCase()) throw new Error('Некорректное событие');
-      const current = workspace.revision;
-      if (!isRevision(current)) throw new Error('Некорректная текущая ревизия');
-      if (event.revision <= current) return;
-      if (event.revision !== current + 1) throw new Error('Пропуск ревизии');
-      await readRevision(signal, event.revision);
-      if (active() && (workspace.revision ?? -1) < event.revision) throw new Error('Не удалось применить ревизию');
-      if (active()) onConnectionStatus('Подключено · изменения участников получаются автоматически.');
+      if (event.code !== 'CHANGE') {
+        await flushChanges();
+        if (event.code === 'HEARTBEAT') await reconcileRole();
+        return;
+      }
+      const change = decodeCommittedChange(event.change, id);
+      if (!change || !isRevision(event.revision) || event.revision !== change.revision)
+        throw new Error('Некорректное событие');
+      if (change.revision <= (workspace.revision ?? -1)) return;
+      // Coalesce frames already received in a transport chunk. Never wait for
+      // additional network data before publishing and never buffer unboundedly.
+      if (pending.at(-1)?.revision === change.revision && pending.at(-1)?.commandId === change.commandId) return;
+      pending.push(change);
+      if (pending.length >= 128) await flushChanges();
     }
     while (active()) {
       let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       try {
+        pending.length = 0;
+        onRecovering?.();
         onConnectionStatus('Восстановление соединения…');
         const recovery = await request(`${base}/reconnect?lastSeenRevision=${workspace.revision}`, {}, signal);
         if (!active()) return;
         if (!isRecord(recovery) || typeof recovery.code !== 'string' || !['EVENTS', 'SNAPSHOT'].includes(recovery.code) || !isRevision(recovery.revision) || !isRevision(workspace.revision)) throw new Error('Некорректный ответ восстановления');
-        if (recovery.revision < workspace.revision) throw new Error('Устаревший ответ восстановления');
-        // Render the recovered revision through the same bounded, revision-pinned queries as initial loading.
-        if (recovery.revision > workspace.revision) await readRevision(signal, recovery.revision);
+        if (recovery.revision > workspace.revision) {
+          const changes = recovery.code === 'EVENTS' && Array.isArray(recovery.events)
+            ? contiguousChanges(id, workspace.revision, recovery.revision, recovery.events) : null;
+          if (!changes) console.warn('FigVam synchronization: recovery snapshot or incomplete event suffix');
+          await readRevision(signal, recovery.revision, changes ?? undefined);
+        }
         if (!active()) return;
         if ((workspace.revision ?? -1) < recovery.revision) throw new Error('Не удалось восстановить ревизию');
         const response = await fetch(`${base}/events?lastSeenRevision=${workspace.revision}`, {
@@ -87,6 +113,7 @@ export function createDocumentCollaboration({
         if (!response.body) throw new Error('Пустой поток');
         reader = response.body.getReader();
         const decoder = new TextDecoder(); let buffer = '';
+        onConnected?.();
         onConnectionStatus('Подключено · изменения участников получаются автоматически.');
         delay = 1000;
         while (active()) {
@@ -99,15 +126,18 @@ export function createDocumentCollaboration({
             const raw = buffer.slice(0, boundary); buffer = buffer.slice(boundary + 2); await frame(raw);
           }
           if (buffer.length > 1048576) throw new Error('Слишком большое событие');
+          await flushChanges();
         }
       } catch (error) {
         if (!active() || (error instanceof Error && error.name === 'AbortError')) return;
         if (error instanceof ApiError && [403, 404].includes(error.status)) { onAccessLost(error.status); return; }
         if (error instanceof ApiError && error.status === 429) delay = 30000;
+        console.warn('FigVam synchronization: reconnect after stream failure', error instanceof Error ? error.message : 'unknown failure');
       } finally {
         if (reader) await reader.cancel().catch(() => {});
       }
       if (!active()) return;
+      onRecovering?.();
       onConnectionStatus('Связь прервана · повторное подключение автоматически. Показана последняя полученная ревизия.');
       await new Promise<void>(resolve => {
         const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); };
