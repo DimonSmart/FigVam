@@ -18,7 +18,8 @@ public static partial class DocumentAssetValidator
              DocumentFontValidator.IsFontContentType(a.ContentType) && a.Width == 0 && a.Height == 0)) &&
         assets.Select(a => a.Id).Distinct().Count() == assets.Count && assets.Sum(a => (long)a.ByteLength) <= MaxDocumentBytes;
 
-    public static bool IsImageContentType(string? contentType) => contentType is "image/png" or "image/apng" or "image/jpeg" or "image/gif" or "image/webp" or "image/svg+xml";
+    public static bool IsImageContentType(string? contentType) =>
+        DocumentAssetFormats.Get(contentType)?.Kind is DocumentAssetFormatKind.RasterImage or DocumentAssetFormatKind.SvgImage;
 
     [GeneratedRegex("\\A[0-9a-f]{64}\\z", RegexOptions.CultureInvariant)]
     private static partial Regex HashPattern();

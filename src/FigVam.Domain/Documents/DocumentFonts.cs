@@ -15,7 +15,7 @@ public static class DocumentFontValidator
     public const int MaxNameLength = 256;
 
     public static bool IsFontContentType(string? contentType) =>
-        contentType is "font/woff2" or "font/woff" or "font/ttf" or "font/otf";
+        DocumentAssetFormats.Get(contentType)?.Kind == DocumentAssetFormatKind.Font;
 
     public static bool IsValid(IReadOnlyList<DocumentFontFamily>? families, IReadOnlyList<DocumentAsset>? assets)
     {
