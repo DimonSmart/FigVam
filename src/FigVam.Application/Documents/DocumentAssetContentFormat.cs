@@ -11,6 +11,10 @@ public static class DocumentAssetContentFormat
         new Dictionary<string, Format>(StringComparer.Ordinal)
         {
             ["image/png"] = new(".png", SafeRasterImage.Inspect),
+            ["image/apng"] = new(".apng", SafeRasterImage.Inspect),
+            ["image/jpeg"] = new(".jpg", SafeRasterImage.Inspect),
+            ["image/gif"] = new(".gif", SafeRasterImage.Inspect),
+            ["image/webp"] = new(".webp", SafeRasterImage.Inspect),
             ["image/svg+xml"] = new(".svg", SafeSvgImage.Inspect),
             ["font/woff2"] = new(".woff2", SafeFontAsset.Inspect),
             ["font/woff"] = new(".woff", SafeFontAsset.Inspect),

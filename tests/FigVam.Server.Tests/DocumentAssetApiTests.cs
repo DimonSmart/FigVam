@@ -65,12 +65,25 @@ public sealed class DocumentAssetApiTests
                 using var tooLarge = await Put(client, path + "?commandId=" + Guid.NewGuid(), new byte[DocumentAssetValidator.MaxAssetBytes + 1]);
                 Assert.Equal(413, (int)tooLarge.StatusCode);
                 using var wrongType = await Put(client, path + "?commandId=" + Guid.NewGuid(), imageBytes, "image/svg+xml"); Assert.Equal(400, (int)wrongType.StatusCode);
-                Assert.Equal(415, (int)(await Put(client, path + "?commandId=" + Guid.NewGuid(), imageBytes, "image/jpeg")).StatusCode);
+                Assert.Equal(400, (int)(await Put(client, path + "?commandId=" + Guid.NewGuid(), imageBytes, "image/jpeg")).StatusCode);
                 Assert.Equal(413, (int)(await Put(client, path + "?commandId=" + Guid.NewGuid(), new byte[DocumentAssetValidator.MaxAssetBytes + 1])).StatusCode);
                 var openapi = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"))!;
                 Assert.NotNull(openapi["paths"]!["/api/v1/documents/{documentId}/assets/{assetId}"]!["put"]!["requestBody"]!["content"]!["image/png"]);
                 Assert.Equal("binary", openapi["paths"]!["/api/v1/documents/{documentId}/assets/{assetId}"]!["get"]!["responses"]!["200"]!["content"]!["image/png"]!["schema"]!["format"]!.GetValue<string>());
                 Assert.Equal(200, (int)(await client.GetAsync("/api/v1/schemas/DocumentAsset.json")).StatusCode);
+                foreach (var fixture in AnimatedImageAssetsTests.Formats())
+                {
+                    var type = (string)fixture[0]; var bytes = (byte[])fixture[2];
+                    var imagePath = $"/api/v1/documents/{doc}/assets/{Guid.NewGuid()}";
+                    using var uploaded = await Put(client, imagePath + "?commandId=" + Guid.NewGuid(), bytes, type);
+                    Assert.Equal(200, (int)uploaded.StatusCode);
+                    using var downloaded = await client.GetAsync(imagePath);
+                    Assert.Equal(type, downloaded.Content.Headers.ContentType!.MediaType);
+                    Assert.Equal(bytes, await downloaded.Content.ReadAsByteArrayAsync());
+                    Assert.Equal("nosniff", downloaded.Headers.GetValues("X-Content-Type-Options").Single());
+                    Assert.Contains("sandbox", downloaded.Headers.GetValues("Content-Security-Policy").Single());
+                    Assert.NotNull(openapi["paths"]!["/api/v1/documents/{documentId}/assets/{assetId}"]!["put"]!["requestBody"]!["content"]![type]);
+                }
             }
             await using var reopened = new ServerProcess(config); await reopened.WaitUntilReadyAsync(); using var recovered = reopened.CreateClient();
             recovered.DefaultRequestHeaders.Authorization = new("Bearer", Token(key, subject: "viewer"));

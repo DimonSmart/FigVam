@@ -173,7 +173,7 @@ function scalarSpec(name:string,definition:ControlDefinition,model:PropertyModel
   const type=definition.type,assets=[...model.assets.values()];
   let choices:Choice[]|undefined,placeholder:string|undefined;
   switch(type){
-    case 'Asset':choices=assets.map(a=>[a.id,`${a.contentType === 'image/svg+xml' ? 'SVG' : 'PNG'} ${a.width} × ${a.height} · ${a.id}`]);placeholder=assets.length?'Выберите ассет':'В документе нет ассетов';break;
+    case 'Asset':choices=assets.map(a=>[a.id,`${a.contentType?.split('/')[1]?.replace('+xml','').toUpperCase() ?? 'Image'} ${a.width} × ${a.height} · ${a.id}`]);placeholder=assets.length?'Выберите ассет':'В документе нет ассетов';break;
     case 'TokenReference':choices=[...model.tokens.values()].filter(t=>definition.tokenType==null||t.type===definition.tokenType).map(t=>[t.id,t.name]);placeholder=choices.length?'Выберите токен':'Нет доступных токенов';break;
     case 'StyleReference':choices=[...(model.styles?.values()??[])].filter(s=>s.type===definition.styleType).map(s=>[s.id,s.name]);placeholder=choices.length?'Выберите стиль':'Нет стилей данного типа';break;
     case 'Enum':choices=(definition.enumValues??[]).map(v=>[v,v]);break;

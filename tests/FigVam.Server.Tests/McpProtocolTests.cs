@@ -956,6 +956,16 @@ public sealed class McpProtocolTests
             properties = new { asset = new { assetId }, fit = "Contain", altText = "Uploaded" } })).GetProperty("nodeId").GetGuid();
         var node = await Call("get_node", new { nodeId });
         Assert.Equal(assetId, node.GetProperty("items")[0].GetProperty("properties").GetProperty("asset").GetProperty("assetId").GetGuid());
+        foreach (var fixture in AnimatedImageAssetsTests.Formats())
+        {
+            var type = (string)fixture[0]; var bytes = (byte[])fixture[2];
+            Assert.Contains(initial.GetProperty("supportedContentTypes").EnumerateArray(), t => t.GetString() == type);
+            var uploaded = await Call("upload_asset", new { contentType = type, contentBase64 = Convert.ToBase64String(bytes) });
+            var uploadedId = uploaded.GetProperty("assetId").GetGuid();
+            Assert.Equal(bytes, await user.GetByteArrayAsync(root + $"/assets/{uploadedId}"));
+            var newNode = await Call("create_node", new { parentId = screenId, kind = "Image", properties = new { asset = new { assetId = uploadedId } } });
+            Assert.NotEqual(Guid.Empty, newNode.GetProperty("nodeId").GetGuid());
+        }
         var history = await user.GetFromJsonAsync<JsonElement>(root + "/reconnect?lastSeenRevision=0");
         Assert.Contains(history.GetProperty("events").EnumerateArray(), e =>
             e.GetProperty("type").GetString() == "UPLOAD_ASSET" && e.GetProperty("source").GetString() == "MCP");

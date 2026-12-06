@@ -86,9 +86,9 @@ tunnel-client, а не ChatGPT; в плагине не надо вводить �
 
 - `list_assets` возвращает метаданные ресурсов и `supportedContentTypes`, `maxAssetBytes`. Можно указать `revision` или `versionId`.
 - `get_asset_info` принимает `assetId` и необязательный селектор ревизии/версии.
-- `upload_asset` принимает `contentType`, `contentBase64` (обычный Base64 с padding, без data URI), необязательные `assetId`, `commandId`. Для повторной доставки сохраняйте тот же commandId и payload. Результат содержит assetId, метаданные и ревизию. После загрузки PNG создайте Image с `properties: {"asset": {"assetId": "UUID"}}`.
+- `upload_asset` принимает `contentType`, `contentBase64` (обычный Base64 с padding, без data URI), необязательные `assetId`, `commandId`. Для повторной доставки сохраняйте тот же commandId и payload. Результат содержит assetId, метаданные и ревизию. После загрузки изображения создайте Image с `properties: {"asset": {"assetId": "UUID"}}`.
 
-REST и MCP используют одну команду, проверку формата, SHA-256, хранилище, журнал и правила доступа. Сейчас зарегистрирован только безопасный PNG; шрифты не принимаются до регистрации их серверной проверки и доменной модели. Лимит ресурса — 5 МиБ после декодирования, лимит авторизованного MCP POST — 8 МиБ вместе с JSON. Большие файлы передавайте компактным Base64, без внешних URL или путей. Операция загрузки самостоятельная, не входит в execute_batch. Отзыв доступа блокирует новые операции.
+REST и MCP используют одну команду, проверку формата, SHA-256, хранилище, журнал и правила доступа. Поддерживаются PNG (включая APNG), JPEG, GIF, WebP и SVG, а также зарегистрированные форматы шрифтов. MIME-типы изображений: `image/png`, `image/apng`, `image/jpeg`, `image/gif`, `image/webp`, `image/svg+xml`. Анимированные изображения воспроизводятся браузером через обычный Image; оригинальные байты сохраняются. Растровые изображения ограничены 4096 пикселями по каждой оси, 4 Ми пикселей на кадр, 256 кадрами и 64 Ми пикселей суммарно. Лимит ресурса — 5 МиБ после декодирования, лимит авторизованного MCP POST — 8 МиБ вместе с JSON. Большие файлы передавайте компактным Base64, без внешних URL или путей. Операция загрузки самостоятельная, не входит в execute_batch. Отзыв доступа блокирует новые операции.
 
 Чтение: `get_document`, `list_pages`, `list_screens`, `get_screen`, `get_node`, `list_children`, `get_screen_tree`, `list_node_types`, `get_node_schema`, `list_token_types`, `get_token_schema`, `list_tokens`, `get_token_usages`, `list_scenarios`, `get_screen_layout`.
 
@@ -248,7 +248,7 @@ Shadow принимает прежний прямой RGBA или вложенн
 {"linearGradient":{"type":"linearGradient","angle":90,"stops":[{"position":0,"color":{"red":255,"green":0,"blue":0,"alpha":255}},{"position":1,"color":{"red":0,"green":0,"blue":255,"alpha":128}}]}}
 ```
 
-Вместо поля color у точки можно передать tokenId существующего цветового токена. Позиции нормализованы от 0 до 1; угол соответствует CSS linear-gradient. Наконечники: None, Open, Filled. Типы границы: Solid, Dashed, Dotted. SVG загружается через upload_asset с contentType image/svg+xml и используется как обычный ресурс Image. Допустимо только безопасное статическое подмножество SVG.
+Вместо поля color у точки можно передать tokenId существующего цветового токена. Позиции нормализованы от 0 до 1; угол соответствует CSS linear-gradient. Наконечники: None, Open, Filled. Типы границы: Solid, Dashed, Dotted. SVG загружается через upload_asset с contentType image/svg+xml и используется как обычный ресурс Image. Поддерживаются декларативная анимация, стили, фильтры и маски. SVG отображается только через HTML img; сервер проверяет XML и ограничения размера/сложности. `render_screen` и `simulate_preview` возвращают статический PNG-снимок без управления временем анимации.
 
 
 ## Структурные группы

@@ -2,24 +2,121 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using FigVam.Domain.Documents;
+using Sdcb.SimdCodecs;
+using Sdcb.SimdCodecs.Abstractions;
 
 namespace FigVam.Application.Documents;
 
-// Deliberately small PNG subset: no ancillary chunks, palette, interlace, or animation.
-// Accept only complete 8-bit grayscale/RGB/gray-alpha/RGBA pixel streams with valid CRC and Adler checks.
 public static class SafeRasterImage
 {
+    public const int MaxFrames = 256;
+    public const long MaxAnimationPixels = 64L * 1024 * 1024;
+
     public static DocumentAsset? Inspect(Guid id, string? contentType, byte[]? content)
     {
-        if (id == Guid.Empty || contentType != "image/png" || content is null || content.Length is < 57 or > DocumentAssetValidator.MaxAssetBytes)
+        if (id == Guid.Empty || content is null || content.Length is 0 or > DocumentAssetValidator.MaxAssetBytes)
             return null;
-        try { return InspectPng(id, content); }
-        catch (InvalidDataException) { return null; }
-        catch (EndOfStreamException) { return null; }
+        var format = contentType switch
+        {
+            "image/png" or "image/apng" => ImageFormat.Png,
+            "image/jpeg" => ImageFormat.Jpeg,
+            "image/gif" => ImageFormat.Gif,
+            "image/webp" => ImageFormat.Webp,
+            _ => ImageFormat.Unknown
+        };
+        if (format == ImageFormat.Unknown) return null;
+        try
+        {
+            if (ImageCodecs.DetectFormat(content) != format) return null;
+            // Keep the existing strict PNG subset validation for legacy uploads and validate
+            // the PNG chunk envelope for all PNG variants before handing them to the codec.
+            int? declaredFrames = null;
+            if (format == ImageFormat.Png)
+            {
+                if (!ValidatePngEnvelope(content, out var simple, out declaredFrames)) return null;
+                if (simple && contentType == "image/png") return InspectPng(id, content);
+                if (contentType == "image/apng" && declaredFrames is null) return null;
+            }
+            if (!ImageCodecs.TryReadInfo(content, out var info) || !ValidSize(info) ||
+                !ValidFrameCount(info.FrameCount, info.Width, info.Height)) return null;
+            if (!ImageCodecs.TryOpenFrames(content, out var reader)) return null;
+            using (reader)
+            using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+            {
+                if (!ValidFrameCount(reader.FrameCount, info.Width, info.Height) ||
+                    (declaredFrames is int expected && reader.FrameCount != expected)) return null;
+                var pixels = new byte[checked(info.Width * info.Height * 4)];
+                // Decode the default image too: an APNG may have a separate static fallback.
+                if (!ImageCodecs.TryDecodeInto(content, pixels, 0, PixelFormat.Rgba32, cancellationToken: timeout.Token)) return null;
+                for (var i = 0; i < reader.FrameCount; i++)
+                {
+                    if (!reader.TryGetFrameInfo(i, out var frame) || !ValidSize(frame.Info) ||
+                        frame.Info.Width != info.Width || frame.Info.Height != info.Height ||
+                        !reader.TryDecodeFrameInto(i, pixels, 0, PixelFormat.Rgba32, cancellationToken: timeout.Token)) return null;
+                }
+            }
+            return new(id, contentType!, Convert.ToHexStringLower(SHA256.HashData(content)), content.Length, info.Width, info.Height);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or ArgumentException or
+            OverflowException or NotSupportedException or OperationCanceledException or IndexOutOfRangeException)
+        { return null; }
+    }
+
+    private static bool ValidSize(ImageInfo info) =>
+        info.Width is > 0 and <= DocumentAssetValidator.MaxDimension &&
+        info.Height is > 0 and <= DocumentAssetValidator.MaxDimension &&
+        (long)info.Width * info.Height <= DocumentAssetValidator.MaxPixels;
+
+    private static bool ValidFrameCount(int count, int width, int height) =>
+        count is > 0 and <= MaxFrames && (long)count * width * height <= MaxAnimationPixels;
+
+    private static bool ValidatePngEnvelope(ReadOnlySpan<byte> bytes, out bool simple, out int? declaredFrames)
+    {
+        simple = true;
+        declaredFrames = null;
+        if (bytes.Length < 57 || !bytes[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })) return false;
+        var offset = 8;
+        var chunks = 0;
+        var hasData = false;
+        while (offset < bytes.Length)
+        {
+            if (++chunks > 1024 || bytes.Length - offset < 12) return false;
+            var length = BinaryPrimitives.ReadUInt32BigEndian(bytes[offset..]);
+            if (length > (uint)(bytes.Length - offset - 12)) return false;
+            var size = (int)length;
+            var type = bytes.Slice(offset + 4, 4);
+            var data = bytes.Slice(offset + 8, size);
+            if (Crc(bytes.Slice(offset + 4, size + 4)) != BinaryPrimitives.ReadUInt32BigEndian(bytes[(offset + 8 + size)..])) return false;
+            if (offset == 8 && !type.SequenceEqual("IHDR"u8)) return false;
+            if (type.SequenceEqual("IHDR"u8))
+            {
+                if (offset != 8 || size != 13) return false;
+                var w = BinaryPrimitives.ReadUInt32BigEndian(data);
+                var h = BinaryPrimitives.ReadUInt32BigEndian(data[4..]);
+                if (w is 0 or > DocumentAssetValidator.MaxDimension || h is 0 or > DocumentAssetValidator.MaxDimension ||
+                    (long)w * h > DocumentAssetValidator.MaxPixels) return false;
+                simple = data[8] == 8 && data[9] is 0 or 2 or 4 or 6 && data[10] == 0 && data[11] == 0 && data[12] == 0;
+            }
+            else if (type.SequenceEqual("IDAT"u8)) hasData = true;
+            else if (type.SequenceEqual("IEND"u8)) return hasData && size == 0 && offset + 12 == bytes.Length;
+            else
+            {
+                simple = false;
+                if (type.SequenceEqual("acTL"u8))
+                {
+                    if (hasData || declaredFrames is not null || size != 8) return false;
+                    var frames = BinaryPrimitives.ReadUInt32BigEndian(data);
+                    if (frames is 0 or > MaxFrames) return false;
+                    declaredFrames = (int)frames;
+                }
+            }
+            offset += size + 12;
+        }
+        return false;
     }
 
     // Canvas PNG encoders may include standard color-space and pixel-density chunks.
-    // Keep the asset upload policy unchanged; validate capture bytes using the same bounded decoder.
+    // Capture PNGs retain the existing strict bounded decoder.
     public static DocumentAsset? InspectCapture(byte[] content)
     {
         if (content.Length is < 57 or > DocumentAssetValidator.MaxAssetBytes) return null;

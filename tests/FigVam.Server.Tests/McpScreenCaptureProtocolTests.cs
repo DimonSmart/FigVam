@@ -63,6 +63,33 @@ public sealed class McpScreenCaptureProtocolTests
         Assert.Equal("Light", light.StructuredContent!.Value.GetProperty("theme").GetString());
         Assert.NotEqual(true, (await Call("get_document")).IsError);
 
+        var imageScreen = (await Call("create_screen", new { pageId, width = 300, height = 100, name = "Animated images" }))
+            .StructuredContent!.Value.GetProperty("screenId").GetGuid();
+        var imageX = 0;
+        foreach (var fixture in AnimatedImageAssetsTests.Formats())
+        {
+            var uploaded = await Call("upload_asset", new { contentType = (string)fixture[0], contentBase64 = Convert.ToBase64String((byte[])fixture[2]) });
+            Assert.NotEqual(true, uploaded.IsError);
+            var assetId = uploaded.StructuredContent!.Value.GetProperty("assetId").GetGuid();
+            var image = await Call("create_node", new { parentId = imageScreen, kind = "Image", properties = new
+                { x = imageX, y = 0, width = 40, height = 40, asset = new { assetId } } });
+            Assert.NotEqual(true, image.IsError);
+            imageX += 45;
+        }
+        var imageRevision = (await Call("get_document")).StructuredContent!.Value.GetProperty("revision").GetInt64();
+        foreach (var capture in new[]
+        {
+            await Call("render_screen", new { screenId = imageScreen, revision = imageRevision }),
+            await Call("simulate_preview", new { screenId = imageScreen, revision = imageRevision, events = Array.Empty<object>(), includeImage = true })
+        })
+        {
+            Assert.NotEqual(true, capture.IsError);
+            var image = Assert.Single(capture.Content.OfType<ImageContentBlock>());
+            Assert.Equal("image/png", image.MimeType);
+            Assert.Equal("OK", FigVam.Server.Mcp.ScreenCaptureResult.FromPng(image.DecodedData.ToArray()).Code);
+        }
+        Assert.Equal(imageRevision, (await Call("get_document")).StructuredContent!.Value.GetProperty("revision").GetInt64());
+
         var scrollScreen = (await Call("create_screen", new { pageId, width = 160, height = 120, name = "Scroll" }))
             .StructuredContent!.Value.GetProperty("screenId").GetGuid();
         var frame = (await Call("create_node", new { parentId = scrollScreen, kind = "Frame", properties = new

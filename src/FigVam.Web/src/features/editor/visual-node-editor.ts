@@ -541,7 +541,7 @@ export function createVisualNodeEditor({
       paletteDrafts.set(scope, paletteDraft());
     const currentDraft=paletteDrafts.get(scope);if(!currentDraft)return;
     const assetId=crypto.randomUUID();
-    const op:Upload={documentId:current.documentId,assetId,mutation:prepareAssetUpload(current.documentId,assetId,file),draft:currentDraft,state:'ready'};
+    const op:Upload={documentId:current.documentId,assetId,mutation:prepareAssetUpload(current.documentId,assetId,file,undefined,file.type || (file.name.toLowerCase().endsWith('.apng') ? 'image/apng' : undefined)),draft:currentDraft,state:'ready'};
     uploads.set(op.documentId, op);
     sendUpload(op);
   }
@@ -575,7 +575,7 @@ export function createVisualNodeEditor({
           if(error.code==='DOCUMENT_NOT_FOUND'){if(visible())closeInaccessibleDocument(error.status);return;}
           op.draft.uploadError=error.code==='ASSET_LIMIT_EXCEEDED'?'Достигнут лимит ассетов документа.':
             error.status===413?'Файл превышает 5 МиБ.':
-            error.status===400||error.status===415?'Сервер отклонил изображение. Выберите допустимый PNG или SVG.':error.message;
+            error.status===400||error.status===415?'Сервер отклонил изображение. Выберите допустимый PNG, APNG, JPEG, GIF, WebP или SVG.':error.message;
         }else op.draft.uploadError=errorMessage(error);
       }
     }finally{

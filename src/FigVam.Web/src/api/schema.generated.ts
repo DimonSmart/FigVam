@@ -694,8 +694,12 @@ export interface paths {
                         "font/ttf": string;
                         "font/woff": string;
                         "font/woff2": string;
+                        "image/apng": string;
+                        "image/gif": string;
+                        "image/jpeg": string;
                         "image/png": string;
                         "image/svg+xml": string;
+                        "image/webp": string;
                     };
                 };
                 /** @description Bad Request */
@@ -709,8 +713,12 @@ export interface paths {
                         "font/ttf": components["schemas"]["ApiError"];
                         "font/woff": components["schemas"]["ApiError"];
                         "font/woff2": components["schemas"]["ApiError"];
+                        "image/apng": components["schemas"]["ApiError"];
+                        "image/gif": components["schemas"]["ApiError"];
+                        "image/jpeg": components["schemas"]["ApiError"];
                         "image/png": components["schemas"]["ApiError"];
                         "image/svg+xml": components["schemas"]["ApiError"];
+                        "image/webp": components["schemas"]["ApiError"];
                     };
                 };
                 /** @description Unauthorized */
@@ -724,8 +732,12 @@ export interface paths {
                         "font/ttf": components["schemas"]["ApiError"];
                         "font/woff": components["schemas"]["ApiError"];
                         "font/woff2": components["schemas"]["ApiError"];
+                        "image/apng": components["schemas"]["ApiError"];
+                        "image/gif": components["schemas"]["ApiError"];
+                        "image/jpeg": components["schemas"]["ApiError"];
                         "image/png": components["schemas"]["ApiError"];
                         "image/svg+xml": components["schemas"]["ApiError"];
+                        "image/webp": components["schemas"]["ApiError"];
                     };
                 };
                 /** @description Forbidden */
@@ -739,8 +751,12 @@ export interface paths {
                         "font/ttf": components["schemas"]["ApiError"];
                         "font/woff": components["schemas"]["ApiError"];
                         "font/woff2": components["schemas"]["ApiError"];
+                        "image/apng": components["schemas"]["ApiError"];
+                        "image/gif": components["schemas"]["ApiError"];
+                        "image/jpeg": components["schemas"]["ApiError"];
                         "image/png": components["schemas"]["ApiError"];
                         "image/svg+xml": components["schemas"]["ApiError"];
+                        "image/webp": components["schemas"]["ApiError"];
                     };
                 };
                 /** @description Not Found */
@@ -754,8 +770,12 @@ export interface paths {
                         "font/ttf": components["schemas"]["ApiError"];
                         "font/woff": components["schemas"]["ApiError"];
                         "font/woff2": components["schemas"]["ApiError"];
+                        "image/apng": components["schemas"]["ApiError"];
+                        "image/gif": components["schemas"]["ApiError"];
+                        "image/jpeg": components["schemas"]["ApiError"];
                         "image/png": components["schemas"]["ApiError"];
                         "image/svg+xml": components["schemas"]["ApiError"];
+                        "image/webp": components["schemas"]["ApiError"];
                     };
                 };
                 /** @description Conflict */
@@ -769,8 +789,12 @@ export interface paths {
                         "font/ttf": components["schemas"]["ApiError"];
                         "font/woff": components["schemas"]["ApiError"];
                         "font/woff2": components["schemas"]["ApiError"];
+                        "image/apng": components["schemas"]["ApiError"];
+                        "image/gif": components["schemas"]["ApiError"];
+                        "image/jpeg": components["schemas"]["ApiError"];
                         "image/png": components["schemas"]["ApiError"];
                         "image/svg+xml": components["schemas"]["ApiError"];
+                        "image/webp": components["schemas"]["ApiError"];
                     };
                 };
                 /** @description Payload Too Large */
@@ -784,8 +808,12 @@ export interface paths {
                         "font/ttf": components["schemas"]["ApiError"];
                         "font/woff": components["schemas"]["ApiError"];
                         "font/woff2": components["schemas"]["ApiError"];
+                        "image/apng": components["schemas"]["ApiError"];
+                        "image/gif": components["schemas"]["ApiError"];
+                        "image/jpeg": components["schemas"]["ApiError"];
                         "image/png": components["schemas"]["ApiError"];
                         "image/svg+xml": components["schemas"]["ApiError"];
+                        "image/webp": components["schemas"]["ApiError"];
                     };
                 };
                 /** @description Unsupported Media Type */
@@ -799,8 +827,12 @@ export interface paths {
                         "font/ttf": components["schemas"]["ApiError"];
                         "font/woff": components["schemas"]["ApiError"];
                         "font/woff2": components["schemas"]["ApiError"];
+                        "image/apng": components["schemas"]["ApiError"];
+                        "image/gif": components["schemas"]["ApiError"];
+                        "image/jpeg": components["schemas"]["ApiError"];
                         "image/png": components["schemas"]["ApiError"];
                         "image/svg+xml": components["schemas"]["ApiError"];
+                        "image/webp": components["schemas"]["ApiError"];
                     };
                 };
                 /** @description Too Many Requests */
@@ -814,8 +846,12 @@ export interface paths {
                         "font/ttf": components["schemas"]["ApiError"];
                         "font/woff": components["schemas"]["ApiError"];
                         "font/woff2": components["schemas"]["ApiError"];
+                        "image/apng": components["schemas"]["ApiError"];
+                        "image/gif": components["schemas"]["ApiError"];
+                        "image/jpeg": components["schemas"]["ApiError"];
                         "image/png": components["schemas"]["ApiError"];
                         "image/svg+xml": components["schemas"]["ApiError"];
+                        "image/webp": components["schemas"]["ApiError"];
                     };
                 };
                 /** @description Internal Server Error */
@@ -829,15 +865,19 @@ export interface paths {
                         "font/ttf": components["schemas"]["ApiError"];
                         "font/woff": components["schemas"]["ApiError"];
                         "font/woff2": components["schemas"]["ApiError"];
+                        "image/apng": components["schemas"]["ApiError"];
+                        "image/gif": components["schemas"]["ApiError"];
+                        "image/jpeg": components["schemas"]["ApiError"];
                         "image/png": components["schemas"]["ApiError"];
                         "image/svg+xml": components["schemas"]["ApiError"];
+                        "image/webp": components["schemas"]["ApiError"];
                     };
                 };
             };
         };
         /**
          * Upload a safe image asset through the document command stream
-         * @description Raw image/png or image/svg+xml body, at most 5 MiB; commandId and assetId must be nonempty UUIDs. PNG must be static and pass the bounded raster decoder. SVG must contain only allowed static vector elements and local fragment references; scripts, stylesheets, external resources and DTDs are rejected. Maximum dimension 4096, 4194304 pixels, 256 assets and 64 MiB per document. Editor or Owner required. Content, SHA-256, manifest, revision and event commit atomically. commandId retries return the original result; undo removes an asset only if references remain valid. Retained blobs are never collected in this version.
+         * @description Raw PNG/APNG, JPEG, GIF, WebP or SVG image body, at most 5 MiB; commandId and assetId must be nonempty UUIDs. Raster images are validated with bounded decoding, including animation frames. SVG must be well-formed XML without DTDs and is displayed only through HTML img. Maximum dimension 4096, 4194304 pixels, 256 assets and 64 MiB per document. Editor or Owner required. Content, SHA-256, manifest, revision and event commit atomically. commandId retries return the original result; undo removes an asset only if references remain valid. Retained blobs are never collected in this version.
          */
         put: {
             parameters: {
@@ -853,8 +893,12 @@ export interface paths {
             };
             requestBody: {
                 content: {
+                    "image/apng": string;
+                    "image/gif": string;
+                    "image/jpeg": string;
                     "image/png": string;
                     "image/svg+xml": string;
+                    "image/webp": string;
                 };
             };
             responses: {

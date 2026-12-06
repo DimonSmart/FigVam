@@ -180,7 +180,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   function clearResourceReads() {
     resourceController.abort();
     resourceController = new AbortController();
-    for (const url of assetUrls.values()) void url.then(URL.revokeObjectURL, () => {});
+    for (const url of assetUrls.values()) void url.then(value => { if (value.startsWith('blob:')) URL.revokeObjectURL(value); }, () => {});
     assetUrls.clear();
     resources = null;
     for (const host of [design.host, preview.host])
@@ -484,6 +484,16 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     return readCached(assetUrls, id, async () => {
       const data = await request.readPng(`/api/v1/documents/${documentId}/assets/${id}?revision=${revision}`, {}, signal);
       if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+      // SVG data URLs have an opaque origin even if opened outside the img context.
+      // Do not mint same-origin navigable SVG blob documents.
+      if (data.type === 'image/svg+xml') {
+        return new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(reader.error);
+          reader.onload = () => signal.aborted ? reject(new DOMException('Cancelled', 'AbortError')) : resolve(String(reader.result));
+          reader.readAsDataURL(data);
+        });
+      }
       return URL.createObjectURL(data);
     });
   }
