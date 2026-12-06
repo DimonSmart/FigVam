@@ -15099,6 +15099,10 @@ export interface components {
                 [key: string]: string;
             };
         };
+        PreviewPresentation: {
+            theme: components["schemas"]["TokenTheme"];
+            viewport: components["schemas"]["PreviewViewport"];
+        };
         PreviewSessionCommand: {
             /** Format: int64 */
             expectedVersion: number | string;
@@ -15106,6 +15110,7 @@ export interface components {
             operation: components["schemas"]["PreviewSessionOperation"];
             /** Format: uuid */
             operationId: string;
+            presentation?: null | components["schemas"]["PreviewPresentation"];
         };
         PreviewSessionOperation: number;
         PreviewSessionSnapshot: {

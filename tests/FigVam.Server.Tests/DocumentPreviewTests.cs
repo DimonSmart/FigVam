@@ -137,6 +137,25 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task PresentationChangeRetainsNavigationValuesAndResetUsesNewTheme()
+    {
+        var f = new Fixture();
+        var document = f.Document with { Scenarios = [
+            f.Scenario(f.Screen, f.Node, PreviewEvent.Click, new SetDemoValue(f.Child, "clicked"), new Navigate(f.Other))
+        ] };
+        var session = (await f.Create(document)).Preview!.Session.Trigger(f.Node, PreviewEvent.Click);
+        var viewport = new PreviewViewport(420, 300);
+        var changed = session.WithPresentation(TokenTheme.Light, viewport);
+        Assert.Equal(f.Other, changed.Selection.ScreenId);
+        Assert.Equal("clicked", changed.Values[f.Child]);
+        Assert.Equal(viewport, changed.Selection.Viewport);
+        Assert.Equal(TokenTheme.Light, changed.Back().Selection.Theme);
+        Assert.Equal(f.Screen, changed.Back().Selection.ScreenId);
+        Assert.Equal(viewport, changed.Reset().Selection.Viewport);
+        Assert.Empty(changed.Reset().Values);
+    }
+
+    [Fact]
     public async Task BackHistoryIsBoundedWithoutLimitingInteractions()
     {
         var f = new Fixture();

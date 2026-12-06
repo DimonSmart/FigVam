@@ -753,12 +753,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     renderActive();
   }
 
-  async function executePreview(operation:PreviewOperation,interaction?:ControlInteraction,draftKey=interaction?.nodeId) {
+  async function executePreview(operation:PreviewOperation,interaction?:ControlInteraction,draftKey=interaction?.nodeId,presentation?:Schema['PreviewPresentation']) {
     const submittedEpoch=draftKey?draftEpochs.get(draftKey):undefined;
     try {
-      const result=await sessionController.execute(operation,interaction?[interaction]:undefined);
+      const result=await sessionController.execute(operation,interaction?[interaction]:undefined,presentation);
       if(!sessionController.isCurrent(result))return;
-      if(operation!==0){clearPreviewDrafts();initializeScrollContainers(preview.host,true);}
+      if(operation!==0&&operation!==4){clearPreviewDrafts();initializeScrollContainers(preview.host,true);}
       if(draftKey&&draftKey!==interaction?.nodeId&&draftEpochs.get(draftKey)===submittedEpoch){inputValues.delete(draftKey);draftEpochs.delete(draftKey);}
       applyPlayback(result,interaction?.event==='SetState'?undefined:interaction,submittedEpoch);
     } catch(error) {
@@ -804,7 +804,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     cancelView(design);
     design.model=null;
     onDesignChange();
-    if(isPreview){clearPreviewDrafts();playback=null;startPreview(true);}
+    if(isPreview){updatePresentation();renderActive();}
     else renderActive();
   }
   function resetPreview() {
@@ -813,10 +813,16 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   function goBack() {
     if(isPreview)void executePreview(1);
   }
+  function updatePresentation() {
+    if(!isPreview||!context)return;
+    const size=sizePreview();
+    void executePreview(4,undefined,undefined,{theme:activeTheme==='Dark'?1:0,
+      viewport:{width:Math.max(1,size.width),height:Math.max(1,size.height)}});
+  }
   const observer = new ResizeObserver(() => {
     clearTimeout(resizeTimer);
     if (isPreview) resizeTimer = setTimeout(() => {
-      if (isPreview && !sessionController.pending) renderActive();
+      if(isPreview){updatePresentation();renderActive();}
     }, 120);
   });
   observer.observe(viewport);

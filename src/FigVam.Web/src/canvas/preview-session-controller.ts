@@ -56,7 +56,7 @@ export class PreviewSessionController {
     return started;
   }
 
-  execute(operation: PreviewOperation, interactions?: ControlInteraction[]): Promise<ConfirmedPreviewSession> {
+  execute(operation: PreviewOperation, interactions?: ControlInteraction[], presentation?: Schema['PreviewPresentation']): Promise<ConfirmedPreviewSession> {
     const scope = this.scope;
     if (!scope) return Promise.reject(new Error('Preview session is not open.'));
     const operationId = crypto.randomUUID();
@@ -64,7 +64,7 @@ export class PreviewSessionController {
     const action = scope.tail.then(async () => {
       if (this.scope !== scope || scope.abort.signal.aborted) throw cancelled();
       if (!scope.state) throw new Error('Preview session could not be started.');
-      const body: Schema['PreviewSessionCommand'] = { operationId, expectedVersion: scope.state.version, operation, interactions };
+      const body: Schema['PreviewSessionCommand'] = { operationId, expectedVersion: scope.state.version, operation, interactions, presentation };
       const path = `${this.path(scope)}/${scope.state.sessionId}`;
       const send = () => this.request(path + '/interact', { method: 'POST', body: JSON.stringify(body) }, scope.abort.signal);
       try {
