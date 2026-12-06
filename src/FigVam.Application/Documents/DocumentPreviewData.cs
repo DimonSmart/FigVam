@@ -33,8 +33,11 @@ public sealed class DocumentPreviewData
         this.reader = reader;
     }
 
-    internal PreviewRuntimeProjection ProjectRuntime(FigVam.Domain.Preview.PreviewSession session)
-        => PreviewRuntimeProjection.Create(document, profile, session);
+    internal INodeProfile Profile => profile;
+
+    internal PreviewRuntimeProjection ProjectRuntime(FigVam.Domain.Preview.PreviewSession session,
+        IReadOnlyList<ControlPartStateOverride>? partStates = null)
+        => PreviewRuntimeProjection.Create(document, profile, session, partStates);
 
     private async Task<bool> Allowed(DocumentActor actor, CancellationToken ct)
         => !string.IsNullOrWhiteSpace(actor.Id) && await authorization.CanReadAsync(actor, document.Id, ct);

@@ -37,12 +37,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             foreach (var trigger in triggers)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var projection = preview.Data.ProjectRuntime(session);
-                projection.RequireLegacyAction(trigger.NodeId, trigger.Event, trigger.TabId);
-                if (trigger.NumericValue is { } number)
-                    session = session.WithNumericInput(trigger.NodeId, number);
-                session = trigger.TabId is Guid tabId ? session.SelectTab(trigger.NodeId, tabId) : session.Trigger(trigger.NodeId, trigger.Event);
-                if (session.Overlays.Count > 32) return new("PREVIEW_OVERLAY_LIMIT");
+                session = ControlInteractionEngine.ExecuteReplay(preview with { Session = session }, trigger).Session;
             }
         }
         catch (PreviewInteractionException error)
