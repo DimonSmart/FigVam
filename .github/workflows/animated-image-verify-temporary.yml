@@ -21,7 +21,7 @@ jobs:
       - name: Restore solution in locked mode
         run: dotnet restore FigVam.sln --locked-mode
       - name: Refresh navigation fixture lock
-        run: dotnet restore tests/FigVam.Navigation.Fixtures --force-evaluate
+        run: dotnet restore tests/FigVam.Navigation.Fixtures --locked-mode
       - name: Report fixture lock
         if: always()
         run: git diff -- tests/FigVam.Navigation.Fixtures/packages.lock.json
@@ -35,6 +35,9 @@ jobs:
       - name: Install server Chromium
         if: always()
         run: pwsh src/FigVam.Server/bin/Debug/net10.0/playwright.ps1 install chromium
+      - name: Verify MCP static snapshots
+        if: always()
+        run: dotnet test tests/FigVam.Server.Tests --no-build --filter "FullyQualifiedName~McpScreenCaptureProtocolTests"
       - name: Install UI dependencies
         if: always()
         working-directory: tests/FigVam.Ui.Tests
