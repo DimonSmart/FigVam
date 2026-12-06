@@ -3,6 +3,8 @@ name: CI
 on:
   workflow_dispatch:
   push:
+    branches:
+      - 'verify/incremental-workspace-sync'
     tags:
       - 'v*'
 
