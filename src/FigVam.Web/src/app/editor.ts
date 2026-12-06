@@ -577,6 +577,32 @@ const documentSync = createDocumentSync({
     diagnostics.refresh();
     renderRevision();
   },
+  applyScoped(snapshot) {
+    cancelScreenRead();
+    const previous = revisions.revision, next = snapshot.layers.revision;
+    const { areas } = snapshot;
+    const sharedChanged = areas.has('tokens') || areas.has('styles') || areas.has('datasets') || areas.has('assets') || areas.has('scenarios');
+    if (!sharedChanged && previous !== null) visualScreens.advanceKnownRevision(previous, next, new Set());
+    selectionState.applyMetadata(next, snapshot.pages?.items, snapshot.screens?.items);
+    revisions.confirmNodeEdit(next);
+    layers.rebaseSnapshot(snapshot.layers);
+    if (snapshot.tokens) tokens.apply(snapshot.tokens);
+    if (snapshot.usages) tokens.applySelectedUsages(snapshot.usages);
+    if (snapshot.styles || snapshot.tokens) styles.apply(snapshot.styles ?? styles.items);
+    if (snapshot.name !== undefined) {
+      const name = snapshot.name, renameState = documentShell.getSnapshot();
+      documentShell.patch({title:name,...(!renameState.renameBusy&&!renameState.renameRetry&&renameState.renameName===renameState.title?{renameName:name}:{})});
+      document.title = `${name} — FigVam`;
+    }
+    if (snapshot.pages || snapshot.screens) renderScreens();
+    else renderCanvas(!sharedChanged);
+    if (areas.has('datasets')) void datasets.load();
+    if (areas.has('history')) void documentHistory.refreshVersions();
+    void screenVariants.load();
+    scenarios.refresh(selectionState.selectedScreen);
+    diagnostics.refresh();
+    renderRevision();
+  },
   applyStructure(structure, layerSnapshot, tokenSnapshot, styleSnapshot, name, selectionChange) {
     cancelScreenRead();
     const { revision: nextRevision, selection: { screen } } = structure;

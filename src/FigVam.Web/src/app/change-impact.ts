@@ -50,3 +50,25 @@ export function changedScreens(changes: readonly CommittedChange[]): ReadonlySet
   }
   return result.size ? result : null;
 }
+
+/** These events do not change structural ownership or the set of pages/screens.
+ * Unknown commands and mixed structural events are intentionally not classified here. */
+export type ChangedArea = 'name' | 'pages' | 'screens' | 'history' | 'tokens' | 'styles' | 'datasets' | 'scenarios' | 'assets';
+const areas: Readonly<Record<string, ChangedArea>> = {
+  RENAME_DOCUMENT: 'name', RENAME_PAGE: 'pages', RENAME_SCREEN: 'screens', SAVE_VERSION: 'history',
+  SET_TOKEN_VALUE: 'tokens', RENAME_TOKEN: 'tokens', ADD_TOKEN: 'tokens', IMPORT_DESIGN_TOKENS: 'tokens', DELETE_TOKEN: 'tokens',
+  UPSERT_STYLE: 'styles', DELETE_STYLE: 'styles',
+  ADD_DATASET: 'datasets', DELETE_DATASET: 'datasets', REPLACE_DATASET_FIXTURE: 'datasets',
+  SET_DATASET_CONNECTOR: 'datasets', REMOVE_DATASET_CONNECTOR: 'datasets',
+  CREATE_SCENARIO: 'scenarios', UPDATE_SCENARIO: 'scenarios', DELETE_SCENARIO: 'scenarios',
+  UPLOAD_ASSET: 'assets',
+};
+export function changedAreas(changes: readonly CommittedChange[]): ReadonlySet<ChangedArea> | null {
+  const result = new Set<ChangedArea>();
+  for (const change of changes) {
+    const area = areas[change.type];
+    if (!area || !Object.hasOwn(areas, change.type)) return null;
+    result.add(area);
+  }
+  return result.size ? result : null;
+}

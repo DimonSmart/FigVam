@@ -1,4 +1,4 @@
-import { changedScreens, contiguousChanges, type CommittedChange } from './change-impact';
+import { changedAreas, changedScreens, contiguousChanges, type ChangedArea, type CommittedChange } from './change-impact';
 import type { createDocumentQueries } from '../api/document-queries';
 import { aborted } from '../api/decode';
 import type { createLayers } from '../features/editor/layers';
@@ -14,6 +14,16 @@ type LayerSnapshot = Awaited<ReturnType<Layers['readSnapshot']>>;
 type UsageSnapshot = Awaited<ReturnType<Tokens['readSelectedUsages']>>;
 type TokenSnapshot = Awaited<ReturnType<Tokens['read']>>;
 type StyleSnapshot = Awaited<ReturnType<Styles['read']>>;
+export interface ScopedSnapshot {
+  areas: ReadonlySet<ChangedArea>;
+  layers: LayerSnapshot;
+  pages?: NonNullable<Awaited<ReturnType<ReturnType<typeof createDocumentQueries>['readPages']>>>;
+  screens?: NonNullable<Awaited<ReturnType<ReturnType<typeof createDocumentQueries>['readScreens']>>>;
+  name?: string;
+  tokens?: TokenSnapshot;
+  usages?: UsageSnapshot;
+  styles?: StyleSnapshot;
+}
 
 interface Context {
   documentId: string | null;
@@ -30,6 +40,7 @@ interface Dependencies {
   queries: ReturnType<typeof createDocumentQueries>;
   layers: Pick<Layers, 'readSnapshot'>;
   currentLayers?(): LayerSnapshot | undefined;
+  applyScoped?(snapshot: ScopedSnapshot): void;
   readChanges?(documentId: string, since: number, signal: AbortSignal): Promise<unknown>;
   tokens: Pick<Tokens, 'read' | 'readSelectedUsages'>;
   styles: Pick<Styles, 'read'>;
@@ -135,6 +146,28 @@ export function createDocumentSync(deps: Dependencies) {
     deps.applyStructure(structure, snapshot, tokenSnapshot, styleSnapshot, name, change);
     return true;
   }
+  async function readScoped(signal: AbortSignal, start: Context, revision: number, areas: ReadonlySet<ChangedArea>, current: () => boolean): Promise<true | undefined> {
+    const previous = deps.currentLayers?.();
+    if (!deps.applyScoped || !start.documentId || !previous || previous.revision !== start.revision ||
+        previous.documentId !== start.documentId || previous.screen !== start.screen) return;
+    const valid = () => current() && sameSelection(start, context()) && context().revision === start.revision;
+    const readSignal = AbortSignal.any([signal, start.selectionSignal]);
+    const base = `/api/v1/documents/${encodeURIComponent(start.documentId)}`;
+    const resourceChanged = areas.has('tokens') || areas.has('styles');
+    const [pages, screens, name, tokenSnapshot, usages, styleSnapshot] = await Promise.all([
+      areas.has('pages') ? queries.readPages(start.documentId, readSignal, valid, revision) : undefined,
+      areas.has('screens') && start.page ? queries.readScreens(start.documentId, start.page, readSignal, valid, revision) : undefined,
+      areas.has('name') ? queries.readName(start.documentId, readSignal, revision, valid) : undefined,
+      areas.has('tokens') ? tokens.read(base, revision, readSignal, valid) : undefined,
+      resourceChanged && !areas.has('tokens') ? tokens.readSelectedUsages(base, revision, readSignal, valid) : undefined,
+      areas.has('styles') ? styles.read(base, revision, readSignal, valid) : undefined,
+    ]);
+    if (!valid() || (areas.has('pages') && !pages) || (areas.has('screens') && start.page && !screens)) return;
+    deps.applyScoped({ areas, layers: { ...previous, revision, reveal: [] },
+      ...(pages ? { pages } : {}), ...(screens ? { screens } : {}), ...(name !== undefined ? { name } : {}),
+      ...(tokenSnapshot ? { tokens: tokenSnapshot } : {}), ...(usages ? { usages } : {}), ...(styleSnapshot ? { styles: styleSnapshot } : {}) });
+    return true;
+  }
   /** Applies a validated suffix once; an unsupported impact uses the pinned
    * recovery read rather than guessing which derived models are unaffected. */
   async function applyConfirmedEvents(signal: AbortSignal, targetRevision: number,
@@ -146,6 +179,13 @@ export function createDocumentSync(deps: Dependencies) {
       context().navigationEpoch === start.navigationEpoch && isCurrent();
     const changes = input ? contiguousChanges(start.documentId, start.revision, targetRevision, input) : null;
     const impact = changes ? changedScreens(changes) : null;
+    const areas = changes ? changedAreas(changes) : null;
+    if (areas && deps.applyScoped) {
+      try { if (await readScoped(signal, start, targetRevision, areas, current)) return true; }
+      catch (error) { if (!aborted(error)) throw error; }
+      if (!current()) return;
+      if ((context().revision ?? -1) >= targetRevision) return true;
+    }
     // A selected page can be loading independently. A full read will settle its
     // structure if there is not yet a screen or coherent layer snapshot to update.
     if (impact && start.screen && deps.currentLayers?.()) {
@@ -157,6 +197,7 @@ export function createDocumentSync(deps: Dependencies) {
       if (!current()) return;
       if ((context().revision ?? -1) >= targetRevision) return true;
     }
+    console.debug('FigVam synchronization: full recovery for unclassified or unavailable impact');
     return readPages(signal, 0, targetRevision, current);
   }
   // Serialize ACK and SSE application within a workspace, not across document lifetimes.
@@ -181,10 +222,10 @@ export function createDocumentSync(deps: Dependencies) {
     return enqueue(signal, async () => {
       const start = context();
       if (!isCurrent() || !start.documentId || start.revision === null) return;
-      if (refreshSelection || reveal.length || change) {
-        return readPages(signal, 0, null, isCurrent, reveal, change);
+      if (start.revision >= revision) {
+        return refreshSelection || reveal.length || change ? readPages(signal, 0, null, isCurrent, reveal, change) : true;
       }
-      if (start.revision >= revision) return true;
+      if (reveal.length || change) return readPages(signal, 0, null, isCurrent, reveal, change);
       const response = await deps.readChanges?.(start.documentId, start.revision, signal);
       if (!isCurrent() || signal.aborted) return;
       if (response && typeof response === 'object' && 'revision' in response &&

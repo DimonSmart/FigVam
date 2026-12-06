@@ -391,7 +391,7 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
           if(entry.auto){
             for(const change of autoChanges.get(entry.auto.id)?.values()??[])change.blocked=true;
             if(result.kind==='conflict'){
-              const {signal,current}=startRequest();generation=current;
+              const {signal}=startRequest();
               try{await readPages(signal);}catch{/* Live synchronization remains available. */}
             }
           }
