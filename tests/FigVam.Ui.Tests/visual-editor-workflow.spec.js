@@ -201,3 +201,57 @@ test('creates, previews, saves and reopens a visual design after a server restar
     await reopened.close();
   }
 });
+
+
+test('uploads image formats and animates Image in Design and Preview', async ({ page, server }) => {
+  await page.setViewportSize({ width: 1700, height: 1100 });
+  await page.goto(server.url);
+  await signIn(page);
+  await page.getByLabel('Имя нового документа').fill('Animated image gallery');
+  await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
+  await expect(page).toHaveURL(/\/documents\/[a-f0-9-]+$/);
+  await page.getByRole('button', { name: 'Создать страницу', exact: true }).click();
+  await show(page, 'screen');
+  await page.getByLabel('Ширина экрана').fill('800');
+  await page.getByLabel('Высота экрана').fill('600');
+  await page.getByRole('button', { name: 'Создать экран', exact: true }).click();
+  const formats = [
+    ['image.png', 'image/png', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAACAAAAAgAAAAAAAAAAAAEAAgAA5keNuAAAABZJREFUeJxj/M/AwMDAwMTAwMDAwAAADR0BA2rCm+kAAAAaZmNUTAAAAAEAAAACAAAAAgAAAAAAAAAAAAEAAgAAfTRnbAAAABpmZEFUAAAAAnicY2Rg+M/AwMDEwMDAwMAAAAsfAQM5oA0PAAAAAElFTkSuQmCC', 'base64'), true],
+    ['image.apng', 'image/apng', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAACAAAAAgAAAAAAAAAAAAEAAgAA5keNuAAAABZJREFUeJxj/M/AwMDAwMTAwMDAwAAADR0BA2rCm+kAAAAaZmNUTAAAAAEAAAACAAAAAgAAAAAAAAAAAAEAAgAAfTRnbAAAABpmZEFUAAAAAnicY2Rg+M/AwMDEwMDAwMAAAAsfAQM5oA0PAAAAAElFTkSuQmCC', 'base64'), true],
+    ['image.gif', 'image/gif', Buffer.from('R0lGODlhAgACAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAMgAAACwAAAAAAgACAAAIBgABCAQQEAAh+QQBMgABACwAAAAAAgACAIEAAP8AAAAAAAAAAAAIBgABCAQQEAA7', 'base64'), true],
+    ['image.webp', 'image/webp', Buffer.from('UklGRsQAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAAAAAAAAABBTk1GSgAAAAAAAAAAAAEAAAEAAPQBAAJWUDggMgAAADABAJ0BKgIAAgABQCYloAADcAD+8ut///mwP/bz/wR6Af//0uD//pcH//S4P/SkAAAAQU5NRkYAAAAAAAAAAAABAAABAAD0AQAAVlA4IC4AAAA0AQCdASoCAAIAAAAmJaAAA3AA/vtV4///S4P/+lwf/9Lg/9Lg//rV5Vesq6AA', 'base64'), true],
+    ['image.jpg', 'image/jpeg', Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAACAAIDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDi6KKK+ZP3E//Z', 'base64'), false],
+    ['image.svg', 'image/svg+xml', Buffer.from("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"2\" height=\"2\" viewBox=\"0 0 2 2\">\n<style>.picture { stroke: none; }</style>\n<defs><filter id=\"f\"><feGaussianBlur stdDeviation=\"0\"/></filter><mask id=\"m\"><rect width=\"2\" height=\"2\" fill=\"white\"/></mask></defs>\n<rect class=\"picture\" width=\"2\" height=\"2\" mask=\"url(#m)\" filter=\"url(#f)\" fill=\"red\"><animate attributeName=\"fill\" values=\"red;blue\" calcMode=\"discrete\" dur=\"1s\" repeatCount=\"indefinite\"/></rect>\n<script>window.__figvamSvgExecuted = true;</script><image href=\"https://example.invalid/blocked.svg\" width=\"1\" height=\"1\"/>\n</svg>"), true],
+  ];
+  const ids = [];
+  const design = page.locator('#screen-boundary');
+  for (const [name, mimeType, buffer, animated] of formats) {
+    await show(page, 'assets');
+    await page.locator('#asset-upload-file').setInputFiles({ name, mimeType, buffer });
+    const upload = page.waitForResponse(response => response.request().method() === 'PUT' && response.url().includes('/assets/'));
+    await page.getByRole('button', { name: 'Загрузить изображение', exact: true }).click();
+    const response = await upload;
+    expect(response.ok(), await response.text()).toBeTruthy();
+    await expect(page.locator('#asset-upload-status')).toContainText('Изображение загружено');
+    const id = await addLayer(page, 'Image', null, new URL(response.url()).pathname.split('/').pop());
+    await editLayer(page, position(20 + ids.length * 110, 30, 90, 90));
+    ids.push({ id, animated, mimeType });
+  }
+  async function check(root) {
+    for (const { id, animated, mimeType } of ids) {
+      const image = root.locator(node(id) + ' img');
+      await expect(image).toBeVisible();
+      await expect(image).toHaveJSProperty('naturalWidth', 2);
+      if (mimeType === 'image/svg+xml') await expect(image).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/);
+      if (animated) {
+        const first = await image.screenshot({ animations: 'allow' });
+        await expect.poll(async () => !(await image.screenshot({ animations: 'allow' })).equals(first),
+          { timeout: 5000 }).toBe(true);
+      }
+    }
+    expect(await page.evaluate(() => window.__figvamSvgExecuted)).toBeUndefined();
+  }
+  await check(design);
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  await check(page.locator('#preview-viewport'));
+});

@@ -56,6 +56,34 @@ public sealed class DocumentAssetContainerTests : IDisposable
         return output.ToArray();
     }
 
+    [Theory]
+    [MemberData(nameof(AnimatedImageAssetsTests.Formats), MemberType = typeof(AnimatedImageAssetsTests))]
+    public async Task AnimatedAndOtherImageFormatsRoundTripWithoutTranscoding(string type, string extension, byte[] content)
+    {
+        var document = Document();
+        var asset = DocumentAssetContentFormat.Inspect(document.Assets[0].Id, type, content);
+        Assert.NotNull(asset);
+        document = document with { Assets = [asset] };
+        var path = DocumentContainerFormat.AssetPath(asset);
+        Assert.EndsWith(extension, path);
+        var files = new Dictionary<string, byte[]>
+        {
+            ["document.json"] = DocumentJsonFormat.Serialize(new(1, 7, null, document)),
+            [path] = content
+        };
+        var journal = Journal("animation");
+        var result = await new DocumentFileImporter(Reader(), journal).ImportAsync(new(DocumentFileFormat.FigVam, new MemoryStream(Archive(files))), importer);
+        Assert.Equal("ACCEPTED", result.Code);
+        journal = Journal("animation");
+        var saved = await new DocumentAssets(journal, journal, journal, journal).ReadAsync(document.Id, asset.Id, importer);
+        Assert.Equal(content, saved.Content!.Content);
+        var exported = await Exporter(journal).ExportAsync(document.Id, null, null, importer);
+        Assert.Equal("OK", exported.Code);
+        var read = await Reader().ReadContainerAsync(new MemoryStream(exported.Content!));
+        Assert.Empty(read.Diagnostics);
+        Assert.Equal(content, Assert.Single(read.Assets).Content);
+    }
+
     [Fact]
     public async Task AssetRoundTripPreservesReferencesBytesAndImportingOwnerAfterReopen()
     {

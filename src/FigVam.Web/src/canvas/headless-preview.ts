@@ -31,8 +31,9 @@ try {
     host.append(previewSurface(model, drawing.root, index === surfaces.length - 1));
     for (const { assetId, surface } of drawing.images) {
       const asset = requiredRecord(model.assets.get(assetId));
-      const bytes = Uint8Array.from(atob(text(data[assetId])), c => c.charCodeAt(0));
-      surface.src = URL.createObjectURL(new Blob([bytes], { type: text(asset.contentType) }));
+      const encoded = text(data[assetId]), type = text(asset.contentType);
+      surface.src = type === 'image/svg+xml' ? 'data:image/svg+xml;base64,' + encoded :
+        URL.createObjectURL(new Blob([Uint8Array.from(atob(encoded), c => c.charCodeAt(0))], { type }));
       images.push(surface.decode());
     }
   }

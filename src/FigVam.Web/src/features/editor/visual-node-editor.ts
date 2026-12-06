@@ -541,7 +541,7 @@ export function createVisualNodeEditor({
       paletteDrafts.set(scope, paletteDraft());
     const currentDraft=paletteDrafts.get(scope);if(!currentDraft)return;
     const assetId=crypto.randomUUID();
-    const op:Upload={documentId:current.documentId,assetId,mutation:prepareAssetUpload(current.documentId,assetId,file),draft:currentDraft,state:'ready'};
+    const op:Upload={documentId:current.documentId,assetId,mutation:prepareAssetUpload(current.documentId,assetId,file,undefined,file.type || (file.name.toLowerCase().endsWith('.apng') ? 'image/apng' : undefined)),draft:currentDraft,state:'ready'};
     uploads.set(op.documentId, op);
     sendUpload(op);
   }
