@@ -1056,6 +1056,8 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["CommandResponse"];
+                        "text/json": components["schemas"]["CommandResponse"];
+                        "text/plain": components["schemas"]["CommandResponse"];
                     };
                 };
                 /** @description Bad Request */
@@ -1065,6 +1067,8 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
                     };
                 };
                 /** @description Unauthorized */
@@ -1074,6 +1078,8 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
                     };
                 };
                 /** @description Forbidden */
@@ -1083,6 +1089,8 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
                     };
                 };
                 /** @description Not Found */
@@ -1092,6 +1100,8 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
                     };
                 };
                 /** @description Conflict */
@@ -1101,6 +1111,8 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
                     };
                 };
                 /** @description Payload Too Large */
@@ -1110,6 +1122,8 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
                     };
                 };
                 /** @description Unsupported Media Type */
@@ -1119,6 +1133,8 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
                     };
                 };
                 /** @description Too Many Requests */
@@ -1128,6 +1144,8 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
                     };
                 };
                 /** @description Internal Server Error */
@@ -1137,6 +1155,8 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
                     };
                 };
             };
