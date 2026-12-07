@@ -7,6 +7,8 @@ using Microsoft.Net.Http.Headers;
 
 namespace FigVam.Server.Documents;
 
+public sealed record ImportImageRequest(Guid CommandId, string Url, string? ContentType = null);
+
 [ApiController, Authorize, Route("api/v1/documents/{documentId}/assets")]
 [ProducesResponseType<ApiError>(400), ProducesResponseType<ApiError>(401), ProducesResponseType<ApiError>(403)]
 [ProducesResponseType<ApiError>(404), ProducesResponseType<ApiError>(409), ProducesResponseType<ApiError>(413)]
@@ -40,8 +42,6 @@ public sealed class DocumentAssetController(IDocumentCommandHandler handler, IDo
         return result.Accepted ? Ok(new CommandResponse(result.Code, documentId, commandId, result.Revision!.Value,
             null, null, null, null, result.AffectedIds!)) : Error(result.Code);
     }
-
-    public sealed record ImportImageRequest(Guid CommandId, string Url, string? ContentType = null);
 
     [HttpPost("{assetId}/import"), RequestSizeLimit(16384)]
     [ProducesResponseType<CommandResponse>(200)]
@@ -84,7 +84,7 @@ public sealed class DocumentAssetController(IDocumentCommandHandler handler, IDo
         {
             "FORBIDDEN" => 403,
             "DOCUMENT_NOT_FOUND" or "ASSET_NOT_FOUND" or "VERSION_NOT_FOUND" or "REVISION_UNAVAILABLE" => 404,
-            "DUPLICATE_ID" or "ASSET_LIMIT_EXCEEDED" => 409,
+            "DUPLICATE_ID" or "ASSET_LIMIT_EXCEEDED" or "COMMAND_ID_IN_USE" => 409,
             "ASSET_TOO_LARGE" => 413,
             "ASSET_CONTENT_UNAVAILABLE" => 500,
             _ => 400

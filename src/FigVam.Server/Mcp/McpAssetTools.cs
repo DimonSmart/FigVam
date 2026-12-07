@@ -95,7 +95,7 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
                 Grant.DocumentId, id, requestedAsset, contentType!, bytes, font), Actor, ct);
         }
         if (!result.Accepted)
-            return Error(result.Code, result.Explanation ?? "Resource upload rejected.");
+            return Error(result.Code, result.Explanation ?? ApiErrors.Create(400, result.Code).Detail ?? "Resource upload rejected.");
         // Use the original affected ID on command-stream retry, not a newly generated ID.
         if (result.AffectedIds is not { Count: 1 } affected || result.Revision is not { } revision)
             return Error("COMMAND_ID_IN_USE", "Use a unique commandId for each resource upload.");

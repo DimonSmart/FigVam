@@ -1,7 +1,7 @@
 import { anchor, automaticParent, positioned, planConstraintChange, type ConstraintField } from '../../canvas/parent-constraints';
 import { gridValue, gridPlacementFits, planTrackChange, type GridAxis, type TrackChange } from '../../canvas/grid-edit';
 import { prepareNodeOperation, type Command, type Body, type NodeEdit } from './node-command';
-import { prepareAssetUpload, classifyCommandFailure, type DocumentCommandOperation, type AssetUploadOperation } from '../../api/document-commands';
+import { prepareAssetUpload, prepareAssetImport, classifyCommandFailure, type DocumentCommandOperation, type AssetUploadOperation } from '../../api/document-commands';
 import type { ApiClient } from '../../api/api-client';
 import { ApiError } from '../../api/api-client';
 import { aborted, errorMessage } from '../../api/decode';
@@ -27,7 +27,7 @@ interface EditValue {raw:RawValue;value:NodePropertyValue}
 interface Automatic {target:Target;fields:Map<string,EditValue>;due:number;rejected:boolean}
 interface Operation {key:string;command:Command|'component-authoring';state:'ready'|'pending'|'uncertain'|'sync';mutation?:DocumentCommandOperation;draft:Draft;documentId:string;screen:string;selectionId?:string;body:Body & {commandId:string};auto?:boolean;sent:Map<string,EditValue>;canvas?:boolean;settlePreview?:((confirmed:boolean)=>void)|null}
 const retryable=(op:Operation|undefined)=>op?.state==='uncertain'||op?.state==='sync';
-interface Upload {documentId:string;assetId:string;mutation:AssetUploadOperation;draft:Palette;state:'ready'|'pending'|'uncertain'|'sync'}
+interface Upload {documentId:string;assetId:string;mutation:AssetUploadOperation;draft:Palette;state:'ready'|'pending'|'uncertain'|'sync';controller?:AbortController}
 interface GeometryCommand {nodeId:string;expectedParentId:string;expectedRevision:number;properties:NodeProperties}
 function propertyValue(value:ResolvableValue|undefined):NodePropertyValue|undefined{
   if(!value)return undefined;
@@ -461,7 +461,7 @@ export function createVisualNodeEditor({
     const blocked = !editable || Boolean(op) || Boolean(modelKey && resolvedModelKey !== modelKey);
     const upload = uploads.get(context.documentId??'');
     const uploading = upload?.state === 'pending';
-    models.asset.publish({disabled:!editable||!!upload,fileReset,choose:file=>{assetFile=file;if(palette)palette.uploadError=palette.uploadStatus='';updateControls();},submit:submitAsset,retry:retryAsset,retryHidden:!editable||(upload?.state!=='uncertain'&&upload?.state!=='sync'),
+    models.asset.publish({disabled:!editable||!!upload,fileReset,uploading,cancel:()=>upload?.controller?.abort(),choose:file=>{assetFile=file;if(palette)palette.uploadError=palette.uploadStatus='';updateControls();},submit:submitAsset,retry:retryAsset,retryHidden:!editable||(upload?.state!=='uncertain'&&upload?.state!=='sync'),
       status:uploading?'Загрузка изображения…':upload?.state==='uncertain'?'Подтверждение не получено. Повторите загрузку.':upload?.state==='sync'?'Загрузка подтверждена. Повторите обновление документа.':palette?.uploadStatus||'',error:palette?.uploadError||''});
     paletteBlocked=blocked;
     for (const field of paletteFields.values()) field.setDisabled(blocked);
@@ -531,17 +531,20 @@ export function createVisualNodeEditor({
     return failed?null:properties;
   }
 
-  function submitAsset(){
+  function submitAsset(source?:{mode:'URL'|'SVG source';value:string}){
     const current=getContext(),file=assetFile;
     const scope = scopeKey(current);
-    if(!file||!scope||!current.documentId||!canEdit(current.documentRole)||uploads.has(current.documentId)) return;
+    if((!source&&!file)||!scope||!current.documentId||!canEdit(current.documentRole)||uploads.has(current.documentId)) return;
     // Uploads may start before the async palette render finishes. Bind the
     // operation to its scoped draft rather than the potentially unset UI field.
     if (!paletteDrafts.has(scope))
       paletteDrafts.set(scope, paletteDraft());
     const currentDraft=paletteDrafts.get(scope);if(!currentDraft)return;
     const assetId=crypto.randomUUID();
-    const op:Upload={documentId:current.documentId,assetId,mutation:prepareAssetUpload(current.documentId,assetId,file,undefined,file.type || (file.name.toLowerCase().endsWith('.apng') ? 'image/apng' : undefined)),draft:currentDraft,state:'ready'};
+    const mutation=source?.mode==='URL'?prepareAssetImport(current.documentId,assetId,source.value):
+      source?.mode==='SVG source'?prepareAssetUpload(current.documentId,assetId,new Blob([source.value],{type:'image/svg+xml'})):
+      prepareAssetUpload(current.documentId,assetId,file!,undefined,file!.type || (file!.name.toLowerCase().endsWith('.apng') ? 'image/apng' : undefined));
+    const op:Upload={documentId:current.documentId,assetId,mutation,draft:currentDraft,state:'ready'};
     uploads.set(op.documentId, op);
     sendUpload(op);
   }
@@ -555,10 +558,10 @@ export function createVisualNodeEditor({
     const view=getContext();
     const visible=()=>getContext().documentId===op.documentId&&getContext().token===view.token&&getContext().navigationEpoch===view.navigationEpoch;
     const current=()=>uploads.get(op.documentId)===op&&visible()&&canEdit(getContext().documentRole);
-    op.state='pending';op.draft.uploadError=op.draft.uploadStatus='';
+    op.state='pending';op.controller=new AbortController();op.draft.uploadError=op.draft.uploadStatus='';
     updateControls();
     try {
-      const result=await op.mutation.execute({request,isCurrent:current,
+      const result=await op.mutation.execute({request,isCurrent:current,signal:op.controller.signal,
         validate:ack=>{if(!ack.affectedIds.includes(op.assetId))throw new TypeError('Некорректное подтверждение загрузки');},
         synchronize:ack=>refreshDocument(ack.revision,current,[],undefined,true)});
       if(uploads.get(op.documentId)!==op)return;
@@ -575,10 +578,12 @@ export function createVisualNodeEditor({
           if(error.code==='DOCUMENT_NOT_FOUND'){if(visible())closeInaccessibleDocument(error.status);return;}
           op.draft.uploadError=error.code==='ASSET_LIMIT_EXCEEDED'?'Достигнут лимит ассетов документа.':
             error.status===413?'Файл превышает 5 МиБ.':
+            error.code?.startsWith('ASSET_DOWNLOAD')||error.code==='ASSET_URL_FORBIDDEN'||error.code==='INVALID_ASSET_URL'||error.code==='ASSET_CONTENT_TYPE_MISMATCH'?error.message:
             error.status===400||error.status===415?'Сервер отклонил изображение. Выберите допустимый PNG, APNG, JPEG, GIF, WebP или SVG.':error.message;
         }else op.draft.uploadError=errorMessage(error);
       }
     }finally{
+      op.controller=undefined;
       if(visible())refresh();
     }
   }
@@ -833,6 +838,6 @@ export function createVisualNodeEditor({
       for(const map of [operations,paletteDrafts,inspectorDrafts,canvasDrafts])for(const key of map.keys())if(key.startsWith(id+':'))map.delete(key);
       uploads.delete(id);planApply();
     },
-    clear() { clearTimeout(applyTimer); automatic.clear(); operations.clear(); uploads.clear(); paletteDrafts.clear(); inspectorDrafts.clear(); canvasDrafts.clear(); }
+    clear() { clearTimeout(applyTimer); automatic.clear(); operations.clear(); for(const upload of uploads.values())upload.controller?.abort(); uploads.clear(); paletteDrafts.clear(); inspectorDrafts.clear(); canvasDrafts.clear(); }
   };
 }

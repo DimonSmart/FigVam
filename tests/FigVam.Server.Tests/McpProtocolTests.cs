@@ -1039,6 +1039,15 @@ public sealed class McpProtocolTests
         Assert.Equal("ASSET_TOO_LARGE", (await Call("upload_asset", new { contentType = "image/png", contentBase64 = oversized }, true)).GetProperty("code").GetString());
         Assert.Equal(revision + 1, (await Call("list_assets")).GetProperty("revision").GetInt64());
 
+        const string svgSource = "<svg xmlns='http://www.w3.org/2000/svg'><text>Привет</text><animate attributeName='opacity' from='0' to='1' dur='1s'/></svg>";
+        var svgUploaded = await Call("upload_asset", new { svg = svgSource });
+        Assert.Equal("image/svg+xml", svgUploaded.GetProperty("asset").GetProperty("contentType").GetString());
+        Assert.Equal(System.Text.Encoding.UTF8.GetBytes(svgSource), await user.GetByteArrayAsync(root + $"/assets/{svgUploaded.GetProperty("assetId").GetGuid()}"));
+        Assert.Equal("ASSET_SOURCE_REQUIRED", (await Call("upload_asset", new { }, true)).GetProperty("code").GetString());
+        Assert.Equal("ASSET_SOURCE_CONFLICT", (await Call("upload_asset", new { svg = svgSource, contentBase64 }, true)).GetProperty("code").GetString());
+        Assert.Equal("ASSET_URL_FORBIDDEN", (await Call("upload_asset", new { url = "http://127.0.0.1/image" }, true)).GetProperty("code").GetString());
+        Assert.Equal(revision + 2, (await Call("list_assets")).GetProperty("revision").GetInt64());
+
         using (var otherUpload = new ByteArrayContent(png))
         {
             otherUpload.Headers.ContentType = new("image/png");

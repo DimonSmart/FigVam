@@ -6,14 +6,19 @@ namespace FigVam.Server.Documents;
 
 public sealed class ExternalImageDownloader : IDisposable
 {
-    private readonly HttpClient client = new(new SocketsHttpHandler
+    private readonly HttpClient client;
+
+    public ExternalImageDownloader() : this(new SocketsHttpHandler
     {
         AllowAutoRedirect = false,
         UseProxy = false,
         UseCookies = false,
         AutomaticDecompression = DecompressionMethods.None,
-        ConnectCallback = ConnectAsync
-    }) { Timeout = Timeout.InfiniteTimeSpan };
+        ConnectCallback = ConnectAsync,
+        PooledConnectionLifetime = TimeSpan.Zero
+    }) { }
+
+    internal ExternalImageDownloader(HttpMessageHandler handler) => client = new(handler) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
 
     internal static bool IsPublicAddress(IPAddress address)
     {
@@ -58,7 +63,7 @@ public sealed class ExternalImageDownloader : IDisposable
         throw new HttpRequestException("Connection failed.");
     }
 
-    private static string? CheckUri(Uri? uri)
+    internal static string? CheckUri(Uri? uri)
     {
         if (uri is null || !uri.IsAbsoluteUri || uri.Scheme is not ("http" or "https") || uri.Host.Length == 0)
             return "INVALID_ASSET_URL";
@@ -80,6 +85,7 @@ public sealed class ExternalImageDownloader : IDisposable
             {
                 if (CheckUri(uri) is { } invalid) return (invalid, null);
                 using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+                request.Headers.ConnectionClose = true;
                 using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
                 if ((int)response.StatusCode is 301 or 302 or 303 or 307 or 308)
                 {
@@ -116,9 +122,16 @@ public sealed class ExternalImageDownloader : IDisposable
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return ("ASSET_DOWNLOAD_TIMEOUT", null); }
-        catch (HttpRequestException ex) when (ex.InnerException is ForbiddenDestinationException) { return ("ASSET_URL_FORBIDDEN", null); }
+        catch (HttpRequestException ex) when (HasForbiddenDestination(ex)) { return ("ASSET_URL_FORBIDDEN", null); }
         catch (Exception ex) when (ex is HttpRequestException or IOException or UriFormatException or InvalidDataException)
         { return ("ASSET_DOWNLOAD_FAILED", null); }
+    }
+
+    private static bool HasForbiddenDestination(Exception? ex)
+    {
+        for (; ex is not null; ex = ex.InnerException)
+            if (ex is ForbiddenDestinationException) return true;
+        return false;
     }
 
     public void Dispose() => client.Dispose();
