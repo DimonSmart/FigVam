@@ -13,6 +13,8 @@ public sealed class ExternalImageDownloader : IDisposable
         AllowAutoRedirect = false,
         UseProxy = false,
         UseCookies = false,
+        ActivityHeadersPropagator = null,
+        MaxResponseHeadersLength = 32,
         AutomaticDecompression = DecompressionMethods.None,
         ConnectCallback = ConnectAsync,
         PooledConnectionLifetime = TimeSpan.Zero
@@ -40,13 +42,11 @@ public sealed class ExternalImageDownloader : IDisposable
             !(b[0] == 0x3f && b[1] == 0xff && (b[2] & 0xf0) == 0);
     }
 
-    private sealed class ForbiddenDestinationException : Exception { }
+    internal sealed class ForbiddenDestinationException : Exception { }
 
     private static async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken ct)
     {
-        var addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, ct);
-        if (addresses.Length == 0 || addresses.Any(a => !IsPublicAddress(a)))
-            throw new ForbiddenDestinationException();
+        var addresses = await ResolvePublicAddressesAsync(context.DnsEndPoint.Host, Dns.GetHostAddressesAsync, ct);
         foreach (var address in addresses)
         {
             var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
@@ -61,6 +61,16 @@ public sealed class ExternalImageDownloader : IDisposable
             catch { socket.Dispose(); throw; }
         }
         throw new HttpRequestException("Connection failed.");
+    }
+
+    internal static async Task<IPAddress[]> ResolvePublicAddressesAsync(string host,
+        Func<string, CancellationToken, Task<IPAddress[]>> resolve, CancellationToken ct)
+    {
+        IPAddress[] addresses = IPAddress.TryParse(host.Trim('[', ']'), out var literal)
+            ? [literal] : await resolve(host, ct);
+        if (addresses.Length == 0 || addresses.Any(a => !IsPublicAddress(a)))
+            throw new ForbiddenDestinationException();
+        return addresses;
     }
 
     internal static string? CheckUri(Uri? uri)
@@ -100,6 +110,7 @@ public sealed class ExternalImageDownloader : IDisposable
                 // No negotiated compression. Decode an explicitly compressed response, with the same bound on decoded bytes.
                 await using var wire = await response.Content.ReadAsStreamAsync(timeout.Token);
                 Stream input = wire;
+                if (response.Content.Headers.ContentEncoding.Count > 3) return ("ASSET_DOWNLOAD_FAILED", null);
                 foreach (var encoding in response.Content.Headers.ContentEncoding.Reverse())
                     input = encoding.ToLowerInvariant() switch
                     {

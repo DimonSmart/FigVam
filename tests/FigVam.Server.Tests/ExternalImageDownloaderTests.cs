@@ -35,6 +35,34 @@ public sealed class ExternalImageDownloaderTests
         Assert.True(ExternalImageDownloader.IsPublicAddress(IPAddress.Parse(address)));
 
     [Fact]
+    public async Task ResolutionRejectsAnyPrivateAddressAndDoesNotResolveAgain()
+    {
+        int calls = 0;
+        Task<IPAddress[]> Resolve(string _, CancellationToken ct)
+        {
+            calls++;
+            return Task.FromResult(new[] { IPAddress.Parse("8.8.8.8"), IPAddress.Loopback });
+        }
+        await Assert.ThrowsAsync<ExternalImageDownloader.ForbiddenDestinationException>(() =>
+            ExternalImageDownloader.ResolvePublicAddressesAsync("example.com", Resolve, default));
+        Assert.Equal(1, calls);
+        var pinned = await ExternalImageDownloader.ResolvePublicAddressesAsync("example.com",
+            (_, _) => Task.FromResult(new[] { IPAddress.Parse("8.8.8.8") }), default);
+        Assert.Equal(IPAddress.Parse("8.8.8.8"), Assert.Single(pinned));
+    }
+
+    [Theory]
+    [InlineData("file:///etc/passwd", "INVALID_ASSET_URL")]
+    [InlineData("ftp://example.com/image", "INVALID_ASSET_URL")]
+    [InlineData("https://user:password@example.com/image", "ASSET_URL_FORBIDDEN")]
+    public async Task InvalidUrlsAreRejectedBeforeNetwork(string url, string code)
+    {
+        using var downloader = new ExternalImageDownloader(new Handler((_, _) =>
+            throw new InvalidOperationException("No network call expected")));
+        Assert.Equal(code, (await downloader.DownloadAsync(url, default)).Code);
+    }
+
+    [Fact]
     public async Task RedirectToPrivateAddressIsDeniedBeforeRequest()
     {
         var requests = 0;

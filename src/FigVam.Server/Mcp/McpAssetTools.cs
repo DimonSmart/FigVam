@@ -11,7 +11,7 @@ using ModelContextProtocol.Server;
 namespace FigVam.Server.Mcp;
 
 [McpServerToolType]
-public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets assets, IDocumentCommandHandler handler, DocumentImageImport imageImport)
+public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets assets, IDocumentCommandHandler handler, DocumentImageImport imageImport, IDocumentAssetUploadResultReader uploads)
 {
     public const int MaxEncodedAssetLength = ((DocumentAssetValidator.MaxAssetBytes + 2) / 3) * 4;
     public const int MaxRequestBytes = 8 * 1024 * 1024;
@@ -97,7 +97,8 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
         if (!result.Accepted)
             return Error(result.Code, result.Explanation ?? ApiErrors.Create(400, result.Code).Detail ?? "Resource upload rejected.");
         // Use the original affected ID on command-stream retry, not a newly generated ID.
-        if (result.AffectedIds is not { Count: 1 } affected || result.Revision is not { } revision)
+        if (result.AffectedIds is not { Count: 1 } affected || result.Revision is not { } revision ||
+            !await uploads.IsAssetUploadResultAsync(result, Actor, ct))
             return Error("COMMAND_ID_IN_USE", "Use a unique commandId for each resource upload.");
         var manifest = await assets.ListAsync(Grant.DocumentId, Actor, revision, cancellationToken: ct);
         if (manifest.Response is not { } response)
