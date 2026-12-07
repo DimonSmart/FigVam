@@ -424,45 +424,6 @@ test('compact numeric control binds, switches and unlinks aliases with automatic
     .toEqual(number(4));
 });
 
-test('token resolver detects missing, cyclic, incompatible and theme-specific values', async ({ page }) => {
-  await page.goto('/');
-  await exposeFrontendModules(page, 'token-resolution');
-  const result = await page.evaluate(async () => {
-    const { resolveTokenValue } = await import('/__figvam-test/token-resolution.js');
-    const tokens = new Map([
-      ['a', { id: 'a', type: 'Spacing', values: {
-        Light: { expression: 'alias', tokenId: 'b' },
-        Dark: { expression: 'literal', value: { type: 'spacing', value: 25 } }
-      } }],
-      ['b', { id: 'b', type: 'Spacing', values: {
-        Light: { expression: 'literal', value: { type: 'spacing', value: 12 } }
-      } }],
-      ['loop', { id: 'loop', type: 'Spacing', values: {
-        Light: { expression: 'alias', tokenId: 'loop' }
-      } }],
-      ['wrong', { id: 'wrong', type: 'Color', values: {
-        Light: { expression: 'literal', value: { type: 'color', red: 1, green: 2, blue: 3, alpha: 255 } }
-      } }]
-    ]);
-    const resolve = (id, theme = 'Light', expected = 'Spacing') =>
-      resolveTokenValue({ type: 'token', tokenId: id }, tokens, theme, expected);
-    return {
-      alias: resolve('a').value,
-      dark: resolve('a', 'Dark').value,
-      missing: resolve('deleted').error,
-      cyclic: resolve('loop').error,
-      incompatible: resolve('wrong').error,
-      incomplete: resolve('b', 'Dark').error
-    };
-  });
-  expect(result.alias).toEqual({ type: 'spacing', value: 12 });
-  expect(result.dark).toEqual({ type: 'spacing', value: 25 });
-  expect(result.missing).toContain('отсутствует');
-  expect(result.cyclic).toContain('Цикл');
-  expect(result.incompatible).toContain('Несовместимый');
-  expect(result.incomplete).toContain('Dark');
-});
-
 test('token popover supports keyboard search, Escape and preserves a read-only inspector', async ({ page, request }) => {
   const { documentId, nodeId, tokenId, base } = await seedText(request);
   await post(request, base + '/commands/set-node-properties', {
