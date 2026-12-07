@@ -4,7 +4,7 @@ This index is a compact discovery projection for current Engineering Rules. Full
 
 The `Rule` column contains stable `ENG-NNNN` identifiers only. Resolve each ID to exactly one current `.idd/engineering/ENG-NNNN.rule-*.md` file.
 
-Next ID: ENG-0015
+Next ID: ENG-0016
 
 | Rule | Applicability | Applies when | Summary |
 | --- | --- | --- | --- |
@@ -22,3 +22,4 @@ Next ID: ENG-0015
 | ENG-0012 | Conditional | Изменение MCP-инструментов и серверных возможностей | Единый источник схем, метаданных и поддерживаемых значений MCP |
 | ENG-0013 | Conditional | Изменение интерактивности, Preview, Replay и захвата | Единый инкрементальный движок Preview |
 | ENG-0014 | Conditional | Жизненный цикл документа, команды, подписки и кеши | Единый Workspace и инкрементальная синхронизация |
+| ENG-0015 | Conditional | Серверный импорт внешних ресурсов | Единый ограниченный загрузчик с защитой от SSRF |

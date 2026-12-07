@@ -38,6 +38,13 @@ public sealed class DocumentAssetApiTests
                 var result = (await upload.Content.ReadFromJsonAsync<CommandResponse>())!; Assert.Equal(1, result.Revision); Assert.Equal(new[] { asset }, result.AffectedIds);
                 using var retry = await Put(client, path + "?commandId=" + command, [1,2,3]);
                 Assert.Equal(await upload.Content.ReadAsStringAsync(), await retry.Content.ReadAsStringAsync());
+                // A successful original upload is a durable receipt, even across transports.
+                using var importRetry = await client.PostAsJsonAsync(path + "/import", new { commandId = command, url = "http://127.0.0.1/image" });
+                Assert.Equal(200, (int)importRetry.StatusCode);
+                Assert.Equal(await upload.Content.ReadAsStringAsync(), await importRetry.Content.ReadAsStringAsync());
+                using var deniedImport = await client.PostAsJsonAsync(path + "/import", new { commandId = Guid.NewGuid(), url = "http://127.0.0.1/image" });
+                Assert.Equal(400, (int)deniedImport.StatusCode);
+                Assert.Equal("ASSET_URL_FORBIDDEN", (await deniedImport.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
                 using var image = await client.GetAsync(path);
                 Assert.Equal(imageBytes, await image.Content.ReadAsByteArrayAsync()); Assert.Equal("image/png", image.Content.Headers.ContentType!.MediaType);
                 Assert.Contains("no-store", image.Headers.CacheControl!.ToString()); Assert.Equal("nosniff", image.Headers.GetValues("X-Content-Type-Options").Single());
@@ -54,6 +61,7 @@ public sealed class DocumentAssetApiTests
                 client.DefaultRequestHeaders.Authorization = new("Bearer", Token(key, subject: "viewer"));
                 Assert.Equal(200, (int)(await client.GetAsync(path + "?versionId=" + version)).StatusCode);
                 Assert.Equal(403, (int)(await Put(client, path + "?commandId=" + Guid.NewGuid(), imageBytes)).StatusCode);
+                Assert.Equal(403, (int)(await client.PostAsJsonAsync(path + "/import", new { commandId = Guid.NewGuid(), url = "http://127.0.0.1/image" })).StatusCode);
                 client.DefaultRequestHeaders.Authorization = new("Bearer", Token(key, subject: "outsider"));
                 Assert.Equal(403, (int)(await client.GetAsync(path + "?versionId=" + version)).StatusCode);
                 client.DefaultRequestHeaders.Authorization = new("Bearer", Token(key, subject: "owner"));

@@ -11,7 +11,7 @@ namespace FigVam.Infrastructure.Documents;
 // All server instances must use this same local durable directory. SQLite's file locks,
 // rather than process-local locks or caches, establish the authoritative document stream.
 public sealed partial class SqliteDocumentJournal
-    : IDocumentCommandResultReader, IDocumentCommandJournal, IDocumentBatchJournal, IDocumentEventJournal, IDocumentVersionStore, IDocumentCommandHistoryStore, IDocumentStateReader, IDocumentAssetStore
+    : IDocumentCommandResultReader, IDocumentCommandJournal, IDocumentBatchJournal, IDocumentEventJournal, IDocumentVersionStore, IDocumentCommandHistoryStore, IDocumentStateReader, IDocumentAssetStore, IDocumentAssetUploadResultReader
 {
     private const string EventProjection = """
         SELECT e.revision,e.type,e.subject_id,s.screen_id,n.node_id,n.kind,m.parent_id,m.position,
@@ -294,6 +294,24 @@ public sealed partial class SqliteDocumentJournal
         command.CommandText = "SELECT result FROM results WHERE command_id=$id";
         command.Parameters.AddWithValue("$id", commandId.ToString());
         return command.ExecuteScalar() is string original ? JsonSerializer.Deserialize<CommandResult>(original) : null;
+    }
+
+    public async Task<bool> IsAssetUploadResultAsync(CommandResult result, DocumentActor actor, CancellationToken cancellationToken = default)
+    {
+        if (!result.Accepted || result.ActorId != actor.Id || result.Revision is not { } revision ||
+            result.AffectedIds is not { Count: 1 } affected ||
+            !await CanEditAsync(actor, result.DocumentId, cancellationToken)) return false;
+        using var connection = Open(result.DocumentId);
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT EXISTS(SELECT 1 FROM events WHERE command_id=$id AND type='UPLOAD_ASSET'
+                AND actor_id=$actor AND revision=$revision AND subject_id=$asset)
+            """;
+        command.Parameters.AddWithValue("$id", result.CommandId.ToString());
+        command.Parameters.AddWithValue("$actor", actor.Id);
+        command.Parameters.AddWithValue("$revision", revision);
+        command.Parameters.AddWithValue("$asset", affected[0].ToString());
+        return (long)command.ExecuteScalar()! != 0;
     }
 
     public Task<CommandResult> ExecuteAsync(Guid documentId, Guid commandId,

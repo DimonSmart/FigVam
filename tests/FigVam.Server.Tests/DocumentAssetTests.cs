@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Net;
+using FigVam.Server.Documents;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -27,6 +29,92 @@ public sealed class DocumentAssetTests : IDisposable
         Assert.Equal("ACCEPTED", (await Journal().CreateAsync(new(other), new("other-owner"))).Code);
         await Journal().SetMemberAsync(doc, viewer.Id, DocumentRole.Viewer, owner);
         await Journal().SetMemberAsync(doc, editor.Id, DocumentRole.Editor, owner);
+    }
+
+    [Fact]
+    public async Task ExternalImageImportUsesDurableCommandAndDoesNotDownloadTwice()
+    {
+        await Initialize();
+        int downloads = 0;
+        var original = Png();
+        using var downloader = new ExternalImageDownloader(new ImageResponseHandler(async (_, ct) =>
+        {
+            Interlocked.Increment(ref downloads);
+            await Task.Delay(100, ct);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(original) { Headers = { ContentType = new("application/octet-stream") } }
+            };
+        }));
+        DocumentImageImport Importer()
+        {
+            var journal = Journal();
+            return new(downloader, journal, Handler(), journal, journal, new AssetImportLocks(directory));
+        }
+
+        var commandId = Guid.NewGuid();
+        var first = Importer().ImportAsync(doc, commandId, asset, "https://example.com/image", null, owner, default);
+        var second = Importer().ImportAsync(doc, commandId, Guid.NewGuid(), "https://example.com/image", null, owner, default);
+        var receipts = await Task.WhenAll(first, second);
+        Assert.True(receipts[0].Accepted, receipts[0].Code);
+        Assert.Equal(receipts[0], receipts[1]);
+        Assert.Equal(1, downloads);
+        Assert.Equal(original, (await Assets().ReadAsync(doc, Assert.Single(receipts[0].AffectedIds!), owner)).Content!.Content);
+        Assert.Equal(1, (await Assets().ListAsync(doc, owner)).Response!.Revision);
+        Assert.Equal(receipts[0], await Importer().ImportAsync(doc, commandId, Guid.NewGuid(),
+            "https://example.com/no-longer-exists", null, owner, default));
+        Assert.Equal(1, downloads);
+        Assert.Equal("FORBIDDEN", (await Importer().ImportAsync(doc, Guid.NewGuid(), Guid.NewGuid(),
+            "https://example.com/image", null, viewer, default)).Code);
+        Assert.Equal(1, downloads);
+        Assert.Equal("ASSET_CONTENT_TYPE_MISMATCH", (await Importer().ImportAsync(doc, Guid.NewGuid(), Guid.NewGuid(),
+            "https://example.com/image", "image/jpeg", owner, default)).Code);
+        Assert.Equal(1, (await Assets().ListAsync(doc, owner)).Response!.Revision);
+        Assert.True((await Handler().HandleAsync(new UndoDocumentCommand(doc, Guid.NewGuid()), owner)).Accepted);
+        Assert.True((await Handler().HandleAsync(new RedoDocumentCommand(doc, Guid.NewGuid()), owner)).Accepted);
+        Assert.Equal(original, (await Assets().ReadAsync(doc, Assert.Single(receipts[0].AffectedIds!), owner)).Content!.Content);
+    }
+
+    [Theory]
+    [MemberData(nameof(AnimatedImageAssetsTests.Formats), MemberType = typeof(AnimatedImageAssetsTests))]
+    public async Task UrlImportPreservesRegisteredImageFormats(string mimeType, string extension, byte[] bytes)
+    {
+        await Initialize();
+        using var downloader = new ExternalImageDownloader(new ImageResponseHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(bytes) { Headers = { ContentType = new("application/octet-stream") } }
+            })));
+        var journal = Journal();
+        var importer = new DocumentImageImport(downloader, journal, Handler(), journal, journal, new AssetImportLocks(directory));
+        var accepted = await importer.ImportAsync(doc, Guid.NewGuid(), asset, "https://example.com/image" + extension, null, owner, default);
+        Assert.True(accepted.Accepted, accepted.Code);
+        var saved = (await Assets().ReadAsync(doc, asset, owner)).Content!;
+        Assert.Equal(mimeType == "image/png" ? "image/apng" : mimeType, saved.Asset.ContentType);
+        Assert.Equal(bytes, saved.Content);
+    }
+
+    [Fact]
+    public async Task UrlImportFailureDoesNotChangeDocument()
+    {
+        await Initialize();
+        using var downloader = new ExternalImageDownloader(new ImageResponseHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("<html>not an image</html>")
+            })));
+        var journal = Journal();
+        var importer = new DocumentImageImport(downloader, journal, Handler(), journal, journal, new AssetImportLocks(directory));
+        var result = await importer.ImportAsync(doc, Guid.NewGuid(), asset, "https://example.com/image", null, owner, default);
+        Assert.Equal("INVALID_ASSET", result.Code);
+        Assert.Equal(0, (await Assets().ListAsync(doc, owner)).Response!.Revision);
+        Assert.Empty((await Assets().ListAsync(doc, owner)).Response!.Assets);
+    }
+
+    private sealed class ImageResponseHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => send(request, cancellationToken);
     }
 
     [Fact]

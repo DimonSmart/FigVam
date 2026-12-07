@@ -993,7 +993,16 @@ public sealed class McpProtocolTests
         Assert.Empty(initial.GetProperty("assets").EnumerateArray());
         var supported = initial.GetProperty("supportedContentTypes").EnumerateArray()
             .Select(t => t.GetString()!).Order(StringComparer.Ordinal).ToArray();
-        var uploadSchema = tools.Single(t => t.Name == "upload_asset").JsonSchema.GetProperty("properties");
+        var uploadContract = tools.Single(t => t.Name == "upload_asset").JsonSchema;
+        var validator = JsonSchema.Build(uploadContract, new BuildOptions { SchemaRegistry = new SchemaRegistry() });
+        bool ValidUpload(string json) => validator.EvaluateNode(System.Text.Json.Nodes.JsonNode.Parse(json)!).IsValid;
+        Assert.True(ValidUpload("""{"svg":"<svg/>"}"""));
+        Assert.True(ValidUpload("""{"url":"https://example.com/image"}"""));
+        Assert.True(ValidUpload("""{"contentType":"image/png","contentBase64":"AAAA"}"""));
+        Assert.False(ValidUpload("""{}"""));
+        Assert.False(ValidUpload("""{"svg":"<svg/>","url":"https://example.com/image"}"""));
+        Assert.False(ValidUpload("""{"contentBase64":"AAAA"}"""));
+        var uploadSchema = uploadContract.GetProperty("properties");
         var schemaTypes = uploadSchema.GetProperty("contentType").GetProperty("enum").EnumerateArray()
             .Select(t => t.GetString()!).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(supported, schemaTypes);
@@ -1038,6 +1047,15 @@ public sealed class McpProtocolTests
         var oversized = Convert.ToBase64String(new byte[FigVam.Domain.Documents.DocumentAssetValidator.MaxAssetBytes + 1]);
         Assert.Equal("ASSET_TOO_LARGE", (await Call("upload_asset", new { contentType = "image/png", contentBase64 = oversized }, true)).GetProperty("code").GetString());
         Assert.Equal(revision + 1, (await Call("list_assets")).GetProperty("revision").GetInt64());
+
+        const string svgSource = "<svg xmlns='http://www.w3.org/2000/svg'><text>Привет</text><animate attributeName='opacity' from='0' to='1' dur='1s'/></svg>";
+        var svgUploaded = await Call("upload_asset", new { svg = svgSource });
+        Assert.Equal("image/svg+xml", svgUploaded.GetProperty("asset").GetProperty("contentType").GetString());
+        Assert.Equal(System.Text.Encoding.UTF8.GetBytes(svgSource), await user.GetByteArrayAsync(root + $"/assets/{svgUploaded.GetProperty("assetId").GetGuid()}"));
+        Assert.Equal("ASSET_SOURCE_REQUIRED", (await Call("upload_asset", new Dictionary<string, object>(), true)).GetProperty("code").GetString());
+        Assert.Equal("ASSET_SOURCE_CONFLICT", (await Call("upload_asset", new { svg = svgSource, contentBase64 }, true)).GetProperty("code").GetString());
+        Assert.Equal("ASSET_URL_FORBIDDEN", (await Call("upload_asset", new { url = "http://127.0.0.1/image" }, true)).GetProperty("code").GetString());
+        Assert.Equal(revision + 2, (await Call("list_assets")).GetProperty("revision").GetInt64());
 
         using (var otherUpload = new ByteArrayContent(png))
         {
