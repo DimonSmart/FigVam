@@ -59,11 +59,11 @@ public sealed class DocumentBatchScope : IDocumentCommandJournal, IDocumentState
         TokenQueries = new DocumentTokenQueries(authorization, this);
     }
 
-    public string ApplyGroupEdit(string action, Guid groupId, IReadOnlyList<Guid>? nodeIds = null)
+    public string ApplyGroupEdit(string action, Guid groupId, IReadOnlyList<Guid>? nodeIds = null, string? name = null)
     {
         if (PortableUiProfileResolver.Resolve(State.Document.Profile, profile, out var selected) is { } error)
             return error.Code;
-        var result = DocumentGroupEditing.Apply(State.Document, selected!, action, groupId, nodeIds);
+        var result = DocumentGroupEditing.Apply(State.Document, selected!, action, groupId, nodeIds, name);
         if (result.Document is { } document)
             State = new(document, checked(State.Revision + 1));
         return result.Code;

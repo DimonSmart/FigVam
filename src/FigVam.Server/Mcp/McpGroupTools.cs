@@ -9,10 +9,10 @@ namespace FigVam.Server.Mcp;
 [McpServerToolType]
 public sealed class McpGroupTools(IHttpContextAccessor accessor, DocumentBatchExecutor executor)
 {
-    [McpServerTool(Name = "group_nodes"), Description("Atomically group sibling nodes into a structural Group in all screen variants. The new node ID may be supplied or generated.")]
+    [McpServerTool(Name = "group_nodes"), Description("Atomically group sibling nodes into a structural Group in all screen variants. The new node ID may be supplied or generated. Supply an optional name to name the group in the same operation; omit it or pass null for the default Group name.")]
     public Task<CallToolResult> GroupNodes(Guid[] nodeIds, long expectedRevision, Guid? groupId = null,
-        Guid? commandId = null, CancellationToken ct = default) =>
-        Execute("group", groupId ?? Guid.NewGuid(), nodeIds, expectedRevision, commandId, ct);
+        Guid? commandId = null, [Description("Optional display name of the new group. Null or omitted uses Group.")] string? name = null, CancellationToken ct = default) =>
+        Execute("group", groupId ?? Guid.NewGuid(), nodeIds, expectedRevision, commandId, ct, name);
 
     [McpServerTool(Name = "ungroup_nodes"), Description("Atomically remove one Group level and preserve its children's transforms.")]
     public Task<CallToolResult> UngroupNodes(Guid groupId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
@@ -27,7 +27,7 @@ public sealed class McpGroupTools(IHttpContextAccessor accessor, DocumentBatchEx
         Guid? commandId = null, CancellationToken ct = default) =>
         Execute("duplicate-group", newGroupId ?? Guid.NewGuid(), [groupId], expectedRevision, commandId, ct);
 
-    private async Task<CallToolResult> Execute(string action, Guid groupId, Guid[]? nodeIds, long revision, Guid? commandId, CancellationToken ct)
+    private async Task<CallToolResult> Execute(string action, Guid groupId, Guid[]? nodeIds, long revision, Guid? commandId, CancellationToken ct, string? name = null)
     {
         var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
         var id = commandId ?? Guid.NewGuid();
@@ -35,7 +35,7 @@ public sealed class McpGroupTools(IHttpContextAccessor accessor, DocumentBatchEx
         var result = await executor.ExecuteAsync(grant.DocumentId, id, revision,
             new DocumentActor(grant.UserId) { Source = "MCP" }, scope =>
             {
-                var code = scope.ApplyGroupEdit(action, groupId, nodeIds);
+                var code = scope.ApplyGroupEdit(action, groupId, nodeIds, name);
                 return Task.FromResult(new BatchExecution(code, JsonSerializer.Serialize(new
                 {
                     kind = "group-edit", status = code == "ACCEPTED" ? "ACCEPTED" : "REJECTED", code, commandId = id,
