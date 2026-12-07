@@ -58,6 +58,50 @@ public sealed class DocumentGroupEditingTests
         Assert.DoesNotContain(ungrouped.Nodes, n => n.Id == id);
     }
 
+    [Theory]
+    [InlineData(null, "Group")]
+    [InlineData("Login form", "Login form")]
+    [InlineData("", "")]
+    [InlineData("  ", "  ")]
+    public void GroupNameUsesNodeNamingRulesWithoutChangingGeometry(string? name, string expectedName)
+    {
+        var a = Frame(10, 20);
+        var b = Frame(40, 50);
+        var doc = Make(a, b);
+        var variant = new ScreenVariant(Guid.NewGuid(), "Other", [new(a.Id, "x", new NodeNumberValue(100))]);
+        doc = doc with { Screens = [doc.Screens[0] with { Variants = [variant] }] };
+        var id = Guid.NewGuid();
+        var baseline = Edit(doc, "group", id, a.Id, b.Id);
+        var result = DocumentGroupEditing.Apply(doc, profile, "group", id, [a.Id, b.Id], name);
+        Assert.Equal("ACCEPTED", result.Code);
+        var grouped = Assert.IsType<DocumentStructure>(result.Document);
+        Assert.Equal(expectedName, Assert.Single(grouped.Nodes, n => n.Id == id).Name);
+        Assert.Equal(Box(baseline, a.Id).Bounds, Box(grouped, a.Id).Bounds);
+        Assert.Equal(Box(baseline, b.Id).Bounds, Box(grouped, b.Id).Bounds);
+        Assert.Equal(Box(baseline, id).Bounds, Box(grouped, id).Bounds);
+        Assert.Equal(baseline.Screens[0].Variants[0].Overrides.ToArray(), grouped.Screens[0].Variants[0].Overrides.ToArray());
+    }
+
+    [Fact]
+    public void InvalidGroupNameIsRejectedBeforeCreatingGroup()
+    {
+        var a = Frame(10, 20);
+        var b = Frame(40, 50);
+        var doc = Make(a, b);
+        var id = Guid.NewGuid();
+        foreach (var name in new[] { "bad\nname", new string('x', 257) })
+        {
+            var result = DocumentGroupEditing.Apply(doc, profile, "group", id, [a.Id, b.Id], name);
+            Assert.Equal("INVALID_NODE_METADATA", result.Code);
+            Assert.Null(result.Document);
+            Assert.Equal(new[] { a.Id, b.Id }, doc.Screens[0].ChildIds);
+            Assert.DoesNotContain(doc.Nodes, n => n.Id == id);
+        }
+        var valid = DocumentGroupEditing.Apply(doc, profile, "group", id, [a.Id, b.Id], new string('x', 256));
+        Assert.Equal("ACCEPTED", valid.Code);
+        Assert.Equal(new string('x', 256), Assert.Single(valid.Document!.Nodes, n => n.Id == id).Name);
+    }
+
     [Fact]
     public void GroupBoundsFollowChildrenAndUngroupComposesTransforms()
     {
