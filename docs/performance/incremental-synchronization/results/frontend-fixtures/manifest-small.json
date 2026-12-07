@@ -1,0 +1,239 @@
+{
+  "shape": {
+    "name": "small",
+    "pages": 5,
+    "screensPerPage": 2,
+    "nodesPerScreen": 100,
+    "depth": 5,
+    "synchronization": true
+  },
+  "documentId": "68f4241e-d036-8e5d-97fa-495ab96b920d",
+  "revision": 2,
+  "storageFile": "storage/68f4241ed0368e5d97fa495ab96b920d.sqlite",
+  "owner": "local-developer",
+  "stateSha256": "5b7c300cab8883910056a24fc4917a499069664e1af091399aa361b541a6e07b",
+  "historySha256": "973726748e14593f938572e1db147ed7efcec4e3be949e8ddcf8a805941b9076",
+  "commands": [
+    {
+      "commandId": "6c4c8051-b2d1-fb7a-b2ce-c3ba20546f74",
+      "revision": 1,
+      "timestamp": "1970-01-01T00:00:00+00:00",
+      "type": "SET_NODE_PROPERTY",
+      "status": "ACTIVE"
+    },
+    {
+      "commandId": "b4357eea-8658-f0cd-f15b-609009a950ce",
+      "revision": 2,
+      "timestamp": "1970-01-01T00:00:01+00:00",
+      "type": "SET_NODE_PROPERTY",
+      "status": "ACTIVE"
+    }
+  ],
+  "structure": {
+    "sourceNodes": 1000,
+    "definitionNodes": 30,
+    "assets": 11,
+    "assetBytes": 15719,
+    "sharedImages": 1,
+    "screenSpecificImages": 10,
+    "componentDefinitions": 14,
+    "componentInstances": 16,
+    "sharedComponents": 1,
+    "screenSpecificComponents": 11,
+    "numericTemplates": 1,
+    "tabHeaderTemplates": 1,
+    "datasets": 10,
+    "scenarios": 10,
+    "styles": 1,
+    "tokens": 3,
+    "nodeKinds": {
+      "Button": 12,
+      "Frame": 172,
+      "Group": 10,
+      "Icon": 10,
+      "Image": 158,
+      "NumericInput": 10,
+      "TabControl": 10,
+      "Text": 521,
+      "TextInput": 97
+    },
+    "frameLayouts": {
+      "Free": 89,
+      "Grid": 27,
+      "Horizontal": 16,
+      "Split": 10,
+      "Vertical": 30
+    },
+    "layoutVerifiedScreens": [
+      "e8568586-300d-b078-32d2-3500e4df84e4",
+      "5f74cfa1-dfa6-6389-2e69-41d680fee12c",
+      "752d397d-5e2c-9684-1fbc-9784d33428de",
+      "d3655e18-6dec-c295-5b34-2b736b95f4d2",
+      "8ba14cae-5aab-16a4-4709-28d0790005d4",
+      "0ddb080c-ea69-41eb-683c-a93cd6f18190"
+    ],
+    "screens": [
+      {
+        "pageId": "bf964d5e-9ee3-87a5-b3ab-5fa914919c32",
+        "screenId": "e8568586-300d-b078-32d2-3500e4df84e4",
+        "name": "Dashboard 01",
+        "type": "Dashboard",
+        "probeNodeId": "b1233417-95f3-6416-969a-20c44b8f170f",
+        "numericInputId": "0f4b8f27-b6e7-e03e-8a74-9436c4ffd5b7",
+        "tabControlId": "ec2a4638-c5e8-185e-145e-346243e40454",
+        "datasetId": "abca2560-1e71-0307-7408-a0436a0ef2bb",
+        "variantId": "23c81a38-4ede-c144-a6e8-9334e30f34e3",
+        "sourceNodes": 100,
+        "treeDepth": 5,
+        "images": 2
+      },
+      {
+        "pageId": "bf964d5e-9ee3-87a5-b3ab-5fa914919c32",
+        "screenId": "5f74cfa1-dfa6-6389-2e69-41d680fee12c",
+        "name": "Catalog 02",
+        "type": "Catalog",
+        "probeNodeId": "c796edfa-f8e9-9859-21b0-04d2f19b4d3f",
+        "numericInputId": "472a6437-b0fc-d9e1-32fc-9f6dd323aa1d",
+        "tabControlId": "9ed98851-e76e-596b-ef14-dd80655413db",
+        "datasetId": "b42b087d-7d49-114a-e425-6692c5b848c8",
+        "variantId": "5e6b20c3-b260-568a-009c-e63ed8ae0f8c",
+        "sourceNodes": 100,
+        "treeDepth": 5,
+        "images": 48
+      },
+      {
+        "pageId": "581cc553-2ddf-841f-aaad-5468392de062",
+        "screenId": "752d397d-5e2c-9684-1fbc-9784d33428de",
+        "name": "Edit record 03",
+        "type": "Edit record",
+        "probeNodeId": "b4386d74-ab9a-8f53-e2ad-e66f871dbc1a",
+        "numericInputId": "517ec256-f229-156f-d9e8-5faee6acc2cd",
+        "tabControlId": "a4a919f2-9bce-803a-612a-329e4c188e63",
+        "datasetId": "7f3f2a71-8713-97dc-6c29-f9b72438a0dc",
+        "variantId": "96a5425c-ec86-1752-cf68-98df61a8a5a6",
+        "sourceNodes": 100,
+        "treeDepth": 5,
+        "images": 2
+      },
+      {
+        "pageId": "581cc553-2ddf-841f-aaad-5468392de062",
+        "screenId": "d3655e18-6dec-c295-5b34-2b736b95f4d2",
+        "name": "Settings 04",
+        "type": "Settings",
+        "probeNodeId": "f75ef4eb-c7ec-2ed3-c611-ec29f3a33e66",
+        "numericInputId": "dbefd228-7328-9c5d-24aa-cd9161a8b4a7",
+        "tabControlId": "6f85a7b5-a493-0975-6d2b-da98c24f0fbe",
+        "datasetId": "4795d9d6-b736-38a7-0ce4-2ead5aa4ef28",
+        "variantId": "b0761c43-27a6-9995-9ace-cb2d29cf3e65",
+        "sourceNodes": 100,
+        "treeDepth": 5,
+        "images": 2
+      },
+      {
+        "pageId": "a794019b-5c0c-af89-8dc6-3f1beacd86d8",
+        "screenId": "8ba14cae-5aab-16a4-4709-28d0790005d4",
+        "name": "Data table 05",
+        "type": "Data table",
+        "probeNodeId": "c6ee6ba5-5af2-b5a8-fd1e-7e3624bb3cba",
+        "numericInputId": "000360c1-63c6-9f4e-4abf-d7d9c8190051",
+        "tabControlId": "20842436-9053-3105-f4f5-922a7a92a172",
+        "datasetId": "72cd46fe-5395-709b-9134-a55393e4489d",
+        "variantId": "4a7b793e-4720-fc1b-3fed-2ea79a12b8f3",
+        "sourceNodes": 100,
+        "treeDepth": 5,
+        "images": 2
+      },
+      {
+        "pageId": "a794019b-5c0c-af89-8dc6-3f1beacd86d8",
+        "screenId": "0ddb080c-ea69-41eb-683c-a93cd6f18190",
+        "name": "Media library 06",
+        "type": "Media library",
+        "probeNodeId": "bd6c4485-4555-918b-afb3-8573edb1b852",
+        "numericInputId": "399cf541-2b52-f954-9d7a-4a66268ead4f",
+        "tabControlId": "517dfade-d4e7-7270-e21b-7418e34674d3",
+        "datasetId": "234b7fd9-ce0c-3c95-c45f-f249f891dfea",
+        "variantId": "0cd03a6a-c36c-09fc-3d88-c1bf99e05a65",
+        "sourceNodes": 100,
+        "treeDepth": 5,
+        "images": 48
+      },
+      {
+        "pageId": "7eeef3a9-8dcf-0ab7-ace2-41c2c45d93bc",
+        "screenId": "9e9fcd0e-d0be-ed39-bad7-8f145c27d816",
+        "name": "Dashboard 07",
+        "type": "Dashboard",
+        "probeNodeId": "bffedd25-25d9-54ff-ed53-b0967d628caf",
+        "numericInputId": "97dc87e2-6302-ce0e-e9fb-727d881e3d90",
+        "tabControlId": "e64f0e4f-fd72-e5ae-d0f9-9946768bf01b",
+        "datasetId": "ce22ec70-88fd-baa1-59b8-96ef21a1e228",
+        "variantId": "2841fac3-bd71-51a1-282c-bf40daf91bdd",
+        "sourceNodes": 100,
+        "treeDepth": 5,
+        "images": 2
+      },
+      {
+        "pageId": "7eeef3a9-8dcf-0ab7-ace2-41c2c45d93bc",
+        "screenId": "79d14f52-a5cb-633d-1584-9e0993b43784",
+        "name": "Catalog 08",
+        "type": "Catalog",
+        "probeNodeId": "0b59c31e-a008-fef0-515d-f449ee8030ec",
+        "numericInputId": "73b11645-8503-98e6-99fc-5fea27bb3766",
+        "tabControlId": "7128a315-4822-51ca-3c76-055e40c3fa42",
+        "datasetId": "fe0847ea-0613-191a-0337-982f619eda2a",
+        "variantId": "3c00da18-9f5e-d171-c047-4d75b38e5df0",
+        "sourceNodes": 100,
+        "treeDepth": 5,
+        "images": 48
+      },
+      {
+        "pageId": "86bb482d-f874-1d21-38f8-1cdeb2f112ae",
+        "screenId": "881cce98-ff45-83c6-711b-f4f619531681",
+        "name": "Edit record 09",
+        "type": "Edit record",
+        "probeNodeId": "da930f1d-994a-df24-a61d-38aa22c46540",
+        "numericInputId": "5d0717b0-bced-1f79-e60f-ba390362923d",
+        "tabControlId": "0e07f1a2-088d-bd5c-82fd-915a151b8773",
+        "datasetId": "99eecd99-992c-d1c3-419b-ef4f6983a6ee",
+        "variantId": "d6ee56a4-1ff8-b410-5ceb-0574b34e1855",
+        "sourceNodes": 100,
+        "treeDepth": 5,
+        "images": 2
+      },
+      {
+        "pageId": "86bb482d-f874-1d21-38f8-1cdeb2f112ae",
+        "screenId": "629b5e41-0053-6254-d210-ac0563d72c3a",
+        "name": "Settings 10",
+        "type": "Settings",
+        "probeNodeId": "3fc89d39-e077-9ef0-2858-897bcdf242ae",
+        "numericInputId": "f869ba75-dfda-bd37-c290-1f236b609ef4",
+        "tabControlId": "da2234d8-ff7d-62fe-5e4f-e12bffc61b81",
+        "datasetId": "5ade968c-94fb-ed57-3865-07503d095440",
+        "variantId": "cdbde708-c916-86d9-7af4-6adacfd6c6b4",
+        "sourceNodes": 100,
+        "treeDepth": 5,
+        "images": 2
+      }
+    ],
+    "synchronization": {
+      "componentDefinitionId": "0890a2a1-cd51-45a4-e53f-5699de92926b",
+      "nestedDefinitionId": "027e7451-dac6-28fb-1919-28a284c7c0af",
+      "componentTextNodeId": "4f3b9f9e-1ce6-d1c9-b06f-3cef8a7b6447",
+      "colorTokenId": "2f4a8647-a75a-72fa-35fb-ee5c82b91967",
+      "aliasTokenId": "c9e414af-c3a8-3c6d-719b-99fa547c53a0",
+      "dependentScreens": [
+        "e8568586-300d-b078-32d2-3500e4df84e4",
+        "752d397d-5e2c-9684-1fbc-9784d33428de",
+        "8ba14cae-5aab-16a4-4709-28d0790005d4",
+        "9e9fcd0e-d0be-ed39-bad7-8f145c27d816",
+        "881cce98-ff45-83c6-711b-f4f619531681"
+      ],
+      "independentScreens": [
+        "5f74cfa1-dfa6-6389-2e69-41d680fee12c",
+        "d3655e18-6dec-c295-5b34-2b736b95f4d2",
+        "0ddb080c-ea69-41eb-683c-a93cd6f18190",
+        "79d14f52-a5cb-633d-1584-9e0993b43784",
+        "629b5e41-0053-6254-d210-ac0563d72c3a"
+      ]
+    }
+  }
+}

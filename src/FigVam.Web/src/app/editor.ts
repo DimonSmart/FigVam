@@ -37,13 +37,12 @@ import { createDocumentCatalog } from './document-catalog';
 import { createNavigation } from './navigation';
 import { createWorkspaceNavigation } from './workspace-navigation';
 import { createDocumentWorkspace } from './document-workspace';
-import { createDocumentSync, type SelectionChange } from './document-sync';
-import type { ChangedArea } from './change-impact';
+import { createDocumentSync } from './document-sync';
 import { isValidBearerToken, logoutGoogleSession, readAuthenticationMode, restoreGoogleSession } from '../features/home/session-authentication';
 import { createDocumentNavigator, type NavigatorKind, type RenameDraft } from '../features/editor/document-navigator';
 const sessionState = createSessionLifecycle();
 const auth = createAuthContext();
-const { setToken, cancelRequest, startRequest } = sessionState;
+const { setToken, startRequest } = sessionState;
 // Synchronization reads must not supersede unrelated foreground work.
 const startSynchronization = () => ({signal:sessionState.navigationSignal,current:sessionState.navigationEpoch});
 const catalog = createDocumentCatalog();
@@ -53,7 +52,7 @@ const deletionView = createDeletionViewModel();
 const getDocumentRole = () => documentShell.getSnapshot().role;
 const isEditorVisible = () => shellState.getSnapshot().view === 'editor';
 const requestRunner = createRequestRunner(sessionState, {
-  stopLive: () => stopLive(), startLive: () => startLive(), message,
+  message,
   setBusy: busy => shellState.patch({ busy }),
   setControlsDisabled: controlsDisabled => shellState.patch({ controlsDisabled }),
 });
@@ -80,8 +79,12 @@ function selectHomeView(view: 'users' | 'documents') {
   homeNavigation.select(users ? 'users' : 'documents');
 }
 const pageSize = 20;
-const workspace = createDocumentWorkspace(sessionState, resetWorkspaceViews);
+const workspace = createDocumentWorkspace(sessionState, resetWorkspaceViews, {
+  start: () => startLive(),
+  stop: () => stopLive(),
+});
 const { selection: selectionState, revisions } = workspace;
+let selectionIntent = 0;
 let screenRead: AbortController | null = null;
 let pendingScreen: { signal: AbortSignal; nodes: Promise<NonNullable<typeof layers.sourceNodes>> } | null = null;
 function cancelScreenRead() {
@@ -159,12 +162,12 @@ const documentExport: ReturnType<typeof createDocumentExport> = createDocumentEx
 const tokens: ReturnType<typeof createTokens> = createTokens({
   models:views.tokens,showEditor:editorShell.showEditor,selectLayer:id=>layers.selectById(id),request,
   getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, generation: sessionState.navigationEpoch, navigationEpoch: sessionState.navigationEpoch }),
-  startRequest: startSynchronization, readPages: (signal, revision) => revision === undefined ? readPages(signal) : synchronizeConfirmation(signal, revision, () => true, [], undefined, false, 'tokens')
+  startRequest: startSynchronization, readPages: (signal, revision) => revision === undefined ? readPages(signal) : synchronizeConfirmation(signal, revision)
 });
 const styles: ReturnType<typeof createStyles> = createStyles({
   models:views.styles,selectLayer:id=>layers.selectById(id),request, getTokens: () => tokens.items,
   getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, generation: sessionState.navigationEpoch, navigationEpoch: sessionState.navigationEpoch }),
-  startRequest: startSynchronization, readPages: (signal, revision) => revision === undefined ? readPages(signal) : synchronizeConfirmation(signal, revision, () => true, [], undefined, false, 'styles')
+  startRequest: startSynchronization, readPages: (signal, revision) => revision === undefined ? readPages(signal) : synchronizeConfirmation(signal, revision)
 });
 const components: ReturnType<typeof createComponents> = createComponents({
   model: views.components, request, pageSize,
@@ -172,7 +175,7 @@ const components: ReturnType<typeof createComponents> = createComponents({
 });
 const screenVariants: ReturnType<typeof createScreenVariants> = createScreenVariants({ model: views.screenVariants,
   element, request, refreshPages: revision => synchronizeWorkspace(revision, true),
-  onSelectionChanged: () => renderCanvas(), onStructureAvailabilityChanged: () => visualNodeEditor.refresh(), pageSize,
+  onSelectionChanged: () => { selectionIntent++; renderCanvas(); }, onStructureAvailabilityChanged: () => visualNodeEditor.refresh(), pageSize,
   workspace: {
     isEditorVisible,
     get documentId() { return workspace.documentId; }, get documentRole() { return getDocumentRole(); },
@@ -185,8 +188,8 @@ const datasets: ReturnType<typeof createDatasets> = createDatasets({
   model: views.datasets, request, pageSize,
   getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, catalogRevision: revisions.catalogRevision, token: sessionState.token, generation: sessionState.navigationEpoch, navigationEpoch: sessionState.navigationEpoch }),
   startRequest: startSynchronization,
-  synchronizeConfirmation: (signal, revision, current) => synchronizeConfirmation(signal, revision, current, [], undefined, false, 'datasets'),
-  refreshWorkspace: (signal, current) => readPages(signal, 0, null, current), run
+  synchronizeConfirmation: (signal, revision, current) => synchronizeConfirmation(signal, revision, current),
+  refreshWorkspace: (signal, current) => documentSync.refreshForegroundWorkspace(signal, 0, current), run
 });
 function discardDocumentEdits(id: string) {
   scenarios.clearDocumentCommands(id); pageCommands.discard(id); visualNodeEditor.clearDocument(id);
@@ -219,9 +222,15 @@ function setDocumentRole(role: string) {
   renderPages(); canvasViewport.render(); screenResize.render(); visualNodeEditor.refresh(); documentExport.render();
 }
 /** All document-scoped views and subscriptions are reset through one transition. */
-function resetWorkspaceViews() {
+function resetWorkspaceViews(previousDocument: string | null) {
+  requestRunner.clearRetry();
+  message();
+  shellState.patch({ busy: false, controlsDisabled: false });
+  editorShell.menu.publish(null);
+  canvasViewport.resetDocument();
+  if (previousDocument) discardDocumentEdits(previousDocument);
   cancelScreenRead();
-  presence.stop(); stopLive();
+  presence.stop();
   mcpAccess.reset(); diagnostics.reset(); scenarios.reset(); members.reset(); documentExport.reset();
   documentHistory.reset(); tokens.reset(); styles.reset(); components.reset(); datasets.reset();
   screenVariants.reset(); screenResize.resetDraft(); resetDocumentRename();
@@ -230,9 +239,7 @@ function resetWorkspaceViews() {
   layers.reset(); renderPages(); renderCanvas();
 }
 function closeInaccessibleDocument(status: number) {
-  if (workspace.documentId) discardDocumentEdits(workspace.documentId);
-  requestRunner.clearRetry(); cancelRequest();
-  shellState.patch({ view: 'none', busy: false, controlsDisabled: false });
+  shellState.patch({ view: 'none' });
   workspace.transition(null);
   document.title = 'FigVam — доступ потерян';
   renderScreens();
@@ -253,7 +260,6 @@ function message(status = '', error = '') {
 }
 
 function clearSession() {
-  editorShell.menu.publish(null);
   documentCreation.reset();
   pageCommands.clear();
   documentMutations.clear(); datasets.clearCommands(); screenVariants.clearCommands(); tokens.clearCommands(); styles.clearCommands();
@@ -266,7 +272,6 @@ function clearSession() {
   selectHomeView('documents');
   documentHistory.clearCommands(); screenResize.clear();
   visualNodeEditor.clear();
-  cancelRequest();
   authenticationView.clearToken();
   shellState.patch({ documentName: '' });
   documentListView.clear();
@@ -282,7 +287,7 @@ function clearSession() {
 }
 
 const members: ReturnType<typeof createMembers> = createMembers({ model: views.members,
-  element, request, findRole, openDocument, loadList, message, stopLive, startLive,
+  element, request, findRole, openDocument, loadList, message,
   workspace: {
     isEditorVisible,
     get documentId() { return workspace.documentId; },
@@ -321,6 +326,7 @@ const layers: ReturnType<typeof createLayers> = createLayers({
   runPageRefresh: runSynchronization,
   readCurrentPages: (signal, isCurrent, reveal, revision) => revision === undefined ? readPages(signal, 0, null, isCurrent, reveal) : synchronizeConfirmation(signal, revision, isCurrent, reveal),
   beforeSelectionChange: next => scenarios.requestLeave(next),
+  onSelectionIntent: () => { selectionIntent++; },
   onSelectionCleared: () => { scenarios.clearLayerSelection(); visualScreens.syncSelection(); visualNodeEditor.refresh(); },
   onLayerSelected: () => { scenarios.onLayerSelected(); visualScreens.syncSelection(); visualNodeEditor.refresh(); }
 });
@@ -383,12 +389,16 @@ function renderPages(synchronous=false) {
 }
 function selectPage(id: string) {
   if (selectionState.selectedPage !== id && !scenarios.requestLeave(() => selectPage(id))) return;
+  selectionIntent++;
   if (selectionState.selectedPage === id) {
     selectionState.togglePage();
     renderPages(true);
     element('pages').querySelector<HTMLElement>('[data-page-id="' + id + '"]')?.focus();
     return;
   }
+  openPage(id);
+}
+function openPage(id: string) {
   layers.onScreenContextChanged();
   selectionState.selectPage(id);
   cancelScreenRead();
@@ -397,14 +407,17 @@ function selectPage(id: string) {
 }
 function selectScreen(id: string) {
   if ((selectionState.selectedScreen !== id || layers.selection) && !scenarios.requestLeave(() => selectScreen(id))) return;
-  if (selectionState.selectedScreen !== id) {
-    layers.onScreenContextChanged(); selectionState.selectScreen(id);
-    diagnostics.reset(); scenarios.reset(); layers.reset(); screenVariants.reset();
-    void loadSelectedScreen();
-  } else {
+  selectionIntent++;
+  if (selectionState.selectedScreen !== id) openScreen(id);
+  else {
     layers.clearSelection();
     renderPages(); renderCanvas();
   }
+}
+function openScreen(id: string) {
+  layers.onScreenContextChanged(); selectionState.selectScreen(id);
+  diagnostics.reset(); scenarios.reset(); layers.reset(); screenVariants.reset();
+  void loadSelectedScreen();
 }
 
 async function loadPageScreens(page: string) {
@@ -482,7 +495,7 @@ const canvasViewport: ReturnType<typeof createCanvasViewport> = createCanvasView
   getDocumentId:()=>workspace.documentId,
   getRevision:()=>revisions.revision,
   canEditGuides:()=>canEditDocument(getDocumentRole())&&!documentShell.getSnapshot().pageBusy,
-  editGuides:(screenId,action,guides,expectedRevision,onAccepted,onSettled)=>{void pageCommand('edit-screen-guides',{screenId,action,guides:[...guides],expectedRevision},undefined,undefined,onAccepted,onSettled);},
+  editGuides:(screenId,action,guides,expectedRevision,onAccepted,onSettled)=>{void pageCommand('edit-screen-guides',{screenId,action,guides:[...guides],expectedRevision},undefined,onAccepted,onSettled);},
   onViewportChange: presence.render,
   setPresenceCursor: presence.setCursor
 });
@@ -495,18 +508,19 @@ const visualScreens: ReturnType<typeof createVisualScreens> = createVisualScreen
 });
 const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisualNodeEditor({
   models: views.propertyFields,
-  request, readModel: visualScreens.readDesignModel,getCanvasModel:()=>visualScreens.designModel, closeInaccessibleDocument, stopLive, startLive,
+  request, readModel: visualScreens.readDesignModel,getCanvasModel:()=>visualScreens.designModel, closeInaccessibleDocument,
   previewProperties: visualScreens.setPropertyPreview,
   onDrawingToolsChanged: editorShell.setDrawingTools,
   removeSelection:()=>layers.deleteNode(),
   openTemplate:rootId=>{void openTemplateSource(rootId);},
   getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, screen: selectionState.selectedScreen,
-    variantId: screenVariants.selectedVariantId, selection: layers.selection, selectedIds:layers.selectedIds,navigationEpoch: sessionState.navigationEpoch, token: sessionState.token, theme:visualScreens.currentTheme }),
-  refreshDocument: async (newRevision, isCurrent, reveal, selection, resourcesChanged = false) => {
+    variantId: screenVariants.selectedVariantId, selection: layers.selection, selectedIds:layers.selectedIds,selectionIntent,navigationEpoch: sessionState.navigationEpoch, token: sessionState.token, theme:visualScreens.currentTheme }),
+  selectCommandResult: layers.selectCommandResult,
+  synchronize: async (newRevision, isCurrent) => {
     let synced = false;
     await runSynchronization(async (signal,current)=>{
       const active=()=>current()&&isCurrent();
-      synced = await synchronizeConfirmation(signal,newRevision,active,reveal,selection,resourcesChanged) === true;
+      synced = await synchronizeConfirmation(signal,newRevision,active) === true;
     });
     return synced;
   }
@@ -526,12 +540,6 @@ function renderCanvas(nodeEdit = false) {
   visualScreens.refresh(nodeEdit);
   visualNodeEditor.refresh();
 }
-const fitScreen = canvasViewport.fit;
-
-function selectionAfterCommand(change?: SelectionChange) {
-  return change && layers.selection?.id === change.previousId ? { id: change.nodeId, ids: change.nodeIds } : layers.selection;
-}
-
 function renderRevision() {
   documentShell.patch({ revisionLabel: `Общий черновик · ревизия ${revisions.revision}` });
   documentExport.render();
@@ -562,19 +570,20 @@ const documentSync = createDocumentSync({
     pendingScreen = null;
     applyLayerSnapshot(snapshot, null);
   },
-  applyNodeEdit(newRevision, screen, layerSnapshot, usages, selectionChange, resourcesChanged = false, affectedScreens, reuseLayers = false) {
+  applyNodeEdit(newRevision, screen, layerSnapshot, usages, affectedScreens, reuseLayers) {
     cancelScreenRead();
-    const selection = selectionAfterCommand(selectionChange);
     const previous = revisions.revision;
-    if (affectedScreens && previous !== null) {
+    if (previous !== null) {
       visualScreens.advanceKnownRevision(previous, newRevision, affectedScreens);
       selectionState.advanceUnchangedRevision(previous, newRevision);
     }
     revisions.confirmNodeEdit(newRevision);
+    components.refresh();
     tokens.applySelectedUsages(usages);
+    styles.refreshSelectedUsages();
     if (reuseLayers) layers.rebaseSnapshot(layerSnapshot);
-    else applyLayerSnapshot(layerSnapshot, selection);
-    renderCanvas(!resourcesChanged);
+    else applyLayerSnapshot(layerSnapshot, layers.selection);
+    renderCanvas(true);
     void screenVariants.load();
     scenarios.retainAfterNodeEdit(screen);
     diagnostics.refresh();
@@ -584,37 +593,39 @@ const documentSync = createDocumentSync({
     cancelScreenRead();
     const previous = revisions.revision, next = snapshot.layers.revision;
     const { areas } = snapshot;
-    const reuseResources = snapshot.affectedScreens !== null;
-    if (snapshot.affectedScreens !== null && previous !== null)
+    if (previous !== null)
       visualScreens.advanceKnownRevision(previous, next, snapshot.affectedScreens, snapshot.tokens?.items, snapshot.styles);
     selectionState.applyMetadata(next, snapshot.pages?.items, snapshot.screens?.items);
-    revisions.confirmNodeEdit(next);
-    layers.rebaseSnapshot(snapshot.layers);
+    if (areas.has('pages') || areas.has('screens') || areas.has('tokens') || areas.has('styles')) revisions.confirmCatalog(next);
+    else revisions.confirmNodeEdit(next);
+    components.refresh();
     if (snapshot.tokens) tokens.apply(snapshot.tokens);
     if (snapshot.usages) tokens.applySelectedUsages(snapshot.usages);
-    if (snapshot.styles || snapshot.tokens) styles.apply(snapshot.styles ?? styles.items);
+    if (snapshot.styles || snapshot.tokens) styles.apply(snapshot.styles ?? styles.items, snapshot.nodesChanged);
+    else if (snapshot.nodesChanged) styles.refreshSelectedUsages();
+    if (snapshot.reuseLayers) layers.rebaseSnapshot(snapshot.layers);
+    else applyLayerSnapshot(snapshot.layers, layers.selection);
     if (snapshot.name !== undefined) {
       const name = snapshot.name, renameState = documentShell.getSnapshot();
       documentShell.patch({title:name,...(!renameState.renameBusy&&!renameState.renameRetry&&renameState.renameName===renameState.title?{renameName:name}:{})});
       document.title = `${name} — FigVam`;
     }
-    if (snapshot.pages || snapshot.screens) renderScreens(reuseResources);
-    else renderCanvas(reuseResources);
-    if (areas.has('datasets')) void datasets.load();
-    if (areas.has('history')) void documentHistory.refreshVersions();
+    if (snapshot.pages || snapshot.screens) renderScreens(true);
+    else renderCanvas(true);
+    if (areas.has('history')) void documentHistory.refreshVersions(next);
     void screenVariants.load();
     scenarios.refresh(selectionState.selectedScreen);
     diagnostics.refresh();
     renderRevision();
   },
-  applyStructure(structure, layerSnapshot, tokenSnapshot, styleSnapshot, name, selectionChange) {
+  applyStructure(structure, layerSnapshot, tokenSnapshot, styleSnapshot, name) {
     cancelScreenRead();
     const { revision: nextRevision, selection: { screen } } = structure;
-    const selection = selectionAfterCommand(selectionChange);
+    const selection = layers.selection;
     const { pagesChanged, screensChanged } = selectionState.accept(structure, () => layers.reset());
-    revisions.confirmStructure(nextRevision);
+    revisions.confirmCatalog(nextRevision);
     tokens.apply(tokenSnapshot);
-    styles.apply(styleSnapshot);
+    styles.apply(styleSnapshot, true);
     applyLayerSnapshot(layerSnapshot, selection);
     if (pagesChanged) renderPages();
     if (screensChanged || pagesChanged) renderScreens();
@@ -630,8 +641,8 @@ const documentSync = createDocumentSync({
   }
 });
 function readPages(...args: Parameters<typeof documentSync.readPages>) { return documentSync.refreshWorkspace(...args); }
-function synchronizeConfirmation(signal: AbortSignal, revision: number, active = () => true, reveal: string[] = [], selection?: SelectionChange, refreshSelection = false, refreshArea?: ChangedArea) {
-  return documentSync.readAcknowledgedEdit(AbortSignal.any([signal, workspace.signal]), revision, active, reveal, selection, refreshSelection, refreshArea);
+function synchronizeConfirmation(signal: AbortSignal, revision: number, active = () => true, reveal: string[] = [], refreshSelection = false) {
+  return documentSync.readAcknowledgedEdit(AbortSignal.any([signal, workspace.signal]), revision, active, reveal, refreshSelection);
 }
 
 function resetDocumentRename() {
@@ -642,7 +653,7 @@ function resetDocumentRename() {
 
 const documentMutations=createDocumentMutations({
   sessionState,shellState,documentShell,deletionView,request,getDocumentId:()=>workspace.documentId,getRevision:()=>revisions.revision,
-  loadList,openDocument,refresh:(signal,current,revision)=>revision === undefined ? readPages(signal,0,null,current) : synchronizeConfirmation(signal,revision,current),stopLive,startLive,message,setRetry:requestRunner.setRetry,
+  loadList,openDocument,refresh:(signal,current,revision)=>revision === undefined ? readPages(signal,0,null,current) : synchronizeConfirmation(signal,revision,current),message,setRetry:requestRunner.setRetry,
   navigateHome:()=>history.pushState(null,'','/'),confirmDeletion:message=>confirm(message),
 });
 function deleteDocument(){documentMutations.deleteDocument();}
@@ -658,16 +669,17 @@ async function runSynchronization(work:Parameters<typeof requestRunner.run>[1]):
 }
 async function synchronizeWorkspace(revision?: number, refreshSelection = false):Promise<boolean>{
   let synced=false;
-  await runSynchronization(async(signal,current)=>{synced=(revision === undefined ? await readPages(signal,0,null,current) : await synchronizeConfirmation(signal,revision,current,[],undefined,refreshSelection))===true;});
+  await runSynchronization(async(signal,current)=>{synced=(revision === undefined ? await readPages(signal,0,null,current) : await synchronizeConfirmation(signal,revision,current,[],refreshSelection))===true;});
   return synced;
 }
 async function openTemplateSource(rootId:string):Promise<void>{
   if(!scenarios.requestLeave(()=>{void openTemplateSource(rootId);}))return;
   const id=workspace.documentId,revision=revisions.revision;
   if(!id||revision===null)return;
+  selectionIntent++;
   await run(()=>openTemplateSource(rootId),async(signal,current)=>{
-    const originalPage=selectionState.selectedPage,originalScreen=selectionState.selectedScreen;
-    const valid=()=>current()&&workspace.documentId===id&&revisions.revision===revision&&selectionState.selectedPage===originalPage&&selectionState.selectedScreen===originalScreen;
+    const originalSelection=selectionState.navigationSignal;
+    const valid=()=>current()&&!originalSelection.aborted&&workspace.documentId===id&&revisions.revision===revision;
     const pages=await documentQueries.readPages(id,signal,valid,revision);
     if(!pages||!valid())return;
     const screenPages=new Map<string,string>();
@@ -693,25 +705,33 @@ async function openTemplateSource(rootId:string):Promise<void>{
     layers.onScreenContextChanged();layers.reset();
     selectionState.selectPage(pageId);selectionState.selectScreen(cursor);
     diagnostics.reset();scenarios.reset();screenVariants.reset();
-    const synced=await readPages(signal,0,revision,current,ancestors);
-    if(synced&&current()&&selectionState.selectedScreen===cursor)layers.selectById(rootId);
+    const templateSelection=selectionState.navigationSignal;
+    const active=()=>current()&&!templateSelection.aborted;
+    const synced=await documentSync.refreshForegroundWorkspace(signal,0,active,ancestors);
+    if(synced&&active()&&selectionState.selectedScreen===cursor)layers.selectById(rootId);
   });
 }
 async function refreshPages(offset = 0): Promise<void> {
   await run(() => refreshPages(offset), async (signal, current) => {
-    await readPages(signal, offset);
-    if (current()) message('Страницы обновлены.');
+    const refreshed=await documentSync.refreshForegroundWorkspace(signal, offset, current);
+    if (refreshed && current()) message('Страницы обновлены.');
   });
 }
 
 const pageCommands = createPageCommands({
   request,
   context: () => ({documentId: workspace.documentId,revision:revisions.revision,navigationEpoch:sessionState.navigationEpoch,
-    sessionEpoch:sessionState.sessionEpoch,page:selectionState.selectedPage,screen:selectionState.selectedScreen,canEdit:canEditDocument(getDocumentRole())}),
-  stopLive,startLive,setBusy:pageBusy=>{documentShell.patch({pageBusy});canvasViewport.render();},
+    sessionEpoch:sessionState.sessionEpoch,selectionIntent,canEdit:canEditDocument(getDocumentRole())}),
+  setBusy:pageBusy=>{documentShell.patch({pageBusy});canvasViewport.render();},
   setRetry:requestRunner.setRetry,message,
-  select:selectionState.selectAfterCommand,
-  refresh:(signal,current,revision)=>revision === undefined ? readPages(signal,0,null,current) : synchronizeConfirmation(signal,revision,current,[],undefined,true),
+  select({page,screen}) {
+    if (screen) {
+      if (page === selectionState.selectedPage && screen !== selectionState.selectedScreen &&
+          selectionState.screens.some(item => item.id === screen)) openScreen(screen);
+    } else if (page !== selectionState.selectedPage && selectionState.pages.some(item => item.id === page)) openPage(page);
+  },
+  refresh:(signal,current)=>readPages(signal,0,null,current),
+  synchronize:synchronizeConfirmation,
 });
 const pageCommand=pageCommands.start;
 
@@ -738,8 +758,8 @@ const workspaceNavigation = createWorkspaceNavigation({
   },
   readPages:signal=>readPages(signal,0),
   showDocument:()=>{
-    workspace.markReady(); shellState.patch({view:'editor'});diagnostics.refresh();presence.start();layers.refreshMoveAvailability();documentHistory.load();
-    if(selectionState.selectedScreen)requestAnimationFrame(fitScreen);
+    shellState.patch({view:'editor'});workspace.markReady();diagnostics.refresh();presence.start();layers.refreshMoveAvailability();documentHistory.load();
+    if(selectionState.selectedScreen)canvasViewport.scheduleFit();
     message();pageCommands.resume();
   },
 });
@@ -782,9 +802,10 @@ function createScreen() {
   if (documentShell.getSnapshot().pageBusy) return;
   const width = Number.parseFloat(documentShell.getSnapshot().screenWidth), height = Number.parseFloat(documentShell.getSnapshot().screenHeight);
   if (!Number.isFinite(width) || width < 0 || !Number.isFinite(height) || height < 0) { message('', 'Укажите конечные неотрицательные ширину и высоту.'); return; }
-  if (!selectionState.selectedPage) return;
+  const pageId = selectionState.selectedPage;
+  if (!pageId) return;
   const screenId = crypto.randomUUID();
-  pageCommand('add-screen', { pageId: selectionState.selectedPage, screenId, dimensions: { width, height } }, undefined, screenId);
+  pageCommand('add-screen', { pageId, screenId, dimensions: { width, height } }, {page:pageId,screen:screenId});
 }
 const navigatorView = createDocumentNavigator(views.navigator, {
   menu:editorShell.menu,
@@ -813,16 +834,17 @@ const navigatorView = createDocumentNavigator(views.navigator, {
       void pageCommand('delete-screen', {screenId:item.id, expectedRevision: revisions.revision});
   },
   duplicateScreen(item) {
-    if (revisions.revision === null) return;
+    const pageId = selectionState.selectedPage;
+    if (revisions.revision === null || !pageId) return;
     const newScreenId = crypto.randomUUID();
-    void pageCommand('duplicate-screen', {screenId:item.id, newScreenId, expectedRevision: revisions.revision}, undefined, newScreenId);
+    void pageCommand('duplicate-screen', {screenId:item.id, newScreenId, expectedRevision: revisions.revision}, {page:pageId,screen:newScreenId});
   },
 });
 renderPages();
 function createPage() {
   if (documentShell.getSnapshot().pageBusy) return;
   const pageId = crypto.randomUUID();
-  pageCommand('add-page', { pageId }, pageId);
+  pageCommand('add-page', { pageId }, {page:pageId});
 }
 const detachNavigation=navigation.attach();
 window.addEventListener('pagehide', event => {

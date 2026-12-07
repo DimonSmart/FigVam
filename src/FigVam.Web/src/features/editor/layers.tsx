@@ -11,7 +11,7 @@ import type { components } from '../../api/schema.generated';
 type Schema=components['schemas'];
 interface Workspace { isEditorVisible(): boolean; documentId:string|null;documentRole:string|null;selectedScreen:string|null;revision:number|null;navigationEpoch:number;token:string|null}
 type Work=(signal:AbortSignal,current:()=>boolean)=>Promise<unknown>;
-interface Options {editLayerProperties(id:string,properties:Record<string,{type:'boolean';value:boolean}>):boolean;deleteMultiple(ids:string[]):boolean;setMoveEnabled(enabled:boolean):void;model:ReturnType<typeof createLayersModel>;element(id:string):HTMLElement;request:ApiClient;workspace:Workspace;runPageRefresh(work:Work):Promise<unknown>;readCurrentPages(signal:AbortSignal,isCurrent:()=>boolean,reveal?:string[],revision?:number):Promise<unknown>;closeInaccessibleDocument(status:number):void;message(status?:string,error?:string):void;onSelectionCleared():void;onLayerSelected():void;beforeSelectionChange?(next:()=>void):boolean;cachedSourceNodes(documentId:string,screen:string,revision:number):ScreenSourceNode[]|undefined}
+interface Options {editLayerProperties(id:string,properties:Record<string,{type:'boolean';value:boolean}>):boolean;deleteMultiple(ids:string[]):boolean;setMoveEnabled(enabled:boolean):void;model:ReturnType<typeof createLayersModel>;element(id:string):HTMLElement;request:ApiClient;workspace:Workspace;runPageRefresh(work:Work):Promise<unknown>;readCurrentPages(signal:AbortSignal,isCurrent:()=>boolean,reveal?:string[],revision?:number):Promise<unknown>;closeInaccessibleDocument(status:number):void;message(status?:string,error?:string):void;onSelectionIntent():void;onSelectionCleared():void;onLayerSelected():void;beforeSelectionChange?(next:()=>void):boolean;cachedSourceNodes(documentId:string,screen:string,revision:number):ScreenSourceNode[]|undefined}
 type State='ready'|'pending'|'uncertain'|'sync'|'rejected';
 interface Metadata {id?:string;name?:string|null;semanticKey?:string|null;error?:string}
 type MetadataOperation=({kind:'name';body:{commandId:string;nodeId:string;name:string};state:State}|{kind:'key';body:{commandId:string;nodeId:string;semanticKey:string|null};state:State}) & {mutation?:DocumentCommandOperation};
@@ -26,7 +26,7 @@ import { layerDisplayName } from '../../core/layer-caption';
 export { layerDisplayName };
 export function createLayers({
   editLayerProperties,deleteMultiple,setMoveEnabled, model, element, request, workspace, runPageRefresh, readCurrentPages,
-  closeInaccessibleDocument, message, onSelectionCleared, onLayerSelected, cachedSourceNodes, beforeSelectionChange = () => true
+  closeInaccessibleDocument, message, onSelectionIntent, onSelectionCleared, onLayerSelected, cachedSourceNodes, beforeSelectionChange = () => true
 }:Options) {
   let layerGeneration=0,layerSelection:LayerItem|null=null;
   const setLayerStatus=(text:string)=>model.status.publish({text});
@@ -282,7 +282,8 @@ export function createLayers({
       const item = findLayer(id);
       if (!item || !canMove()||locked(item.id)||locked(plan.targetParentId)) return;
       // A dirty inspector draft must be resolved before moving, never during a gesture.
-      if (layerSelection?.id !== id && !beforeSelectionChange(() => selectLayer(item))) return;
+      if (layerSelection?.id !== id && !beforeSelectionChange(() => { onSelectionIntent(); selectLayer(item); })) return;
+      onSelectionIntent();
       selectLayer(item);
       renderLayers(id);
       startNodeMove(plan.expectedParentId, plan.targetParentId, plan.position, plan.reveal);
@@ -397,7 +398,7 @@ export function createLayers({
     const onSelect = (id:string, row:HTMLElement|null, toggle=false) => {
       const latest = findLayer(id);
       if (!latest) return;
-      const select = () => { if(toggle)toggleSelection(latest);else selectLayer(latest); row?.focus(); if (!toggle && latest.childCount) void toggleLayer(latest); };
+      const select = () => { onSelectionIntent(); if(toggle)toggleSelection(latest);else selectLayer(latest); row?.focus(); if (!toggle && latest.childCount) void toggleLayer(latest); };
       if (layerSelection?.id === latest.id || beforeSelectionChange(select)) select();
     };
     // Keyboard navigation and drag/drop read the committed tree geometry immediately.
@@ -463,7 +464,14 @@ export function createLayers({
       else if (item?.childCount && layerExpanded.has(item.id)) target = row.querySelector<HTMLElement>('[role=treeitem]');
     } else if (event.key === 'Enter' || event.key === ' ') {
       const item = findLayer(row.dataset.id);
-      if (item) {const select=()=>event.ctrlKey||event.metaKey||event.shiftKey?toggleSelection(item):selectLayer(item);if(layerSelection?.id===item.id||beforeSelectionChange(select))select();}
+      if (item) {
+        const select = () => {
+          onSelectionIntent();
+          if (event.ctrlKey || event.metaKey || event.shiftKey) toggleSelection(item);
+          else selectLayer(item);
+        };
+        if (layerSelection?.id === item.id || beforeSelectionChange(select)) select();
+      }
     } else return;
     event.preventDefault();
     if (target) { row.tabIndex = -1; target.tabIndex = 0; target.focus(); }
@@ -491,7 +499,7 @@ export function createLayers({
     // Retaining the tree also retains expansion, selection and local edit state.
     snapshot = next;
   }
-  function applySnapshot(next:Snapshot,selection:{id:string;ids?:readonly string[]}|null|undefined) {
+  function applySnapshot(next:Snapshot,selection:{id:string}|null|undefined) {
     drag.cancel();
     layerGeneration++;
     const { documentId, screen, nodes, reveal } = next;
@@ -507,7 +515,7 @@ export function createLayers({
     layerRoots = screen ? layerChildren.get(screen) ?? [] : [];
     layerExpanded = new Set([...expanded, ...reveal].filter(id => layersById.has(id)));
     const selected = selection && findLayer(selection.id);
-    if (selected) {selectedIds=new Set((selection?.ids??[...selectedIds]).filter(id=>!!findLayer(id)));selectLayer(selected,selectedIds.has(selected.id));}
+    if (selected) {selectedIds=new Set([...selectedIds].filter(id=>!!findLayer(id)));selectLayer(selected,selectedIds.has(selected.id));}
     else if (layerSelection) {
       layerSelection = null; selectedIds.clear();
       layerSelectionEpoch++;
@@ -525,6 +533,7 @@ export function createLayers({
     const item = findLayer(id);
     if (!item) return false;
     if (!confirmed && layerSelection?.id !== id && !beforeSelectionChange(() => selectFromCanvas(id, mode, true))) return false;
+    onSelectionIntent();
     drag.cancel();
     for (const parent of ancestorsOf(item)) layerExpanded.add(parent);
     if(mode==='toggle')toggleSelection(item);else selectLayer(item,mode==='preserve');
@@ -534,12 +543,24 @@ export function createLayers({
 
   function selectRegion(ids:string[],add:boolean,confirmed=false){
     if(!confirmed&&!beforeSelectionChange(()=>selectRegion(ids,add,true)))return;
+    onSelectionIntent();
     const selected = new Set(ids);
     const items = snapshot?.nodes.filter(item => selected.has(item.id)) ?? [];
     if(!items.length){if(!add&&layerSelection){layerSelection=null;selectedIds.clear();nodeMetadata=null;nodeReadGeneration++;renderNodeMetadata();setCaption('Выберите слой.');onSelectionCleared();renderLayers();}return;}
     if(!add)selectedIds.clear();
     for(const item of items){selectedIds.add(item.id);for(const parent of ancestorsOf(item))layerExpanded.add(parent);}
     const item=items.at(-1);if(item){selectLayer(item,true);onLayerSelected();}
+  }
+
+  function selectCommandResult(ids:readonly string[]) {
+    if (!currentSnapshot()) return;
+    const items = ids.map(findLayer).filter(item => item !== undefined);
+    const primary = items.at(-1);
+    if (!primary) return;
+    selectedIds = new Set(items.map(item => item.id));
+    for (const item of items)
+      for (const ancestor of ancestorsOf(item)) layerExpanded.add(ancestor);
+    selectLayer(primary, true);
   }
   function clearCommands() {
     clearTimeout(metadataTimer); metadataDrafts.clear(); nodeOperations.clear(); nodeDeletions.clear(); nodeMoves.clear(); nodeMoveNotices.clear();
@@ -550,7 +571,8 @@ export function createLayers({
     get sourceNodes() {
       return currentSnapshot()?.nodes;
     },
-    selectById(id:string){const item=findLayer(id);if(!item)return;const select=()=>{selectLayer(item);if(item.childCount)void toggleLayer(item);renderLayers(id);};if(layerSelection?.id===id||beforeSelectionChange(select))select();},
+    selectCommandResult,
+    selectById(id:string){const item=findLayer(id);if(!item)return;const select=()=>{onSelectionIntent();selectLayer(item);if(item.childCount)void toggleLayer(item);renderLayers(id);};if(layerSelection?.id===id||beforeSelectionChange(select))select();},
     refreshMoveAvailability() { if (!canMove()) drag.cancel(); renderNodeOrder(); },
     setInteractiveNodes(ids:string[]) { interactiveNodes = new Set(ids); renderLayers(); },
     clearSelection() {

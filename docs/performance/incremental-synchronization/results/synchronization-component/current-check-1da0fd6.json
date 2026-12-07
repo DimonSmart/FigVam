@@ -1,0 +1,1179 @@
+{
+  "schemaVersion": 1,
+  "startedAt": "2026-12-07T21:35:20.640Z",
+  "status": "complete",
+  "environment": {
+    "revision": "1da0fd65be9b67a7215a0901a7c6a969b326f43e",
+    "playwright": "1.65.1",
+    "node": "v22.22.0",
+    "os": "win32",
+    "osRelease": "10.0.26200",
+    "arch": "x64",
+    "cpu": "Intel(R) Xeon(R) E-2176M  CPU @ 2.70GHz",
+    "logicalCpus": 12,
+    "ramBytes": 68512235520,
+    "viewport": {
+      "width": 1500,
+      "height": 1000
+    },
+    "dotnet": [
+      "Microsoft.AspNetCore.App 7.0.20",
+      "Microsoft.AspNetCore.App 8.0.34",
+      "Microsoft.AspNetCore.App 9.0.23",
+      "Microsoft.AspNetCore.App 10.0.8",
+      "Microsoft.AspNetCore.App 10.0.15",
+      "Microsoft.AspNetCore.App 11.0.0",
+      "Microsoft.NETCore.App 6.0.10",
+      "Microsoft.NETCore.App 6.0.12",
+      "Microsoft.NETCore.App 6.0.15",
+      "Microsoft.NETCore.App 6.0.36",
+      "Microsoft.NETCore.App 7.0.20",
+      "Microsoft.NETCore.App 8.0.34",
+      "Microsoft.NETCore.App 9.0.6",
+      "Microsoft.NETCore.App 9.0.23",
+      "Microsoft.NETCore.App 10.0.8",
+      "Microsoft.NETCore.App 10.0.15",
+      "Microsoft.NETCore.App 11.0.0",
+      "Microsoft.WindowsDesktop.App 6.0.10",
+      "Microsoft.WindowsDesktop.App 6.0.15",
+      "Microsoft.WindowsDesktop.App 6.0.36",
+      "Microsoft.WindowsDesktop.App 7.0.20",
+      "Microsoft.WindowsDesktop.App 8.0.34",
+      "Microsoft.WindowsDesktop.App 9.0.23",
+      "Microsoft.WindowsDesktop.App 10.0.8",
+      "Microsoft.WindowsDesktop.App 10.0.15",
+      "Microsoft.WindowsDesktop.App 11.0.0"
+    ],
+    "serverSha256": "d6a0b5b3700bd50e04d0f3411f3f44eb6030410ee55cd2bf7176cb0afa5fb535",
+    "frontendSha256": "537e6fd30bf0886ea8037685412c464aa3020b4667463086b7a53737871d9dcb",
+    "iterations": 1,
+    "warmups": 0,
+    "timeoutMs": 30000,
+    "demo": false,
+    "smoke": true,
+    "server": "C:\\Users\\Dorog\\AppData\\Local\\Temp\\figvam-theme-1da0fd65\\src\\FigVam.Server\\bin\\Release\\net10.0\\FigVam.Server.dll",
+    "browser": "159.0.8154.6"
+  },
+  "unavailable": {
+    "fullSynchronizationCount": "A matching HTTP signature or emitted recovery message is observable. Internal invocations and undisclosed causes are unavailable.",
+    "canvasUpdates": "Mutation records and node replacement are scoped to the visible probe. Internal renderer calls and model reconstruction are unavailable.",
+    "serverLayoutRecomputations": "HTTP layout reads and Chromium DOM layout counts do not measure server layout computations.",
+    "applicationCacheHitsMissesAndSize": "No uninstrumented server or frontend model cache counters. Chromium HTTP cache hits are separate.",
+    "mcpWireBytes": "MCP captures UTF-8 request and decoded response bodies. HTTP headers and transport framing are unavailable.",
+    "sseBytes": "Open streams span operations. A completed HTTP response byte count does not describe SSE payload per operation."
+  },
+  "series": [
+    {
+      "scenario": "05",
+      "name": "Изменение общего вложенного компонента",
+      "fixture": {
+        "shape": {
+          "name": "small",
+          "pages": 5,
+          "screensPerPage": 2,
+          "nodesPerScreen": 100,
+          "depth": 5,
+          "synchronization": true
+        },
+        "documentId": "68f4241e-d036-8e5d-97fa-495ab96b920d",
+        "revision": 2,
+        "owner": "local-developer",
+        "stateSha256": "5b7c300cab8883910056a24fc4917a499069664e1af091399aa361b541a6e07b",
+        "historySha256": "973726748e14593f938572e1db147ed7efcec4e3be949e8ddcf8a805941b9076",
+        "manifestSha256": "5f965fa4c9213d9edab8342980529ec802f0e3834fc51887a3279c73c6c9d985",
+        "databaseSha256": "00630b5c9e9a78e9bfc5026a38a43da3483ef3bda18de36d63b8fe6af5569e9a",
+        "structure": {
+          "sourceNodes": 1000,
+          "definitionNodes": 30,
+          "assets": 11,
+          "assetBytes": 15719,
+          "sharedImages": 1,
+          "screenSpecificImages": 10,
+          "componentDefinitions": 14,
+          "componentInstances": 16,
+          "sharedComponents": 1,
+          "screenSpecificComponents": 11,
+          "numericTemplates": 1,
+          "tabHeaderTemplates": 1,
+          "datasets": 10,
+          "scenarios": 10,
+          "styles": 1,
+          "tokens": 3,
+          "nodeKinds": {
+            "Button": 12,
+            "Frame": 172,
+            "Group": 10,
+            "Icon": 10,
+            "Image": 158,
+            "NumericInput": 10,
+            "TabControl": 10,
+            "Text": 521,
+            "TextInput": 97
+          },
+          "frameLayouts": {
+            "Free": 89,
+            "Grid": 27,
+            "Horizontal": 16,
+            "Split": 10,
+            "Vertical": 30
+          },
+          "layoutVerifiedScreens": [
+            "e8568586-300d-b078-32d2-3500e4df84e4",
+            "5f74cfa1-dfa6-6389-2e69-41d680fee12c",
+            "752d397d-5e2c-9684-1fbc-9784d33428de",
+            "d3655e18-6dec-c295-5b34-2b736b95f4d2",
+            "8ba14cae-5aab-16a4-4709-28d0790005d4",
+            "0ddb080c-ea69-41eb-683c-a93cd6f18190"
+          ],
+          "synchronization": {
+            "componentDefinitionId": "0890a2a1-cd51-45a4-e53f-5699de92926b",
+            "nestedDefinitionId": "027e7451-dac6-28fb-1919-28a284c7c0af",
+            "componentTextNodeId": "4f3b9f9e-1ce6-d1c9-b06f-3cef8a7b6447",
+            "colorTokenId": "2f4a8647-a75a-72fa-35fb-ee5c82b91967",
+            "aliasTokenId": "c9e414af-c3a8-3c6d-719b-99fa547c53a0",
+            "dependentScreens": [
+              "e8568586-300d-b078-32d2-3500e4df84e4",
+              "752d397d-5e2c-9684-1fbc-9784d33428de",
+              "8ba14cae-5aab-16a4-4709-28d0790005d4",
+              "9e9fcd0e-d0be-ed39-bad7-8f145c27d816",
+              "881cce98-ff45-83c6-711b-f4f619531681"
+            ],
+            "independentScreens": [
+              "5f74cfa1-dfa6-6389-2e69-41d680fee12c",
+              "d3655e18-6dec-c295-5b34-2b736b95f4d2",
+              "0ddb080c-ea69-41eb-683c-a93cd6f18190",
+              "79d14f52-a5cb-633d-1584-9e0993b43784",
+              "629b5e41-0053-6254-d210-ac0563d72c3a"
+            ]
+          }
+        },
+        "screenCount": 10
+      },
+      "targets": {
+        "active": {
+          "pageId": "bf964d5e-9ee3-87a5-b3ab-5fa914919c32",
+          "screenId": "e8568586-300d-b078-32d2-3500e4df84e4",
+          "name": "Dashboard 01",
+          "type": "Dashboard",
+          "probeNodeId": "b1233417-95f3-6416-969a-20c44b8f170f",
+          "numericInputId": "0f4b8f27-b6e7-e03e-8a74-9436c4ffd5b7",
+          "tabControlId": "ec2a4638-c5e8-185e-145e-346243e40454",
+          "datasetId": "abca2560-1e71-0307-7408-a0436a0ef2bb",
+          "variantId": "23c81a38-4ede-c144-a6e8-9334e30f34e3",
+          "sourceNodes": 100,
+          "treeDepth": 5,
+          "images": 2
+        },
+        "inactive": {
+          "pageId": "bf964d5e-9ee3-87a5-b3ab-5fa914919c32",
+          "screenId": "5f74cfa1-dfa6-6389-2e69-41d680fee12c",
+          "name": "Catalog 02",
+          "type": "Catalog",
+          "probeNodeId": "c796edfa-f8e9-9859-21b0-04d2f19b4d3f",
+          "numericInputId": "472a6437-b0fc-d9e1-32fc-9f6dd323aa1d",
+          "tabControlId": "9ed98851-e76e-596b-ef14-dd80655413db",
+          "datasetId": "b42b087d-7d49-114a-e425-6692c5b848c8",
+          "variantId": "5e6b20c3-b260-568a-009c-e63ed8ae0f8c",
+          "sourceNodes": 100,
+          "treeDepth": 5,
+          "images": 48
+        }
+      },
+      "samples": [
+        {
+          "phase": "measurement",
+          "revision": 3,
+          "text": "Synchronization 001",
+          "acknowledgedAt": 1796679337435.5525,
+          "readyAt": 1796679338118.0798,
+          "latencyMs": 682.52734375,
+          "signedLatencyMs": 682.52734375,
+          "seriesToDisplayMs": 1467.19677734375,
+          "mcp": {
+            "commands": [
+              {
+                "tool": "set_node_properties",
+                "arguments": {
+                  "nodeId": "4f3b9f9e-1ce6-d1c9-b06f-3cef8a7b6447",
+                  "properties": {
+                    "text": "Synchronization 001"
+                  },
+                  "expectedRevision": 2
+                },
+                "revision": 3,
+                "startedAt": 1796679336650.883,
+                "responseAt": 1796679336666.6501,
+                "acknowledgedAt": 1796679337435.5525,
+                "contentType": "text/event-stream",
+                "status": 200,
+                "requestBodyBytes": 264,
+                "responseBodyBytes": 469
+              }
+            ],
+            "httpRequests": 1,
+            "requestBodyBytes": 264,
+            "responseBodyBytes": 469
+          },
+          "firstObserver": {
+            "readyAt": 1796679336680.6,
+            "events": [],
+            "probeDomMutationRecords": 0,
+            "probeWrapperReplaced": false,
+            "browserLayoutCount": 5,
+            "diagnostics": [],
+            "recovery": [],
+            "requests": [
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/pages",
+                "query": {
+                  "offset": "0",
+                  "limit": "100",
+                  "fields": "name,childCount",
+                  "revision": "3"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337432.081,
+                "status": 200,
+                "responseAt": 1796679337457.487,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337456.6182,
+                "receivedBytes": 754
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/pages/bf964d5e-9ee3-87a5-b3ab-5fa914919c32/screens",
+                "query": {
+                  "offset": "0",
+                  "limit": "100",
+                  "fields": "dimensions,name,guides",
+                  "revision": "3"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337458.95,
+                "status": 200,
+                "responseAt": 1796679337492.31,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337489.749,
+                "receivedBytes": 541
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/nodes",
+                "query": {
+                  "screenId": "e8568586-300d-b078-32d2-3500e4df84e4",
+                  "revision": "3",
+                  "offset": "0",
+                  "limit": "100",
+                  "fields": "kind,properties,name,parentId,childCount,canContainChildren,tabControl,controlTemplate"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337496.186,
+                "status": 200,
+                "responseAt": 1796679337536.069,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337532.903,
+                "receivedBytes": 41103
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/tokens",
+                "query": {
+                  "revision": "3",
+                  "offset": "0",
+                  "limit": "100"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337496.695,
+                "status": 200,
+                "responseAt": 1796679337534.3,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337531.777,
+                "receivedBytes": 1136
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/styles",
+                "query": {
+                  "revision": "3",
+                  "offset": "0",
+                  "limit": "100"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337497.3171,
+                "status": 200,
+                "responseAt": 1796679337536.5012,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337532.683,
+                "receivedBytes": 460
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d",
+                "query": {
+                  "fields": "name",
+                  "revision": "3"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337498.089,
+                "status": 200,
+                "responseAt": 1796679337536.975,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337533.2312,
+                "receivedBytes": 365
+              },
+              {
+                "method": "DELETE",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/preview/sessions/05ea502a-aab6-4fd6-895d-7b182ba8081e",
+                "query": {},
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337551.666,
+                "status": 204,
+                "responseAt": 1796679337768.766,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337760.852,
+                "receivedBytes": 81
+              },
+              {
+                "method": "POST",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/preview/sessions",
+                "query": {},
+                "requestBodyBytes": 161,
+                "startedAt": 1796679337552.6782,
+                "status": 200,
+                "responseAt": 1796679338117.5923,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679338116.7861,
+                "receivedBytes": 537
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/profile",
+                "query": {
+                  "revision": "3"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337553.845,
+                "status": 200,
+                "responseAt": 1796679337629.903,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337706.476,
+                "receivedBytes": 219493
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/assets",
+                "query": {
+                  "revision": "3"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337554.514,
+                "status": 200,
+                "responseAt": 1796679337638.3408,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337637.273,
+                "receivedBytes": 2393
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/screens/e8568586-300d-b078-32d2-3500e4df84e4/layout",
+                "query": {
+                  "previewWidth": "1280",
+                  "previewHeight": "808",
+                  "theme": "Light",
+                  "tabSelections": "{}",
+                  "tabHeaderStates": "{}",
+                  "numericValues": "{}",
+                  "controlPartStates": "{}",
+                  "revision": "3",
+                  "limit": "100",
+                  "offset": "0"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337555.552,
+                "status": 200,
+                "responseAt": 1796679337757.553,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337734.08,
+                "receivedBytes": 112197
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/scenarios",
+                "query": {
+                  "revision": "3",
+                  "screenId": "e8568586-300d-b078-32d2-3500e4df84e4",
+                  "limit": "100",
+                  "offset": "0"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337557.036,
+                "status": 200,
+                "responseAt": 1796679337718.3179,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337705.755,
+                "receivedBytes": 505
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/components",
+                "query": {
+                  "revision": "3",
+                  "offset": "0",
+                  "limit": "20",
+                  "search": ""
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337558.323,
+                "status": 200,
+                "responseAt": 1796679337792.152,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337777.3,
+                "receivedBytes": 3932
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/datasets",
+                "query": {
+                  "revision": "3",
+                  "offset": "0",
+                  "limit": "20"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337559.377,
+                "status": 200,
+                "responseAt": 1796679337788.0378,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337772.984,
+                "receivedBytes": 1372
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/screens/e8568586-300d-b078-32d2-3500e4df84e4/variants",
+                "query": {
+                  "revision": "3",
+                  "offset": "0",
+                  "limit": "20"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337560.158,
+                "status": 200,
+                "responseAt": 1796679337840.805,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337837.882,
+                "receivedBytes": 521
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/diagnostics",
+                "query": {
+                  "screenId": "e8568586-300d-b078-32d2-3500e4df84e4",
+                  "revision": "3",
+                  "offset": "0",
+                  "limit": "20"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337561.948,
+                "status": 200,
+                "responseAt": 1796679337928.102,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337921.299,
+                "receivedBytes": 318
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/scenarios",
+                "query": {
+                  "screenId": "e8568586-300d-b078-32d2-3500e4df84e4",
+                  "revision": "3",
+                  "offset": "0",
+                  "limit": "20"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337573.121,
+                "status": 200,
+                "responseAt": 1796679337822.4832,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337821.818,
+                "receivedBytes": 504
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/screens/e8568586-300d-b078-32d2-3500e4df84e4/layout",
+                "query": {
+                  "previewWidth": "1280",
+                  "previewHeight": "808",
+                  "theme": "Light",
+                  "tabSelections": "{}",
+                  "tabHeaderStates": "{}",
+                  "numericValues": "{}",
+                  "controlPartStates": "{}",
+                  "revision": "3",
+                  "limit": "100",
+                  "offset": "100"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337773.196,
+                "status": 200,
+                "responseAt": 1796679337837.215,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337836.0352,
+                "receivedBytes": 10522
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/assets/dd1b1333-cb06-cb9f-337c-47a8dd6a8928",
+                "query": {
+                  "revision": "3"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337920.445,
+                "status": 200,
+                "responseAt": 1796679337959.8892,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337959.134,
+                "receivedBytes": 1762
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/assets/6d3a1091-1785-28d2-32e3-698d8c1c0492",
+                "query": {
+                  "revision": "3"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337921.232,
+                "status": 200,
+                "responseAt": 1796679337962.0388,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337961.053,
+                "receivedBytes": 1760
+              }
+            ],
+            "httpRequests": 20,
+            "responseTransferBytes": 400256,
+            "responsesWithKnownTransferBytes": 20,
+            "requestBodyBytes": 161,
+            "sseConnectionRequests": 0,
+            "browserHttpCacheHits": 0,
+            "catalogReads": [
+              "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/pages",
+              "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/pages/bf964d5e-9ee3-87a5-b3ab-5fa914919c32/screens",
+              "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/tokens",
+              "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/styles",
+              "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/assets",
+              "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/scenarios",
+              "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/components",
+              "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/datasets",
+              "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/screens/e8568586-300d-b078-32d2-3500e4df84e4/variants",
+              "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/scenarios"
+            ],
+            "activeNodeReads": 1,
+            "activeLayoutReads": 2,
+            "fullReadSignature": true,
+            "fullReadSignatureRevisions": [
+              3
+            ],
+            "otherFullReadSignatureGroups": []
+          },
+          "secondObserver": {
+            "readyAt": 1796679337636.4001,
+            "events": [],
+            "probeDomMutationRecords": 2,
+            "probeWrapperReplaced": false,
+            "browserLayoutCount": 6,
+            "diagnostics": [],
+            "recovery": [],
+            "requests": [
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/pages",
+                "query": {
+                  "offset": "0",
+                  "limit": "100",
+                  "fields": "name,childCount",
+                  "revision": "3"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337432.021,
+                "status": 200,
+                "responseAt": 1796679337457.337,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337456.409,
+                "receivedBytes": 754
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/pages/bf964d5e-9ee3-87a5-b3ab-5fa914919c32/screens",
+                "query": {
+                  "offset": "0",
+                  "limit": "100",
+                  "fields": "dimensions,name,guides",
+                  "revision": "3"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337458.94,
+                "status": 200,
+                "responseAt": 1796679337486.897,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337485.657,
+                "receivedBytes": 541
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/nodes",
+                "query": {
+                  "screenId": "5f74cfa1-dfa6-6389-2e69-41d680fee12c",
+                  "revision": "3",
+                  "offset": "0",
+                  "limit": "100",
+                  "fields": "kind,properties,name,parentId,childCount,canContainChildren,tabControl,controlTemplate"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337488.831,
+                "status": 200,
+                "responseAt": 1796679337527.756,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337531.07,
+                "receivedBytes": 46025
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/tokens",
+                "query": {
+                  "revision": "3",
+                  "offset": "0",
+                  "limit": "100"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337489.5378,
+                "status": 200,
+                "responseAt": 1796679337524.138,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337522.607,
+                "receivedBytes": 1136
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/styles",
+                "query": {
+                  "revision": "3",
+                  "offset": "0",
+                  "limit": "100"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337490.282,
+                "status": 200,
+                "responseAt": 1796679337533.915,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337530.486,
+                "receivedBytes": 460
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d",
+                "query": {
+                  "fields": "name",
+                  "revision": "3"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337491.033,
+                "status": 200,
+                "responseAt": 1796679337534.66,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337530.835,
+                "receivedBytes": 365
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/profile",
+                "query": {
+                  "revision": "3"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337549.33,
+                "status": 200,
+                "responseAt": 1796679337635.883,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337647.489,
+                "receivedBytes": 219494
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/assets",
+                "query": {
+                  "revision": "3"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337549.8928,
+                "status": 200,
+                "responseAt": 1796679337694.7808,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337693.5188,
+                "receivedBytes": 2393
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/screens/5f74cfa1-dfa6-6389-2e69-41d680fee12c/layout",
+                "query": {
+                  "theme": "Light",
+                  "tabSelections": "{}",
+                  "tabHeaderStates": "{}",
+                  "revision": "3",
+                  "limit": "100",
+                  "offset": "0"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337550.649,
+                "status": 200,
+                "responseAt": 1796679337848.794,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337834.4968,
+                "receivedBytes": 106377
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/components",
+                "query": {
+                  "revision": "3",
+                  "offset": "0",
+                  "limit": "20",
+                  "search": ""
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337551.692,
+                "status": 200,
+                "responseAt": 1796679337768.481,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337720.4429,
+                "receivedBytes": 3932
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/datasets",
+                "query": {
+                  "revision": "3",
+                  "offset": "0",
+                  "limit": "20"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337552.289,
+                "status": 200,
+                "responseAt": 1796679337635.3062,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337618.815,
+                "receivedBytes": 1372
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/screens/5f74cfa1-dfa6-6389-2e69-41d680fee12c/variants",
+                "query": {
+                  "revision": "3",
+                  "offset": "0",
+                  "limit": "20"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337552.808,
+                "status": 200,
+                "responseAt": 1796679337737.0242,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337697.5542,
+                "receivedBytes": 519
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/diagnostics",
+                "query": {
+                  "screenId": "5f74cfa1-dfa6-6389-2e69-41d680fee12c",
+                  "revision": "3",
+                  "offset": "0",
+                  "limit": "20"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337553.504,
+                "status": 200,
+                "responseAt": 1796679337971.963,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337921.022,
+                "receivedBytes": 318
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/scenarios",
+                "query": {
+                  "screenId": "5f74cfa1-dfa6-6389-2e69-41d680fee12c",
+                  "revision": "3",
+                  "offset": "0",
+                  "limit": "20"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337565.1072,
+                "status": 200,
+                "responseAt": 1796679337770.371,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337761.0723,
+                "receivedBytes": 504
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/screens/5f74cfa1-dfa6-6389-2e69-41d680fee12c/layout",
+                "query": {
+                  "theme": "Light",
+                  "tabSelections": "{}",
+                  "tabHeaderStates": "{}",
+                  "revision": "3",
+                  "limit": "100",
+                  "offset": "100"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337855.0461,
+                "status": 200,
+                "responseAt": 1796679337883.9912,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337882.964,
+                "receivedBytes": 7675
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/assets/dd1b1333-cb06-cb9f-337c-47a8dd6a8928",
+                "query": {
+                  "revision": "3"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337939.5,
+                "status": 200,
+                "responseAt": 1796679337984.062,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337981.003,
+                "receivedBytes": 1762
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/assets/c00a673e-d5e9-9e86-6223-85843900e938",
+                "query": {
+                  "revision": "3"
+                },
+                "requestBodyBytes": 0,
+                "startedAt": 1796679337940.2102,
+                "status": 200,
+                "responseAt": 1796679337977.537,
+                "diskCache": false,
+                "sse": false,
+                "finishedAt": 1796679337976.8142,
+                "receivedBytes": 1765
+              }
+            ],
+            "httpRequests": 17,
+            "responseTransferBytes": 395392,
+            "responsesWithKnownTransferBytes": 17,
+            "requestBodyBytes": 0,
+            "sseConnectionRequests": 0,
+            "browserHttpCacheHits": 0,
+            "catalogReads": [
+              "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/pages",
+              "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/pages/bf964d5e-9ee3-87a5-b3ab-5fa914919c32/screens",
+              "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/tokens",
+              "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/styles",
+              "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/assets",
+              "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/components",
+              "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/datasets",
+              "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/screens/5f74cfa1-dfa6-6389-2e69-41d680fee12c/variants",
+              "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/scenarios"
+            ],
+            "activeNodeReads": 1,
+            "activeLayoutReads": 2,
+            "fullReadSignature": true,
+            "fullReadSignatureRevisions": [
+              3
+            ],
+            "otherFullReadSignatureGroups": []
+          }
+        }
+      ],
+      "mcp": {
+        "protocolVersion": "2025-11-25",
+        "initializeContentType": "text/event-stream"
+      },
+      "previewSessionResponses": [
+        {
+          "method": "POST",
+          "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/preview/sessions",
+          "status": 200,
+          "responseAt": 1796679336321.511,
+          "request": {
+            "revision": 2,
+            "selection": {
+              "screenId": "e8568586-300d-b078-32d2-3500e4df84e4",
+              "variantId": null,
+              "datasetId": null,
+              "theme": 0,
+              "viewport": {
+                "width": 1280,
+                "height": 808
+              }
+            }
+          },
+          "response": {
+            "sessionId": "05ea502a-aab6-4fd6-895d-7b182ba8081e",
+            "revision": 2,
+            "version": 0
+          },
+          "completedAt": 1796679336323.2139
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/preview/sessions/05ea502a-aab6-4fd6-895d-7b182ba8081e/interact",
+          "status": 200,
+          "responseAt": 1796679336496.4219,
+          "request": {
+            "operationId": "f71fc21f-326a-4ccf-ab8d-6a2459a94ba3",
+            "expectedVersion": 0,
+            "operation": 4,
+            "presentation": {
+              "theme": 0,
+              "viewport": {
+                "width": 1280,
+                "height": 808
+              }
+            }
+          },
+          "response": {
+            "sessionId": "05ea502a-aab6-4fd6-895d-7b182ba8081e",
+            "revision": 2,
+            "version": 1
+          },
+          "completedAt": 1796679336497.7888
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/preview/sessions/05ea502a-aab6-4fd6-895d-7b182ba8081e",
+          "status": 204,
+          "responseAt": 1796679337760.3882,
+          "request": null
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/documents/68f4241e-d036-8e5d-97fa-495ab96b920d/preview/sessions",
+          "status": 200,
+          "responseAt": 1796679338115.327,
+          "request": {
+            "revision": 3,
+            "selection": {
+              "screenId": "e8568586-300d-b078-32d2-3500e4df84e4",
+              "variantId": null,
+              "datasetId": null,
+              "theme": 0,
+              "viewport": {
+                "width": 1280,
+                "height": 808
+              }
+            }
+          },
+          "response": {
+            "sessionId": "48bd09a2-a248-47a8-a866-19e5961efd8a",
+            "revision": 3,
+            "version": 0
+          },
+          "completedAt": 1796679338118.0798
+        }
+      ],
+      "summary": {
+        "latencyMs": {
+          "count": 1,
+          "min": 682.52734375,
+          "mean": 682.52734375,
+          "p50": 682.52734375,
+          "p95": 682.52734375,
+          "max": 682.52734375
+        },
+        "signedLatencyMs": {
+          "count": 1,
+          "min": 682.52734375,
+          "mean": 682.52734375,
+          "p50": 682.52734375,
+          "p95": 682.52734375,
+          "max": 682.52734375
+        },
+        "seriesToDisplayMs": {
+          "count": 1,
+          "min": 1467.19677734375,
+          "mean": 1467.19677734375,
+          "p50": 1467.19677734375,
+          "p95": 1467.19677734375,
+          "max": 1467.19677734375
+        },
+        "measuredRevisions": 1,
+        "mcpRequests": {
+          "count": 1,
+          "min": 1,
+          "mean": 1,
+          "p50": 1,
+          "p95": 1,
+          "max": 1
+        },
+        "mcpRequestBodyBytes": {
+          "count": 1,
+          "min": 264,
+          "mean": 264,
+          "p50": 264,
+          "p95": 264,
+          "max": 264
+        },
+        "mcpResponseBodyBytes": {
+          "count": 1,
+          "min": 469,
+          "mean": 469,
+          "p50": 469,
+          "p95": 469,
+          "max": 469
+        },
+        "firstObserver": {
+          "httpRequests": {
+            "count": 1,
+            "min": 20,
+            "mean": 20,
+            "p50": 20,
+            "p95": 20,
+            "max": 20
+          },
+          "responseTransferBytes": {
+            "count": 1,
+            "min": 400256,
+            "mean": 400256,
+            "p50": 400256,
+            "p95": 400256,
+            "max": 400256
+          },
+          "activeLayoutReads": {
+            "count": 1,
+            "min": 2,
+            "mean": 2,
+            "p50": 2,
+            "p95": 2,
+            "max": 2
+          },
+          "browserLayoutCount": {
+            "count": 1,
+            "min": 5,
+            "mean": 5,
+            "p50": 5,
+            "p95": 5,
+            "max": 5
+          },
+          "browserHttpCacheHits": {
+            "count": 1,
+            "min": 0,
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "max": 0
+          },
+          "probeDomMutationRecords": {
+            "count": 1,
+            "min": 0,
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "max": 0
+          },
+          "probeWrappersReplaced": 0,
+          "revisionsWithFullReadSignature": 1,
+          "seriesWithFullReadOnEveryRevision": 1,
+          "otherFullReadSignatureGroups": 0
+        },
+        "secondObserver": {
+          "httpRequests": {
+            "count": 1,
+            "min": 17,
+            "mean": 17,
+            "p50": 17,
+            "p95": 17,
+            "max": 17
+          },
+          "responseTransferBytes": {
+            "count": 1,
+            "min": 395392,
+            "mean": 395392,
+            "p50": 395392,
+            "p95": 395392,
+            "max": 395392
+          },
+          "activeLayoutReads": {
+            "count": 1,
+            "min": 2,
+            "mean": 2,
+            "p50": 2,
+            "p95": 2,
+            "max": 2
+          },
+          "browserLayoutCount": {
+            "count": 1,
+            "min": 6,
+            "mean": 6,
+            "p50": 6,
+            "p95": 6,
+            "max": 6
+          },
+          "browserHttpCacheHits": {
+            "count": 1,
+            "min": 0,
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "max": 0
+          },
+          "probeDomMutationRecords": {
+            "count": 1,
+            "min": 2,
+            "mean": 2,
+            "p50": 2,
+            "p95": 2,
+            "max": 2
+          },
+          "probeWrappersReplaced": 0,
+          "revisionsWithFullReadSignature": 1,
+          "seriesWithFullReadOnEveryRevision": 1,
+          "otherFullReadSignatureGroups": 0
+        }
+      },
+      "wallMs": 17478.6046
+    }
+  ],
+  "finishedAt": "2026-12-07T21:35:38.691Z",
+  "wallMs": 18050.6255
+}

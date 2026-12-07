@@ -26,6 +26,99 @@ async function command(page, name, data) {
 }
 const connected = page => expect(page.locator('#connection-status')).toContainText('Подключено');
 
+test('Preview preserves its session on independent changes and closes it on a conflicting change', async ({ page, context, request }) => {
+  const documentId = await create(request, 'Shared Preview');
+  const pageId = randomUUID(), source = randomUUID(), target = randomUUID(), unrelated = randomUUID(), button = randomUUID();
+  const input = randomUUID(), split = randomUUID();
+  const editor = await context.newPage();
+  await open(editor, documentId);
+  await command(editor, 'add-page', { pageId });
+  for (const screenId of [source, target, unrelated])
+    await command(editor, 'add-screen', { pageId, screenId, dimensions: { width: 640, height: 480 } });
+  await command(editor, 'add-node', { nodeId: button, parentId: source, kind: 'Button' });
+  await command(editor, 'add-node', { nodeId: split, parentId: target, kind: 'Frame', properties: {
+    x: { type: 'number', value: 160 }, width: { type: 'number', value: 400 }, height: { type: 'number', value: 200 },
+    layout: { type: 'enum', value: 'Split' }
+  } });
+  for (let index = 0; index < 2; index++)
+    await command(editor, 'add-node', { nodeId: randomUUID(), parentId: split, kind: 'Frame' });
+  await command(editor, 'add-node', { nodeId: input, parentId: target, kind: 'TextInput' });
+  await command(editor, 'create-scenario', { scenario: {
+    id: randomUUID(), screenId: source, nodeId: button, event: 0, actions: [{ type: 'navigate', screenId: target }]
+  } });
+
+  const sessions = `/api/v1/documents/${documentId}/preview/sessions`;
+  const headers = { Authorization: `Bearer ${bearer}` };
+  const nextSession = () => page.waitForResponse(response =>
+    new URL(response.url()).pathname === sessions && response.request().method() === 'POST');
+  async function opened(responsePromise) {
+    const response = await responsePromise;
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return response.json();
+  }
+  async function expectClosed(sessionId) {
+    await expect.poll(async () => {
+      const response = await request.get(`${sessions}/${sessionId}`, { headers });
+      return response.status();
+    }).toBe(404);
+  }
+  const sourceView = page.locator(`#preview-viewport [data-preview-screen="${source}"]`);
+  const targetView = page.locator(`#preview-viewport [data-preview-screen="${target}"]`);
+  const field = targetView.locator(`[data-visual-node="${input}"] input`);
+  const splitter = targetView.locator(`[data-splitter="${split}"]`);
+  const back = page.getByRole('button', { name: 'Назад по сценарию' });
+  async function navigate() {
+    await sourceView.locator(`[data-visual-node="${button}"] button`).click();
+    await expect(targetView).toBeVisible();
+    await expect(back).toBeEnabled();
+  }
+
+  await open(page, documentId);
+  await page.locator(`#screens .screen-select[data-screen-id="${source}"]`).click();
+  await connected(page);
+  const initial = nextSession();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  const current = await opened(initial);
+  await navigate();
+
+  const previousSplit = await splitter.getAttribute('aria-valuenow');
+  await splitter.press('ArrowRight');
+  await expect(splitter).not.toHaveAttribute('aria-valuenow', previousSplit);
+  const changedSplit = await splitter.getAttribute('aria-valuenow');
+  await field.fill('Retained draft');
+  const { revision } = await command(editor, 'add-node', { nodeId: randomUUID(), parentId: unrelated, kind: 'Frame' });
+  await expect(targetView).toHaveAttribute('data-revision', String(revision));
+  await expect(field).toHaveValue('Retained draft');
+  await expect(field).toBeFocused();
+  await expect(splitter).toHaveAttribute('aria-valuenow', changedSplit);
+  await expect(back).toBeEnabled();
+  const advanced = await request.get(`${sessions}/${current.sessionId}`, { headers });
+  expect(advanced.ok(), await advanced.text()).toBeTruthy();
+  expect((await advanced.json()).preview.revision).toBe(revision);
+
+  await back.click();
+  await expect(sourceView).toHaveAttribute('data-revision', String(revision));
+  await navigate();
+
+  const replacement = nextSession();
+  const changedNode = randomUUID();
+  const conflict = await command(editor, 'add-node', { nodeId: changedNode, parentId: target, kind: 'Frame' });
+  const next = await opened(replacement);
+  expect(next.preview.revision).toBe(conflict.revision);
+  expect(next.sessionId).not.toBe(current.sessionId);
+  await expectClosed(current.sessionId);
+  await expect(sourceView).toHaveAttribute('data-revision', String(conflict.revision));
+  await expect(back).toBeDisabled();
+  await navigate();
+  await expect(targetView.locator(`[data-visual-node="${changedNode}"]`)).toBeVisible();
+  await expect(field).toHaveValue('');
+  await expect(splitter).toHaveAttribute('aria-valuenow', previousSplit);
+
+  await page.getByRole('button', { name: 'Вернуться в Design' }).click();
+  await expect(targetView).toHaveCount(0);
+  await expectClosed(next.sessionId);
+});
+
 test('two clients converge through authenticated events while local commands retain the displayed cursor', async ({ page, context, request }) => {
   const id = await create(request, 'Shared');
   const second = await context.newPage();
@@ -230,17 +323,24 @@ test('a late recovery cannot overwrite another document, logout or an access ref
   const gate = new Promise(resolve => { release = resolve; });
   const held = new Promise(resolve => { entered = resolve; });
   await page.route(`**/${first}/reconnect?*`, async route => { entered(); await gate; await route.fulfill({ json: { code: 'EVENTS', revision: 0, events: [] } }).catch(() => {}); });
+  let nextStream, refuseAccess;
+  const subscribed = new Promise(resolve => { nextStream = resolve; });
+  const refusal = new Promise(resolve => { refuseAccess = resolve; });
+  await page.route(`**/${next}/events?*`, async route => {
+    nextStream();
+    await refusal;
+    await route.fulfill({ contentType: 'text/event-stream', body: 'data: {"code":"FORBIDDEN","revision":0}\n\n' });
+  });
   await open(page, first); await held;
   // Same-page navigation keeps pending JavaScript alive, exercising its cancellation guards.
   await page.getByRole('link', { name: '← Документы' }).click();
   await page.locator(`#document-list a[href='/documents/${next}']`).click();
   await expect(page.locator('#document-title')).toHaveText('Next document');
-  release(); await connected(page);
+  release(); await subscribed;
   await other.getByRole('button', { name: 'Создать страницу' }).click();
   await expect(page.locator('#document-title')).toHaveText('Next document');
   await expect(page.locator('#pages > li > .page-select')).toHaveCount(0);
-  await page.route(`**/${next}/events?*`, route => route.fulfill({ contentType: 'text/event-stream', body: 'data: {"code":"FORBIDDEN","revision":0}\n\n' }));
-  await page.getByRole('button', { name: 'Обновить страницы' }).click();
+  refuseAccess();
   await expect(page.locator('#editor-view')).toBeHidden();
   await expect(page.locator('#error')).toContainText('Доступ к документу потерян');
   await expect(page.locator('#revision')).toHaveText('');

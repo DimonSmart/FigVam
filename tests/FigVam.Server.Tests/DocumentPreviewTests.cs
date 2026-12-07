@@ -34,14 +34,23 @@ public sealed class DocumentPreviewTests
         public ValueTask<bool> CanReadAsync(DocumentActor actor, Guid id, CancellationToken ct) => ValueTask.FromResult(actor.Id == "viewer");
         public ValueTask<bool> CanEditAsync(DocumentActor actor, Guid id, CancellationToken ct) => ValueTask.FromResult(false);
     }
-    private sealed class Reader(DocumentStructure document) : IDocumentStateReader
+    private sealed class Reader(DocumentStructure document) : IDocumentStateReader, IDocumentReconnectReader
     {
         public int Reads { get; private set; }
+        public DocumentStructure? NextDocument { get; set; }
+        public Func<CancellationToken, Task<DocumentReconnectResult>>? Reconnect { get; set; }
         public Task<DocumentStateReadResult> ReadAsync(Guid id, long? revision, CancellationToken ct)
         {
             Reads++;
-            return Task.FromResult(revision is null or 7 ? new DocumentStateReadResult("OK", new(document, 7)) : new("REVISION_NOT_FOUND"));
+            return Task.FromResult(revision switch
+            {
+                null or 7 => new DocumentStateReadResult("OK", new(document, 7)),
+                8 when NextDocument is { } next => new("OK", new(next, 8)),
+                _ => new("REVISION_NOT_FOUND")
+            });
         }
+        public Task<DocumentReconnectResult> ReadAsync(Guid id, long revision, DocumentActor actor, CancellationToken ct)
+            => Reconnect?.Invoke(ct) ?? Task.FromResult(new DocumentReconnectResult("SNAPSHOT", 8));
     }
     private sealed class Fixture
     {
@@ -107,7 +116,7 @@ public sealed class DocumentPreviewTests
         var authorization = new Authorization();
         var reader = new Reader(document);
         var factory = new DocumentPreviewFactory(authorization, reader, new Profile(), new NoRemoteReader());
-        using var store = new PreviewSessionStore(factory, authorization);
+        using var store = new PreviewSessionStore(factory, authorization, reader);
         var owner = new PreviewSessionOwner(new("viewer"), Guid.NewGuid());
         var started = await store.StartAsync(document.Id, 7, f.Selection, owner);
         Assert.Equal("OK", started.Code);
@@ -136,6 +145,132 @@ public sealed class DocumentPreviewTests
         Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(document.Id, id, owner)).Code);
     }
 
+    [Fact]
+    public async Task IndependentRevisionPreservesNavigationAndValuesAndSerializesConcurrentInteraction()
+    {
+        var f = new Fixture();
+        var document = f.Document with { Scenarios = [
+            f.Scenario(f.Screen, f.Node, PreviewEvent.Click, new SetDemoValue(f.Child, "retained"),
+                new Navigate(f.Other), new OpenOverlay(f.Overlay)),
+            f.Scenario(f.Overlay, f.OverlayNode, PreviewEvent.Click, new CloseOverlay())
+        ] };
+        var authorization = new Authorization();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var journal = new TaskCompletionSource<DocumentReconnectResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reader = new Reader(document)
+        {
+            NextDocument = document with { Name = "Updated" },
+            Reconnect = ct => { entered.SetResult(); return journal.Task.WaitAsync(ct); }
+        };
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new Profile(), new NoRemoteReader()),
+            authorization, reader);
+        var owner = new PreviewSessionOwner(new("viewer"), Guid.NewGuid());
+        var id = (await store.StartAsync(document.Id, 7, f.Selection, owner)).State!.SessionId;
+        Assert.Equal("OK", (await store.ExecuteAsync(document.Id, id, owner,
+            new(Guid.NewGuid(), 0, PreviewSessionOperation.Interact, [new(f.Node, "Click")]))).Code);
+        var advance = new PreviewSessionCommand(Guid.NewGuid(), 1, PreviewSessionOperation.AdvanceRevision, Revision: 8);
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.ExecuteAsync(document.Id, id,
+            owner with { Scope = Guid.NewGuid() }, advance)).Code);
+        var advancing = store.ExecuteAsync(document.Id, id, owner, advance);
+        await entered.Task;
+        var action = new PreviewSessionCommand(Guid.NewGuid(), 1, PreviewSessionOperation.Interact, [new(f.OverlayNode, "Click")]);
+        var concurrent = store.ExecuteAsync(document.Id, id, owner, action);
+        Assert.False(concurrent.IsCompleted);
+        journal.SetResult(new("EVENTS", 8, [new(document.Id, 8, Guid.NewGuid(), "editor", "rename-document", new DocumentRenamed("Updated"))]));
+
+        var advanced = await advancing;
+        var state = advanced.State!;
+        Assert.Equal("OK", advanced.Code);
+        Assert.Equal(2, state.Version);
+        Assert.Equal(id, state.SessionId);
+        Assert.Equal(8, state.Preview.Revision);
+        Assert.Equal(f.Other, state.Preview.Session.Selection.ScreenId);
+        Assert.Equal(f.Dataset, state.Preview.Session.Selection.DatasetId);
+        Assert.Equal(f.Overlay, Assert.Single(state.Preview.Session.Overlays));
+        Assert.Equal("retained", state.Preview.Session.Values[f.Child]);
+        Assert.True(state.Preview.Session.CanGoBack);
+        Assert.Equal("PREVIEW_VERSION_CONFLICT", (await concurrent).Code);
+        Assert.Same(advanced, await store.ExecuteAsync(document.Id, id, owner, advance));
+        Assert.Equal("PREVIEW_OPERATION_CONFLICT", (await store.ExecuteAsync(document.Id, id, owner, advance with { Revision = 9 })).Code);
+
+        var interacted = await store.ExecuteAsync(document.Id, id, owner, action with { ExpectedVersion = 2 });
+        Assert.Equal("OK", interacted.Code);
+        Assert.Empty(interacted.State!.Preview.Session.Overlays);
+        Assert.Equal(8, interacted.State.Preview.Revision);
+        var restored = await store.ExecuteAsync(document.Id, id, owner, new(Guid.NewGuid(), 3, PreviewSessionOperation.Back));
+        Assert.Equal(f.Overlay, Assert.Single(restored.State!.Preview.Session.Overlays));
+        restored = await store.ExecuteAsync(document.Id, id, owner, new(Guid.NewGuid(), 4, PreviewSessionOperation.Back));
+        Assert.Equal(f.Selection, restored.State!.Preview.Session.Selection);
+        Assert.Equal(2, reader.Reads);
+    }
+
+    [Fact]
+    public async Task CancellingRevisionProofLeavesThePreviousSessionAvailable()
+    {
+        var f = new Fixture();
+        var authorization = new Authorization();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waiting = new TaskCompletionSource<DocumentReconnectResult>();
+        var reader = new Reader(f.Document)
+        {
+            NextDocument = f.Document with { Name = "Updated" },
+            Reconnect = ct => { entered.SetResult(); return waiting.Task.WaitAsync(ct); }
+        };
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new Profile(), new NoRemoteReader()),
+            authorization, reader);
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var original = (await store.StartAsync(f.Document.Id, 7, f.Selection, owner)).State!;
+        var advance = new PreviewSessionCommand(Guid.NewGuid(), original.Version, PreviewSessionOperation.AdvanceRevision, Revision: 8);
+        using var cancellation = new CancellationTokenSource();
+        var advancing = store.ExecuteAsync(f.Document.Id, original.SessionId, owner, advance, cancellation.Token);
+        await entered.Task;
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => advancing);
+        Assert.Same(original, (await store.GetAsync(f.Document.Id, original.SessionId, owner)).State);
+
+        reader.Reconnect = _ => Task.FromResult(new DocumentReconnectResult("EVENTS", 8,
+            [new(f.Document.Id, 8, Guid.NewGuid(), "editor", "rename-document", new DocumentRenamed("Updated"))]));
+        var retried = await store.ExecuteAsync(f.Document.Id, original.SessionId, owner, advance);
+        Assert.Equal(8, retried.State!.Preview.Revision);
+        Assert.Equal(1, retried.State.Version);
+    }
+
+    [Theory]
+    [InlineData("history-gap")]
+    [InlineData("historical-screen")]
+    [InlineData("dataset")]
+    [InlineData("component")]
+    public async Task RevisionWithoutProofClosesTheSession(string conflict)
+    {
+        var f = new Fixture();
+        var document = f.Document with { Scenarios = [
+            f.Scenario(f.Screen, f.Node, PreviewEvent.Click, new Navigate(f.Other))
+        ] };
+        var change = new CommittedDocumentEvent(document.Id, 8, Guid.NewGuid(), "editor", conflict,
+            conflict switch
+            {
+                "dataset" => new DatasetFixtureReplaced(f.Dataset, "[1]"),
+                "component" => new NodeNameSet(Guid.NewGuid(), "Component source"),
+                _ => new NodeDeleted(f.Child)
+            });
+        if (conflict is "historical-screen" or "component") change = change with { AffectedScreenIds = [f.Screen] };
+        var authorization = new Authorization();
+        var reader = new Reader(document)
+        {
+            Reconnect = _ => Task.FromResult(new DocumentReconnectResult("EVENTS", 8, conflict == "history-gap" ? [] : [change]))
+        };
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new Profile(), new NoRemoteReader()),
+            authorization, reader);
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var id = (await store.StartAsync(document.Id, 7, f.Selection, owner)).State!.SessionId;
+        Assert.Equal("OK", (await store.ExecuteAsync(document.Id, id, owner,
+            new(Guid.NewGuid(), 0, PreviewSessionOperation.Interact, [new(f.Node, "Click")]))).Code);
+        Assert.Equal("PREVIEW_REVISION_CONFLICT", (await store.ExecuteAsync(document.Id, id, owner,
+            new(Guid.NewGuid(), 1, PreviewSessionOperation.AdvanceRevision, Revision: 8))).Code);
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(document.Id, id, owner)).Code);
+        Assert.Equal(1, reader.Reads);
+    }
+
     private sealed class ManualPreviewClock : TimeProvider
     {
         private DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -151,7 +286,7 @@ public sealed class DocumentPreviewTests
         var reader = new Reader(f.Document);
         var clock = new ManualPreviewClock();
         using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new Profile(), new NoRemoteReader()),
-            authorization, clock, TimeSpan.FromMinutes(5));
+            authorization, reader, clock, TimeSpan.FromMinutes(5));
         var owner = new PreviewSessionOwner(new("viewer"));
         var ids = new List<Guid>();
         for (var index = 0; index < 5; index++)
@@ -177,7 +312,7 @@ public sealed class DocumentPreviewTests
         ] };
         var authorization = new Authorization();
         var reader = new Reader(document);
-        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new Profile(), new NoRemoteReader()), authorization);
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new Profile(), new NoRemoteReader()), authorization, reader);
         var owner = new PreviewSessionOwner(new("viewer"));
         var started = await store.StartAsync(document.Id, 7, f.Selection, owner);
         Assert.Equal("OK", started.Code);

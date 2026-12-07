@@ -49,7 +49,7 @@ function View({state,pageSize,search,select,load,move,moveUsage,resetKey}:{state
 }
 export function createComponentsModel(){return createViewModel(View);}
 export function createComponents({model,request,pageSize,getContext}:{model:ReturnType<typeof createComponentsModel>;request:ApiClient;pageSize:number;getContext():Context}) {
-  let state=initial(),generation=0,query='',resetKey=0;
+  let state=initial(),generation=0,query='',resetKey=0,activeLoads=0;
   let readController:AbortController|null=null;
   function render(patch:Partial<State>={}) {
     state={...state,...patch};
@@ -61,11 +61,15 @@ export function createComponents({model,request,pageSize,getContext}:{model:Retu
   }
   function reset(){readController?.abort();readController=null;generation++;query='';resetKey++;state=initial();render();}
   async function load():Promise<void> {
+    activeLoads++;
+    try { await loadPage(); } finally { activeLoads--; }
+  }
+  async function loadPage():Promise<void> {
     readController?.abort();const controller=new AbortController();readController=controller;
-    const {documentId:doc,revision,catalogRevision}=getContext();
+    const {documentId:doc,revision}=getContext();
     if(!doc||revision===null||!Number.isSafeInteger(revision))return;
     const current=++generation,offset=state.offset;
-    const valid=()=>{const ctx=getContext();return !controller.signal.aborted&&current===generation&&doc===ctx.documentId&&catalogRevision===ctx.catalogRevision;};
+    const valid=()=>{const ctx=getContext();return !controller.signal.aborted&&current===generation&&doc===ctx.documentId&&revision===ctx.revision;};
     const base='/api/v1/documents/'+encodeURIComponent(doc)+'/components';
     render({status:'Загрузка компонентов…',error:'',retry:false,items:[],detailVisible:false,total:0,usageTotal:0});
     try {
@@ -88,5 +92,6 @@ export function createComponents({model,request,pageSize,getContext}:{model:Retu
       render({component,detailTitle:component.name,usages:usages.items,usageTotal:usages.total,usageStatus:'Использований: '+usages.total+' · ревизия '+revision});
     }catch(error){if(active()&&!aborted(error))render({detailTitle:'Компонент недоступен',usageStatus:'',usageError:errorMessage(error),usageRetry:true});}
   }
-  render();return {reset,load};
+  function refresh(){if(state.selection||activeLoads)void load();}
+  render();return {reset,load,refresh};
 }

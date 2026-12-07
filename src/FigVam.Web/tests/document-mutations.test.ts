@@ -1,0 +1,59 @@
+import { describe, expect, it, vi } from 'vitest';
+import { ApiError, type ApiClient } from '../src/api/api-client';
+import { createSessionLifecycle } from '../src/core/session';
+import { createApplicationShellState } from '../src/app/application-shell-state';
+import { createDeletionViewModel, createDocumentShellModel } from '../src/app/document-shell-state';
+import { createDocumentMutations } from '../src/app/document-mutations';
+import { createDocumentWorkspace } from '../src/app/document-workspace';
+
+function fixture(send: (options: RequestInit) => Promise<unknown>) {
+  const sessionState = createSessionLifecycle(), shellState = createApplicationShellState();
+  const documentShell = createDocumentShellModel(), deletionView = createDeletionViewModel();
+  const subscription = { start: vi.fn(), stop: vi.fn() };
+  const workspace = createDocumentWorkspace(sessionState, vi.fn(), subscription);
+  workspace.transition('doc'); workspace.revisions.confirmCatalog(7); workspace.markReady();
+  shellState.patch({ view: 'editor' }); documentShell.patch({ role: 'Owner', title: 'Document' });
+  const request: ApiClient = Object.assign(async (_path: string, options?: RequestInit) => send(options!), { readPng: vi.fn() });
+  const loadList = vi.fn(async () => { workspace.transition(null); shellState.patch({ view: 'documents', catalog: { count: 0, index: 0, canGoBack: false, canGoForward: false } }); });
+  const openDocument = vi.fn(async (id: string) => { workspace.transition(id); });
+  const mutations = createDocumentMutations({ sessionState, shellState, documentShell, deletionView, request,
+    getDocumentId: () => workspace.documentId, getRevision: () => workspace.revisions.revision,
+    loadList, openDocument, refresh: vi.fn(), message: vi.fn(), setRetry: vi.fn(), navigateHome: vi.fn(), confirmDeletion: () => true });
+  return { mutations, workspace, subscription, deletionView, loadList, openDocument };
+}
+function confirmation(options: RequestInit) {
+  const body = JSON.parse(String(options.body)) as { commandId: string };
+  return { status: 'ACCEPTED', documentId: 'doc', commandId: body.commandId, revision: 8,
+    pageId: null, screenId: null, nodeId: null, versionId: null, affectedIds: [] };
+}
+
+describe('open document deletion', () => {
+  it('keeps the subscription on rejection and closes it after confirmation', async () => {
+    const send = vi.fn().mockRejectedValueOnce(new ApiError(400, {})).mockImplementationOnce(async (options: RequestInit) => confirmation(options));
+    const f = fixture(send);
+    f.mutations.deleteDocument();
+    await vi.waitFor(() => expect(f.deletionView.getSnapshot().status).toBe('idle'));
+    expect(f.workspace.phase).toBe('Ready'); expect(f.subscription.stop).not.toHaveBeenCalled();
+    f.mutations.deleteDocument();
+    await vi.waitFor(() => expect(f.workspace.phase).toBe('Closed'));
+    expect(f.subscription.start).toHaveBeenCalledOnce(); expect(f.subscription.stop).toHaveBeenCalledOnce();
+  });
+  it('retries an uncertain deletion with the original command and closes on confirmation', async () => {
+    const send = vi.fn().mockRejectedValueOnce(new Error('offline')).mockImplementationOnce(async (options: RequestInit) => confirmation(options));
+    const f = fixture(send);
+    f.mutations.deleteDocument();
+    await vi.waitFor(() => expect(f.deletionView.getSnapshot().status).toBe('uncertain'));
+    expect(f.subscription.stop).not.toHaveBeenCalled();
+    f.mutations.retryDeletion();
+    await vi.waitFor(() => expect(f.workspace.phase).toBe('Closed'));
+    expect(send.mock.calls[0]?.[0].body).toBe(send.mock.calls[1]?.[0].body);
+    expect(f.subscription.stop).toHaveBeenCalledOnce();
+  });
+  it.each([403, 404, 409])('handles deletion failure %i through workspace navigation', async status => {
+    const f = fixture(async () => { throw new ApiError(status, {}); });
+    f.mutations.deleteDocument();
+    await vi.waitFor(() => expect(status === 409 ? f.openDocument : f.loadList).toHaveBeenCalledOnce());
+    expect(f.subscription.stop).toHaveBeenCalledOnce();
+    expect(f.workspace.documentId).toBe(status === 409 ? 'doc' : null);
+  });
+});

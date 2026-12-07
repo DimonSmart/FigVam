@@ -10,10 +10,10 @@ public sealed record PreviewSessionOwner(DocumentActor Actor, Guid? Scope = null
 public sealed record PreviewSessionSnapshot(Guid SessionId, long Version, DocumentPreview Preview,
     IReadOnlyList<ControlPartStateOverride> PartStates);
 
-public enum PreviewSessionOperation { Interact, Back, Reset, Restart, Presentation }
+public enum PreviewSessionOperation { Interact, Back, Reset, Restart, Presentation, AdvanceRevision }
 
 public sealed record PreviewSessionCommand(Guid OperationId, long ExpectedVersion, PreviewSessionOperation Operation,
-    IReadOnlyList<ControlInteraction>? Interactions = null, PreviewPresentation? Presentation = null);
+    IReadOnlyList<ControlInteraction>? Interactions = null, PreviewPresentation? Presentation = null, long? Revision = null);
 
 public sealed record PreviewPresentation(FigVam.Domain.Tokens.TokenTheme Theme, PreviewViewport Viewport);
 
@@ -33,6 +33,7 @@ public sealed class PreviewSessionStore : IDisposable
     private const int MaxValueBytes = 64 * 1024;
     private readonly IDocumentPreviewFactory factory;
     private readonly IDocumentAuthorization authorization;
+    private readonly IDocumentReconnectReader revisions;
     private readonly TimeProvider clock;
     private readonly TimeSpan idleTimeout;
     private readonly ITimer timer;
@@ -49,11 +50,12 @@ public sealed class PreviewSessionStore : IDisposable
         public PreviewSessionStoreResult? LastResult { get; set; }
     }
 
-    public PreviewSessionStore(IDocumentPreviewFactory factory, IDocumentAuthorization authorization,
+    public PreviewSessionStore(IDocumentPreviewFactory factory, IDocumentAuthorization authorization, IDocumentReconnectReader revisions,
         TimeProvider? clock = null, TimeSpan? idleTimeout = null)
     {
         this.factory = factory;
         this.authorization = authorization;
+        this.revisions = revisions;
         this.clock = clock ?? TimeProvider.System;
         this.idleTimeout = idleTimeout ?? TimeSpan.FromMinutes(10);
         timer = this.clock.CreateTimer(_ => Sweep(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
@@ -83,14 +85,14 @@ public sealed class PreviewSessionStore : IDisposable
 
     public Task<PreviewSessionStoreResult> GetAsync(Guid documentId, Guid sessionId, PreviewSessionOwner owner,
         CancellationToken ct = default)
-        => AccessAsync(documentId, sessionId, owner, e => new("OK", e.State), ct);
+        => AccessAsync(documentId, sessionId, owner, e => ValueTask.FromResult(new PreviewSessionStoreResult("OK", e.State)), ct);
 
     public Task<PreviewSessionStoreResult> CloseAsync(Guid documentId, Guid sessionId, PreviewSessionOwner owner,
         CancellationToken ct = default)
         => AccessAsync(documentId, sessionId, owner, e =>
         {
             lock (sync) entries.Remove(sessionId);
-            return new("OK");
+            return ValueTask.FromResult(new PreviewSessionStoreResult("OK"));
         }, ct);
 
     public async Task<PreviewSessionStoreResult> ExecuteAsync(Guid documentId, Guid sessionId,
@@ -102,6 +104,7 @@ public sealed class PreviewSessionStore : IDisposable
                 command.Interactions.Any(i => i is null || i.NodeId == Guid.Empty || string.IsNullOrEmpty(i.Event) ||
                     i.Event.Length > 32 || i.Value?.Length > 4096 || i.Role?.Length > 32 || i.TabId == Guid.Empty)) ||
             command.Operation != PreviewSessionOperation.Interact && command.Interactions is { Count: > 0 } ||
+            (command.Operation == PreviewSessionOperation.AdvanceRevision) != (command.Revision is not null) || command.Revision < 0 ||
             (command.Operation == PreviewSessionOperation.Presentation) != (command.Presentation is not null))
             return new("INVALID_PREVIEW_REQUEST");
 
@@ -112,7 +115,7 @@ public sealed class PreviewSessionStore : IDisposable
 
         // Detach caller-owned collections, including the idempotency fingerprint.
         command = command with { Interactions = command.Interactions?.ToArray() };
-        return await AccessAsync(documentId, sessionId, owner, entry =>
+        return await AccessAsync(documentId, sessionId, owner, async entry =>
         {
             if (entry.LastCommand is { } previous && previous.OperationId == command.OperationId)
                 return SameCommand(previous, command) ? entry.LastResult! : new("PREVIEW_OPERATION_CONFLICT", entry.State);
@@ -123,7 +126,19 @@ public sealed class PreviewSessionStore : IDisposable
             var preview = original.Preview;
             var partStates = original.PartStates;
             var steps = new List<PreviewInteractionStep>();
-            if (command.Operation == PreviewSessionOperation.Interact)
+            if (command.Revision is long revision)
+            {
+                if (revision <= preview.Revision) return new("PREVIEW_REVISION_CONFLICT");
+                var advanced = await AdvanceAsync(preview, revision, owner.Actor, ct);
+                ct.ThrowIfCancellationRequested();
+                if (advanced.Preview is null)
+                {
+                    lock (sync) entries.Remove(sessionId);
+                    return new(advanced.Code);
+                }
+                preview = advanced.Preview;
+            }
+            else if (command.Operation == PreviewSessionOperation.Interact)
             {
                 foreach (var interaction in command.Interactions!)
                 {
@@ -174,8 +189,43 @@ public sealed class PreviewSessionStore : IDisposable
         }, ct);
     }
 
+    private async Task<DocumentPreviewResult> AdvanceAsync(DocumentPreview previous, long revision, DocumentActor actor,
+        CancellationToken ct)
+    {
+        var changes = await revisions.ReadAsync(previous.DocumentId, previous.Revision, actor, ct);
+        if (changes.Code == "FORBIDDEN") return new("FORBIDDEN");
+        if (changes.Code != "EVENTS" || changes.Revision is not long latest || latest < revision || changes.Events is not { } events)
+            return new("PREVIEW_REVISION_CONFLICT");
+
+        var screens = previous.Session.DependentScreenIds();
+        var confirmedRevision = previous.Revision;
+        foreach (var change in events)
+        {
+            if (confirmedRevision == revision) break;
+            ct.ThrowIfCancellationRequested();
+            if (change.DocumentId != previous.DocumentId || change.Revision != confirmedRevision + 1 ||
+                !IsIndependent(change, screens)) return new("PREVIEW_REVISION_CONFLICT");
+            confirmedRevision = change.Revision;
+        }
+        if (confirmedRevision != revision) return new("PREVIEW_REVISION_CONFLICT");
+
+        var replacement = await factory.CreateAsync(previous.DocumentId, revision, previous.Session.InitialSelection(), actor, ct);
+        if (replacement.Preview is not { } preview) return new(replacement.Code);
+        if (preview.DocumentId != previous.DocumentId || preview.Revision != revision) return new("PREVIEW_REVISION_CONFLICT");
+        if (preview.Data.DocumentBytes > MaxDocumentBytes) return new("PREVIEW_SESSION_MEMORY_LIMIT");
+        return new("OK", preview with { Session = previous.Session.WithRevisionDefinition(preview.Session) });
+    }
+
+    private static bool IsIndependent(CommittedDocumentEvent change, IReadOnlySet<Guid> screens) => change.Payload switch
+    {
+        DocumentRenamed or PageRenamed or ScreenRenamed or VersionSaved or PageAdded or ScreenAdded or DatasetAdded => true,
+        ScreenResized resized => !screens.Contains(resized.ScreenId),
+        ScreenVariantChanged variant => !screens.Contains(variant.ScreenId),
+        _ => change.AffectedScreenIds is { } affected && !affected.Any(screens.Contains)
+    };
+
     private async Task<PreviewSessionStoreResult> AccessAsync(Guid documentId, Guid id, PreviewSessionOwner owner,
-        Func<Entry, PreviewSessionStoreResult> operation, CancellationToken ct)
+        Func<Entry, ValueTask<PreviewSessionStoreResult>> operation, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(owner.Actor.Id) ||
             !await authorization.CanReadAsync(owner.Actor, documentId, ct)) return new("FORBIDDEN");
@@ -202,7 +252,7 @@ public sealed class PreviewSessionStore : IDisposable
                     return new("PREVIEW_SESSION_NOT_FOUND");
                 entry.LastAccess = clock.GetUtcNow();
             }
-            var result = operation(entry);
+            var result = await operation(entry);
             if (!await authorization.CanReadAsync(owner.Actor, documentId, ct))
             {
                 lock (sync) entries.Remove(id);
@@ -216,6 +266,7 @@ public sealed class PreviewSessionStore : IDisposable
 
     private static bool SameCommand(PreviewSessionCommand first, PreviewSessionCommand second) =>
         first.ExpectedVersion == second.ExpectedVersion && first.Operation == second.Operation && first.Presentation == second.Presentation &&
+        first.Revision == second.Revision &&
         (first.Interactions ?? []).SequenceEqual(second.Interactions ?? []);
 
     private static long ValueBytes(PreviewSession session) =>

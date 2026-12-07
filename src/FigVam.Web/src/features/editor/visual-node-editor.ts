@@ -15,17 +15,17 @@ import type { CanvasModel, CanvasNode, CanvasKind, NodeProperties, PropertyDefin
 import type { NodePropertyValue, ResolvableValue, Theme } from '../../core/tokens/token-model';
 import type { RawValue, PropertyModel, ControlDefinition } from '../../ui/property-control-contract';
 
-interface Context {documentId:string|null;documentRole:string|null;revision:number|null;screen:string|null;variantId:string|null;selection?:{id:string;name?:string|null;kind:string}|null;selectedIds?:readonly string[];navigationEpoch:number;token:string|null;theme:Theme}
+interface Context {documentId:string|null;documentRole:string|null;revision:number|null;screen:string|null;variantId:string|null;selection?:{id:string;name?:string|null;kind:string}|null;selectedIds?:readonly string[];selectionIntent:number;navigationEpoch:number;token:string|null;theme:Theme}
 interface Target extends Context {documentId:string;screen:string;revision:number;nodeId:string}
 interface Model extends PropertyModel {nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind & {kind:string}>;overridden?:ReadonlyMap<string,ReadonlySet<string>>}
-interface Selection {nodeId:string;previousId?:string;nodeIds?:string[]}
-interface Options {models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup?():boolean;refreshDocument(revision:number,isCurrent:()=>boolean,reveal:string[],selection?:Selection,resourcesChanged?:boolean):Promise<boolean>;closeInaccessibleDocument(status:number):void;stopLive():void;startLive():void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void;removeSelection?():void;openTemplate?(rootId:string):void}
+interface CommandSelection {intent:number;nodeIds:readonly string[]}
+interface Options {models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup?():boolean;synchronize(revision:number,isCurrent:()=>boolean):Promise<boolean>;selectCommandResult(nodeIds:readonly string[]):void;closeInaccessibleDocument(status:number):void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void;removeSelection?():void;openTemplate?(rootId:string):void}
 interface Draft {values:Map<string,RawValue>;error:string;status:string;coordinateParentId?:string}
 interface Palette extends Draft {kind:string;parent:string|null|undefined;selectionId?:string;uploadStatus?:string;uploadError?:string}
 interface Field extends ValueField {baseline:RawValue;signature:string;valueSignature?:string;hasValue?:boolean;lastRaw?:RawValue}
 interface EditValue {raw:RawValue;value:NodePropertyValue}
 interface Automatic {target:Target;fields:Map<string,EditValue>;due:number;rejected:boolean}
-interface Operation {key:string;command:Command|'component-authoring';state:'ready'|'pending'|'uncertain'|'sync';mutation?:DocumentCommandOperation;draft:Draft;documentId:string;screen:string;selectionId?:string;body:Body & {commandId:string};auto?:boolean;sent:Map<string,EditValue>;canvas?:boolean;settlePreview?:((confirmed:boolean)=>void)|null}
+interface Operation {key:string;command:Command|'component-authoring';state:'ready'|'pending'|'uncertain'|'sync';mutation?:DocumentCommandOperation;draft:Draft;documentId:string;screen:string;selection?:CommandSelection;body:Body & {commandId:string};auto?:boolean;sent:Map<string,EditValue>;canvas?:boolean;settlePreview?:((confirmed:boolean)=>void)|null}
 const retryable=(op:Operation|undefined)=>op?.state==='uncertain'||op?.state==='sync';
 interface Upload {documentId:string;assetId:string;mutation:AssetUploadOperation;draft:Palette;state:'ready'|'pending'|'uncertain'|'sync';controller?:AbortController}
 interface GeometryCommand {nodeId:string;expectedParentId:string;expectedRevision:number;properties:NodeProperties}
@@ -46,7 +46,7 @@ const scopeKey = (context:Context) => context.documentId && context.screen && Nu
   `${context.documentId}:${context.screen}` : null;
 
 export function createVisualNodeEditor({
-  models, request, getContext, readModel, getCanvasModel,refreshDocument, closeInaccessibleDocument, stopLive, startLive, previewProperties = () => {}, onDrawingToolsChanged = () => {}, removeSelection, openTemplate
+  models, request, getContext, readModel, getCanvasModel, synchronize, selectCommandResult, closeInaccessibleDocument, previewProperties = () => {}, onDrawingToolsChanged = () => {}, removeSelection, openTemplate
 }:Options) {
   let assetFile:File|null=null,fileReset=0,optionalOpen=false,optionalHidden=true,addDisabled=true,paletteBlocked=true;
   function resetAssetFile(){assetFile=null;fileReset++;}
@@ -99,9 +99,10 @@ export function createVisualNodeEditor({
   function planApply() {
     clearTimeout(applyTimer);
     const current = getContext();
+    if (!current.documentId || !canEdit(current.documentRole)) return;
     const ready = [...automatic.entries()].filter(([state, entry]) =>
       entry.fields.size && Number.isFinite(entry.due) && !entry.rejected && entry.target.token === current.token &&
-      (entry.target.documentId !== current.documentId || canEdit(current.documentRole)) &&
+      entry.target.documentId === current.documentId &&
       ![...operations.values()].some(op => op.documentId === entry.target.documentId));
     if (!ready.length) return;
     applyTimer = setTimeout(pumpApply, Math.max(0, Math.min(...ready.map(([, entry]) => entry.due)) - Date.now()));
@@ -109,11 +110,12 @@ export function createVisualNodeEditor({
 
   function pumpApply() {
     const current = getContext();
+    if (!current.documentId || !canEdit(current.documentRole)) return;
     for (const [state, entry] of automatic) {
       const target = entry.target;
       if (!entry.fields.size || entry.rejected || entry.due > Date.now() || target.token !== current.token ||
           [...operations.values()].some(op => op.documentId === target.documentId)) continue;
-      if (current.documentId === target.documentId && !canEdit(current.documentRole)) continue;
+      if (current.documentId !== target.documentId) continue;
       const sent = new Map(entry.fields);
       const properties = Object.fromEntries([...sent].map(([name, item]) => [name, item.value]));
       if(['gridRow','gridColumn','gridRowSpan','gridColumnSpan'].some(name=>Object.hasOwn(properties,name))){
@@ -122,7 +124,7 @@ export function createVisualNodeEditor({
           entry.rejected=true;state.error='Недопустимая область Grid или устаревшая геометрия.';updateControls();continue;
         }
       }
-      const expectedRevision = current.documentId === target.documentId && Number.isSafeInteger(current.revision)
+      const expectedRevision = Number.isSafeInteger(current.revision)
         ? current.revision : target.revision;
       const body = target.variantId
         ? { screenId: target.screen, variantId: target.variantId, nodeId: target.nodeId, expectedRevision, properties }
@@ -130,7 +132,7 @@ export function createVisualNodeEditor({
       const key=scopeKey(target);if(!key)continue;
       const op:Operation= { key, command: target.variantId ? 'set-screen-variant-properties' : 'set-node-properties',
         state: 'ready', draft: state, documentId: target.documentId, screen: target.screen,
-        selectionId: target.nodeId, body: { commandId: crypto.randomUUID(), ...body }, auto: true, sent };
+        body: { commandId: crypto.randomUUID(), ...body }, auto: true, sent };
       operations.set(key, op);
       send(op);
     }
@@ -179,6 +181,8 @@ export function createVisualNodeEditor({
       resolvedModelKey = null;
       paletteFields = new Map(); paletteOptionalFields = new Map(); inspectorFields = new Map();
       paletteControlKey = inspectorControlKey = null;
+      commonFields = [];
+      commonKey = '';
     }
     if (!key) return;
     // A new pinned snapshot is loaded without blanking the existing inspector.
@@ -504,7 +508,7 @@ export function createVisualNodeEditor({
       node, nodes:model.nodes, properties:model.kinds.get(node.kind)?.properties??{}, tokens:model.tokens, assets:model.assets,styles:model.styles,
       documentId:context.documentId,revision:context.revision,request,blocked:blocked||inheritedLock(model,node.id),
       apply:operations=>editBatch(operations,context.revision!),
-      submit:mutation=>{if([...automatic.values()].some(e=>e.fields.size))return false;return begin('component-authoring',{nodeId:node!.id,expectedRevision:context.revision},inspector,null,mutation);}
+      submit:mutation=>{if([...automatic.values()].some(entry=>entry.target.documentId===context.documentId&&entry.fields.size))return false;return begin('component-authoring',{nodeId:node!.id,expectedRevision:context.revision},inspector,null,mutation);}
     }:undefined;
     models.inspectorPanel.publish({tabInspector,controlTemplateInspector,componentSource,hidden:!scopeKey(context)||!context.selection,formHidden:!node||!model?.kinds.has(node.kind)||(context.selectedIds?.length??0)>1,blocked,resetHidden:!editable||!inspector?.values.size,
       Fields:models.inspector.Component,submit:()=>finishApply(inspector),reset:resetInspector,loadRetryHidden:!loadError,loadRetry:retryLoad,
@@ -571,7 +575,7 @@ export function createVisualNodeEditor({
     try {
       const result=await op.mutation.execute({request,isCurrent:current,signal:op.controller.signal,
         validate:ack=>{if(!ack.affectedIds.includes(op.assetId))throw new TypeError('Некорректное подтверждение загрузки');},
-        synchronize:ack=>refreshDocument(ack.revision,current,[],undefined,true)});
+        synchronize:ack=>synchronize(ack.revision,current)});
       if(uploads.get(op.documentId)!==op)return;
       if(result.kind==='confirmed'&&result.synchronization==='synced'){
         uploads.delete(op.documentId);
@@ -652,8 +656,17 @@ export function createVisualNodeEditor({
     if(!state||!key||!current.documentId||!current.screen||scopeKey(context)!==key || context.revision !== current.revision ||
       context.selection?.id !== current.selection?.id || operations.has(key) ||
       resolvedModelKey !== modelKey) return false;
+    const group = body.operations?.find(item => item.action === 'group' || item.action === 'duplicate-group');
+    const ungroup = body.operations?.find(item => item.action === 'ungroup');
+    let nodeIds = command === 'add-node' ? [body.nodeId] : group ? [group.nodeId] : [];
+    if (ungroup) {
+      const drawing = getCanvasModel();
+      if (drawing?.screen === current.screen && drawing.revision === current.revision)
+        nodeIds = drawing.orderedNodes.filter(item => item.parentId === ungroup.nodeId).map(item => item.id);
+    }
     const op:Operation={key,command,mutation,state:'ready',draft:state,documentId:current.documentId,screen:current.screen,sent:new Map(),
-      selectionId: current.selection?.id, body: { commandId: mutation?.commandId??crypto.randomUUID(), ...body },
+      selection: nodeIds.length ? { intent: current.selectionIntent, nodeIds } : undefined,
+      body: { commandId: mutation?.commandId??crypto.randomUUID(), ...body },
       canvas: Boolean(canvas), settlePreview: canvas };
     operations.set(key, op);
     send(op);
@@ -662,18 +675,16 @@ export function createVisualNodeEditor({
 
   async function send(op:Operation) {
     const { token, navigationEpoch } = getContext(), adding = op.command === 'add-node';
+    const visible = (view: Context) => view.documentId === op.documentId && view.navigationEpoch === navigationEpoch && view.token === token;
     const current = () => {
       const view = getContext();
       return operations.get(op.key) === op && view.token === token &&
-        (op.auto || scopeKey(view) === op.key && view.navigationEpoch === navigationEpoch);
+        (op.auto || visible(view) && canEdit(view.documentRole));
     };
     if(op.state==='pending')return;
     op.state = 'pending';
     op.draft.error = op.draft.status = '';
     updateControls();
-    // Selection-changing commands still need their command-specific reveal/selection transaction.
-    const pauseLive = !['set-node-property','set-node-properties','remove-node-properties','set-screen-variant-properties','remove-screen-variant-override'].includes(op.command);
-    if (pauseLive && getContext().documentId === op.documentId) stopLive();
     let confirmed = false;
     try {
       if(!op.mutation){
@@ -683,18 +694,10 @@ export function createVisualNodeEditor({
       const outcome=await op.mutation.execute({request,isCurrent:current,
         validate:ack=>{if(op.command==='component-authoring')return;if(op.command==='edit-nodes' ? ack.revision!==Number(op.body.expectedRevision)+1 : ack.nodeId!==op.body.nodeId)throw new TypeError('Некорректное подтверждение элемента');},
         synchronize:async ack=>{
-          const group=op.command==='edit-nodes'?op.body.operations?.find(item=>item.action==='group'||item.action==='duplicate-group'):undefined;
-          const ungroup=op.command==='edit-nodes'?op.body.operations?.find(item=>item.action==='ungroup'):undefined;
-          const children=ungroup?getCanvasModel()?.orderedNodes.filter(n=>n.parentId===ungroup.nodeId).map(n=>n.id)??[]:[];
-          const parentId=adding?op.body.parentId:group?.parentId??ungroup?.parentId;
-          const reveal=parentId&&parentId!==op.screen?[parentId]:[];
-          const lastChild=children.at(-1);
-          const selection=adding||group?{nodeId:group?.nodeId??op.body.nodeId,previousId:op.selectionId}:lastChild?{nodeId:lastChild,nodeIds:children,previousId:op.selectionId}:undefined;
           const view=getContext();
-          const activeDocument=view.documentId===op.documentId&&canEdit(view.documentRole);
-          const activeSync=()=>current()&&getContext().documentId===op.documentId&&getContext().navigationEpoch===view.navigationEpoch;
-          const resourcesChanged=op.command==="component-authoring"||adding&&op.body.kind==="TabControl"||op.body.operations?.some(item=>item.action==="add"&&item.kind==="TabControl")===true;
-          return !op.auto||activeDocument?refreshDocument(ack.revision,op.auto?activeSync:current,reveal,selection,resourcesChanged):true;
+          const activeDocument=visible(view)&&canEdit(view.documentRole);
+          const activeSync=()=>current()&&visible(getContext());
+          return !op.auto||activeDocument?synchronize(ack.revision,op.auto?activeSync:current):true;
         }});
       if(operations.get(op.key)!==op)return;
       if(outcome.kind==='rejected'||outcome.kind==='conflict')throw outcome.error;
@@ -702,8 +705,11 @@ export function createVisualNodeEditor({
       confirmed=true;
       if(outcome.synchronization!=='synced'){op.state='sync';return;}
       const result=outcome.confirmation;
+      const selection = current() ? op.selection : undefined;
       operations.delete(op.key);
-      confirmed = true;
+      const view = getContext();
+      if (selection && view.screen === op.screen && view.selectionIntent === selection.intent)
+        selectCommandResult(selection.nodeIds);
       if (op.command === 'remove-node-properties' || op.command === 'remove-screen-variant-override') {
         const removed=Array.isArray(op.body.properties)?op.body.properties:op.body.property?[op.body.property]:[];
         for(const property of removed)op.draft.values.delete(property);
@@ -715,7 +721,7 @@ export function createVisualNodeEditor({
         }
         if (!op.draft.values.has('x') && !op.draft.values.has('y')) op.draft.coordinateParentId = undefined;
         if (entry) {
-          previewProperties(entry.target, Object.fromEntries([...entry.fields].map(([key, item]) => [key, item.value])));
+          if (visible(view)) previewProperties(entry.target, Object.fromEntries([...entry.fields].map(([key, item]) => [key, item.value])));
           entry.target.revision = result.revision;
         }
         if (!op.draft.values.size) automatic.delete(op.draft);
@@ -724,25 +730,24 @@ export function createVisualNodeEditor({
         op.draft.coordinateParentId = undefined;
       }
       op.draft.status = adding ? 'Элемент добавлен.' : op.canvas ? 'Геометрия сохранена.' : 'Свойства сохранены.';
-      if (scopeKey(getContext()) === op.key && (!op.auto || resolvedModelKey === modelKey)) render();
+      if (visible(view) && scopeKey(view) === op.key && (!op.auto || resolvedModelKey === modelKey)) render();
     } catch (error) {
       if (!(error instanceof ApiError) || classifyCommandFailure(error,current())==='uncertain') op.state = 'uncertain';
       else {
         operations.delete(op.key);
         if (error.code === 'DOCUMENT_NOT_FOUND') {
-          if(getContext().documentId===op.documentId && getContext().token===token && getContext().navigationEpoch===navigationEpoch)closeInaccessibleDocument(error.status);
+          if(visible(getContext()))closeInaccessibleDocument(error.status);
           return;
         }
         const property = error.property ? `${propertyLabel(error.property)} · ` : '';
         op.draft.error = property + (error.detail || error.message);
         if (op.auto && automatic.has(op.draft)) {
-          const entry=automatic.get(op.draft);if(entry){entry.rejected=true;previewProperties(entry.target,{});}
+          const entry=automatic.get(op.draft);if(entry){entry.rejected=true;if(visible(getContext()))previewProperties(entry.target,{});}
         }
       }
     } finally {
       op.settlePreview?.(confirmed);
       op.settlePreview = null;
-      if(pauseLive && getContext().token===token && getContext().documentId===op.documentId)startLive();
       refresh();
       planApply();
     }
@@ -833,7 +838,7 @@ export function createVisualNodeEditor({
 
   function editBatch(operations:NodeEdit[], expectedRevision:number, settle:(confirmed:boolean)=>void=()=>{}) {
     const current=getContext(),key=scopeKey(current);
-    if(!key||!canEdit(current.documentRole)||current.revision!==expectedRevision||operations.length===0||operations.length>128||!current.screen||[...automatic.values()].some(entry=>entry.fields.size>0)||uploads.has(current.documentId??''))return false;
+    if(!key||!canEdit(current.documentRole)||current.revision!==expectedRevision||operations.length===0||operations.length>128||!current.screen||[...automatic.values()].some(entry=>entry.target.documentId===current.documentId&&entry.fields.size>0)||uploads.has(current.documentId??''))return false;
     if(!canvasDrafts.has(key))canvasDrafts.set(key,draft());
     return begin('edit-nodes',{nodeId:current.selection?.id??current.screen,expectedRevision,operations},canvasDrafts.get(key),settle);
   }
@@ -842,10 +847,24 @@ export function createVisualNodeEditor({
     refresh, editGeometry, editBatch, addFromToolbar,
     get editPending() { return operations.has(scopeKey(getContext())??''); },
     clearDocument(id:string) {
+      clearTimeout(applyTimer);
+      applyTimer = undefined;
+      resetAssetFile();
+      if (context.documentId === id) {
+        model = null; modelKey = modelScope = resolvedModelKey = null; loadedKey = undefined;
+        palette = undefined; inspector = undefined; node = undefined;
+        paletteFields.clear(); paletteOptionalFields.clear(); inspectorFields.clear();
+        paletteControlKey = inspectorControlKey = null; commonFields = []; commonKey = '';
+        optionalOpen = false; optionalHidden = true;
+      }
+      for (const op of operations.values()) if (op.documentId === id) op.settlePreview = null;
       for(const [state,entry] of automatic)if(entry.target.documentId===id)automatic.delete(state);
       for(const map of [operations,paletteDrafts,inspectorDrafts,canvasDrafts])for(const key of map.keys())if(key.startsWith(id+':'))map.delete(key);
-      uploads.get(id)?.controller?.abort();uploads.delete(id);planApply();
+      uploads.get(id)?.controller?.abort();uploads.delete(id);
+      if(groupClipboard?.documentId===id)groupClipboard=null;
+      if(appearanceClipboard?.documentId===id)appearanceClipboard=null;
+      planApply();
     },
-    clear() { clearTimeout(applyTimer); automatic.clear(); operations.clear(); for(const upload of uploads.values())upload.controller?.abort(); uploads.clear(); paletteDrafts.clear(); inspectorDrafts.clear(); canvasDrafts.clear(); }
+    clear() { clearTimeout(applyTimer); automatic.clear(); operations.clear(); for(const upload of uploads.values())upload.controller?.abort(); uploads.clear(); paletteDrafts.clear(); inspectorDrafts.clear(); canvasDrafts.clear(); groupClipboard=null; appearanceClipboard=null; }
   };
 }

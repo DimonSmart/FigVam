@@ -21,9 +21,11 @@ public sealed class PreviewInteractionBenchmark(ITestOutputHelper output)
         public ValueTask<bool> CanEditAsync(DocumentActor actor, Guid id, CancellationToken ct) => ValueTask.FromResult(false);
         public ValueTask<bool> CanDeleteAsync(DocumentActor actor, Guid id, CancellationToken ct) => ValueTask.FromResult(false);
     }
-    private sealed class Reader(DocumentStructure document) : IDocumentStateReader
+    private sealed class Reader(DocumentStructure document) : IDocumentStateReader, IDocumentReconnectReader
     {
         public long Reads { get; private set; }
+        public Task<DocumentReconnectResult> ReadAsync(Guid id, long revision, DocumentActor actor, CancellationToken ct)
+            => throw new InvalidOperationException("Pinned preview interactions must not read the revision journal.");
         public Task<DocumentStateReadResult> ReadAsync(Guid id, long? revision, CancellationToken ct)
         {
             Reads++;
@@ -88,7 +90,7 @@ public sealed class PreviewInteractionBenchmark(ITestOutputHelper output)
 #if PREVIEW_BASELINE
         var triggers = new List<PreviewTrigger>();
 #else
-        using var store = new PreviewSessionStore(factory, authorization);
+        using var store = new PreviewSessionStore(factory, authorization, reader);
         var owner = new PreviewSessionOwner(actor);
         var started = await store.StartAsync(document.Id, 7, selection, owner);
         Assert.Equal("OK", started.Code);

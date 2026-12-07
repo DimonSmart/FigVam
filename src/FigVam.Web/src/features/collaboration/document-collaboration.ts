@@ -27,8 +27,9 @@ export function createDocumentCollaboration({
 }: CollaborationOptions) {
   let liveController: AbortController | null = null;
   function stop() {
-    liveController?.abort();
+    const controller = liveController;
     liveController = null;
+    controller?.abort();
     onConnectionStatus('');
   }
 
@@ -87,7 +88,9 @@ export function createDocumentCollaboration({
       if (pending.length >= 128) await flushChanges();
     }
     while (active()) {
+      let body: ReadableStream<Uint8Array> | null = null;
       let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+      const cancelReader = () => { void reader?.cancel().catch(() => {}); };
       try {
         pending.length = 0;
         onRecovering?.();
@@ -106,19 +109,21 @@ export function createDocumentCollaboration({
         const response = await fetch(`${base}/events?lastSeenRevision=${workspace.revision}`, {
           signal, cache: 'no-store', credentials: auth.credentialsMode(), redirect: 'error', headers: auth.authHeaders(workspace.token ?? '')
         });
+        body = response.body;
         if (!active()) return;
         if (response.status === 401) { onUnauthorized(); return; }
         if (!response.ok) { throw new ApiError(response.status, {}); }
         if (!response.headers.get('content-type')?.startsWith('text/event-stream')) throw new Error('Некорректный поток');
-        if (!response.body) throw new Error('Пустой поток');
-        reader = response.body.getReader();
+        if (!body) throw new Error('Пустой поток');
+        reader = body.getReader();
+        signal.addEventListener('abort', cancelReader, { once: true });
         const decoder = new TextDecoder(); let buffer = '';
         onConnected?.();
         onConnectionStatus('Подключено · изменения участников получаются автоматически.');
         delay = 1000;
         while (active()) {
           const chunk = await reader.read();
-          if (chunk.done) break;
+          if (!active() || chunk.done) break;
           buffer += decoder.decode(chunk.value, { stream: true });
           buffer = buffer.replace(/\r\n/g, '\n');
           let boundary;
@@ -134,11 +139,18 @@ export function createDocumentCollaboration({
         if (error instanceof ApiError && error.status === 429) delay = 30000;
         console.warn('FigVam synchronization: reconnect after stream failure', error instanceof Error ? error.message : 'unknown failure');
       } finally {
-        if (reader) await reader.cancel().catch(() => {});
+        if (reader) {
+          signal.removeEventListener('abort', cancelReader);
+          cancelReader();
+          reader.releaseLock();
+        } else {
+          void body?.cancel().catch(() => {});
+        }
       }
       if (!active()) return;
       onRecovering?.();
       onConnectionStatus('Связь прервана · повторное подключение автоматически. Показана последняя полученная ревизия.');
+      if (!active()) return;
       await new Promise<void>(resolve => {
         const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); };
         const timer = setTimeout(done, delay); signal.addEventListener('abort', done, { once: true });

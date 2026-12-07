@@ -55,6 +55,7 @@ export function createPresence({auth,models,element,getContext,toViewportPoint,i
     const active=()=>{const ctx=getContext();return controller===operation&&!operation.signal.aborted&&ctx.documentId===documentId&&ctx.token===token&&ctx.navigationEpoch===navigationEpoch&&isEditorVisible();};
     const path='/api/v1/documents/'+encodeURIComponent(documentId)+'/presence';
     async function exchange(method:'GET'|'PUT',body?:unknown):Promise<unknown>{
+      if(!active())throw new DOMException('Cancelled','AbortError');
       const response=await fetch(path,{method,signal:AbortSignal.any([operation.signal,AbortSignal.timeout(5000)]),cache:'no-store',credentials:auth.credentialsMode(),redirect:'error',headers:{...auth.authHeaders(requestToken,method),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
       if(!active())throw new DOMException('Cancelled','AbortError');
       if(!response.ok)throw new ApiError(response.status,{});

@@ -72,6 +72,7 @@ export function createDocumentHistory({models,request,pageSize,refreshPages,work
   const versionOperations=new Map<string,SaveOperation>(),restoreOperations=new Map<string,RestoreOperation>(),historyActions=new Map<string,HistoryOperation>();
   let visible=false;
   let state=initial(),draft='',generation=0,controller:AbortController|null=null,cursors:(number|null)[]=[null];
+  let versionRefresh: {revision:number; result:Promise<boolean>} | undefined;
   const canEdit=()=>['Owner','Editor'].includes(workspace.documentRole??'');
   const get=<T,>(map:Map<string,T>):T|undefined=>workspace.documentId?map.get(workspace.documentId):undefined;
   const active=(id:string,token:string|null,epoch:number)=>workspace.documentId===id&&workspace.token===token&&workspace.navigationEpoch===epoch;
@@ -98,7 +99,10 @@ export function createDocumentHistory({models,request,pageSize,refreshPages,work
     op.state='pending';op.error='';renderForm();
     const result=await op.mutation.execute({request,isCurrent:current,
       validate:ack=>{if(!ack.versionId)throw new TypeError('Отсутствует идентификатор версии');},
-      synchronize:async ack=>{op.versionId=ack.versionId??undefined;return await refreshPages(ack.revision)&&await loadVersions();}});
+      synchronize:async ack=>{
+        op.versionId=ack.versionId??undefined;
+        return await refreshPages(ack.revision)&&current()&&await refreshVersions(ack.revision);
+      }});
     if(result.kind==='confirmed')op.versionId=result.confirmation.versionId??undefined;
     updateOperation(op,result);
     if(get(versionOperations)===op&&workspace.isEditorVisible()){
@@ -143,7 +147,14 @@ export function createDocumentHistory({models,request,pageSize,refreshPages,work
     event.preventDefault();beginAction(action);
   },{signal:lifetime.signal});
   function reset(){
-    controller?.abort();controller=null;generation++;visible=false;cursors=[null];state=initial();draft='';renderForm();renderList();renderAction();
+    controller?.abort();controller=null;versionRefresh=undefined;generation++;visible=false;cursors=[null];state=initial();draft='';renderForm();renderList();renderAction();
+  }
+  function refreshVersions(revision:number):Promise<boolean>{
+    if(versionRefresh&&versionRefresh.revision>=revision)return versionRefresh.result;
+    const result=loadVersions();
+    versionRefresh={revision,result};
+    void result.then(loaded=>{if(!loaded&&versionRefresh?.result===result)versionRefresh=undefined;});
+    return result;
   }
   async function loadVersions(index=0,cursor:number|null=null){
     const id=workspace.documentId,token=workspace.token,epoch=workspace.navigationEpoch;if(!id||!token)return false;
@@ -201,5 +212,5 @@ export function createDocumentHistory({models,request,pageSize,refreshPages,work
     if(active(id,token,epoch)){renderForm();renderList();}
     return loaded;
   }
-  renderForm();renderList();return {reset,refreshVersions:()=>loadVersions(),clearCommands,discardDocument(doc:string){versionOperations.delete(doc);restoreOperations.delete(doc);historyActions.delete(doc);},prepare,load,dispose(){lifetime.abort();controller?.abort();clearCommands();}};
+  renderForm();renderList();return {reset,refreshVersions,clearCommands,discardDocument(doc:string){versionOperations.delete(doc);restoreOperations.delete(doc);historyActions.delete(doc);},prepare,load,dispose(){lifetime.abort();controller?.abort();clearCommands();}};
 }

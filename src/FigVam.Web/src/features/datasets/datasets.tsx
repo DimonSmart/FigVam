@@ -71,9 +71,9 @@ export function createDatasets({model,request,getContext,pageSize,startRequest,s
   function reset(){readController?.abort();readController=null;generation++;selectionEpoch++;state={...initial(),formKey:state.formKey+1};render();}
   async function load():Promise<void>{
     readController?.abort();const controller=new AbortController();readController=controller;
-    const {documentId:doc,revision,catalogRevision}=getContext(),current=++generation;
+    const {documentId:doc,revision}=getContext(),current=++generation;
     if(!doc||revision===null||!Number.isSafeInteger(revision))return;
-    const valid=()=>!controller.signal.aborted&&current===generation&&doc===getContext().documentId&&catalogRevision===getContext().catalogRevision;
+    const valid=()=>!controller.signal.aborted&&current===generation&&doc===getContext().documentId;
     const base='/api/v1/documents/'+encodeURIComponent(doc)+'/datasets';
     render({status:'Загрузка датасетов…',error:'',retry:false,items:[],detail:null});
     try{
@@ -101,8 +101,11 @@ export function createDatasets({model,request,getContext,pageSize,startRequest,s
     try{
       const result=await op.mutation.execute({request,isCurrent:active,synchronize:async confirmation=>{
         const {signal,current}=startRequest();
-        if(selectionEpoch===op.selectionEpoch)state.selection=op.selection;
+        const selectionChanged=selectionEpoch===op.selectionEpoch&&state.selection!==op.selection;
+        if(selectionChanged)state.selection=op.selection;
+        const previousRead=generation;
         const refreshed=await synchronizeConfirmation(signal, confirmation.revision, active);
+        if(active()&&!signal.aborted&&refreshed===true&&selectionChanged&&generation===previousRead)void load();
         return active()&&current===getContext().generation&&!signal.aborted&&refreshed===true&&(getContext().revision??-1)>=confirmation.revision;
       }});
       if(operations.get(doc)!==op)return;

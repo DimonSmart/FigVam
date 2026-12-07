@@ -18,30 +18,33 @@ describe('page commands', () => {
 
 describe('page mutation controller',()=>{
   function setup(){
-    const ctx={documentId:'doc',revision:6,navigationEpoch:1,sessionEpoch:1,page:'p',screen:'s',canEdit:true};
+    const ctx={documentId:'doc',revision:6,navigationEpoch:1,sessionEpoch:1,selectionIntent:0,canEdit:true};
     let retry:(()=>Promise<unknown>)|null=null;
     const send=vi.fn(async (_path:string,options?:RequestInit)=>{
       const body=JSON.parse(String(options?.body));
       return {status:'ACCEPTED',documentId:'doc',commandId:body.commandId,revision:7,pageId:null,screenId:null,nodeId:null,versionId:null,affectedIds:[]};
     });
     const request=Object.assign(send,{readPng:vi.fn(async()=>new Blob())});
-    const refresh=vi.fn<()=>Promise<true|undefined>>(async()=>{ctx.revision=7;return true;});
+    const synchronize=vi.fn<()=>Promise<true|undefined>>(async()=>{ctx.revision=7;return true;});
+    const refresh=vi.fn<()=>Promise<true|undefined>>(async()=>true);
     const select=vi.fn(),setBusy=vi.fn(),message=vi.fn();
-    const commands=createPageCommands({request,context:()=>({...ctx}),stopLive:vi.fn(),startLive:vi.fn(),setBusy,message,select,refresh,setRetry:value=>{retry=value;}});
-    return {ctx,commands,send,refresh,select,setBusy,message,retry:async()=>{await retry?.();}};
+    const commands=createPageCommands({request,context:()=>({...ctx}),setBusy,message,select,refresh,synchronize,setRetry:value=>{retry=value;}});
+    return {ctx,commands,send,synchronize,select,setBusy,message,retry:async()=>{await retry?.();}};
   }
   it('retries only synchronization after a confirmed write',async()=>{
-    const f=setup();f.refresh.mockRejectedValueOnce(new Error('refresh failed'));
-    await f.commands.start('rename-page',{pageId:'p',name:'Renamed'});
+    const f=setup();f.synchronize.mockRejectedValueOnce(new Error('refresh failed'));
+    await f.commands.start('add-page',{pageId:'new'},{page:'new'});
     expect(f.send).toHaveBeenCalledTimes(1);
+    expect(f.select).not.toHaveBeenCalled();
     await f.retry();
     expect(f.send).toHaveBeenCalledTimes(1);
-    expect(f.refresh).toHaveBeenCalledTimes(2);
+    expect(f.synchronize).toHaveBeenCalledTimes(2);
+    expect(f.select).toHaveBeenCalledExactlyOnceWith({page:'new'});
     expect(f.setBusy).toHaveBeenLastCalledWith(false);
   });
   it('settles a preview only after confirmed synchronization',async()=>{
-    const f=setup(),settled=vi.fn();f.refresh.mockRejectedValueOnce(new Error('refresh failed'));
-    await f.commands.start('rename-page',{pageId:'p',name:'Renamed'},undefined,undefined,undefined,settled);
+    const f=setup(),settled=vi.fn();f.synchronize.mockRejectedValueOnce(new Error('refresh failed'));
+    await f.commands.start('rename-page',{pageId:'p',name:'Renamed'},undefined,undefined,settled);
     expect(settled).not.toHaveBeenCalled();
     await f.retry();
     expect(settled).toHaveBeenCalledTimes(1);
@@ -61,10 +64,21 @@ describe('page mutation controller',()=>{
       await new Promise<void>(resolve=>{finish=resolve;});
       return {status:'ACCEPTED',documentId:'doc',commandId:JSON.parse(String(options?.body)).commandId,revision:7,pageId:null,screenId:null,nodeId:null,versionId:null,affectedIds:[]};
     });
-    const work=f.commands.start('add-screen',{pageId:'p',screenId:'new',dimensions:{width:100,height:100}},undefined,'new');
+    const work=f.commands.start('add-screen',{pageId:'p',screenId:'new',dimensions:{width:100,height:100}},{page:'p',screen:'new'});
     f.ctx.documentId='other';f.ctx.navigationEpoch++;
     finish();await work;
-    expect(f.select).not.toHaveBeenCalled();expect(f.refresh).not.toHaveBeenCalled();
+    expect(f.select).not.toHaveBeenCalled();expect(f.synchronize).not.toHaveBeenCalled();
     expect(f.setBusy).not.toHaveBeenLastCalledWith(false);
+  });
+  it('keeps a later navigation choice made while applying the confirmation', async () => {
+    const f=setup();
+    f.synchronize.mockImplementationOnce(async () => {
+      f.ctx.selectionIntent++;
+      f.ctx.revision=7;
+      return true;
+    });
+    await f.commands.start('duplicate-screen',{screenId:'s',newScreenId:'copy',expectedRevision:6},{page:'p',screen:'copy'});
+    expect(f.select).not.toHaveBeenCalled();
+    expect(f.message).toHaveBeenLastCalledWith('Изменения подтверждены в общем черновике.');
   });
 });

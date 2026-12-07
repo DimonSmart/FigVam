@@ -10,7 +10,7 @@ const geometry = (x,y,width,height) => ({ x:number(x), y:number(y), width:number
 const output = process.env.FIGVAM_BENCH_OUTPUT;
 if (!output) throw new Error('Set FIGVAM_BENCH_OUTPUT to an absolute output directory');
 
-test('compare browser editor on a deterministic document', async ({ page, request }, info) => {
+test('compare browser editor on a deterministic document', async ({ page, request, server }, info) => {
   test.setTimeout(300000);
   const size = 100;
   const documentId=id(1), pageId=id(2), screen=id(3), target=id(4), base='/api/v1/documents/'+documentId;
@@ -24,7 +24,10 @@ test('compare browser editor on a deterministic document', async ({ page, reques
   await post('/api/v1/documents',{documentId,name:'Frontend benchmark'});
   await command('add-page',{pageId});
   await command('add-screen',{pageId,screenId:screen,dimensions:{width:800,height:600}});
-  await command('add-node',{nodeId:target,parentId:screen,kind:'Button',properties:{...geometry(40,40,160,48),text:{type:'string',value:'Edit me'}}});
+  const themeColor=id(203);
+  const color=(red,green,blue)=>({expression:'literal',value:{type:'color',red,green,blue,alpha:255}});
+  await command('add-token',{tokenId:themeColor,name:'Benchmark theme color',type:0,values:{Light:color(211,239,224),Dark:color(18,60,72)}});
+  await command('add-node',{nodeId:target,parentId:screen,kind:'Button',properties:{...geometry(40,40,160,48),text:{type:'string',value:'Edit me'},backgroundColor:{type:'token',tokenId:themeColor}}});
   for(let i=0;i<size;i++) await command('add-node',{nodeId:id(10+i),parentId:screen,kind:'Text',
     properties:{...geometry(20+(i%10)*76,130+Math.floor(i/10)*38,70,28),text:{type:'string',value:'Item '+i}}});
 
@@ -35,11 +38,18 @@ test('compare browser editor on a deterministic document', async ({ page, reques
   await command('upsert-style',{expectedRevision:tokenAck.revision,style:{id:styleId,name:'Benchmark text style',type:0,fields:{typography:{type:'token',tokenId:typographyId}}}});
   await command('create-scenario',{scenario:{id:id(202),screenId:screen,nodeId:target,event:0,actions:[{type:'resetPreview'}]}});
 
+  // Measure on a fresh process using the persisted fixture and its normal write budget.
+  await server.restart();
+  const rateLimited = [];
+  page.on('response', response => {
+    if (response.status() === 429) rateLimited.push(`${response.request().method()} ${response.url()}`);
+  });
+
   await page.setViewportSize({width:1800,height:1100});
   const times={};
   async function time(name, action) {const start=performance.now();await action();times[name]=performance.now()-start;}
   await time('initialLoadMs',async()=>{
-    await page.goto('/documents/'+documentId);
+    await page.goto(server.url+'/documents/'+documentId);
     await expect(page.getByLabel('Bearer-токен',{exact:true})).toBeVisible();
   });
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
@@ -101,13 +111,18 @@ test('compare browser editor on a deterministic document', async ({ page, reques
   await expect(page.locator('#preview-viewport [data-visual-node]')).toHaveCount(size+1);
   await expect(page.locator('#preview-render-status')).toHaveText('');
   await page.screenshot({path:path.join(output,'preview-'+info.repeatEachIndex+'.png'),animations:'disabled'});
-  const lightScreen=await page.locator('#preview-viewport .preview-screen').elementHandle();
-  expect(lightScreen).not.toBeNull();
-  await page.getByRole('group',{name:'Тема',exact:true}).getByRole('button',{name:'Тёмная тема'}).click();
-  await page.waitForFunction(screen=>!screen.isConnected,lightScreen);
+  const themes=page.getByRole('group',{name:'Тема',exact:true});
+  const light=themes.getByRole('button',{name:'Светлая тема',exact:true});
+  const dark=themes.getByRole('button',{name:'Тёмная тема',exact:true});
+  const previewTarget=page.locator('#preview-viewport [data-visual-node="'+target+'"] > .visual-surface');
+  await expect(light).toHaveAttribute('aria-pressed','true');
+  await expect(previewTarget).toHaveCSS('background-color','rgb(211, 239, 224)');
+  await dark.click();
+  await expect(dark).toHaveAttribute('aria-pressed','true');
+  await expect(light).toHaveAttribute('aria-pressed','false');
+  await expect(previewTarget).toHaveCSS('background-color','rgb(18, 60, 72)');
   await expect(page.locator('#preview-viewport [data-visual-node]')).toHaveCount(size+1);
   await expect(page.locator('#preview-render-status')).toHaveText('');
-  await lightScreen.dispose();
   await page.screenshot({path:path.join(output,'preview-dark-'+info.repeatEachIndex+'.png'),animations:'disabled'});
   await page.getByRole('button',{name:'Вернуться в Design'}).click();
   // Capture chrome states only after their model-driven surfaces are visible.
@@ -156,8 +171,12 @@ test('compare browser editor on a deterministic document', async ({ page, reques
       await expect(page.locator('#connection-status')).toContainText('Подключено',{timeout:15000});
       await page.locator('[data-visual-node="'+target+'"] .visual-surface').click();
       await expect(page.locator('#visual-property-text')).toBeVisible();
-      await page.locator('#visual-property-text').fill('Edited again '+i);
-      await expect(page.locator('#visual-inspector-status')).toHaveText('Свойства сохранены.');
+      const edited='Edited again '+i;
+      const saved=page.waitForResponse(response=>response.url().endsWith('/commands/set-node-properties') && response.request().method()==='POST' && response.request().postDataJSON().properties?.text?.value===edited);
+      await page.locator('#visual-property-text').fill(edited);
+      const response=await saved;
+      expect(response.ok(),await response.text()).toBeTruthy();
+      await expect(page.locator('[data-visual-node="'+target+'"] .visual-surface')).toHaveText(edited);
     }
   });
   await cdp.send('HeapProfiler.collectGarbage');
@@ -191,5 +210,6 @@ test('compare browser editor on a deterministic document', async ({ page, reques
     await cdp.send('HeapProfiler.takeHeapSnapshot');
   }
   await cdp.detach();
+  expect(rateLimited, 'Unexpected HTTP 429 responses during the browser benchmark').toEqual([]);
   fs.writeFileSync(path.join(output,'metrics-'+info.repeatEachIndex+'.json'),JSON.stringify(times,null,2));
 });

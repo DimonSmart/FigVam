@@ -50,6 +50,22 @@ describe('screen model cache', () => {
     expect(cache.getModel('b', 'Light')).toBeUndefined();
   });
 
+  it('retains an independent screen through consecutive changes and invalidates it when affected', () => {
+    const cache = new ScreenModelCache<{ revision: number; layout: object }>();
+    const a = source('a'), b = source('b'), layout = {};
+    cache.setNodes('a', a);
+    cache.setModel('a', 'tabs', a, { revision: 1, layout }, 100);
+    cache.setNodes('b', b);
+    for (const revision of [2, 3])
+      cache.advanceRevision(new Set(['b']), model => ({ ...model, revision }));
+    expect(cache.getNodes('a')).toBe(a);
+    expect(cache.getModel('a', 'tabs')).toEqual({ revision: 3, layout });
+    expect(cache.getModel('a', 'tabs')?.layout).toBe(layout);
+    cache.advanceRevision(new Set(['a']), model => ({ ...model, revision: 4 }));
+    expect(cache.getNodes('a')).toBeUndefined();
+    expect(cache.getModel('a', 'tabs')).toBeUndefined();
+  });
+
   it('bounds total estimated weight and leaves large screens usable without caching their model', () => {
     const cache = new ScreenModelCache<string>(8, 1024);
     const a = source('a'), b = source('b');

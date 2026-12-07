@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ApiClient } from '../src/api/api-client';
 import { createComponents, createComponentsModel } from '../src/features/components/components';
 import { createDatasets, createDatasetsModel } from '../src/features/datasets/datasets';
+import { createStyles, createStyleModels } from '../src/features/styles/styles';
 
 const context=()=>({documentId:'doc',documentRole:'Owner',revision:1,catalogRevision:1,token:'session',generation:1,navigationEpoch:1});
 function datasetDependencies(){
@@ -14,6 +15,69 @@ function client(fn:(...args:Parameters<ApiClient>)=>Promise<unknown>):ApiClient{
   return Object.assign(fn,{readPng:async()=>new Blob()});
 }
 describe('independent panel lifetimes',()=>{
+  it('reloads only the selected style usages when node references change',async()=>{
+    const ctx=context(),models=createStyleModels();
+    const panel=vi.spyOn(models.panel,'publish'),usage=vi.spyOn(models.usage,'publish');
+    let pendingSignal:AbortSignal|null|undefined,finish!:()=>void;
+    const request=client(async(path,_options,signal)=>{
+      const revision=Number(new URL(path,'http://localhost').searchParams.get('revision'));
+      if(revision===1){
+        pendingSignal=signal;
+        await new Promise<void>(resolve=>{finish=resolve;});
+      }
+      return {revision,offset:0,total:1,items:[{kind:'nodeProperty',ownerId:`node-${revision}`}]};
+    });
+    const styles=createStyles({models,request,getContext:()=>ctx,getTokens:()=>[],selectLayer:vi.fn(),
+      startRequest:datasetDependencies().startRequest,readPages:vi.fn()});
+    const catalog=[{id:'style',name:'Style',type:0,fields:{},basedOnStyleId:null}];
+    styles.apply(catalog);
+    panel.mock.lastCall?.[0]?.select('style');
+    ctx.revision=2;
+    styles.apply(catalog,true);
+    expect(pendingSignal?.aborted).toBe(true);
+    finish();
+    await vi.waitFor(()=>expect(usage.mock.lastCall?.[0]?.usages).toEqual([expect.objectContaining({ownerId:'node-2'})]));
+  });
+  it('refreshes component usages at the current revision, preserving selection and pagination',async()=>{
+    const ctx={...context()},model=createComponentsModel(),publish=vi.spyOn(model,'publish');
+    const paths:string[]=[];
+    const request=client(async path=>{
+      paths.push(path);
+      if(path.includes('/usages?'))return {items:[{nodeId:`node-${ctx.revision}`}],total:20};
+      if(path.includes('/components/chosen?'))return {component:{id:'chosen',name:'Chosen',description:'',parameters:[],slots:[],variants:[]}};
+      return {items:[{id:'chosen',name:'Chosen'}],total:1};
+    });
+    const components=createComponents({model,request,pageSize:10,getContext:()=>ctx});
+    await components.load();
+    publish.mock.lastCall?.[0]?.select('chosen');
+    await vi.waitFor(()=>expect(publish.mock.lastCall?.[0]?.state.usages).toEqual(['Узел node-1']));
+    publish.mock.lastCall?.[0]?.moveUsage(1);
+    await vi.waitFor(()=>expect(paths.some(path=>path.includes('/usages?')&&path.includes('offset=10'))).toBe(true));
+    ctx.revision=2;
+    components.refresh();
+    await vi.waitFor(()=>expect(publish.mock.lastCall?.[0]?.state).toMatchObject({selection:'chosen',usageOffset:10,usages:['Узел node-2']}));
+    expect(paths.some(path=>path.includes('/usages?')&&path.includes('revision=2')&&path.includes('offset=10'))).toBe(true);
+  });
+  it('discards component reads after revision, selection, or document changes',async()=>{
+    const ctx={...context()},model=createComponentsModel(),publish=vi.spyOn(model,'publish');
+    let finish:((value:unknown)=>void)|undefined;
+    const request=client(async path=>{
+      if(path.includes('/usages?'))return new Promise(resolve=>{finish=resolve;});
+      if(path.includes('/components/chosen?'))return {component:{id:'chosen',name:'Chosen',description:'',parameters:[],slots:[],variants:[]}};
+      return {items:[{id:'chosen',name:'Chosen'}],total:1};
+    });
+    const components=createComponents({model,request,pageSize:10,getContext:()=>ctx});
+    for(const change of [()=>{ctx.revision++;},()=>{publish.mock.lastCall?.[0]?.search('');},()=>{ctx.documentId='other';components.reset();}]){
+      components.reset();
+      await components.load();
+      publish.mock.lastCall?.[0]?.select('chosen');
+      await vi.waitFor(()=>expect(finish).toBeTypeOf('function'));
+      const resolve=finish; finish=undefined;
+      change(); resolve?.({items:[{nodeId:'stale'}],total:1});
+      await new Promise(resolve=>setTimeout(resolve,0));
+      expect(publish.mock.lastCall?.[0]?.state.usages).not.toContain('Узел stale');
+    }
+  });
   it('cancels only superseded panel reads, and aborts both on document reset',async()=>{
     const reads:{path:string;signal:AbortSignal|null|undefined;finish:(value:unknown)=>void}[]=[];
     const request=client((path,_options,signal)=>new Promise(resolve=>reads.push({path,signal,finish:resolve})));

@@ -61,28 +61,103 @@ public sealed class DocumentChangeImpactTests
                 [new(source, moved ? [] : [node], new(100, 100)), new(target, moved ? [node] : [], new(100, 100))],
                 [new(node, "Button", [])]), moved ? 2 : 1));
         var change = new CommittedDocumentEvent(documentId, 2, Guid.NewGuid(), "actor", "MOVE_NODE", new NodeMoved(node, target, 0));
-        var events = DocumentChangeImpact.Annotate([change], State(true), State(false));
-        Assert.Equal(new[] { source, target }.Order(), events[0].AffectedScreenIds!);
+        var result = new DocumentChangeImpact.RevisionImpact(State(true)).Annotate(change, new(State(false)));
+        Assert.Equal(new[] { source, target }.Order(), result.AffectedScreenIds!);
     }
 
-    [Fact]
-    public void AStructuralChangePreventsUsingFinalParentIndexForEarlierEvents()
+    [Theory]
+    [InlineData("ADD_NODE", false)]
+    [InlineData("DELETE_NODE", false)]
+    [InlineData("MOVE_NODE", false)]
+    [InlineData("DELETE_NODE", true)]
+    [InlineData("MOVE_NODE", true)]
+    public void StructuralChangesFollowComponentAndTemplateConsumers(string type, bool atomic)
+    {
+        var documentId = Guid.NewGuid();
+        var source = Guid.NewGuid();
+        var destination = Guid.NewGuid();
+        var middle = Guid.NewGuid();
+        var target = Guid.NewGuid();
+        var independent = Guid.NewGuid();
+        var root = Guid.NewGuid();
+        var leaf = Guid.NewGuid();
+        var control = Guid.NewGuid();
+        var anchor = Guid.NewGuid();
+        var independentRoot = Guid.NewGuid();
+        var templateId = Guid.NewGuid();
+        var componentId = Guid.NewGuid();
+        var independentComponent = Guid.NewGuid();
+        var template = new ControlTemplateUse(new(templateId, new Dictionary<Guid, string>(), []),
+            new Dictionary<Guid, ComponentValue>());
+        static ComponentInstance Instance(Guid node, Guid definition) => new(node, definition, null,
+            new Dictionary<Guid, ComponentValue>(), new Dictionary<Guid, IReadOnlyList<Guid>>());
+        var document = new DocumentStructure(documentId, [new(Guid.NewGuid(), [source, destination, middle, target, independent])],
+            [new(source, [root], new(100, 100)), new(destination, [], new(100, 100)),
+                new(middle, [control], new(100, 100)), new(target, [anchor], new(100, 100)), new(independent, [independentRoot], new(100, 100))],
+            [new(root, "Frame", []), new NodeStructure(control, "Button", [])
+                { ControlTemplate = new(template, new Dictionary<string, ControlTemplateUse>()) }, new(anchor, "Button", []),
+                new(independentRoot, "Text", [])])
+        {
+            ComponentDefinitions = [new(templateId, "Template", "", root, [], [], []), new(componentId, "Component", "", control, [], [], []),
+                new(independentComponent, "Independent", "", independentRoot, [], [], [])],
+            ComponentInstances = [Instance(anchor, componentId)]
+        };
+        var withInstance = DocumentStructureEditor.InsertComponentInstance(document, root, 0,
+            new(leaf, "Text", []), Instance(leaf, independentComponent));
+        var withLeaf = DocumentStructureEditor.AddNode(document, root, leaf, "Text");
+        var (before, after, payload) = type switch
+        {
+            "ADD_NODE" => (document, withLeaf, (DocumentEvent)new NodeAdded(root, leaf, "Text")),
+            "DELETE_NODE" => (withInstance, DocumentStructureEditor.DeleteNode(withInstance, leaf), new NodeDeleted(leaf)),
+            _ => (withLeaf, DocumentStructureEditor.MoveNode(withLeaf, leaf, destination, 0), new NodeMoved(leaf, destination, 0))
+        };
+        var change = new CommittedDocumentEvent(documentId, 2, Guid.NewGuid(), "actor",
+            atomic ? "EXECUTE_BATCH" : type, atomic ? new BatchApplied(DocumentPatch.Between(before, after)) : payload);
+        var result = new DocumentChangeImpact.RevisionImpact(new("OK", new(after, 2)))
+            .Annotate(change, new(new("OK", new(before, 1))));
+        Guid[] expected = type == "MOVE_NODE" ? [source, destination, middle, target] : [source, middle, target];
+        Assert.Equal(expected.Order(), result.AffectedScreenIds!);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AddingFirstTabControlRequiresBroadRefreshForNewCatalogs(bool atomic)
+    {
+        var screen = Guid.NewGuid();
+        var node = Guid.NewGuid();
+        var before = new DocumentStructure(Guid.NewGuid(), [new(Guid.NewGuid(), [screen])], [new(screen, [], new(100, 100))], []);
+        var after = DocumentStructureEditor.AddNode(before, screen, node, "TabControl");
+        var change = new CommittedDocumentEvent(before.Id, 2, Guid.NewGuid(), "actor",
+            atomic ? "EXECUTE_BATCH" : "ADD_NODE",
+            atomic ? new BatchApplied(DocumentPatch.Between(before, after)) : new NodeAdded(screen, node, "TabControl"));
+
+        var result = new DocumentChangeImpact.RevisionImpact(new("OK", new(after, 2)))
+            .Annotate(change, new(new("OK", new(before, 1))));
+        Assert.Null(result.AffectedScreenIds);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStructuralChangePreventsUsingFinalParentIndexForEarlierEvents(bool atomic)
     {
         var documentId = Guid.NewGuid();
         var page = Guid.NewGuid();
         var before = Guid.NewGuid();
         var after = Guid.NewGuid();
         var node = Guid.NewGuid();
-        var state = new DocumentStateReadResult("OK", new DocumentState(
-            new DocumentStructure(documentId, [new(page, [before, after])],
-                [new(before, [], new(100, 100)), new(after, [node], new(100, 100))],
-                [new(node, "Button", [])]), 3));
+        var oldDocument = new DocumentStructure(documentId, [new(page, [before, after])],
+            [new(before, [node], new(100, 100)), new(after, [], new(100, 100))], [new(node, "Button", [])]);
+        var document = DocumentStructureEditor.MoveNode(oldDocument, node, after, 0);
+        var state = new DocumentStateReadResult("OK", new DocumentState(document, 3));
         CommittedDocumentEvent Event(long revision, string type, DocumentEvent payload) =>
             new(documentId, revision, Guid.NewGuid(), "actor", type, payload);
         var change = new NodePropertySet(node, "text", new NodeStringValue("changed"));
         var events = DocumentChangeImpact.Annotate([
             Event(1, "SET_NODE_PROPERTY", change),
-            Event(2, "MOVE_NODE", new NodeMoved(node, after, 0)),
+            atomic ? Event(2, "UNDO", new HistoryCompensated(Guid.NewGuid(), false, DocumentPatch.Between(oldDocument, document)))
+                : Event(2, "MOVE_NODE", new NodeMoved(node, after, 0)),
             Event(3, "SET_NODE_PROPERTY", change),
         ], state);
         Assert.Null(events[0].AffectedScreenIds);

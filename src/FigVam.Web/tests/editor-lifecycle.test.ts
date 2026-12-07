@@ -5,7 +5,7 @@ import { isValidBearerToken } from '../src/features/home/session-authentication'
 import { createSessionLifecycle } from '../src/core/session';
 
 function setup() {
-  const view = { stopLive: vi.fn(), startLive: vi.fn(), message: vi.fn(), setBusy: vi.fn(), setControlsDisabled: vi.fn() };
+  const view = { message: vi.fn(), setBusy: vi.fn(), setControlsDisabled: vi.fn() };
   const session = createSessionLifecycle();
   session.setToken('session');
   return { view, session, runner: createRequestRunner(session, view) };
@@ -23,7 +23,7 @@ describe('foreground request lifecycle', () => {
     runner.clearRetry();
     expect(runner.canRetry).toBe(false);
   });
-  it('does not let superseded work release the controls or restart collaboration', async () => {
+  it('does not let superseded work release the current request controls', async () => {
     const { view, runner } = setup();
     let finish!: () => void;
     const first = runner.run(null, (signal, current) => new Promise<void>(resolve => {
@@ -33,11 +33,9 @@ describe('foreground request lifecycle', () => {
     const second = runner.run(null, () => new Promise<void>(resolve => { finishSecond = resolve; }));
     finish();
     await first;
-    expect(view.startLive).not.toHaveBeenCalled();
     expect(view.setControlsDisabled).toHaveBeenLastCalledWith(true);
     finishSecond();
     await second;
-    expect(view.startLive).toHaveBeenCalledOnce();
     expect(view.setControlsDisabled).toHaveBeenLastCalledWith(false);
   });
   it('does not offer an automatic retry for document creation', async () => {

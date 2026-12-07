@@ -13,10 +13,10 @@ interface Options {
   sessionState:SessionLifecycle; shellState:ApplicationShellModel; documentShell:DocumentShellModel; deletionView:DeletionViewModel;
   request:ApiClient; getDocumentId():string|null; getRevision():number|null;
   loadList():Promise<void>;openDocument(id:string):Promise<void>;refresh(signal:AbortSignal,current:()=>boolean,revision?:number):Promise<unknown>;
-  stopLive():void;startLive():void;message(status?:string,error?:string):void;setRetry(retry:()=>Promise<void>):void;
+  message(status?:string,error?:string):void;setRetry(retry:()=>Promise<void>):void;
   navigateHome():void;confirmDeletion(message:string):boolean;
 }
-export function createDocumentMutations({sessionState,shellState,documentShell,deletionView,request,getDocumentId,getRevision,loadList,openDocument,refresh,stopLive,startLive,message,setRetry,navigateHome,confirmDeletion}:Options){
+export function createDocumentMutations({sessionState,shellState,documentShell,deletionView,request,getDocumentId,getRevision,loadList,openDocument,refresh,message,setRetry,navigateHome,confirmDeletion}:Options){
 const getDocumentRole=()=>documentShell.getSnapshot().role;
 let deletion: Deletion | null = null;
 const catalogDeletions = new Map<string, {operation: DocumentCommandOperation; expectedRevision: number}>();
@@ -78,7 +78,6 @@ async function submitDeletion(entry: Deletion): Promise<void> {
   const id=entry.id,sessionEpoch=sessionState.sessionEpoch;
   let epoch=sessionState.navigationEpoch;
   const active=()=>deletion===entry&&sessionState.sessionEpoch===sessionEpoch&&epoch===sessionState.navigationEpoch;
-  stopLive();
   deletionView.publish({status:'pending',message:'Удаление документа…'});
   const refresh=async()=>{
     navigateHome();
@@ -113,7 +112,7 @@ async function submitDeletion(entry: Deletion): Promise<void> {
     }else if(result.kind==='conflict'){
       const reopening=openDocument(id),nextEpoch=sessionState.navigationEpoch;await reopening;
       if(sessionState.sessionEpoch===sessionEpoch&&nextEpoch===sessionState.navigationEpoch&&getDocumentId()===id)message('','Документ изменился. Проверьте обновлённую ревизию и повторите удаление.');
-    }else{message('',errorMessage(error));startLive();}
+    }else{message('',errorMessage(error));}
   }
 }
 

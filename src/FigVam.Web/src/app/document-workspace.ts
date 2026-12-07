@@ -28,15 +28,14 @@ export async function readDocumentStructure(queries: Queries, id: string, signal
   return { revision: pages.revision, pages, screens, selection: { page, screen } };
 }
 
-/** The catalog revision is the last complete resource/tree read, not a second
- * source of truth for the current confirmed document revision. */
+/** The catalog revision changes when applying new catalog data. */
 export function createDocumentRevisionState() {
   let revision: number | null = null;
   let catalogRevision: number | null = null;
   return {
     get revision() { return revision; },
     get catalogRevision() { return catalogRevision; },
-    confirmStructure(next: number) {
+    confirmCatalog(next: number) {
       if (revision !== null && next < revision) return;
       revision = catalogRevision = next;
     },
@@ -51,8 +50,9 @@ export type WorkspacePhase = 'Closed' | 'Opening' | 'Ready' | 'Recovering' | 'Cl
  * A transition always invalidates the previous navigation signal, even for the same id.
  * View/resource cleanup is registered once by the application composition root. */
 export function createDocumentWorkspace(
-  session: Pick<SessionLifecycle, 'advanceNavigation' | 'navigationSignal'>,
-  resetViews: () => void,
+  session: Pick<SessionLifecycle, 'advanceNavigation' | 'navigationSignal' | 'cancelRequest'>,
+  resetViews: (previousDocument: string | null) => void,
+  subscription: { start(): void; stop(): void },
 ) {
   let documentId: string | null = null;
   let phase: WorkspacePhase = 'Closed';
@@ -60,13 +60,16 @@ export function createDocumentWorkspace(
   const selection = createWorkspaceSelection();
 
   function transition(next: string | null) {
+    const previousDocument = documentId;
     phase = 'Closing';
+    if (previousDocument !== null) subscription.stop();
+    session.cancelRequest();
     session.advanceNavigation();
     documentId = next;
     revisions.reset();
     selection.reset();
     phase = next === null ? 'Closed' : 'Opening';
-    resetViews();
+    resetViews(previousDocument);
   }
 
   return {
@@ -75,8 +78,11 @@ export function createDocumentWorkspace(
     get signal() { return session.navigationSignal; },
     revisions, selection, transition,
     markReady() {
-      if (documentId !== null && revisions.revision !== null &&
-          (phase === 'Opening' || phase === 'Recovering')) phase = 'Ready';
+      if (revisions.revision === null) return;
+      if (phase === 'Opening') {
+        phase = 'Ready';
+        subscription.start();
+      } else if (phase === 'Recovering') phase = 'Ready';
     },
     markRecovering() {
       if (phase === 'Ready') phase = 'Recovering';

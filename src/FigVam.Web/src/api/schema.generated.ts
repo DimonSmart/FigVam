@@ -11510,7 +11510,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Apply a versioned preview interaction, Back, Reset or Restart */
+        /** Apply a versioned preview interaction or session operation */
         post: {
             parameters: {
                 query?: never;
@@ -15266,6 +15266,8 @@ export interface components {
             /** Format: uuid */
             operationId: string;
             presentation?: null | components["schemas"]["PreviewPresentation"];
+            /** Format: int64 */
+            revision?: null | number | string;
         };
         PreviewSessionOperation: number;
         PreviewSessionSnapshot: {

@@ -59,6 +59,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   let context:Context|null=null,contextKey:string|null=null,controller:AbortController|null=null;
   let isPreview=false,playback:Playback|null=null,resizeTimer:ReturnType<typeof setTimeout>|undefined;
   const sessionController = new PreviewSessionController(request);
+  let previewTransition: { revision: number } | null = null;
+  let previewLifetime = 0;
   const draftEpochs = new Map<string, number>();
   let draftEpoch = 0;
   const setDraft = (id:string,value:DemoValue) => { inputValues.set(id,value); draftEpochs.set(id,++draftEpoch); };
@@ -155,6 +157,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   const screenModels = new ScreenModelCache<DrawingModel>();
   const designDrawings = new Map<DrawingModel, DesignDrawing>();
   let modelScope: string | null = null;
+  let retainedDesignRevision: { previous: number; revision: number; screen: string } | null = null;
   let resources:Promise<Resources>|null=null;
   let resourceDocument: string | null = null, resourceRevision: number | null = null;
   let resourceEpoch: number | null = null;
@@ -176,8 +179,11 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
    * are unchanged. Keep the existing LRU/weight limits and discard affected drawings. */
   function advanceKnownRevision(previous: number, revision: number, affected: ReadonlySet<string>, nextTokens?: unknown[], nextStyles?: unknown[]) {
     const next = getContext();
+    retainedDesignRevision = null;
     if (next.revision !== previous ||
         modelScope !== JSON.stringify([next.navigationEpoch, next.documentId, previous])) return;
+    if (context?.revision === previous && !affected.has(context.screen.id.toLowerCase()))
+      retainedDesignRevision = { previous, revision, screen: context.screen.id };
     const retainedDrawings = new Map<DrawingModel, DesignDrawing>();
     const tokenMap = nextTokens ? new Map(nextTokens.map(token).map(t => [t.id, t])) : undefined;
     const styleMap = nextStyles ? new Map(nextStyles.map(style).map(s => [s.id, s])) : undefined;
@@ -294,6 +300,11 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     publishMode(next);
     onDesignChange();
     if (!next) {
+      clearTimeout(resizeTimer);
+      cancelAnimationFrame(previewFrame);
+      previewFrame = 0;
+      previewLifetime++;
+      previewTransition = null;
       sessionController.close();
       playback = null;
       draftEpochs.clear();pendingVisual.clear();activePreviewNodes=[];
@@ -349,12 +360,19 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }
     const sameScreen = !documentChanged && next.screen?.id === context?.screen.id;
     const revisionChanged = key !== contextKey;
+    const advancePreview = isPreview && sameScreen && context && nextContext &&
+      nextContext.variantId === context.variantId && nextContext.revision > context.revision;
     contextKey = key;
     cancelDesignSplit();clearSplitPreviewTimer();
-    if(nextContext?.revision!==context?.revision){for(const id of inputValues.keys())if(id.startsWith('split:'))inputValues.delete(id);headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();designTabs.clear();lastRevealedSelection=null;}
+    if(nextContext?.revision!==context?.revision){
+      const retainDesignTabs = retainedDesignRevision !== null && nextContext !== null && retainedDesignRevision.previous === context?.revision &&
+        retainedDesignRevision.revision === nextContext?.revision && retainedDesignRevision.screen === nextContext.screen.id;
+      if (!retainDesignTabs) designTabs.clear();
+      lastRevealedSelection=null;
+    }
+    retainedDesignRevision = null;
     controller?.abort();
     controller = new AbortController();
-    if(revisionChanged)sessionController.close();
     previewSourceNodes.clear();
     screenScenarios.clear();
     if (!sameScreen || !key) {
@@ -369,7 +387,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if (!sameScreen || !key) design.model = null;
     onDesignChange();
     if (!context) return;
-    if (isPreview && revisionChanged) { clearPreviewDrafts(); playback=null; startPreview(true); }
+    if (advancePreview) advancePreviewRevision(context.revision);
+    else if (isPreview && revisionChanged) restartPreview();
     else renderActive();
   }
 
@@ -541,6 +560,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   function renderActive() {
     if (!context) return;
     if (isPreview) {
+      if (previewTransition) return;
       const size = sizePreview();
       const selection = playback?.selection;
       const parameters:LayoutParameters = { previewWidth: size.width, previewHeight: size.height, theme: activeTheme };
@@ -559,9 +579,11 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const signal = (view.controller = new AbortController()).signal;
     if(previewMode)previewLayoutRequest=signal;
     const drawingContext = context;
+    const drawingPreviewLifetime = previewLifetime;
     const current = () => !signal.aborted && context === drawingContext && isPreview === previewMode;
-    const acceptsInteraction = () => context === drawingContext && isPreview === previewMode &&
-      (!previewMode || screens.at(-1) === (playback?.overlays.at(-1) ?? playback?.selection.screenId ?? context?.screen.id));
+    const acceptsInteraction = () => isPreview === previewMode && (previewMode
+      ? previewLifetime === drawingPreviewLifetime && screens.at(-1) === (playback?.overlays.at(-1) ?? playback?.selection.screenId ?? context?.screen.id)
+      : context === drawingContext);
     view.feedback.patch({ ...(!view.host.hasChildNodes() ? {status:'Загрузка экрана…'} : {}),canRetry:false });
     try {
       const reads = new Map<string,Promise<DrawingModel>>();
@@ -768,6 +790,30 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     preview.feedback.patch({status:`Не удалось выполнить взаимодействие Preview. ${errorMessage(error)}`});
   }
 
+  function advancePreviewRevision(revision: number) {
+    const transition = previewTransition = { revision };
+    void sessionController.advanceRevision(transition.revision).then(result => {
+      if (previewTransition !== transition) return;
+      previewTransition = null;
+      applyPlayback(result);
+    }).catch(error => {
+      if (previewTransition !== transition) return;
+      if (error instanceof ApiError && error.status === 403) { closeInaccessibleDocument(403); return; }
+      restartPreview();
+    });
+  }
+
+  function restartPreview() {
+    previewLifetime++;
+    previewTransition = null;
+    clearPreviewDrafts();
+    playback = null;
+    activePreviewNodes = [];
+    chrome.patch({canGoBack:false});
+    resetView(preview);
+    startPreview(true);
+  }
+
   function startPreview(resetNotice=false) {
     if(!context||!isPreview)return;
     const size=sizePreview();
@@ -894,6 +940,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
   function dispose() {
     cancelDesignSplit();clearSplitPreviewTimer();
+    previewLifetime++;
+    previewTransition=null;
     fonts.dispose();
     observer.disconnect(); clearTimeout(resizeTimer); cancelAnimationFrame(previewFrame);
     controller?.abort(); controller=null; sessionController.close();

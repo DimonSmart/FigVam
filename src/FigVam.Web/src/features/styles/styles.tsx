@@ -335,7 +335,7 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
     return all;
   }
 
-  function apply(next:DesignStyle[]) {
+  function apply(next:DesignStyle[], usagesChanged = false) {
     const nextTokenSignature = JSON.stringify(tokens().map(token =>
       [token.id, token.name, token.type, token.category]));
     const changed = JSON.stringify(items) !== JSON.stringify(next) ||
@@ -344,9 +344,18 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
     persistDraft();
     tokenSignature = nextTokenSignature;
     items = next;
-    if (selectedId && !items.some(item => item.id === selectedId)) {drafts.delete(draftKey());selectedId = null;}
+    if (selectedId && !items.some(item => item.id === selectedId)) {
+      drafts.delete(draftKey());
+      selectedId = null;
+      usageController?.abort();
+      styleUsages = [];
+    }
     if (changed || lastWritable !== editable()) render(previous!==JSON.stringify(chosen()));
-    if (changed && selectedId) loadUsages();
+    if (changed || usagesChanged) refreshSelectedUsages();
+  }
+
+  function refreshSelectedUsages() {
+    if (selectedId) void loadUsages();
   }
 
   async function write(endpoint:'upsert-style'|'delete-style',payload:{style?:DesignStyle;styleId?:string},id:string|null=selectedId,auto?:AutoSave){
@@ -372,6 +381,7 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
       const result=await entry.operation.execute({request,isCurrent:()=>active()&&editable(),
         synchronize:async confirmation=>{
           const {signal,current}=startRequest();
+          const previousUsageRead=usageController;
           persistDraft();
           if(entry.auto)acknowledgeAuto(entry.auto,doc);
           else {
@@ -380,6 +390,7 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
             if(selectedId===originSelection){selectedId=entry.selection;render(true);}
           }
           const refreshed=await readPages(signal, confirmation.revision);
+          if(active()&&!signal.aborted&&refreshed===true&&selectedId===entry.selection&&selectedId!==originSelection&&usageController===previousUsageRead)void loadUsages();
           return active()&&!signal.aborted&&current===getContext().generation&&refreshed===true&&(getContext().revision??-1)>=confirmation.revision;
         }});
       if(result.kind==='confirmed'&&result.synchronization==='synced'){
@@ -409,24 +420,25 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
     usageController?.abort();
     const controller=new AbortController(); usageController=controller;
     const generation = ++styleUsageRequest;
+    const valid = () => !controller.signal.aborted && generation === styleUsageRequest &&
+      id === selectedId && doc === getContext().documentId;
     styleUsages = []; render();
     if (!id || !doc || !Number.isSafeInteger(revision)) return;
     try {
       const found:Usage[]=[];let total:number;
       do {
-        const response=requiredRecord(await request('/api/v1/documents/'+encodeURIComponent(doc)+'/styles/'+encodeURIComponent(id)+'/usages?revision='+revision+'&offset='+found.length+'&limit=100',{},controller.signal));
+        const response=requiredRecord(await request('/api/v1/documents/'+encodeURIComponent(doc)+'/styles/'+encodeURIComponent(id)+'/usages?revision='+revision+'&offset='+found.length+'&limit=100',{},controller.signal,valid));
         if (response.revision !== revision || response.offset !== found.length ||
             !Array.isArray(response.items)||typeof response.total!=='number')throw new Error('Некорректный ответ использований стиля.');
         found.push(...response.items.map(usage)); total = response.total;
         if (found.length < total && response.items.length === 0) throw new Error('Неполный список использований.');
       } while (found.length < total);
-      if (generation === styleUsageRequest && id === selectedId &&
-          revision === getContext().revision && doc === getContext().documentId) {
+      if (valid()) {
         styleUsages = found;
         render();
       }
     } catch (failure) {
-      if (!controller.signal.aborted && generation === styleUsageRequest) { error = errorMessage(failure); publishPanel(); }
+      if (valid()) { error = errorMessage(failure); publishPanel(); }
     }
   }
   function saveStyle() {
@@ -454,5 +466,5 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
     if (selectedId) void write('delete-style', { styleId: selectedId }, null);
   }
   render(true);
-  return { reset, clearCommands:()=>{clearTimeout(timer);timer=undefined;autoChanges.clear();invalidFields.clear();pendingCommands.clear();drafts.clear();},discardDocument:(doc:string)=>{if(doc===getContext().documentId){clearTimeout(timer);timer=undefined;autoChanges.clear();invalidFields.clear();}pendingCommands.delete(doc);for(const key of drafts.keys())if(key.startsWith(doc+':'))drafts.delete(key);}, read, apply, get items() { return items; } };
+  return { reset, clearCommands:()=>{clearTimeout(timer);timer=undefined;autoChanges.clear();invalidFields.clear();pendingCommands.clear();drafts.clear();},discardDocument:(doc:string)=>{if(doc===getContext().documentId){clearTimeout(timer);timer=undefined;autoChanges.clear();invalidFields.clear();}pendingCommands.delete(doc);for(const key of drafts.keys())if(key.startsWith(doc+':'))drafts.delete(key);}, read, apply, refreshSelectedUsages, get items() { return items; } };
 }

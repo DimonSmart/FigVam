@@ -248,6 +248,42 @@ public sealed class PreviewSession
     public IReadOnlyList<Guid> Overlays => current.Overlays;
     public bool CanGoBack => history.Count > 0;
     public IReadOnlyDictionary<string, double> SplitRatios => current.SplitRatios;
+    public PreviewSelection InitialSelection() => initial.Selection;
+
+    public IReadOnlySet<Guid> DependentScreenIds()
+    {
+        var screens = new HashSet<Guid>();
+        var nodes = new HashSet<Guid>();
+        foreach (var snapshot in history.Append(initial).Append(current))
+        {
+            screens.Add(snapshot.Selection.ScreenId);
+            screens.UnionWith(snapshot.Overlays);
+            nodes.UnionWith(snapshot.Values.Keys);
+            foreach (var key in snapshot.SplitRatios.Keys)
+                screens.Add(Guid.Parse(key.Split(':', 3)[1]));
+        }
+        foreach (var screen in definition.Screens)
+            if (screen.NodeIds.Any(nodes.Contains)) screens.Add(screen.Id);
+
+        var scenarios = definition.Scenarios.ToLookup(scenario => scenario.ScreenId);
+        var pending = new Queue<Guid>(screens);
+        while (pending.TryDequeue(out var screen))
+            foreach (var action in scenarios[screen].SelectMany(scenario => scenario.Actions))
+            {
+                var target = action switch
+                {
+                    Navigate navigation => navigation.ScreenId,
+                    OpenOverlay overlay => overlay.ScreenId,
+                    _ => Guid.Empty
+                };
+                if (target != Guid.Empty && screens.Add(target)) pending.Enqueue(target);
+            }
+        return screens;
+    }
+
+    public PreviewSession WithRevisionDefinition(PreviewSession replacement) =>
+        new(replacement.definition, initial, current, history);
+
     private static string SplitPrefix(Guid screen, Guid? variant) => $"split:{screen:D}:{(variant?.ToString("D") ?? "base")}:";
     public IReadOnlyDictionary<Guid, double> SplitRatiosFor(Guid screen, Guid? variant)
     {
