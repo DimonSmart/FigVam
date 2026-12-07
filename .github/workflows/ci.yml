@@ -3,8 +3,8 @@ name: CI
 on:
   workflow_dispatch:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - 'verify/simplified-asset-import'
 
 permissions:
   contents: read
