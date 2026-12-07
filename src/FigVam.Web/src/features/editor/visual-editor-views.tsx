@@ -15,21 +15,37 @@ import {
   AlignHorizontalSpaceBetween, AlignVerticalSpaceBetween, Ellipsis, type LucideIcon
 } from 'lucide-react';
 interface Feedback {status:string;error:string;retryHidden:boolean;retry():void}
-interface AssetViewProps extends Feedback {disabled:boolean;fileReset:number;choose(file:File|null):void;submit():void}
+interface AssetViewProps extends Feedback {disabled:boolean;uploading:boolean;fileReset:number;choose(file:File|null):void;submit(source?:{mode:'URL'|'SVG source';value:string}):void;cancel():void;dismiss():void;dismissHidden:boolean}
 interface PaletteViewProps extends Feedback {hidden:boolean;formHidden:boolean;blocked:boolean;addDisabled:boolean;kind:string;kinds:string[];parent:string;parents:{value:string;text:string}[];optionalHidden:boolean;optionalOpen:boolean;loadRetryHidden:boolean;Required:ComponentType;Optional:ComponentType;changeKind(kind:string):void;changeParent(parent:string):void;toggleOptional(open:boolean):void;submit():void;loadRetry():void}
 interface InspectorViewProps extends Feedback {tabInspector?:TabInspectorProps;controlTemplateInspector?:ControlTemplateInspectorProps;componentSource?:ComponentSourceProps;hidden:boolean;formHidden:boolean;blocked:boolean;resetHidden:boolean;loadRetryHidden:boolean;Fields:ComponentType;submit():void;reset():void;loadRetry():void}
-function AssetView(p:AssetViewProps){return <>                <form id="asset-upload-form" onSubmit={event=>{event.preventDefault();p.submit();}}>
-                  <label>
-                    {"Изображение PNG / APNG / JPEG / GIF / WebP / SVG "}
-                    <input key={p.fileReset} id="asset-upload-file" disabled={p.disabled} onChange={event=>p.choose(event.currentTarget.files?.[0]??null)} type="file" accept="image/png,image/apng,image/jpeg,image/gif,image/webp,image/svg+xml,.apng" required/>
-                  </label>
-                  <Button id="asset-upload" type="submit" disabled={p.disabled}>{"Загрузить изображение"}</Button>
-                </form>
-                <p>{"PNG, APNG, JPEG, GIF, WebP или SVG до 5 МиБ; анимация сохраняется."}</p>
-                <p id="asset-upload-status" role="status">{p.status}</p>
-                <p id="asset-upload-error" role="alert">{p.error}</p>
-                <Button id="asset-upload-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{"Повторить загрузку изображения"}</Button>
-</>;}
+function AssetView(p:AssetViewProps){
+  const [mode,setMode]=useState<'File'|'URL'|'SVG source'>('File');
+  const [url,setUrl]=useState(''),[svg,setSvg]=useState('');
+  useEffect(()=>{setUrl('');setSvg('');},[p.fileReset]);
+  return <>
+    <form id="asset-upload-form" onSubmit={event=>{event.preventDefault();p.submit(mode==='File'?undefined:{mode,value:mode==='URL'?url.trim():svg});}}>
+      <div role="group" aria-label="Import image source">
+        {(['File','URL','SVG source'] as const).map(value=><Button key={value} type="button" disabled={p.disabled} aria-pressed={mode===value}
+          onClick={()=>{if(mode!==value){setMode(value);p.choose(null);}}}>{value}</Button>)}
+      </div>
+      {mode==='File'?<label>
+        {"Изображение PNG / APNG / JPEG / GIF / WebP / SVG "}
+        <input key={p.fileReset} id="asset-upload-file" disabled={p.disabled} onChange={event=>p.choose(event.currentTarget.files?.[0]??null)} type="file" accept="image/png,image/apng,image/jpeg,image/gif,image/webp,image/svg+xml,.apng" required/>
+      </label>:mode==='URL'?<label>Image URL
+        <input type="url" required maxLength={8192} disabled={p.disabled} value={url} placeholder="https://example.com/logo.svg" onChange={event=>setUrl(event.currentTarget.value)}/>
+      </label>:<label>SVG source
+        <textarea required disabled={p.disabled} value={svg} rows={5} onChange={event=>setSvg(event.currentTarget.value)}/>
+      </label>}
+      <Button id="asset-upload" type="submit" disabled={p.disabled}>{"Загрузить изображение"}</Button>
+      {p.uploading&&<Button type="button" onClick={p.cancel}>{"Отменить"}</Button>}
+    </form>
+    <p>{mode==='URL'?"Изображение будет загружено и сохранено в документе.":"PNG, APNG, JPEG, GIF, WebP или SVG; анимация сохраняется."} До 5 МиБ.</p>
+    <p id="asset-upload-status" role="status">{p.status}</p>
+    <p id="asset-upload-error" role="alert">{p.error}</p>
+    <Button id="asset-upload-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{"Повторить загрузку изображения"}</Button>
+    <Button type="button" hidden={p.dismissHidden} onClick={p.dismiss}>{"Закрыть сообщение и начать новый импорт"}</Button>
+  </>;
+}
 function PaletteView(p:PaletteViewProps){return (              <section id="visual-palette" aria-labelledby="visual-palette-title" hidden={p.hidden}>
                 <h2 id="visual-palette-title">{"Добавить элемент"}</h2>
                 <form id="visual-palette-form" noValidate hidden={p.formHidden} onSubmit={event=>{event.preventDefault();p.submit();}}>

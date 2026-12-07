@@ -12,7 +12,7 @@ public static class DocumentGroupEditing
     public sealed record Outcome(string Code, DocumentStructure? Document = null);
 
     public static Outcome Apply(DocumentStructure document, INodeProfile profile, string action,
-        Guid groupId, IReadOnlyList<Guid>? nodeIds = null)
+        Guid groupId, IReadOnlyList<Guid>? nodeIds = null, string? name = null)
     {
         if (groupId == Guid.Empty) return new("INVALID_ID");
         var nodes = document.Nodes.ToDictionary(n => n.Id);
@@ -24,6 +24,7 @@ public static class DocumentGroupEditing
         bool grouping = action == "group";
         if (grouping)
         {
+            if (name is not null && !NodeMetadataValidator.IsValidName(name)) return new("INVALID_NODE_METADATA");
             if (nodeIds is null || nodeIds.Count < 2 || nodeIds.Distinct().Count() != nodeIds.Count)
                 return new("INVALID_REQUEST");
             if (nodes.ContainsKey(groupId) || parents.ContainsKey(groupId)) return new("DUPLICATE_ID");
@@ -43,7 +44,7 @@ public static class DocumentGroupEditing
         var siblings = parentId == screen.Id ? screen.ChildIds : nodes[parentId].ChildIds;
         var ordered = siblings.Where(selected.Contains).ToArray();
         if (ordered.Length != selected.Count) return new("INVALID_LAYOUT_CONTEXT");
-        var group = grouping ? new NodeStructure(groupId, "Group", ordered) { Name = "Group" } : nodes[groupId];
+        var group = grouping ? new NodeStructure(groupId, "Group", ordered) { Name = name ?? "Group" } : nodes[groupId];
 
         if (!grouping && group.Kind != "Group")
         {

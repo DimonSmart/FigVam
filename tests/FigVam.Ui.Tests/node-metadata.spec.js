@@ -24,17 +24,45 @@ test('node metadata supports confirmation, lost response retry, deletion and vie
  const node='11111111-1111-1111-1111-111111111111';
  const fixture=await setup(page,request,'Metadata',[{id:node,name:'Original',semanticKey:'old'}]);
  await page.getByRole('treeitem').first().click(); await expect(page.locator('#node-name')).toHaveValue('Original');
- let lost=true, bodies=[];
+ let lost=true, bodies=[], committedRevision;
+ let release;
+ const gate=new Promise(resolve=>{release=resolve;});
  await page.route('**/commands/set-node-*', async route=>{
   const body=route.request().postDataJSON(); bodies.push(body);
   if(body.name === 'Gone') { await fixture.command('delete-node',{nodeId:node}); return route.fulfill({status:404,json:{code:'NODE_NOT_FOUND'}}); }
-  if(lost){lost=false; const response=await route.fetch(); expect(response.ok()).toBeTruthy(); return route.abort();}
+  if(lost){
+   lost=false;
+   await gate;
+   const response=await route.fetch();
+   expect(response.ok()).toBeTruthy();
+   committedRevision=(await response.json()).revision;
+   return route.abort();
+  }
   await route.continue();
  });
- await page.locator('#node-name').fill('Updated'); await page.locator('#node-name').press('Enter'); await expect(page.locator('#node-metadata-error')).toContainText('Результат неизвестен');
- await expect(page.getByRole('treeitem').first()).toContainText('Original'); await page.locator('#node-metadata-retry').click(); await expect(page.locator('#node-name')).toHaveValue('Updated');
- await expect(page.getByRole('treeitem').first()).toContainText('Updated');
- await expect(page.locator('#node-key')).toBeEditable(); expect(bodies[1]).toEqual(bodies[0]);
+ const treeItem=page.getByRole('treeitem').first();
+ await page.locator('#node-name').fill('Updated');
+ await page.locator('#node-name').press('Enter');
+ try {
+  await expect.poll(()=>bodies.length).toBe(1);
+  // Before the server receives the command, the tree must not show an optimistic rename.
+  await expect(treeItem).toContainText('Original');
+ } finally { release(); }
+ await expect(page.locator('#node-metadata-error')).toContainText('Результат неизвестен');
+ const retry=page.locator('#node-metadata-retry');
+ await expect(retry).toBeVisible();
+ expect(bodies).toHaveLength(1);
+ // The server has committed the edit: SSE may update the tree before the retry ACK.
+ const retryResponse=page.waitForResponse(response=>response.url().endsWith('/commands/set-node-name') && response.request().method()==='POST');
+ await retry.click();
+ const replay=await retryResponse;
+ expect(replay.ok()).toBeTruthy();
+ expect((await replay.json()).revision).toBe(committedRevision);
+ await expect(retry).toBeHidden();
+ await expect(page.locator('#node-name')).toHaveValue('Updated');
+ await expect(treeItem).toContainText('Updated');
+ await expect(page.locator('#node-key')).toBeEditable();
+ expect(bodies).toHaveLength(2); expect(bodies[1]).toEqual(bodies[0]);
  await page.locator('#node-key').fill(''); await page.locator('#node-key').press('Enter'); await expect.poll(()=>bodies.length).toBe(3); expect(bodies[2].semanticKey).toBeNull();
  await expect(page.locator('#node-key')).toHaveValue(''); await expect(page.locator('#node-name')).toBeEditable(); await page.locator('#node-name').fill('Gone'); await page.locator('#node-name').press('Enter'); await expect(page.locator('#inspector-selection')).toHaveText('Выберите слой.');
  const viewerNode='33333333-3333-3333-3333-333333333333';

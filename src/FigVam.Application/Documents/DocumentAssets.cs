@@ -15,6 +15,12 @@ public sealed record AssetAdded(DocumentAsset Asset, DocumentFontFamily? FontFam
     };
 }
 public sealed record DocumentAssetContent(DocumentAsset Asset, byte[] Content);
+// Validate a durable receipt without recovering or scanning document history.
+public interface IDocumentAssetUploadResultReader
+{
+    Task<bool> IsAssetUploadResultAsync(CommandResult result, DocumentActor actor, CancellationToken cancellationToken = default);
+}
+
 public interface IDocumentAssetStore
 {
     Task<byte[]?> ReadAssetContentAsync(Guid documentId, DocumentAsset asset, CancellationToken cancellationToken = default);

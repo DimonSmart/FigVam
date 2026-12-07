@@ -419,6 +419,90 @@ public sealed class McpProtocolTests
     }
 
     [Fact]
+    public async Task GroupNodesPublishesOptionalNameAndCreatesOneUndoableRevision()
+    {
+        using var key = RSA.Create(2048);
+        var config = ServerTestIdentity.Production(key);
+        config["Storage__Directory"] = Path.Combine(Path.GetTempPath(), "figvam-mcp-groups-" + Guid.NewGuid().ToString("N"));
+        config["RateLimiting__McpPermitLimit"] = "300";
+        await using var server = new ServerProcess(config);
+        await server.WaitUntilReadyAsync();
+        using var user = server.CreateClient();
+        user.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key, subject: "owner"));
+        var documentId = Guid.NewGuid();
+        var root = $"/api/v1/documents/{documentId}";
+        (await user.PostAsJsonAsync("/api/v1/documents", new { documentId })).EnsureSuccessStatusCode();
+        using var grant = await user.PostAsync(root + "/mcp-access", null);
+        grant.EnsureSuccessStatusCode();
+        var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
+        await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
+        {
+            Endpoint = new Uri(access.GetProperty("endpoint").GetString()!),
+            TransportMode = HttpTransportMode.StreamableHttp,
+            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + access.GetProperty("token").GetString()! }
+        }));
+        var schema = (await mcp.ListToolsAsync()).Single(t => t.Name == "group_nodes").JsonSchema;
+        Assert.True(schema.GetProperty("properties").TryGetProperty("name", out _));
+        Assert.DoesNotContain(schema.GetProperty("required").EnumerateArray(), p => p.GetString() == "name");
+        var validator = JsonSchema.Build(schema, new BuildOptions { SchemaRegistry = new SchemaRegistry() });
+        Task<JsonElement> Call(string name, object? args = null, bool error = false) => CallAsync(mcp, name, args, error);
+        async Task<long> Revision() => (await Call("get_document")).GetProperty("revision").GetInt64();
+        var pageId = (await Call("create_page")).GetProperty("pageId").GetGuid();
+        var screenId = (await Call("create_screen", new { pageId, width = 800, height = 600 })).GetProperty("screenId").GetGuid();
+        async Task<Guid> AddNode() => (await Call("create_node", new { parentId = screenId, kind = "Frame" })).GetProperty("nodeId").GetGuid();
+        async Task<JsonElement> Tree() => (await Call("get_screen_tree", new { screenId, includeProperties = true })).GetProperty("items");
+        async Task History(string operation)
+        {
+            using var response = await user.PostAsJsonAsync(root + "/commands/" + operation, new { commandId = Guid.NewGuid() });
+            response.EnsureSuccessStatusCode();
+            Assert.Equal("ACCEPTED", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+        }
+
+        foreach (var mode in new[] { "named", "omitted", "null" })
+        {
+            var a = await AddNode();
+            var b = await AddNode();
+            var groupId = Guid.NewGuid();
+            var before = await Revision();
+            var original = (await Tree()).GetRawText();
+            var args = new Dictionary<string, object?>
+            {
+                ["nodeIds"] = new[] { a, b }, ["groupId"] = groupId, ["expectedRevision"] = before,
+                ["commandId"] = Guid.NewGuid()
+            };
+            if (mode == "named")
+            {
+                foreach (var invalidName in new[] { "bad\nname", new string('x', 257) })
+                {
+                    var rejected = await Call("group_nodes", new { nodeIds = new[] { a, b }, groupId, expectedRevision = before, name = invalidName }, true);
+                    Assert.Equal("INVALID_NODE_METADATA", rejected.GetProperty("code").GetString());
+                    Assert.Equal(before, await Revision());
+                    Assert.Equal(original, (await Tree()).GetRawText());
+                }
+                args["name"] = "Login form";
+            }
+            else if (mode == "null") args["name"] = null;
+            Assert.True(validator.EvaluateNode(JsonSerializer.SerializeToNode(args)!).IsValid);
+
+            var result = await Call("group_nodes", args);
+            Assert.Equal(groupId, result.GetProperty("nodeId").GetGuid());
+            Assert.Equal(before + 1, result.GetProperty("revision").GetInt64());
+            Assert.Equal(before + 1, await Revision());
+            Assert.Equal(result.GetRawText(), (await Call("group_nodes", args)).GetRawText());
+            Assert.Equal(before + 1, await Revision());
+            var group = (await Call("get_node", new { nodeId = groupId })).GetProperty("items")[0];
+            Assert.Equal(mode == "named" ? "Login form" : "Group", group.GetProperty("name").GetString());
+            var grouped = (await Tree()).GetRawText();
+            await History("undo");
+            Assert.Equal(before + 2, await Revision());
+            Assert.Equal(original, (await Tree()).GetRawText());
+            await History("redo");
+            Assert.Equal(before + 3, await Revision());
+            Assert.Equal(grouped, (await Tree()).GetRawText());
+        }
+    }
+
+    [Fact]
     public async Task PropertyValidationDiagnosticsArePreciseAndAtomicThroughOfficialClient()
     {
         using var key = RSA.Create(2048);
@@ -909,7 +993,16 @@ public sealed class McpProtocolTests
         Assert.Empty(initial.GetProperty("assets").EnumerateArray());
         var supported = initial.GetProperty("supportedContentTypes").EnumerateArray()
             .Select(t => t.GetString()!).Order(StringComparer.Ordinal).ToArray();
-        var uploadSchema = tools.Single(t => t.Name == "upload_asset").JsonSchema.GetProperty("properties");
+        var uploadContract = tools.Single(t => t.Name == "upload_asset").JsonSchema;
+        var validator = JsonSchema.Build(uploadContract, new BuildOptions { SchemaRegistry = new SchemaRegistry() });
+        bool ValidUpload(string json) => validator.EvaluateNode(System.Text.Json.Nodes.JsonNode.Parse(json)!).IsValid;
+        Assert.True(ValidUpload("""{"svg":"<svg/>"}"""));
+        Assert.True(ValidUpload("""{"url":"https://example.com/image"}"""));
+        Assert.True(ValidUpload("""{"contentType":"image/png","contentBase64":"AAAA"}"""));
+        Assert.False(ValidUpload("""{}"""));
+        Assert.False(ValidUpload("""{"svg":"<svg/>","url":"https://example.com/image"}"""));
+        Assert.False(ValidUpload("""{"contentBase64":"AAAA"}"""));
+        var uploadSchema = uploadContract.GetProperty("properties");
         var schemaTypes = uploadSchema.GetProperty("contentType").GetProperty("enum").EnumerateArray()
             .Select(t => t.GetString()!).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(supported, schemaTypes);
@@ -954,6 +1047,15 @@ public sealed class McpProtocolTests
         var oversized = Convert.ToBase64String(new byte[FigVam.Domain.Documents.DocumentAssetValidator.MaxAssetBytes + 1]);
         Assert.Equal("ASSET_TOO_LARGE", (await Call("upload_asset", new { contentType = "image/png", contentBase64 = oversized }, true)).GetProperty("code").GetString());
         Assert.Equal(revision + 1, (await Call("list_assets")).GetProperty("revision").GetInt64());
+
+        const string svgSource = "<svg xmlns='http://www.w3.org/2000/svg'><text>Привет</text><animate attributeName='opacity' from='0' to='1' dur='1s'/></svg>";
+        var svgUploaded = await Call("upload_asset", new { svg = svgSource });
+        Assert.Equal("image/svg+xml", svgUploaded.GetProperty("asset").GetProperty("contentType").GetString());
+        Assert.Equal(System.Text.Encoding.UTF8.GetBytes(svgSource), await user.GetByteArrayAsync(root + $"/assets/{svgUploaded.GetProperty("assetId").GetGuid()}"));
+        Assert.Equal("ASSET_SOURCE_REQUIRED", (await Call("upload_asset", new Dictionary<string, object>(), true)).GetProperty("code").GetString());
+        Assert.Equal("ASSET_SOURCE_CONFLICT", (await Call("upload_asset", new { svg = svgSource, contentBase64 }, true)).GetProperty("code").GetString());
+        Assert.Equal("ASSET_URL_FORBIDDEN", (await Call("upload_asset", new { url = "http://127.0.0.1/image" }, true)).GetProperty("code").GetString());
+        Assert.Equal(revision + 2, (await Call("list_assets")).GetProperty("revision").GetInt64());
 
         using (var otherUpload = new ByteArrayContent(png))
         {

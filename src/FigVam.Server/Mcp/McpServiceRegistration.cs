@@ -67,6 +67,15 @@ public static class McpServiceRegistration
                     var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
                     schema["properties"]!["contentType"]!["enum"] = JsonSerializer.SerializeToNode(DocumentAssetContentFormat.SupportedContentTypes);
                     schema["properties"]!["contentBase64"]!["maxLength"] = McpAssetTools.MaxEncodedAssetLength;
+                    schema["properties"]!["svg"]!["maxLength"] = FigVam.Domain.Documents.DocumentAssetValidator.MaxAssetBytes;
+                    schema["properties"]!["url"]!["maxLength"] = 8192;
+                    schema["oneOf"] = System.Text.Json.Nodes.JsonNode.Parse("""
+                        [
+                          {"required":["svg"],"properties":{"svg":{"type":"string"},"contentType":{"enum":["image/svg+xml",null]},"font":{"type":"null"},"url":{"type":"null"},"contentBase64":{"type":"null"}}},
+                          {"required":["url"],"properties":{"url":{"type":"string"},"font":{"type":"null"},"svg":{"type":"null"},"contentBase64":{"type":"null"}}},
+                          {"required":["contentBase64","contentType"],"properties":{"contentBase64":{"type":"string"},"contentType":{"type":"string"},"svg":{"type":"null"},"url":{"type":"null"}}}
+                        ]
+                        """);
                     tool.InputSchema = JsonSerializer.SerializeToElement(schema);
                 }
                 return result;

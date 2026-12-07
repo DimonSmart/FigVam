@@ -15,6 +15,23 @@ describe('token resolution', () => {
     expect(resolvePropertyToken({ type: 'token', tokenId: 'alias' }, tokens, 'Dark',
       { type: 'Number', tokenType: 'Dimension', tokenCategory: 'Size', maximum: 30 }).error).toContain('пределы');
   });
+  it('resolves legacy spacing aliases and reports missing or incompatible references', () => {
+    const spacing: DesignToken = { id: 'spacing', name: 'Spacing', type: 'Spacing',
+      values: { Light: { expression: 'literal', value: { type: 'spacing', value: 12 } } } };
+    const spacingAlias: DesignToken = { id: 'alias', name: 'Alias', type: 'Spacing',
+      values: { Light: { expression: 'alias', tokenId: spacing.id },
+        Dark: { expression: 'literal', value: { type: 'spacing', value: 25 } } } };
+    const color: DesignToken = { id: 'color', name: 'Color', type: 'Color',
+      values: { Light: { expression: 'literal', value: { type: 'color', red: 1, green: 2, blue: 3, alpha: 255 } } } };
+    const tokens = new Map([spacing, spacingAlias, color].map(token => [token.id, token] as const));
+    expect(resolveTokenValue({ type: 'token', tokenId: 'alias' }, tokens, 'Light', 'Spacing'))
+      .toMatchObject({ value: { type: 'spacing', value: 12 }, error: null });
+    expect(resolveTokenValue({ type: 'token', tokenId: 'alias' }, tokens, 'Dark', 'Spacing'))
+      .toMatchObject({ value: { type: 'spacing', value: 25 }, error: null });
+    expect(resolveTokenValue({ type: 'token', tokenId: 'deleted' }, tokens, 'Light', 'Spacing').error).toContain('отсутствует');
+    expect(resolveTokenValue({ type: 'token', tokenId: 'color' }, tokens, 'Light', 'Spacing').error).toContain('Несовместимый');
+    expect(resolveTokenValue({ type: 'token', tokenId: 'spacing' }, tokens, 'Dark', 'Spacing').error).toContain('Dark');
+  });
   it('resolves nested shadow color without discarding alpha or alias identity', () => {
     const color:DesignToken={id:'color',name:'Color',type:'Color',values:{
       Light:{expression:'literal',value:{type:'color',red:0,green:0,blue:0,alpha:32}},

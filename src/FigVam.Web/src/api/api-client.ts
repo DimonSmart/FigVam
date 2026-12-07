@@ -23,6 +23,11 @@ const errors: Readonly<Partial<Record<number, string>>> = {
   429: 'Слишком много запросов. Повторите позже.',
 };
 const codes: Readonly<Partial<Record<string, string>>> = {
+  INVALID_ASSET_URL: 'Укажите абсолютный HTTP или HTTPS URL изображения.',
+  ASSET_URL_FORBIDDEN: 'Этот сетевой адрес запрещён политикой безопасности.',
+  ASSET_DOWNLOAD_FAILED: 'Не удалось скачать изображение.',
+  ASSET_DOWNLOAD_TIMEOUT: 'Превышено время загрузки изображения.',
+  ASSET_CONTENT_TYPE_MISMATCH: 'Формат изображения не соответствует указанному MIME-типу.',
   UNSUPPORTED_PROFILE_VERSION: 'Версия профиля документа несовместима с текущей версией FigVam.',
   PROFILE_UNAVAILABLE: 'Профиль документа не установлен.',
   INVALID_PROFILE: 'Профиль документа некорректен.',

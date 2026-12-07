@@ -114,4 +114,11 @@ export function prepareAssetUpload(documentId: string, assetId: string, file: Bl
     method:'PUT', headers:{'Content-Type':contentType}, body:file
   }));
 }
+export function prepareAssetImport(documentId: string, assetId: string, url: string, commandId: string = crypto.randomUUID()) {
+  type ImportBody = paths['/api/v1/documents/{documentId}/assets/{assetId}/import']['post']['requestBody']['content']['application/json'];
+  const body: ImportBody = {commandId, url};
+  const payload = JSON.stringify(body);
+  const path = '/api/v1/documents/' + encodeURIComponent(documentId) + '/assets/' + encodeURIComponent(assetId) + '/import';
+  return preparedOperation(documentId, 'upload-asset', commandId, path, () => ({method:'POST', body:payload}));
+}
 export type AssetUploadOperation = ReturnType<typeof prepareAssetUpload>;
