@@ -995,7 +995,7 @@ public sealed class McpProtocolTests
             .Select(t => t.GetString()!).Order(StringComparer.Ordinal).ToArray();
         var uploadContract = tools.Single(t => t.Name == "upload_asset").JsonSchema;
         var validator = JsonSchema.Build(uploadContract, new BuildOptions { SchemaRegistry = new SchemaRegistry() });
-        bool ValidUpload(string json) => validator.Evaluate(JsonSerializer.Deserialize<JsonElement>(json)).IsValid;
+        bool ValidUpload(string json) => validator.EvaluateNode(System.Text.Json.Nodes.JsonNode.Parse(json)!).IsValid;
         Assert.True(ValidUpload("""{"svg":"<svg/>"}"""));
         Assert.True(ValidUpload("""{"url":"https://example.com/image"}"""));
         Assert.True(ValidUpload("""{"contentType":"image/png","contentBase64":"AAAA"}"""));
