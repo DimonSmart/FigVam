@@ -27,7 +27,7 @@ public sealed class PreviewSessionsController(PreviewSessionStore sessions) : Co
 
     [HttpPost("{sessionId}/interact"), RequestSizeLimit(16 * 1024), ProducesResponseType<PreviewSessionSnapshot>(200),
         ProducesResponseType<ApiError>(409)]
-    [EndpointSummary("Apply a versioned preview interaction, Back, Reset or Restart")]
+    [EndpointSummary("Apply a versioned preview interaction or session operation")]
     public async Task<IActionResult> Interact(Guid documentId, Guid sessionId, PreviewSessionCommand request, CancellationToken ct)
         => Respond(await sessions.ExecuteAsync(documentId, sessionId, Owner, request, ct));
 
@@ -46,7 +46,7 @@ public sealed class PreviewSessionsController(PreviewSessionStore sessions) : Co
         {
             "FORBIDDEN" => 403,
             "DOCUMENT_NOT_FOUND" or "REVISION_UNAVAILABLE" or "PREVIEW_SESSION_NOT_FOUND" => 404,
-            "PREVIEW_VERSION_CONFLICT" or "PREVIEW_OPERATION_CONFLICT" => 409,
+            "PREVIEW_VERSION_CONFLICT" or "PREVIEW_OPERATION_CONFLICT" or "PREVIEW_REVISION_CONFLICT" => 409,
             _ => 400
         };
         return StatusCode(status, ApiErrors.Create(status, result.Code));

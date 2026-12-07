@@ -14,26 +14,24 @@ interface Context {
   revision: number | null;
   navigationEpoch: number;
   sessionEpoch: number;
-  page: string | null;
-  screen: string | null;
+  selectionIntent: number;
   canEdit: boolean;
 }
+interface SelectionTarget { page: string; screen?: string }
 interface Dependencies {
   request: ApiClient;
   context(): Context;
-  stopLive(): void;
-  startLive(): void;
   setBusy(value: boolean): void;
   setRetry(retry: (() => Promise<unknown>) | null): void;
   message(status?: string, error?: string): void;
-  select(page?: string | null, screen?: string): void;
-  refresh(signal: AbortSignal, current: () => boolean, revision?: number): Promise<true | undefined>;
+  select(target: SelectionTarget): void;
+  refresh(signal: AbortSignal, current: () => boolean): Promise<true | undefined>;
+  synchronize(signal: AbortSignal, revision: number, current: () => boolean): Promise<true | undefined>;
 }
 interface Pending {
   operation: DocumentCommandOperation;
   origin: Context;
-  nextPage?: string | null;
-  nextScreen?: string;
+  nextSelection: SelectionTarget | undefined;
   controller: AbortController | null;
   onAccepted?: (() => void) | undefined;
   onSettled?: (() => void) | undefined;
@@ -48,6 +46,10 @@ export function createPageCommands(deps: Dependencies) {
     return now.documentId === context.documentId && now.navigationEpoch === context.navigationEpoch &&
       now.sessionEpoch === context.sessionEpoch && now.canEdit;
   };
+  function completeSelection(entry: Pending) {
+    if (entry.nextSelection && active(entry.origin) && deps.context().selectionIntent === entry.origin.selectionIntent)
+      deps.select(entry.nextSelection);
+  }
   function report(entry: Pending) {
     const state = entry.operation.getSnapshot();
     if (entry.controller) { deps.message('Отправка изменений в общий черновик…'); return; }
@@ -64,25 +66,21 @@ export function createPageCommands(deps: Dependencies) {
     const controller = new AbortController();
     entry.controller = controller;
     const current = () => active(context) && pending.get(id) === entry;
-    deps.stopLive();
     deps.setRetry(null);
     deps.setBusy(true);
     deps.message('Отправка изменений в общий черновик…');
     try {
       const result = await entry.operation.execute({
         request: deps.request, signal: controller.signal, isCurrent: current,
-        synchronize: async confirmation => {
-          if (context.navigationEpoch === entry.origin.navigationEpoch &&
-              deps.context().page === entry.origin.page && deps.context().screen === entry.origin.screen)
-            deps.select(entry.nextPage, entry.nextScreen);
-          const refreshed = await deps.refresh(controller.signal, current, confirmation.revision);
-          return refreshed === true && (deps.context().revision ?? -1) >= confirmation.revision;
-        },
+        synchronize: async confirmation =>
+          await deps.synchronize(controller.signal, confirmation.revision, current) === true &&
+          (deps.context().revision ?? -1) >= confirmation.revision,
       });
       if (result.kind === 'confirmed') { entry.onAccepted?.(); entry.onAccepted = undefined; }
       if (pending.get(id) !== entry) return;
       if (result.kind === 'confirmed' && result.synchronization === 'synced') {
         pending.delete(id);
+        completeSelection(entry);
         entry.onSettled?.();
         if (active(context)) deps.message('Изменения подтверждены в общем черновике.');
       } else if (result.kind === 'conflict' || result.kind === 'rejected') {
@@ -99,17 +97,16 @@ export function createPageCommands(deps: Dependencies) {
       entry.controller = null;
       if (active(context)) {
         deps.setBusy(false);
-        deps.startLive();
         if (pending.get(id) === entry) report(entry);
       }
     }
   }
-  async function start<K extends PageCommandName>(command: K, data: PageCommandData[K], nextPage?: string | null, nextScreen?: string, onAccepted?: () => void, onSettled?: () => void) {
+  async function start<K extends PageCommandName>(command: K, data: PageCommandData[K], nextSelection?: SelectionTarget, onAccepted?: () => void, onSettled?: () => void) {
     const origin = deps.context(), id = origin.documentId;
     if (!id || !origin.canEdit) { onSettled?.(); return; }
     const existing = pending.get(id);
     if (existing) { report(existing); onSettled?.(); return; }
-    const entry: Pending = { operation: preparePageCommand(id, command, data), origin, nextPage, nextScreen, controller: null, onAccepted, onSettled };
+    const entry: Pending = { operation: preparePageCommand(id, command, data), origin, nextSelection, controller: null, onAccepted, onSettled };
     pending.set(id, entry);
     await execute(entry);
   }
@@ -119,6 +116,7 @@ export function createPageCommands(deps: Dependencies) {
     const state = entry.operation.getSnapshot();
     if (state.kind === 'confirmed' && !entry.controller && (context.revision ?? -1) >= state.confirmation.revision) {
       pending.delete(entry.operation.documentId);
+      completeSelection(entry);
       entry.onSettled?.();
       return;
     }

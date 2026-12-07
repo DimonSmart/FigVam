@@ -1,5 +1,5 @@
 const { execFileSync } = require('node:child_process');
-const { createHash } = require('node:crypto');
+const { createHash, generateKeyPairSync, sign } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -11,13 +11,18 @@ const { summarize } = require('./navigation-browser');
 const { createDemo } = require('./demo-overlay');
 const { arm, finish, openClient, selectProbe, textField, viewport, waitForDisplay } = require('./synchronization-browser');
 const { openMcp } = require('./synchronization-mcp');
+const { componentPreviewErrors, recordPreviewSessions } = require('./synchronization-preview');
 
 const scenarios = {
   '01': 'Изменение свойства элемента активного экрана',
   '02': 'Изменение независимого неактивного экрана',
   '03': 'Серия команд через MCP',
   '04': 'Атомарный пакет через MCP',
-  '05': 'Изменение общего вложенного компонента'
+  '05': 'Изменение общего вложенного компонента',
+  '06': 'Изменение общего токена',
+  '07': 'Одновременные команды двух пользователей',
+  '08': 'Reconnect после серии изменений',
+  '09': 'Быстрая смена экранов при синхронизации'
 };
 const documentRoute = /^\/api\/v1\/documents\/[^/]+/;
 const catalogRoute = /^\/(pages|assets|tokens|styles|components|datasets|scenarios|versions)$|^\/pages\/[^/]+\/screens$|^\/screens\/[^/]+\/variants$/;
@@ -143,21 +148,53 @@ async function batchOperation(mcp, first, second, active, inactive, revision, va
   };
 }
 
-async function componentOperation(mcp, first, second, active, inactive, componentNodeId, revision, value, timeout) {
+async function componentOperation(mcp, first, second, active, inactive, componentNodeId, revision, value, timeout, previewSessions) {
   const [firstLayouts, secondLayouts] = await Promise.all([
     arm(first, active, revision, active.name, null, value),
     arm(second, inactive, revision, inactive.name)
   ]);
+  const previewStart = previewSessions.responses.length;
   const command = await mcp.command('set_node_properties',
     { nodeId: componentNodeId, properties: { text: value }, expectedRevision: revision - 1 }, revision);
+  const [firstDisplay, secondDisplay, replacement] = await Promise.all([
+    waitForDisplay(first, timeout), waitForDisplay(second, timeout), previewSessions.waitForStart(revision, previewStart, timeout)
+  ]);
+  const readyAt = Math.max(firstDisplay.readyAt, secondDisplay.readyAt, replacement.completedAt);
+  const [firstTraffic, secondTraffic] = await Promise.all([
+    finish(first, firstDisplay, firstLayouts, readyAt, timeout), finish(second, secondDisplay, secondLayouts, readyAt, timeout)
+  ]);
+  const firstErrors = firstTraffic.requests.filter(request => request.status >= 400);
+  const errors = [
+    ...componentPreviewErrors(previewSessions.sessionPath, previewSessions.current, replacement,
+      previewSessions.responses.slice(previewStart), firstErrors),
+    ...secondTraffic.requests.filter(request => request.status >= 400)
+  ];
+  if (errors.length) throw new Error('HTTP errors during component edit: ' + JSON.stringify(errors));
+  previewSessions.current = replacement;
+  return { revision, text: value, acknowledgedAt: command.acknowledgedAt, readyAt,
+    latencyMs: Math.max(0, readyAt - command.acknowledgedAt), signedLatencyMs: readyAt - command.acknowledgedAt,
+    seriesToDisplayMs: readyAt - command.startedAt,
+    mcp: { commands: [command], httpRequests: 1, requestBodyBytes: command.requestBodyBytes, responseBodyBytes: command.responseBodyBytes },
+    firstObserver: measureMcpObserver(firstTraffic, active, [command]),
+    secondObserver: measureMcpObserver(secondTraffic, inactive, [command]) };
+}
+
+async function tokenOperation(mcp, first, second, active, inactive, tokenId, revision, index, timeout) {
+  const value = index % 2 ? '#245678' : '#783456';
+  const color = index % 2 ? 'rgb(36, 86, 120)' : 'rgb(120, 52, 86)';
+  const [firstLayouts, secondLayouts] = await Promise.all([
+    arm(first, active, revision, active.name, null, null, color),
+    arm(second, inactive, revision, inactive.name)
+  ]);
+  const command = await mcp.command('set_token_value', { tokenId, theme: 'Light', value }, revision);
   const [firstDisplay, secondDisplay] = await Promise.all([waitForDisplay(first, timeout), waitForDisplay(second, timeout)]);
   const readyAt = Math.max(firstDisplay.readyAt, secondDisplay.readyAt);
   const [firstTraffic, secondTraffic] = await Promise.all([
     finish(first, firstDisplay, firstLayouts, readyAt, timeout), finish(second, secondDisplay, secondLayouts, readyAt, timeout)
   ]);
   const errors = [...firstTraffic.requests, ...secondTraffic.requests].filter(request => request.status >= 400);
-  if (errors.length) throw new Error('HTTP errors during component edit: ' + JSON.stringify(errors));
-  return { revision, text: value, acknowledgedAt: command.acknowledgedAt, readyAt,
+  if (errors.length) throw new Error('HTTP errors during token edit: ' + JSON.stringify(errors));
+  return { revision, value, color, acknowledgedAt: command.acknowledgedAt, readyAt,
     latencyMs: Math.max(0, readyAt - command.acknowledgedAt), signedLatencyMs: readyAt - command.acknowledgedAt,
     seriesToDisplayMs: readyAt - command.startedAt,
     mcp: { commands: [command], httpRequests: 1, requestBodyBytes: command.requestBodyBytes, responseBodyBytes: command.responseBodyBytes },
@@ -215,34 +252,144 @@ async function operation(writer, observer, active, target, revision, text, timeo
   }
 }
 
+async function collaborationOperation(first, second, active, inactive, revision, value, timeout) {
+  const clients = [first, second];
+  const screens = [active, inactive];
+  const texts = [value + ' A', value + ' B'];
+  const layouts = await Promise.all(clients.map((client, i) => arm(client, screens[i], revision, texts[i])));
+  const startedAt = Date.now();
+  await Promise.all(clients.map((client, i) => client.page.locator(textField).fill(texts[i])));
+  await Promise.all(clients.map(client => client.page.locator(textField).press('Tab')));
+  const displays = await Promise.all(clients.map(client => waitForDisplay(client, timeout)));
+  const readyAt = Math.max(...displays.map(display => display.readyAt));
+  const traffic = await Promise.all(clients.map((client, i) => finish(client, displays[i], layouts[i], readyAt, timeout)));
+  const writes = traffic.map(client => client.requests.filter(request => request.method === 'POST' &&
+    route(request) === '/commands/set-node-properties'));
+  if (writes.some(items => items.length !== 1 || items[0].status < 200 || items[0].status >= 300 || !items[0].responseAt))
+    throw new Error('Expected one successful command from each client: ' + JSON.stringify(writes));
+  if (traffic.some(client => client.requests.some(request => request.status >= 400)))
+    throw new Error('HTTP failure: ' + JSON.stringify(traffic));
+  // Verify the other client's change on the actual canvas and inspector, outside the traffic window.
+  await Promise.all(clients.map((client, i) => selectProbe(client, screens[1 - i], texts[1 - i], timeout)));
+  await Promise.all(clients.map((client, i) => selectProbe(client, screens[i], texts[i], timeout)));
+  const acknowledgedAt = Math.max(...writes.map(items => items[0].responseAt));
+  return { revision, texts, startedAt, acknowledgedAt, readyAt, latencyMs: Math.max(0, readyAt - acknowledgedAt),
+    signedLatencyMs: readyAt - acknowledgedAt, seriesToDisplayMs: readyAt - startedAt,
+    firstClient: measureClient(traffic[0], active), secondClient: measureClient(traffic[1], inactive) };
+}
+
+async function reconnectOperation(mcp, observer, active, revision, value, timeout) {
+  const text = value + ' final';
+  const renamedScreen = { id: active.screenId, name: value + ' Screen' };
+  const layouts = await arm(observer, active, revision, text, renamedScreen);
+  const priorEnds = await observer.page.evaluate(() => window.synchronizationBenchmark.streamEnds());
+  await observer.context.setOffline(true);
+  await observer.page.evaluate(() => window.synchronizationBenchmark.disconnectStream());
+  await observer.page.waitForFunction(count => window.synchronizationBenchmark.streamEnds() > count, priorEnds, { timeout });
+  const commands = [];
+  try {
+    commands.push(await mcp.command('set_node_properties', { nodeId: active.probeNodeId,
+      properties: { text: value + ' intermediate' }, expectedRevision: revision - 3 }, revision - 2));
+    commands.push(await mcp.command('set_node_properties', { nodeId: active.probeNodeId,
+      properties: { text }, expectedRevision: revision - 2 }, revision - 1));
+    commands.push(await mcp.command('rename_screen', { screenId: active.screenId, name: renamedScreen.name }, revision));
+  } finally { await observer.context.setOffline(false); }
+  const restoredAt = Date.now();
+  const display = await waitForDisplay(observer, timeout);
+  const traffic = await finish(observer, display, layouts, display.readyAt, timeout);
+  return { revision, text, renamedScreen, commands, restoredAt, readyAt: display.readyAt,
+    acknowledgedAt: commands.at(-1).acknowledgedAt,
+    latencyMs: Math.max(0, display.readyAt - commands.at(-1).acknowledgedAt),
+    reconnectToDisplayMs: display.readyAt - restoredAt,
+    observer: measureMcpObserver(traffic, active, commands) };
+}
+
+async function rapidSyncOperation(mcp, observer, active, inactive, revision, value, timeout) {
+  const layouts = await arm(observer, active, revision, value);
+  const startedAt = Date.now();
+  const commandPromise = mcp.command('set_node_properties', {
+    nodeId: active.probeNodeId, properties: { text: value }, expectedRevision: revision - 1
+  }, revision);
+  const navigationPromise = (async () => {
+    const clicks = [];
+    for (const screen of [inactive, active, inactive, active]) {
+      await observer.page.locator('#screens [data-screen-id="' + screen.screenId + '"]').click();
+      clicks.push(Date.now());
+    }
+    await selectProbe(observer, active, value, timeout);
+    return clicks;
+  })();
+  const [command, clicks] = await Promise.all([commandPromise, navigationPromise]);
+  const display = await waitForDisplay(observer, timeout);
+  const traffic = await finish(observer, display, layouts, display.readyAt, timeout);
+  const errors = traffic.requests.filter(request => request.status >= 400);
+  if (errors.length) throw new Error('HTTP errors during rapid navigation: ' + JSON.stringify(errors));
+  return { revision, value, startedAt, clicks, command, readyAt: display.readyAt,
+    latencyMs: Math.max(0, display.readyAt - command.acknowledgedAt),
+    finalClickToDisplayMs: display.readyAt - clicks.at(-1),
+    observer: measureMcpObserver(traffic, active, [command]) };
+}
+
 async function runSeries(browser, options, fixture, series, checkpoint) {
   const { active, inactive } = series.targets;
   const target = series.scenario === '02' ? inactive : active;
-  const server = await startServer(options.server, fixture.database);
+  let auth;
+  if (series.scenario === '07') {
+    const keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const issuer = 'https://figvam-benchmark.invalid', audience = 'figvam-benchmark';
+    const token = sub => {
+      const part = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+      const body = part({ alg: 'RS256', typ: 'JWT' }) + '.' + part({ iss: issuer, aud: audience, sub, exp: Math.floor(Date.now() / 1000) + 3600 });
+      return body + '.' + sign('RSA-SHA256', Buffer.from(body), keys.privateKey).toString('base64url');
+    };
+    auth = { issuer, audience, publicKey: keys.publicKey.export({ type: 'spki', format: 'pem' }),
+      owner: token(fixture.identity.owner), editor: token('benchmark-editor') };
+  }
+  const server = await startServer(options.server, fixture.database, auth);
   let writer, observer;
   try {
-    writer = await openClient(browser, server, bearer, fixture, options.timeoutMs, series.scenario === '04');
-    if (series.scenario !== '01') observer = await openClient(browser, server, bearer, fixture, options.timeoutMs, series.scenario === '04');
+    if (auth) {
+      const response = await fetch(server.url + '/api/v1/documents/' + fixture.identity.documentId + '/members', {
+        method: 'PUT', headers: { Authorization: 'Bearer ' + auth.owner, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ memberId: 'benchmark-editor', role: 'Editor' }) });
+      if (!response.ok) throw new Error('Cannot grant benchmark editor: HTTP ' + response.status);
+    }
+    writer = await openClient(browser, server, auth?.owner ?? bearer, fixture, options.timeoutMs, ['04', '07'].includes(series.scenario));
+    if (series.scenario !== '01') observer = await openClient(browser, server, auth?.editor ?? bearer, fixture, options.timeoutMs, ['04', '07', '08'].includes(series.scenario), series.scenario === '08');
     await selectProbe(writer, target, target.name, options.timeoutMs);
-    let mcp;
-    if (['03', '04', '05'].includes(series.scenario)) {
-      await selectProbe(observer, inactive, inactive.name, options.timeoutMs);
+    if (series.scenario === '07') await selectProbe(observer, inactive, inactive.name, options.timeoutMs);
+    let mcp, previewSessions;
+    if (['03', '04', '05', '06', '08', '09'].includes(series.scenario)) {
+      await selectProbe(observer, ['08', '09'].includes(series.scenario) ? active : inactive, ['08', '09'].includes(series.scenario) ? active.name : inactive.name, options.timeoutMs);
       mcp = await openMcp(writer.page, server, options.timeoutMs);
       series.mcp = { protocolVersion: mcp.protocolVersion, initializeContentType: mcp.initializeContentType };
-      if (series.scenario === '05') {
+      if (['05', '06'].includes(series.scenario)) {
+        if (series.scenario === '05') {
+          previewSessions = recordPreviewSessions(writer.page, fixture.identity.documentId);
+          series.previewSessionResponses = previewSessions.responses;
+        }
         await writer.page.getByRole('button', { name: 'Preview', exact: true }).click();
         await writer.page.locator('#preview-viewport').getByText('In review', { exact: true }).first().waitFor();
+        if (previewSessions) previewSessions.current = await previewSessions.waitForStart(fixture.identity.revision, 0, options.timeoutMs);
       }
     }
     const demo = createDemo(writer.page, options.warmups + options.iterations, { enabled: options.demo });
     for (let index = 0; index < options.warmups + options.iterations; index++) {
-      const revision = fixture.identity.revision + (index + 1) * (series.scenario === '03' ? 3 : 1);
+      const revision = fixture.identity.revision + (index + 1) * (['03', '08'].includes(series.scenario) ? 3 : series.scenario === '07' ? 2 : 1);
       const phase = index < options.warmups ? 'warmup' : 'measurement';
       await demo.step(series.name, fixture.identity.shape.name + ' · ' + (index + 1));
       const value = 'Synchronization ' + String(index + 1).padStart(3, '0');
-      const sample = mcp
-        ? series.scenario === '05'
-          ? await componentOperation(mcp, writer, observer, active, inactive, fixture.structure.synchronization.componentTextNodeId, revision, value, options.timeoutMs)
+      const sample = series.scenario === '09'
+        ? await rapidSyncOperation(mcp, observer, active, inactive, revision, value, options.timeoutMs)
+        : series.scenario === '08'
+        ? await reconnectOperation(mcp, observer, active, revision, value, options.timeoutMs)
+        : series.scenario === '07'
+        ? await collaborationOperation(writer, observer, active, inactive, revision, value, options.timeoutMs)
+        : mcp
+        ? series.scenario === '06'
+          ? await tokenOperation(mcp, writer, observer, active, inactive, fixture.structure.synchronization.colorTokenId, revision, index, options.timeoutMs)
+        : series.scenario === '05'
+          ? await componentOperation(mcp, writer, observer, active, inactive, fixture.structure.synchronization.componentTextNodeId, revision, value, options.timeoutMs, previewSessions)
           : await (series.scenario === '04' ? batchOperation : mcpOperation)(mcp, writer, observer, active, inactive, revision, value, options.timeoutMs)
         : await operation(writer, observer, active, target, revision, value, options.timeoutMs);
       series.samples.push({ phase, ...sample });
@@ -260,7 +407,28 @@ async function runSeries(browser, options, fixture, series, checkpoint) {
 function summarizeSeries(series) {
   const samples = series.samples.filter(sample => sample.phase === 'measurement');
   const stats = (client, metric) => summarize(samples.map(sample => sample[client]?.[metric]));
-  if (['03', '04', '05'].includes(series.scenario)) {
+  if (series.scenario === '09') return {
+    latencyMs: summarize(samples.map(sample => sample.latencyMs)),
+    finalClickToDisplayMs: summarize(samples.map(sample => sample.finalClickToDisplayMs)),
+    observerHttpRequests: stats('observer', 'httpRequests'),
+    observerResponseTransferBytes: stats('observer', 'responseTransferBytes'),
+    observedFullReadSignatures: samples.filter(sample => sample.observer.fullReadSignature).length
+  };
+  if (series.scenario === '08') return {
+    latencyMs: summarize(samples.map(sample => sample.latencyMs)),
+    reconnectToDisplayMs: summarize(samples.map(sample => sample.reconnectToDisplayMs)),
+    observerHttpRequests: stats('observer', 'httpRequests'),
+    observerResponseTransferBytes: stats('observer', 'responseTransferBytes'),
+    observedFullReadSignatures: samples.filter(sample => sample.observer.fullReadSignature).length
+  };
+  if (series.scenario === '07') return {
+    latencyMs: summarize(samples.map(sample => sample.latencyMs)),
+    signedLatencyMs: summarize(samples.map(sample => sample.signedLatencyMs)),
+    seriesToDisplayMs: summarize(samples.map(sample => sample.seriesToDisplayMs)),
+    firstClientHttpRequests: stats('firstClient', 'httpRequests'),
+    secondClientHttpRequests: stats('secondClient', 'httpRequests')
+  };
+  if (['03', '04', '05', '06'].includes(series.scenario)) {
     const observerStats = observer => ({
       httpRequests: stats(observer, 'httpRequests'),
       responseTransferBytes: stats(observer, 'responseTransferBytes'),
@@ -315,7 +483,7 @@ function targets(fixture) {
 async function main() {
   const { values } = parseArgs({ options: {
     fixture: { type: 'string', multiple: true }, server: { type: 'string' }, revision: { type: 'string' },
-    output: { type: 'string' }, scenarios: { type: 'string', default: '01,02,03,04,05' },
+    output: { type: 'string' }, scenarios: { type: 'string', default: '01,02,03,04,05,06,07' },
     iterations: { type: 'string', default: '20' }, warmups: { type: 'string', default: '3' },
     'timeout-ms': { type: 'string', default: '15000' }, smoke: { type: 'boolean' }, demo: { type: 'boolean' }
   } });

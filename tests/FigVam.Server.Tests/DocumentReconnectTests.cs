@@ -1,4 +1,5 @@
 using FigVam.Application.Documents;
+using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
 using FigVam.Infrastructure.Documents;
 using Microsoft.Data.Sqlite;
@@ -97,7 +98,8 @@ public sealed class DocumentReconnectTests : IDisposable
         var current = (await Journal().ReadAsync(documentId))!;
         Assert.Equal(System.Text.Json.JsonSerializer.Serialize(current.Document), System.Text.Json.JsonSerializer.Serialize(client));
         var missed = await Reader().ReadAsync(documentId, 3, actor);
-        Assert.Equal(events.Skip(3), missed.Events!);
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(events.Skip(3)),
+            System.Text.Json.JsonSerializer.Serialize(missed.Events!));
         var caughtUp = await Reader().ReadAsync(documentId, 7, actor);
         Assert.Equal("EVENTS", caughtUp.Code);
         Assert.Empty(caughtUp.Events!);
@@ -163,6 +165,71 @@ public sealed class DocumentReconnectTests : IDisposable
         var suffix = await Reader().ReadAsync(documentId, 32, actor);
         Assert.Equal("EVENTS", suffix.Code);
         Assert.Equal(new long[] { 33, 34, 35 }, suffix.Events!.Select(e => e.Revision));
+    }
+
+    [Fact]
+    public async Task MixedReconnectFollowsTemporalComponentConsumers()
+    {
+        Guid source = Guid.NewGuid(), oldOwner = Guid.NewGuid(), newOwner = Guid.NewGuid();
+        Guid oldConsumer = Guid.NewGuid(), newConsumer = Guid.NewGuid(), independent = Guid.NewGuid();
+        Guid sourceRoot = Guid.NewGuid(), oldRoot = Guid.NewGuid(), newRoot = Guid.NewGuid();
+        Guid moved = Guid.NewGuid(), oldInstance = Guid.NewGuid(), newInstance = Guid.NewGuid();
+        Guid sourceDefinition = Guid.NewGuid(), oldDefinition = Guid.NewGuid(), newDefinition = Guid.NewGuid();
+        static ScreenStructure Screen(Guid id, params Guid[] roots) => new(id, roots, new(800, 600));
+        static NodeStructure Node(Guid id, params Guid[] children) => new(id, "container", children);
+        static ComponentInstance Instance(Guid id, Guid definition) => new(id, definition, null,
+            new Dictionary<Guid, ComponentValue>(), new Dictionary<Guid, IReadOnlyList<Guid>>());
+        await Journal().InitializeAsync(new(documentId,
+            [new(Guid.NewGuid(), [source, oldOwner, newOwner, oldConsumer, newConsumer, independent])],
+            [Screen(source, sourceRoot), Screen(oldOwner, oldRoot), Screen(newOwner, newRoot),
+                Screen(oldConsumer, oldInstance), Screen(newConsumer, newInstance), Screen(independent)],
+            [Node(sourceRoot), Node(oldRoot, moved), Node(newRoot), Node(moved), Node(oldInstance), Node(newInstance)])
+        {
+            ComponentDefinitions = [new(sourceDefinition, "Source", "", sourceRoot, [], [], []),
+                new(oldDefinition, "Old", "", oldRoot, [], [], []), new(newDefinition, "New", "", newRoot, [], [], [])],
+            ComponentInstances = [Instance(moved, sourceDefinition), Instance(oldInstance, oldDefinition), Instance(newInstance, newDefinition)]
+        });
+        var handler = Handler();
+        Assert.True((await handler.HandleAsync(new RenameDocumentCommand(documentId, Guid.NewGuid(), "Renamed"), actor)).Accepted);
+        Assert.True((await handler.HandleAsync(new AddNodeCommand(documentId, Guid.NewGuid(), sourceRoot, Guid.NewGuid(), "leaf"), actor)).Accepted);
+        Assert.True((await handler.HandleAsync(new MoveNodeCommand(documentId, Guid.NewGuid(), moved, oldRoot, newRoot, 0), actor)).Accepted);
+        Assert.True((await handler.HandleAsync(new SetNodeNameCommand(documentId, Guid.NewGuid(), sourceRoot, "Changed"), actor)).Accepted);
+
+        var result = await Reader().ReadAsync(documentId, 0, actor);
+        Assert.Equal("EVENTS", result.Code);
+        Assert.Collection(result.Events!,
+            change => Assert.IsType<DocumentRenamed>(change.Payload),
+            change => Assert.Equal(new[] { source, oldOwner, oldConsumer }.Order(), change.AffectedScreenIds!),
+            change => Assert.Equal(new[] { oldOwner, newOwner, oldConsumer, newConsumer }.Order(), change.AffectedScreenIds!),
+            change => Assert.Equal(new[] { source, newOwner, newConsumer }.Order(), change.AffectedScreenIds!));
+    }
+
+    [Fact]
+    public async Task ReconnectLeavesStructuralImpactUnknownWhenItsBaseWasPruned()
+    {
+        var screen = Guid.NewGuid();
+        var node = Guid.NewGuid();
+        await Journal().InitializeAsync(new(documentId, [new(Guid.NewGuid(), [screen])], [new(screen, [], new(800, 600))], []));
+        var handler = Handler();
+        for (var revision = 1; revision <= 31; revision++)
+            Assert.True((await handler.HandleAsync(new RenameDocumentCommand(documentId, Guid.NewGuid(), $"Document {revision}"), actor)).Accepted);
+        Assert.True((await handler.HandleAsync(new AddNodeCommand(documentId, Guid.NewGuid(), screen, node, "leaf"), actor)).Accepted);
+        Assert.True((await handler.HandleAsync(new SetNodeNameCommand(documentId, Guid.NewGuid(), node, "Changed"), actor)).Accepted);
+        using (var connection = new SqliteConnection($"Data Source={Path.Combine(directory, $"{documentId:N}.sqlite")};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "DELETE FROM events WHERE revision<32";
+            command.ExecuteNonQuery();
+        }
+
+        using var trace = new System.Diagnostics.Activity("reconnect").Start();
+        var result = await Reader().ReadAsync(documentId, 31, actor);
+        Assert.Equal("EVENTS", result.Code);
+        Assert.Equal("base-revision-unavailable", trace.GetTagItem("figvam.reconnect.impact_fallback"));
+        Assert.Collection(result.Events!,
+            change => Assert.Null(change.AffectedScreenIds),
+            change => Assert.Equal(new[] { screen }, change.AffectedScreenIds!));
     }
 
     [Fact]

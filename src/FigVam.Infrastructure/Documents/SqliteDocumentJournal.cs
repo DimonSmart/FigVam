@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -142,7 +143,8 @@ public sealed partial class SqliteDocumentJournal
         return command.ExecuteScalar() is long revision ? revision : null;
     }
 
-    private static bool HasHistoricalRecoveryRange(SqliteConnection connection, SqliteTransaction transaction, long revision)
+    private static bool HasHistoricalRecoveryRange(SqliteConnection connection, SqliteTransaction transaction, long revision,
+        long maxReplayEvents = long.MaxValue)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -152,12 +154,13 @@ public sealed partial class SqliteDocumentJournal
             WITH snapshot AS (SELECT MAX(revision) AS revision FROM snapshots WHERE revision <= $target)
             SELECT EXISTS (
                 SELECT 1 FROM snapshot
-                WHERE revision IS NOT NULL AND $target - revision = (
+                WHERE revision IS NOT NULL AND $target - revision <= $maxReplayEvents AND $target - revision = (
                     SELECT COUNT(*) FROM events WHERE events.revision > snapshot.revision AND events.revision <= $target
                 )
             )
             """;
         command.Parameters.AddWithValue("$target", revision);
+        command.Parameters.AddWithValue("$maxReplayEvents", maxReplayEvents);
         return (long)command.ExecuteScalar()! != 0;
     }
 
@@ -216,17 +219,64 @@ public sealed partial class SqliteDocumentJournal
                     reader.GetString(9), reader.GetString(1), payload) { Source = reader.GetString(15) });
             }
             reader.Close();
-            DocumentStateReadResult? previous = null;
-            if (events.Count == 1 && DocumentChangeImpact.NeedsPreviousState(events[0].Payload))
-            {
-                try { previous = await RecoverReadState(connection, transaction, documentId, lastSeenRevision).WaitAsync(cancellationToken); }
-                catch (InvalidDataException) { /* Historical scope is unavailable; recover broadly. */ }
-                catch (JsonException) { /* Historical scope is unavailable; recover broadly. */ }
-            }
-            return revision == state.Revision
-                ? new DocumentReconnectResult("EVENTS", state.Revision, DocumentChangeImpact.Annotate(events, read!, previous))
-                : new DocumentReconnectResult("SNAPSHOT", state.Revision, Snapshot: state);
+            if (revision != state.Revision)
+                return new DocumentReconnectResult("SNAPSHOT", state.Revision, Snapshot: state);
+            var annotated = await AnnotateReconnect(connection, transaction, read!, lastSeenRevision, events, cancellationToken);
+            return new DocumentReconnectResult("EVENTS", state.Revision, annotated);
         }, cancellationToken).WaitAsync(cancellationToken);
+
+    private async Task<IReadOnlyList<CommittedDocumentEvent>> AnnotateReconnect(SqliteConnection connection,
+        SqliteTransaction transaction, DocumentStateReadResult read, long lastSeenRevision,
+        IReadOnlyList<CommittedDocumentEvent> events, CancellationToken cancellationToken)
+    {
+        if (!DocumentChangeImpact.NeedsHistoricalAnalysis(events)) return DocumentChangeImpact.Annotate(events, read);
+
+        var state = read.State!;
+        var documentId = state.Document.Id;
+        try
+        {
+            // Multi-event analysis replays at most one snapshot interval to obtain
+            // the base, then walks the already bounded response once in memory.
+            if (events.Count > 1 && !HasHistoricalRecoveryRange(connection, transaction, lastSeenRevision, SnapshotInterval))
+                return WithoutHistoricalImpact("base-revision-unavailable", DocumentChangeImpact.Annotate(events, read));
+            var previous = await RecoverReadState(connection, transaction, documentId, lastSeenRevision).WaitAsync(cancellationToken);
+            if (previous?.State is not { } baseState)
+                return WithoutHistoricalImpact("base-revision-unavailable", DocumentChangeImpact.Annotate(events, read));
+
+            var before = new DocumentChangeImpact.RevisionImpact(previous);
+            if (events.Count == 1)
+                return [new DocumentChangeImpact.RevisionImpact(read).Annotate(events[0], before)];
+
+            var document = baseState.Document;
+            var annotated = new CommittedDocumentEvent[events.Count];
+            for (var index = 0; index < events.Count; index++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var change = events[index];
+                // The commit path already validated each revision and proved that
+                // this same replay reproduces its state.
+                document = ReplayEvent(document, change.Payload, documentId, validateIntermediate: false);
+                var current = new DocumentStateReadResult("OK", new(document, change.Revision));
+                var after = new DocumentChangeImpact.RevisionImpact(current);
+                annotated[index] = after.Annotate(change, before);
+                before = after;
+            }
+            return DocumentStructuralEquality.Equal(document, state.Document)
+                ? annotated
+                : WithoutHistoricalImpact("replay-state-mismatch", events);
+        }
+        catch (Exception error) when (error is InvalidDataException or JsonException or PortableUiProfileException or
+            InvalidOperationException or ArgumentOutOfRangeException)
+        {
+            return WithoutHistoricalImpact("historical-replay-unavailable", events);
+        }
+
+        static IReadOnlyList<CommittedDocumentEvent> WithoutHistoricalImpact(string reason, IReadOnlyList<CommittedDocumentEvent> changes)
+        {
+            Activity.Current?.SetTag("figvam.reconnect.impact_fallback", reason);
+            return changes;
+        }
+    }
 
     private static DocumentEvent ReadEvent(SqliteDataReader reader)
     {

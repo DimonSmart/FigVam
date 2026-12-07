@@ -1,0 +1,511 @@
+diff --git a/tests/FigVam.Navigation.Fixtures/Program.cs b/tests/FigVam.Navigation.Fixtures/Program.cs
+index 05a4db8..925a6f1 100644
+--- a/tests/FigVam.Navigation.Fixtures/Program.cs
++++ b/tests/FigVam.Navigation.Fixtures/Program.cs
+@@ -9,6 +9,7 @@ using FigVam.Infrastructure.Documents;
+ const string usage = """
+     Usage: FigVam.Navigation.Fixtures <new-output-directory> <small|medium|large|all> [depth]
+            FigVam.Navigation.Fixtures <new-output-directory> synchronization
++           FigVam.Navigation.Fixtures <new-output-directory> synchronization-preview-large
+            FigVam.Navigation.Fixtures <new-output-directory> custom <pages> <screens-per-page> <nodes-per-screen> <depth>
+     Custom fixtures support 1–100 pages, 1–10 screens per page, up to 200 screens in total,
+     up to 1,000 source nodes per screen and a tree depth of 4–32. Minimum nodes per screen is depth + 34.
+@@ -134,6 +135,8 @@ internal sealed record FixtureShape(string Name, int Pages, int ScreensPerPage,
+                 new("medium", 15, 2, 200, 5) { Synchronization = true },
+                 new("large", 30, 2, 350, 5) { Synchronization = true }
+             ],
++            [_, "synchronization-preview-large"] =>
++                [new("preview-large", 30, 2, 250, 5) { Synchronization = true }],
+             [_, "all", var depth] => presets.Select(shape => shape with { Depth = Number(depth) }).ToArray(),
+             [_, var name] => [presets.Single(shape => shape.Name == name)],
+             [_, var name, var depth] => [presets.Single(shape => shape.Name == name) with { Depth = Number(depth) }],
+diff --git a/tests/FigVam.Ui.Tests/run-navigation-benchmark.js b/tests/FigVam.Ui.Tests/run-navigation-benchmark.js
+index 413757c..47e53f9 100644
+--- a/tests/FigVam.Ui.Tests/run-navigation-benchmark.js
++++ b/tests/FigVam.Ui.Tests/run-navigation-benchmark.js
+@@ -53,7 +53,7 @@ async function loadFixture(directory) {
+   };
+ }
+ 
+-async function startServer(dll, database) {
++async function startServer(dll, database, testAuth = null) {
+   const work = await fs.mkdtemp(path.join(os.tmpdir(), 'figvam-navigation-run-'));
+   try {
+     const storage = path.join(work, 'storage');
+@@ -70,7 +70,10 @@ async function startServer(dll, database) {
+         Authentication__LocalDevelopment__Enabled: 'true',
+         Authentication__LocalDevelopment__Token: bearer,
+         RateLimiting__ReadPermitLimit: readPermitLimit,
+-        Storage__Directory: storage
++        Storage__Directory: storage,
++        ...(testAuth ? { ASPNETCORE_ENVIRONMENT: 'Testing', Authentication__Mode: 'Test',
++          Authentication__LocalDevelopment__Enabled: 'false', Authentication__Issuer: testAuth.issuer,
++          Authentication__Audience: testAuth.audience, Authentication__SigningPublicKeyPem: testAuth.publicKey } : {})
+       },
+       stdio: ['ignore', 'pipe', log.fd]
+     });
+diff --git a/tests/FigVam.Ui.Tests/run-synchronization-benchmark.js b/tests/FigVam.Ui.Tests/run-synchronization-benchmark.js
+index a0d149d..b75b756 100644
+--- a/tests/FigVam.Ui.Tests/run-synchronization-benchmark.js
++++ b/tests/FigVam.Ui.Tests/run-synchronization-benchmark.js
+@@ -1,5 +1,5 @@
+ const { execFileSync } = require('node:child_process');
+-const { createHash } = require('node:crypto');
++const { createHash, generateKeyPairSync, sign } = require('node:crypto');
+ const fs = require('node:fs/promises');
+ const os = require('node:os');
+ const path = require('node:path');
+@@ -11,13 +11,18 @@ const { summarize } = require('./navigation-browser');
+ const { createDemo } = require('./demo-overlay');
+ const { arm, finish, openClient, selectProbe, textField, viewport, waitForDisplay } = require('./synchronization-browser');
+ const { openMcp } = require('./synchronization-mcp');
++const { componentPreviewErrors, recordPreviewSessions } = require('./synchronization-preview');
+ 
+ const scenarios = {
+   '01': 'Изменение свойства элемента активного экрана',
+   '02': 'Изменение независимого неактивного экрана',
+   '03': 'Серия команд через MCP',
+   '04': 'Атомарный пакет через MCP',
+-  '05': 'Изменение общего вложенного компонента'
++  '05': 'Изменение общего вложенного компонента',
++  '06': 'Изменение общего токена',
++  '07': 'Одновременные команды двух пользователей',
++  '08': 'Reconnect после серии изменений',
++  '09': 'Быстрая смена экранов при синхронизации'
+ };
+ const documentRoute = /^\/api\/v1\/documents\/[^/]+/;
+ const catalogRoute = /^\/(pages|assets|tokens|styles|components|datasets|scenarios|versions)$|^\/pages\/[^/]+\/screens$|^\/screens\/[^/]+\/variants$/;
+@@ -143,21 +148,53 @@ async function batchOperation(mcp, first, second, active, inactive, revision, va
+   };
+ }
+ 
+-async function componentOperation(mcp, first, second, active, inactive, componentNodeId, revision, value, timeout) {
++async function componentOperation(mcp, first, second, active, inactive, componentNodeId, revision, value, timeout, previewSessions) {
+   const [firstLayouts, secondLayouts] = await Promise.all([
+     arm(first, active, revision, active.name, null, value),
+     arm(second, inactive, revision, inactive.name)
+   ]);
++  const previewStart = previewSessions.responses.length;
+   const command = await mcp.command('set_node_properties',
+     { nodeId: componentNodeId, properties: { text: value }, expectedRevision: revision - 1 }, revision);
++  const [firstDisplay, secondDisplay, replacement] = await Promise.all([
++    waitForDisplay(first, timeout), waitForDisplay(second, timeout), previewSessions.waitForStart(revision, previewStart, timeout)
++  ]);
++  const readyAt = Math.max(firstDisplay.readyAt, secondDisplay.readyAt, replacement.completedAt);
++  const [firstTraffic, secondTraffic] = await Promise.all([
++    finish(first, firstDisplay, firstLayouts, readyAt, timeout), finish(second, secondDisplay, secondLayouts, readyAt, timeout)
++  ]);
++  const firstErrors = firstTraffic.requests.filter(request => request.status >= 400);
++  const errors = [
++    ...componentPreviewErrors(previewSessions.sessionPath, previewSessions.current, replacement,
++      previewSessions.responses.slice(previewStart), firstErrors),
++    ...secondTraffic.requests.filter(request => request.status >= 400)
++  ];
++  if (errors.length) throw new Error('HTTP errors during component edit: ' + JSON.stringify(errors));
++  previewSessions.current = replacement;
++  return { revision, text: value, acknowledgedAt: command.acknowledgedAt, readyAt,
++    latencyMs: Math.max(0, readyAt - command.acknowledgedAt), signedLatencyMs: readyAt - command.acknowledgedAt,
++    seriesToDisplayMs: readyAt - command.startedAt,
++    mcp: { commands: [command], httpRequests: 1, requestBodyBytes: command.requestBodyBytes, responseBodyBytes: command.responseBodyBytes },
++    firstObserver: measureMcpObserver(firstTraffic, active, [command]),
++    secondObserver: measureMcpObserver(secondTraffic, inactive, [command]) };
++}
++
++async function tokenOperation(mcp, first, second, active, inactive, tokenId, revision, index, timeout) {
++  const value = index % 2 ? '#245678' : '#783456';
++  const color = index % 2 ? 'rgb(36, 86, 120)' : 'rgb(120, 52, 86)';
++  const [firstLayouts, secondLayouts] = await Promise.all([
++    arm(first, active, revision, active.name, null, null, color),
++    arm(second, inactive, revision, inactive.name)
++  ]);
++  const command = await mcp.command('set_token_value', { tokenId, theme: 'Light', value }, revision);
+   const [firstDisplay, secondDisplay] = await Promise.all([waitForDisplay(first, timeout), waitForDisplay(second, timeout)]);
+   const readyAt = Math.max(firstDisplay.readyAt, secondDisplay.readyAt);
+   const [firstTraffic, secondTraffic] = await Promise.all([
+     finish(first, firstDisplay, firstLayouts, readyAt, timeout), finish(second, secondDisplay, secondLayouts, readyAt, timeout)
+   ]);
+   const errors = [...firstTraffic.requests, ...secondTraffic.requests].filter(request => request.status >= 400);
+-  if (errors.length) throw new Error('HTTP errors during component edit: ' + JSON.stringify(errors));
+-  return { revision, text: value, acknowledgedAt: command.acknowledgedAt, readyAt,
++  if (errors.length) throw new Error('HTTP errors during token edit: ' + JSON.stringify(errors));
++  return { revision, value, color, acknowledgedAt: command.acknowledgedAt, readyAt,
+     latencyMs: Math.max(0, readyAt - command.acknowledgedAt), signedLatencyMs: readyAt - command.acknowledgedAt,
+     seriesToDisplayMs: readyAt - command.startedAt,
+     mcp: { commands: [command], httpRequests: 1, requestBodyBytes: command.requestBodyBytes, responseBodyBytes: command.responseBodyBytes },
+@@ -215,34 +252,144 @@ async function operation(writer, observer, active, target, revision, text, timeo
+   }
+ }
+ 
++async function collaborationOperation(first, second, active, inactive, revision, value, timeout) {
++  const clients = [first, second];
++  const screens = [active, inactive];
++  const texts = [value + ' A', value + ' B'];
++  const layouts = await Promise.all(clients.map((client, i) => arm(client, screens[i], revision, texts[i])));
++  const startedAt = Date.now();
++  await Promise.all(clients.map((client, i) => client.page.locator(textField).fill(texts[i])));
++  await Promise.all(clients.map(client => client.page.locator(textField).press('Tab')));
++  const displays = await Promise.all(clients.map(client => waitForDisplay(client, timeout)));
++  const readyAt = Math.max(...displays.map(display => display.readyAt));
++  const traffic = await Promise.all(clients.map((client, i) => finish(client, displays[i], layouts[i], readyAt, timeout)));
++  const writes = traffic.map(client => client.requests.filter(request => request.method === 'POST' &&
++    route(request) === '/commands/set-node-properties'));
++  if (writes.some(items => items.length !== 1 || items[0].status < 200 || items[0].status >= 300 || !items[0].responseAt))
++    throw new Error('Expected one successful command from each client: ' + JSON.stringify(writes));
++  if (traffic.some(client => client.requests.some(request => request.status >= 400)))
++    throw new Error('HTTP failure: ' + JSON.stringify(traffic));
++  // Verify the other client's change on the actual canvas and inspector, outside the traffic window.
++  await Promise.all(clients.map((client, i) => selectProbe(client, screens[1 - i], texts[1 - i], timeout)));
++  await Promise.all(clients.map((client, i) => selectProbe(client, screens[i], texts[i], timeout)));
++  const acknowledgedAt = Math.max(...writes.map(items => items[0].responseAt));
++  return { revision, texts, startedAt, acknowledgedAt, readyAt, latencyMs: Math.max(0, readyAt - acknowledgedAt),
++    signedLatencyMs: readyAt - acknowledgedAt, seriesToDisplayMs: readyAt - startedAt,
++    firstClient: measureClient(traffic[0], active), secondClient: measureClient(traffic[1], inactive) };
++}
++
++async function reconnectOperation(mcp, observer, active, revision, value, timeout) {
++  const text = value + ' final';
++  const renamedScreen = { id: active.screenId, name: value + ' Screen' };
++  const layouts = await arm(observer, active, revision, text, renamedScreen);
++  const priorEnds = await observer.page.evaluate(() => window.synchronizationBenchmark.streamEnds());
++  await observer.context.setOffline(true);
++  await observer.page.evaluate(() => window.synchronizationBenchmark.disconnectStream());
++  await observer.page.waitForFunction(count => window.synchronizationBenchmark.streamEnds() > count, priorEnds, { timeout });
++  const commands = [];
++  try {
++    commands.push(await mcp.command('set_node_properties', { nodeId: active.probeNodeId,
++      properties: { text: value + ' intermediate' }, expectedRevision: revision - 3 }, revision - 2));
++    commands.push(await mcp.command('set_node_properties', { nodeId: active.probeNodeId,
++      properties: { text }, expectedRevision: revision - 2 }, revision - 1));
++    commands.push(await mcp.command('rename_screen', { screenId: active.screenId, name: renamedScreen.name }, revision));
++  } finally { await observer.context.setOffline(false); }
++  const restoredAt = Date.now();
++  const display = await waitForDisplay(observer, timeout);
++  const traffic = await finish(observer, display, layouts, display.readyAt, timeout);
++  return { revision, text, renamedScreen, commands, restoredAt, readyAt: display.readyAt,
++    acknowledgedAt: commands.at(-1).acknowledgedAt,
++    latencyMs: Math.max(0, display.readyAt - commands.at(-1).acknowledgedAt),
++    reconnectToDisplayMs: display.readyAt - restoredAt,
++    observer: measureMcpObserver(traffic, active, commands) };
++}
++
++async function rapidSyncOperation(mcp, observer, active, inactive, revision, value, timeout) {
++  const layouts = await arm(observer, active, revision, value);
++  const startedAt = Date.now();
++  const commandPromise = mcp.command('set_node_properties', {
++    nodeId: active.probeNodeId, properties: { text: value }, expectedRevision: revision - 1
++  }, revision);
++  const navigationPromise = (async () => {
++    const clicks = [];
++    for (const screen of [inactive, active, inactive, active]) {
++      await observer.page.locator('#screens [data-screen-id="' + screen.screenId + '"]').click();
++      clicks.push(Date.now());
++    }
++    await selectProbe(observer, active, value, timeout);
++    return clicks;
++  })();
++  const [command, clicks] = await Promise.all([commandPromise, navigationPromise]);
++  const display = await waitForDisplay(observer, timeout);
++  const traffic = await finish(observer, display, layouts, display.readyAt, timeout);
++  const errors = traffic.requests.filter(request => request.status >= 400);
++  if (errors.length) throw new Error('HTTP errors during rapid navigation: ' + JSON.stringify(errors));
++  return { revision, value, startedAt, clicks, command, readyAt: display.readyAt,
++    latencyMs: Math.max(0, display.readyAt - command.acknowledgedAt),
++    finalClickToDisplayMs: display.readyAt - clicks.at(-1),
++    observer: measureMcpObserver(traffic, active, [command]) };
++}
++
+ async function runSeries(browser, options, fixture, series, checkpoint) {
+   const { active, inactive } = series.targets;
+   const target = series.scenario === '02' ? inactive : active;
+-  const server = await startServer(options.server, fixture.database);
++  let auth;
++  if (series.scenario === '07') {
++    const keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
++    const issuer = 'https://figvam-benchmark.invalid', audience = 'figvam-benchmark';
++    const token = sub => {
++      const part = value => Buffer.from(JSON.stringify(value)).toString('base64url');
++      const body = part({ alg: 'RS256', typ: 'JWT' }) + '.' + part({ iss: issuer, aud: audience, sub, exp: Math.floor(Date.now() / 1000) + 3600 });
++      return body + '.' + sign('RSA-SHA256', Buffer.from(body), keys.privateKey).toString('base64url');
++    };
++    auth = { issuer, audience, publicKey: keys.publicKey.export({ type: 'spki', format: 'pem' }),
++      owner: token(fixture.identity.owner), editor: token('benchmark-editor') };
++  }
++  const server = await startServer(options.server, fixture.database, auth);
+   let writer, observer;
+   try {
+-    writer = await openClient(browser, server, bearer, fixture, options.timeoutMs, series.scenario === '04');
+-    if (series.scenario !== '01') observer = await openClient(browser, server, bearer, fixture, options.timeoutMs, series.scenario === '04');
++    if (auth) {
++      const response = await fetch(server.url + '/api/v1/documents/' + fixture.identity.documentId + '/members', {
++        method: 'PUT', headers: { Authorization: 'Bearer ' + auth.owner, 'Content-Type': 'application/json' },
++        body: JSON.stringify({ memberId: 'benchmark-editor', role: 'Editor' }) });
++      if (!response.ok) throw new Error('Cannot grant benchmark editor: HTTP ' + response.status);
++    }
++    writer = await openClient(browser, server, auth?.owner ?? bearer, fixture, options.timeoutMs, ['04', '07'].includes(series.scenario));
++    if (series.scenario !== '01') observer = await openClient(browser, server, auth?.editor ?? bearer, fixture, options.timeoutMs, ['04', '07', '08'].includes(series.scenario), series.scenario === '08');
+     await selectProbe(writer, target, target.name, options.timeoutMs);
+-    let mcp;
+-    if (['03', '04', '05'].includes(series.scenario)) {
+-      await selectProbe(observer, inactive, inactive.name, options.timeoutMs);
++    if (series.scenario === '07') await selectProbe(observer, inactive, inactive.name, options.timeoutMs);
++    let mcp, previewSessions;
++    if (['03', '04', '05', '06', '08', '09'].includes(series.scenario)) {
++      await selectProbe(observer, ['08', '09'].includes(series.scenario) ? active : inactive, ['08', '09'].includes(series.scenario) ? active.name : inactive.name, options.timeoutMs);
+       mcp = await openMcp(writer.page, server, options.timeoutMs);
+       series.mcp = { protocolVersion: mcp.protocolVersion, initializeContentType: mcp.initializeContentType };
+-      if (series.scenario === '05') {
++      if (['05', '06'].includes(series.scenario)) {
++        if (series.scenario === '05') {
++          previewSessions = recordPreviewSessions(writer.page, fixture.identity.documentId);
++          series.previewSessionResponses = previewSessions.responses;
++        }
+         await writer.page.getByRole('button', { name: 'Preview', exact: true }).click();
+         await writer.page.locator('#preview-viewport').getByText('In review', { exact: true }).first().waitFor();
++        if (previewSessions) previewSessions.current = await previewSessions.waitForStart(fixture.identity.revision, 0, options.timeoutMs);
+       }
+     }
+     const demo = createDemo(writer.page, options.warmups + options.iterations, { enabled: options.demo });
+     for (let index = 0; index < options.warmups + options.iterations; index++) {
+-      const revision = fixture.identity.revision + (index + 1) * (series.scenario === '03' ? 3 : 1);
++      const revision = fixture.identity.revision + (index + 1) * (['03', '08'].includes(series.scenario) ? 3 : series.scenario === '07' ? 2 : 1);
+       const phase = index < options.warmups ? 'warmup' : 'measurement';
+       await demo.step(series.name, fixture.identity.shape.name + ' · ' + (index + 1));
+       const value = 'Synchronization ' + String(index + 1).padStart(3, '0');
+-      const sample = mcp
+-        ? series.scenario === '05'
+-          ? await componentOperation(mcp, writer, observer, active, inactive, fixture.structure.synchronization.componentTextNodeId, revision, value, options.timeoutMs)
++      const sample = series.scenario === '09'
++        ? await rapidSyncOperation(mcp, observer, active, inactive, revision, value, options.timeoutMs)
++        : series.scenario === '08'
++        ? await reconnectOperation(mcp, observer, active, revision, value, options.timeoutMs)
++        : series.scenario === '07'
++        ? await collaborationOperation(writer, observer, active, inactive, revision, value, options.timeoutMs)
++        : mcp
++        ? series.scenario === '06'
++          ? await tokenOperation(mcp, writer, observer, active, inactive, fixture.structure.synchronization.colorTokenId, revision, index, options.timeoutMs)
++        : series.scenario === '05'
++          ? await componentOperation(mcp, writer, observer, active, inactive, fixture.structure.synchronization.componentTextNodeId, revision, value, options.timeoutMs, previewSessions)
+           : await (series.scenario === '04' ? batchOperation : mcpOperation)(mcp, writer, observer, active, inactive, revision, value, options.timeoutMs)
+         : await operation(writer, observer, active, target, revision, value, options.timeoutMs);
+       series.samples.push({ phase, ...sample });
+@@ -260,7 +407,28 @@ async function runSeries(browser, options, fixture, series, checkpoint) {
+ function summarizeSeries(series) {
+   const samples = series.samples.filter(sample => sample.phase === 'measurement');
+   const stats = (client, metric) => summarize(samples.map(sample => sample[client]?.[metric]));
+-  if (['03', '04', '05'].includes(series.scenario)) {
++  if (series.scenario === '09') return {
++    latencyMs: summarize(samples.map(sample => sample.latencyMs)),
++    finalClickToDisplayMs: summarize(samples.map(sample => sample.finalClickToDisplayMs)),
++    observerHttpRequests: stats('observer', 'httpRequests'),
++    observerResponseTransferBytes: stats('observer', 'responseTransferBytes'),
++    observedFullReadSignatures: samples.filter(sample => sample.observer.fullReadSignature).length
++  };
++  if (series.scenario === '08') return {
++    latencyMs: summarize(samples.map(sample => sample.latencyMs)),
++    reconnectToDisplayMs: summarize(samples.map(sample => sample.reconnectToDisplayMs)),
++    observerHttpRequests: stats('observer', 'httpRequests'),
++    observerResponseTransferBytes: stats('observer', 'responseTransferBytes'),
++    observedFullReadSignatures: samples.filter(sample => sample.observer.fullReadSignature).length
++  };
++  if (series.scenario === '07') return {
++    latencyMs: summarize(samples.map(sample => sample.latencyMs)),
++    signedLatencyMs: summarize(samples.map(sample => sample.signedLatencyMs)),
++    seriesToDisplayMs: summarize(samples.map(sample => sample.seriesToDisplayMs)),
++    firstClientHttpRequests: stats('firstClient', 'httpRequests'),
++    secondClientHttpRequests: stats('secondClient', 'httpRequests')
++  };
++  if (['03', '04', '05', '06'].includes(series.scenario)) {
+     const observerStats = observer => ({
+       httpRequests: stats(observer, 'httpRequests'),
+       responseTransferBytes: stats(observer, 'responseTransferBytes'),
+@@ -315,7 +483,7 @@ function targets(fixture) {
+ async function main() {
+   const { values } = parseArgs({ options: {
+     fixture: { type: 'string', multiple: true }, server: { type: 'string' }, revision: { type: 'string' },
+-    output: { type: 'string' }, scenarios: { type: 'string', default: '01,02,03,04,05' },
++    output: { type: 'string' }, scenarios: { type: 'string', default: '01,02,03,04,05,06,07' },
+     iterations: { type: 'string', default: '20' }, warmups: { type: 'string', default: '3' },
+     'timeout-ms': { type: 'string', default: '15000' }, smoke: { type: 'boolean' }, demo: { type: 'boolean' }
+   } });
+diff --git a/tests/FigVam.Ui.Tests/synchronization-browser.js b/tests/FigVam.Ui.Tests/synchronization-browser.js
+index 6b3c631..3e46547 100644
+--- a/tests/FigVam.Ui.Tests/synchronization-browser.js
++++ b/tests/FigVam.Ui.Tests/synchronization-browser.js
+@@ -5,12 +5,34 @@ const { createNavigation } = require('./navigation-scenarios');
+ const viewport = { width: 1500, height: 1000 };
+ const textField = '#visual-property-text';
+ 
+-function installSynchronizationObserver({ observeEvents }) {
++function installSynchronizationObserver({ observeEvents, interruptibleStream }) {
+   let step;
++  let streamEnds = 0;
++  let disconnectStream;
+   const originalFetch = window.fetch;
+   if (observeEvents) window.fetch = async (...args) => {
+-    const response = await originalFetch(...args);
++    let response = await originalFetch(...args);
+     if (new URL(response.url).pathname.endsWith('/events') && response.ok) {
++      if (interruptibleStream) {
++      const source = response.body.getReader();
++      let closed = false;
++      const body = new ReadableStream({
++        start(controller) {
++          disconnectStream = () => { if (!closed) { closed = true; controller.close(); void source.cancel(); } };
++        },
++        async pull(controller) {
++          try {
++            const chunk = await source.read();
++            if (closed) return;
++            if (chunk.done) { closed = true; controller.close(); } else controller.enqueue(chunk.value);
++          } catch (error) { if (!closed) { closed = true; controller.error(error); } }
++        },
++        cancel() { closed = true; return source.cancel(); }
++      });
++      const originalUrl = response.url;
++      response = new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
++      Object.defineProperty(response, 'url', { value: originalUrl });
++      }
+       const reader = response.clone().body.getReader();
+       const decoder = new TextDecoder();
+       (async () => {
+@@ -28,7 +50,7 @@ function installSynchronizationObserver({ observeEvents }) {
+             if (step && type === 'CHANGE') step.events.push(JSON.parse(data));
+           }
+         }
+-      })().catch(error => { if (step) step.streamError = String(error); });
++      })().catch(error => { if (step) step.streamError = String(error); }).finally(() => { streamEnds++; });
+     }
+     return response;
+   };
+@@ -39,7 +61,7 @@ function installSynchronizationObserver({ observeEvents }) {
+   function observe() {
+     requestAnimationFrame(observe);
+     if (!step || step.readyAt) return;
+-    const { target, revision, text, renamedScreen, previewText } = step;
++    const { target, revision, text, renamedScreen, previewText, previewColor } = step;
+     const wrapper = pick(target);
+     const surface = wrapper?.querySelector(':scope > .visual-surface');
+     const row = document.querySelector('#layers [role=treeitem][data-id="' + target.probeNodeId + '"]');
+@@ -50,15 +72,19 @@ function installSynchronizationObserver({ observeEvents }) {
+     const renamed = renamedScreen && document.querySelector('#screens [data-screen-id="' + renamedScreen.id + '"]');
+     const nameReady = !renamedScreen || (visible(renamed) && renamed.textContent.includes(renamedScreen.name));
+     const preview = document.querySelector('#preview-viewport');
+-    const previewReady = !previewText || (visible(preview) && [...preview.querySelectorAll('.visual-surface')].some(element =>
++    const previewTextReady = !previewText || (visible(preview) && [...preview.querySelectorAll('.visual-surface')].some(element =>
+       visible(element) && element.textContent.trim() === previewText) &&
+       document.querySelector('#preview-render-status')?.textContent === '');
+-    const ready = selection && nameReady && previewReady && status?.endsWith('ревизия ' + revision) &&
++    const previewColorReady = !previewColor || (visible(preview) && [...preview.querySelectorAll('[data-visual-node]')].some(element => {
++      const surface = element.querySelector(':scope > .visual-surface');
++      return visible(surface) && element.textContent.includes('In review') && getComputedStyle(surface).backgroundColor === previewColor;
++    }) && document.querySelector('#preview-render-status')?.textContent === '');
++    const ready = selection && nameReady && previewTextReady && previewColorReady && status?.endsWith('ревизия ' + revision) &&
+       visible(surface) && surface.textContent.trim() === text && visible(row) &&
+       row.getAttribute('aria-selected') === 'true' && field?.value === text && !field.disabled &&
+       !wrapper.closest('[inert], [data-editor-locked]');
+     const rect = ready ? surface.getBoundingClientRect() : null;
+-    const hit = previewText ? surface : rect && document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
++    const hit = previewText || previewColor ? surface : rect && document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+     step.frames = hit && surface.contains(hit) ? step.frames + 1 : 0;
+     if (step.frames === 2) step.readyAt = performance.timeOrigin + performance.now();
+   }
+@@ -72,6 +98,8 @@ function installSynchronizationObserver({ observeEvents }) {
+       probeMutations.observe(wrapper, { subtree: true, childList: true, characterData: true, attributes: true });
+     },
+     done() { return Boolean(step?.readyAt); },
++    streamEnds() { return streamEnds; },
++    disconnectStream() { if (!disconnectStream) throw new Error('No observed SSE stream'); disconnectStream(); },
+     result() {
+       step.mutations += probeMutations.takeRecords().length;
+       probeMutations.disconnect();
+@@ -85,7 +113,7 @@ function installSynchronizationObserver({ observeEvents }) {
+   };
+ }
+ 
+-function recordNetwork(page, cdp) {
++function recordNetwork(page, cdp, captureRecovery) {
+   let active;
+   const events = path => path.endsWith('/events');
+   function epochMs(timing, timestamp) {
+@@ -128,23 +156,31 @@ function recordNetwork(page, cdp) {
+   page.on('console', message => {
+     if (message.text().startsWith('FigVam synchronization:')) active?.diagnostics.push(message.text());
+   });
++  page.on('response', response => {
++    if (!active || !captureRecovery || !new URL(response.url()).pathname.endsWith('/reconnect')) return;
++    const window = active;
++    window.recovery.push(response.json().then(body => ({ code: body.code, revision: body.revision,
++      events: Array.isArray(body.events) ? body.events.length : null, snapshot: Boolean(body.snapshot) }))
++      .catch(error => ({ error: String(error) })));
++  });
+   return {
+-    start() { active = { requests: new Map(), diagnostics: [] }; },
++    start() { active = { requests: new Map(), diagnostics: [], recovery: [] }; },
+     snapshot() {
+       return [...active.requests.values()].map(({ timing, ...request }) => ({
+         ...request, sse: request.sse ?? events(request.path)
+       }));
+     },
+     diagnostics() { return active.diagnostics; },
++    recovery() { return Promise.all(active.recovery); },
+     stop() { active = undefined; }
+   };
+ }
+ 
+-async function openClient(browser, server, bearer, fixture, timeout, observeEvents = false) {
++async function openClient(browser, server, bearer, fixture, timeout, observeEvents = false, interruptibleStream = false) {
+   const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
+   try {
+     await context.addInitScript(installNavigationObserver);
+-    await context.addInitScript(installSynchronizationObserver, { observeEvents });
++    await context.addInitScript(installSynchronizationObserver, { observeEvents, interruptibleStream });
+     const page = await context.newPage();
+     page.setDefaultTimeout(timeout);
+     await page.goto(server.url + '/', { waitUntil: 'domcontentloaded' });
+@@ -153,7 +189,7 @@ async function openClient(browser, server, bearer, fixture, timeout, observeEven
+     const cdp = await context.newCDPSession(page);
+     await cdp.send('Performance.enable');
+     await cdp.send('Network.enable');
+-    const network = recordNetwork(page, cdp);
++    const network = recordNetwork(page, cdp, interruptibleStream);
+     const rateLimited = [];
+     page.on('response', response => {
+       if (response.status() === 429) rateLimited.push(new URL(response.url()).pathname);
+@@ -183,9 +219,9 @@ async function browserLayoutCount(client) {
+   return metrics.find(metric => metric.name === 'LayoutCount')?.value ?? null;
+ }
+ 
+-async function arm(client, target, revision, text, renamedScreen, previewText) {
++async function arm(client, target, revision, text, renamedScreen, previewText, previewColor) {
+   const layouts = await browserLayoutCount(client);
+-  await client.page.evaluate(config => window.synchronizationBenchmark.arm(config), { target, revision, text, renamedScreen, previewText });
++  await client.page.evaluate(config => window.synchronizationBenchmark.arm(config), { target, revision, text, renamedScreen, previewText, previewColor });
+   client.network.start();
+   return layouts;
+ }
+@@ -204,10 +240,11 @@ async function finish(client, display, layoutsBefore, cutoff, timeout) {
+     { timeout, message: 'HTTP requests started by the readiness boundary must settle' }).toEqual([]);
+   const requests = receivedRequests(client, cutoff);
+   const diagnostics = client.network.diagnostics().slice();
++  const recovery = await client.network.recovery();
+   client.network.stop();
+   const layouts = await browserLayoutCount(client);
+   return { ...display, browserLayoutCount: layouts === null || layoutsBefore === null ? null : layouts - layoutsBefore,
+-    diagnostics, requests };
++    diagnostics, recovery, requests };
+ }
+ 
+ module.exports = { arm, finish, openClient, selectProbe, textField, viewport, waitForDisplay };
+diff --git a/tests/FigVam.Ui.Tests/synchronization-mcp.js b/tests/FigVam.Ui.Tests/synchronization-mcp.js
+index e5d89d6..84ad37e 100644
+--- a/tests/FigVam.Ui.Tests/synchronization-mcp.js
++++ b/tests/FigVam.Ui.Tests/synchronization-mcp.js
+@@ -55,7 +55,7 @@ async function openMcp(page, server, timeout) {
+   if (!protocolVersion) throw new Error('MCP initialization did not negotiate a protocol version');
+   await rpc('notifications/initialized', {}, true);
+   const available = (await rpc('tools/list', {})).result.tools;
+-  for (const name of ['set_node_properties', 'rename_screen', 'execute_batch']) {
++  for (const name of ['set_node_properties', 'rename_screen', 'execute_batch', 'set_token_value']) {
+     if (!available.some(tool => tool.name === name)) throw new Error('MCP tool missing: ' + name);
+   }
+   return {

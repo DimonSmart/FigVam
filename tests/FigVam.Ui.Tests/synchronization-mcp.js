@@ -55,7 +55,7 @@ async function openMcp(page, server, timeout) {
   if (!protocolVersion) throw new Error('MCP initialization did not negotiate a protocol version');
   await rpc('notifications/initialized', {}, true);
   const available = (await rpc('tools/list', {})).result.tools;
-  for (const name of ['set_node_properties', 'rename_screen', 'execute_batch']) {
+  for (const name of ['set_node_properties', 'rename_screen', 'execute_batch', 'set_token_value']) {
     if (!available.some(tool => tool.name === name)) throw new Error('MCP tool missing: ' + name);
   }
   return {

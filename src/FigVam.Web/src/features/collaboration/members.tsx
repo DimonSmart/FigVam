@@ -11,7 +11,7 @@ interface Options {
   model:ReturnType<typeof createMembersModel>;
   element(id:string):HTMLElement;request:ApiClient;findRole(id:string,signal:AbortSignal):Promise<string|null>;
   openDocument(id:string):Promise<unknown>;loadList():Promise<unknown>;message(status?:string,error?:string):void;
-  stopLive():void;startLive():void;workspace:Workspace;
+  workspace:Workspace;
 }
 interface State {busy:boolean;status:string;error:string;resetKey:number}
 function MemberForm({state,change}:{state:State;change(remove:boolean,id:string,role:string):void}){
@@ -33,7 +33,7 @@ function MembersView({visible,state,change}:{visible:boolean}&Parameters<typeof 
   return <section id="member-management" aria-labelledby="members-title" hidden={!visible}><MemberForm state={state} change={change}/></section>;
 }
 export function createMembersModel(){return createViewModel(MembersView);}
-export function createMembers({model,element,request,findRole,openDocument,loadList,message,stopLive,startLive,workspace}:Options){
+export function createMembers({model,element,request,findRole,openDocument,loadList,message,workspace}:Options){
   let visible=false;
   let controller:AbortController|null=null,state:State={busy:false,status:'',error:'',resetKey:0};
   function render(patch:Partial<State>={}){state={...state,...patch};model.publish({visible,state,change:(remove,id,role)=>void changeMember(remove,id,role)});}
@@ -45,7 +45,7 @@ export function createMembers({model,element,request,findRole,openDocument,loadL
     if(!remove&&!['Owner','Editor','Viewer'].includes(role)){render({error:'Выберите допустимую роль.'});return;}
     if(remove&&!confirm('Удалить участника «'+memberId+'» из документа?'))return;
     const op=new AbortController(),id=workspace.documentId,epoch=workspace.navigationEpoch,requestToken=workspace.token;
-    controller=op;stopLive();
+    controller=op;
     const active=()=>controller===op&&!op.signal.aborted&&epoch===workspace.navigationEpoch&&workspace.token===requestToken&&id===workspace.documentId&&workspace.isEditorVisible();
     render({busy:true,status:'Сохранение…'});let accepted=false;
     try{
@@ -70,7 +70,7 @@ export function createMembers({model,element,request,findRole,openDocument,loadL
       }
       const code=error instanceof ApiError?error.code:undefined,status=error instanceof ApiError?error.status:undefined;
       render({status:'',error:code==='LAST_OWNER'?'Нельзя удалить последнего Owner или изменить его роль.':status===400||code==='INVALID_MEMBER'?'Некорректный ID участника или роль. Проверьте введённые данные.':status===403?'Нет прав управлять участниками документа.':errorMessage(error)});
-    }finally{if(active()){controller=null;render({busy:false});startLive();}}
+    }finally{if(active()){controller=null;render({busy:false});}}
   }
   render();return{reset,prepare(role:string|null){visible=role==='Owner';render();}};
 }

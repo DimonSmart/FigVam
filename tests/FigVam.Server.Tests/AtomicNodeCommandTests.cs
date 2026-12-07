@@ -237,22 +237,32 @@ public sealed class AtomicNodeCommandTests : IDisposable
             scope => Task.FromResult(new BatchExecution(scope.ApplyGroupEdit("group", groupId, [nodeId, second]), "{}")));
         Assert.True(grouped.Accepted, grouped.Code);
         Assert.Equal(before.Revision + 1, grouped.Revision);
+        await AssertScreenImpact(before.Revision);
         var restored = (await Journal().ReadAsync(documentId))!;
         Assert.Equal("Group", Assert.Single(restored.Document.Nodes, n => n.Id == groupId).Kind);
         Assert.Equal(new[] { groupId }, restored.Document.Screens[0].ChildIds);
         Assert.True((await handler.HandleAsync(new UndoDocumentCommand(documentId, Guid.NewGuid()), owner)).Accepted);
         var undo = (await Journal().ReadAsync(documentId))!;
+        await AssertScreenImpact(restored.Revision);
         Assert.Equal(before.Document.Screens[0].ChildIds, undo.Document.Screens[0].ChildIds);
         Assert.Equal(before.Document.Nodes[0].Properties, undo.Document.Nodes[0].Properties);
         Assert.True((await handler.HandleAsync(new RedoDocumentCommand(documentId, Guid.NewGuid()), owner)).Accepted);
         var redo = (await Journal().ReadAsync(documentId))!;
+        await AssertScreenImpact(undo.Revision);
         Assert.Equal(new[] { groupId }, redo.Document.Screens[0].ChildIds);
         var ungrouped = await executor.ExecuteAsync(documentId, Guid.NewGuid(), redo.Revision, owner,
             scope => Task.FromResult(new BatchExecution(scope.ApplyGroupEdit("ungroup", groupId), "{}")));
         Assert.True(ungrouped.Accepted, ungrouped.Code);
         Assert.Equal(redo.Revision + 1, ungrouped.Revision);
+        await AssertScreenImpact(redo.Revision);
         Assert.True((await handler.HandleAsync(new UndoDocumentCommand(documentId, Guid.NewGuid()), owner)).Accepted);
         Assert.Equal(new[] { groupId }, (await Journal().ReadAsync(documentId))!.Document.Screens[0].ChildIds);
+
+        async Task AssertScreenImpact(long since)
+        {
+            var change = Assert.Single((await Journal().ReadEventsAsync(documentId, since)).Events!);
+            Assert.Equal(new[] { screenId }, change.AffectedScreenIds);
+        }
     }
 
     [Fact]

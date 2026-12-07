@@ -413,8 +413,13 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
       const result=await entry.operation.execute({request,isCurrent:()=>active()&&editable(),
         synchronize:async confirmation=>{
           const {signal,current}=startRequest();
-          if(selectedToken===originSelection&&selection&&'name' in data&&'type' in data){revealToken({id:selection,name:data.name,type:data.type});selectedToken=selection;creating=false;}
+          if(selectedToken===originSelection&&selection&&'name' in data&&'type' in data){
+            revealToken({id:selection,name:data.name,type:data.type});
+            if(selectedToken!==selection){usageController?.abort();tokenUsages=[];usagesReady=false;}
+            selectedToken=selection;creating=false;
+          }
           const refreshed=await readPages(signal, confirmation.revision);
+          if(active()&&!signal.aborted&&refreshed===true&&selection&&selectedToken===selection&&!usagesReady)void selectToken(selection);
           return active()&&!signal.aborted&&current===getContext().generation&&refreshed===true&&(getContext().revision??-1)>=confirmation.revision;
         }});
       if(result.kind==='confirmed'&&result.synchronization==='synced'){

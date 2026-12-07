@@ -56,11 +56,6 @@ export function createWorkspaceSelection() {
       rememberScreens(id, revision, items);
       screens = items; screen = items[0]?.id ?? null; loading = false;
     },
-    selectAfterCommand(nextPage?: string | null, nextScreen?: string) {
-      if ((nextPage !== undefined && nextPage !== page) || (nextScreen && nextScreen !== screen)) cancelNavigation();
-      if (nextPage !== undefined && nextPage !== page) { page = nextPage; screen = null; screens = []; loading = true; }
-      if (nextScreen) screen = nextScreen;
-    },
     renameDraft(kind: NavigatorKind) { return kind === 'page' ? pageDraft : screenDraft; },
     setRenameDraft(kind: NavigatorKind, value: RenameDraft | null) {
       if (kind === 'page') pageDraft = value;

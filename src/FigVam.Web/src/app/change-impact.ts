@@ -40,49 +40,36 @@ export function contiguousChanges(documentId: string, applied: number, target: n
   return previous === target ? result : null;
 }
 
-const scalarTypes = new Set(['SET_NODE_PROPERTY', 'SET_NODE_PROPERTIES', 'REMOVE_NODE_PROPERTIES', 'SET_NODE_NAME', 'SET_NODE_SEMANTIC_KEY', 'ADD_NODE', 'MOVE_NODE', 'DELETE_NODE', 'EXECUTE_BATCH', 'UNDO', 'REDO']);
-/** Null is a broad invalidation. An unknown event or unproven dependency must never
- * be treated as an unchanged screen, including events from an older server. */
-export function changedScreens(changes: readonly CommittedChange[]): ReadonlySet<string> | null {
-  const result = new Set<string>();
-  for (const event of changes) {
-    if (!scalarTypes.has(event.type) || !event.affectedScreenIds?.length) return null;
-    for (const id of event.affectedScreenIds) result.add(id.toLowerCase());
-  }
-  return result.size ? result : null;
-}
-
-/** These events do not change structural ownership or the set of pages/screens.
- * Unknown commands and mixed structural events are intentionally not classified here. */
-export type ChangedArea = 'name' | 'pages' | 'screens' | 'history' | 'tokens' | 'styles' | 'datasets' | 'scenarios' | 'assets';
+const nodeChanges = new Set(['SET_NODE_PROPERTY', 'SET_NODE_PROPERTIES', 'REMOVE_NODE_PROPERTIES', 'SET_NODE_NAME', 'SET_NODE_SEMANTIC_KEY',
+  'ADD_NODE', 'MOVE_NODE', 'DELETE_NODE', 'EXECUTE_BATCH', 'UNDO', 'REDO']);
+type ChangedArea = 'name' | 'pages' | 'screens' | 'history' | 'tokens' | 'styles';
 const areas: Readonly<Record<string, ChangedArea>> = {
   RENAME_DOCUMENT: 'name', RENAME_PAGE: 'pages', RENAME_SCREEN: 'screens', SAVE_VERSION: 'history',
   SET_TOKEN_VALUE: 'tokens', RENAME_TOKEN: 'tokens', ADD_TOKEN: 'tokens', IMPORT_DESIGN_TOKENS: 'tokens', DELETE_TOKEN: 'tokens',
   UPSERT_STYLE: 'styles', DELETE_STYLE: 'styles',
-  ADD_DATASET: 'datasets', DELETE_DATASET: 'datasets', REPLACE_DATASET_FIXTURE: 'datasets',
-  SET_DATASET_CONNECTOR: 'datasets', REMOVE_DATASET_CONNECTOR: 'datasets',
-  CREATE_SCENARIO: 'scenarios', UPDATE_SCENARIO: 'scenarios', DELETE_SCENARIO: 'scenarios',
-  UPLOAD_ASSET: 'assets',
 };
-export function changedAreas(changes: readonly CommittedChange[]): ReadonlySet<ChangedArea> | null {
-  const result = new Set<ChangedArea>();
-  for (const change of changes) {
-    const area = areas[change.type];
-    if (!area || !Object.hasOwn(areas, change.type)) return null;
-    result.add(area);
-  }
-  return result.size ? result : null;
+export interface ChangeImpact {
+  areas: ReadonlySet<ChangedArea>;
+  affectedScreens: ReadonlySet<string>;
+  nodesChanged: boolean;
 }
 
-/** A scoped catalog read may also carry a complete layout dependency scope.
- * Missing dependency evidence is distinct from a proven empty screen set. */
-export function catalogScreenImpact(changes: readonly CommittedChange[]): ReadonlySet<string> | null {
-  const result = new Set<string>();
+/** Missing dependency evidence is distinct from a proven empty screen set. */
+export function changeImpact(changes: readonly CommittedChange[]): ChangeImpact | null {
+  const changedAreas = new Set<ChangedArea>();
+  const affectedScreens = new Set<string>();
+  let nodesChanged = false;
   for (const change of changes) {
-    const area = areas[change.type];
-    if (area === 'name' || area === 'pages' || area === 'screens' || area === 'history') continue;
-    if ((area !== 'tokens' && area !== 'styles') || change.affectedScreenIds === null) return null;
-    for (const id of change.affectedScreenIds) result.add(id);
+    const area = Object.hasOwn(areas, change.type) ? areas[change.type] : undefined;
+    if (area) {
+      changedAreas.add(area);
+      if (area !== 'tokens' && area !== 'styles') continue;
+    } else {
+      if (!nodeChanges.has(change.type)) return null;
+      nodesChanged = true;
+    }
+    if (!change.affectedScreenIds) return null;
+    for (const id of change.affectedScreenIds) affectedScreens.add(id.toLowerCase());
   }
-  return result;
+  return { areas: changedAreas, affectedScreens, nodesChanged };
 }

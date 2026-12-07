@@ -53,7 +53,7 @@ async function loadFixture(directory) {
   };
 }
 
-async function startServer(dll, database) {
+async function startServer(dll, database, testAuth = null) {
   const work = await fs.mkdtemp(path.join(os.tmpdir(), 'figvam-navigation-run-'));
   try {
     const storage = path.join(work, 'storage');
@@ -70,7 +70,10 @@ async function startServer(dll, database) {
         Authentication__LocalDevelopment__Enabled: 'true',
         Authentication__LocalDevelopment__Token: bearer,
         RateLimiting__ReadPermitLimit: readPermitLimit,
-        Storage__Directory: storage
+        Storage__Directory: storage,
+        ...(testAuth ? { ASPNETCORE_ENVIRONMENT: 'Testing', Authentication__Mode: 'Test',
+          Authentication__LocalDevelopment__Enabled: 'false', Authentication__Issuer: testAuth.issuer,
+          Authentication__Audience: testAuth.audience, Authentication__SigningPublicKeyPem: testAuth.publicKey } : {})
       },
       stdio: ['ignore', 'pipe', log.fd]
     });

@@ -183,6 +183,7 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
     if(!guideDrag)publishGuides(screen?.guides??[]);
     if(nextScope&&screen&&revision!==null&&canEditGuides())migrateLegacy(nextScope,revision);
     if (!screen) {
+      cancelAnimationFrame(fitFrame);
       displayedScreen = null;
       chrome.patch({caption:'Выберите экран, чтобы показать его на холсте.'});
       viewport = { scale: 1, x: 0, y: 0 }; paintViewport(); return;
@@ -192,8 +193,7 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
     boundary.style.width = `${width}px`; boundary.style.height = `${height}px`;
     if (displayedScreen !== screen.id) {
       displayedScreen = screen.id;
-      cancelAnimationFrame(fitFrame);
-      fitFrame = requestAnimationFrame(fitScreen);
+      scheduleFit();
     }
     paintViewport();
   }
@@ -262,9 +262,24 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
   canvasArea.addEventListener('lostpointercapture', endDrag, { signal });
 
 
+  function scheduleFit() {
+    cancelAnimationFrame(fitFrame);
+    fitFrame = requestAnimationFrame(fitScreen);
+  }
+  function resetDocument() {
+    cancelAnimationFrame(fitFrame);
+    const pointer = drag?.id;
+    drag = null;
+    if (pointer !== undefined && canvasArea.hasPointerCapture(pointer)) canvasArea.releasePointerCapture(pointer);
+    cancelGuideDrag();
+    pendingGuides.clear();
+    attemptedMigration.clear();
+  }
   return {
     render: renderCanvas,
     fit: fitScreen,
+    scheduleFit,
+    resetDocument,
     zoomIn:()=>zoomCenter(viewport.scale*1.25),zoomOut:()=>zoomCenter(viewport.scale/1.25),actualSize:()=>zoomCenter(1),
     get scale() { return viewport.scale; },
     get grid() { return settings; },
@@ -277,6 +292,6 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
       paintViewport();
     },
     toViewportPoint: (point: Point): Point => ({ x: viewport.x + point.x * viewport.scale, y: viewport.y + point.y * viewport.scale }),
-    dispose() { lifetime.abort(); observer.disconnect(); cancelAnimationFrame(fitFrame); drag = null;cancelGuideDrag();pendingGuides.clear();for(const line of guideElements.values())line.remove();guideElements.clear(); }
+    dispose() { lifetime.abort(); observer.disconnect(); resetDocument();for(const line of guideElements.values())line.remove();guideElements.clear(); }
   };
 }

@@ -1,0 +1,193 @@
+{
+  "schemaVersion": 1,
+  "startedAt": "2026-12-07T09:17:11.785Z",
+  "status": "failed",
+  "environment": {
+    "revision": "1da0fd65be9b67a7215a0901a7c6a969b326f43e",
+    "playwright": "1.65.1",
+    "node": "v22.22.0",
+    "os": "win32",
+    "osRelease": "10.0.26200",
+    "arch": "x64",
+    "cpu": "Intel(R) Xeon(R) E-2176M  CPU @ 2.70GHz",
+    "logicalCpus": 12,
+    "ramBytes": 68512235520,
+    "viewport": {
+      "width": 1500,
+      "height": 1000
+    },
+    "dotnet": [
+      "Microsoft.AspNetCore.App 7.0.20",
+      "Microsoft.AspNetCore.App 8.0.34",
+      "Microsoft.AspNetCore.App 9.0.23",
+      "Microsoft.AspNetCore.App 10.0.8",
+      "Microsoft.AspNetCore.App 10.0.15",
+      "Microsoft.AspNetCore.App 11.0.0",
+      "Microsoft.NETCore.App 6.0.10",
+      "Microsoft.NETCore.App 6.0.12",
+      "Microsoft.NETCore.App 6.0.15",
+      "Microsoft.NETCore.App 6.0.36",
+      "Microsoft.NETCore.App 7.0.20",
+      "Microsoft.NETCore.App 8.0.34",
+      "Microsoft.NETCore.App 9.0.6",
+      "Microsoft.NETCore.App 9.0.23",
+      "Microsoft.NETCore.App 10.0.8",
+      "Microsoft.NETCore.App 10.0.15",
+      "Microsoft.NETCore.App 11.0.0",
+      "Microsoft.WindowsDesktop.App 6.0.10",
+      "Microsoft.WindowsDesktop.App 6.0.15",
+      "Microsoft.WindowsDesktop.App 6.0.36",
+      "Microsoft.WindowsDesktop.App 7.0.20",
+      "Microsoft.WindowsDesktop.App 8.0.34",
+      "Microsoft.WindowsDesktop.App 9.0.23",
+      "Microsoft.WindowsDesktop.App 10.0.8",
+      "Microsoft.WindowsDesktop.App 10.0.15",
+      "Microsoft.WindowsDesktop.App 11.0.0"
+    ],
+    "serverSha256": "d6a0b5b3700bd50e04d0f3411f3f44eb6030410ee55cd2bf7176cb0afa5fb535",
+    "frontendSha256": "537e6fd30bf0886ea8037685412c464aa3020b4667463086b7a53737871d9dcb",
+    "iterations": 1,
+    "warmups": 0,
+    "timeoutMs": 30000,
+    "demo": false,
+    "smoke": true,
+    "server": "C:\\Users\\Dorog\\AppData\\Local\\Temp\\figvam-theme-1da0fd65\\src\\FigVam.Server\\bin\\Release\\net10.0\\FigVam.Server.dll",
+    "browser": "159.0.8154.6"
+  },
+  "unavailable": {
+    "fullSynchronizationCount": "A matching HTTP signature or emitted recovery message is observable. Internal invocations and undisclosed causes are unavailable.",
+    "canvasUpdates": "Mutation records and node replacement are scoped to the visible probe. Internal renderer calls and model reconstruction are unavailable.",
+    "serverLayoutRecomputations": "HTTP layout reads and Chromium DOM layout counts do not measure server layout computations.",
+    "applicationCacheHitsMissesAndSize": "No uninstrumented server or frontend model cache counters. Chromium HTTP cache hits are separate.",
+    "mcpWireBytes": "MCP captures UTF-8 request and decoded response bodies. HTTP headers and transport framing are unavailable.",
+    "sseBytes": "Open streams span operations. A completed HTTP response byte count does not describe SSE payload per operation."
+  },
+  "series": [
+    {
+      "scenario": "09",
+      "name": "Быстрая смена экранов при синхронизации",
+      "fixture": {
+        "shape": {
+          "name": "small",
+          "pages": 5,
+          "screensPerPage": 2,
+          "nodesPerScreen": 100,
+          "depth": 5,
+          "synchronization": true
+        },
+        "documentId": "68f4241e-d036-8e5d-97fa-495ab96b920d",
+        "revision": 2,
+        "owner": "local-developer",
+        "stateSha256": "5b7c300cab8883910056a24fc4917a499069664e1af091399aa361b541a6e07b",
+        "historySha256": "973726748e14593f938572e1db147ed7efcec4e3be949e8ddcf8a805941b9076",
+        "manifestSha256": "5f965fa4c9213d9edab8342980529ec802f0e3834fc51887a3279c73c6c9d985",
+        "databaseSha256": "00630b5c9e9a78e9bfc5026a38a43da3483ef3bda18de36d63b8fe6af5569e9a",
+        "structure": {
+          "sourceNodes": 1000,
+          "definitionNodes": 30,
+          "assets": 11,
+          "assetBytes": 15719,
+          "sharedImages": 1,
+          "screenSpecificImages": 10,
+          "componentDefinitions": 14,
+          "componentInstances": 16,
+          "sharedComponents": 1,
+          "screenSpecificComponents": 11,
+          "numericTemplates": 1,
+          "tabHeaderTemplates": 1,
+          "datasets": 10,
+          "scenarios": 10,
+          "styles": 1,
+          "tokens": 3,
+          "nodeKinds": {
+            "Button": 12,
+            "Frame": 172,
+            "Group": 10,
+            "Icon": 10,
+            "Image": 158,
+            "NumericInput": 10,
+            "TabControl": 10,
+            "Text": 521,
+            "TextInput": 97
+          },
+          "frameLayouts": {
+            "Free": 89,
+            "Grid": 27,
+            "Horizontal": 16,
+            "Split": 10,
+            "Vertical": 30
+          },
+          "layoutVerifiedScreens": [
+            "e8568586-300d-b078-32d2-3500e4df84e4",
+            "5f74cfa1-dfa6-6389-2e69-41d680fee12c",
+            "752d397d-5e2c-9684-1fbc-9784d33428de",
+            "d3655e18-6dec-c295-5b34-2b736b95f4d2",
+            "8ba14cae-5aab-16a4-4709-28d0790005d4",
+            "0ddb080c-ea69-41eb-683c-a93cd6f18190"
+          ],
+          "synchronization": {
+            "componentDefinitionId": "0890a2a1-cd51-45a4-e53f-5699de92926b",
+            "nestedDefinitionId": "027e7451-dac6-28fb-1919-28a284c7c0af",
+            "componentTextNodeId": "4f3b9f9e-1ce6-d1c9-b06f-3cef8a7b6447",
+            "colorTokenId": "2f4a8647-a75a-72fa-35fb-ee5c82b91967",
+            "aliasTokenId": "c9e414af-c3a8-3c6d-719b-99fa547c53a0",
+            "dependentScreens": [
+              "e8568586-300d-b078-32d2-3500e4df84e4",
+              "752d397d-5e2c-9684-1fbc-9784d33428de",
+              "8ba14cae-5aab-16a4-4709-28d0790005d4",
+              "9e9fcd0e-d0be-ed39-bad7-8f145c27d816",
+              "881cce98-ff45-83c6-711b-f4f619531681"
+            ],
+            "independentScreens": [
+              "5f74cfa1-dfa6-6389-2e69-41d680fee12c",
+              "d3655e18-6dec-c295-5b34-2b736b95f4d2",
+              "0ddb080c-ea69-41eb-683c-a93cd6f18190",
+              "79d14f52-a5cb-633d-1584-9e0993b43784",
+              "629b5e41-0053-6254-d210-ac0563d72c3a"
+            ]
+          }
+        },
+        "screenCount": 10
+      },
+      "targets": {
+        "active": {
+          "pageId": "bf964d5e-9ee3-87a5-b3ab-5fa914919c32",
+          "screenId": "e8568586-300d-b078-32d2-3500e4df84e4",
+          "name": "Dashboard 01",
+          "type": "Dashboard",
+          "probeNodeId": "b1233417-95f3-6416-969a-20c44b8f170f",
+          "numericInputId": "0f4b8f27-b6e7-e03e-8a74-9436c4ffd5b7",
+          "tabControlId": "ec2a4638-c5e8-185e-145e-346243e40454",
+          "datasetId": "abca2560-1e71-0307-7408-a0436a0ef2bb",
+          "variantId": "23c81a38-4ede-c144-a6e8-9334e30f34e3",
+          "sourceNodes": 100,
+          "treeDepth": 5,
+          "images": 2
+        },
+        "inactive": {
+          "pageId": "bf964d5e-9ee3-87a5-b3ab-5fa914919c32",
+          "screenId": "5f74cfa1-dfa6-6389-2e69-41d680fee12c",
+          "name": "Catalog 02",
+          "type": "Catalog",
+          "probeNodeId": "c796edfa-f8e9-9859-21b0-04d2f19b4d3f",
+          "numericInputId": "472a6437-b0fc-d9e1-32fc-9f6dd323aa1d",
+          "tabControlId": "9ed98851-e76e-596b-ef14-dd80655413db",
+          "datasetId": "b42b087d-7d49-114a-e425-6692c5b848c8",
+          "variantId": "5e6b20c3-b260-568a-009c-e63ed8ae0f8c",
+          "sourceNodes": 100,
+          "treeDepth": 5,
+          "images": 48
+        }
+      },
+      "samples": [],
+      "mcp": {
+        "protocolVersion": "2025-11-25",
+        "initializeContentType": "text/event-stream"
+      },
+      "wallMs": 35373.352199999994
+    }
+  ],
+  "error": "page.waitForFunction: Timeout 30000ms exceeded.",
+  "finishedAt": "2026-12-07T09:17:47.356Z",
+  "wallMs": 35570.4528
+}

@@ -9,6 +9,7 @@ using FigVam.Infrastructure.Documents;
 const string usage = """
     Usage: FigVam.Navigation.Fixtures <new-output-directory> <small|medium|large|all> [depth]
            FigVam.Navigation.Fixtures <new-output-directory> synchronization
+           FigVam.Navigation.Fixtures <new-output-directory> synchronization-preview-large
            FigVam.Navigation.Fixtures <new-output-directory> custom <pages> <screens-per-page> <nodes-per-screen> <depth>
     Custom fixtures support 1–100 pages, 1–10 screens per page, up to 200 screens in total,
     up to 1,000 source nodes per screen and a tree depth of 4–32. Minimum nodes per screen is depth + 34.
@@ -134,6 +135,8 @@ internal sealed record FixtureShape(string Name, int Pages, int ScreensPerPage, 
                 new("medium", 15, 2, 200, 5) { Synchronization = true },
                 new("large", 30, 2, 350, 5) { Synchronization = true }
             ],
+            [_, "synchronization-preview-large"] =>
+                [new("preview-large", 30, 2, 250, 5) { Synchronization = true }],
             [_, "all", var depth] => presets.Select(shape => shape with { Depth = Number(depth) }).ToArray(),
             [_, var name] => [presets.Single(shape => shape.Name == name)],
             [_, var name, var depth] => [presets.Single(shape => shape.Name == name) with { Depth = Number(depth) }],

@@ -5,8 +5,6 @@ export type Work = (signal: AbortSignal, current: () => boolean) => Promise<unkn
 export type Retry = () => Promise<unknown>;
 
 interface RequestLifecycle {
-  stopLive(): void;
-  startLive(): void;
   message(status?: string, error?: string): void;
   setBusy(busy: boolean): void;
   setControlsDisabled(disabled: boolean): void;
@@ -16,7 +14,6 @@ interface RequestLifecycle {
 export function createRequestRunner(session: Pick<SessionLifecycle, 'generation' | 'startRequest' | 'token'>, view: RequestLifecycle) {
   let retry: Retry | null = null;
   async function run(action: Retry | null, work: Work, { create = false, quiet = false } = {}): Promise<void> {
-    view.stopLive();
     const { signal, current } = session.startRequest();
     retry = create ? null : action;
     if (!quiet) {
@@ -36,7 +33,6 @@ export function createRequestRunner(session: Pick<SessionLifecycle, 'generation'
       if (current === session.generation) {
         if (!quiet) view.setBusy(false);
         view.setControlsDisabled(false);
-        view.startLive();
       }
     }
   }

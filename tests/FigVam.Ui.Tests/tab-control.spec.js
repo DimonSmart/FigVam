@@ -3,6 +3,58 @@ const { randomUUID } = require('node:crypto');
 
 const visual = id => '[data-visual-node="'+id+'"]';
 
+test('scoped changes retain independent canvas models and invalidate affected screens', async ({page,request})=>{
+  const documentId=randomUUID(), pageId=randomUUID(), a=randomUUID(), b=randomUUID(), controlId=randomUUID();
+  const base='/api/v1/documents/'+documentId, headers={Authorization:'Bearer '+bearer};
+  async function post(path,data) {
+    const response=await request.post(path,{headers,data});
+    expect(response.ok(),await response.text()).toBeTruthy();
+    return response.json();
+  }
+  const command=(name,data)=>post(base+'/commands/'+name,{commandId:randomUUID(),...data});
+  await post('/api/v1/documents',{documentId,name:'Canvas cache'});
+  await command('add-page',{pageId});
+  for(const screenId of [a,b]) await command('add-screen',{pageId,screenId,dimensions:{width:800,height:500}});
+  await command('add-node',{nodeId:controlId,parentId:a,kind:'TabControl'});
+  const configResponse=await request.get(base+'/nodes/'+controlId+'?fields=tabControl',{headers});
+  const tabs=(await configResponse.json()).items[0].tabControl.tabs;
+  const reads=[];
+  page.on('request',req=>{ if (/\/screens\/[^/]+\/(nodes|layout)\?/.test(req.url())) reads.push(req.url()); });
+  await page.goto('/documents/'+documentId);
+  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  const screen=id=>page.locator(`#screens .screen-select[data-screen-id="${id}"]`);
+  const design=page.locator('#screen-boundary');
+  await screen(a).click();
+  await expect(design.locator(visual(controlId)).getByRole('tab')).toHaveCount(tabs.length);
+  await screen(b).click();
+  await expect(design.locator(visual(controlId))).toHaveCount(0);
+  await screen(a).click();
+  await expect(design.locator(visual(controlId)).getByRole('tab')).toHaveCount(tabs.length);
+  await design.getByRole('tab',{name:tabs[1].title,exact:true}).click();
+  await expect(design.getByRole('tab',{name:tabs[1].title,exact:true})).toHaveAttribute('aria-selected','true');
+  await design.locator(visual(controlId)).evaluate(el=>{ window.cachedCanvasNode=el; });
+  const before=reads.length;
+  for(let i=0;i<2;i++) {
+    const result=await command('add-node',{nodeId:randomUUID(),parentId:b,kind:'Frame'});
+    await expect(page.locator('#revision')).toContainText('ревизия '+result.revision);
+    await expect(design.getByRole('tab',{name:tabs[1].title,exact:true})).toHaveAttribute('aria-selected','true');
+  }
+  expect(reads.slice(before).filter(url=>url.includes('/screens/'+a+'/'))).toHaveLength(0);
+  expect(await design.locator(visual(controlId)).evaluate(el=>el===window.cachedCanvasNode)).toBeTruthy();
+  await screen(b).click();
+  await expect(design.locator(visual(controlId))).toHaveCount(0);
+  const beforeReturn=reads.length;
+  await screen(a).click();
+  await expect(design.locator(visual(controlId)).getByRole('tab')).toHaveCount(tabs.length);
+  expect(reads.slice(beforeReturn).filter(url=>url.includes('/screens/'+a+'/'))).toHaveLength(0);
+  const newNode=randomUUID(), beforeAffected=reads.length;
+  const result=await command('add-node',{nodeId:newNode,parentId:a,kind:'Frame'});
+  await expect(page.locator('#revision')).toContainText('ревизия '+result.revision);
+  await expect(design.locator(visual(newNode))).toHaveCount(1);
+  expect(reads.slice(beforeAffected).some(url=>url.includes('/screens/'+a+'/layout?'))).toBeTruthy();
+});
+
 test('TabControl renders custom headers and switches without document mutations', async ({page,request})=>{
   const documentId=randomUUID(),pageId=randomUUID(),screenId=randomUUID(),controlId=randomUUID();
   const base='/api/v1/documents/'+documentId;

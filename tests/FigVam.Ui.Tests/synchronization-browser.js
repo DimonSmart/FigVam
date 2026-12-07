@@ -5,12 +5,34 @@ const { createNavigation } = require('./navigation-scenarios');
 const viewport = { width: 1500, height: 1000 };
 const textField = '#visual-property-text';
 
-function installSynchronizationObserver({ observeEvents }) {
+function installSynchronizationObserver({ observeEvents, interruptibleStream }) {
   let step;
+  let streamEnds = 0;
+  let disconnectStream;
   const originalFetch = window.fetch;
   if (observeEvents) window.fetch = async (...args) => {
-    const response = await originalFetch(...args);
+    let response = await originalFetch(...args);
     if (new URL(response.url).pathname.endsWith('/events') && response.ok) {
+      if (interruptibleStream) {
+      const source = response.body.getReader();
+      let closed = false;
+      const body = new ReadableStream({
+        start(controller) {
+          disconnectStream = () => { if (!closed) { closed = true; controller.close(); void source.cancel(); } };
+        },
+        async pull(controller) {
+          try {
+            const chunk = await source.read();
+            if (closed) return;
+            if (chunk.done) { closed = true; controller.close(); } else controller.enqueue(chunk.value);
+          } catch (error) { if (!closed) { closed = true; controller.error(error); } }
+        },
+        cancel() { closed = true; return source.cancel(); }
+      });
+      const originalUrl = response.url;
+      response = new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+      Object.defineProperty(response, 'url', { value: originalUrl });
+      }
       const reader = response.clone().body.getReader();
       const decoder = new TextDecoder();
       (async () => {
@@ -28,7 +50,7 @@ function installSynchronizationObserver({ observeEvents }) {
             if (step && type === 'CHANGE') step.events.push(JSON.parse(data));
           }
         }
-      })().catch(error => { if (step) step.streamError = String(error); });
+      })().catch(error => { if (step) step.streamError = String(error); }).finally(() => { streamEnds++; });
     }
     return response;
   };
@@ -39,7 +61,7 @@ function installSynchronizationObserver({ observeEvents }) {
   function observe() {
     requestAnimationFrame(observe);
     if (!step || step.readyAt) return;
-    const { target, revision, text, renamedScreen, previewText } = step;
+    const { target, revision, text, renamedScreen, previewText, previewColor } = step;
     const wrapper = pick(target);
     const surface = wrapper?.querySelector(':scope > .visual-surface');
     const row = document.querySelector('#layers [role=treeitem][data-id="' + target.probeNodeId + '"]');
@@ -50,15 +72,19 @@ function installSynchronizationObserver({ observeEvents }) {
     const renamed = renamedScreen && document.querySelector('#screens [data-screen-id="' + renamedScreen.id + '"]');
     const nameReady = !renamedScreen || (visible(renamed) && renamed.textContent.includes(renamedScreen.name));
     const preview = document.querySelector('#preview-viewport');
-    const previewReady = !previewText || (visible(preview) && [...preview.querySelectorAll('.visual-surface')].some(element =>
+    const previewTextReady = !previewText || (visible(preview) && [...preview.querySelectorAll('.visual-surface')].some(element =>
       visible(element) && element.textContent.trim() === previewText) &&
       document.querySelector('#preview-render-status')?.textContent === '');
-    const ready = selection && nameReady && previewReady && status?.endsWith('ревизия ' + revision) &&
+    const previewColorReady = !previewColor || (visible(preview) && [...preview.querySelectorAll('[data-visual-node]')].some(element => {
+      const surface = element.querySelector(':scope > .visual-surface');
+      return visible(surface) && element.textContent.includes('In review') && getComputedStyle(surface).backgroundColor === previewColor;
+    }) && document.querySelector('#preview-render-status')?.textContent === '');
+    const ready = selection && nameReady && previewTextReady && previewColorReady && status?.endsWith('ревизия ' + revision) &&
       visible(surface) && surface.textContent.trim() === text && visible(row) &&
       row.getAttribute('aria-selected') === 'true' && field?.value === text && !field.disabled &&
       !wrapper.closest('[inert], [data-editor-locked]');
     const rect = ready ? surface.getBoundingClientRect() : null;
-    const hit = previewText ? surface : rect && document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    const hit = previewText || previewColor ? surface : rect && document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
     step.frames = hit && surface.contains(hit) ? step.frames + 1 : 0;
     if (step.frames === 2) step.readyAt = performance.timeOrigin + performance.now();
   }
@@ -72,6 +98,8 @@ function installSynchronizationObserver({ observeEvents }) {
       probeMutations.observe(wrapper, { subtree: true, childList: true, characterData: true, attributes: true });
     },
     done() { return Boolean(step?.readyAt); },
+    streamEnds() { return streamEnds; },
+    disconnectStream() { if (!disconnectStream) throw new Error('No observed SSE stream'); disconnectStream(); },
     result() {
       step.mutations += probeMutations.takeRecords().length;
       probeMutations.disconnect();
@@ -85,7 +113,7 @@ function installSynchronizationObserver({ observeEvents }) {
   };
 }
 
-function recordNetwork(page, cdp) {
+function recordNetwork(page, cdp, captureRecovery) {
   let active;
   const events = path => path.endsWith('/events');
   function epochMs(timing, timestamp) {
@@ -128,23 +156,31 @@ function recordNetwork(page, cdp) {
   page.on('console', message => {
     if (message.text().startsWith('FigVam synchronization:')) active?.diagnostics.push(message.text());
   });
+  page.on('response', response => {
+    if (!active || !captureRecovery || !new URL(response.url()).pathname.endsWith('/reconnect')) return;
+    const window = active;
+    window.recovery.push(response.json().then(body => ({ code: body.code, revision: body.revision,
+      events: Array.isArray(body.events) ? body.events.length : null, snapshot: Boolean(body.snapshot) }))
+      .catch(error => ({ error: String(error) })));
+  });
   return {
-    start() { active = { requests: new Map(), diagnostics: [] }; },
+    start() { active = { requests: new Map(), diagnostics: [], recovery: [] }; },
     snapshot() {
       return [...active.requests.values()].map(({ timing, ...request }) => ({
         ...request, sse: request.sse ?? events(request.path)
       }));
     },
     diagnostics() { return active.diagnostics; },
+    recovery() { return Promise.all(active.recovery); },
     stop() { active = undefined; }
   };
 }
 
-async function openClient(browser, server, bearer, fixture, timeout, observeEvents = false) {
+async function openClient(browser, server, bearer, fixture, timeout, observeEvents = false, interruptibleStream = false) {
   const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
   try {
     await context.addInitScript(installNavigationObserver);
-    await context.addInitScript(installSynchronizationObserver, { observeEvents });
+    await context.addInitScript(installSynchronizationObserver, { observeEvents, interruptibleStream });
     const page = await context.newPage();
     page.setDefaultTimeout(timeout);
     await page.goto(server.url + '/', { waitUntil: 'domcontentloaded' });
@@ -153,7 +189,7 @@ async function openClient(browser, server, bearer, fixture, timeout, observeEven
     const cdp = await context.newCDPSession(page);
     await cdp.send('Performance.enable');
     await cdp.send('Network.enable');
-    const network = recordNetwork(page, cdp);
+    const network = recordNetwork(page, cdp, interruptibleStream);
     const rateLimited = [];
     page.on('response', response => {
       if (response.status() === 429) rateLimited.push(new URL(response.url()).pathname);
@@ -183,9 +219,9 @@ async function browserLayoutCount(client) {
   return metrics.find(metric => metric.name === 'LayoutCount')?.value ?? null;
 }
 
-async function arm(client, target, revision, text, renamedScreen, previewText) {
+async function arm(client, target, revision, text, renamedScreen, previewText, previewColor) {
   const layouts = await browserLayoutCount(client);
-  await client.page.evaluate(config => window.synchronizationBenchmark.arm(config), { target, revision, text, renamedScreen, previewText });
+  await client.page.evaluate(config => window.synchronizationBenchmark.arm(config), { target, revision, text, renamedScreen, previewText, previewColor });
   client.network.start();
   return layouts;
 }
@@ -204,10 +240,11 @@ async function finish(client, display, layoutsBefore, cutoff, timeout) {
     { timeout, message: 'HTTP requests started by the readiness boundary must settle' }).toEqual([]);
   const requests = receivedRequests(client, cutoff);
   const diagnostics = client.network.diagnostics().slice();
+  const recovery = await client.network.recovery();
   client.network.stop();
   const layouts = await browserLayoutCount(client);
   return { ...display, browserLayoutCount: layouts === null || layoutsBefore === null ? null : layouts - layoutsBefore,
-    diagnostics, requests };
+    diagnostics, recovery, requests };
 }
 
 module.exports = { arm, finish, openClient, selectProbe, textField, viewport, waitForDisplay };
