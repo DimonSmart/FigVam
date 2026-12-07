@@ -118,8 +118,8 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
         var encoding = new UTF8Encoding(false, true);
         try
         {
-            if (encoding.GetByteCount(svg) > DocumentAssetValidator.MaxAssetBytes) return ("ASSET_TOO_LARGE", null);
             if (svg.StartsWith('\uFEFF')) svg = svg[1..];
+            if (encoding.GetByteCount(svg) > DocumentAssetValidator.MaxAssetBytes) return ("ASSET_TOO_LARGE", null);
             var declaration = Regex.Match(svg, """\A<\?xml\s+[^?]*?\bencoding\s*=\s*['"]([^'"]+)['"]""",
                 RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
             if (declaration.Success && !declaration.Groups[1].Value.Equals("utf-8", StringComparison.OrdinalIgnoreCase))

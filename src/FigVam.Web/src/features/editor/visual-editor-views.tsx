@@ -15,7 +15,7 @@ import {
   AlignHorizontalSpaceBetween, AlignVerticalSpaceBetween, Ellipsis, type LucideIcon
 } from 'lucide-react';
 interface Feedback {status:string;error:string;retryHidden:boolean;retry():void}
-interface AssetViewProps extends Feedback {disabled:boolean;uploading:boolean;fileReset:number;choose(file:File|null):void;submit(source?:{mode:'URL'|'SVG source';value:string}):void;cancel():void}
+interface AssetViewProps extends Feedback {disabled:boolean;uploading:boolean;fileReset:number;choose(file:File|null):void;submit(source?:{mode:'URL'|'SVG source';value:string}):void;cancel():void;dismiss():void;dismissHidden:boolean}
 interface PaletteViewProps extends Feedback {hidden:boolean;formHidden:boolean;blocked:boolean;addDisabled:boolean;kind:string;kinds:string[];parent:string;parents:{value:string;text:string}[];optionalHidden:boolean;optionalOpen:boolean;loadRetryHidden:boolean;Required:ComponentType;Optional:ComponentType;changeKind(kind:string):void;changeParent(parent:string):void;toggleOptional(open:boolean):void;submit():void;loadRetry():void}
 interface InspectorViewProps extends Feedback {tabInspector?:TabInspectorProps;controlTemplateInspector?:ControlTemplateInspectorProps;componentSource?:ComponentSourceProps;hidden:boolean;formHidden:boolean;blocked:boolean;resetHidden:boolean;loadRetryHidden:boolean;Fields:ComponentType;submit():void;reset():void;loadRetry():void}
 function AssetView(p:AssetViewProps){
@@ -26,7 +26,7 @@ function AssetView(p:AssetViewProps){
     <form id="asset-upload-form" onSubmit={event=>{event.preventDefault();p.submit(mode==='File'?undefined:{mode,value:mode==='URL'?url.trim():svg});}}>
       <div role="group" aria-label="Import image source">
         {(['File','URL','SVG source'] as const).map(value=><Button key={value} type="button" disabled={p.disabled} aria-pressed={mode===value}
-          onClick={()=>{setMode(value);p.choose(null);}}>{value}</Button>)}
+          onClick={()=>{if(mode!==value){setMode(value);p.choose(null);}}}>{value}</Button>)}
       </div>
       {mode==='File'?<label>
         {"Изображение PNG / APNG / JPEG / GIF / WebP / SVG "}
@@ -43,6 +43,7 @@ function AssetView(p:AssetViewProps){
     <p id="asset-upload-status" role="status">{p.status}</p>
     <p id="asset-upload-error" role="alert">{p.error}</p>
     <Button id="asset-upload-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{"Повторить загрузку изображения"}</Button>
+    <Button type="button" hidden={p.dismissHidden} onClick={p.dismiss}>{"Закрыть сообщение и начать новый импорт"}</Button>
   </>;
 }
 function PaletteView(p:PaletteViewProps){return (              <section id="visual-palette" aria-labelledby="visual-palette-title" hidden={p.hidden}>

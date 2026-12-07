@@ -75,6 +75,42 @@ public sealed class DocumentAssetTests : IDisposable
         Assert.Equal(original, (await Assets().ReadAsync(doc, Assert.Single(receipts[0].AffectedIds!), owner)).Content!.Content);
     }
 
+    [Theory]
+    [MemberData(nameof(AnimatedImageAssetsTests.Formats), MemberType = typeof(AnimatedImageAssetsTests))]
+    public async Task UrlImportPreservesRegisteredImageFormats(string mimeType, string extension, byte[] bytes)
+    {
+        await Initialize();
+        using var downloader = new ExternalImageDownloader(new ImageResponseHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(bytes) { Headers = { ContentType = new("application/octet-stream") } }
+            })));
+        var journal = Journal();
+        var importer = new DocumentImageImport(downloader, journal, Handler(), journal, journal, new AssetImportLocks(directory));
+        var accepted = await importer.ImportAsync(doc, Guid.NewGuid(), asset, "https://example.com/image" + extension, null, owner, default);
+        Assert.True(accepted.Accepted, accepted.Code);
+        var saved = (await Assets().ReadAsync(doc, asset, owner)).Content!;
+        Assert.Equal(mimeType == "image/png" ? "image/apng" : mimeType, saved.Asset.ContentType);
+        Assert.Equal(bytes, saved.Content);
+    }
+
+    [Fact]
+    public async Task UrlImportFailureDoesNotChangeDocument()
+    {
+        await Initialize();
+        using var downloader = new ExternalImageDownloader(new ImageResponseHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("<html>not an image</html>")
+            })));
+        var journal = Journal();
+        var importer = new DocumentImageImport(downloader, journal, Handler(), journal, journal, new AssetImportLocks(directory));
+        var result = await importer.ImportAsync(doc, Guid.NewGuid(), asset, "https://example.com/image", null, owner, default);
+        Assert.Equal("INVALID_ASSET", result.Code);
+        Assert.Equal(0, (await Assets().ListAsync(doc, owner)).Response!.Revision);
+        Assert.Empty((await Assets().ListAsync(doc, owner)).Response!.Assets);
+    }
+
     private sealed class ImageResponseHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

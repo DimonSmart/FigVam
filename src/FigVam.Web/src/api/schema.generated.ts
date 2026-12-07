@@ -1030,9 +1030,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Import an external image as an autonomous document asset
-         */
+        /** Import an external image as an autonomous document asset */
         post: {
             parameters: {
                 query?: never;

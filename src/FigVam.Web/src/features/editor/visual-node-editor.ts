@@ -461,7 +461,7 @@ export function createVisualNodeEditor({
     const blocked = !editable || Boolean(op) || Boolean(modelKey && resolvedModelKey !== modelKey);
     const upload = uploads.get(context.documentId??'');
     const uploading = upload?.state === 'pending';
-    models.asset.publish({disabled:!editable||!!upload,fileReset,uploading,cancel:()=>upload?.controller?.abort(),choose:file=>{assetFile=file;if(palette)palette.uploadError=palette.uploadStatus='';updateControls();},submit:submitAsset,retry:retryAsset,retryHidden:!editable||(upload?.state!=='uncertain'&&upload?.state!=='sync'),
+    models.asset.publish({disabled:!editable||!!upload,fileReset,uploading,cancel:()=>upload?.controller?.abort(),dismiss:()=>{if(upload?.state==='uncertain'){uploads.delete(upload.documentId);resetAssetFile();if(palette)palette.uploadStatus='Новый импорт доступен. Проверьте список ресурсов: отменённая команда могла быть зафиксирована.';updateControls();}},dismissHidden:upload?.state!=='uncertain',choose:file=>{assetFile=file;if(palette)palette.uploadError=palette.uploadStatus='';updateControls();},submit:submitAsset,retry:retryAsset,retryHidden:!editable||(upload?.state!=='uncertain'&&upload?.state!=='sync'),
       status:uploading?'Загрузка изображения…':upload?.state==='uncertain'?'Подтверждение не получено. Повторите загрузку.':upload?.state==='sync'?'Загрузка подтверждена. Повторите обновление документа.':palette?.uploadStatus||'',error:palette?.uploadError||''});
     paletteBlocked=blocked;
     for (const field of paletteFields.values()) field.setDisabled(blocked);
@@ -540,6 +540,14 @@ export function createVisualNodeEditor({
     if (!paletteDrafts.has(scope))
       paletteDrafts.set(scope, paletteDraft());
     const currentDraft=paletteDrafts.get(scope);if(!currentDraft)return;
+    if(source?.mode==='SVG source'){
+      const value=source.value.replace(/^\uFEFF/,'');
+      const declaration=/^<\?xml\s+[^?]*?\bencoding\s*=\s*['"]([^'"]+)['"]/i.exec(value);
+      if(declaration?.[1]&&declaration[1].toLowerCase()!=='utf-8'){
+        currentDraft.uploadError='SVG source должен использовать UTF-8.';updateControls();return;
+      }
+      source={...source,value};
+    }
     const assetId=crypto.randomUUID();
     const mutation=source?.mode==='URL'?prepareAssetImport(current.documentId,assetId,source.value):
       source?.mode==='SVG source'?prepareAssetUpload(current.documentId,assetId,new Blob([source.value],{type:'image/svg+xml'})):
@@ -570,7 +578,7 @@ export function createVisualNodeEditor({
         if(visible())resetAssetFile();
         op.draft.uploadStatus='Изображение загружено. Выберите его в поле «Ассет».';
       }else if(result.kind==='confirmed')op.state='sync';
-      else if(result.kind==='uncertain')op.state='uncertain';
+      else if(result.kind==='uncertain'){op.state='uncertain';if(op.controller?.signal.aborted)op.draft.uploadError='Загрузка отменена; команда могла быть зафиксирована. Повторите её для проверки или закройте сообщение.';}
       else if(result.kind==='rejected'||result.kind==='conflict'){
         uploads.delete(op.documentId);
         const error=result.error;
@@ -836,7 +844,7 @@ export function createVisualNodeEditor({
     clearDocument(id:string) {
       for(const [state,entry] of automatic)if(entry.target.documentId===id)automatic.delete(state);
       for(const map of [operations,paletteDrafts,inspectorDrafts,canvasDrafts])for(const key of map.keys())if(key.startsWith(id+':'))map.delete(key);
-      uploads.delete(id);planApply();
+      uploads.get(id)?.controller?.abort();uploads.delete(id);planApply();
     },
     clear() { clearTimeout(applyTimer); automatic.clear(); operations.clear(); for(const upload of uploads.values())upload.controller?.abort(); uploads.clear(); paletteDrafts.clear(); inspectorDrafts.clear(); canvasDrafts.clear(); }
   };
