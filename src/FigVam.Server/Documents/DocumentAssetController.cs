@@ -11,7 +11,7 @@ namespace FigVam.Server.Documents;
 [ProducesResponseType<ApiError>(400), ProducesResponseType<ApiError>(401), ProducesResponseType<ApiError>(403)]
 [ProducesResponseType<ApiError>(404), ProducesResponseType<ApiError>(409), ProducesResponseType<ApiError>(413)]
 [ProducesResponseType<ApiError>(415), ProducesResponseType<ApiError>(429), ProducesResponseType<ApiError>(500)]
-public sealed class DocumentAssetController(IDocumentCommandHandler handler, IDocumentAssets assets, IDocumentAuthorization authorization) : ControllerBase
+public sealed class DocumentAssetController(IDocumentCommandHandler handler, IDocumentAssets assets, IDocumentAuthorization authorization, DocumentImageImport imageImport) : ControllerBase
 {
     // Permit one sentinel byte so a boundary-size upload receives HTTP 413 after body completion.
     // The application still rejects every asset above MaxAssetBytes.
@@ -38,6 +38,19 @@ public sealed class DocumentAssetController(IDocumentCommandHandler handler, IDo
         var result = await handler.HandleAsync(new UploadDocumentAssetCommand(documentId, commandId, assetId,
             contentType.MediaType.ToString().ToLowerInvariant(), body.ToArray()), actor, ct);
         return result.Accepted ? Ok(new CommandResponse(result.Code, documentId, commandId, result.Revision!.Value,
+            null, null, null, null, result.AffectedIds!)) : Error(result.Code);
+    }
+
+    public sealed record ImportImageRequest(Guid CommandId, string Url, string? ContentType = null);
+
+    [HttpPost("{assetId}/import"), RequestSizeLimit(16384)]
+    [ProducesResponseType<CommandResponse>(200)]
+    [EndpointSummary("Import an external image as an autonomous document asset")]
+    public async Task<IActionResult> Import(Guid documentId, Guid assetId, ImportImageRequest request, CancellationToken ct)
+    {
+        var result = await imageImport.ImportAsync(documentId, request.CommandId, assetId, request.Url,
+            request.ContentType, User.GetDocumentActor(), ct);
+        return result.Accepted ? Ok(new CommandResponse(result.Code, documentId, request.CommandId, result.Revision!.Value,
             null, null, null, null, result.AffectedIds!)) : Error(result.Code);
     }
 

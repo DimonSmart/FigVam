@@ -1,4 +1,7 @@
 using System.ComponentModel;
+using System.Text;
+using System.Text.RegularExpressions;
+using FigVam.Server.Documents;
 using System.Text.Json;
 using FigVam.Application.Documents;
 using FigVam.Domain.Documents;
@@ -8,7 +11,7 @@ using ModelContextProtocol.Server;
 namespace FigVam.Server.Mcp;
 
 [McpServerToolType]
-public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets assets, IDocumentCommandHandler handler)
+public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets assets, IDocumentCommandHandler handler, DocumentImageImport imageImport)
 {
     public const int MaxEncodedAssetLength = ((DocumentAssetValidator.MaxAssetBytes + 2) / 3) * 4;
     public const int MaxRequestBytes = 8 * 1024 * 1024;
@@ -39,9 +42,9 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
             McpReadTools.Result("OK", new { response.DocumentId, response.Revision, asset });
     }
 
-    [McpServerTool(Name = "upload_asset"), Description("Upload a binary resource to the granted document using standard padded Base64 (no data URI, URL or file path). Use list_assets to discover supported MIME types. Maximum decoded size 5 MiB. Supply a unique commandId for safe retries. For Image nodes use the returned assetId in properties.asset. For fonts supply font metadata with familyId, familyName, faceId, faceName, weightFrom, weightTo and style (Normal or Italic), then use familyName as fontFamily.")]
-    public async Task<CallToolResult> UploadAsset(string contentType, string contentBase64,
-        Guid? assetId = null, Guid? commandId = null, FontUploadMetadata? font = null, CancellationToken ct = default)
+    [McpServerTool(Name = "upload_asset"), Description("Upload one source: svg (raw SVG), url (import image), or contentBase64 (requires contentType). Maximum 5 MiB. Use commandId for safe retries; use returned assetId in Image.properties.asset. Font metadata is required for Base64 font uploads.")]
+    public async Task<CallToolResult> UploadAsset(string? contentType = null, string? contentBase64 = null,
+        Guid? assetId = null, Guid? commandId = null, FontUploadMetadata? font = null, string? svg = null, string? url = null, CancellationToken ct = default)
     {
         var id = commandId ?? Guid.NewGuid();
         var requestedAsset = assetId ?? Guid.NewGuid();
@@ -53,17 +56,44 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
         }
         if (id == Guid.Empty || requestedAsset == Guid.Empty)
             return Error("INVALID_ID", "commandId and assetId must be nonempty UUIDs.");
-        if (!DocumentAssetContentFormat.IsSupported(contentType))
-            return Error("INVALID_ASSET", "Unsupported resource MIME type. Use list_assets to discover supported formats.");
-        if (DocumentFontValidator.IsFontContentType(contentType) != (font is not null))
-            return Error("INVALID_ASSET", "Font uploads require family and face metadata; image uploads do not.");
-        var decoded = DecodeContent(contentBase64);
-        if (decoded.Content is not { } bytes)
-            return Error(decoded.Code, decoded.Code == "ASSET_TOO_LARGE" ?
-                "Decoded resource exceeds 5 MiB." : "Expected standard padded Base64 without whitespace or a data URI.");
-
-        var result = await handler.HandleAsync(new UploadDocumentAssetCommand(
-            Grant.DocumentId, id, requestedAsset, contentType, bytes, font), Actor, ct);
+        var sources = (svg is null ? 0 : 1) + (url is null ? 0 : 1) + (contentBase64 is null ? 0 : 1);
+        if (sources == 0) return Error("ASSET_SOURCE_REQUIRED", "Specify svg, url or contentBase64.");
+        if (sources != 1) return Error("ASSET_SOURCE_CONFLICT", "Specify exactly one source.");
+        if (font is not null && contentBase64 is null)
+            return Error("INVALID_ASSET", "Font metadata is only valid for Base64 font uploads.");
+        CommandResult result;
+        if (url is not null)
+        {
+            result = await imageImport.ImportAsync(Grant.DocumentId, id, requestedAsset, url, contentType, Actor, ct);
+        }
+        else
+        {
+            byte[] bytes;
+            if (svg is not null)
+            {
+                if (contentType is not null && contentType != "image/svg+xml")
+                    return Error("ASSET_CONTENT_TYPE_MISMATCH", "SVG source requires image/svg+xml.");
+                var encoded = EncodeSvg(svg);
+                if (encoded.Content is not { } svgBytes)
+                    return Error(encoded.Code, "Expected valid UTF-8 SVG source within 5 MiB.");
+                bytes = svgBytes;
+                contentType = "image/svg+xml";
+            }
+            else
+            {
+                if (!DocumentAssetContentFormat.IsSupported(contentType))
+                    return Error("INVALID_ASSET", "Unsupported or missing resource MIME type.");
+                if (DocumentFontValidator.IsFontContentType(contentType!) != (font is not null))
+                    return Error("INVALID_ASSET", "Font uploads require family and face metadata; image uploads do not.");
+                var decoded = DecodeContent(contentBase64);
+                if (decoded.Content is not { } decodedBytes)
+                    return Error(decoded.Code, decoded.Code == "ASSET_TOO_LARGE" ?
+                        "Decoded resource exceeds 5 MiB." : "Expected standard padded Base64 without whitespace or a data URI.");
+                bytes = decodedBytes;
+            }
+            result = await handler.HandleAsync(new UploadDocumentAssetCommand(
+                Grant.DocumentId, id, requestedAsset, contentType!, bytes, font), Actor, ct);
+        }
         if (!result.Accepted)
             return Error(result.Code, result.Explanation ?? "Resource upload rejected.");
         // Use the original affected ID on command-stream retry, not a newly generated ID.
@@ -79,6 +109,24 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
         {
             status = result.Code, result.DocumentId, result.CommandId, result.Revision, assetId = asset.Id, asset
         });
+    }
+
+    internal static (string Code, byte[]? Content) EncodeSvg(string svg)
+    {
+        if (svg.Length == 0) return ("INVALID_ASSET", null);
+        var encoding = new UTF8Encoding(false, true);
+        try
+        {
+            if (encoding.GetByteCount(svg) > DocumentAssetValidator.MaxAssetBytes) return ("ASSET_TOO_LARGE", null);
+            if (svg.StartsWith('\uFEFF')) svg = svg[1..];
+            var declaration = Regex.Match(svg, """\A<\?xml\s+[^?]*?\bencoding\s*=\s*['"]([^'"]+)['"]""",
+                RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+            if (declaration.Success && !declaration.Groups[1].Value.Equals("utf-8", StringComparison.OrdinalIgnoreCase))
+                return ("INVALID_ASSET", null);
+            return ("OK", encoding.GetBytes(svg));
+        }
+        catch (EncoderFallbackException) { return ("INVALID_ASSET", null); }
+        catch (RegexMatchTimeoutException) { return ("INVALID_ASSET", null); }
     }
 
     // Bound allocation before decoding, reject non-Base64 inputs; never resolve client paths.

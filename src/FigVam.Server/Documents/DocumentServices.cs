@@ -18,6 +18,9 @@ public static class DocumentServices
         builder.Services.AddSingleton(journal);
         builder.Services.AddSingleton<IDocumentAssetStore>(journal);
         builder.Services.AddSingleton<IDocumentAssets, DocumentAssets>();
+        builder.Services.AddSingleton<IDocumentCommandHistoryStore>(journal);
+        builder.Services.AddSingleton<ExternalImageDownloader>();
+        builder.Services.AddSingleton<DocumentImageImport>();
         builder.Services.AddSingleton<IDocumentAccessService>(journal);
         builder.Services.AddSingleton<IDocumentListQuery>(journal);
         builder.Services.AddSingleton<IDocumentAuthorization>(journal);
