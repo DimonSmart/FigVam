@@ -61,6 +61,10 @@ public sealed class DocumentVersionTests : IDisposable
         var error = await Assert.ThrowsAsync<DocumentPersistenceVersionException>(() => Journal().ReadAsync(documentId));
         Assert.Equal(code, error.Code);
         Assert.Equal(before, File.ReadAllBytes(path));
+        var historical = await Assert.ThrowsAsync<DocumentPersistenceVersionException>(() => Journal().ReadAsync(documentId, 1));
+        Assert.Equal(code, historical.Code);
+        var reconnect = await Assert.ThrowsAsync<DocumentPersistenceVersionException>(() => Journal().ReadEventsAsync(documentId, 0));
+        Assert.Equal(code, reconnect.Code);
         var save = await Assert.ThrowsAsync<DocumentPersistenceVersionException>(() => Handler().HandleAsync(Save(), actor));
         Assert.Equal(code, save.Code);
         Assert.Equal(before, File.ReadAllBytes(path));
@@ -78,6 +82,23 @@ public sealed class DocumentVersionTests : IDisposable
         var error = await Assert.ThrowsAsync<DocumentPersistenceVersionException>(() => Journal().ReadVersionAsync(documentId, saved.VersionId!.Value));
         Assert.Equal("UNSUPPORTED_STORAGE_SCHEMA", error.Code);
         Assert.Equal(before, File.ReadAllBytes(path));
+        var restore = await Assert.ThrowsAsync<DocumentPersistenceVersionException>(() => Handler().HandleAsync(
+            new RestoreDocumentVersionCommand(documentId, Guid.NewGuid(), saved.VersionId!.Value), actor));
+        Assert.Equal(error.Code, restore.Code);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public async Task ReconnectChecksAnOldEventEvenWhenRecoveryStartsFromNewerSnapshot()
+    {
+        await Seed();
+        var handler = Handler();
+        for (var index = 0; index < 32; index++)
+            Assert.True((await handler.HandleAsync(new AddPageCommand(documentId, Guid.NewGuid(), Guid.NewGuid()), actor)).Accepted);
+        Sql("UPDATE events SET event_schema_version=999 WHERE revision=1");
+        Assert.Equal(32, (await Journal().ReadAsync(documentId))!.Revision);
+        var error = await Assert.ThrowsAsync<DocumentPersistenceVersionException>(() => Journal().ReadEventsAsync(documentId, 0));
+        Assert.Equal("UNSUPPORTED_EVENT_SCHEMA", error.Code);
     }
 
     [Fact]

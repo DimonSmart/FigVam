@@ -46,10 +46,17 @@ public sealed partial class SqliteDocumentJournal : IDocumentListQuery
             role = ReadRole(connection, transaction, actorId);
             if (role is null) return null;
             RequireSqliteSchemaVersion(ReadSqliteSchemaVersion(connection, transaction));
-            revision = ReadCatalogRevision(connection, transaction);
-            return ReadMetadata(connection, transaction) is { } metadata
-                ? CatalogItem(id, role.Value, metadata)
-                : UnreadableCatalogItem(id, role.Value, revision);
+            try
+            {
+                if (ReadMetadata(connection, transaction) is { } metadata)
+                    return CatalogItem(id, role.Value, metadata);
+            }
+            catch (Exception error) when (IsCatalogReadError(error))
+            {
+                revision = ReadCatalogRevision(connection, transaction);
+                throw;
+            }
+            return UnreadableCatalogItem(id, role.Value, ReadCatalogRevision(connection, transaction));
         }
         catch (DocumentPersistenceVersionException error)
         {

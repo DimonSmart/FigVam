@@ -14,10 +14,11 @@ namespace FigVam.Infrastructure.Documents;
 public sealed partial class SqliteDocumentJournal
     : IDocumentCommandResultReader, IDocumentCommandJournal, IDocumentBatchJournal, IDocumentEventJournal, IDocumentVersionStore, IDocumentCommandHistoryStore, IDocumentStateReader, IDocumentAssetStore, IDocumentAssetUploadResultReader
 {
-    private const string EventProjection = """
+    private static readonly string EventProjection = $"""
         SELECT e.revision,e.type,e.subject_id,s.screen_id,n.node_id,n.kind,m.parent_id,m.position,
             e.command_id,e.actor_id,r.document,c.payload,p.property,p.value,d.payload,
-            COALESCE(json_extract(command_result.result, '$.Source'), 'UI'), e.event_schema_version
+            CASE WHEN e.event_schema_version={EventSchemaVersion}
+                THEN COALESCE(json_extract(command_result.result, '$.Source'), 'UI') END, e.event_schema_version
         FROM events e
         LEFT JOIN screen_events s ON s.revision=e.revision
         LEFT JOIN node_events n ON n.revision=e.revision
@@ -47,7 +48,8 @@ public sealed partial class SqliteDocumentJournal
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
             DataSource = Path.Combine(directory, $"{id:N}.sqlite"), Pooling = false,
-            DefaultTimeout = 30
+            DefaultTimeout = 30,
+            Mode = validateSchema ? SqliteOpenMode.ReadWriteCreate : SqliteOpenMode.ReadOnly
         }.ToString());
         try
         {
@@ -365,7 +367,10 @@ public sealed partial class SqliteDocumentJournal
     {
         if (!await CanEditAsync(actor, documentId, cancellationToken)) return null;
         using var connection = Open(documentId);
+        using var transaction = connection.BeginTransaction(deferred: true);
+        RequireDocumentStorage(connection, transaction);
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "SELECT result FROM results WHERE command_id=$id";
         command.Parameters.AddWithValue("$id", commandId.ToString());
         return command.ExecuteScalar() is string original ? JsonSerializer.Deserialize<CommandResult>(original) : null;
