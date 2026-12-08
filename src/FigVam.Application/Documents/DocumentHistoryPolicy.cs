@@ -1,0 +1,38 @@
+using FigVam.Domain.Documents;
+
+namespace FigVam.Application.Documents;
+
+/// <summary>History decisions over authoritative state and candidates supplied by the journal.</summary>
+public static class DocumentHistoryPolicy
+{
+    public static DocumentPatch? CreatePatch(DocumentChange change, DocumentStructure previous, DocumentStructure next)
+        => change.Event switch
+        {
+            DocumentDeleted or VersionSaved or HistoryCompensated => null,
+            BatchApplied batch => batch.Patch,
+            ScreenDuplicated screen => screen.Patch,
+            ComponentDefinitionDeleted component => component.Patch,
+            ComponentInstanceDetached instance => instance.Patch,
+            NodePropertySet property => DocumentPatch.ForNodeEdit(previous, next, property.NodeId),
+            NodePropertiesSet properties => DocumentPatch.ForNodeEdit(previous, next, properties.NodeId),
+            _ => change.HistoryPatch ?? DocumentPatch.Between(previous, next)
+        };
+
+    public static bool CanRedo(DocumentStructure current, IEnumerable<DocumentCommandHistoryEntry> undone, INodeProfile profile)
+    {
+        foreach (var entry in undone.OrderByDescending(e => e.HistoryOrder))
+        {
+            var applied = entry.Patch!.Apply(current);
+            if (applied is null || DocumentStructureValidator.Validate(applied, profile).Count != 0)
+                return false;
+            current = applied;
+        }
+        return true;
+    }
+
+    // The journal selects an adjacent same-actor/session/type/subject candidate.
+    public static DocumentPatch? TryGroup(DocumentPatch? previousPatch, DocumentStructure previous, DocumentStructure next)
+        => previousPatch?.Reverse().Apply(previous) is { } groupStart
+            ? DocumentPatch.Between(groupStart, next)
+            : null;
+}
