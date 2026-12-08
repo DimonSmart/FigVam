@@ -11,7 +11,7 @@ public sealed record ImportDesignTokensCommand(Guid DocumentId, Guid CommandId, 
     IReadOnlyDictionary<string, TokenCategory>? NumberCategories = null);
 public sealed record TokenImportDiagnostic(string Code, string Path, string Message);
 
-public sealed partial class DocumentCommandHandler
+internal sealed partial class DocumentCommandOperations
 {
     public async Task<CommandResult> HandleAsync(ImportDesignTokensCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
     {
@@ -21,7 +21,7 @@ public sealed partial class DocumentCommandHandler
             new(command.DocumentId, command.CommandId, code, revision, actor.Id, null, DateTimeOffset.UtcNow, AffectedIds: ids, Diagnostics: diagnostics);
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (command.ExpectedRevision < 0) return new(Result("INVALID_REVISION"), null);

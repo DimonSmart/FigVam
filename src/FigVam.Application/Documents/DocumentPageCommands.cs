@@ -2,7 +2,7 @@ using FigVam.Domain.Documents;
 
 namespace FigVam.Application.Documents;
 
-public sealed partial class DocumentCommandHandler
+internal sealed partial class DocumentCommandOperations
 {
     public async Task<CommandResult> HandleAsync(DeletePageCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
     {
@@ -13,7 +13,7 @@ public sealed partial class DocumentCommandHandler
             DateTimeOffset.UtcNow, Explanation: explanation);
         if (string.IsNullOrWhiteSpace(actor.Id)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (command.PageId == Guid.Empty) return new(Result("INVALID_ID"), null);
@@ -39,7 +39,7 @@ public sealed partial class DocumentCommandHandler
             DateTimeOffset.UtcNow, ScreenId: code == "ACCEPTED" ? command.ScreenId : null, Explanation: explanation) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (command.ScreenId == Guid.Empty) return new(Result("INVALID_ID"), null);

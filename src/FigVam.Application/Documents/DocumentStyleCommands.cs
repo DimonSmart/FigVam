@@ -3,7 +3,7 @@ using FigVam.Domain.Documents;
 
 namespace FigVam.Application.Documents;
 
-public sealed partial class DocumentCommandHandler
+internal sealed partial class DocumentCommandOperations
 {
     public async Task<CommandResult> HandleAsync(UpsertStyleCommand command, DocumentActor actor, CancellationToken ct = default)
     {
@@ -17,7 +17,7 @@ public sealed partial class DocumentCommandHandler
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.Style is null ||
             command.Style.Id == Guid.Empty) return Result("INVALID_ID");
         if (command.ExpectedRevision < 0) return Result("INVALID_REVISION");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (state.Revision != command.ExpectedRevision) return new(Result("REVISION_CONFLICT"), null);
@@ -46,7 +46,7 @@ public sealed partial class DocumentCommandHandler
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.StyleId == Guid.Empty)
             return Result("INVALID_ID");
         if (command.ExpectedRevision < 0) return Result("INVALID_REVISION");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (state.Revision != command.ExpectedRevision) return new(Result("REVISION_CONFLICT"), null);
@@ -76,7 +76,7 @@ public sealed partial class DocumentCommandHandler
         if (command.Properties is not { Count: > 0 and <= 64 } || command.Properties.Any(string.IsNullOrWhiteSpace) ||
             command.Properties.Count != command.Properties.Distinct(StringComparer.Ordinal).Count())
             return Result("INVALID_PROPERTY_VALUE");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (state.Revision != command.ExpectedRevision) return new(Result("REVISION_CONFLICT"), null);
