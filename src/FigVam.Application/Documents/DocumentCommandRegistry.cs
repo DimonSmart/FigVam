@@ -157,6 +157,16 @@ public static class DocumentCommandRegistry
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<DuplicateScreenCommand>("DuplicateScreen", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+        Register<GroupEditCommand>("GroupEdit", DocumentCommandChannel.InternalBatch | DocumentCommandChannel.HttpBatch | DocumentCommandChannel.McpBatch | DocumentCommandChannel.GroupBatch,
+            CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+        Register<EditTabControlCommand>("EditTabControl", DocumentCommandChannel.InternalBatch | DocumentCommandChannel.HttpBatch | DocumentCommandChannel.McpBatch,
+            CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+        Register<CopyDefaultControlTemplateCommand>("CopyDefaultControlTemplate", DocumentCommandChannel.InternalBatch | DocumentCommandChannel.HttpBatch | DocumentCommandChannel.McpBatch,
+            CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+        Register<EditControlTemplateCommand>("EditControlTemplate", DocumentCommandChannel.InternalBatch | DocumentCommandChannel.HttpBatch | DocumentCommandChannel.McpBatch,
+            CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+        Register<EditControlTemplateRolesCommand>("EditControlTemplateRoles", DocumentCommandChannel.InternalBatch | DocumentCommandChannel.HttpBatch | DocumentCommandChannel.McpBatch,
+            CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         return entries;
     }
 
@@ -393,4 +403,4 @@ public class DocumentCommandExecutor : IDocumentCommandHandler
 public sealed class DocumentCommandHandler(IDocumentAuthorization authorization, IDocumentCommandJournal journal, INodeProfile profile,
     FigVam.Application.Connectors.IRemoteJsonConnectorCatalog? connectors = null)
     : DocumentCommandExecutor(new DocumentCommandOperations(authorization, new JournalCommandExecutionContext(journal), profile, connectors),
-        DocumentCommandChannel.Single);
+        DocumentCommandChannel.Single) { }

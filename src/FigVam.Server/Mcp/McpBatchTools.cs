@@ -247,7 +247,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         var actor = new DocumentActor(grant.UserId) { Source = "MCP" };
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, grant.CaptureRevoked);
         var result = await executor.ExecuteAsync(grant.DocumentId, id, expectedRevision, actor,
-            scope => Apply(scope, operations, linked.Token), linked.Token);
+            scope => Apply(scope, operations, linked.Token), linked.Token, DocumentCommandChannel.McpBatch);
         if (result.Batch is { Kind: BatchResultKind.Mcp } batch)
         {
             if (result.Accepted)
@@ -265,7 +265,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
     {
         var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
         var actor = new DocumentActor(grant.UserId) { Source = "MCP" };
-        var writeOperations = new McpWriteOperations(grant.DocumentId, actor, scope.Handler, scope, profile, scope, scope.TokenQueries);
+        var writeOperations = new McpWriteOperations(grant.DocumentId, actor, scope.Handler, scope, profile, null, scope.TokenQueries);
         var prior = new Dictionary<string, BatchStepResult>(StringComparer.Ordinal);
         var results = new List<BatchStepResult>();
         for (var index = 0; index < operations.Length; index++)
@@ -347,8 +347,8 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                         return Fail("INVALID_BATCH_ARGUMENTS", "Expected nodeId and componentId.");
                     var nodeId = target.Deserialize<Guid>(Options);
                     var componentId = component.Deserialize<Guid>(Options);
-                    var code = scope.CreateDefaultControlTemplateCopy(nodeId, componentId);
-                    if (code != "ACCEPTED") return Fail(code, scope.TemplateDiagnostic?.Message ?? "Cannot create editable standard template.", scope.TemplateDiagnostic?.Property);
+                    var step = await scope.Handler.ExecuteAsync(new CopyDefaultControlTemplateCommand(grant.DocumentId, Guid.NewGuid(), nodeId, componentId), actor, ct);
+                    if (!step.Accepted) return Fail(step.Code, step.Explanation ?? "Cannot create editable standard template.", step.Property);
                     var accepted = new BatchStepResult(operation.Id, NodeId: nodeId, ComponentId: componentId);
                     prior.Add(operation.Id, accepted); results.Add(accepted);
                     continue;
@@ -361,10 +361,10 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     if (resolved.Count != 2 || resolved[idField] is not { } target || !resolved.ContainsKey(configField))
                         return Fail("INVALID_BATCH_ARGUMENTS", $"Expected {idField} and {configField}.");
                     var targetId = target.Deserialize<Guid>(Options);
-                    var code = roleEdit
-                        ? scope.ApplyControlTemplateRoles(targetId, resolved[configField]?.Deserialize<ControlTemplateMetadata>(Options))
-                        : scope.ApplyControlTemplateEdit(targetId, resolved[configField]?.Deserialize<ControlTemplateConfiguration>(Options));
-                    if (code != "ACCEPTED") return Fail(code, scope.TemplateDiagnostic?.Message ?? "Invalid control template configuration.", scope.TemplateDiagnostic?.Property);
+                    var step = roleEdit
+                        ? await scope.Handler.ExecuteAsync(new EditControlTemplateRolesCommand(grant.DocumentId, Guid.NewGuid(), targetId, resolved[configField]?.Deserialize<ControlTemplateMetadata>(Options)), actor, ct)
+                        : await scope.Handler.ExecuteAsync(new EditControlTemplateCommand(grant.DocumentId, Guid.NewGuid(), targetId, resolved[configField]?.Deserialize<ControlTemplateConfiguration>(Options)), actor, ct);
+                    if (!step.Accepted) return Fail(step.Code, step.Explanation ?? "Invalid control template configuration.", step.Property);
                     var accepted = roleEdit ? new BatchStepResult(operation.Id, ComponentId: targetId) : new BatchStepResult(operation.Id, NodeId: targetId);
                     prior.Add(operation.Id, accepted); results.Add(accepted);
                     continue;
@@ -376,8 +376,8 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     var nodeId = target.Deserialize<Guid>(Options);
                     var definition = config.Deserialize<TabControlDefinition>(Options);
                     if (definition is null) return Fail("INVALID_BATCH_ARGUMENTS", "Tab control configuration is required.");
-                    var code = scope.ApplyTabControlEdit(nodeId, definition);
-                    if (code != "ACCEPTED") return Fail(code, "Invalid tab control configuration.");
+                    var step = await scope.Handler.ExecuteAsync(new EditTabControlCommand(grant.DocumentId, Guid.NewGuid(), nodeId, definition), actor, ct);
+                    if (!step.Accepted) return Fail(step.Code, "Invalid tab control configuration.");
                     var accepted = new BatchStepResult(operation.Id, NodeId: nodeId);
                     prior.Add(operation.Id, accepted);
                     results.Add(accepted);
@@ -389,8 +389,8 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                         return Fail("INVALID_BATCH_ARGUMENTS", "Expected nodeId and newNodeId.");
                     var nodeId = target.Deserialize<Guid>(Options);
                     var newId = copy.Deserialize<Guid>(Options);
-                    var code = scope.ApplyGroupEdit(operation.Command.Replace('_', '-'), newId, [nodeId]);
-                    if (code != "ACCEPTED") return Fail(code, "Cannot duplicate the selected tab subtree.");
+                    var step = await scope.Handler.ExecuteAsync(new GroupEditCommand(grant.DocumentId, Guid.NewGuid(), operation.Command.Replace('_', '-'), newId, [nodeId]), actor, ct);
+                    if (!step.Accepted) return Fail(step.Code, "Cannot duplicate the selected tab subtree.");
                     var accepted = new BatchStepResult(operation.Id, NodeId: newId);
                     prior.Add(operation.Id, accepted); results.Add(accepted);
                     continue;

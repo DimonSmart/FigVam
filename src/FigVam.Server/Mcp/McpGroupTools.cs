@@ -32,12 +32,13 @@ public sealed class McpGroupTools(IHttpContextAccessor accessor, DocumentBatchEx
         var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
         var id = commandId ?? Guid.NewGuid();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, grant.CaptureRevoked);
+        var actor = new DocumentActor(grant.UserId) { Source = "MCP" };
         var result = await executor.ExecuteAsync(grant.DocumentId, id, revision,
-            new DocumentActor(grant.UserId) { Source = "MCP" }, scope =>
+            actor, async scope =>
             {
-                var code = scope.ApplyGroupEdit(action, groupId, nodeIds, name);
-                return Task.FromResult(new BatchExecution(code, new(BatchResultKind.GroupEdit, NodeId: groupId)));
-            }, linked.Token);
+                var step = await scope.Handler.ExecuteAsync(new GroupEditCommand(grant.DocumentId, Guid.NewGuid(), action, groupId, nodeIds, name), actor, linked.Token);
+                return new BatchExecution(step.Code, new(BatchResultKind.GroupEdit, NodeId: groupId));
+            }, linked.Token, DocumentCommandChannel.GroupBatch);
         var correct = result.Batch is { Kind: BatchResultKind.GroupEdit };
         var payload = correct
             ? JsonSerializer.SerializeToElement(new { kind = "group-edit", status = result.Accepted ? "ACCEPTED" : "REJECTED",

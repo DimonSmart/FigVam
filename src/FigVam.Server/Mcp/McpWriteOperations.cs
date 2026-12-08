@@ -16,7 +16,7 @@ internal sealed record McpWriteOutcome(string Code, Guid CommandId, long? Revisi
 /// <summary>Shared argument normalization and command invocation for standalone MCP and batch binding.
 /// No MCP SDK response is constructed here.</summary>
 internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, IDocumentCommandHandler handler,
-    IDocumentStateReader reader, INodeProfile profile, IDocumentCommandResultReader results, IDocumentTokenQueries tokenQueries)
+    IDocumentStateReader reader, INodeProfile profile, IDocumentCommandResultReader? results, IDocumentTokenQueries tokenQueries)
 {
     private static McpWriteOutcome Error(string code, string message, Guid commandId, long? revision = null,
         string? property = null, string? expected = null, string? actual = null)
@@ -46,7 +46,7 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
         var id = commandId ?? Guid.NewGuid();
         try
         {
-            if (commandId is not null && await results.ReadResultAsync(DocumentId, id, Actor) is { } original)
+            if (commandId is not null && results is not null && await results.ReadResultAsync(DocumentId, id, Actor) is { } original)
                 return format is null ? Result(original, affected) : await format(original);
             var result = await action(id);
             return format is null ? Result(result, affected) : await format(result);

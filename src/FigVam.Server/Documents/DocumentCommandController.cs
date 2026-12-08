@@ -180,28 +180,28 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
                 if (op is null) return new BatchExecution("INVALID_REQUEST", batch);
                 if (op.Action == "create-default-control-template" && op.NodeIds is { Length: 1 })
                 {
-                    var code = scope.CreateDefaultControlTemplateCopy(op.NodeId, op.NodeIds[0]);
-                    if (code != "ACCEPTED") return new BatchExecution(code, batch);
+                    var structural = await scope.Handler.ExecuteAsync(new CopyDefaultControlTemplateCommand(documentId, Guid.NewGuid(), op.NodeId, op.NodeIds[0]), actor, ct);
+                    if (!structural.Accepted) return new BatchExecution(structural.Code, batch);
                     continue;
                 }
                 if (op.Action is "set-control-template" or "set-control-template-roles")
                 {
-                    var code = op.Action == "set-control-template"
-                        ? scope.ApplyControlTemplateEdit(op.NodeId, op.ControlTemplate)
-                        : scope.ApplyControlTemplateRoles(op.NodeId, op.ControlTemplateRoles);
-                    if (code != "ACCEPTED") return new BatchExecution(code, batch);
+                    var structural = op.Action == "set-control-template"
+                        ? await scope.Handler.ExecuteAsync(new EditControlTemplateCommand(documentId, Guid.NewGuid(), op.NodeId, op.ControlTemplate), actor, ct)
+                        : await scope.Handler.ExecuteAsync(new EditControlTemplateRolesCommand(documentId, Guid.NewGuid(), op.NodeId, op.ControlTemplateRoles), actor, ct);
+                    if (!structural.Accepted) return new BatchExecution(structural.Code, batch);
                     continue;
                 }
                 if (op.Action == "set-tab-control" && op.TabControl is { } tabControl)
                 {
-                    var code = scope.ApplyTabControlEdit(op.NodeId, tabControl);
-                    if (code != "ACCEPTED") return new BatchExecution(code, batch);
+                    var structural = await scope.Handler.ExecuteAsync(new EditTabControlCommand(documentId, Guid.NewGuid(), op.NodeId, tabControl), actor, ct);
+                    if (!structural.Accepted) return new BatchExecution(structural.Code, batch);
                     continue;
                 }
                 if (op.Action is "group" or "ungroup" or "convert-group" or "duplicate-group" or "duplicate-tab" or "duplicate-tab-control")
                 {
-                    var code = scope.ApplyGroupEdit(op.Action, op.NodeId, op.NodeIds);
-                    if (code != "ACCEPTED") return new BatchExecution(code, batch);
+                    var structural = await scope.Handler.ExecuteAsync(new GroupEditCommand(documentId, Guid.NewGuid(), op.Action, op.NodeId, op.NodeIds), actor, ct);
+                    if (!structural.Accepted) return new BatchExecution(structural.Code, batch);
                     continue;
                 }
                 if (op.Action == "remove" && op.ScreenId is Guid variantScreen && op.VariantId is Guid variantId && op.RemoveProperties is { Length: > 0 and <= 100 })
@@ -233,7 +233,7 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
                     return new BatchExecution(step?.Code ?? "INVALID_REQUEST", batch);
             }
             return new BatchExecution("ACCEPTED", batch);
-        }, ct);
+        }, ct, DocumentCommandChannel.HttpBatch);
         if (result.Accepted && result.Batch?.Kind != BatchResultKind.EditNodes)
             return Conflict(ApiErrors.Create(409, "REVISION_CONFLICT"));
         return Result(result);
