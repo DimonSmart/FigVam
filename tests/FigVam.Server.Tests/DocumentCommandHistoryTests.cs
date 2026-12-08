@@ -75,6 +75,7 @@ public sealed class DocumentCommandHistoryTests : IDisposable
         });
         Assert.True(result.Accepted);
         Assert.Equal(1, result.Revision);
+        Assert.Equal(child, Assert.Single(result.Batch!.Steps!).NodeId);
         Assert.Equal(2, (await Document()).Nodes.Count);
         Assert.Empty((await Journal().ReadAsync(id, 0)).State!.Document.Nodes);
         var events = (await Journal().ReadEventsAsync(id, 0)).Events!;

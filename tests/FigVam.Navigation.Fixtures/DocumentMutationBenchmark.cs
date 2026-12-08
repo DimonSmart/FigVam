@@ -93,7 +93,7 @@ internal static class DocumentMutationBenchmark
                         medianMs = (times[(samples - 1) / 2] + times[samples / 2]) / 2, p95Ms = times[(int)Math.Ceiling(samples * .95) - 1],
                         commandsPerSecond = commands * samples * 1000 / times.Sum(), allocatedBytes = allocations.Average(),
                         recoveries = recoveries - r, fullValidations = validations - v, patchCalculations = patches - p,
-                        transactionMs = (transactionMicros - t) / 1000.0, samplesMs = times };
+                        transactionMs = (transactionMicros - t) / 1000.0, meanTransactionMs = (transactionMicros - t) / (1000.0 * samples), samplesMs = times, samplesAllocatedBytes = allocations };
                     results.Add(row);
                     Console.WriteLine(JsonSerializer.Serialize(row));
                 }
@@ -113,7 +113,7 @@ internal static class DocumentMutationBenchmark
                 await Measure("Move", 1, () => Check(handler.HandleAsync(new MoveNodeCommand(doc, Guid.NewGuid(), moving, screen, screen, position++ % 2), actor)));
                 await Measure("Delete", 1, () => Check(handler.HandleAsync(new DeleteNodeCommand(doc, Guid.NewGuid(), added.Dequeue()), actor)));
                 revision = (await journal.ReadAsync(doc))!.Revision;
-                foreach (var count in new[] { 10, 50, 100 })
+                foreach (var count in new[] { 10, 32, 50, 100, 128 })
                     await Measure("Batch" + count, count, async () =>
                     {
                         await Check(batch.ExecuteAsync(doc, Guid.NewGuid(), revision, actor, async scope =>

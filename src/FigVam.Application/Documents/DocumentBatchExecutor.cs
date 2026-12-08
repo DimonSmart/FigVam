@@ -39,6 +39,8 @@ public sealed class DocumentBatchExecutor(IDocumentAuthorization authorization, 
         CommandResult Result(string code, long? revision = null, BatchResult? response = null) =>
             new(documentId, commandId, code, revision, actor.Id, null, DateTimeOffset.UtcNow)
                 { Source = actor.Source, Batch = response };
+        if (channel is not (DocumentCommandChannel.InternalBatch or DocumentCommandChannel.HttpBatch or DocumentCommandChannel.McpBatch or DocumentCommandChannel.GroupBatch))
+            throw new ArgumentOutOfRangeException(nameof(channel));
         if (documentId == Guid.Empty || commandId == Guid.Empty) return Result("INVALID_ID");
         if (expectedRevision < 0) return Result("INVALID_REVISION");
         if (!await authorization.CanEditAsync(actor, documentId, ct)) return Result("FORBIDDEN");
@@ -108,7 +110,7 @@ public sealed class DocumentBatchScope : IStagedDocumentCommandExecutionContext,
         if (authorize is not null && await authorize() is { } denial) return denial;
         var change = apply(State, _ => throw new InvalidOperationException("Versions are not available in batches."),
             _ => throw new InvalidOperationException("History is not available in batches."));
-        if (change.Result.DocumentId != documentId || change.Result.CommandId != commandId || change.Result.ActorId != actor.Id)
+        if (change.Result.DocumentId != documentId || change.Result.CommandId != commandId || change.Result.ActorId != actor.Id || change.Result.Source != actor.Source)
             throw new InvalidOperationException("Batch command identity mismatch.");
         if (change.Result.Accepted)
         {
