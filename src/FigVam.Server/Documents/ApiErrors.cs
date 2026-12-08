@@ -4,6 +4,7 @@ public static class ApiErrors
 {
     public static IReadOnlyList<string> Codes { get; } = Array.AsReadOnly(new[]
     {
+        "UNSUPPORTED_SQLITE_SCHEMA", "UNSUPPORTED_STORAGE_SCHEMA", "UNSUPPORTED_EVENT_SCHEMA",
         "INVALID_PROFILE", "PROFILE_UNAVAILABLE", "UNSUPPORTED_PROFILE_VERSION", "PROFILE_UPGRADE_NOT_APPLICABLE", "INVALID_PROFILE_UPGRADE", "REQUIRED_PROPERTY",
         "INVALID_ASSET", "ASSET_SOURCE_REQUIRED", "ASSET_SOURCE_CONFLICT", "INVALID_ASSET_URL", "ASSET_URL_FORBIDDEN", "ASSET_DOWNLOAD_FAILED", "ASSET_DOWNLOAD_TIMEOUT", "ASSET_CONTENT_TYPE_MISMATCH", "COMMAND_ID_IN_USE", "INVALID_ASSET_MANIFEST", "ASSET_TOO_LARGE", "ASSET_LIMIT_EXCEEDED", "ASSET_NOT_FOUND", "ASSET_CONTENT_UNAVAILABLE",
         "INVALID_DOCUMENT_FILE", "FILE_TOO_LARGE",
@@ -25,6 +26,9 @@ public static class ApiErrors
         };
         var detail = code switch
         {
+            "UNSUPPORTED_SQLITE_SCHEMA" => "The document database uses an unsupported SQLite schema version.",
+            "UNSUPPORTED_STORAGE_SCHEMA" => "The document uses an unsupported storage schema version.",
+            "UNSUPPORTED_EVENT_SCHEMA" => "The document journal uses an unsupported event schema version.",
             "INVALID_PROFILE" => "A Portable UI Profile ID and positive version are required.",
             "PROFILE_UNAVAILABLE" => "The document's Portable UI Profile is not installed.",
             "UNSUPPORTED_PROFILE_VERSION" => "The document's Portable UI Profile version is not installed.",

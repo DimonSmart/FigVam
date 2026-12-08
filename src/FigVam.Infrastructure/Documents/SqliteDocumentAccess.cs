@@ -53,7 +53,7 @@ public sealed partial class SqliteDocumentJournal : IDocumentAuthorization, IDoc
                 insert.ExecuteNonQuery();
             }
             ValidateStoredAssets(connection, transaction, document);
-            command.CommandText = "INSERT INTO snapshots(revision,document) VALUES(0,$document); INSERT INTO members(actor_id,role) VALUES($actor,'Owner');";
+            command.CommandText = $"INSERT INTO snapshots(revision,document,storage_schema_version) VALUES(0,$document,{StorageSchemaVersion}); INSERT INTO members(actor_id,role) VALUES($actor,'Owner');";
             command.Parameters.AddWithValue("$document", JsonSerializer.Serialize(document));
             command.Parameters.AddWithValue("$actor", actor.Id);
             command.ExecuteNonQuery();
@@ -124,7 +124,7 @@ public sealed partial class SqliteDocumentJournal : IDocumentAuthorization, IDoc
         {
             if (documentId == Guid.Empty || string.IsNullOrWhiteSpace(actor.Id) ||
                 !File.Exists(Path.Combine(directory, $"{documentId:N}.sqlite"))) return null;
-            using var connection = Open(documentId);
+            using var connection = Open(documentId, validateSchema: false);
             using var transaction = connection.BeginTransaction(deferred: true);
             if (!includeDeleted && IsDeleted(connection, transaction)) return null;
             return ReadRole(connection, transaction, actor.Id);

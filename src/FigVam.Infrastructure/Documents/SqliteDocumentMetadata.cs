@@ -7,7 +7,6 @@ namespace FigVam.Infrastructure.Documents;
 
 public sealed partial class SqliteDocumentJournal
 {
-    private const int StorageSchemaVersion = 1;
     private sealed record CatalogMetadata(int Schema, Guid DocumentId, string Name, string ProfileId, int ProfileVersion,
         long Revision, DateTimeOffset? CreatedAt, DateTimeOffset? UpdatedAt);
 
@@ -49,51 +48,6 @@ public sealed partial class SqliteDocumentJournal
         using var reader = command.ExecuteReader();
         return reader.Read() ? new(reader.GetInt32(0), Guid.Parse(reader.GetString(1)), reader.GetString(2), reader.GetString(3),
             reader.GetInt32(4), reader.GetInt64(5), ReadDate(reader, 6), ReadDate(reader, 7)) : null;
-    }
-
-    // A one-time projection for pre-catalog databases. SQLite extracts scalar JSON fields only;
-    // no DocumentStructure deserialization, validation, asset access or domain event replay.
-    // The last name change may be a rename, restore or undo/redo after the last snapshot.
-    // Historical releases also wrote explicit profile-upgrade events. Project their identity without replaying them.
-    private static CatalogMetadata? ReadLegacyMetadata(SqliteConnection connection, SqliteTransaction transaction)
-    {
-        using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = """
-            WITH latest AS (SELECT revision,document FROM snapshots ORDER BY revision DESC LIMIT 1),
-            names AS (
-                SELECT revision,json_extract(document,'$.Name') AS name FROM latest
-                UNION ALL SELECT p.revision,json_extract(p.payload,'$.Name')
-                    FROM payload_events p JOIN events e ON e.revision=p.revision
-                    WHERE e.type='RENAME_DOCUMENT' AND p.revision>(SELECT revision FROM latest)
-                UNION ALL SELECT revision,json_extract(document,'$.Name')
-                    FROM restore_events WHERE revision>(SELECT revision FROM latest)
-                UNION ALL SELECT revision,json_extract(payload,'$.Patch.Name.After')
-                    FROM compensation_events WHERE revision>(SELECT revision FROM latest)
-            ),
-            profiles AS (
-                SELECT revision,json_extract(document,'$.Profile.Id') AS id,json_extract(document,'$.Profile.Version') AS version FROM latest
-                UNION ALL SELECT p.revision,json_extract(p.payload,'$.Profile.Id'),json_extract(p.payload,'$.Profile.Version')
-                    FROM payload_events p JOIN events e ON e.revision=p.revision
-                    WHERE e.type='UPGRADE_PORTABLE_UI_PROFILE' AND p.revision>(SELECT revision FROM latest)
-                UNION ALL SELECT revision,json_extract(document,'$.Profile.Id'),json_extract(document,'$.Profile.Version')
-                    FROM restore_events WHERE revision>(SELECT revision FROM latest)
-            )
-            SELECT json_extract(document,'$.Id'), (SELECT name FROM names WHERE name IS NOT NULL ORDER BY revision DESC LIMIT 1),
-                (SELECT id FROM profiles ORDER BY revision DESC LIMIT 1),
-                (SELECT version FROM profiles ORDER BY revision DESC LIMIT 1),
-                MAX(revision,COALESCE((SELECT MAX(revision) FROM events),0)),
-                (SELECT timestamp FROM events ORDER BY revision DESC LIMIT 1)
-            FROM latest
-            """;
-        using var reader = command.ExecuteReader();
-        if (!reader.Read()) return null;
-        // Unknown legacy profile is not silently substituted with the current one.
-        if (reader.IsDBNull(0) || !Guid.TryParse(reader.GetString(0), out var id))
-            throw new InvalidDataException("Missing document identity in legacy metadata.");
-        return new(StorageSchemaVersion, id, reader.IsDBNull(1) ? "Document" : reader.GetString(1),
-            reader.IsDBNull(2) ? "" : reader.GetString(2), reader.IsDBNull(3) ? 0 : reader.GetInt32(3),
-            reader.GetInt64(4), null, ReadDate(reader, 5));
     }
 
     private static void ValidateCatalogIdentity(Guid id, CatalogMetadata metadata)

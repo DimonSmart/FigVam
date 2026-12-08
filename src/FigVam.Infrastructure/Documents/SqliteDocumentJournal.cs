@@ -17,7 +17,7 @@ public sealed partial class SqliteDocumentJournal
     private const string EventProjection = """
         SELECT e.revision,e.type,e.subject_id,s.screen_id,n.node_id,n.kind,m.parent_id,m.position,
             e.command_id,e.actor_id,r.document,c.payload,p.property,p.value,d.payload,
-            COALESCE(json_extract(command_result.result, '$.Source'), 'UI')
+            COALESCE(json_extract(command_result.result, '$.Source'), 'UI'), e.event_schema_version
         FROM events e
         LEFT JOIN screen_events s ON s.revision=e.revision
         LEFT JOIN node_events n ON n.revision=e.revision
@@ -42,7 +42,7 @@ public sealed partial class SqliteDocumentJournal
         Directory.CreateDirectory(this.directory);
     }
 
-    private SqliteConnection Open(Guid id)
+    private SqliteConnection Open(Guid id, bool validateSchema = true)
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
@@ -53,8 +53,29 @@ public sealed partial class SqliteDocumentJournal
         {
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = """
-                PRAGMA synchronous=FULL;
+            command.CommandText = "PRAGMA synchronous=FULL";
+            command.ExecuteNonQuery();
+            if (!validateSchema) return connection;
+
+            var physicalVersion = ReadSqliteSchemaVersion(connection);
+            if (physicalVersion == SqliteSchemaVersion) return connection;
+            if (physicalVersion != 0) RequireSqliteSchemaVersion(physicalVersion);
+
+            // Only a genuinely empty database may be initialized. Recheck under the
+            // writer lock, so concurrent first opens cannot race schema creation.
+            using var transaction = connection.BeginTransaction(deferred: false);
+            command.Transaction = transaction;
+            physicalVersion = ReadSqliteSchemaVersion(connection, transaction);
+            if (physicalVersion == SqliteSchemaVersion)
+            {
+                transaction.Commit();
+                return connection;
+            }
+            if (physicalVersion != 0) RequireSqliteSchemaVersion(physicalVersion);
+            command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%')";
+            if ((long)command.ExecuteScalar()! != 0) RequireSqliteSchemaVersion(physicalVersion);
+
+            command.CommandText = $"""
                 CREATE TABLE IF NOT EXISTS document_deletion(singleton INTEGER PRIMARY KEY CHECK(singleton=1), revision INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS asset_content(sha256 TEXT PRIMARY KEY, content BLOB NOT NULL);
                 CREATE TABLE IF NOT EXISTS members(actor_id TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('Owner','Editor','Viewer')));
@@ -62,23 +83,25 @@ public sealed partial class SqliteDocumentJournal
                     type TEXT NOT NULL, patch TEXT, status TEXT NOT NULL, history_order INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS command_history_groups(command_id TEXT PRIMARY KEY, group_id TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS compensation_events(revision INTEGER PRIMARY KEY, payload TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS user_versions(version_id TEXT PRIMARY KEY, revision INTEGER NOT NULL UNIQUE, payload TEXT NOT NULL, sha256 BLOB NOT NULL);
-                CREATE TABLE IF NOT EXISTS snapshots(revision INTEGER PRIMARY KEY, document TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS user_versions(version_id TEXT PRIMARY KEY, revision INTEGER NOT NULL UNIQUE, payload TEXT NOT NULL, sha256 BLOB NOT NULL, storage_schema_version INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS snapshots(revision INTEGER PRIMARY KEY, document TEXT NOT NULL, storage_schema_version INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS document_metadata(
                     singleton INTEGER PRIMARY KEY CHECK(singleton=1), schema_version INTEGER NOT NULL,
                     document_id TEXT NOT NULL, name TEXT NOT NULL, profile_id TEXT NOT NULL, profile_version INTEGER NOT NULL,
                     revision INTEGER NOT NULL, created_utc TEXT, updated_utc TEXT);
                 CREATE TABLE IF NOT EXISTS results(command_id TEXT PRIMARY KEY, result TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS events(revision INTEGER PRIMARY KEY, command_id TEXT NOT NULL UNIQUE,
-                    actor_id TEXT NOT NULL, timestamp TEXT NOT NULL, type TEXT NOT NULL, subject_id TEXT NOT NULL);
+                    actor_id TEXT NOT NULL, timestamp TEXT NOT NULL, type TEXT NOT NULL, subject_id TEXT NOT NULL, event_schema_version INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS screen_events(revision INTEGER PRIMARY KEY, screen_id TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS node_events(revision INTEGER PRIMARY KEY, node_id TEXT NOT NULL, kind TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS restore_events(revision INTEGER PRIMARY KEY, document TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS payload_events(revision INTEGER PRIMARY KEY, payload TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS property_events(revision INTEGER PRIMARY KEY, property TEXT NOT NULL, value TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS move_events(revision INTEGER PRIMARY KEY, parent_id TEXT NOT NULL, position INTEGER NOT NULL);
+                PRAGMA user_version={SqliteSchemaVersion};
                 """;
             command.ExecuteNonQuery();
+            transaction.Commit();
             return connection;
         }
         catch { connection.Dispose(); throw; }
@@ -93,7 +116,7 @@ public sealed partial class SqliteDocumentJournal
             using var transaction = connection.BeginTransaction(deferred: false);
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = "INSERT INTO snapshots(revision,document) VALUES(0,$document)";
+            command.CommandText = $"INSERT INTO snapshots(revision,document,storage_schema_version) VALUES(0,$document,{StorageSchemaVersion})";
             command.Parameters.AddWithValue("$document", JsonSerializer.Serialize(document));
             command.ExecuteNonQuery();
             var now = DateTimeOffset.UtcNow;
@@ -133,6 +156,7 @@ public sealed partial class SqliteDocumentJournal
             readStates.RemoveDocument(documentId);
             return null;
         }
+        RequireDocumentStorage(connection, transaction);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
@@ -280,6 +304,7 @@ public sealed partial class SqliteDocumentJournal
 
     private static DocumentEvent ReadEvent(SqliteDataReader reader)
     {
+        RequireEventSchemaVersion(reader.GetInt64(16));
         var subjectId = Guid.Parse(reader.GetString(2));
         return reader.GetString(1) switch
         {
@@ -388,6 +413,7 @@ public sealed partial class SqliteDocumentJournal
             try
             {
             if (await CheckAuthorization(documentId, connection, transaction, authorize) is { } denial) return denial;
+            RequireDocumentStorage(connection, transaction);
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = "SELECT result FROM results WHERE command_id=$id";
@@ -499,23 +525,24 @@ public sealed partial class SqliteDocumentJournal
                     var payload = JsonSerializer.Serialize(version);
                     var hash = SHA256.HashData(Encoding.UTF8.GetBytes(payload));
                     VerifyVersion(payload, hash, documentId, version.Id);
-                    command.CommandText = "INSERT INTO user_versions(version_id,revision,payload,sha256) VALUES($version,$versionRevision,$payload,$hash)";
+                    command.CommandText = $"INSERT INTO user_versions(version_id,revision,payload,sha256,storage_schema_version) VALUES($version,$versionRevision,$payload,$hash,{StorageSchemaVersion})";
                     command.Parameters.AddWithValue("$version", version.Id.ToString());
                     command.Parameters.AddWithValue("$versionRevision", version.Snapshot.Revision);
                     command.Parameters.AddWithValue("$payload", payload);
                     command.Parameters.AddWithValue("$hash", hash);
                     command.ExecuteNonQuery();
                     // Verify the stored bytes before the transaction can become visible.
-                    command.CommandText = "SELECT payload,sha256 FROM user_versions WHERE version_id=$version";
+                    command.CommandText = "SELECT payload,sha256,storage_schema_version FROM user_versions WHERE version_id=$version";
                     using var stored = command.ExecuteReader();
                     if (!stored.Read()) throw new InvalidDataException("Saved version was not stored.");
+                    RequireStorageSchemaVersion(stored.GetInt64(2));
                     VerifyVersion(stored.GetString(0), (byte[])stored[1], documentId, version.Id);
                 }
                 else if (change.Version is not null || (change.Result.VersionId is not null && change.Event is not VersionRestored))
                     throw new InvalidOperationException("Unexpected saved version payload.");
-                command.CommandText = """
-                    INSERT INTO events(revision,command_id,actor_id,timestamp,type,subject_id)
-                    VALUES($revision,$id,$actor,$time,$type,$page)
+                command.CommandText = $"""
+                    INSERT INTO events(revision,command_id,actor_id,timestamp,type,subject_id,event_schema_version)
+                    VALUES($revision,$id,$actor,$time,$type,$page,{EventSchemaVersion})
                     """;
                 command.Parameters.AddWithValue("$revision", next.Revision);
                 command.Parameters.AddWithValue("$actor", change.Result.ActorId);
@@ -668,7 +695,7 @@ public sealed partial class SqliteDocumentJournal
                 WriteMetadata(connection, transaction, next.Document, next.Revision, null, change.Result.Timestamp);
                 if (next.Revision % SnapshotInterval == 0)
                 {
-                    command.CommandText = "INSERT INTO snapshots(revision,document) VALUES($revision,$document)";
+                    command.CommandText = $"INSERT INTO snapshots(revision,document,storage_schema_version) VALUES($revision,$document,{StorageSchemaVersion})";
                     command.Parameters.AddWithValue("$document", JsonSerializer.Serialize(next.Document));
                     command.ExecuteNonQuery();
                 }
@@ -739,10 +766,11 @@ public sealed partial class SqliteDocumentJournal
             using var connection = Open(documentId);
             using var transaction = connection.BeginTransaction(deferred: true);
             if (IsDeleted(connection, transaction)) return new DocumentVersionListResult("DOCUMENT_NOT_FOUND");
+            RequireDocumentStorage(connection, transaction);
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                SELECT version_id,revision,payload,sha256 FROM user_versions
+                SELECT version_id,revision,payload,sha256,storage_schema_version FROM user_versions
                 WHERE ($before IS NULL OR revision < $before) ORDER BY revision DESC LIMIT $limit
                 """;
             command.Parameters.AddWithValue("$before", (object?)beforeRevision ?? DBNull.Value);
@@ -755,6 +783,7 @@ public sealed partial class SqliteDocumentJournal
                 cancellationToken.ThrowIfCancellationRequested();
                 var id = Guid.Parse(reader.GetString(0));
                 var revision = reader.GetInt64(1);
+                RequireStorageSchemaVersion(reader.GetInt64(4));
                 var version = VerifyVersion(reader.GetString(2), (byte[])reader[3], documentId, id);
                 if (version.Snapshot.Revision != revision) throw new InvalidDataException("Saved version revision mismatch.");
                 if (versions.Count == limit) { hasMore = true; break; }
@@ -775,12 +804,14 @@ public sealed partial class SqliteDocumentJournal
     private DocumentVersionResult ReadVersion(SqliteConnection connection, SqliteTransaction? transaction,
         Guid documentId, Guid versionId)
     {
+        RequireDocumentStorage(connection, transaction);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT payload,sha256,revision FROM user_versions WHERE version_id=$id";
+        command.CommandText = "SELECT payload,sha256,revision,storage_schema_version FROM user_versions WHERE version_id=$id";
         command.Parameters.AddWithValue("$id", versionId.ToString());
         using var reader = command.ExecuteReader();
         if (!reader.Read()) return new("VERSION_NOT_FOUND");
+        RequireStorageSchemaVersion(reader.GetInt64(3));
         var version = VerifyVersion(reader.GetString(0), (byte[])reader[1], documentId, versionId);
         if (version.Snapshot.Revision != reader.GetInt64(2)) throw new InvalidDataException("Saved version revision mismatch.");
         ValidateStoredAssets(connection, transaction, version.Snapshot.Document);
@@ -823,14 +854,16 @@ public sealed partial class SqliteDocumentJournal
     {
         DocumentMutationMetrics.Recovery();
         if (IsDeleted(connection, transaction)) return null;
+        RequireDocumentStorage(connection, transaction);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT revision,document FROM snapshots WHERE revision<=$target ORDER BY revision DESC LIMIT 1";
+        command.CommandText = "SELECT revision,document,storage_schema_version FROM snapshots WHERE revision<=$target ORDER BY revision DESC LIMIT 1";
         command.Parameters.AddWithValue("$target", targetRevision ?? long.MaxValue);
         DocumentState state;
         using (var reader = command.ExecuteReader())
         {
             if (!reader.Read()) return null;
+            RequireStorageSchemaVersion(reader.GetInt64(2));
             state = new(JsonSerializer.Deserialize<DocumentStructure>(reader.GetString(1))!, reader.GetInt64(0));
         }
         if (state.Document.Id != documentId) throw new InvalidDataException("Document identity mismatch.");

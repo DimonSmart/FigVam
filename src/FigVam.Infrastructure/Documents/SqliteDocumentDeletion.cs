@@ -42,9 +42,9 @@ public sealed partial class SqliteDocumentJournal : IDocumentDeletionJournal
                 command.Parameters.AddWithValue("$time", result.Timestamp.ToString("O"));
                 command.Parameters.AddWithValue("$document", request.DocumentId.ToString());
                 command.Parameters.AddWithValue("$payload", JsonSerializer.Serialize<DocumentEvent>(new DocumentDeleted()));
-                command.CommandText = """
-                    INSERT INTO events(revision,command_id,actor_id,timestamp,type,subject_id)
-                    VALUES($revision,$id,$actor,$time,'DELETE_DOCUMENT',$document);
+                command.CommandText = $"""
+                    INSERT INTO events(revision,command_id,actor_id,timestamp,type,subject_id,event_schema_version)
+                    VALUES($revision,$id,$actor,$time,'DELETE_DOCUMENT',$document,{EventSchemaVersion});
                     INSERT INTO payload_events(revision,payload) VALUES($revision,$payload);
                     INSERT INTO command_history(command_id,actor_id,result,type,patch,status,history_order)
                     VALUES($id,$actor,$result,'DELETE_DOCUMENT',NULL,'RECORDED',$revision);

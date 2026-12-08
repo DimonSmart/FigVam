@@ -45,6 +45,65 @@ public sealed class DocumentVersionTests : IDisposable
         command.ExecuteNonQuery();
     }
 
+    [Theory]
+    [InlineData("UPDATE document_metadata SET schema_version=999", "UNSUPPORTED_STORAGE_SCHEMA")]
+    [InlineData("UPDATE snapshots SET storage_schema_version=999, document='not JSON'", "UNSUPPORTED_STORAGE_SCHEMA")]
+    [InlineData("UPDATE events SET event_schema_version=999", "UNSUPPORTED_EVENT_SCHEMA")]
+    [InlineData("PRAGMA user_version=0", "UNSUPPORTED_SQLITE_SCHEMA")]
+    [InlineData("PRAGMA user_version=999", "UNSUPPORTED_SQLITE_SCHEMA")]
+    public async Task UnsupportedPersistenceVersionsRejectRecoveryWithoutChangingFile(string sql, string code)
+    {
+        await Seed();
+        Assert.True((await Handler().HandleAsync(new AddPageCommand(documentId, Guid.NewGuid(), Guid.NewGuid()), actor)).Accepted);
+        Sql(sql);
+        var path = Path.Combine(directory, $"{documentId:N}.sqlite");
+        var before = File.ReadAllBytes(path);
+        var error = await Assert.ThrowsAsync<DocumentPersistenceVersionException>(() => Journal().ReadAsync(documentId));
+        Assert.Equal(code, error.Code);
+        Assert.Equal(before, File.ReadAllBytes(path));
+        var save = await Assert.ThrowsAsync<DocumentPersistenceVersionException>(() => Handler().HandleAsync(Save(), actor));
+        Assert.Equal(code, save.Code);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public async Task UnsupportedNamedSnapshotVersionRejectsReadAndRestore()
+    {
+        await Seed();
+        var saved = await Handler().HandleAsync(Save(), actor);
+        Assert.True(saved.Accepted);
+        Sql("UPDATE user_versions SET storage_schema_version=999, payload='not JSON'");
+        var path = Path.Combine(directory, $"{documentId:N}.sqlite");
+        var before = File.ReadAllBytes(path);
+        var error = await Assert.ThrowsAsync<DocumentPersistenceVersionException>(() => Journal().ReadVersionAsync(documentId, saved.VersionId!.Value));
+        Assert.Equal("UNSUPPORTED_STORAGE_SCHEMA", error.Code);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public async Task SchemaVersionsAreIndependentOfProfileAndRevision()
+    {
+        await Seed();
+        var saved = await Handler().HandleAsync(Save(), actor);
+        Assert.True(saved.Accepted);
+        using var connection = new SqliteConnection($"Data Source={Path.Combine(directory, $"{documentId:N}.sqlite")};Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT m.schema_version,s.storage_schema_version,e.event_schema_version,v.storage_schema_version,m.profile_version,m.revision
+            FROM document_metadata m CROSS JOIN snapshots s CROSS JOIN events e CROSS JOIN user_versions v
+            """;
+        using var reader = command.ExecuteReader();
+        Assert.True(reader.Read());
+        Assert.Equal(2, reader.GetInt32(0));
+        Assert.Equal(reader.GetInt32(0), reader.GetInt32(1));
+        Assert.Equal(1, reader.GetInt32(2));
+        Assert.Equal(reader.GetInt32(0), reader.GetInt32(3));
+        Assert.Equal(PortableUiProfileReference.Current.Version, reader.GetInt32(4));
+        Assert.Equal(1, reader.GetInt64(5));
+        Assert.False(reader.Read());
+    }
+
     [Fact]
     public async Task AuthorizationIsCheckedForSaveRetryAndEveryVersionRead()
     {
