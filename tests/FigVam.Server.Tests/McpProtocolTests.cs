@@ -114,7 +114,7 @@ public sealed class McpProtocolTests
         var numericSchema = await Call("get_node_schema", new { kind = "NumericInput" });
         Assert.Contains(numericSchema.GetProperty("controlTemplate").GetProperty("parts").EnumerateArray(),
             part => part.GetProperty("name").GetString() == "ValueEditor");
-        var buttonSchema = (await Call("get_node_schema", new { kind = "Button" })).GetProperty("properties");
+        var buttonSchema = (await Call("get_node_schema", new { kind = "Button", detail = "full" })).GetProperty("properties");
         Assert.Equal("Shadow", buttonSchema.GetProperty("shadow").GetProperty("tokenType").GetString());
         var shadowAlternatives = buttonSchema.GetProperty("shadow").GetProperty("inputSchema").GetProperty("anyOf");
         Assert.True(shadowAlternatives[1].GetProperty("properties").TryGetProperty("tokenId", out _));
@@ -139,19 +139,19 @@ public sealed class McpProtocolTests
         var opacitySchema = buttonSchema.GetProperty("opacity").GetProperty("inputSchema").GetProperty("anyOf")[0];
         Assert.Equal(0, opacitySchema.GetProperty("minimum").GetDouble());
         Assert.Equal(1, opacitySchema.GetProperty("maximum").GetDouble());
-        var inputSchema = (await Call("get_node_schema", new { kind = "TextInput" })).GetProperty("properties")
+        var inputSchema = (await Call("get_node_schema", new { kind = "TextInput", detail = "full" })).GetProperty("properties")
             .GetProperty("inputType").GetProperty("inputSchema");
         Assert.Equal(new[] { "Text", "Password" }, inputSchema.GetProperty("anyOf")[0].GetProperty("enum").EnumerateArray().Select(v => v.GetString()).ToArray());
-        var imageSchema = (await Call("get_node_schema", new { kind = "Image" })).GetProperty("properties");
+        var imageSchema = (await Call("get_node_schema", new { kind = "Image", detail = "full" })).GetProperty("properties");
         Assert.True(imageSchema.GetProperty("asset").GetProperty("inputSchema").GetProperty("properties").TryGetProperty("assetId", out _));
         foreach (var kind in new[] { "Frame", "Text", "TextInput", "Checkbox", "RadioButton", "Switch", "Select",
                      "ComboBox", "Slider", "NumericInput", "ProgressBar", "DatePicker", "TimePicker", "ColorPicker" })
-            Assert.All((await Call("get_node_schema", new { kind })).GetProperty("properties").EnumerateObject(),
+            Assert.All((await Call("get_node_schema", new { kind, detail = "full" })).GetProperty("properties").EnumerateObject(),
                 p => Assert.True(p.Value.TryGetProperty("inputSchema", out _), p.Name));
 
         foreach (var kind in new[] { "Frame", "Text", "Button", "TextInput" })
         {
-            var full = await Call("get_node_schema", new { kind });
+            var full = await Call("get_node_schema", new { kind, compact = false });
             var compact = await Call("get_node_schema", new { kind, compact = true });
             Assert.True(compact.GetRawText().Length * 2 <= full.GetRawText().Length,
                 $"{kind}: compact {compact.GetRawText().Length}, full {full.GetRawText().Length}");
@@ -162,6 +162,33 @@ public sealed class McpProtocolTests
                     Assert.Equal(field.Value.GetRawText(), shortProperty.GetProperty(field.Name).GetRawText());
             }
         }
+        var discovery = await Call("get_node_schema", new { kinds = new[] { "Frame", "Text", "Button", "TextInput", "Image", "Checkbox" } });
+        Assert.Equal("summary", discovery.GetProperty("detail").GetString());
+        Assert.Equal(6, discovery.GetProperty("nodes").GetArrayLength());
+        Assert.True(discovery.TryGetProperty("propertyGroups", out _));
+        var selectedSchema = await Call("get_node_schema", new { kind = "Button", detail = "full", properties = new[] { "linearGradient" } });
+        Assert.Single(selectedSchema.GetProperty("properties").EnumerateObject());
+        Assert.True(selectedSchema.GetProperty("properties").GetProperty("linearGradient").TryGetProperty("inputSchema", out _));
+        var templateOnly = await Call("get_node_schema", new { kind = "NumericInput", fields = new[] { "controlTemplate", "functionalActions" } });
+        Assert.True(templateOnly.TryGetProperty("controlTemplate", out _));
+        Assert.False(templateOnly.TryGetProperty("propertyGroups", out _));
+        var textOnly = await mcp.CallToolAsync("get_node_schema", new Dictionary<string, object?>
+        {
+            ["kind"] = "Text", ["responseFormat"] = "text"
+        });
+        Assert.NotEqual(true, textOnly.IsError);
+        Assert.Null(textOnly.StructuredContent);
+        using var textSchema = JsonDocument.Parse(Assert.Single(textOnly.Content.OfType<TextContentBlock>()).Text);
+        Assert.Equal("summary", textSchema.RootElement.GetProperty("detail").GetString());
+        var structuredOnly = await mcp.CallToolAsync("get_node_schema", new Dictionary<string, object?>
+        {
+            ["kind"] = "Text", ["responseFormat"] = "structured"
+        });
+        Assert.NotEqual(true, structuredOnly.IsError);
+        Assert.Empty(structuredOnly.Content);
+        Assert.Equal(textSchema.RootElement.GetRawText(), structuredOnly.StructuredContent!.Value.GetRawText());
+        Assert.Equal("INVALID_SCHEMA_REQUEST", (await Call("get_node_schema", new { kind = "Text", kinds = new[] { "Text" } }, true)).GetProperty("code").GetString());
+        Assert.Equal("UNSUPPORTED_PROPERTY", (await Call("get_node_schema", new { kind = "Text", properties = new[] { "unknownProperty" } }, true)).GetProperty("code").GetString());
         var initialShadow = new { offsetX = 0, offsetY = 8, blurRadius = 24, spreadRadius = 0, color = "#0F172A1C" };
         var nodeId = (await Call("create_node", new { parentId = screenId, kind = "Button", name = "Primary action", properties = new
             { text = "Login", width = 120, height = 40, backgroundColor = "#2563EB", shadow = initialShadow } })).GetProperty("nodeId").GetGuid();
@@ -680,7 +707,7 @@ public sealed class McpProtocolTests
             Equivalent(properties, await Properties(created));
             Equivalent(properties, await Properties(edited));
             // Check the advertised schema against the exact read representation.
-            var schema = (await Call("get_node_schema", new { kind })).GetProperty("properties");
+            var schema = (await Call("get_node_schema", new { kind, detail = "full" })).GetProperty("properties");
             foreach (var property in properties.EnumerateObject())
             {
                 var input = schema.GetProperty(property.Name).GetProperty("inputSchema");

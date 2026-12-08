@@ -49,6 +49,8 @@ test('conflict refreshes and access errors leave the document', async ({ page })
   await expect(page.getByRole('heading', { name: 'Deletion target' })).toBeVisible();
   await page.unroute('**/commands/delete-document');
   await page.route('**/commands/delete-document', route => route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } }));
+  // A conflict reopens the workspace and intentionally closes its old menu.
+  await show(page, 'document');
   await confirmDeletion(page);
   await expect(page.getByRole('heading', { name: 'Документы', exact: true })).toBeVisible();
   await expect(page.locator('#error')).toContainText('Нет прав');

@@ -191,11 +191,16 @@ const datasets: ReturnType<typeof createDatasets> = createDatasets({
   synchronizeConfirmation: (signal, revision, current) => synchronizeConfirmation(signal, revision, current),
   refreshWorkspace: (signal, current) => documentSync.refreshForegroundWorkspace(signal, 0, current), run
 });
-function discardDocumentEdits(id: string) {
+function discardDocumentReceipts(id: string, keepDeletion = false) {
+  documentHistory.discardDocument(id);
+  documentMutations.discardDocument(id, keepDeletion);
+}
+function discardDocumentEdits(id: string, keepReceipts = false) {
   scenarios.clearDocumentCommands(id); pageCommands.discard(id); visualNodeEditor.clearDocument(id);
-  layers.discardDocument(id); documentHistory.discardDocument(id); screenResize.discardDocument(id);
+  layers.discardDocument(id); screenResize.discardDocument(id);
   screenVariants.discardDocument(id); datasets.discardDocument(id); tokens.discardDocument(id);
-  styles.discardDocument(id); documentMutations.discardDocument(id);
+  styles.discardDocument(id);
+  if (!keepReceipts) discardDocumentReceipts(id);
   visualScreens.clearPropertyPreviews(); requestRunner.clearRetry();
 }
 function setDocumentRole(role: string) {
@@ -228,7 +233,9 @@ function resetWorkspaceViews(previousDocument: string | null) {
   shellState.patch({ busy: false, controlsDisabled: false });
   editorShell.menu.publish(null);
   canvasViewport.resetDocument();
-  if (previousDocument) discardDocumentEdits(previousDocument);
+  // Navigation releases workspace resources, not the session's command receipts.
+  // Late acknowledgements for deletion/history are reconciled on the original document.
+  if (previousDocument) discardDocumentEdits(previousDocument, true);
   cancelScreenRead();
   presence.stop();
   mcpAccess.reset(); diagnostics.reset(); scenarios.reset(); members.reset(); documentExport.reset();
@@ -239,11 +246,27 @@ function resetWorkspaceViews(previousDocument: string | null) {
   layers.reset(); renderPages(); renderCanvas();
 }
 function closeInaccessibleDocument(status: number) {
+  const id = workspace.documentId;
+  if (!id) return;
+  // Access loss may arrive via SSE before the acknowledgement of our own deletion.
+  // Release the workspace immediately, but let that specific command settle.
+  if (documentMutations.detachDeletionOnAccessLoss(id, () => {
+    discardDocumentReceipts(id, true);
+    shellState.patch({ view: 'none' });
+    workspace.transition(null);
+    document.title = 'FigVam — доступ потерян';
+    renderScreens();
+  })) return;
+  discardDocumentReceipts(id);
   shellState.patch({ view: 'none' });
-  workspace.transition(null);
-  document.title = 'FigVam — доступ потерян';
-  renderScreens();
-  message('', status === 404 ? 'Документ удалён или больше недоступен.' : 'Доступ к документу потерян. Запросите права у владельца и откройте документ снова.');
+  history.replaceState(null, '', '/');
+  const loading = loadList(), epoch = sessionState.navigationEpoch;
+  void loading.then(() => {
+    if (sessionState.navigationEpoch !== epoch || !sessionState.token) return;
+    message('Доступ к документу больше не предоставлен.', status === 404
+      ? 'Документ удалён или больше недоступен.'
+      : 'Доступ к документу потерян. Запросите права у владельца и откройте документ снова.');
+  });
 }
 
 function message(status = '', error = '') {

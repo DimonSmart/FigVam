@@ -58,6 +58,7 @@ public sealed record NodePropertyDefinition(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool NumericFontWeight = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DesignStyleType? StyleType = null)
 {
+    [JsonIgnore] public string? DiscoveryHint { get; init; }
     public NodePropertyValue? DefaultValue { get; init; }
     public bool Required { get; init; }
     public double? Minimum { get; init; }

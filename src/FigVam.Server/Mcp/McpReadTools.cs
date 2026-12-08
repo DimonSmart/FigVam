@@ -109,50 +109,48 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         return Result(r.Code, r.Response is null ? null : new { r.Response.Revision, kinds = r.Response.Kinds.Select(k => k.Kind) });
     }
 
-    [McpServerTool(Name = "get_node_schema", ReadOnly = true), Description("Read supported properties, constraints and JSON input schemas for compact and canonical values, including mixed representations in create_node and set_node_properties. Use compact=true for concise metadata and shared value formats; omit it for the full JSON input schemas.")]
-    public async Task<CallToolResult> GetNodeSchema(string kind, CancellationToken ct, bool compact = false)
+    [McpServerTool(Name = "get_node_schema", ReadOnly = true), Description("Discover node properties for create_node/set_node_properties. Supply kind or kinds (batch). Default detail=summary: propertyGroups sections (optional kinds, properties array of descriptors with names, type and constraints); omitted kinds means all requested kinds. detail=compact adds defaultGroups (optional kinds, values map) and complex formats; detail=full returns exact JSON input schemas. Filter with properties or fields (properties, controlTemplate, functionalActions). Legacy compact=true/false retains the previous single-kind format; prefer detail. responseFormat=text or structured avoids duplicate payloads; default both for compatibility.")]
+    public async Task<CallToolResult> GetNodeSchema(CancellationToken ct, string? kind = null, bool? compact = null,
+        string[]? kinds = null, string? detail = null, string[]? fields = null, string[]? properties = null,
+        string responseFormat = "both")
     {
+        if (responseFormat is not ("both" or "text" or "structured"))
+            return Result("INVALID_RESPONSE_FORMAT", null, "Expected both, text or structured.");
+        if ((kind is null) == (kinds is null) || (kind is not null && string.IsNullOrWhiteSpace(kind)) ||
+            (kinds is not null && (kinds.Length is < 1 or > 32 || kinds.Any(string.IsNullOrWhiteSpace) ||
+                kinds.Distinct(StringComparer.Ordinal).Count() != kinds.Length)))
+            return Result("INVALID_SCHEMA_REQUEST", null, "Supply one kind or 1-32 distinct kinds.");
+        if (detail is not null && detail is not ("summary" or "compact" or "full"))
+            return Result("INVALID_SCHEMA_DETAIL", null, "Expected summary, compact or full.");
+        if (compact.HasValue && (detail is not null || kinds is not null || fields is not null || properties is not null))
+            return Result("INVALID_SCHEMA_REQUEST", null, "Legacy compact is only supported with kind. Use detail for filters and batches.");
+        if (fields is not null && (fields.Length == 0 || fields.Any(f => f is not ("properties" or "controlTemplate" or "functionalActions"))))
+            return Result("INVALID_SCHEMA_FIELDS", null, "Expected properties, controlTemplate or functionalActions.");
+        if (properties is not null && (properties.Length is < 1 or > 128 || properties.Any(string.IsNullOrWhiteSpace) ||
+            (fields is not null && !fields.Contains("properties", StringComparer.Ordinal))))
+            return Result("INVALID_SCHEMA_PROPERTIES", null, "Supply 1-128 property names and include the properties field.");
+
         var r = await queries.ReadProfileAsync(Grant.DocumentId, null, Actor, ct);
         if (r.Response is null) return Result(r.Code, null);
-        var definition = r.Response.Kinds.FirstOrDefault(k => k.Kind == kind);
-        if (definition is null) return Result("UNSUPPORTED_NODE_KIND", null);
-        // Preserve the profile metadata and append the MCP input contract, not the storage JSON shape.
-        var response = JsonSerializer.SerializeToNode(definition, ResponseOptions)!.AsObject();
-        var template = r.Response.ControlTemplates?.FirstOrDefault(c => c.ControlKind == kind);
-        if (template is not null)
+        var selected = new List<NodeKindDefinition>();
+        foreach (var requested in kinds ?? [kind!])
         {
-            response["controlTemplate"] = JsonSerializer.SerializeToNode(template, ResponseOptions);
-            var metadata = response["controlTemplate"]!.AsObject();
-            metadata["primaryVisualRole"] = template.PrimaryVisualRole;
-            metadata["roleOptional"] = template.PrimaryVisualRole is not null;
-            metadata["transientStates"] = JsonSerializer.SerializeToNode(new[] { "Default", "Hover", "Pressed", "Focused" });
-            if (template.Parts.Any(p => p.Name == "Header")) metadata["headerRequiresTabId"] = true;
-            response["functionalActions"] = JsonSerializer.SerializeToNode(template.Parts.ToDictionary(
-                part => part.Name, part => McpPreviewTools.ActionsForRole(part.Name)), ResponseOptions);
+            var definition = r.Response.Kinds.FirstOrDefault(k => k.Kind == requested);
+            if (definition is null) return Result("UNSUPPORTED_NODE_KIND", null);
+            selected.Add(definition);
         }
-        var properties = response["properties"]!.AsObject();
-        if (compact)
-        {
-            // Scalar constraints, defaults, references and enum values remain in the profile metadata.
-            // Share complex wire formats rather than repeating the full input schemas per property.
-            var formats = new JsonObject();
-            foreach (var (name, property) in definition.Properties)
-            {
-                if (property.Type is FigVam.Domain.Documents.NodePropertyType.Color or FigVam.Domain.Documents.NodePropertyType.Shadow or FigVam.Domain.Documents.NodePropertyType.LinearGradient)
-                {
-                    var key = property.Type.ToString();
-                    if (!formats.ContainsKey(key))
-                        formats[key] = McpPropertyContracts.CompactLiteralSchema(property);
-                    properties[name]!.AsObject()["format"] = key;
-                }
-            }
-            response["formats"] = formats;
-            response["inputConventions"] = "Use JSON strings, numbers, booleans or declared enum strings; numericFontWeight also accepts an integer. Use {tokenId: UUID} for tokenType, {styleId: UUID} for styleType, {assetId: UUID} for Asset. TokenReference requires a token ID. Complex literal formats are defined in formats. Defaults use canonical typed values.";
-        }
-        else
-            foreach (var (name, property) in definition.Properties)
-                properties[name]!.AsObject()["inputSchema"] = McpPropertyContracts.InputSchema(property);
-        return Result("OK", response);
+        if (properties is not null && properties.Any(p => !selected.Any(k => k.Properties.ContainsKey(p))))
+            return Result("UNSUPPORTED_PROPERTY", null, "At least one requested property is not supported by any selected kind.");
+
+        var response = compact.HasValue
+            ? McpNodeSchemaDiscovery.Legacy(selected[0], r.Response.ControlTemplates, compact.Value)
+            : McpNodeSchemaDiscovery.Describe(selected, r.Response.ControlTemplates, detail ?? "summary",
+                fields, properties, batch: kinds is not null);
+        var result = Result("OK", response);
+        if (result.IsError == true || responseFormat == "both") return result;
+        return responseFormat == "text"
+            ? new CallToolResult { Content = result.Content, IsError = false }
+            : new CallToolResult { Content = [], StructuredContent = result.StructuredContent, IsError = false };
     }
 
     [McpServerTool(Name = "list_components", ReadOnly = true), Description("List ordinary components, including template role metadata, parameters and variants.")]
