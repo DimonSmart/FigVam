@@ -37,6 +37,30 @@ public sealed class DocumentCommandHistoryTests : IDisposable
     private async Task<DocumentStructure> Document() => (await Journal().ReadAsync(id))!.Document;
 
     [Fact]
+    public void EventApplicationIsDeterministicAndRejectsMissingTargets()
+    {
+        var original = new DocumentStructure(id, [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        var applier = new DocumentEventApplier(new Profile());
+        var events = new DocumentEvent[]
+        {
+            new DocumentRenamed("Renamed document"),
+            new PageRenamed(page, "Renamed page"),
+            new ScreenRenamed(screen, "Renamed screen"),
+            new ScreenResized(screen, new(640, 480))
+        };
+        DocumentStructure Replay() => events.Aggregate(original, (state, change) =>
+            applier.Apply(state, change, id, validateIntermediate: true));
+        var replayed = Replay();
+        Assert.True(DocumentStructuralEquality.Equal(replayed, Replay()));
+        Assert.Equal("Renamed document", replayed.Name);
+        Assert.Equal("Renamed page", replayed.Pages.Single().Name);
+        Assert.Equal("Renamed screen", replayed.Screens.Single().Name);
+        Assert.Equal(new ScreenDimensions(640, 480), replayed.Screens.Single().Dimensions);
+        Assert.Throws<InvalidDataException>(() => applier.Apply(original, new PageRenamed(Guid.Empty, "Missing"), id, false));
+        Assert.Throws<InvalidDataException>(() => applier.Apply(original, new VersionRestored(Guid.NewGuid(), original with { Id = Guid.NewGuid() }), id, false));
+    }
+
+    [Fact]
     public async Task BatchIsOneRecoverableRevisionWithDurableResultAndUndoRedo()
     {
         await Seed();

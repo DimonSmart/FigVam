@@ -303,6 +303,8 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
     IDocumentCommandJournal journal, INodeProfile profile,
     FigVam.Application.Connectors.IRemoteJsonConnectorCatalog? connectors = null) : IDocumentCommandHandler
 {
+    private readonly DocumentEventApplier eventApplier = new(profile);
+
     public Task<CommandResult> HandleAsync(SetComponentVariantParameterChangeCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -673,16 +675,15 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             var token = state.Document.Tokens.FirstOrDefault(t => t.Id == command.TokenId);
             if (token is null) return new(Result("TOKEN_NOT_FOUND"), null);
             if (!Enum.IsDefined(command.Theme) || command.Value is null) return new(Result("INVALID_TOKEN"), null);
-            var values = token.Values.ToDictionary(v => v.Key, v => v.Value);
-            values[command.Theme] = command.Value;
-            var document = state.Document with { Tokens = state.Document.Tokens.Select(t => t.Id == token.Id ? t with { Values = values } : t).ToArray() };
+            var @event = new TokenValueSet(command.TokenId, command.Theme, command.Value);
+            var document = eventApplier.Apply(state.Document, @event, state.Document.Id, validateIntermediate: false);
             if (DocumentStructureValidator.Validate(document, profile).FirstOrDefault() is { } error)
                 return new(WithTokenDiagnostic(Result("INVALID_TOKEN", explanation: error.Property is { } property
                     ? $"{error.ObjectId} · {property}: {error.Message}" : error.Message), error,
                     error.ObjectId == command.TokenId && error.TokenTheme == command.Theme ? "value" : null,
                     command.Value), null);
             var next = new DocumentState(document, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new TokenValueSet(command.TokenId, command.Theme, command.Value));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
 
@@ -701,9 +702,10 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             if (command.ExpectedRevision is { } expected && state.Revision != expected) return new(Result("REVISION_CONFLICT", state.Revision), null);
             if (!state.Document.Tokens.Any(t => t.Id == command.TokenId)) return new(Result("TOKEN_NOT_FOUND"), null);
             if (!DesignTokenValidator.IsValidName(command.Name)) return new(Result("INVALID_TOKEN"), null);
-            var document = state.Document with { Tokens = state.Document.Tokens.Select(t => t.Id == command.TokenId ? t with { Name = command.Name } : t).ToArray() };
+            var @event = new TokenRenamed(command.TokenId, command.Name);
+            var document = eventApplier.Apply(state.Document, @event, state.Document.Id, validateIntermediate: false);
             var next = new DocumentState(document, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new TokenRenamed(command.TokenId, command.Name));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
 
@@ -720,7 +722,8 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var token = command.Token with { Values = command.Token.Values?.OrderBy(v => v.Key).ToDictionary(v => v.Key, v => v.Value)! };
-            var document = state.Document with { Tokens = state.Document.Tokens.Append(token).ToArray() };
+            var @event = new TokenAdded(token);
+            var document = eventApplier.Apply(state.Document, @event, state.Document.Id, validateIntermediate: false);
             var errors = DocumentStructureValidator.Validate(document, profile);
             if (errors.Count != 0)
             {
@@ -732,7 +735,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
                 return new(rejected, null);
             }
             var next = new DocumentState(document, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new TokenAdded(token));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
 
@@ -769,9 +772,9 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             if (node is null) return new(Result("NODE_NOT_FOUND"), null);
             if (!(semanticKey ? NodeMetadataValidator.IsValidSemanticKey(value) : NodeMetadataValidator.IsValidName(value)))
                 return new(Result("INVALID_NODE_METADATA"), null);
-            var updated = semanticKey ? node with { SemanticKey = value } : node with { Name = value! };
-            var next = new DocumentState(state.Document with { Nodes = state.Document.Nodes.Select(n => n.Id == nodeId ? updated : n).ToArray() }, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, semanticKey ? new NodeSemanticKeySet(nodeId, value) : new NodeNameSet(nodeId, value!), HistoryGroupId: historyGroupId);
+            DocumentEvent @event = semanticKey ? new NodeSemanticKeySet(nodeId, value) : new NodeNameSet(nodeId, value!);
+            var next = new DocumentState(eventApplier.Apply(state.Document, @event, state.Document.Id, validateIntermediate: false), checked(state.Revision + 1));
+            return new(Result("ACCEPTED", next.Revision), next, @event, HistoryGroupId: historyGroupId);
         }, ct, authorize: async () => await authorization.CanEditAsync(actor, documentId, ct) ? null : Result("FORBIDDEN"));
     }
 
@@ -1003,8 +1006,9 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (!DocumentNameValidator.IsValid(command.Name)) return new(Result("INVALID_DOCUMENT_NAME"), null);
-            var next = new DocumentState(state.Document with { Name = command.Name }, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new DocumentRenamed(command.Name));
+            var @event = new DocumentRenamed(command.Name);
+            var next = new DocumentState(eventApplier.Apply(state.Document, @event, state.Document.Id, validateIntermediate: false), checked(state.Revision + 1));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
 
@@ -1020,9 +1024,10 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (!state.Document.Pages.Any(p => p.Id == command.PageId)) return new(Result("PAGE_NOT_FOUND"), null);
             if (!PageNameValidator.IsValid(command.Name)) return new(Result("INVALID_PAGE"), null);
-            var document = state.Document with { Pages = state.Document.Pages.Select(p => p.Id == command.PageId ? p with { Name = command.Name } : p).ToArray() };
+            var @event = new PageRenamed(command.PageId, command.Name);
+            var document = eventApplier.Apply(state.Document, @event, state.Document.Id, validateIntermediate: false);
             var next = new DocumentState(document, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new PageRenamed(command.PageId, command.Name));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
 
@@ -1038,9 +1043,10 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (!state.Document.Screens.Any(s => s.Id == command.ScreenId)) return new(Result("SCREEN_NOT_FOUND"), null);
             if (!ScreenNameValidator.IsValid(command.Name)) return new(Result("INVALID_SCREEN_NAME"), null);
-            var document = state.Document with { Screens = state.Document.Screens.Select(s => s.Id == command.ScreenId ? s with { Name = command.Name } : s).ToArray() };
+            var @event = new ScreenRenamed(command.ScreenId, command.Name);
+            var document = eventApplier.Apply(state.Document, @event, state.Document.Id, validateIntermediate: false);
             var next = new DocumentState(document, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new ScreenRenamed(command.ScreenId, command.Name));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
 
@@ -1068,10 +1074,8 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
                 return new(Result("DUPLICATE_ID"), null);
             if (command.Name is not null && !PageNameValidator.IsValid(command.Name)) return new(Result("INVALID_PAGE"), null);
             var revision = checked(state.Revision + 1);
-            return new(Result("ACCEPTED", revision), new(document with
-            {
-                Pages = document.Pages.Append(new PageStructure(command.PageId, []) { Name = command.Name ?? "Page" }).ToArray()
-            }, revision), new PageAdded(command.PageId, command.Name));
+            var @event = new PageAdded(command.PageId, command.Name);
+            return new(Result("ACCEPTED", revision), new(eventApplier.Apply(document, @event, document.Id, validateIntermediate: false), revision), @event);
         }, cancellationToken, authorize: async () =>
             await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
@@ -1092,9 +1096,10 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             var dimensions = new ScreenDimensions(
                 command.UpdateWidth ? command.Dimensions.Width : screen.Dimensions.Width,
                 command.UpdateHeight ? command.Dimensions.Height : screen.Dimensions.Height);
-            var document = state.Document with { Screens = state.Document.Screens.Select(s => s.Id == command.ScreenId ? s with { Dimensions = dimensions } : s).ToArray() };
+            var @event = new ScreenResized(command.ScreenId, dimensions);
+            var document = eventApplier.Apply(state.Document, @event, state.Document.Id, validateIntermediate: false);
             var next = new DocumentState(document, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new ScreenResized(command.ScreenId, dimensions), HistoryGroupId: command.HistoryGroupId);
+            return new(Result("ACCEPTED", next.Revision), next, @event, HistoryGroupId: command.HistoryGroupId);
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
 
