@@ -192,6 +192,8 @@ internal interface IDocumentCommandExecutionContext
 
 internal sealed class JournalCommandExecutionContext(IDocumentCommandJournal journal) : IDocumentCommandExecutionContext
 {
+    public IDocumentDeletionJournal? DeletionJournal => journal as IDocumentDeletionJournal;
+
     public Task<CommandResult> ExecuteAsync(Guid documentId, Guid commandId,
         Func<DocumentState?, Func<Guid, DocumentVersionResult>, Func<string, IReadOnlyList<DocumentCommandHistoryEntry>>, DocumentChange> apply,
         CancellationToken cancellationToken = default, Func<ValueTask<CommandResult?>>? authorize = null)

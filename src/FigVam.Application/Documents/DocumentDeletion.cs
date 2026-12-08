@@ -14,7 +14,7 @@ internal sealed partial class DocumentCommandOperations
             return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty) return Result("INVALID_ID");
         if (command.ExpectedRevision < 0) return Result("INVALID_REVISION");
-        if (journal is IDocumentDeletionJournal catalog)
+        if (execution is JournalCommandExecutionContext { DeletionJournal: { } catalog })
             return await catalog.DeleteAsync(command, actor, cancellationToken);
         return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
