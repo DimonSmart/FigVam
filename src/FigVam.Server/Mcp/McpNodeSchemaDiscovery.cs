@@ -112,15 +112,24 @@ internal static class McpNodeSchemaDiscovery
         var byProperty = entries.GroupBy(e => (e.Name, e.Contract))
             .Select(g => new { g.Key.Name, g.Key.Contract,
                 Kinds = string.Join("|", g.Select(e => e.Kind).Order(StringComparer.Ordinal)) });
+        // A membership set is written once, even when it contains many different
+        // property contracts. This also keeps common all-kind properties together.
         var groups = new JsonArray();
-        foreach (var group in byProperty.GroupBy(e => (e.Contract, e.Kinds))
-            .OrderBy(g => g.Key.Kinds, StringComparer.Ordinal).ThenBy(g => g.Min(e => e.Name), StringComparer.Ordinal))
+        foreach (var membershipGroup in byProperty.GroupBy(e => e.Kinds).OrderBy(g => g.Key, StringComparer.Ordinal))
         {
-            var descriptor = JsonNode.Parse(group.Key.Contract)!.AsObject();
-            descriptor["names"] = JsonSerializer.SerializeToNode(group.Select(e => e.Name).Order(StringComparer.Ordinal).ToArray());
-            var membership = group.Key.Kinds.Split('|');
-            if (membership.Length != definitions.Count) descriptor["kinds"] = JsonSerializer.SerializeToNode(membership);
-            groups.Add(descriptor);
+            var descriptors = new JsonArray();
+            foreach (var group in membershipGroup.GroupBy(e => e.Contract)
+                .OrderBy(g => g.Min(e => e.Name), StringComparer.Ordinal))
+            {
+                var descriptor = JsonNode.Parse(group.Key)!.AsObject();
+                descriptor["names"] = JsonSerializer.SerializeToNode(group.Select(e => e.Name).Order(StringComparer.Ordinal).ToArray());
+                descriptors.Add(descriptor);
+            }
+            var membership = membershipGroup.Key.Split('|');
+            var section = new JsonObject();
+            if (membership.Length != definitions.Count) section["kinds"] = JsonSerializer.SerializeToNode(membership);
+            section["properties"] = descriptors;
+            groups.Add(section);
         }
         result["propertyGroups"] = groups;
         result["inputConventions"] = Conventions;

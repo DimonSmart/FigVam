@@ -18,11 +18,12 @@ public sealed class McpNodeSchemaDiscoveryTests
     private static Dictionary<string, JsonObject> Expand(JsonObject schema, string kind)
     {
         var result = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
-        foreach (var group in schema["propertyGroups"]!.AsArray().Select(n => n!.AsObject()))
+        foreach (var section in schema["propertyGroups"]!.AsArray().Select(n => n!.AsObject()))
         {
-            if (group["kinds"] is JsonArray membership && !membership.Any(k => k!.GetValue<string>() == kind)) continue;
-            foreach (var name in group["names"]!.AsArray())
-                result.Add(name!.GetValue<string>(), group);
+            if (section["kinds"] is JsonArray membership && !membership.Any(k => k!.GetValue<string>() == kind)) continue;
+            foreach (var group in section["properties"]!.AsArray().Select(n => n!.AsObject()))
+                foreach (var name in group["names"]!.AsArray())
+                    result.Add(name!.GetValue<string>(), group);
         }
         return result;
     }
@@ -67,6 +68,8 @@ public sealed class McpNodeSchemaDiscoveryTests
         var button = Expand(compact, "Button");
         var frame = Expand(compact, "Frame");
         Assert.Same(Expand(summary, "Button")["x"], Expand(summary, "Frame")["x"]);
+        var memberships = summary["propertyGroups"]!.AsArray().Select(section => section!["kinds"]?.ToJsonString() ?? "*").ToArray();
+        Assert.Equal(memberships.Length, memberships.Distinct(StringComparer.Ordinal).Count());
         Assert.False(Expand(summary, "Text").ContainsKey("shadow"));
         Assert.Equal(120, button["width"]["defaultValue"]!.GetValue<double>());
         Assert.Equal(240, frame["width"]["defaultValue"]!.GetValue<double>());
