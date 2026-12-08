@@ -142,9 +142,12 @@ internal static class DocumentMutationBenchmark
                 await Measure("ParallelDifferent", 2, () => Task.WhenAll(Set(title, actor),
                     Check(handler.HandleAsync(new SetNodePropertyCommand(other.Id, Guid.NewGuid(), second.Id("screen/0/title"), "text",
                         new NodeStringValue("Other " + Interlocked.Increment(ref serial))), actor))));
-                var reopened = await new SqliteDocumentJournal(Path.Combine(directory, size.ToString()), profile).ReadAsync(doc);
-                if (reopened is null || DocumentStructureValidator.Validate(reopened.Document, profile).Count != 0)
-                    throw new InvalidOperationException("Invalid recovered document");
+                await Measure("ColdReopen", 1, async () =>
+                {
+                    var reopened = await new SqliteDocumentJournal(Path.Combine(directory, size.ToString()), profile).ReadAsync(doc);
+                    if (reopened is null || DocumentStructureValidator.Validate(reopened.Document, profile).Count != 0)
+                        throw new InvalidOperationException("Invalid recovered document");
+                });
             }
             await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new
             {
