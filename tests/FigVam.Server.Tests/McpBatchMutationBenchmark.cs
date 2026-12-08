@@ -6,6 +6,7 @@ using FigVam.Application.Documents;
 using FigVam.Domain.Documents;
 using FigVam.Infrastructure.Documents;
 using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
 
 namespace FigVam.Server.Tests;
 
