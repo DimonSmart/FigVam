@@ -1,0 +1,166 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using FigVam.Domain.Components;
+using FigVam.Domain.Documents;
+
+namespace FigVam.Server.Mcp;
+
+// A projection of the profile and wire contracts, never a second registry of control capabilities.
+internal static class McpNodeSchemaDiscovery
+{
+    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    private const string Conventions = "Use JSON strings, numbers, booleans or enum strings; numericFontWeight also accepts an integer. Color: #RRGGBB or #RRGGBBAA (alpha last). Use {tokenId: UUID} for tokenType, {styleId: UUID} for styleType, {assetId: UUID} for Asset. TokenReference requires a token ID. Request detail=compact for complex literal formats or detail=full for exact input schemas.";
+
+    private static JsonObject Metadata(NodeKindDefinition definition, IReadOnlyList<ControlTemplateContract>? templates,
+        bool templateField = true, bool actionField = true)
+    {
+        var result = new JsonObject
+        {
+            ["kind"] = definition.Kind,
+            ["semanticRole"] = definition.SemanticRole.ToString(),
+            ["canContainChildren"] = definition.CanContainChildren,
+            ["previewEvents"] = JsonSerializer.SerializeToNode(definition.PreviewEvents, Options),
+            ["supportsDemoValue"] = definition.SupportsDemoValue
+        };
+        var template = templates?.FirstOrDefault(c => c.ControlKind == definition.Kind);
+        if (template is null) return result;
+        if (templateField)
+        {
+            var metadata = JsonSerializer.SerializeToNode(template, Options)!.AsObject();
+            metadata["primaryVisualRole"] = template.PrimaryVisualRole;
+            metadata["roleOptional"] = template.PrimaryVisualRole is not null;
+            metadata["transientStates"] = JsonSerializer.SerializeToNode(new[] { "Default", "Hover", "Pressed", "Focused" });
+            if (template.Parts.Any(p => p.Name == "Header")) metadata["headerRequiresTabId"] = true;
+            result["controlTemplate"] = metadata;
+        }
+        if (actionField)
+            result["functionalActions"] = JsonSerializer.SerializeToNode(template.Parts.ToDictionary(
+                part => part.Name, part => McpPreviewTools.ActionsForRole(part.Name)), Options);
+        return result;
+    }
+
+    private static bool Complex(NodePropertyDefinition property) =>
+        property.Type is NodePropertyType.Color or NodePropertyType.Shadow or NodePropertyType.LinearGradient;
+
+    internal static JsonObject Legacy(NodeKindDefinition definition, IReadOnlyList<ControlTemplateContract>? templates,
+        bool compact)
+    {
+        var result = Metadata(definition, templates);
+        var properties = JsonSerializer.SerializeToNode(definition.Properties, Options)!.AsObject();
+        result["properties"] = properties;
+        var formats = new JsonObject();
+        foreach (var (name, property) in definition.Properties)
+        {
+            if (!compact)
+                properties[name]!.AsObject()["inputSchema"] = McpPropertyContracts.InputSchema(property);
+            else if (Complex(property))
+            {
+                var key = property.Type.ToString();
+                if (!formats.ContainsKey(key)) formats[key] = McpPropertyContracts.CompactLiteralSchema(property);
+                properties[name]!.AsObject()["format"] = key;
+            }
+        }
+        if (compact)
+        {
+            result["formats"] = formats;
+            result["inputConventions"] = "Use JSON strings, numbers, booleans or declared enum strings; numericFontWeight also accepts an integer. Use {tokenId: UUID} for tokenType, {styleId: UUID} for styleType, {assetId: UUID} for Asset. TokenReference requires a token ID. Complex literal formats are defined in formats. Defaults use canonical typed values.";
+        }
+        return result;
+    }
+
+    internal static JsonObject Describe(IReadOnlyList<NodeKindDefinition> definitions,
+        IReadOnlyList<ControlTemplateContract>? templates, string detail, string[]? fields,
+        string[]? propertyNames, bool batch)
+    {
+        bool Include(string field) => fields is null || fields.Contains(field, StringComparer.Ordinal);
+        bool Selected(string name) => propertyNames is null || propertyNames.Contains(name, StringComparer.Ordinal);
+
+        var nodes = definitions.Select(d => Metadata(d, templates, Include("controlTemplate"), Include("functionalActions"))).ToArray();
+        var result = batch ? new JsonObject { ["nodes"] = new JsonArray(nodes) } : nodes[0];
+        result["detail"] = detail;
+        if (!Include("properties")) return result;
+
+        if (detail == "full")
+        {
+            for (var i = 0; i < definitions.Count; i++)
+            {
+                var properties = new JsonObject();
+                foreach (var (name, property) in definitions[i].Properties.OrderBy(p => p.Key, StringComparer.Ordinal))
+                {
+                    if (!Selected(name)) continue;
+                    var metadata = JsonSerializer.SerializeToNode(property, Options)!.AsObject();
+                    metadata["inputSchema"] = McpPropertyContracts.InputSchema(property);
+                    if (property.DiscoveryHint is not null) metadata["hint"] = property.DiscoveryHint;
+                    properties[name] = metadata;
+                }
+                nodes[i]["properties"] = properties;
+            }
+            return result;
+        }
+
+        // First combine equal definitions for a property across kinds. Then combine names
+        // with equal definitions and identical kind membership. Each (kind, name) occurs once.
+        var entries = definitions.SelectMany(d => d.Properties.Where(p => Selected(p.Key))
+            .Select(p => new { d.Kind, Name = p.Key, Property = p.Value,
+                Contract = Descriptor(p.Value, detail).ToJsonString() })).ToArray();
+        var byProperty = entries.GroupBy(e => (e.Name, e.Contract))
+            .Select(g => new { g.Key.Name, g.Key.Contract,
+                Kinds = string.Join("|", g.Select(e => e.Kind).Order(StringComparer.Ordinal)) });
+        var groups = new JsonArray();
+        foreach (var group in byProperty.GroupBy(e => (e.Contract, e.Kinds))
+            .OrderBy(g => g.Key.Kinds, StringComparer.Ordinal).ThenBy(g => g.Min(e => e.Name), StringComparer.Ordinal))
+        {
+            var descriptor = JsonNode.Parse(group.Key.Contract)!.AsObject();
+            descriptor["names"] = JsonSerializer.SerializeToNode(group.Select(e => e.Name).Order(StringComparer.Ordinal).ToArray());
+            var membership = group.Key.Kinds.Split('|');
+            if (membership.Length != definitions.Count) descriptor["kinds"] = JsonSerializer.SerializeToNode(membership);
+            groups.Add(descriptor);
+        }
+        result["propertyGroups"] = groups;
+        result["inputConventions"] = Conventions;
+        if (detail == "compact")
+        {
+            var formats = new JsonObject();
+            foreach (var entry in entries.Where(e => Complex(e.Property)).OrderBy(e => e.Property.Type))
+            {
+                var key = entry.Property.Type.ToString();
+                if (!formats.ContainsKey(key)) formats[key] = McpPropertyContracts.CompactLiteralSchema(entry.Property);
+            }
+            if (formats.Count > 0) result["formats"] = formats;
+        }
+        return result;
+    }
+
+    private static JsonObject Descriptor(NodePropertyDefinition property, string detail)
+    {
+        var metadata = JsonSerializer.SerializeToNode(property, Options)!.AsObject();
+        if (!property.Required) metadata.Remove("required");
+        if (detail == "summary")
+            metadata.Remove("defaultValue");
+        else if (property.DefaultValue is { } value)
+            metadata["defaultValue"] = CompactDefault(value);
+        if (property.DiscoveryHint is not null) metadata["hint"] = property.DiscoveryHint;
+        return metadata;
+    }
+
+    private static JsonNode? CompactDefault(NodePropertyValue value) => value switch
+    {
+        NodeStringValue s => JsonValue.Create(s.Value),
+        NodeNumberValue n => JsonValue.Create(n.Value),
+        NodeBooleanValue b => JsonValue.Create(b.Value),
+        NodeEnumValue e => JsonValue.Create(e.Value),
+        NodeColorValue c => JsonValue.Create(c.Alpha == 255
+            ? $"#{c.Red:X2}{c.Green:X2}{c.Blue:X2}"
+            : $"#{c.Red:X2}{c.Green:X2}{c.Blue:X2}{c.Alpha:X2}"),
+        NodeAssetValue a => JsonSerializer.SerializeToNode(new { a.AssetId }, Options),
+        NodeTokenValue t => JsonSerializer.SerializeToNode(new { t.TokenId }, Options),
+        NodeStyleValue s => JsonSerializer.SerializeToNode(new { s.StyleId }, Options),
+        _ => JsonSerializer.SerializeToNode<NodePropertyValue>(value, Options)
+    };
+}

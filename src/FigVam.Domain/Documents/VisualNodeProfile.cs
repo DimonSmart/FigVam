@@ -455,9 +455,12 @@ public sealed class VisualNodeProfile : INodeProfile
         ("invalidBorderColor", Color(new(190, 55, 55)))
     ];
 
+    private const string ChoiceFormat = "Each option must use id=Label on its own line.";
+
     private static NodePropertyDefinition ChoiceOptions() =>
         String("one=Option 1\ntwo=Option 2") with
         {
+            DiscoveryHint = ChoiceFormat,
             ValidateValue = value =>
             {
                 var text = ((NodeStringValue)value).Value;
@@ -466,7 +469,7 @@ public sealed class VisualNodeProfile : INodeProfile
                 foreach (var line in text.Split('\n'))
                 {
                     var separator = line.IndexOf('=');
-                    if (separator <= 0 || separator == line.Length - 1) return "Each option must use id=Label on its own line.";
+                    if (separator <= 0 || separator == line.Length - 1) return ChoiceFormat;
                     var id = line[..separator].Trim();
                     if (id.Length is < 1 or > 128 || !ids.Add(id)) return "Option IDs must be unique and 1-128 characters.";
                 }
@@ -509,19 +512,24 @@ public sealed class VisualNodeProfile : INodeProfile
         new(NodePropertyType.Number) { DefaultValue = new NodeNumberValue(value), Minimum = min, Maximum = max };
     private static NodePropertyDefinition GridTracks(string value) => String(value) with
     {
+        DiscoveryHint = GridTrackDefinitions.FormatError,
         Pattern = GridTrackDefinitions.Pattern,
         ValidateValue = v => v is NodeStringValue s && GridTrackDefinitions.TryParse(s.Value, out _)
             ? null : GridTrackDefinitions.FormatError
     };
+    private const string GridSpanFormat = "Grid span must be an integer from 1 to 128.";
+    private const string GridIndexFormat = "Grid coordinate must be an integer (0 = automatic).";
     private static NodePropertyDefinition GridSpan() => Number(1, 1, GridTrackDefinitions.MaxTracks) with
     {
+        DiscoveryHint = GridSpanFormat,
         ValidateValue = v => v is NodeNumberValue n && n.Value == Math.Truncate(n.Value)
-            ? null : "Grid span must be an integer from 1 to 128."
+            ? null : GridSpanFormat
     };
     private static NodePropertyDefinition GridIndex() => Number(0, 0, GridTrackDefinitions.MaxTracks) with
     {
+        DiscoveryHint = GridIndexFormat,
         ValidateValue = v => v is NodeNumberValue n && n.Value == Math.Truncate(n.Value)
-            ? null : "Grid coordinate must be an integer (0 = automatic)."
+            ? null : GridIndexFormat
     };
     private static NodePropertyDefinition Length(double value) => Number(value, 0, MaxGeometry);
     private static NodePropertyDefinition Spacing() => Length(0) with { TokenType = TokenType.Spacing };
