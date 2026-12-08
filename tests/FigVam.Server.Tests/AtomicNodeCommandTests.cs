@@ -234,7 +234,7 @@ public sealed class AtomicNodeCommandTests : IDisposable
         var before = (await journal.ReadAsync(documentId))!;
         var executor = new DocumentBatchExecutor(journal, journal, profile);
         var grouped = await executor.ExecuteAsync(documentId, Guid.NewGuid(), before.Revision, owner,
-            scope => Task.FromResult(new BatchExecution(scope.ApplyGroupEdit("group", groupId, [nodeId, second]), "{}")));
+            async scope => new BatchExecution((await scope.Handler.ExecuteAsync(new GroupEditCommand(documentId, Guid.NewGuid(), "group", groupId, [nodeId, second]), owner)).Code, new(BatchResultKind.CommandSequence)));
         Assert.True(grouped.Accepted, grouped.Code);
         Assert.Equal(before.Revision + 1, grouped.Revision);
         await AssertScreenImpact(before.Revision);
@@ -251,7 +251,7 @@ public sealed class AtomicNodeCommandTests : IDisposable
         await AssertScreenImpact(undo.Revision);
         Assert.Equal(new[] { groupId }, redo.Document.Screens[0].ChildIds);
         var ungrouped = await executor.ExecuteAsync(documentId, Guid.NewGuid(), redo.Revision, owner,
-            scope => Task.FromResult(new BatchExecution(scope.ApplyGroupEdit("ungroup", groupId), "{}")));
+            async scope => new BatchExecution((await scope.Handler.ExecuteAsync(new GroupEditCommand(documentId, Guid.NewGuid(), "ungroup", groupId), owner)).Code, new(BatchResultKind.CommandSequence)));
         Assert.True(ungrouped.Accepted, ungrouped.Code);
         Assert.Equal(redo.Revision + 1, ungrouped.Revision);
         await AssertScreenImpact(redo.Revision);
@@ -284,7 +284,7 @@ public sealed class AtomicNodeCommandTests : IDisposable
         };
         var executor = new DocumentBatchExecutor(journal, journal, profile);
         var result = await executor.ExecuteAsync(documentId, Guid.NewGuid(), initial.Revision, owner,
-            scope => Task.FromResult(new BatchExecution(scope.ApplyTabControlEdit(nodeId, edited), "{}")));
+            async scope => new BatchExecution((await scope.Handler.ExecuteAsync(new EditTabControlCommand(documentId, Guid.NewGuid(), nodeId, edited), owner)).Code, new(BatchResultKind.CommandSequence)));
         Assert.True(result.Accepted, result.Code);
         var saved = (await Journal().ReadAsync(documentId))!;
         var stored = saved.Document.Nodes.Single(n => n.Id == nodeId);
@@ -294,7 +294,7 @@ public sealed class AtomicNodeCommandTests : IDisposable
         Assert.Equal(TabHeaderPlacement.Left, stored.TabControl.Placement);
         var copyId = Guid.NewGuid();
         var duplicated = await executor.ExecuteAsync(documentId, Guid.NewGuid(), saved.Revision, owner,
-            scope => Task.FromResult(new BatchExecution(scope.ApplyGroupEdit("duplicate-tab-control", copyId, [nodeId]), "{}")));
+            async scope => new BatchExecution((await scope.Handler.ExecuteAsync(new GroupEditCommand(documentId, Guid.NewGuid(), "duplicate-tab-control", copyId, [nodeId]), owner)).Code, new(BatchResultKind.CommandSequence)));
         Assert.True(duplicated.Accepted, duplicated.Code);
         var duplicateState = (await Journal().ReadAsync(documentId))!;
         var duplicate = duplicateState.Document.Nodes.Single(n => n.Id == copyId).TabControl!;
@@ -333,7 +333,7 @@ public sealed class AtomicNodeCommandTests : IDisposable
         var templateId = Guid.NewGuid();
         var executor = new DocumentBatchExecutor(journal, journal, profile);
         Assert.True((await executor.ExecuteAsync(documentId, Guid.NewGuid(), revision, owner,
-            scope => Task.FromResult(new BatchExecution(scope.CreateDefaultControlTemplateCopy(nodeId, templateId), "{}")))).Accepted);
+            async scope => new BatchExecution((await scope.Handler.ExecuteAsync(new CopyDefaultControlTemplateCommand(documentId, Guid.NewGuid(), nodeId, templateId), owner)).Code, new(BatchResultKind.CommandSequence)))).Accepted);
         Assert.True((await handler.HandleAsync(new UndoDocumentCommand(documentId, Guid.NewGuid()), owner)).Accepted);
         Assert.Null((await Journal().ReadAsync(documentId))!.Document.Nodes.Single(n => n.Id == nodeId).ControlTemplate);
         Assert.True((await handler.HandleAsync(new RedoDocumentCommand(documentId, Guid.NewGuid()), owner)).Accepted);
