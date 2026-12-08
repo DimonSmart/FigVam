@@ -40,40 +40,27 @@ public sealed partial class SqliteDocumentJournal : IDocumentListQuery
         long? revision = null;
         try
         {
-            using var connection = Open(id);
-            using (var transaction = connection.BeginTransaction(deferred: true))
-            {
-                if (IsDeleted(connection, transaction)) return null;
-                role = ReadRole(connection, transaction, actorId);
-                if (role is null) return null;
-                try
-                {
-                    if (ReadMetadata(connection, transaction) is { } existing)
-                        return CatalogItem(id, role.Value, existing);
-                }
-                catch (Exception error) when (IsCatalogReadError(error))
-                {
-                    revision = ReadCatalogRevision(connection, transaction);
-                    throw;
-                }
-            }
-            // Recheck authorization and tombstone under the writer lock before lazy backfill.
-            role = null;
-            using var migration = connection.BeginTransaction(deferred: false);
-            if (IsDeleted(connection, migration)) return null;
-            role = ReadRole(connection, migration, actorId);
+            using var connection = Open(id, validateSchema: false);
+            using var transaction = connection.BeginTransaction(deferred: true);
+            if (IsDeleted(connection, transaction)) return null;
+            role = ReadRole(connection, transaction, actorId);
             if (role is null) return null;
-            revision = ReadCatalogRevision(connection, migration);
-            var metadata = ReadMetadata(connection, migration);
-            if (metadata is null)
+            RequireSqliteSchemaVersion(ReadSqliteSchemaVersion(connection, transaction));
+            try
             {
-                metadata = ReadLegacyMetadata(connection, migration);
-                if (metadata is null) return null;
-                ValidateCatalogIdentity(id, metadata);
-                WriteMetadata(connection, migration, metadata);
+                if (ReadMetadata(connection, transaction) is { } metadata)
+                    return CatalogItem(id, role.Value, metadata);
             }
-            migration.Commit();
-            return CatalogItem(id, role.Value, metadata);
+            catch (Exception error) when (IsCatalogReadError(error))
+            {
+                revision = ReadCatalogRevision(connection, transaction);
+                throw;
+            }
+            return UnreadableCatalogItem(id, role.Value, ReadCatalogRevision(connection, transaction));
+        }
+        catch (DocumentPersistenceVersionException error)
+        {
+            return role is null ? null : UnreadableCatalogItem(id, role.Value, revision) with { CompatibilityIssue = error.Code };
         }
         catch (Exception error) when (IsCatalogReadError(error))
         {

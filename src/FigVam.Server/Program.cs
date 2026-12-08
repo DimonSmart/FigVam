@@ -116,11 +116,12 @@ var googleMode = builder.Configuration["Authentication:Mode"] == "Google";
 app.UseExceptionHandler(handler => handler.Run(async context =>
 {
     var exception = context.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>()?.Error;
-    var status = exception is FigVam.Domain.Documents.PortableUiProfileException ? 400 :
+    var status = exception is FigVam.Domain.Documents.PortableUiProfileException or FigVam.Infrastructure.Documents.DocumentPersistenceVersionException ? 400 :
         exception is BadHttpRequestException badRequest ? badRequest.StatusCode : 500;
     context.Response.StatusCode = status;
     await context.Response.WriteAsJsonAsync(ApiErrors.Create(status,
-        (exception as FigVam.Domain.Documents.PortableUiProfileException)?.Code));
+        (exception as FigVam.Domain.Documents.PortableUiProfileException)?.Code ??
+        (exception as FigVam.Infrastructure.Documents.DocumentPersistenceVersionException)?.Code));
 }));
 app.UseStatusCodePages(async status =>
     await status.HttpContext.Response.WriteAsJsonAsync(ApiErrors.Create(status.HttpContext.Response.StatusCode)));
