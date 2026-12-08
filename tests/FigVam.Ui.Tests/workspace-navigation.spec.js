@@ -184,10 +184,20 @@ test('switches screens and pages locally, ignoring superseded reads and reconcil
   await pageButton(second).click();
   await ready(c);
   await expect(screenButton(c)).toContainText('Обновлённый экран');
-  expect(requests.slice(afterRevision).filter(url => isModelRead(url, c)).map(url => url.pathname))
-    .toEqual(expect.arrayContaining([`${root}/nodes`, `${root}/screens/${c.id}/layout`]));
+  // A screen rename changes navigator metadata, not its drawing or source nodes.
+  expect(requests.slice(afterRevision).filter(url => isModelRead(url, c))).toEqual([]);
   expect(requests.filter(url => url.pathname === secondScreens)).toHaveLength(3);
   await pageButton(first).click();
   await ready(a);
   await expect(status).toHaveValue('draft');
+
+  // A real node edit on the cached, inactive screen must invalidate both models.
+  const changed = await command('set-node-property', { nodeId: c.node, property: 'x', value: { type: 'number', value: 31 } });
+  await expect(page.locator('#revision')).toContainText(`ревизия ${changed.revision}`);
+  const afterEdit = requests.length;
+  await pageButton(second).click();
+  await ready(c);
+  await expect(visual(c)).toHaveCSS('left', '31px');
+  expect(requests.slice(afterEdit).filter(url => isModelRead(url, c)).map(url => url.pathname))
+    .toEqual(expect.arrayContaining([`${root}/nodes`, `${root}/screens/${c.id}/layout`]));
 });

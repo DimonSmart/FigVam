@@ -305,7 +305,7 @@ test('shows selected screen and provides local accessible viewport controls', as
 });
 
 
-test('reads paginated nested layers and clears selection on failures and page changes', async ({ page }) => {
+test('reads paginated nested layers and clears selection on failures and page changes', async ({ page, request }) => {
   await page.goto('/'); await login(page);
   await page.getByLabel('Имя нового документа').fill('Layers');
   await page.getByRole('button', { name: 'Создать документ' }).click();
@@ -350,9 +350,21 @@ test('reads paginated nested layers and clears selection on failures and page ch
   await expect(tree.getByRole('treeitem')).toHaveCount(101);
   expect(requests).toEqual([[screenId, 0], [screenId, 100]]);
   expect(childRequests).toEqual([]);
-  // A new revision requires a fresh read; changing the mock alone cannot invalidate a revision cache.
+  // Only an actual change to this screen invalidates its cached models.
+  // A page creation by itself must not force unchanged screens to be read again.
+  async function invalidateScreen() {
+    await expect(page.locator('#connection-status')).toContainText('Подключено');
+    const doc = new URL(page.url()).pathname.split('/').at(-1);
+    const response = await postSuccessfully(request, '/api/v1/documents/' + doc + '/commands/add-node', {
+      headers: { Authorization: 'Bearer ' + bearer },
+      data: { commandId: crypto.randomUUID(), nodeId: crypto.randomUUID(), parentId: screenId, kind: 'Frame' }
+    });
+    const { revision } = await response.json();
+    await expect(page.locator('#revision')).toContainText('ревизия ' + revision);
+  }
   await page.getByRole('button', { name: 'Создать страницу' }).click();
   await expect(page.locator('#layers-status')).toHaveText('Выберите экран.');
+  await invalidateScreen();
   mode = 'missing';
   await page.locator('#pages > li > .page-select').first().click();
   await expect(page.locator('#layers-status')).toContainText('больше не существует');
@@ -369,6 +381,7 @@ test('reads paginated nested layers and clears selection on failures and page ch
   await expect(tree.getByRole('treeitem')).toHaveCount(101);
   await page.getByRole('button', { name: 'Создать страницу' }).click();
   await expect(page.locator('#layers-status')).toHaveText('Выберите экран.');
+  await invalidateScreen();
   mode = 'forbidden';
   await page.locator('#pages > li > .page-select').first().click();
   await expect(page.locator('#editor-view')).toBeHidden();

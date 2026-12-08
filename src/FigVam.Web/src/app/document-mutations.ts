@@ -7,7 +7,7 @@ import type { SessionLifecycle } from '../core/session';
 import type { ApplicationShellModel } from './application-shell-state';
 import { canEditDocument, type DocumentShellModel, type DeletionViewModel } from './document-shell-state';
 
-type Deletion = {id:string;name:string;expectedRevision:number;operation:DocumentCommandOperation};
+type Deletion = {id:string;name:string;expectedRevision:number;operation:DocumentCommandOperation;accessLossEpoch?:number};
 const statusOf=(error:unknown)=>error instanceof ApiError?error.status:undefined;
 interface Options {
   sessionState:SessionLifecycle; shellState:ApplicationShellModel; documentShell:DocumentShellModel; deletionView:DeletionViewModel;
@@ -77,7 +77,8 @@ async function submitDeletion(entry: Deletion): Promise<void> {
   if (deletion !== entry || entry.operation.getSnapshot().kind === 'pending') return;
   const id=entry.id,sessionEpoch=sessionState.sessionEpoch;
   let epoch=sessionState.navigationEpoch;
-  const active=()=>deletion===entry&&sessionState.sessionEpoch===sessionEpoch&&epoch===sessionState.navigationEpoch;
+  const active=()=>deletion===entry&&sessionState.sessionEpoch===sessionEpoch&&
+    (epoch===sessionState.navigationEpoch||entry.accessLossEpoch===sessionState.navigationEpoch);
   deletionView.publish({status:'pending',message:'Удаление документа…'});
   const refresh=async()=>{
     navigateHome();
@@ -164,5 +165,17 @@ function restoreRename(id:string|null){
   documentShell.patch({renameName:entry.name,renameRetry:true,renameStatus:'',
     renameError:state.kind==='confirmed'?'Команда подтверждена. Повторите обновление документа.':'Результат предыдущего переименования неизвестен. Повторите исходную операцию.'});
 }
-return {deleteCatalogDocument,deleteDocument,retryDeletion,renameDocument,restoreRename,leaveDeletion,get deletingId(){return deletion?.id??null;},discardDocument(id:string){catalogDeletions.delete(id);renames.delete(id);if(deletion?.id===id)resetDeletion();},clear(){catalogDeletions.clear();renames.clear();resetDeletion();}};
+// Only an automatic loss-of-access closure may transfer a pending deletion to
+// the new navigation epoch. Ordinary user navigation must not do so.
+function detachDeletionOnAccessLoss(id:string,close:()=>void):boolean {
+  const entry=deletion;
+  if(!entry||entry.id!==id||getDocumentId()!==id)return false;
+  close();
+  if(deletion===entry)entry.accessLossEpoch=sessionState.navigationEpoch;
+  return true;
+}
+return {deleteCatalogDocument,deleteDocument,retryDeletion,renameDocument,restoreRename,leaveDeletion,detachDeletionOnAccessLoss,
+  get deletingId(){return deletion?.id??null;},
+  discardDocument(id:string,keepDeletion=false){catalogDeletions.delete(id);renames.delete(id);if(deletion?.id===id&&!keepDeletion)resetDeletion();},
+  clear(){catalogDeletions.clear();renames.clear();resetDeletion();}};
 }
