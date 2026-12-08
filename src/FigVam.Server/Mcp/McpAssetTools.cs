@@ -27,7 +27,8 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
         {
             response.DocumentId, response.Revision, response.Assets, response.Fonts,
             supportedContentTypes = DocumentAssetContentFormat.SupportedContentTypes,
-            maxAssetBytes = DocumentAssetValidator.MaxAssetBytes
+            maxAssetBytes = DocumentAssetValidator.MaxAssetBytes,
+            maxEncodedAssetLength = MaxEncodedAssetLength
         } : null);
     }
 
@@ -42,7 +43,7 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
             McpReadTools.Result("OK", new { response.DocumentId, response.Revision, asset });
     }
 
-    [McpServerTool(Name = "upload_asset"), Description("Upload one source: svg (raw SVG), url (import image), or contentBase64 (requires contentType). Maximum 5 MiB. Use commandId for safe retries; use returned assetId in Image.properties.asset. Font metadata is required for Base64 font uploads.")]
+    [McpServerTool(Name = "upload_asset"), Description("Upload one source: svg (raw SVG), url (import image), or contentBase64 (requires contentType and standard padded Base64 without whitespace or a data URI). Use list_assets for supported MIME types and size limits. Original image bytes are preserved without conversion. Use commandId for safe retries; use returned assetId in Image.properties.asset. Font metadata is required for Base64 font uploads.")]
     public async Task<CallToolResult> UploadAsset(string? contentType = null, string? contentBase64 = null,
         Guid? assetId = null, Guid? commandId = null, FontUploadMetadata? font = null, string? svg = null, string? url = null, CancellationToken ct = default)
     {

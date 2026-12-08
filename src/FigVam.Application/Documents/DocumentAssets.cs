@@ -91,7 +91,10 @@ public sealed partial class DocumentCommandHandler
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (command.AssetId == Guid.Empty) return new(Result("INVALID_ID"), null);
             if (content is null) return new(Result(command.Content is null ? "INVALID_ASSET" : "ASSET_TOO_LARGE"), null);
-            if (DocumentAssetContentFormat.Inspect(command.AssetId, command.ContentType, content) is not { } asset) return new(Result("INVALID_ASSET"), null);
+            if (!DocumentAssetContentFormat.IsSupported(command.ContentType))
+                return new(Result("INVALID_ASSET", explanation: "Unsupported or missing resource MIME type."), null);
+            if (DocumentAssetContentFormat.Inspect(command.AssetId, command.ContentType, content) is not { } asset)
+                return new(Result("INVALID_ASSET", explanation: "Resource content is invalid for the declared MIME type, damaged, or exceeds format-specific limits."), null);
             if (DocumentFontValidator.IsFontContentType(asset.ContentType) != (command.Font is not null))
                 return new(Result("INVALID_FONT_MANIFEST"), null);
             DocumentFontFamily? family = null;
