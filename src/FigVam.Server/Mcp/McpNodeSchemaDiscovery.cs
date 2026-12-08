@@ -15,7 +15,7 @@ internal static class McpNodeSchemaDiscovery
         Converters = { new JsonStringEnumConverter() }
     };
 
-    private const string Conventions = "Use JSON strings, numbers, booleans or enum strings; numericFontWeight also accepts an integer. Color: #RRGGBB or #RRGGBBAA (alpha last). Use {tokenId: UUID} for tokenType, {styleId: UUID} for styleType, {assetId: UUID} for Asset. TokenReference requires a token ID. Request detail=compact for complex literal formats or detail=full for exact input schemas.";
+    private const string Conventions = "Scalars: JSON string/number/boolean; enum: declared string (integer also for numericFontWeight). Color: #RRGGBB or #RRGGBBAA. References: {tokenId:UUID} for tokenType/TokenReference, {styleId:UUID} for styleType, {assetId:UUID} for Asset. detail=compact: complex formats; full: exact input schemas.";
 
     private static JsonObject Metadata(NodeKindDefinition definition, IReadOnlyList<ControlTemplateContract>? templates,
         bool templateField = true, bool actionField = true)
@@ -108,7 +108,7 @@ internal static class McpNodeSchemaDiscovery
         // with equal definitions and identical kind membership. Each (kind, name) occurs once.
         var entries = definitions.SelectMany(d => d.Properties.Where(p => Selected(p.Key))
             .Select(p => new { d.Kind, Name = p.Key, Property = p.Value,
-                Contract = Descriptor(p.Value, detail).ToJsonString() })).ToArray();
+                Contract = Descriptor(p.Value).ToJsonString() })).ToArray();
         var byProperty = entries.GroupBy(e => (e.Name, e.Contract))
             .Select(g => new { g.Key.Name, g.Key.Contract,
                 Kinds = string.Join("|", g.Select(e => e.Kind).Order(StringComparer.Ordinal)) });
@@ -135,6 +135,26 @@ internal static class McpNodeSchemaDiscovery
         result["inputConventions"] = Conventions;
         if (detail == "compact")
         {
+            // Different defaults must not split an otherwise identical property contract.
+            // Publish defaults separately, with the same exact membership semantics.
+            var defaultsByProperty = entries.Where(e => e.Property.DefaultValue is not null)
+                .Select(e => new { e.Name, e.Kind, Value = CompactDefault(e.Property.DefaultValue!)!.ToJsonString() })
+                .GroupBy(e => (e.Name, e.Value))
+                .Select(g => new { g.Key.Name, g.Key.Value,
+                    Kinds = string.Join("|", g.Select(e => e.Kind).Order(StringComparer.Ordinal)) });
+            var defaultGroups = new JsonArray();
+            foreach (var group in defaultsByProperty.GroupBy(e => e.Kinds).OrderBy(g => g.Key, StringComparer.Ordinal))
+            {
+                var values = new JsonObject();
+                foreach (var item in group.OrderBy(e => e.Name, StringComparer.Ordinal))
+                    values[item.Name] = JsonNode.Parse(item.Value);
+                var section = new JsonObject();
+                var membership = group.Key.Split('|');
+                if (membership.Length != definitions.Count) section["kinds"] = JsonSerializer.SerializeToNode(membership);
+                section["values"] = values;
+                defaultGroups.Add(section);
+            }
+            if (defaultGroups.Count > 0) result["defaultGroups"] = defaultGroups;
             var formats = new JsonObject();
             foreach (var entry in entries.Where(e => Complex(e.Property)).OrderBy(e => e.Property.Type))
             {
@@ -146,14 +166,11 @@ internal static class McpNodeSchemaDiscovery
         return result;
     }
 
-    private static JsonObject Descriptor(NodePropertyDefinition property, string detail)
+    private static JsonObject Descriptor(NodePropertyDefinition property)
     {
         var metadata = JsonSerializer.SerializeToNode(property, Options)!.AsObject();
         if (!property.Required) metadata.Remove("required");
-        if (detail == "summary")
-            metadata.Remove("defaultValue");
-        else if (property.DefaultValue is { } value)
-            metadata["defaultValue"] = CompactDefault(value);
+        metadata.Remove("defaultValue");
         if (property.DiscoveryHint is not null) metadata["hint"] = property.DiscoveryHint;
         return metadata;
     }

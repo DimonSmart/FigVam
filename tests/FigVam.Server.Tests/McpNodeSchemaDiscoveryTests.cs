@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
@@ -28,6 +29,19 @@ public sealed class McpNodeSchemaDiscoveryTests
         return result;
     }
 
+    private static Dictionary<string, JsonNode?> ExpandDefaults(JsonObject schema, string kind)
+    {
+        var result = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
+        if (schema["defaultGroups"] is not JsonArray sections) return result;
+        foreach (var section in sections.Select(n => n!.AsObject()))
+        {
+            if (section["kinds"] is JsonArray membership && !membership.Any(k => k!.GetValue<string>() == kind)) continue;
+            foreach (var (name, value) in section["values"]!.AsObject())
+                result.Add(name, value);
+        }
+        return result;
+    }
+
     [Theory]
     [InlineData("summary")]
     [InlineData("compact")]
@@ -37,6 +51,7 @@ public sealed class McpNodeSchemaDiscoveryTests
         foreach (var definition in Profile.Kinds)
         {
             var expanded = Expand(schema, definition.Kind);
+            var defaults = ExpandDefaults(schema, definition.Kind);
             var legacy = McpNodeSchemaDiscovery.Legacy(definition, ControlTemplateContracts.All, compact: true)["properties"]!.AsObject();
             Assert.Equal(legacy.Select(p => p.Key).Order(StringComparer.Ordinal), expanded.Keys.Order(StringComparer.Ordinal));
             foreach (var (name, value) in legacy)
@@ -52,8 +67,18 @@ public sealed class McpNodeSchemaDiscoveryTests
                     }
                     Assert.True(JsonNode.DeepEquals(field, group[key]), $"{definition.Kind}.{name}.{key}");
                 }
-                if (detail == "summary") Assert.False(group.ContainsKey("defaultValue"));
-                else Assert.Equal(value.AsObject().ContainsKey("defaultValue"), group.ContainsKey("defaultValue"));
+                Assert.False(group.ContainsKey("defaultValue"));
+                if (detail == "summary") Assert.False(defaults.ContainsKey(name));
+                else
+                {
+                    Assert.Equal(value.AsObject().ContainsKey("defaultValue"), defaults.ContainsKey(name));
+                    if (defaults.TryGetValue(name, out var compactDefault))
+                    {
+                        var input = new Dictionary<string, JsonElement> { [name] = JsonSerializer.SerializeToElement(compactDefault) };
+                        var actual = McpPropertyAdapter.ConvertProperties(Profile, definition.Kind, input)[name];
+                        Assert.Equal(definition.Properties[name].DefaultValue, actual);
+                    }
+                }
             }
         }
         Assert.Equal(schema.ToJsonString(), Describe(Profile.Kinds, detail).ToJsonString());
@@ -71,9 +96,12 @@ public sealed class McpNodeSchemaDiscoveryTests
         var memberships = summary["propertyGroups"]!.AsArray().Select(section => section!["kinds"]?.ToJsonString() ?? "*").ToArray();
         Assert.Equal(memberships.Length, memberships.Distinct(StringComparer.Ordinal).Count());
         Assert.False(Expand(summary, "Text").ContainsKey("shadow"));
-        Assert.Equal(120, button["width"]["defaultValue"]!.GetValue<double>());
-        Assert.Equal(240, frame["width"]["defaultValue"]!.GetValue<double>());
-        Assert.Equal("#2F57BF", button["backgroundColor"]["defaultValue"]!.GetValue<string>());
+        var buttonDefaults = ExpandDefaults(compact, "Button");
+        var frameDefaults = ExpandDefaults(compact, "Frame");
+        Assert.Same(button["width"], frame["width"]);
+        Assert.Equal(120, buttonDefaults["width"]!.GetValue<double>());
+        Assert.Equal(240, frameDefaults["width"]!.GetValue<double>());
+        Assert.Equal("#2F57BF", buttonDefaults["backgroundColor"]!.GetValue<string>());
         Assert.DoesNotContain(button["layout"]["enumValues"]!.AsArray(), n => n!.GetValue<string>() == "Split");
         Assert.Contains(frame["layout"]["enumValues"]!.AsArray(), n => n!.GetValue<string>() == "Split");
         Assert.True(Expand(summary, "Image")["asset"]["required"]!.GetValue<bool>());
@@ -90,10 +118,9 @@ public sealed class McpNodeSchemaDiscoveryTests
         var legacyBytes = kinds.Sum(k => Bytes(McpNodeSchemaDiscovery.Legacy(k, ControlTemplateContracts.All, compact: true)));
         var summaryBytes = Bytes(Describe(kinds, "summary"));
         var compactBytes = Bytes(Describe(kinds, "compact"));
-        Assert.True(summaryBytes <= 9000 && summaryBytes <= legacyBytes * .30,
-            $"summary={summaryBytes} legacy={legacyBytes} UTF-8 bytes");
-        Assert.True(compactBytes <= 16000 && compactBytes <= legacyBytes * .50,
-            $"compact={compactBytes} legacy={legacyBytes} UTF-8 bytes");
+        var sizes = $"summary={summaryBytes} compact={compactBytes} legacy={legacyBytes} UTF-8 bytes";
+        Assert.True(summaryBytes <= 9000 && summaryBytes <= legacyBytes * .30, sizes);
+        Assert.True(compactBytes <= 16000 && compactBytes <= legacyBytes * .50, sizes);
     }
 
     [Fact]
