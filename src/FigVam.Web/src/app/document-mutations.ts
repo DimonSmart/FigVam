@@ -28,9 +28,18 @@ function resetDeletion() {
 function leaveDeletion() {
   if (!deletion) return;
   const state = deletion.operation.getSnapshot();
-  deletionView.publish({ status: 'uncertain', message: state.kind === 'confirmed'
+  // Until the original request settles, a retry would be ignored by the
+  // command operation. Keep its pending state even outside the workspace.
+  if (state.kind === 'pending' || (state.kind === 'confirmed' && state.synchronization === 'pending')) {
+    deletionView.publish({status:'pending',message:'Удаление документа…'});
+    return;
+  }
+  showDeletionOutcome(deletion, state.kind === 'confirmed');
+}
+function showDeletionOutcome(entry: Deletion, confirmed: boolean) {
+  deletionView.publish({ status: 'uncertain', message: confirmed
     ? 'Удаление подтверждено. Обновите список документов.'
-    : `Результат удаления документа «${deletion.name}» неизвестен. Повторите запрос, чтобы получить подтверждение; документ мог быть удалён.` });
+    : `Результат удаления документа «${entry.name}» неизвестен. Повторите запрос, чтобы получить подтверждение; документ мог быть удалён.` });
 }
 async function deleteCatalogDocument(item: DocumentListItem, command: DeleteCatalogCommand): Promise<void> {
   const id = item.documentId, sessionEpoch = sessionState.sessionEpoch;
@@ -74,7 +83,9 @@ function retryDeletion() {
   if(state.kind==='uncertain'||state.kind==='confirmed')void submitDeletion(deletion);
 }
 async function submitDeletion(entry: Deletion): Promise<void> {
-  if (deletion !== entry || entry.operation.getSnapshot().kind === 'pending') return;
+  const previous=entry.operation.getSnapshot();
+  if (deletion !== entry || previous.kind === 'pending' ||
+      (previous.kind === 'confirmed' && previous.synchronization === 'pending')) return;
   const id=entry.id,sessionEpoch=sessionState.sessionEpoch;
   let epoch=sessionState.navigationEpoch;
   const active=()=>deletion===entry&&sessionState.sessionEpoch===sessionEpoch&&
@@ -91,7 +102,7 @@ async function submitDeletion(entry: Deletion): Promise<void> {
   if(!active()){
     if(deletion===entry&&sessionState.sessionEpoch===sessionEpoch){
       if(result.kind==='rejected'||result.kind==='conflict')resetDeletion();
-      else if(result.kind==='confirmed')deletionView.publish({status:'uncertain',message:'Удаление подтверждено. Обновите список документов.'});
+      else if(result.kind==='confirmed'||result.kind==='uncertain')showDeletionOutcome(entry,result.kind==='confirmed');
     }
     return;
   }
@@ -100,7 +111,7 @@ async function submitDeletion(entry: Deletion): Promise<void> {
   }
   if(result.kind==='confirmed'||result.kind==='uncertain'){
     if(getDocumentId()===id)shellState.patch({view:'none'});
-    deletionView.publish({status:'uncertain',message:result.kind==='confirmed'?'Удаление подтверждено. Повторите обновление списка.':'Результат удаления неизвестен. Повторите запрос, чтобы получить подтверждение; документ мог быть удалён.'});
+    showDeletionOutcome(entry,result.kind==='confirmed');
     return;
   }
   if(result.kind==='conflict'||result.kind==='rejected'){
