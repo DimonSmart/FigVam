@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -18,22 +17,219 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, Converters = { new JsonStringEnumConverter() } };
-    private static readonly HashSet<string> Allowed = new(StringComparer.Ordinal)
-    {
-        "create_page", "rename_page", "create_screen", "rename_screen", "resize_screen", "duplicate_screen",
-        "create_node", "rename_node", "move_node", "delete_node", "set_node_properties", "remove_node_properties",
-        "create_screen_variant", "set_screen_variant_properties", "remove_screen_variant_override",
-        "create_token", "set_token_value", "rename_token", "delete_token", "create_scenario", "update_scenario", "delete_scenario"
-    };
     private static readonly HashSet<string> ComponentCommands = new(StringComparer.Ordinal)
     {
         "create_component", "add_component_parameter", "add_component_variant", "add_component_slot",
         "set_component_parameter_default", "set_component_variant_parameter_change", "remove_component_variant_parameter_change"
     };
-    private static readonly IReadOnlyDictionary<string, MethodInfo> Methods = typeof(McpWriteTools).GetMethods()
-        .Select(method => (method, name: method.GetCustomAttribute<McpServerToolAttribute>()?.Name))
-        .Where(item => item.name is not null && Allowed.Contains(item.name))
-        .ToDictionary(item => item.name!, item => item.method, StringComparer.Ordinal);
+    private delegate Task<McpWriteOutcome> BatchBinding(McpWriteOperations operations, BatchArguments args, long revision, CancellationToken ct);
+
+    private static readonly IReadOnlyDictionary<string, BatchBinding> Bindings =
+        new Dictionary<string, BatchBinding>(StringComparer.Ordinal)
+        {
+            ["create_page"] = static (operations, args, revision, ct) =>
+            {
+                var pageId = args.Optional<Guid?>("pageId");
+                var name = args.Optional<string?>("name");
+                args.Complete();
+                return operations.CreatePage(null, pageId, name, ct);
+            },
+            ["rename_page"] = static (operations, args, revision, ct) =>
+            {
+                var pageId = args.Required<Guid>("pageId");
+                var name = args.Required<string>("name");
+                args.Complete();
+                return operations.RenamePage(pageId, name, null, ct);
+            },
+            ["create_screen"] = static (operations, args, revision, ct) =>
+            {
+                var pageId = args.Required<Guid>("pageId");
+                var width = args.Required<double>("width");
+                var height = args.Required<double>("height");
+                var screenId = args.Optional<Guid?>("screenId");
+                var name = args.Optional<string?>("name");
+                args.Complete();
+                return operations.CreateScreen(pageId, width, height, null, screenId, name, ct);
+            },
+            ["rename_screen"] = static (operations, args, revision, ct) =>
+            {
+                var screenId = args.Required<Guid>("screenId");
+                var name = args.Required<string>("name");
+                args.Complete();
+                return operations.RenameScreen(screenId, name, null, ct);
+            },
+            ["resize_screen"] = static (operations, args, revision, ct) =>
+            {
+                var screenId = args.Required<Guid>("screenId");
+                var width = args.Required<double>("width");
+                var height = args.Required<double>("height");
+                args.Complete();
+                return operations.ResizeScreen(screenId, width, height, null, ct);
+            },
+            ["duplicate_screen"] = static (operations, args, revision, ct) =>
+            {
+                var screenId = args.Required<Guid>("screenId");
+                var newScreenId = args.Optional<Guid?>("newScreenId");
+                var name = args.Optional<string?>("name");
+                args.Complete();
+                return operations.DuplicateScreen(screenId, revision, null, newScreenId, name, ct);
+            },
+            ["create_node"] = static (operations, args, revision, ct) =>
+            {
+                var parentId = args.Required<Guid>("parentId");
+                var kind = args.Required<string>("kind");
+                var properties = args.Optional<Dictionary<string, JsonElement>?>("properties");
+                var nodeId = args.Optional<Guid?>("nodeId");
+                var name = args.Optional<string?>("name");
+                args.Complete();
+                return operations.CreateNode(parentId, kind, properties, null, nodeId, name, ct);
+            },
+            ["rename_node"] = static (operations, args, revision, ct) =>
+            {
+                var nodeId = args.Required<Guid>("nodeId");
+                var name = args.Required<string>("name");
+                args.Complete();
+                return operations.RenameNode(nodeId, name, null, ct);
+            },
+            ["move_node"] = static (operations, args, revision, ct) =>
+            {
+                var nodeId = args.Required<Guid>("nodeId");
+                var expectedParentId = args.Required<Guid>("expectedParentId");
+                var targetParentId = args.Required<Guid>("targetParentId");
+                var position = args.Required<int>("position");
+                args.Complete();
+                return operations.MoveNode(nodeId, expectedParentId, targetParentId, position, revision, null, ct);
+            },
+            ["delete_node"] = static (operations, args, revision, ct) =>
+            {
+                var nodeId = args.Required<Guid>("nodeId");
+                args.Complete();
+                return operations.DeleteNode(nodeId, null, ct);
+            },
+            ["set_node_properties"] = static (operations, args, revision, ct) =>
+            {
+                var nodeId = args.Required<Guid>("nodeId");
+                var properties = args.Required<Dictionary<string, JsonElement>>("properties");
+                var expectedParentId = args.Optional<Guid?>("expectedParentId");
+                args.Complete();
+                return operations.SetNodeProperties(nodeId, properties, expectedParentId, revision, null, ct);
+            },
+            ["remove_node_properties"] = static (operations, args, revision, ct) =>
+            {
+                var nodeId = args.Required<Guid>("nodeId");
+                var properties = args.Required<string[]>("properties");
+                args.Complete();
+                return operations.RemoveNodeProperties(nodeId, properties, revision, null, ct);
+            },
+            ["create_screen_variant"] = static (operations, args, revision, ct) =>
+            {
+                var screenId = args.Required<Guid>("screenId");
+                var variantId = args.Required<Guid>("variantId");
+                var name = args.Required<string>("name");
+                args.Complete();
+                return operations.CreateScreenVariant(screenId, variantId, name, null, ct);
+            },
+            ["set_screen_variant_properties"] = static (operations, args, revision, ct) =>
+            {
+                var screenId = args.Required<Guid>("screenId");
+                var variantId = args.Required<Guid>("variantId");
+                var nodeId = args.Required<Guid>("nodeId");
+                var properties = args.Required<Dictionary<string, JsonElement>>("properties");
+                args.Complete();
+                return operations.SetScreenVariantProperties(screenId, variantId, nodeId, properties, revision, null, ct);
+            },
+            ["remove_screen_variant_override"] = static (operations, args, revision, ct) =>
+            {
+                var screenId = args.Required<Guid>("screenId");
+                var variantId = args.Required<Guid>("variantId");
+                var nodeId = args.Required<Guid>("nodeId");
+                var property = args.Required<string>("property");
+                args.Complete();
+                return operations.RemoveScreenVariantOverride(screenId, variantId, nodeId, property, revision, null, ct);
+            },
+            ["create_token"] = static (operations, args, revision, ct) =>
+            {
+                var name = args.Required<string>("name");
+                var type = args.Required<string>("type");
+                var light = args.Required<JsonElement>("light");
+                var dark = args.Required<JsonElement>("dark");
+                var category = args.Optional<string?>("category");
+                var tokenId = args.Optional<Guid?>("tokenId");
+                args.Complete();
+                return operations.CreateToken(name, type, light, dark, category, null, tokenId, ct);
+            },
+            ["set_token_value"] = static (operations, args, revision, ct) =>
+            {
+                var tokenId = args.Required<Guid>("tokenId");
+                var theme = args.Required<string>("theme");
+                var value = args.Required<JsonElement>("value");
+                args.Complete();
+                return operations.SetTokenValue(tokenId, theme, value, null, ct);
+            },
+            ["rename_token"] = static (operations, args, revision, ct) =>
+            {
+                var tokenId = args.Required<Guid>("tokenId");
+                var name = args.Required<string>("name");
+                args.Complete();
+                return operations.RenameToken(tokenId, name, revision, null, ct);
+            },
+            ["delete_token"] = static (operations, args, revision, ct) =>
+            {
+                var tokenId = args.Required<Guid>("tokenId");
+                args.Complete();
+                return operations.DeleteToken(tokenId, revision, null, ct);
+            },
+            ["create_scenario"] = static (operations, args, revision, ct) =>
+            {
+                var screenId = args.Required<Guid>("screenId");
+                var nodeId = args.Required<Guid>("nodeId");
+                var @event = args.Required<string>("event");
+                var actions = args.Required<McpWriteTools.ScenarioAction[]>("actions");
+                var scenarioId = args.Optional<Guid?>("scenarioId");
+                args.Complete();
+                return operations.CreateScenario(screenId, nodeId, @event, actions, revision, null, scenarioId, ct);
+            },
+            ["update_scenario"] = static (operations, args, revision, ct) =>
+            {
+                var scenarioId = args.Required<Guid>("scenarioId");
+                var screenId = args.Required<Guid>("screenId");
+                var nodeId = args.Required<Guid>("nodeId");
+                var @event = args.Required<string>("event");
+                var actions = args.Required<McpWriteTools.ScenarioAction[]>("actions");
+                args.Complete();
+                return operations.UpdateScenario(scenarioId, screenId, nodeId, @event, actions, revision, null, ct);
+            },
+            ["delete_scenario"] = static (operations, args, revision, ct) =>
+            {
+                var scenarioId = args.Required<Guid>("scenarioId");
+                args.Complete();
+                return operations.DeleteScenario(scenarioId, revision, null, ct);
+            },
+        };
+
+    private sealed class BatchArguments(JsonObject arguments)
+    {
+        public T Required<T>(string name)
+        {
+            if (!arguments.TryGetPropertyValue(name, out var value)) throw new JsonException("Missing required argument: " + name);
+            if (value is null) throw new JsonException("Required argument is null.");
+            arguments.Remove(name);
+            return value.Deserialize<T>(Options)!;
+        }
+
+        public T? Optional<T>(string name)
+        {
+            if (!arguments.TryGetPropertyValue(name, out var value)) return default;
+            arguments.Remove(name);
+            return value is null ? default : value.Deserialize<T>(Options);
+        }
+
+        public void Complete()
+        {
+            if (arguments.Count != 0) throw new JsonException("Unknown argument.");
+        }
+    }
+
     private static readonly HashSet<string> ReferenceFields = new(StringComparer.Ordinal)
     { "pageId", "screenId", "nodeId", "tokenId", "scenarioId", "componentId", "parameterId", "variantId" };
 
@@ -60,7 +256,9 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
 
     private async Task<BatchExecution> Apply(DocumentBatchScope scope, Guid id, long revision, Operation[] operations, CancellationToken ct)
     {
-        var tools = new McpWriteTools(accessor, scope.Handler, scope, profile, scope, scope.TokenQueries);
+        var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
+        var actor = new DocumentActor(grant.UserId) { Source = "MCP" };
+        var writeOperations = new McpWriteOperations(grant.DocumentId, actor, scope.Handler, scope, profile, scope, scope.TokenQueries);
         var prior = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
         var results = new JsonArray();
         for (var index = 0; index < operations.Length; index++)
@@ -73,8 +271,8 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             if (operation is null || string.IsNullOrWhiteSpace(operation.Id) || operation.Id.Length > 128 ||
                 operation.Id.Contains('.') || prior.ContainsKey(operation.Id))
                 return Fail("INVALID_BATCH", "Operation IDs must be unique, nonempty, at most 128 characters, and cannot contain a dot.");
-            MethodInfo? method = null;
-            if (operation.Command is null || (operation.Command is not ("set_tab_control" or "create_default_control_template" or "set_control_template" or "set_control_template_roles" or "duplicate_tab" or "duplicate_tab_control") && !ComponentCommands.Contains(operation.Command) && !Methods.TryGetValue(operation.Command, out method)))
+            BatchBinding? binding = null;
+            if (operation.Command is null || (operation.Command is not ("set_tab_control" or "create_default_control_template" or "set_control_template" or "set_control_template_roles" or "duplicate_tab" or "duplicate_tab_control") && !ComponentCommands.Contains(operation.Command) && !Bindings.TryGetValue(operation.Command, out binding)))
                 return Fail("INVALID_BATCH", "Command is not supported by execute_batch.");
             try
             {
@@ -84,8 +282,6 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     return Fail("INVALID_BATCH", "Nested commandId and expectedRevision are not allowed.");
                 if (ComponentCommands.Contains(operation.Command))
                 {
-                    var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
-                    var actor = new DocumentActor(grant.UserId) { Source = "MCP" };
                     var commandId = Guid.NewGuid();
                     resolved["commandId"] = commandId;
                     T Request<T>() where T : class => resolved.Deserialize<T>(Options) ?? throw new JsonException("Invalid component arguments.");
@@ -193,39 +389,17 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     prior.Add(operation.Id, accepted); results.Add(accepted);
                     continue;
                 }
-                var parameters = method!.GetParameters();
-                var args = new object?[parameters.Length];
-                for (var i = 0; i < parameters.Length; i++)
-                {
-                    var parameter = parameters[i];
-                    var name = parameter.Name!;
-                    if (parameter.ParameterType == typeof(CancellationToken)) args[i] = ct;
-                    else if (name == "commandId") args[i] = null;
-                    else if (name == "expectedRevision") args[i] = scope.State.Revision;
-                    else if (resolved.TryGetPropertyValue(name, out var value))
-                    {
-                        if (value is null && (!parameter.HasDefaultValue || parameter.DefaultValue is not null))
-                            throw new JsonException("Required argument is null.");
-                        args[i] = value?.Deserialize(parameter.ParameterType, Options);
-                        resolved.Remove(name);
-                    }
-                    else if (parameter.HasDefaultValue) args[i] = parameter.DefaultValue;
-                    else throw new JsonException("Missing required argument: " + name);
-                }
-                if (resolved.Count != 0) throw new JsonException("Unknown argument.");
-                // Invoke the same typed adapter, never JSON-RPC or the durable journal.
-                var call = await (Task<CallToolResult>)method!.Invoke(tools, args)!;
-                var data = JsonNode.Parse(call.StructuredContent!.Value.GetRawText())!.AsObject();
-                if (call.IsError == true)
-                    return Fail(data["code"]?.GetValue<string>() ?? "REJECTED",
-                        data["message"]?.GetValue<string>() ?? "The command was rejected.", data["property"]?.GetValue<string>());
+                var outcome = await binding!(writeOperations, new BatchArguments(resolved), scope.State.Revision, ct);
+                if (!outcome.Accepted)
+                    return Fail(outcome.Code, outcome.Message ?? "The command was rejected.", outcome.Property);
                 var item = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED" };
-                foreach (var field in ReferenceFields)
-                    if (data[field] is { } value) item[field] = value.DeepClone();
+                if (outcome.ReferenceIds is { } references)
+                    foreach (var field in references)
+                        if (ReferenceFields.Contains(field.Key)) item[field.Key] = field.Value;
                 prior.Add(operation.Id, item);
                 results.Add(item);
             }
-            catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException or TargetInvocationException)
+            catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException)
             {
                 return Fail("INVALID_BATCH_ARGUMENTS", "Invalid arguments or reference for " + operation.Command + ".");
             }
