@@ -6,7 +6,7 @@ public sealed partial class SqliteDocumentJournal
 {
     // These are independent of one another, Portable UI Profile and export formats.
     private const int SqliteSchemaVersion = 1;
-    private const int StorageSchemaVersion = 2;
+    private const int StorageSchemaVersion = 3; // Typed durable batch results replace the former wire JSON payload.
     private const int EventSchemaVersion = 1;
 
     private static long ReadSqliteSchemaVersion(SqliteConnection connection, SqliteTransaction? transaction = null)

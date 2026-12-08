@@ -121,7 +121,7 @@ internal static class DocumentMutationBenchmark
                             for (var i = 0; i < count; i++)
                                 await Check(scope.Handler.HandleAsync(new SetNodePropertyCommand(doc, Guid.NewGuid(), title,
                                     "text", new NodeStringValue("Batch " + ++serial)), actor));
-                            return new BatchExecution("ACCEPTED", "");
+                            return new BatchExecution("ACCEPTED", new(BatchResultKind.CommandSequence));
                         }));
                         revision++;
                     });

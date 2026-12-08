@@ -247,27 +247,33 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         var actor = new DocumentActor(grant.UserId) { Source = "MCP" };
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, grant.CaptureRevoked);
         var result = await executor.ExecuteAsync(grant.DocumentId, id, expectedRevision, actor,
-            scope => Apply(scope, id, expectedRevision, operations, linked.Token), linked.Token);
-        if (result.BatchResponse is not null)
-            return Respond(JsonSerializer.Deserialize<JsonElement>(result.BatchResponse), !result.Accepted);
+            scope => Apply(scope, operations, linked.Token), linked.Token);
+        if (result.Batch is { Kind: BatchResultKind.Mcp } batch)
+        {
+            if (result.Accepted)
+                return Respond(JsonSerializer.SerializeToElement(new { status = "ACCEPTED", commandId = result.CommandId,
+                    revision = result.Revision, results = batch.Steps!.Select(WireStep).ToArray() }, Options), false);
+            return Respond(JsonSerializer.SerializeToElement(new { status = "REJECTED", commandId = result.CommandId,
+                revision = result.Revision, failedOperation = batch.FailedOperation, operationIndex = batch.OperationIndex,
+                code = result.Code, message = batch.Message, property = batch.Property, rolledBack = true }, Options), true);
+        }
         return Respond(JsonSerializer.SerializeToElement(new { status = "REJECTED", commandId = id, revision = result.Revision,
             code = result.Accepted ? "COMMAND_ID_IN_USE" : result.Code, rolledBack = true }), true);
     }
 
-    private async Task<BatchExecution> Apply(DocumentBatchScope scope, Guid id, long revision, Operation[] operations, CancellationToken ct)
+    private async Task<BatchExecution> Apply(DocumentBatchScope scope, Operation[] operations, CancellationToken ct)
     {
         var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
         var actor = new DocumentActor(grant.UserId) { Source = "MCP" };
         var writeOperations = new McpWriteOperations(grant.DocumentId, actor, scope.Handler, scope, profile, scope, scope.TokenQueries);
-        var prior = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
-        var results = new JsonArray();
+        var prior = new Dictionary<string, BatchStepResult>(StringComparer.Ordinal);
+        var results = new List<BatchStepResult>();
         for (var index = 0; index < operations.Length; index++)
         {
             ct.ThrowIfCancellationRequested();
             var operation = operations[index];
             BatchExecution Fail(string code, string message, string? property = null) =>
-                new(code, JsonSerializer.Serialize(new { status = "REJECTED", commandId = id, revision,
-                    failedOperation = operation?.Id, operationIndex = index, code, message, property, rolledBack = true }, Options));
+                new(code, new(BatchResultKind.Mcp, FailedOperation: operation?.Id, OperationIndex: index, Message: message, Property: property));
             if (operation is null || string.IsNullOrWhiteSpace(operation.Id) || operation.Id.Length > 128 ||
                 operation.Id.Contains('.') || prior.ContainsKey(operation.Id))
                 return Fail("INVALID_BATCH", "Operation IDs must be unique, nonempty, at most 128 characters, and cannot contain a dot.");
@@ -286,14 +292,14 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     resolved["commandId"] = commandId;
                     T Request<T>() where T : class => resolved.Deserialize<T>(Options) ?? throw new JsonException("Invalid component arguments.");
                     CommandResult result;
-                    var componentItem = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED" };
+                    var componentItem = new BatchStepResult(operation.Id);
                     switch (operation.Command)
                     {
                         case "create_component":
                             var definition = Request<AddComponentDefinitionRequest>();
                             result = await scope.Handler.HandleAsync(new AddComponentDefinitionCommand(grant.DocumentId, commandId,
                                 definition.ComponentId, definition.Name, definition.Description, definition.RootNodeId), actor, ct);
-                            componentItem["componentId"] = definition.ComponentId;
+                            componentItem = componentItem with { ComponentId = definition.ComponentId };
                             break;
                         case "add_component_slot":
                             var slot = Request<AddComponentSlotRequest>();
@@ -306,14 +312,14 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                                 parameter.DefinitionId, new(parameter.ParameterId, parameter.Name, parameter.Type, parameter.DefaultValue,
                                     parameter.TokenType, parameter.EnumValues, parameter.TokenCategory, parameter.StyleType),
                                 parameter.NodeId, parameter.Property), actor, ct);
-                            componentItem["parameterId"] = parameter.ParameterId;
+                            componentItem = componentItem with { ParameterId = parameter.ParameterId };
                             break;
                         case "add_component_variant":
                             var variant = Request<AddComponentVariantRequest>();
                             result = await scope.Handler.HandleAsync(new AddComponentVariantCommand(grant.DocumentId, commandId,
                                 variant.DefinitionId, new(variant.VariantId, variant.Name, variant.Kind, variant.BaseVariantId,
                                     variant.ParameterChanges)), actor, ct);
-                            componentItem["variantId"] = variant.VariantId;
+                            componentItem = componentItem with { VariantId = variant.VariantId };
                             break;
                         case "set_component_parameter_default":
                             var defaultValue = Request<SetComponentParameterDefaultRequest>();
@@ -343,7 +349,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     var componentId = component.Deserialize<Guid>(Options);
                     var code = scope.CreateDefaultControlTemplateCopy(nodeId, componentId);
                     if (code != "ACCEPTED") return Fail(code, scope.TemplateDiagnostic?.Message ?? "Cannot create editable standard template.", scope.TemplateDiagnostic?.Property);
-                    var accepted = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED", ["nodeId"] = nodeId, ["componentId"] = componentId };
+                    var accepted = new BatchStepResult(operation.Id, NodeId: nodeId, ComponentId: componentId);
                     prior.Add(operation.Id, accepted); results.Add(accepted);
                     continue;
                 }
@@ -359,7 +365,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                         ? scope.ApplyControlTemplateRoles(targetId, resolved[configField]?.Deserialize<ControlTemplateMetadata>(Options))
                         : scope.ApplyControlTemplateEdit(targetId, resolved[configField]?.Deserialize<ControlTemplateConfiguration>(Options));
                     if (code != "ACCEPTED") return Fail(code, scope.TemplateDiagnostic?.Message ?? "Invalid control template configuration.", scope.TemplateDiagnostic?.Property);
-                    var accepted = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED", [idField] = targetId };
+                    var accepted = roleEdit ? new BatchStepResult(operation.Id, ComponentId: targetId) : new BatchStepResult(operation.Id, NodeId: targetId);
                     prior.Add(operation.Id, accepted); results.Add(accepted);
                     continue;
                 }
@@ -372,7 +378,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     if (definition is null) return Fail("INVALID_BATCH_ARGUMENTS", "Tab control configuration is required.");
                     var code = scope.ApplyTabControlEdit(nodeId, definition);
                     if (code != "ACCEPTED") return Fail(code, "Invalid tab control configuration.");
-                    var accepted = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED", ["nodeId"] = nodeId };
+                    var accepted = new BatchStepResult(operation.Id, NodeId: nodeId);
                     prior.Add(operation.Id, accepted);
                     results.Add(accepted);
                     continue;
@@ -385,17 +391,16 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     var newId = copy.Deserialize<Guid>(Options);
                     var code = scope.ApplyGroupEdit(operation.Command.Replace('_', '-'), newId, [nodeId]);
                     if (code != "ACCEPTED") return Fail(code, "Cannot duplicate the selected tab subtree.");
-                    var accepted = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED", ["nodeId"] = newId };
+                    var accepted = new BatchStepResult(operation.Id, NodeId: newId);
                     prior.Add(operation.Id, accepted); results.Add(accepted);
                     continue;
                 }
                 var outcome = await binding!(writeOperations, new BatchArguments(resolved), scope.State.Revision, ct);
                 if (!outcome.Accepted)
                     return Fail(outcome.Code, outcome.Message ?? "The command was rejected.", outcome.Property);
-                var item = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED" };
-                if (outcome.ReferenceIds is { } references)
-                    foreach (var field in references)
-                        if (ReferenceFields.Contains(field.Key)) item[field.Key] = field.Value;
+                Guid? Reference(string field) => outcome.ReferenceIds is { } references && references.TryGetValue(field, out var value) ? value : null;
+                var item = new BatchStepResult(operation.Id, Reference("pageId"), Reference("screenId"), Reference("nodeId"),
+                    Reference("tokenId"), Reference("scenarioId"), Reference("componentId"), Reference("parameterId"), Reference("variantId"));
                 prior.Add(operation.Id, item);
                 results.Add(item);
             }
@@ -404,12 +409,31 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                 return Fail("INVALID_BATCH_ARGUMENTS", "Invalid arguments or reference for " + operation.Command + ".");
             }
         }
-        var response = new JsonObject { ["status"] = "ACCEPTED", ["commandId"] = id,
-            ["revision"] = checked(revision + 1), ["results"] = results };
-        return new("ACCEPTED", response.ToJsonString());
+        return new("ACCEPTED", new(BatchResultKind.Mcp, results.ToArray()));
     }
 
-    private static JsonNode? Resolve(JsonElement value, IReadOnlyDictionary<string, JsonObject> prior)
+    private static Guid? Reference(BatchStepResult step, string field) => field switch
+    {
+        "pageId" => step.PageId,
+        "screenId" => step.ScreenId,
+        "nodeId" => step.NodeId,
+        "tokenId" => step.TokenId,
+        "scenarioId" => step.ScenarioId,
+        "componentId" => step.ComponentId,
+        "parameterId" => step.ParameterId,
+        "variantId" => step.VariantId,
+        _ => null
+    };
+
+    private static Dictionary<string, object> WireStep(BatchStepResult step)
+    {
+        var result = new Dictionary<string, object> { ["id"] = step.Id, ["status"] = "ACCEPTED" };
+        foreach (var field in ReferenceFields)
+            if (Reference(step, field) is { } id) result[field] = id;
+        return result;
+    }
+
+    private static JsonNode? Resolve(JsonElement value, IReadOnlyDictionary<string, BatchStepResult> prior)
     {
         if (value.ValueKind == JsonValueKind.Object)
         {
@@ -419,9 +443,9 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     throw new JsonException("Invalid reference.");
                 var parts = reference.GetString()!.Split('.');
                 if (parts.Length != 2 || !ReferenceFields.Contains(parts[1]) || !prior.TryGetValue(parts[0], out var source) ||
-                    source[parts[1]] is not { } target)
+                    Reference(source, parts[1]) is not { } target)
                     throw new JsonException("Reference must point to a previous operation result.");
-                return target.DeepClone();
+                return JsonValue.Create(target);
             }
             var obj = new JsonObject();
             foreach (var member in value.EnumerateObject()) obj.Add(member.Name, Resolve(member.Value, prior));

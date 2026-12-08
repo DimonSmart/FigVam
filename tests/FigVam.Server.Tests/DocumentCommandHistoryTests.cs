@@ -71,7 +71,7 @@ public sealed class DocumentCommandHistoryTests : IDisposable
         {
             Assert.True((await scope.Handler.HandleAsync(new AddNodeCommand(id, Guid.NewGuid(), screen, node, "container"), alice)).Accepted);
             Assert.True((await scope.Handler.HandleAsync(new AddNodeCommand(id, Guid.NewGuid(), node, child, "leaf"), alice)).Accepted);
-            return new BatchExecution("ACCEPTED", "durable outcome");
+            return new BatchExecution("ACCEPTED", new(BatchResultKind.CommandSequence, [new("step", NodeId: child)]));
         });
         Assert.True(result.Accepted);
         Assert.Equal(1, result.Revision);
@@ -91,7 +91,7 @@ public sealed class DocumentCommandHistoryTests : IDisposable
         var failed = await reopened.ExecuteAsync(id, Guid.NewGuid(), before, alice, async scope =>
         {
             Assert.True((await scope.Handler.HandleAsync(new AddNodeCommand(id, Guid.NewGuid(), screen, Guid.NewGuid(), "leaf"), alice)).Accepted);
-            return new BatchExecution("INVALID_PROPERTY", "rejected");
+            return new BatchExecution("INVALID_PROPERTY", new(BatchResultKind.CommandSequence, Message: "rejected"));
         });
         Assert.False(failed.Accepted);
         Assert.Equal(before, (await Journal().ReadAsync(id))!.Revision);

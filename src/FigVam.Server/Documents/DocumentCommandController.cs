@@ -170,18 +170,18 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
     public async Task<IActionResult> EditNodes(Guid documentId, EditNodesRequest request, [FromServices] DocumentBatchExecutor executor, CancellationToken ct)
     {
         var actor = User.GetDocumentActor();
-        const string marker = "{\"kind\":\"edit-nodes\"}";
+        var batch = new BatchResult(BatchResultKind.EditNodes);
         var result = await executor.ExecuteAsync(documentId, request.CommandId, request.ExpectedRevision, actor, async scope =>
         {
             if (request.Operations is not { Length: >= 1 and <= 128 })
-                return new BatchExecution("INVALID_REQUEST", marker);
+                return new BatchExecution("INVALID_REQUEST", batch);
             foreach (var op in request.Operations)
             {
-                if (op is null) return new BatchExecution("INVALID_REQUEST", marker);
+                if (op is null) return new BatchExecution("INVALID_REQUEST", batch);
                 if (op.Action == "create-default-control-template" && op.NodeIds is { Length: 1 })
                 {
                     var code = scope.CreateDefaultControlTemplateCopy(op.NodeId, op.NodeIds[0]);
-                    if (code != "ACCEPTED") return new BatchExecution(code, marker);
+                    if (code != "ACCEPTED") return new BatchExecution(code, batch);
                     continue;
                 }
                 if (op.Action is "set-control-template" or "set-control-template-roles")
@@ -189,19 +189,19 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
                     var code = op.Action == "set-control-template"
                         ? scope.ApplyControlTemplateEdit(op.NodeId, op.ControlTemplate)
                         : scope.ApplyControlTemplateRoles(op.NodeId, op.ControlTemplateRoles);
-                    if (code != "ACCEPTED") return new BatchExecution(code, marker);
+                    if (code != "ACCEPTED") return new BatchExecution(code, batch);
                     continue;
                 }
                 if (op.Action == "set-tab-control" && op.TabControl is { } tabControl)
                 {
                     var code = scope.ApplyTabControlEdit(op.NodeId, tabControl);
-                    if (code != "ACCEPTED") return new BatchExecution(code, marker);
+                    if (code != "ACCEPTED") return new BatchExecution(code, batch);
                     continue;
                 }
                 if (op.Action is "group" or "ungroup" or "convert-group" or "duplicate-group" or "duplicate-tab" or "duplicate-tab-control")
                 {
                     var code = scope.ApplyGroupEdit(op.Action, op.NodeId, op.NodeIds);
-                    if (code != "ACCEPTED") return new BatchExecution(code, marker);
+                    if (code != "ACCEPTED") return new BatchExecution(code, batch);
                     continue;
                 }
                 if (op.Action == "remove" && op.ScreenId is Guid variantScreen && op.VariantId is Guid variantId && op.RemoveProperties is { Length: > 0 and <= 100 })
@@ -209,7 +209,7 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
                     foreach (var property in op.RemoveProperties)
                     {
                         var removed = await scope.Handler.HandleAsync(new RemoveScreenVariantOverrideCommand(documentId, Guid.NewGuid(), variantScreen, variantId, op.NodeId, property, scope.State.Revision), actor, ct);
-                        if (!removed.Accepted) return new BatchExecution(removed.Code, marker);
+                        if (!removed.Accepted) return new BatchExecution(removed.Code, batch);
                     }
                     continue;
                 }
@@ -230,11 +230,11 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
                     _ => null
                 };
                 if (step is null || !step.Accepted)
-                    return new BatchExecution(step?.Code ?? "INVALID_REQUEST", marker);
+                    return new BatchExecution(step?.Code ?? "INVALID_REQUEST", batch);
             }
-            return new BatchExecution("ACCEPTED", marker);
+            return new BatchExecution("ACCEPTED", batch);
         }, ct);
-        if (result.Accepted && result.BatchResponse != marker)
+        if (result.Accepted && result.Batch?.Kind != BatchResultKind.EditNodes)
             return Conflict(ApiErrors.Create(409, "REVISION_CONFLICT"));
         return Result(result);
     }

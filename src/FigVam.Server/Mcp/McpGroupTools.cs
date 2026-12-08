@@ -36,15 +36,13 @@ public sealed class McpGroupTools(IHttpContextAccessor accessor, DocumentBatchEx
             new DocumentActor(grant.UserId) { Source = "MCP" }, scope =>
             {
                 var code = scope.ApplyGroupEdit(action, groupId, nodeIds, name);
-                return Task.FromResult(new BatchExecution(code, JsonSerializer.Serialize(new
-                {
-                    kind = "group-edit", status = code == "ACCEPTED" ? "ACCEPTED" : "REJECTED", code, commandId = id,
-                    nodeId = groupId, revision = code == "ACCEPTED" ? revision + 1 : revision
-                })));
+                return Task.FromResult(new BatchExecution(code, new(BatchResultKind.GroupEdit, NodeId: groupId)));
             }, linked.Token);
-        var payload = result.BatchResponse is { } response ? JsonSerializer.Deserialize<JsonElement>(response) : default;
-        var correct = payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("kind", out var kind) && kind.GetString() == "group-edit";
-        if (!correct) payload = JsonSerializer.SerializeToElement(new { status = "REJECTED", code = result.Accepted ? "COMMAND_ID_IN_USE" : result.Code, commandId = id, revision = result.Revision });
+        var correct = result.Batch is { Kind: BatchResultKind.GroupEdit };
+        var payload = correct
+            ? JsonSerializer.SerializeToElement(new { kind = "group-edit", status = result.Accepted ? "ACCEPTED" : "REJECTED",
+                code = result.Code, commandId = result.CommandId, nodeId = result.Batch!.NodeId, revision = result.Revision })
+            : JsonSerializer.SerializeToElement(new { status = "REJECTED", code = result.Accepted ? "COMMAND_ID_IN_USE" : result.Code, commandId = id, revision = result.Revision });
         return new CallToolResult { IsError = !result.Accepted || !correct, StructuredContent = payload,
             Content = [new TextContentBlock { Text = payload.GetRawText() }] };
     }

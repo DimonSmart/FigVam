@@ -12,16 +12,32 @@ public interface IDocumentBatchJournal
         Func<DocumentState?, Task<DocumentChange>> apply, CancellationToken cancellationToken,
         Func<ValueTask<CommandResult?>> authorize);
 }
-public sealed record BatchExecution(string Code, string Response);
+public enum BatchResultKind { CommandSequence, Mcp, EditNodes, GroupEdit }
+
+public sealed record BatchStepResult(string Id, Guid? PageId = null, Guid? ScreenId = null, Guid? NodeId = null,
+    Guid? TokenId = null, Guid? ScenarioId = null, Guid? ComponentId = null, Guid? ParameterId = null, Guid? VariantId = null);
+
+public sealed record BatchResult(BatchResultKind Kind, IReadOnlyList<BatchStepResult>? Steps = null,
+    string? FailedOperation = null, int? OperationIndex = null, string? Message = null, string? Property = null, Guid? NodeId = null)
+{
+    public bool Equals(BatchResult? other) => other is not null && Kind == other.Kind &&
+        FailedOperation == other.FailedOperation && OperationIndex == other.OperationIndex &&
+        Message == other.Message && Property == other.Property && NodeId == other.NodeId &&
+        (Steps is null ? other.Steps is null : other.Steps is not null && Steps.SequenceEqual(other.Steps));
+
+    public override int GetHashCode() => HashCode.Combine(Kind, FailedOperation, OperationIndex, Message, Property, NodeId);
+}
+
+public sealed record BatchExecution(string Code, BatchResult Result);
 
 public sealed class DocumentBatchExecutor(IDocumentAuthorization authorization, IDocumentBatchJournal journal, INodeProfile profile)
 {
     public async Task<CommandResult> ExecuteAsync(Guid documentId, Guid commandId, long expectedRevision,
         DocumentActor actor, Func<DocumentBatchScope, Task<BatchExecution>> apply, CancellationToken ct = default)
     {
-        CommandResult Result(string code, long? revision = null, string? response = null) =>
+        CommandResult Result(string code, long? revision = null, BatchResult? response = null) =>
             new(documentId, commandId, code, revision, actor.Id, null, DateTimeOffset.UtcNow)
-                { Source = actor.Source, BatchResponse = response };
+                { Source = actor.Source, Batch = response };
         if (documentId == Guid.Empty || commandId == Guid.Empty) return Result("INVALID_ID");
         if (expectedRevision < 0) return Result("INVALID_REVISION");
         if (!await authorization.CanEditAsync(actor, documentId, ct)) return Result("FORBIDDEN");
@@ -33,9 +49,9 @@ public sealed class DocumentBatchExecutor(IDocumentAuthorization authorization, 
             var outcome = await apply(scope);
             ct.ThrowIfCancellationRequested();
             if (outcome.Code != "ACCEPTED")
-                return new(Result(outcome.Code, original.Revision, outcome.Response), null);
+                return new(Result(outcome.Code, original.Revision, outcome.Result), null);
             var next = scope.State with { Revision = checked(original.Revision + 1) };
-            return new(Result("ACCEPTED", next.Revision, outcome.Response), next,
+            return new(Result("ACCEPTED", next.Revision, outcome.Result), next,
                 new BatchApplied(DocumentPatch.Between(original.Document, next.Document)));
         }, ct, async () => await authorization.CanEditAsync(actor, documentId, ct) ? null : Result("FORBIDDEN"));
     }
