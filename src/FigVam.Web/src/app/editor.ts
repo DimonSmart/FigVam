@@ -734,11 +734,20 @@ async function openTemplateSource(rootId:string):Promise<void>{
     if(synced&&active()&&selectionState.selectedScreen===cursor)layers.selectById(rootId);
   });
 }
+let pageRefreshGeneration = 0;
 async function refreshPages(offset = 0): Promise<void> {
-  await run(() => refreshPages(offset), async (signal, current) => {
-    const refreshed=await documentSync.refreshForegroundWorkspace(signal, offset, current);
-    if (refreshed && current()) message('Страницы обновлены.');
-  });
+  const generation = ++pageRefreshGeneration;
+  // A refresh may replace the layer tree even at the same revision. Do not
+  // accept a gesture until the entire foreground snapshot has been applied.
+  layers.setPageRefreshPending(true);
+  try {
+    await run(() => refreshPages(offset), async (signal, current) => {
+      const refreshed=await documentSync.refreshForegroundWorkspace(signal, offset, current);
+      if (refreshed && current()) message('Страницы обновлены.');
+    });
+  } finally {
+    if (generation === pageRefreshGeneration) layers.setPageRefreshPending(false);
+  }
 }
 
 const pageCommands = createPageCommands({

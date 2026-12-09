@@ -222,10 +222,25 @@ test('moves a container together with its children and expands a collapsed targe
 });
 
 test('edge scrolling is isolated to the layers detail panel', async ({ page, request }) => {
-  const { screenId, command, frameId } = await setup(page, request);
+  const { base, screenId, command, frameId } = await setup(page, request);
   for (let i = 0; i < 20; i++) await command('add-node', { nodeId: randomUUID(), parentId: screenId, kind: 'Text' });
-  await page.getByRole('button', { name: 'Обновить страницы' }).click();
+  // The live journal can deliver all layers before the explicit refresh ends.
+  // Hold the final refresh response so the busy boundary is tested, not timing.
+  let entered, release;
+  const arrived = new Promise(resolve => { entered = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route(`**${base}/pages?*`, async route => {
+    entered();
+    await held;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await page.getByRole('button', { name: 'Обновить страницы' }).click();
+    await arrived;
+    await expect(page.locator('#layers')).not.toHaveClass(/\blayer-move-enabled\b/);
+  } finally { release(); }
   await expect(page.locator('#layers > [role=treeitem]')).toHaveCount(23);
+  await waitForLayerMoveReady(page);
   const scroll = page.locator('.layer-tree-group');
   const master = page.locator('#pages');
   const before = await master.evaluate(e => e.scrollTop);

@@ -39,6 +39,7 @@ export function createLayers({
   const nodeDeletions=new Map<string,DeleteOperation>();
   const nodeMoves=new Map<string,MoveOperation>();
   const nodeMoveNotices=new Map<string,string>();
+  let pageRefreshPending = false;
   let layerSelectionEpoch = 0;
   let screenContextEpoch = 0;
   let layerRoots:LayerItem[]=[],layerExpanded=new Set<string>(),layerChildren=new Map<string,LayerItem[]>();
@@ -258,13 +259,13 @@ export function createLayers({
       ancestors: ancestorsOf(item).reverse(), item};
   }
   const moveKey = () => `${workspace.documentId}:${workspace.selectedScreen}`;
-  const canMove = () => ['Owner', 'Editor'].includes(workspace.documentRole??'') && !nodeMoves.has(moveKey()) && workspace.isEditorVisible();
+  const canMove = () => !pageRefreshPending && ['Owner', 'Editor'].includes(workspace.documentRole??'') && !nodeMoves.has(moveKey()) && workspace.isEditorVisible();
   function renderNodeOrder() {
     const op = nodeMoves.get(moveKey());
     const editable = ['Owner', 'Editor'].includes(workspace.documentRole??'');
-    setMoveEnabled(editable && !op);
+    setMoveEnabled(canMove());
     const context=siblingContext(layerSelection?.id),free=!!context&&(context.parent===workspace.selectedScreen||(findLayer(context.parent)?.properties?.layout?.value??'Free')==='Free');
-    const enabled=editable&&!op&&free&&selectedIds.size===1&&!locked(layerSelection?.id);
+    const enabled=canMove()&&free&&selectedIds.size===1&&!locked(layerSelection?.id);
     model.order.publish({up:!!(enabled&&context&&context.index>0),down:!!(enabled&&context&&context.index<context.count-1),move:(delta,extreme)=>{if(enabled)beginNodeMove(delta,extreme);},retryHidden:!editable||!retryable(op),retry:retryNodeOrder,status:!editable ? '' : op?.state === 'pending' ? 'Перемещение слоя…' : op?.state === 'sync' ? 'Перемещение подтверждено. Повторите обновление.' : op?.state === 'uncertain' ? `Результат перемещения неизвестен. Повторите ту же команду для слоя «${op.name}».` : nodeMoveNotices.get(moveKey()) || ''});
   }
 
@@ -574,6 +575,11 @@ export function createLayers({
     selectCommandResult,
     selectById(id:string){const item=findLayer(id);if(!item)return;const select=()=>{onSelectionIntent();selectLayer(item);if(item.childCount)void toggleLayer(item);renderLayers(id);};if(layerSelection?.id===id||beforeSelectionChange(select))select();},
     refreshMoveAvailability() { if (!canMove()) drag.cancel(); renderNodeOrder(); },
+    setPageRefreshPending(pending:boolean) {
+      pageRefreshPending = pending;
+      if (pending) drag.cancel();
+      renderNodeOrder();
+    },
     setInteractiveNodes(ids:string[]) { interactiveNodes = new Set(ids); renderLayers(); },
     clearSelection() {
       if (!layerSelection) return;
