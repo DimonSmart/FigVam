@@ -259,13 +259,15 @@ public sealed class McpProtocolTests
         Assert.Equal(colorTokenId, storedProperties.GetProperty("backgroundColor").GetProperty("tokenId").GetGuid());
         var tree = (await Call("get_screen_tree", new { screenId, depth = 10, includeProperties = true })).GetProperty("items");
         Assert.Equal(storedProperties.GetRawText(), tree.EnumerateArray().Single(p => p.GetProperty("id").GetGuid() == nodeId).GetProperty("properties").GetRawText());
-        var oldTree = (await Call("get_screen_tree", new { screenId })).GetProperty("items")[0];
+        var oldTree = (await Call("get_screen_tree", new { screenId })).GetProperty("items")
+            .EnumerateArray().Single(p => p.GetProperty("id").GetGuid() == nodeId);
         Assert.False(oldTree.TryGetProperty("properties", out _));
         var resolved = (await Call("get_node", new { nodeId, includeResolvedProperties = true, theme = "Dark" })).GetProperty("items")[0];
         Assert.Equal(colorTokenId, resolved.GetProperty("properties").GetProperty("backgroundColor").GetProperty("tokenId").GetGuid());
         Assert.Equal(96, resolved.GetProperty("resolvedProperties").GetProperty("backgroundColor").GetProperty("red").GetInt32());
         Assert.Equal(6, resolved.GetProperty("resolvedProperties").GetProperty("cornerRadius").GetProperty("value").GetDouble());
-        var resolvedTree = (await Call("get_screen_tree", new { screenId, includeResolvedProperties = true, theme = "Dark" })).GetProperty("items")[0];
+        var resolvedTree = (await Call("get_screen_tree", new { screenId, includeResolvedProperties = true, theme = "Dark" })).GetProperty("items")
+            .EnumerateArray().Single(p => p.GetProperty("id").GetGuid() == nodeId);
         Assert.False(resolvedTree.TryGetProperty("properties", out _));
         Assert.Equal(resolved.GetProperty("resolvedProperties").GetRawText(), resolvedTree.GetProperty("resolvedProperties").GetRawText());
 

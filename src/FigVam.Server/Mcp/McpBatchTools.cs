@@ -29,7 +29,13 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             RespectNullableAnnotations = true,
             NumberHandling = JsonNumberHandling.Strict,
             PropertyNameCaseInsensitive = false,
-            Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
+            Converters =
+            {
+                // ControlVisualState is a flags contract. Existing clients send
+                // integer masks (for example 5 = Hover | Focused) or names.
+                new JsonStringEnumConverter<ControlVisualState>(allowIntegerValues: true),
+                new JsonStringEnumConverter(allowIntegerValues: false)
+            }
         };
         options.MakeReadOnly(populateMissingResolver: true);
         return options;
@@ -777,7 +783,26 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
     private static JsonObject ArgumentSchema(Binding binding, bool standalone)
     {
         var schema = Options.GetJsonSchemaAsNode(binding.ArgumentsType,
-            new JsonSchemaExporterOptions { TreatNullObliviousAsNonNullable = true }).AsObject();
+            new JsonSchemaExporterOptions
+            {
+                TreatNullObliviousAsNonNullable = true,
+                TransformSchemaNode = (context, node) =>
+                {
+                    if (context.TypeInfo.Type != typeof(ControlVisualState) ||
+                        node is JsonObject { } reference && reference.ContainsKey("$ref"))
+                        return node;
+                    var mask = Enum.GetValues<ControlVisualState>().Aggregate(0, (value, flag) => value | (int)flag);
+                    return new JsonObject
+                    {
+                        ["anyOf"] = new JsonArray(
+                            new JsonObject { ["type"] = "integer", ["minimum"] = 0, ["maximum"] = mask },
+                            new JsonObject { ["type"] = "string" }),
+                        ["description"] = "Visual state bitmask or comma-separated state names: " +
+                            string.Join(", ", Enum.GetNames<ControlVisualState>()) +
+                            ". Supported combinations depend on the control contract."
+                    };
+                }
+            }).AsObject();
         var properties = schema["properties"]!.AsObject();
         var required = schema["required"] as JsonArray ?? new JsonArray();
         if (schema["required"] is null) schema["required"] = required;

@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Json.Schema;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -388,6 +389,34 @@ public sealed class McpControlTemplatePreviewTests
         var authoredDefinition = Guid.NewGuid(); var widthParameter = Guid.NewGuid();
         var hoverVariant = Guid.NewGuid(); var combinedVariant = Guid.NewGuid();
         object Width(double value) => new { valueType = "number", value };
+        object AssignmentArguments(object state, object combined) => new
+        {
+            nodeId = authored,
+            controlTemplate = new
+            {
+                full = new
+                {
+                    assignment = new
+                    {
+                        definitionId = authoredDefinition,
+                        contextBindings = new { },
+                        stateVariants = new[]
+                        {
+                            new { state, variantId = hoverVariant },
+                            new { state = combined, variantId = combinedVariant }
+                        }
+                    },
+                    parameterOverrides = new { }
+                },
+                partTemplates = new { }
+            }
+        };
+        var templateSchema = (await Call("get_command_schema", new { command = "set_control_template" }))
+            .GetProperty("batchInputSchema");
+        var templateValidator = JsonSchema.Build(templateSchema, new BuildOptions { SchemaRegistry = new SchemaRegistry() });
+        Assert.True(templateValidator.EvaluateNode(JsonSerializer.SerializeToNode(AssignmentArguments(1, 5))!).IsValid);
+        Assert.True(templateValidator.EvaluateNode(JsonSerializer.SerializeToNode(AssignmentArguments("Hover", "Hover, Focused"))!).IsValid);
+
         await Batch(
             Operation("authored", "create_component", new { componentId = authoredDefinition, rootNodeId = authoredRoot, name = "Authored button", description = "" }),
             Operation("width", "add_component_parameter", new { definitionId = authoredDefinition, parameterId = widthParameter, name = "Shape width", type = "Number", defaultValue = Width(30), nodeId = authoredShape, property = "width" }),
@@ -395,8 +424,9 @@ public sealed class McpControlTemplatePreviewTests
             Operation("combinedVariant", "add_component_variant", new { definitionId = authoredDefinition, variantId = combinedVariant, name = "Hover and focus", kind = "Custom", baseVariantId = (Guid?)null, parameterChanges = new Dictionary<Guid, object> { [widthParameter] = Width(70) } }),
             Operation("roles", "set_control_template_roles", new { componentId = authoredDefinition, controlTemplateRoles = new
                 { controlKind = "Button", roles = new Dictionary<Guid, string> { [authoredRoot] = "ClickSurface" } } }),
-            Operation("assign", "set_control_template", new { nodeId = authored, controlTemplate = new { full = new { assignment = new
-                { definitionId = authoredDefinition, contextBindings = new { }, stateVariants = new[] { new { state = 1, variantId = hoverVariant }, new { state = 5, variantId = combinedVariant } } }, parameterOverrides = new { } }, partTemplates = new { } } }));
+            Operation("assign", "set_control_template", AssignmentArguments(1, 5)));
+        // A named combination is the same wire contract as the numeric mask.
+        await Batch(Operation("assignNames", "set_control_template", AssignmentArguments("Hover", "Hover, Focused")));
         pinned = await Revision();
         foreach (var (state, width) in new[] { ("Default", 30d), ("Focused", 30d), ("Hover", 50d), ("Hover, Pressed", 50d), ("Hover, Focused", 70d), ("Hover, Pressed, Focused", 70d) })
         {
