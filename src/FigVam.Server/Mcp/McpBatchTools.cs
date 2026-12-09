@@ -932,7 +932,10 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException)
             {
                 var path = error is JsonException { Path: { } jsonPath }
-                    ? McpPropertyDiagnostics.SafePath("arguments" + (jsonPath.StartsWith('
+                    ? McpPropertyDiagnostics.SafePath("arguments" + (jsonPath.StartsWith('$') ? jsonPath[1..] : "." + jsonPath))
+                    : "arguments";
+                return Fail("INVALID_BATCH_ARGUMENTS", "Invalid arguments or reference for " + operation.Command + ".",
+                    path, path, "Declared command arguments or prior result reference", "Invalid argument");
             }
         }
         return new("ACCEPTED", new(BatchResultKind.Mcp, results.ToArray()));
@@ -990,68 +993,6 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         }
         if (value.ValueKind == JsonValueKind.Array) return new JsonArray(value.EnumerateArray().Select((v, i) => Resolve(v, prior, path + "[" + i + "]")).ToArray());
         if (value.ValueKind == JsonValueKind.Undefined) throw new JsonException("Missing arguments.", path, null, null);
-        return JsonNode.Parse(value.GetRawText());
-    }
-
-    private static CallToolResult Respond(JsonElement value, bool error) =>
-        new() { IsError = error, StructuredContent = value, Content = [new TextContentBlock { Text = value.GetRawText() }] };
-}
-) ? jsonPath[1..] : "." + jsonPath))
-                    : "arguments";
-                return Fail("INVALID_BATCH_ARGUMENTS", "Invalid arguments or reference for " + operation.Command + ".",
-                    path, path, "Declared command arguments or prior result reference", "Invalid argument");
-            }
-        }
-        return new("ACCEPTED", new(BatchResultKind.Mcp, results.ToArray()));
-    }
-
-    private static IEnumerable<KeyValuePair<string, Guid>> References(BatchStepResult step)
-    {
-        if (step.ReferenceIds is { } references)
-        {
-            foreach (var field in references) yield return field;
-            yield break;
-        }
-        // Legacy typed receipt fields remain readable without a document migration.
-        foreach (var field in new (string Name, Guid? Value)[]
-        {
-            ("pageId", step.PageId), ("screenId", step.ScreenId), ("nodeId", step.NodeId),
-            ("tokenId", step.TokenId), ("scenarioId", step.ScenarioId), ("componentId", step.ComponentId),
-            ("parameterId", step.ParameterId), ("variantId", step.VariantId), ("datasetId", step.DatasetId)
-        })
-            if (field.Value is Guid value) yield return new(field.Name, value);
-    }
-
-    private static Dictionary<string, object> WireStep(BatchStepResult step)
-    {
-        var result = new Dictionary<string, object> { ["id"] = step.Id, ["status"] = "ACCEPTED" };
-        foreach (var field in References(step)) result.Add(field.Key, field.Value);
-        return result;
-    }
-
-    private static JsonNode? Resolve(JsonElement value, IReadOnlyDictionary<string, BatchStepResult> prior)
-    {
-        if (value.ValueKind == JsonValueKind.Object)
-        {
-            if (value.TryGetProperty("$ref", out var reference))
-            {
-                if (value.EnumerateObject().Count() != 1 || reference.ValueKind != JsonValueKind.String)
-                    throw new JsonException("Invalid reference.");
-                var parts = reference.GetString()!.Split('.');
-                if (parts.Length != 2 || !prior.TryGetValue(parts[0], out var source) ||
-                    !References(source).Any(field => field.Key == parts[1]))
-                    throw new JsonException("Reference must point to a previous operation result.", path, null, null);
-                var target = References(source).Single(field => field.Key == parts[1]).Value;
-                if (target == Guid.Empty)
-                    throw new JsonException("Reference must point to a previous operation result.", path, null, null);
-                return JsonValue.Create(target);
-            }
-            var obj = new JsonObject();
-            foreach (var member in value.EnumerateObject()) obj.Add(member.Name, Resolve(member.Value, prior));
-            return obj;
-        }
-        if (value.ValueKind == JsonValueKind.Array) return new JsonArray(value.EnumerateArray().Select(v => Resolve(v, prior)).ToArray());
-        if (value.ValueKind == JsonValueKind.Undefined) throw new JsonException("Missing arguments.");
         return JsonNode.Parse(value.GetRawText());
     }
 
