@@ -279,6 +279,8 @@ public static class ComponentValidator
     }
 }
 
+public sealed record EffectiveComponentParameter(ComponentValue Value, string Source, Guid? VariantId = null);
+
 public static class ComponentOperations
 {
     public static ComponentModel AddDefinition(ComponentModel model, ComponentDefinition definition, INodeProfile profile)
@@ -331,8 +333,12 @@ public static class ComponentOperations
 
     internal static IReadOnlyDictionary<Guid, ComponentValue> ResolveParameters(ComponentDefinition definition,
         Guid? selectedVariantId, IReadOnlyDictionary<Guid, ComponentValue> overrides)
+        => ResolveParameterSources(definition, selectedVariantId, overrides).ToDictionary(p => p.Key, p => p.Value.Value);
+
+    public static IReadOnlyDictionary<Guid, EffectiveComponentParameter> ResolveParameterSources(ComponentDefinition definition,
+        Guid? selectedVariantId, IReadOnlyDictionary<Guid, ComponentValue> overrides)
     {
-        var values = definition.Parameters.ToDictionary(p => p.Id, p => p.DefaultValue);
+        var values = definition.Parameters.ToDictionary(p => p.Id, p => new EffectiveComponentParameter(p.DefaultValue, "default"));
         var chain = new Stack<ComponentVariant>();
         var variantId = selectedVariantId;
         while (variantId is Guid id)
@@ -342,8 +348,8 @@ public static class ComponentOperations
             variantId = variant.BaseVariantId;
         }
         foreach (var variant in chain)
-            foreach (var (id, value) in variant.ParameterChanges) values[id] = value;
-        foreach (var (id, value) in overrides) values[id] = value;
+            foreach (var (id, value) in variant.ParameterChanges) values[id] = new(value, "variant", variant.Id);
+        foreach (var (id, value) in overrides) values[id] = new(value, "override");
         return values;
     }
 
