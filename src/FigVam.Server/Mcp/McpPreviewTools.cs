@@ -112,7 +112,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         try
         {
             var projection = PreviewRuntimeProjection.Create(state.Document, selected, session, partStates.Values.ToArray());
-            var parts = projection.Nodes.Where(n => n.NumericPart is not null || n.TabHeader is not null || n.TogglePart is not null || n.TextInputPart is not null || n.Kind == "Button" && !n.TemplateVisual).ToArray();
+            var parts = projection.Nodes.Where(n => n.NumericPart is not null || n.TabHeader is not null || n.TogglePart is not null || n.TextInputPart is not null || n.RangePart is { Kind: "Slider" } || n.Kind == "Button" && !n.TemplateVisual).ToArray();
             functionalPartsTotal = parts.Length;
             functionalParts = parts.Take(128).Select(n => DescribePart(n, partStates.Values)).ToArray();
         }
@@ -155,6 +155,14 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
 
     private static object DescribePart(NodeStructure node, IEnumerable<ControlPartStateOverride> states)
     {
+        if (node.RangePart is { Kind: "Slider" } range)
+        {
+            var actions = ControlTemplateContracts.ActionsForRole(ControlTemplateContracts.Slider, "SliderSurface");
+            return new { nodeId = range.ControlId, role = "SliderSurface", roleOptional = true,
+                range.Enabled, range.Value, range.Minimum, range.Maximum, range.Step, range.NormalizedValue,
+                range.Orientation, range.Invalid, state = range.State.ToString(),
+                actions, availableActions = range.Enabled ? actions : ["Default"] };
+        }
         if (node.TextInputPart is { } input)
         {
             var actions = ControlTemplateContracts.ActionsForRole(ControlTemplateContracts.TextInput, input.Role);

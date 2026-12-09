@@ -1,5 +1,6 @@
 import { renderLine, renderIcon } from './graphics';
 import { bindNumericPart, numericPartInteraction, type NumericInteraction } from './numeric-interaction';
+import { bindRangePart, rangeInteraction } from './range-interaction';
 import { bindTab, tabInteraction } from './tab-interaction';
 import { bindPreviewSplitter, previewSplitterInteraction } from './split-interaction';
 import { resolveTokenValue, resolvePropertyToken } from '../core/tokens/token-resolution.js';
@@ -329,7 +330,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
   const activeTabHeaders = new Map<string, CanvasNode>();
   const numericVisuals = new Set<string>();
   const toggleVisuals = new Set<string>();
-  for (const node of [...nodes.values()].reverse()) if (node.togglePart && !node.togglePart.native || node.textInputPart && !node.textInputPart.native || toggleVisuals.has(node.id))
+  for (const node of [...nodes.values()].reverse()) if (node.togglePart && !node.togglePart.native || node.textInputPart && !node.textInputPart.native || node.rangePart?.kind==='Slider'&&!node.rangePart.native || toggleVisuals.has(node.id))
     toggleVisuals.add(node.parentId);
   for (const node of nodes.values()) {
     if (node.kind==='Button' || buttonVisuals.has(node.parentId)) buttonVisuals.add(node.id);
@@ -432,7 +433,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       const current = demo(options, id, initial);
       let checked: boolean | null = triState && current === 'indeterminate' ? null : demoBoolean(current, fallback);
       const group = string(value('group'));
-      if (node.togglePart?.native) checked = node.togglePart.indeterminate ? null : node.togglePart.checked;
+      if (node.togglePart?.native && current === initial) checked = node.togglePart.indeterminate ? null : node.togglePart.checked;
       if (node.kind === 'RadioButton') {
         button.dataset.radioGroup = group;
         if (!node.togglePart && checked === true) {
@@ -449,7 +450,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       if (!button.textContent) button.setAttribute('aria-label', node.name || node.kind);
       paint();
       if (options.preview && !node.templateVisual) {
-        bindInteraction(button, { id, events: kind.previewEvents, options, toggle: true,
+        bindInteraction(button, { id, events: kind.previewEvents, options, toggle: true, role:node.togglePart?'ClickSurface':undefined,
           templateButton: !!node.togglePart, stateKey:node.togglePart?.stateKey });
       }
       button.dataset.controlNode = id;
@@ -492,7 +493,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       input.min=String(min);input.max=String(max);input.step=String(step);
       const fallback=finite(value('value'))?value('value') as number:min;input.value=String(Math.min(max,Math.max(min,demoNumber(demo(options,id,fallback),fallback))));
       input.dataset.orientation=string(value('orientation'));input.setAttribute('aria-label',node.name||'Slider');
-      if(options.preview){input.addEventListener('input',()=>{if(Number.isFinite(input.valueAsNumber))options.setDemo?.(id,input.valueAsNumber);});input.addEventListener('change',()=>triggerChange(options,kind,id));}
+      if(options.preview&&!node.rangePart){input.addEventListener('input',()=>{if(Number.isFinite(input.valueAsNumber))options.setDemo?.(id,input.valueAsNumber);});input.addEventListener('change',()=>triggerChange(options,kind,id));}
       surface=input;
     } else if (node.kind === 'NumericInput') {
       const input=document.createElement('input');input.type='number';
@@ -506,7 +507,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     } else if (node.kind === 'ProgressBar') {
       const progress=document.createElement('progress');const min=finite(value('minimum'))?value('minimum') as number:0,max=finite(value('maximum'))?value('maximum') as number:100,fallback=finite(value('value'))?value('value') as number:min;
       const current=demoNumber(demo(options,id,fallback),fallback);progress.max=100;
-      if(value('indeterminate')!==true)progress.value=max===min?100:Math.min(100,Math.max(0,(current-min)/(max-min)*100));
+      if(value('indeterminate')!==true)progress.value=max<=min?0:Math.min(100,Math.max(0,(current-min)/(max-min)*100));
       progress.setAttribute('role','progressbar');progress.setAttribute('aria-valuemin',String(min));progress.setAttribute('aria-valuemax',String(max));
       if(value('indeterminate')!==true)progress.setAttribute('aria-valuenow',String(current));surface=progress;
     } else if (node.kind === 'DatePicker' || node.kind === 'TimePicker') {
@@ -713,6 +714,30 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         }
       }
     }
+    if (node.rangePart) {
+      const p=node.rangePart;
+      if(p.kind==='ProgressBar'){
+        wrapper.setAttribute('role','progressbar');wrapper.setAttribute('aria-label',node.name||'Progress');
+        wrapper.setAttribute('aria-valuemin',String(p.minimum));wrapper.setAttribute('aria-valuemax',String(p.maximum));
+        if(!p.indeterminate)wrapper.setAttribute('aria-valuenow',String(p.value));
+      }else{
+        wrapper.dataset.controlPart='SliderSurface';wrapper.dataset.controlOwner=p.controlId;
+        const native=p.native&&surface instanceof HTMLInputElement;
+        const hit=native?surface:wrapper;
+        if(!native){wrapper.setAttribute('role','slider');wrapper.setAttribute('aria-label',node.name||'Slider');
+          wrapper.setAttribute('aria-valuemin',String(p.minimum));wrapper.setAttribute('aria-valuemax',String(p.maximum));
+          wrapper.setAttribute('aria-valuenow',String(p.value));wrapper.setAttribute('aria-orientation',p.orientation.toLowerCase());}
+        hit.setAttribute('aria-disabled',String(!p.enabled));hit.setAttribute('aria-invalid',String(p.invalid));
+        if(options.preview){
+          wrapper.style.pointerEvents='auto';hit.style.pointerEvents='auto';hit.inert=staticClip&&!intersects(box);
+          hit.tabIndex=p.enabled?0:-1;if(native)surface.disabled=!p.enabled;
+          else {hit.style.cursor=p.enabled?'pointer':'default';hit.style.touchAction='none';}
+          bindRangePart(hit,{part:p,read:()=>demoNumber(demo(options,p.controlId,p.value),p.value),
+            draft:next=>options.setDemo?.(p.controlId,next),state:flags=>options.setControlPartState?.(p.stateKey,flags),
+            change:next=>{if(options.triggerNumeric)options.triggerNumeric(p.controlId,1,'SliderSurface',next);else options.trigger?.(p.controlId,1);}});
+        }
+      }
+    }
     if (node.numericPart) {
       const part=node.numericPart;
       wrapper.dataset.controlPart=part.role;wrapper.dataset.controlOwner=part.controlId;
@@ -837,6 +862,7 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
     if (interactions.has(target) || interactions.has(current)) bindInteraction(current, interactions.get(target));
     bindTab(current,tabInteraction(target));
     bindNumericPart(current,numericPartInteraction(target));
+    bindRangePart(current,rangeInteraction(target));
     attributes(current, target, new Set(['data-selected', 'data-canvas-editable', 'data-editor-locked']));
     const before = current.querySelector<HTMLElement>(':scope > .visual-surface');
     const after = target.querySelector<HTMLElement>(':scope > .visual-surface');
@@ -847,6 +873,7 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
     } else {
       if (interactions.has(after)) bindInteraction(before, interactions.get(after));
       bindNumericPart(before,numericPartInteraction(after));
+      bindRangePart(before,rangeInteraction(after));
       const assetChanged = before.dataset.assetId !== after.dataset.assetId;
       attributes(before, after, before.tagName === 'IMG' ? new Set(['src', 'data-loaded-asset']) : new Set());
       if (assetChanged && before.tagName === 'IMG') {
@@ -854,7 +881,7 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
         delete before.dataset.loadedAsset;
       }
       if (isInput(before) && isInput(after)) {
-        if (before.value !== after.value) before.value = after.value;
+        if (before.value !== after.value && !rangeInteraction(before)?.dragging) before.value = after.value;
       } else if (after.firstElementChild instanceof SVGElement || before.firstElementChild instanceof SVGElement) {
         if (!before.firstElementChild?.isEqualNode(after.firstElementChild)) before.replaceChildren(...after.childNodes);
       } else if (before.tagName !== 'IMG' && before.textContent !== after.textContent)

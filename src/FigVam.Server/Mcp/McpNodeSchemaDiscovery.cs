@@ -35,7 +35,18 @@ internal static class McpNodeSchemaDiscovery
             var metadata = JsonSerializer.SerializeToNode(template, Options)!.AsObject();
             metadata["primaryVisualRole"] = template.PrimaryVisualRole;
             metadata["roleOptional"] = template.PrimaryVisualRole is not null;
-            metadata["transientStates"] = JsonSerializer.SerializeToNode(new[] { "Default", "Hover", "Pressed", "Focused" });
+            metadata["transientStates"] = JsonSerializer.SerializeToNode(template.Parts.Any(p => p.IsFunctional)
+                ? new[] { "Default", "Hover", "Pressed", "Focused" } : Array.Empty<string>());
+            if (ControlTemplateContracts.IsRange(template.ControlKind))
+                metadata["normalizedGeometry"] = JsonSerializer.SerializeToNode(new
+                {
+                    contextField = "NormalizedValue",
+                    operations = template.ControlKind == "Slider" ? new[] { "Position", "Fill" } : new[] { "Fill" },
+                    axes = template.ControlKind == "Slider" ? new[] { "Horizontal", "Vertical", "Orientation" } : new[] { "Horizontal", "Vertical" },
+                    referenceRoles = template.ControlKind == "Slider" ? new[] { "SliderSurface", "Track" } : new[] { "Track", "Root" },
+                    textFormats = new[] { "Number", "Percent" }
+                }, Options);
+            metadata["supportsOmitEmptyLabel"] = template.Parts.Any(p => !p.IsFunctional && p.Name == "Label") && template.Context.ContainsKey("Text");
             if (template.Parts.Any(p => p.Name == "Header")) metadata["headerRequiresTabId"] = true;
             result["controlTemplate"] = metadata;
         }

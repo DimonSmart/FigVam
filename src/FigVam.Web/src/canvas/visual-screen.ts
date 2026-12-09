@@ -609,6 +609,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           if (node.numericPart?.enabled) parts.add(node.numericPart.stateKey);
           if (node.togglePart?.enabled) parts.add(node.togglePart.stateKey);
           if (node.textInputPart?.enabled) parts.add(node.textInputPart.stateKey);
+          if (node.rangePart?.enabled && node.rangePart.kind==='Slider') parts.add(node.rangePart.stateKey);
           if (node.kind === 'Button' && node.buttonState !== undefined && !(node.buttonState & 16)) parts.add(node.id);
           if (node.tabHeader?.enabled) headers.add(node.id);
         }
@@ -635,8 +636,18 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           getDemo: previewMode ? displayDemo : undefined,
           setDemo: (id, value) => { if (acceptsInteraction()) setDraft(id, value); },
           getEditorDemo:(id,fallback,password)=>{
+            if(password){
+              // Authored values are document data. Deliver them only to the native
+              // editor, never to the template context or projected render nodes.
+              const source=model.sourceNodes.find(n=>n.id===id);
+              const author=source?.properties.value;
+              const initial=author?.type==='string'&&author.value.length===fallback.length?author.value:fallback;
+              if(!previewMode)return initial;
+              const draft=inputValues.get(id);
+              if(typeof draft==='string')return draft;
+              return localPasswordValues.get(id)??(playback&&Object.hasOwn(playback.values,id)?fallback:initial);
+            }
             if(!previewMode)return fallback;
-            if(password){const draft=inputValues.get(id);return typeof draft==='string'?draft:localPasswordValues.get(id)??fallback;}
             if(playback?.redactedValueIds.includes(id))return fallback;
             return String(displayDemo(id,fallback)??'');
           },
@@ -649,7 +660,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
             const part=model.orderedNodes.find(n=>n.numericPart?.stateKey===id)?.numericPart;
             const toggle=model.orderedNodes.find(n=>n.togglePart?.stateKey===id)?.togglePart;
             const editor=model.orderedNodes.find(n=>n.textInputPart?.stateKey===id)?.textInputPart;
-            if((previous&7)!==(state&7))setVisualState(part?.controlId??toggle?.controlId??editor?.controlId??id,part?.role??editor?.role??'ClickSurface',state);
+            const range=model.orderedNodes.find(n=>n.rangePart?.stateKey===id)?.rangePart;
+            if((previous&7)!==(state&7))setVisualState(part?.controlId??toggle?.controlId??editor?.controlId??range?.controlId??id,part?.role??editor?.role??(range?'SliderSurface':'ClickSurface'),state);
             renderActive();},
           setTab:(id,tab)=>{
             if(!acceptsInteraction())return;
@@ -866,13 +878,13 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const confirmed=new Map(result.partStates.map(p=>[visualKey(p.nodeId,p.role??'ClickSurface',p.tabId),
       (p.state.includes('Hover')?1:0)|(p.state.includes('Pressed')?2:0)|(p.state.includes('Focused')?4:0)]));
     for(const node of activePreviewNodes) {
-      const part=node.numericPart,header=node.tabHeader,toggle=node.togglePart,editor=node.textInputPart;
-      if(!part&&!header&&!toggle&&!editor&&node.kind!=='Button')continue;
-      const owner=part?.controlId??header?.controlId??toggle?.controlId??editor?.controlId??node.id;
-      const key=visualKey(owner,part?.role??editor?.role??(header?'Header':'ClickSurface'),header?.tabId);
+      const part=node.numericPart,header=node.tabHeader,toggle=node.togglePart,editor=node.textInputPart,range=node.rangePart?.kind==='Slider'?node.rangePart:undefined;
+      if(!part&&!header&&!toggle&&!editor&&!range&&node.kind!=='Button')continue;
+      const owner=part?.controlId??header?.controlId??toggle?.controlId??editor?.controlId??range?.controlId??node.id;
+      const key=visualKey(owner,part?.role??editor?.role??(header?'Header':range?'SliderSurface':'ClickSurface'),header?.tabId);
       if(pendingVisual.has(key))continue;
       const target=header?headerStates:controlPartStates;
-      const id=part?.stateKey??toggle?.stateKey??editor?.stateKey??node.id;
+      const id=part?.stateKey??toggle?.stateKey??editor?.stateKey??range?.stateKey??node.id;
       const flags=(confirmed.get(key)??0)|((target.get(id)??0)&32);
       if(flags)target.set(id,flags);else target.delete(id);
     }

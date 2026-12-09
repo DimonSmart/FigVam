@@ -321,7 +321,7 @@ public static class PreviewTreeProjection
             var effective = Effective(source) with { Id = id };
             var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == source.Kind);
             var occurrence = TogglePartOccurrence.Create(effective, profile, toggleValues?.GetValueOrDefault(id));
-            if (source.Kind == "RadioButton" && occurrence.Checked && !selectedRadioGroups.Add(occurrence.Group))
+            if (source.Kind == "RadioButton" && occurrence.Checked && !selectedRadioGroups.Add(occurrence.Group) && toggleValues?.GetValueOrDefault(id) != "true")
                 occurrence = occurrence with { Checked = false };
             var stateKey = DefaultNumericTemplate.StableId(id, "toggle:surface");
             var requested = semanticPartStates?.LastOrDefault(s => s.NodeId == id &&

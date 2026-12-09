@@ -58,7 +58,8 @@ public sealed record StructureItem(Guid Id, string Type,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ControlVisualState? ButtonState = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ButtonUsesNativeState = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TogglePartOccurrence? TogglePart = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TextInputPartOccurrence? TextInputPart = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TextInputPartOccurrence? TextInputPart = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RangePartOccurrence? RangePart = null);
 public sealed record StructureResponse(Guid DocumentId, long Revision, IReadOnlyList<StructureItem> Items,
     int Offset, int Limit, int Total);
 public sealed record StructureQueryResult(string Code, StructureResponse? Response = null);
@@ -247,7 +248,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                     TabControl: tab is null ? null : tab with { Tabs = Array.AsReadOnly(tab.Tabs.ToArray()) }, TabHeader: node.TabHeader,
                     TemplateVisual: node.TemplateVisual ? true : null, TabHeaderPanel: node.TabHeaderPanel ? true : null,
                     ControlTemplate: node.ControlTemplate, NumericPart: node.NumericPart,
-                    NumericTemplateOwner: node.NumericTemplateOwner ? true : null, ButtonState: node.ButtonState, ButtonUsesNativeState: node.ButtonUsesNativeState, TogglePart: node.TogglePart, TextInputPart: node.TextInputPart);
+                    NumericTemplateOwner: node.NumericTemplateOwner ? true : null, ButtonState: node.ButtonState, ButtonUsesNativeState: node.ButtonUsesNativeState, TogglePart: node.TogglePart, TextInputPart: node.TextInputPart,
+                    RangePart: node.RangePart ?? (node.RangeOwner is { Kind: "ProgressBar" } progress ? progress : null));
             }
             return new ScreenLayoutRow(box with
             {

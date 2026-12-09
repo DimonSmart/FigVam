@@ -95,6 +95,8 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
             if (session.Selection.ScreenId != screenId && !session.Overlays.Contains(screenId))
                 return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
             textValues = session.TextInputValues();
+            // Include scenario-driven values, including noninteractive ProgressBar.
+            numbers = session.NumericValues().ToDictionary(p => p.Key, p => p.Value);
             toggles = session.ToggleValues().ToDictionary(p => p.Key, p => p.Value);
         }
         var result = await queries.ReadScreenLayoutAsync(documentId,

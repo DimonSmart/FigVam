@@ -13877,9 +13877,12 @@ export interface components {
         };
         ControlTemplateMetadata: {
             controlKind: string;
+            geometryBindings?: components["schemas"]["NormalizedGeometryBinding"][];
+            omitEmptyLabel?: boolean;
             roles: {
                 [key: string]: string;
             };
+            textBindings?: components["schemas"]["RangeTextBinding"][];
         };
         ControlTemplateUse: {
             assignment: components["schemas"]["ControlTemplateAssignment"];
@@ -15078,6 +15081,17 @@ export interface components {
             semanticKey: null | string;
             tabControl?: null | components["schemas"]["TabControlDefinition"];
         };
+        NormalizedGeometryAxis: number;
+        NormalizedGeometryBinding: {
+            axis: components["schemas"]["NormalizedGeometryAxis"];
+            contextField: string;
+            operation: components["schemas"]["NormalizedGeometryOperation"];
+            /** Format: uuid */
+            referenceNodeId: string;
+            /** Format: uuid */
+            targetNodeId: string;
+        };
+        NormalizedGeometryOperation: number;
         NumericPartOccurrence: {
             canDecrement: boolean;
             canIncrement: boolean;
@@ -15304,6 +15318,40 @@ export interface components {
             /** Format: double */
             width: number | string;
         };
+        RangePartOccurrence: {
+            /** Format: uuid */
+            controlId: string;
+            enabled: boolean;
+            indeterminate: boolean;
+            invalid: boolean;
+            kind: string;
+            /** Format: double */
+            maximum: number | string;
+            /** Format: double */
+            minimum: number | string;
+            native: boolean;
+            /** Format: double */
+            normalizedValue: number | string;
+            orientation: string;
+            /** Format: uuid */
+            referenceId?: null | string;
+            state: components["schemas"]["ControlVisualState"];
+            /** Format: uuid */
+            stateKey: string;
+            /** Format: double */
+            step: number | string;
+            /** Format: uuid */
+            thumbId?: null | string;
+            /** Format: double */
+            value: number | string;
+        };
+        RangeTextBinding: {
+            contextField: string;
+            format: components["schemas"]["RangeTextFormat"];
+            /** Format: uuid */
+            targetNodeId: string;
+        };
+        RangeTextFormat: number;
         ReconnectResponse: {
             code: string;
             events: null | components["schemas"]["CommittedDocumentEvent"][];
@@ -15830,6 +15878,7 @@ export interface components {
             properties?: null | {
                 [key: string]: components["schemas"]["NodePropertyValue"];
             };
+            rangePart?: null | components["schemas"]["RangePartOccurrence"];
             repeater?: null | components["schemas"]["NodeRepeater"];
             resolutionDiagnostics?: null | components["schemas"]["LayoutDiagnostic"][];
             resolvedProperties?: null | {

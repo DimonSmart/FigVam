@@ -498,7 +498,7 @@ export function createVisualNodeEditor({
       nodeId:node.id,config:node.tabControl,documentId:context.documentId,revision:context.revision,request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,
       apply:operations=>editBatch(operations,context.revision!),
     }:undefined;
-    const controlTemplateInspector:ControlTemplateInspectorProps|undefined = node&&['NumericInput','Button','Checkbox','RadioButton','Switch','TextInput'].includes(node.kind)&&context.documentId&&context.revision!==null&&!context.variantId?{
+    const controlTemplateInspector:ControlTemplateInspectorProps|undefined = node&&['NumericInput','Button','Checkbox','RadioButton','Switch','TextInput','Slider','ProgressBar'].includes(node.kind)&&context.documentId&&context.revision!==null&&!context.variantId?{
       nodeId:node.id,kind:node.kind,config:node.controlTemplate,documentId:context.documentId,revision:context.revision,
       contentSlots:(node.kind==='Button'||node.kind==='TextInput')&&model?[...new Set([...model.nodes.values()].filter(child=>child.parentId===context.selection?.id).map(child=>child.properties.controlSlot?.type==='string'&&child.properties.controlSlot.value?child.properties.controlSlot.value:'Content'))]:[],
       request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,
