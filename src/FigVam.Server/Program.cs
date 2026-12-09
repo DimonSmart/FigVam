@@ -109,9 +109,9 @@ builder.Services.AddRateLimiter(options =>
         var actor = context.User.FindFirst("sub")?.Value;
         var read = actor is not null && (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method));
         var identity = actor ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var action = context.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>();
         var preview = actor is not null && !read &&
-            context.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>()?
-                .ControllerTypeInfo.AsType() == typeof(FigVam.Server.Documents.PreviewSessionsController);
+            action?.ControllerTypeInfo.AsType() == typeof(FigVam.Server.Documents.PreviewSessionsController);
         return RateLimitPartition.GetFixedWindowLimiter((Identity: identity, Authenticated: actor is not null, Read: read,
                 Mcp: context.Request.Path.StartsWithSegments("/mcp"), Preview: preview),
             key => new FixedWindowRateLimiterOptions
