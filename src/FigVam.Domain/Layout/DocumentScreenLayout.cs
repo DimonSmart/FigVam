@@ -1,3 +1,4 @@
+using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
 using FigVam.Domain.Tokens;
 

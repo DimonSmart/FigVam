@@ -295,7 +295,8 @@ public static class PreviewTreeProjection
                     var visual = result[child];
                     foreach (var descendant in visual.ChildIds) pending.Push(descendant);
                     result[child] = visual with { TemplateVisual = true, NumericPart = null, NumericTemplateOwner = false,
-                        TabHeader = null, TabHeaderPanel = false, ButtonState = null, ButtonUsesNativeState = null };
+                        TabHeader = null, TabHeaderPanel = false, ButtonState = null, ButtonUsesNativeState = null,
+                        TogglePart = null, ToggleOwner = null };
                 }
             }
 
@@ -356,7 +357,7 @@ public static class PreviewTreeProjection
                             .Where(p => PlacementProperties.Contains(p.Key) && p.Value.DefaultValue is not null)
                             .Select(p => KeyValuePair.Create(p.Key, p.Value.DefaultValue!)))
                         .SetItems(effective.Properties.Where(p => PlacementProperties.Contains(p.Key)));
-                    foreach (var (key, value) in occurrence.Context())
+                    foreach (var (key, value) in occurrence.Context().Where(p => p.Key != "Text"))
                         props = props.SetItem(char.ToLowerInvariant(key[0]) + key[1..], ComponentPropertyBindings.Convert(value)!);
                     if (source.ControlTemplate is null && !expandComponents &&
                         effective.Properties.GetValueOrDefault("designState") is NodeEnumValue legacy)
@@ -553,7 +554,8 @@ public static class PreviewTreeProjection
                 {
                     var visual = result[child];
                     foreach (var descendant in visual.ChildIds) pendingVisual.Push(descendant);
-                    result[child] = visual with { TemplateVisual = true, TabHeader = null, TabHeaderPanel = false, NumericPart = null, NumericTemplateOwner = false };
+                    result[child] = visual with { TemplateVisual = true, TabHeader = null, TabHeaderPanel = false, NumericPart = null, NumericTemplateOwner = false,
+                        TogglePart = null, ToggleOwner = null };
                 }
                 foreach (var part in template.Parts)
                 {
@@ -641,7 +643,8 @@ public static class PreviewTreeProjection
                     {
                         var visual = result[child];
                         foreach (var descendant in visual.ChildIds) pending.Push(descendant);
-                        result[child] = visual with { TemplateVisual = true, TabHeader = null, NumericPart = null, NumericTemplateOwner = false };
+                        result[child] = visual with { TemplateVisual = true, TabHeader = null, NumericPart = null, NumericTemplateOwner = false,
+                            TogglePart = null, ToggleOwner = null };
                     }
                     var header = result[headerId];
                     result[headerId] = header with

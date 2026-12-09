@@ -5,6 +5,31 @@ namespace FigVam.Server.Tests;
 
 public sealed class UniversalControlTemplateTests
 {
+    [Theory]
+    [InlineData("Checkbox", "CheckMark")]
+    [InlineData("RadioButton", "SelectionMark")]
+    [InlineData("Switch", "Thumb")]
+    public void ToggleContractsDistinguishFunctionalAndVisualRoles(string kind, string visual)
+    {
+        var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == kind);
+        Assert.Equal("ClickSurface", contract.PrimaryVisualRole);
+        Assert.True(contract.Parts.Single(p => p.Name == "ClickSurface").IsFunctional);
+        Assert.False(contract.Parts.Single(p => p.Name == visual).IsFunctional);
+        Assert.Empty(ControlTemplateContracts.ActionsForRole(contract, visual));
+        Assert.Contains("Change", ControlTemplateContracts.ActionsForRole(contract, "ClickSurface"));
+        Assert.DoesNotContain("Change", ControlTemplateContracts.ActionsForRole(ControlTemplateContracts.Button, "ClickSurface"));
+        var profile = new VisualNodeProfile();
+        var owner = new NodeStructure(Guid.NewGuid(), kind, []);
+        var occurrence = TogglePartOccurrence.Create(owner, profile, "true");
+        Assert.True(occurrence.Checked);
+        Assert.Equal(ControlVisualState.Selected | ControlVisualState.Hover, occurrence.ResolveState(ControlVisualState.Hover));
+        Assert.Equal(ControlVisualState.Selected | ControlVisualState.Disabled,
+            (occurrence with { Enabled = false }).ResolveState(ControlVisualState.Hover));
+        var standard = DefaultToggleTemplate.Create(Guid.NewGuid(), owner, profile);
+        Assert.Empty(ControlTemplateContracts.ValidateAssignment(contract, standard.Definition, standard.Configuration.Full.Assignment));
+        Assert.Empty(ControlTemplateContracts.ValidateRoles(contract, standard.Definition, standard.Nodes, standard.Definition.ControlTemplate!.Roles));
+    }
+
     [Fact]
     public void FullTemplateRequiresOnlyOneEditorAndAllowsArbitraryButtonShapes()
     {
