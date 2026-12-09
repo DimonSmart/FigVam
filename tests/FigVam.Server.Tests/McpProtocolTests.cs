@@ -83,8 +83,45 @@ public sealed class McpProtocolTests
         } }, true);
         Assert.True(failed.GetProperty("rolledBack").GetBoolean());
         Assert.Equal(1, failed.GetProperty("operationIndex").GetInt32());
+        Assert.Equal("create_screen", failed.GetProperty("command").GetString());
+        Assert.Equal("arguments.pageId", failed.GetProperty("propertyPath").GetString());
+        Assert.NotEmpty(failed.GetProperty("expected").GetString()!);
+        Assert.NotEmpty(failed.GetProperty("actual").GetString()!);
         Assert.Equal(batchRevision + 1, (await Call("get_document")).GetProperty("revision").GetInt64());
         Assert.DoesNotContain((await Call("list_pages")).GetProperty("items").EnumerateArray(), p => p.GetProperty("name").GetString() == "Not committed");
+        async Task<JsonElement> InvalidArguments(string command, object arguments, string path, string expected, string actual, string code = "INVALID_BATCH_ARGUMENTS")
+        {
+            var retryId = Guid.NewGuid();
+            var args = new { commandId = retryId, expectedRevision = batchRevision + 1,
+                operations = new[] { new { id = "invalid", command, arguments } } };
+            var rejection = await Call("execute_batch", args, true);
+            Assert.Equal(code, rejection.GetProperty("code").GetString());
+            Assert.Equal(path, rejection.GetProperty("propertyPath").GetString());
+            Assert.Equal(expected, rejection.GetProperty("expected").GetString());
+            Assert.Equal(actual, rejection.GetProperty("actual").GetString());
+            Assert.Equal(rejection.GetRawText(), (await Call("execute_batch", args, true)).GetRawText());
+            return rejection;
+        }
+        await InvalidArguments("create_screen", new { pageId = Guid.NewGuid(), width = "not-a-number", height = 100 },
+            "arguments.width", "Number", "String");
+        await InvalidArguments("create_screen", new { width = 100, height = 100 },
+            "arguments.pageId", "GUID", "Missing");
+        await InvalidArguments("create_screen", new { pageId = "not-a-guid", width = 100, height = 100 },
+            "arguments.pageId", "GUID", "Invalid GUID format");
+        await InvalidArguments("create_page", new { typo = true }, "arguments.typo", "A declared property", "Unknown property");
+        await InvalidArguments("set_component_slot_content", new { nodeId = batchNode, slotId = Guid.NewGuid(), contentNodeIds = new[] { "bad" } },
+            "arguments.contentNodeIds[0]", "GUID", "Invalid GUID format");
+        await InvalidArguments("create_screen", new { pageId = new Dictionary<string, object> { ["$ref"] = 42 }, width = 100, height = 100 },
+            "arguments.pageId", "Single-property object with a string $ref", "Number");
+        var badField = await Call("execute_batch", new { expectedRevision = batchRevision + 1, operations = new object[]
+        {
+            new { id = "page", command = "create_page", arguments = new { name = "Temporary" } },
+            new { id = "bad", command = "create_screen", arguments = new { pageId = new Dictionary<string, string> { ["$ref"] = "page.nodeId" }, width = 100, height = 100 } }
+        } }, true);
+        Assert.Equal("pageId", badField.GetProperty("expected").GetString());
+        Assert.Equal("Undeclared result field", badField.GetProperty("actual").GetString());
+        Assert.Equal(batchRevision + 1, (await Call("get_document")).GetProperty("revision").GetInt64());
+
         doc = await Call("get_document");
         var commandId = Guid.NewGuid();
         var page = await Call("create_page", new { commandId, name = "Login Prototype" });
@@ -110,6 +147,28 @@ public sealed class McpProtocolTests
         Assert.Equal("Sign in", (await Call("get_screen", new { screenId })).GetProperty("items")[0].GetProperty("name").GetString());
         await Call("rename_screen", new { screenId, name = "Login" });
         await Call("resize_screen", new { screenId, width = 810, height = 610 });
+        var iconCatalog = await Call("list_icons", new { search = "circle", limit = 100 });
+        Assert.Contains(iconCatalog.GetProperty("items").EnumerateArray(), n => n.GetString() == "circle");
+        var icon = await Call("create_node", new { parentId = screenId, kind = "Icon", properties = new { iconName = "circle" } });
+        var iconRevision = icon.GetProperty("revision").GetInt64();
+        var unknownIcon = await Call("set_node_properties", new { nodeId = icon.GetProperty("nodeId").GetGuid(),
+            properties = new { iconName = "not-a-real-lucide-icon" } }, true);
+        Assert.Equal("ICON_NOT_FOUND", unknownIcon.GetProperty("code").GetString());
+        Assert.Equal("iconName", unknownIcon.GetProperty("propertyPath").GetString());
+        Assert.Equal(iconRevision, (await Call("get_document")).GetProperty("revision").GetInt64());
+        var invalidIconBatch = await Call("execute_batch", new { expectedRevision = iconRevision, operations = new[] {
+            new { id = "icon", command = "create_node", arguments = new { parentId = screenId, kind = "Icon", properties = new { iconName = "not-a-real-lucide-icon" } } }
+        } }, true);
+        Assert.Equal("ICON_NOT_FOUND", invalidIconBatch.GetProperty("code").GetString());
+        Assert.True(invalidIconBatch.GetProperty("rolledBack").GetBoolean());
+        var commands = await Call("list_commands", new { limit = 100 });
+        foreach (var item in commands.GetProperty("items").EnumerateArray().Where(x => x.GetProperty("supportsStandalone").GetBoolean()))
+        {
+            var name = item.GetProperty("name").GetString()!;
+            var schema = (await Call("get_command_schema", new { command = name })).GetProperty("standaloneInputSchema");
+            var published = tools.Single(t => t.Name == name).JsonSchema;
+            Assert.True(JsonElement.DeepEquals(schema, published), name);
+        }
         // Discover the exact MCP input shape, then use it to create and edit a real shadow.
         var numericSchema = await Call("get_node_schema", new { kind = "NumericInput" });
         Assert.Contains(numericSchema.GetProperty("controlTemplate").GetProperty("parts").EnumerateArray(),
@@ -204,7 +263,7 @@ public sealed class McpProtocolTests
         var variantBatch = await Call("execute_batch", new { expectedRevision = variantRevision, operations = new object[]
         {
             new { id = "variant", command = "create_screen_variant", arguments = new { screenId, variantId, name = "Visual editing" } },
-            new { id = "size", command = "set_screen_variant_properties", arguments = new { screenId, variantId, nodeId, properties = new { width = 180, height = 60 } } },
+            new { id = "size", command = "set_screen_variant_properties", arguments = new { screenId, variantId = new Dictionary<string,string> { ["$ref"] = "variant.variantId" }, nodeId, properties = new { width = 180, height = 60 } } },
             new { id = "reset", command = "remove_screen_variant_override", arguments = new { screenId, variantId, nodeId, property = "height" } }
         } });
         Assert.Equal(variantRevision + 1, variantBatch.GetProperty("revision").GetInt64());
@@ -233,13 +292,15 @@ public sealed class McpProtocolTests
         Assert.Equal(colorTokenId, storedProperties.GetProperty("backgroundColor").GetProperty("tokenId").GetGuid());
         var tree = (await Call("get_screen_tree", new { screenId, depth = 10, includeProperties = true })).GetProperty("items");
         Assert.Equal(storedProperties.GetRawText(), tree.EnumerateArray().Single(p => p.GetProperty("id").GetGuid() == nodeId).GetProperty("properties").GetRawText());
-        var oldTree = (await Call("get_screen_tree", new { screenId })).GetProperty("items")[0];
+        var oldTree = (await Call("get_screen_tree", new { screenId })).GetProperty("items")
+            .EnumerateArray().Single(p => p.GetProperty("id").GetGuid() == nodeId);
         Assert.False(oldTree.TryGetProperty("properties", out _));
         var resolved = (await Call("get_node", new { nodeId, includeResolvedProperties = true, theme = "Dark" })).GetProperty("items")[0];
         Assert.Equal(colorTokenId, resolved.GetProperty("properties").GetProperty("backgroundColor").GetProperty("tokenId").GetGuid());
         Assert.Equal(96, resolved.GetProperty("resolvedProperties").GetProperty("backgroundColor").GetProperty("red").GetInt32());
         Assert.Equal(6, resolved.GetProperty("resolvedProperties").GetProperty("cornerRadius").GetProperty("value").GetDouble());
-        var resolvedTree = (await Call("get_screen_tree", new { screenId, includeResolvedProperties = true, theme = "Dark" })).GetProperty("items")[0];
+        var resolvedTree = (await Call("get_screen_tree", new { screenId, includeResolvedProperties = true, theme = "Dark" })).GetProperty("items")
+            .EnumerateArray().Single(p => p.GetProperty("id").GetGuid() == nodeId);
         Assert.False(resolvedTree.TryGetProperty("properties", out _));
         Assert.Equal(resolved.GetProperty("resolvedProperties").GetRawText(), resolvedTree.GetProperty("resolvedProperties").GetRawText());
 
@@ -301,6 +362,11 @@ public sealed class McpProtocolTests
         var actions = new[] { new { type = "navigate", screenId = target } };
         var scenario = await Call("create_scenario", new { screenId, nodeId, @event = "Click", actions });
         var scenarioId = scenario.GetProperty("scenarioId").GetGuid();
+        var capabilities = await Call("get_scenario_capabilities", new { revision = scenario.GetProperty("revision").GetInt64(), nodeId, targetId = target });
+        Assert.Contains(capabilities.GetProperty("events").EnumerateArray(), e => e.GetString() == "Click");
+        Assert.Contains(capabilities.GetProperty("actions").EnumerateArray(), a => a.GetString() == "navigate");
+        var datasets = await Call("list_datasets");
+        Assert.Equal(0, datasets.GetProperty("total").GetInt32());
         var updatedScenario = await Call("update_scenario", new { scenarioId, screenId, nodeId, @event = "Click", actions, expectedRevision = scenario.GetProperty("revision").GetInt64() });
         await Call("list_scenarios", new { screenId });
         var previewCheckbox = (await Call("create_node", new { parentId = screenId, kind = "Checkbox",
@@ -326,6 +392,7 @@ public sealed class McpProtocolTests
         }
         var unavailable = await Call("simulate_preview", new { screenId, includeImage = true, events = new[] { new { nodeId, @event = "Click" } } }, true);
         Assert.Equal("Completed", unavailable.GetProperty("simulationStatus").GetString());
+        Assert.Equal("Completed", unavailable.GetProperty("status").GetString());
         Assert.Equal(target, unavailable.GetProperty("activeScreenId").GetGuid());
         Assert.Equal("Failed", unavailable.GetProperty("render").GetProperty("status").GetString());
         Assert.Equal("RENDER_UNAVAILABLE", unavailable.GetProperty("render").GetProperty("code").GetString());

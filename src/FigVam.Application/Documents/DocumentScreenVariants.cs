@@ -46,7 +46,12 @@ internal sealed partial class DocumentCommandOperations
             else
             {
                 if (variant is null) return new(Result("SCREEN_VARIANT_NOT_FOUND"), null);
-                if (!state.Document.Nodes.Any(n => n.Id == nodeId)) return new(Result("NODE_NOT_FOUND"), null);
+                var target = state.Document.Nodes.FirstOrDefault(n => n.Id == nodeId);
+                if (target is null) return new(Result("NODE_NOT_FOUND"), null);
+                if (ProfileFor(state.Document) is VisualNodeProfile iconProfile &&
+                    iconProfile.IsUnknownIcon(target.Kind, "iconName",
+                        properties?.GetValueOrDefault("iconName") ?? (property == "iconName" ? value : null)))
+                    return new(UnknownIcon(Result("INVALID_PROPERTY_VALUE", explanation: "Unknown Lucide icon; use list_icons.")), null);
                 if (operation == "SET_SCREEN_VARIANT_PROPERTIES")
                 {
                     if (properties is null || properties.Count is < 1 or > 100 ||

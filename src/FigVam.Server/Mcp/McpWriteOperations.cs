@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FigVam.Application.Documents;
 using FigVam.Domain.Documents;
+using FigVam.Domain.Components;
 using FigVam.Domain.Preview;
 using FigVam.Domain.Tokens;
 
@@ -8,7 +9,7 @@ namespace FigVam.Server.Mcp;
 
 internal sealed record McpWriteOutcome(string Code, Guid CommandId, long? Revision = null,
     string? Message = null, string? Property = null, string? Expected = null, string? Actual = null,
-    IReadOnlyDictionary<string, Guid>? ReferenceIds = null, TokenUsagesResponse? TokenUsages = null)
+    IReadOnlyDictionary<string, Guid>? ReferenceIds = null, TokenUsagesResponse? TokenUsages = null, string? PropertyPath = null)
 {
     public bool Accepted => Code == "ACCEPTED";
 }
@@ -29,7 +30,7 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
             var message = result.Explanation ?? "The command was rejected.";
             if (result.PropertyPath is { } path) message = $"Property '{path}': {message}";
             return Error(result.Code, message, result.CommandId, result.Revision,
-                result.PropertyPath ?? result.Property, result.Expected, result.Actual);
+                result.PropertyPath ?? result.Property, result.Expected, result.Actual) with { PropertyPath = result.PropertyPath ?? result.Property };
         }
         var references = new Dictionary<string, Guid>();
         if (result.PageId is { } page) references["pageId"] = page;
@@ -51,7 +52,7 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
             var result = await action(id);
             return format is null ? Result(result, affected) : await format(result);
         }
-        catch (McpContractException e) { return Error(e.Code, e.Message, id, property: e.Property, expected: e.Expected, actual: e.Actual); }
+        catch (McpContractException e) { return Error(e.Code, e.Message, id, property: e.Property, expected: e.Expected, actual: e.Actual) with { PropertyPath = e.Property }; }
     }
 
     private async Task<DocumentState> State(CancellationToken ct)
@@ -119,7 +120,14 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
         });
 
     public Task<McpWriteOutcome> CreateScreenVariant(Guid screenId, Guid variantId, string name, Guid? commandId = null, CancellationToken ct = default) =>
-        Run(commandId, id => handler.HandleAsync(new AddScreenVariantCommand(DocumentId, id, screenId, variantId, name), Actor, ct));
+        Run(commandId, id => handler.HandleAsync(new AddScreenVariantCommand(DocumentId, id, screenId, variantId, name), Actor, ct),
+            format: result =>
+            {
+                var outcome = Result(result);
+                if (result.Accepted && result.AffectedIds is { Count: > 1 } ids)
+                    outcome = outcome with { ReferenceIds = new Dictionary<string, Guid> { ["screenId"] = ids[0], ["variantId"] = ids[1] } };
+                return Task.FromResult(outcome);
+            });
 
     public Task<McpWriteOutcome> SetScreenVariantProperties(Guid screenId, Guid variantId, Guid nodeId, Dictionary<string, JsonElement> properties, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Run(commandId, async id =>
@@ -143,15 +151,16 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
     public Task<McpWriteOutcome> DeleteNode(Guid nodeId, Guid? commandId = null, CancellationToken ct = default) =>
         Run(commandId, id => handler.HandleAsync(new DeleteNodeCommand(DocumentId, id, nodeId), Actor, ct));
 
-    private static T EnumName<T>(string name) where T : struct, Enum =>
+    private static T EnumName<T>(string name, string property) where T : struct, Enum =>
         Enum.GetNames<T>().Contains(name, StringComparer.Ordinal) ? Enum.Parse<T>(name) :
-            throw new McpContractException("INVALID_ENUM", "Expected one of: " + string.Join(", ", Enum.GetNames<T>()));
+            throw new McpContractException("INVALID_ENUM", "Expected one of: " + string.Join(", ", Enum.GetNames<T>()),
+                property, string.Join(", ", Enum.GetNames<T>()), "Unsupported enum value");
 
     public Task<McpWriteOutcome> CreateToken(string name, string type, JsonElement light, JsonElement dark, string? category = null, Guid? commandId = null, Guid? tokenId = null, CancellationToken ct = default) =>
         Run(commandId, id =>
         {
-            var tokenType = EnumName<TokenType>(type);
-            var tokenCategory = category is null ? (TokenCategory?)null : EnumName<TokenCategory>(category);
+            var tokenType = EnumName<TokenType>(type, "type");
+            var tokenCategory = category is null ? (TokenCategory?)null : EnumName<TokenCategory>(category, "category");
             // Preserve the historical compact Spacing shortcut. A canonical expression
             // copied from a legacy Spacing token must instead retain its original type.
             if (tokenType == TokenType.Spacing && tokenCategory is null &&
@@ -175,7 +184,7 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
             var state = await State(ct);
             var token = state.Document.Tokens.FirstOrDefault(t => t.Id == tokenId) ??
                 throw new McpContractException("TOKEN_NOT_FOUND", "Token not found.");
-            return await handler.HandleAsync(new SetTokenValueCommand(DocumentId, id, tokenId, EnumName<TokenTheme>(theme),
+            return await handler.HandleAsync(new SetTokenValueCommand(DocumentId, id, tokenId, EnumName<TokenTheme>(theme, "theme"),
                 McpPropertyAdapter.Token(token.Type, value)), Actor, ct);
         }, "tokenId");
 
@@ -192,17 +201,13 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
                 return new McpWriteOutcome(result.Code, result.CommandId, revision, result.Explanation, TokenUsages: response);
             });
 
-    private static PreviewScenario Scenario(Guid id, Guid screenId, Guid nodeId, string @event, McpWriteTools.ScenarioAction[] actions)
-    {
-        var mapped = actions.Select<McpWriteTools.ScenarioAction, PreviewAction>(a => a.Type == "navigate" ? new Navigate(a.ScreenId) :
-            throw new McpContractException("INVALID_SCENARIO", "Supported action: navigate.")).ToArray();
-        return new(id, screenId, nodeId, EnumName<PreviewEvent>(@event), mapped);
-    }
+    private static PreviewScenario Scenario(Guid id, Guid screenId, Guid nodeId, string @event, PreviewAction[] actions)
+        => new(id, screenId, nodeId, EnumName<PreviewEvent>(@event, "event"), actions);
 
-    public Task<McpWriteOutcome> CreateScenario(Guid screenId, Guid nodeId, string @event, McpWriteTools.ScenarioAction[] actions, long? expectedRevision = null, Guid? commandId = null, Guid? scenarioId = null, CancellationToken ct = default) =>
+    public Task<McpWriteOutcome> CreateScenario(Guid screenId, Guid nodeId, string @event, PreviewAction[] actions, long? expectedRevision = null, Guid? commandId = null, Guid? scenarioId = null, CancellationToken ct = default) =>
         Run(commandId, id => handler.HandleAsync(new CreateScenarioCommand(DocumentId, id, Scenario(scenarioId ?? Guid.NewGuid(), screenId, nodeId, @event, actions), expectedRevision), Actor, ct), "scenarioId");
 
-    public Task<McpWriteOutcome> UpdateScenario(Guid scenarioId, Guid screenId, Guid nodeId, string @event, McpWriteTools.ScenarioAction[] actions, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+    public Task<McpWriteOutcome> UpdateScenario(Guid scenarioId, Guid screenId, Guid nodeId, string @event, PreviewAction[] actions, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Run(commandId, id => handler.HandleAsync(new UpdateScenarioCommand(DocumentId, id, Scenario(scenarioId, screenId, nodeId, @event, actions), expectedRevision), Actor, ct), "scenarioId");
 
     public Task<McpWriteOutcome> DeleteScenario(Guid scenarioId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
@@ -210,4 +215,40 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
 
     public Task<McpWriteOutcome> SaveVersion(string name, Guid? commandId = null, CancellationToken ct = default) =>
         Run(commandId, id => handler.HandleAsync(new SaveDocumentCommand(DocumentId, id, name), Actor, ct));
+
+    public Task<McpWriteOutcome> CreateComponentInstance(Guid componentId, Guid parentId, int position, Guid? nodeId = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new InsertComponentInstanceCommand(DocumentId, id, nodeId ?? Guid.NewGuid(), componentId, parentId, position), Actor, ct));
+
+    public Task<McpWriteOutcome> SetInstanceParameter(Guid nodeId, Guid parameterId, ComponentValue value, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new SetComponentParameterOverrideCommand(DocumentId, id, nodeId, parameterId, value), Actor, ct));
+
+    public Task<McpWriteOutcome> ResetInstanceParameter(Guid nodeId, Guid parameterId, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new RemoveComponentParameterOverrideCommand(DocumentId, id, nodeId, parameterId), Actor, ct));
+
+    public Task<McpWriteOutcome> SetInstanceVariant(Guid nodeId, Guid? variantId, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new SetComponentInstanceVariantCommand(DocumentId, id, nodeId, variantId), Actor, ct));
+
+    public Task<McpWriteOutcome> SetComponentSlotContent(Guid nodeId, Guid slotId, Guid[] contentNodeIds, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new SetComponentSlotContentCommand(DocumentId, id, nodeId, slotId, contentNodeIds), Actor, ct));
+
+    public Task<McpWriteOutcome> DetachComponentInstance(Guid nodeId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new DetachComponentInstanceCommand(DocumentId, id, nodeId, expectedRevision), Actor, ct));
+
+    public Task<McpWriteOutcome> CreateDataset(string name, string fixtureJson, Guid? datasetId = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new AddDatasetCommand(DocumentId, id, datasetId ?? Guid.NewGuid(), name, fixtureJson), Actor, ct), "datasetId");
+
+    public Task<McpWriteOutcome> ReplaceDatasetFixture(Guid datasetId, string fixtureJson, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new ReplaceDatasetFixtureCommand(DocumentId, id, datasetId, expectedRevision, fixtureJson), Actor, ct), "datasetId");
+
+    public Task<McpWriteOutcome> DeleteDataset(Guid datasetId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new DeleteDatasetCommand(DocumentId, id, datasetId, expectedRevision), Actor, ct), "datasetId");
+
+    public Task<McpWriteOutcome> CreateDatasetFromCsv(string name, string csv, Guid? datasetId = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new AddCsvDatasetCommand(DocumentId, id, datasetId ?? Guid.NewGuid(), name, csv), Actor, ct), "datasetId");
+
+    public Task<McpWriteOutcome> ReplaceDatasetFixtureFromCsv(Guid datasetId, string csv, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new ReplaceDatasetFixtureFromCsvCommand(DocumentId, id, datasetId, expectedRevision, csv), Actor, ct), "datasetId");
+
+    public Task<McpWriteOutcome> SetRepeater(Guid nodeId, NodeRepeater? repeater, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new SetNodeRepeaterCommand(DocumentId, id, nodeId, expectedRevision, repeater), Actor, ct));
 }

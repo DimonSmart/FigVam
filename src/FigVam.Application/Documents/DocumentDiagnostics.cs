@@ -123,6 +123,13 @@ public sealed class DocumentDiagnostics(IDocumentAuthorization authorization, ID
     {
         PortableUiProfileResolver.Resolve(document.Profile, profile, out var selected);
         return DocumentStructureValidator.Validate(document, profile)
+            .Concat(document.Nodes.Where(n => selected is VisualNodeProfile visual &&
+                visual.IsUnknownIcon(n.Kind, "iconName", n.Properties.GetValueOrDefault("iconName")))
+                .Select(n => new StructureError("UNKNOWN_ICON_NAME", n.Id, null, "Icon is not in the installed Lucide catalog.", "iconName")))
+            .Concat(document.Screens.SelectMany(s => s.Variants).SelectMany(v => v.Overrides
+                .Where(o => selected is VisualNodeProfile visual &&
+                    visual.IsUnknownIcon(document.Nodes.FirstOrDefault(n => n.Id == o.NodeId)?.Kind ?? "", o.Property, o.Value))
+                .Select(o => new StructureError("UNKNOWN_ICON_NAME", v.Id, o.NodeId, "Variant icon is not in the installed Lucide catalog.", "iconName"))))
             .Concat(document.Nodes.Where(n => selected is not null && n.DataBindings is not null).SelectMany(node => node.DataBindings.Select(pair =>
                 (pair.Key, Binding: pair.Value, Result: NodeDataBindingEvaluator.Evaluate(document, node, pair.Key, pair.Value, selected!)))
                 .Where(item => item.Result.Diagnostic is not null)

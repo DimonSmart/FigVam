@@ -16,10 +16,11 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
     PreviewSessionStore sessions, IDocumentStateReader reader, INodeProfile profile, HeadlessPreviewCapture capture)
 {
     [McpServerTool(Name = "simulate_preview", ReadOnly = true),
-     Description("Apply up to 128 events per request on an isolated Preview session. The response includes sessionId and sessionVersion. Continue with sessionId, sessionVersion and a fresh operationId; reuse the same operationId and version for retries. Split sets the temporary ratio of a split Frame (value from 0 to 1). Click, Change and Submit target controls; optional role ClickSurface, Increment, Decrement, ValueEditor or Header addresses functional parts (Header requires tabId). Hover, Pressed, Focused, Default or SetState set transient part states without actions. Omit role for Button (equivalent to ClickSurface). SetState takes a comma-separated flag list in value. Empty events discovers functional parts. Returns trace, values, availability and diagnostics. includeImage renders the final state. Does not modify the document; password values are not returned.")]
+     Description("Apply up to 128 events per request on an isolated Preview session. The response includes sessionId and sessionVersion. On a new session, optionally select variantId and datasetId. Continue with sessionId, sessionVersion and a fresh operationId; reuse the same operationId and version for retries. Split sets the temporary ratio of a split Frame (value from 0 to 1). Click, Change and Submit target controls; optional role ClickSurface, Increment, Decrement, ValueEditor or Header addresses functional parts (Header requires tabId). Hover, Pressed, Focused, Default or SetState set transient part states without actions. Omit role for Button (equivalent to ClickSurface). SetState takes a comma-separated flag list in value. Empty events discovers functional parts. Returns trace, values, availability and diagnostics. includeImage renders the final state. Does not modify the document; password values are not returned.")]
     public async Task<CallToolResult> SimulatePreview(Guid screenId, IReadOnlyList<McpPreviewEvent> events,
         string theme = "Light", bool includeImage = false, long? revision = null, CancellationToken ct = default,
-        Guid? sessionId = null, long? sessionVersion = null, Guid? operationId = null)
+        Guid? sessionId = null, long? sessionVersion = null, Guid? operationId = null,
+        Guid? variantId = null, Guid? datasetId = null)
     {
         if (theme is not ("Light" or "Dark")) return McpReadTools.Result("INVALID_THEME", null);
         if (events is null || events.Count > 128 ||
@@ -34,6 +35,8 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         PreviewSessionStoreResult opened;
         if (sessionId is Guid existing)
         {
+            if (variantId is not null || datasetId is not null)
+                return McpReadTools.Result("PREVIEW_SESSION_CONTEXT_CONFLICT", null);
             if (events.Count > 0 && (sessionVersion is null || operationId is null))
                 return McpReadTools.Result("PREVIEW_VERSION_AND_OPERATION_REQUIRED", null);
             opened = await sessions.GetAsync(grant.DocumentId, existing, owner, ct);
@@ -44,7 +47,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             if (screen.Response is null) return McpReadTools.Result(screen.Code, null);
             var dimensions = screen.Response.Items.Single().Dimensions!;
             opened = await sessions.StartAsync(grant.DocumentId, screen.Response.Revision,
-                new(screenId, null, null, Enum.Parse<TokenTheme>(theme), new(dimensions.Width, dimensions.Height)), owner, ct);
+                new(screenId, variantId, datasetId, Enum.Parse<TokenTheme>(theme), new(dimensions.Width, dimensions.Height)), owner, ct);
         }
         if (opened.State is not { } snapshot)
             return McpReadTools.Result(opened.Code, null);
@@ -126,7 +129,6 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             image = await capture.CaptureAsync(grant, pinned, session, values, ct, new(PartStates: partStates.Values.ToArray()));
             if (image.Png is null)
             {
-                failed = true;
                 diagnostics.Add(new { code = image.Code, message = RenderMessage(image.Code) });
             }
         }
@@ -147,7 +149,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             return new CallToolResult { StructuredContent = result.StructuredContent,
                 Content = [ImageContentBlock.FromBytes(png, "image/png"), .. result.Content] };
         return new CallToolResult { StructuredContent = result.StructuredContent, Content = result.Content,
-            IsError = failed || result.IsError == true };
+            IsError = image is { Png: null } || result.IsError == true };
     }
 
     private static object DescribePart(NodeStructure node, IEnumerable<ControlPartStateOverride> states)

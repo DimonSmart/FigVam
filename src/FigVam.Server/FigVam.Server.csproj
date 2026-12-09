@@ -48,7 +48,7 @@
   <Target Name="CollectFigVamFrontend" BeforeTargets="AssignTargetPaths"
           DependsOnTargets="BuildFigVamFrontend" Condition="'$(DesignTimeBuild)' != 'true'">
     <ItemGroup>
-      <_FigVamBundle Include="$(FigVamWebRoot)dist/*.js;$(FigVamWebRoot)dist/render.html" />
+      <_FigVamBundle Include="$(FigVamWebRoot)dist/*.js;$(FigVamWebRoot)dist/render.html;$(FigVamWebRoot)dist/lucide-icon-names.json" />
       <!-- Batch explicitly on the source item so metadata is not evaluated
            against unrelated Content/None items in the server project. -->
       <None Include="%(_FigVamBundle.Identity)">

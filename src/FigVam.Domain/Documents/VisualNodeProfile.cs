@@ -15,6 +15,19 @@ public sealed record NodeKindDefinition(string Kind, NodeSemanticRole SemanticRo
 
 public sealed class VisualNodeProfile : INodeProfile
 {
+    // Null is used by portable consumers without an installed renderer. Persisted
+    // names remain syntactically valid; membership is checked on new mutations.
+    public VisualNodeProfile(IEnumerable<string>? iconNames = null)
+    {
+        IconNames = iconNames?.ToFrozenSet(StringComparer.Ordinal);
+    }
+
+    public IReadOnlySet<string>? IconNames { get; }
+
+    public bool IsUnknownIcon(string kind, string property, NodePropertyValue? value) =>
+        kind == "Icon" && property == "iconName" && value is NodeStringValue name &&
+        IconNames is not null && !IconNames.Contains(name.Value);
+
     private static readonly FrozenDictionary<Type, string> Actions = new Dictionary<Type, string>
     {
         [typeof(Navigate)] = "navigate",
@@ -518,7 +531,7 @@ public sealed class VisualNodeProfile : INodeProfile
             ? null : GridTrackDefinitions.FormatError
     };
     private const string GridSpanFormat = "Grid span must be an integer from 1 to 128.";
-    private const string GridIndexFormat = "Grid coordinate must be an integer (0 = automatic).";
+    private const string GridIndexFormat = "Grid coordinate must be an integer from 0 to 128: 0 = automatic, 1 = first track, 2 = second track, etc. Example for the last row of a 3x3 grid: gridRow=3, gridColumn=1, gridColumnSpan=3.";
     private static NodePropertyDefinition GridSpan() => Number(1, 1, GridTrackDefinitions.MaxTracks) with
     {
         DiscoveryHint = GridSpanFormat,

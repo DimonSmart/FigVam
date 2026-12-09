@@ -794,6 +794,8 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var node = DocumentStructureEditor.FindNode(state.Document, command.NodeId);
             if (node is null) return new(Result("NODE_NOT_FOUND", explanation: "The target node does not exist."), null);
+            if (ProfileFor(state.Document) is VisualNodeProfile iconProfile && iconProfile.IsUnknownIcon(node.Kind, command.Property, command.Value))
+                return new(UnknownIcon(Result("INVALID_PROPERTY_VALUE", explanation: "Unknown Lucide icon; use list_icons.")), null);
             if (NodePropertyValidator.Validate(ProfileFor(state.Document), node.Kind, command.Property, command.Value) is { } error)
                 return new(Result(error.Code, explanation: error.Reason), null);
             var next = new DocumentState(DocumentStructureEditor.SetNodeProperty(state.Document, node.Id, command.Property, command.Value),
@@ -840,6 +842,8 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
                 return new(Result("INVALID_PROPERTY_VALUE", explanation: "At least one property is required."), null);
 
             var properties = command.Properties.ToImmutableSortedDictionary(StringComparer.Ordinal);
+            if (ProfileFor(document) is VisualNodeProfile iconProfile && iconProfile.IsUnknownIcon(node.Kind, "iconName", properties.GetValueOrDefault("iconName")))
+                return new(UnknownIcon(Result("INVALID_PROPERTY_VALUE", explanation: "Unknown Lucide icon; use list_icons.", property: "iconName")), null);
             var updated = DocumentStructureEditor.SetNodeProperties(document, command.NodeId, properties);
             var local = CanValidateScalarTextEdit(state, node, properties);
             if (!local && DocumentStructureValidator.Validate(updated, profile).FirstOrDefault() is { } invalid)
@@ -863,6 +867,11 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
             properties.All(pair =>
                 (pair is { Key: "text", Value: NodeStringValue } or { Key: "fontSize", Value: NodeNumberValue }) &&
                 NodePropertyValidator.Validate(visual, node.Kind, pair.Key, pair.Value) is null);
+
+    private static CommandResult UnknownIcon(CommandResult result) => result with
+    {
+        Code = "ICON_NOT_FOUND", PropertyPath = "iconName", Expected = "Installed Lucide icon name", Actual = "Unknown icon name"
+    };
 
     private static CommandResult WithReferenceDiagnostic(CommandResult result, StructureError error,
         IReadOnlyDictionary<string, NodePropertyValue>? properties)
@@ -1175,6 +1184,8 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
             var properties = command.Properties is { Count: > 0 }
                 ? command.Properties.ToImmutableSortedDictionary(StringComparer.Ordinal) : null;
             if (command.Name is not null && !NodeMetadataValidator.IsValidName(command.Name)) return new(Result("INVALID_NODE_METADATA"), null);
+            if (nodeProfile is VisualNodeProfile iconProfile && iconProfile.IsUnknownIcon(command.Kind, "iconName", properties?.GetValueOrDefault("iconName")))
+                return new(UnknownIcon(Result("INVALID_PROPERTY_VALUE", diagnostic: new StructureError("INVALID_PROPERTY_VALUE", command.NodeId, null, "Unknown Lucide icon; use list_icons.", "iconName"))), null);
             var updated = DocumentStructureEditor.AddNode(document, command.ParentId, command.NodeId, command.Kind, properties, command.Name);
             if (DocumentStructureValidator.Validate(updated, profile).FirstOrDefault() is { } invalid)
                 return new(WithReferenceDiagnostic(Result(NodePropertyDiagnosticCode(invalid, properties), diagnostic: invalid),

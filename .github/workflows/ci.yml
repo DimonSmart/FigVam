@@ -72,7 +72,17 @@ jobs:
             if ((Get-FileHash $bundle.FullName).Hash -ne (Get-FileHash $target).Hash) { throw "Published asset differs: $($bundle.Name)" }
           }
       - name: Server tests
+        env:
+          FIGVAM_WAVE1_PNG: ${{ runner.temp }}/wave1-storefront.png
         run: dotnet test tests/FigVam.Server.Tests/FigVam.Server.Tests.csproj --no-build --logger "trx;LogFileName=server-tests.trx" --results-directory TestResults
+      - name: Upload Wave 1 storefront PNG
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wave1-storefront
+          path: ${{ runner.temp }}/wave1-storefront.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Upload failure diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
