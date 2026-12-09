@@ -764,7 +764,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
 
     private static McpWriteOutcome Outcome(CommandResult result, string fallback, IReadOnlyDictionary<string, Guid>? references) =>
         new(result.Code, result.CommandId, result.Revision, result.Accepted ? null : result.Explanation ?? fallback,
-            result.Property, ReferenceIds: result.Accepted ? references : null);
+            result.Property, result.Expected, result.Actual, ReferenceIds: result.Accepted ? references : null, PropertyPath: result.PropertyPath ?? result.Property);
 
     private static async Task<McpWriteOutcome> DuplicateTab(BindingContext context, DuplicateTabArguments args, string action, CancellationToken ct)
     {
@@ -864,7 +864,8 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     revision = result.Revision, results = batch.Steps!.Select(WireStep).ToArray() }, Options), false);
             return Respond(JsonSerializer.SerializeToElement(new { status = "REJECTED", commandId = result.CommandId,
                 revision = result.Revision, failedOperation = batch.FailedOperation, operationIndex = batch.OperationIndex,
-                code = result.Code, message = batch.Message, property = batch.Property, rolledBack = true }, Options), true);
+                code = result.Code, message = batch.Message, property = batch.Property, command = batch.Command,
+                propertyPath = batch.PropertyPath, expected = batch.Expected, actual = batch.Actual, rolledBack = true }, Options), true);
         }
         return Respond(JsonSerializer.SerializeToElement(new { status = "REJECTED", commandId = id, revision = result.Revision,
             code = result.Accepted ? "COMMAND_ID_IN_USE" : result.Code, rolledBack = true }), true);
@@ -881,8 +882,11 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         {
             ct.ThrowIfCancellationRequested();
             var operation = operations[index];
-            BatchExecution Fail(string code, string message, string? property = null) =>
-                new(code, new(BatchResultKind.Mcp, FailedOperation: operation?.Id, OperationIndex: index, Message: message, Property: property));
+            BatchExecution Fail(string code, string message, string? property = null,
+                string? path = null, string? expected = null, string? actual = null) =>
+                new(code, new BatchResult(BatchResultKind.Mcp, FailedOperation: operation?.Id, OperationIndex: index, Message: message, Property: property)
+                { Command = operation?.Command is { } name ? McpPropertyDiagnostics.SafePath(name) : null,
+                    PropertyPath = path ?? property, Expected = expected, Actual = actual });
             if (operation is null || string.IsNullOrWhiteSpace(operation.Id) || operation.Id.Length > 128 ||
                 operation.Id.Contains('.') || prior.ContainsKey(operation.Id))
                 return Fail("INVALID_BATCH", "Operation IDs must be unique, nonempty, at most 128 characters, and cannot contain a dot.");
@@ -896,7 +900,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     return Fail("INVALID_BATCH", "Nested commandId and expectedRevision are not allowed.");
                 var outcome = await binding.Execute(new(grant.DocumentId, actor, scope, writeOperations), resolved, ct);
                 if (!outcome.Accepted)
-                    return Fail(outcome.Code, outcome.Message ?? "The command was rejected.", outcome.Property);
+                    return Fail(outcome.Code, outcome.Message ?? "The command was rejected.", outcome.Property, outcome.PropertyPath, outcome.Expected, outcome.Actual);
                 var references = new Dictionary<string, Guid>(StringComparer.Ordinal);
                 foreach (var field in binding.ReferenceFields)
                     if (outcome.ReferenceIds?.TryGetValue(field, out var value) == true) references.Add(field, value);
@@ -906,7 +910,70 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             }
             catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException)
             {
-                return Fail("INVALID_BATCH_ARGUMENTS", "Invalid arguments or reference for " + operation.Command + ".");
+                var path = error is JsonException { Path: { } jsonPath }
+                    ? McpPropertyDiagnostics.SafePath("arguments" + (jsonPath.StartsWith('
+            }
+        }
+        return new("ACCEPTED", new(BatchResultKind.Mcp, results.ToArray()));
+    }
+
+    private static IEnumerable<KeyValuePair<string, Guid>> References(BatchStepResult step)
+    {
+        if (step.ReferenceIds is { } references)
+        {
+            foreach (var field in references) yield return field;
+            yield break;
+        }
+        // Legacy typed receipt fields remain readable without a document migration.
+        foreach (var field in new (string Name, Guid? Value)[]
+        {
+            ("pageId", step.PageId), ("screenId", step.ScreenId), ("nodeId", step.NodeId),
+            ("tokenId", step.TokenId), ("scenarioId", step.ScenarioId), ("componentId", step.ComponentId),
+            ("parameterId", step.ParameterId), ("variantId", step.VariantId), ("datasetId", step.DatasetId)
+        })
+            if (field.Value is Guid value) yield return new(field.Name, value);
+    }
+
+    private static Dictionary<string, object> WireStep(BatchStepResult step)
+    {
+        var result = new Dictionary<string, object> { ["id"] = step.Id, ["status"] = "ACCEPTED" };
+        foreach (var field in References(step)) result.Add(field.Key, field.Value);
+        return result;
+    }
+
+    private static JsonNode? Resolve(JsonElement value, IReadOnlyDictionary<string, BatchStepResult> prior)
+    {
+        if (value.ValueKind == JsonValueKind.Object)
+        {
+            if (value.TryGetProperty("$ref", out var reference))
+            {
+                if (value.EnumerateObject().Count() != 1 || reference.ValueKind != JsonValueKind.String)
+                    throw new JsonException("Invalid reference.");
+                var parts = reference.GetString()!.Split('.');
+                if (parts.Length != 2 || !prior.TryGetValue(parts[0], out var source) ||
+                    !References(source).Any(field => field.Key == parts[1]))
+                    throw new JsonException("Reference must point to a previous operation result.");
+                var target = References(source).Single(field => field.Key == parts[1]).Value;
+                if (target == Guid.Empty)
+                    throw new JsonException("Reference must point to a previous operation result.");
+                return JsonValue.Create(target);
+            }
+            var obj = new JsonObject();
+            foreach (var member in value.EnumerateObject()) obj.Add(member.Name, Resolve(member.Value, prior));
+            return obj;
+        }
+        if (value.ValueKind == JsonValueKind.Array) return new JsonArray(value.EnumerateArray().Select(v => Resolve(v, prior)).ToArray());
+        if (value.ValueKind == JsonValueKind.Undefined) throw new JsonException("Missing arguments.");
+        return JsonNode.Parse(value.GetRawText());
+    }
+
+    private static CallToolResult Respond(JsonElement value, bool error) =>
+        new() { IsError = error, StructuredContent = value, Content = [new TextContentBlock { Text = value.GetRawText() }] };
+}
+) ? jsonPath[1..] : "." + jsonPath))
+                    : "arguments";
+                return Fail("INVALID_BATCH_ARGUMENTS", "Invalid arguments or reference for " + operation.Command + ".",
+                    path, path, "Declared command arguments or prior result reference", "Invalid argument");
             }
         }
         return new("ACCEPTED", new(BatchResultKind.Mcp, results.ToArray()));

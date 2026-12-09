@@ -9,7 +9,7 @@ namespace FigVam.Server.Mcp;
 
 internal sealed record McpWriteOutcome(string Code, Guid CommandId, long? Revision = null,
     string? Message = null, string? Property = null, string? Expected = null, string? Actual = null,
-    IReadOnlyDictionary<string, Guid>? ReferenceIds = null, TokenUsagesResponse? TokenUsages = null)
+    IReadOnlyDictionary<string, Guid>? ReferenceIds = null, TokenUsagesResponse? TokenUsages = null, string? PropertyPath = null)
 {
     public bool Accepted => Code == "ACCEPTED";
 }
@@ -30,7 +30,7 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
             var message = result.Explanation ?? "The command was rejected.";
             if (result.PropertyPath is { } path) message = $"Property '{path}': {message}";
             return Error(result.Code, message, result.CommandId, result.Revision,
-                result.PropertyPath ?? result.Property, result.Expected, result.Actual);
+                result.PropertyPath ?? result.Property, result.Expected, result.Actual) with { PropertyPath = result.PropertyPath ?? result.Property };
         }
         var references = new Dictionary<string, Guid>();
         if (result.PageId is { } page) references["pageId"] = page;
@@ -52,7 +52,7 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
             var result = await action(id);
             return format is null ? Result(result, affected) : await format(result);
         }
-        catch (McpContractException e) { return Error(e.Code, e.Message, id, property: e.Property, expected: e.Expected, actual: e.Actual); }
+        catch (McpContractException e) { return Error(e.Code, e.Message, id, property: e.Property, expected: e.Expected, actual: e.Actual) with { PropertyPath = e.Property }; }
     }
 
     private async Task<DocumentState> State(CancellationToken ct)

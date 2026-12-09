@@ -33,7 +33,7 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
         {
             var json = JsonSerializer.SerializeToElement(new { status = "REJECTED", code = outcome.Code,
                 message = outcome.Message, commandId = outcome.CommandId, revision = outcome.Revision,
-                property = outcome.Property, expected = outcome.Expected, actual = outcome.Actual },
+                property = outcome.Property, propertyPath = outcome.PropertyPath ?? outcome.Property, expected = outcome.Expected, actual = outcome.Actual },
                 new JsonSerializerOptions(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
             return new CallToolResult { IsError = true, StructuredContent = json, Content = [new TextContentBlock { Text = json.GetRawText() }] };
         }

@@ -34,9 +34,19 @@ public sealed record BatchStepResult(string Id, Guid? PageId = null, Guid? Scree
 public sealed record BatchResult(BatchResultKind Kind, IReadOnlyList<BatchStepResult>? Steps = null,
     string? FailedOperation = null, int? OperationIndex = null, string? Message = null, string? Property = null, Guid? NodeId = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Command { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? PropertyPath { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Expected { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Actual { get; init; }
+
     public bool Equals(BatchResult? other) => other is not null && Kind == other.Kind &&
         FailedOperation == other.FailedOperation && OperationIndex == other.OperationIndex &&
         Message == other.Message && Property == other.Property && NodeId == other.NodeId &&
+        Command == other.Command && PropertyPath == other.PropertyPath && Expected == other.Expected && Actual == other.Actual &&
         (Steps is null ? other.Steps is null : other.Steps is not null && Steps.SequenceEqual(other.Steps));
 
     public override int GetHashCode() => HashCode.Combine(Kind, FailedOperation, OperationIndex, Message, Property, NodeId);
