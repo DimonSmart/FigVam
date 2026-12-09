@@ -4,7 +4,11 @@ namespace FigVam.Domain.Components;
 
 // A role identifies behavior, never a renderer or a particular visual shape.
 public sealed record ControlPartDefinition(string Name, int MinimumCount, int MaximumCount,
-    IReadOnlyList<string> AllowedKinds);
+    IReadOnlyList<string> AllowedKinds)
+{
+    public bool IsFunctional { get; init; } = true;
+    public bool SupportsPartTemplate { get; init; } = true;
+}
 
 public sealed record ControlContentSlotDefinition(string Name, int MinimumCount, int MaximumCount);
 
@@ -44,7 +48,7 @@ public static class ControlTemplateContracts
         }, CommonStates | ControlVisualState.Selected);
 
     public static ControlTemplateContract Button { get; } = new("Button",
-        [new("ClickSurface", 1, 1, [])],
+        [new("ClickSurface", 1, 1, []) { SupportsPartTemplate = false }],
         new Dictionary<string, ComponentParameterType>(StringComparer.Ordinal)
         {
             ["Text"] = ComponentParameterType.Text, ["Enabled"] = ComponentParameterType.Bool
@@ -78,8 +82,14 @@ public static class ControlTemplateContracts
     {
         var errors = new List<ComponentDiagnostic>();
         var members = ComponentValidator.Descendants(nodes, definition.RootNodeId);
-        if (part is not null && !contract.Parts.Any(p => p.Name == part))
-            errors.Add(new("UNKNOWN_CONTROL_PART", definition.Id, null, $"Unknown part '{part}'."));
+        if (part is not null)
+        {
+            var descriptor = contract.Parts.FirstOrDefault(p => p.Name == part);
+            if (descriptor is null)
+                errors.Add(new("UNKNOWN_CONTROL_PART", definition.Id, null, $"Unknown part '{part}'."));
+            else if (!descriptor.SupportsPartTemplate)
+                errors.Add(new("CONTROL_PART_NOT_REPLACEABLE", definition.Id, null, $"Role '{part}' cannot be replaced independently."));
+        }
 
         foreach (var (id, role) in roles)
         {
@@ -103,7 +113,8 @@ public static class ControlTemplateContracts
                  node.Properties.GetValueOrDefault("inputType") is NodeEnumValue { Value: "Password" }))
                 errors.Add(new("INVALID_CONTROL_PART_KIND", definition.Id, id, "ValueEditor requires a single-line non-password input."));
             // A functional part owns its interaction; nested roles would create ambiguous ownership.
-            if (ComponentValidator.Descendants(nodes, id).Any(child => child != id && roles.ContainsKey(child)))
+            if (descriptor.IsFunctional && ComponentValidator.Descendants(nodes, id).Any(child => child != id &&
+                roles.TryGetValue(child, out var nestedRole) && contract.Parts.Any(p => p.Name == nestedRole && p.IsFunctional)))
                 errors.Add(new("NESTED_CONTROL_PART", definition.Id, id, "Functional roles must not contain other functional roles."));
         }
 

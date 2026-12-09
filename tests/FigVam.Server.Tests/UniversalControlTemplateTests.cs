@@ -27,6 +27,65 @@ public sealed class UniversalControlTemplateTests
     }
 
     [Fact]
+    public void DecorativeRolesMayNestButFunctionalRolesMayNot()
+    {
+        var root = Guid.NewGuid(); var surface = Guid.NewGuid(); var indicator = Guid.NewGuid(); var mark = Guid.NewGuid();
+        var contract = new ControlTemplateContract("Example",
+            [new("Surface", 1, 1, []), new("Indicator", 0, 1, []) { IsFunctional = false },
+             new("Mark", 0, 1, []) { IsFunctional = false }, new("Other", 0, 1, [])],
+            new Dictionary<string, ComponentParameterType>(), ControlVisualState.Hover);
+        var definition = new ComponentDefinition(Guid.NewGuid(), "Example", "", root, [], [], []);
+        NodeStructure[] nodes = [new(root, "Frame", [surface]), new(surface, "Frame", [indicator]),
+            new(indicator, "Frame", [mark]), new(mark, "Ellipse", [])];
+        var roles = new Dictionary<Guid, string> { [surface] = "Surface", [indicator] = "Indicator", [mark] = "Mark" };
+        Assert.Empty(ControlTemplateContracts.ValidateRoles(contract, definition, nodes, roles));
+        roles[mark] = "Other";
+        Assert.Contains(ControlTemplateContracts.ValidateRoles(contract, definition, nodes, roles), d => d.Code == "NESTED_CONTROL_PART");
+    }
+
+    [Fact]
+    public void NestedVisualRolesInheritStateWithoutOverwritingIndependentFunctionalParts()
+    {
+        var root = Guid.NewGuid(); var field = Guid.NewGuid(); var decoration = Guid.NewGuid(); var parameter = Guid.NewGuid();
+        var hovered = Guid.NewGuid(); var replacementId = Guid.NewGuid(); var replacementRoot = Guid.NewGuid();
+        var contract = new ControlTemplateContract("Example",
+            [new("Container", 1, 1, []) { IsFunctional = false }, new("Editor", 1, 1, []),
+             new("Mark", 0, 1, []) { IsFunctional = false }], new Dictionary<string, ComponentParameterType>(), ControlVisualState.Hover);
+        var definition = new ComponentDefinition(Guid.NewGuid(), "Example", "", root,
+            [new(parameter, "Opacity", ComponentParameterType.Number, new ComponentNumber(1))], [],
+            [new(hovered, "Hover", ComponentVariantKind.Hover, null,
+                new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentNumber(0.5) })])
+        { Bindings = [new(parameter, field, "opacity"), new(parameter, decoration, "opacity"), new(parameter, root, "opacity")] };
+        var replacement = new ComponentDefinition(replacementId, "Replacement", "", replacementRoot, [], [], []);
+        NodeStructure[] nodes = [new(root, "Frame", [field]), new(field, "Frame", [decoration]),
+            new(decoration, "Ellipse", []), new(replacementRoot, "Frame", [])];
+        var document = new DocumentStructure(Guid.NewGuid(), [], [], nodes);
+        var model = new ComponentModel(document, [definition, replacement], [], [], []);
+        var assignment = new ControlTemplateAssignment(definition.Id, new Dictionary<Guid, string>(), [new(ControlVisualState.Hover, hovered)]);
+        var roles = new Dictionary<Guid, string> { [root] = "Container", [field] = "Editor", [decoration] = "Mark" };
+        var states = new Dictionary<string, ControlVisualState> { ["Editor"] = ControlVisualState.Hover };
+        var context = new Dictionary<string, ComponentValue>();
+        var profile = new VisualNodeProfile();
+        foreach (var order in new[] { roles, roles.Reverse().ToDictionary(p => p.Key, p => p.Value) })
+        {
+            var result = ControlTemplateCompositionResolver.Resolve(model, contract,
+                new(new(assignment, order), new Dictionary<string, ControlTemplateSource>()),
+                context, ControlVisualState.Default, states, profile);
+            Assert.Equal(new NodeNumberValue(1), result.Full.Nodes.Single(n => n.Id == root).Properties["opacity"]);
+            Assert.Equal(new NodeNumberValue(0.5), result.Full.Nodes.Single(n => n.Id == field).Properties["opacity"]);
+            Assert.Equal(new NodeNumberValue(0.5), result.Full.Nodes.Single(n => n.Id == decoration).Properties["opacity"]);
+        }
+        var part = new ControlTemplateSource(new(replacementId, new Dictionary<Guid, string>(), []),
+            new Dictionary<Guid, string> { [replacementRoot] = "Container" });
+        Assert.Throws<InvalidOperationException>(() => ControlTemplateCompositionResolver.Resolve(model, contract,
+            new(new(assignment, roles), new Dictionary<string, ControlTemplateSource> { ["Container"] = part }),
+            context, ControlVisualState.Default, states, profile));
+        Assert.Throws<InvalidOperationException>(() => ControlTemplateCompositionResolver.Resolve(model, contract,
+            new(new(assignment, roles), new Dictionary<string, ControlTemplateSource>()),
+            context, ControlVisualState.Default, new Dictionary<string, ControlVisualState> { ["Mark"] = ControlVisualState.Hover }, profile));
+    }
+
+    [Fact]
     public void PartTemplateDoesNotRequireOtherRoles()
     {
         var root = Guid.NewGuid();

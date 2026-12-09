@@ -13832,11 +13832,13 @@ export interface components {
         };
         ControlPartDefinition: {
             allowedKinds: string[];
+            isFunctional?: boolean;
             /** Format: int32 */
             maximumCount: number | string;
             /** Format: int32 */
             minimumCount: number | string;
             name: string;
+            supportsPartTemplate?: boolean;
         };
         ControlPartStateOverride: {
             /** Format: uuid */
