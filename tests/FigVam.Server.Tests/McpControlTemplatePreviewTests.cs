@@ -52,7 +52,8 @@ public sealed class McpControlTemplatePreviewTests
         async Task<JsonElement> Sim(Guid screenId, params object[] events) => await Call("simulate_preview", new { screenId, events });
         async Task<JsonElement> Reject(Guid screenId, string code, params object[] events)
         {
-            var result = await Call("simulate_preview", new { screenId, events }, rejected: true);
+            var result = await Call("simulate_preview", new { screenId, events });
+            Assert.Equal("Rejected", result.GetProperty("simulationStatus").GetString());
             Assert.Equal(code, result.GetProperty("diagnostics")[0].GetProperty("code").GetString());
             return result;
         }

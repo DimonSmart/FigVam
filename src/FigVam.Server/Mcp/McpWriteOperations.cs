@@ -192,17 +192,13 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
                 return new McpWriteOutcome(result.Code, result.CommandId, revision, result.Explanation, TokenUsages: response);
             });
 
-    private static PreviewScenario Scenario(Guid id, Guid screenId, Guid nodeId, string @event, McpWriteTools.ScenarioAction[] actions)
-    {
-        var mapped = actions.Select<McpWriteTools.ScenarioAction, PreviewAction>(a => a.Type == "navigate" ? new Navigate(a.ScreenId) :
-            throw new McpContractException("INVALID_SCENARIO", "Supported action: navigate.")).ToArray();
-        return new(id, screenId, nodeId, EnumName<PreviewEvent>(@event), mapped);
-    }
+    private static PreviewScenario Scenario(Guid id, Guid screenId, Guid nodeId, string @event, PreviewAction[] actions)
+        => new(id, screenId, nodeId, EnumName<PreviewEvent>(@event), actions);
 
-    public Task<McpWriteOutcome> CreateScenario(Guid screenId, Guid nodeId, string @event, McpWriteTools.ScenarioAction[] actions, long? expectedRevision = null, Guid? commandId = null, Guid? scenarioId = null, CancellationToken ct = default) =>
+    public Task<McpWriteOutcome> CreateScenario(Guid screenId, Guid nodeId, string @event, PreviewAction[] actions, long? expectedRevision = null, Guid? commandId = null, Guid? scenarioId = null, CancellationToken ct = default) =>
         Run(commandId, id => handler.HandleAsync(new CreateScenarioCommand(DocumentId, id, Scenario(scenarioId ?? Guid.NewGuid(), screenId, nodeId, @event, actions), expectedRevision), Actor, ct), "scenarioId");
 
-    public Task<McpWriteOutcome> UpdateScenario(Guid scenarioId, Guid screenId, Guid nodeId, string @event, McpWriteTools.ScenarioAction[] actions, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+    public Task<McpWriteOutcome> UpdateScenario(Guid scenarioId, Guid screenId, Guid nodeId, string @event, PreviewAction[] actions, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Run(commandId, id => handler.HandleAsync(new UpdateScenarioCommand(DocumentId, id, Scenario(scenarioId, screenId, nodeId, @event, actions), expectedRevision), Actor, ct), "scenarioId");
 
     public Task<McpWriteOutcome> DeleteScenario(Guid scenarioId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>

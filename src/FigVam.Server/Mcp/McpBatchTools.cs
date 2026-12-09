@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using FigVam.Application.Documents;
 using FigVam.Domain.Documents;
 using FigVam.Domain.Components;
+using FigVam.Domain.Preview;
 using FigVam.Server.Documents;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -16,7 +17,7 @@ namespace FigVam.Server.Mcp;
 public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchExecutor executor, INodeProfile profile)
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
-    { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, Converters = { new JsonStringEnumConverter() } };
+    { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowOutOfOrderMetadataProperties = true, Converters = { new JsonStringEnumConverter() } };
     private sealed record Binding(Type CommandType, Func<BindingContext, JsonObject, CancellationToken, Task<McpWriteOutcome>> Execute);
     private sealed record BindingContext(Guid DocumentId, DocumentActor Actor, DocumentBatchScope Scope, McpWriteOperations Operations);
     private static readonly IReadOnlyDictionary<string, Binding> Bindings = BuildBindings();
@@ -211,7 +212,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var screenId = args.Required<Guid>("screenId");
             var nodeId = args.Required<Guid>("nodeId");
             var @event = args.Required<string>("event");
-            var actions = args.Required<McpWriteTools.ScenarioAction[]>("actions");
+            var actions = args.Required<PreviewAction[]>("actions");
             var scenarioId = args.Optional<Guid?>("scenarioId");
             args.Complete();
             return context.Operations.CreateScenario(screenId, nodeId, @event, actions, context.Scope.State.Revision, null, scenarioId, ct);
@@ -223,7 +224,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var screenId = args.Required<Guid>("screenId");
             var nodeId = args.Required<Guid>("nodeId");
             var @event = args.Required<string>("event");
-            var actions = args.Required<McpWriteTools.ScenarioAction[]>("actions");
+            var actions = args.Required<PreviewAction[]>("actions");
             args.Complete();
             return context.Operations.UpdateScenario(scenarioId, screenId, nodeId, @event, actions, context.Scope.State.Revision, null, ct);
         });
