@@ -108,7 +108,7 @@ public static class ControlTemplateDocument
             // The slot name belongs to the structural child, so it survives
             // copying, moving, undo, persistence and template reassignment.
             var name = (lookup(child).Properties.GetValueOrDefault("controlSlot") as NodeStringValue)?.Value;
-            if (string.IsNullOrEmpty(name) && contract.ControlKind == "Button") name = "Content";
+            if (string.IsNullOrEmpty(name) && contract.ContentSlots.Any(s => s.Name == "Content")) name = "Content";
             if (!contract.ContentSlots.Any(s => s.Name == name))
                 throw new InvalidOperationException($"'{name}' is not a content slot of {contract.ControlKind}.");
             if (!supplied.TryGetValue(name!, out var children)) supplied[name!] = children = [];

@@ -34,6 +34,28 @@ public sealed class UniversalControlTemplateTests
     }
 
     [Theory]
+    [InlineData("Checkbox")]
+    [InlineData("RadioButton")]
+    [InlineData("Switch")]
+    [InlineData("TextInput")]
+    [InlineData("Slider")]
+    [InlineData("ProgressBar")]
+    public void EditableDefaultTemplatesHaveDistinctIdsAndPassDocumentValidation(string kind)
+    {
+        var screen = Guid.NewGuid(); var owner = Guid.NewGuid(); var component = Guid.NewGuid();
+        var doc = new DocumentStructure(Guid.NewGuid(), [new(Guid.NewGuid(), [screen])], [new(screen, [], new(800, 600))], []);
+        doc = DocumentStructureEditor.AddNode(doc, screen, owner, kind);
+        var profile = new VisualNodeProfile();
+        doc = kind == "TextInput" ? DefaultTextInputTemplate.CreateEditableCopy(doc, owner, component, profile) :
+            ControlTemplateContracts.IsRange(kind) ? DefaultRangeTemplate.CreateEditableCopy(doc, owner, component, profile) :
+            DefaultToggleTemplate.CreateEditableCopy(doc, owner, component, profile);
+        var definition = Assert.Single(doc.ComponentDefinitions);
+        var ids = definition.Parameters.Select(p => p.Id).Concat(definition.Variants.Select(v => v.Id)).Append(definition.Id).Append(definition.RootNodeId).ToArray();
+        Assert.Equal(ids.Length, ids.Distinct().Count());
+        Assert.Empty(DocumentStructureValidator.Validate(doc, profile));
+    }
+
+    [Theory]
     [InlineData(0, 0)]
     [InlineData(5, 0.5)]
     [InlineData(10, 1)]

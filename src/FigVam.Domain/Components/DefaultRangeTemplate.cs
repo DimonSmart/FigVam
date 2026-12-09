@@ -22,7 +22,7 @@ public static class DefaultRangeTemplate
             : new[] { ControlVisualState.Default, ControlVisualState.Invalid };
         parameters.Add(new(state, "Visual state", ComponentParameterType.Enum, new ComponentEnum("Default"),
             EnumValues: states.Select(s => s.ToString()).ToArray()));
-        var variants = states.Select(s => new ComponentVariant(Id(s.ToString()), s.ToString(),
+        var variants = states.Select(s => new ComponentVariant(Id("variant:" + s), s.ToString(),
             s switch { ControlVisualState.Default => ComponentVariantKind.Default, ControlVisualState.Hover => ComponentVariantKind.Hover,
                 ControlVisualState.Disabled => ComponentVariantKind.Disabled, _ => ComponentVariantKind.Custom }, null,
             new Dictionary<Guid, ComponentValue> { [state] = new ComponentEnum(s.ToString()) })).ToArray();
@@ -37,7 +37,7 @@ public static class DefaultRangeTemplate
             .ToImmutableSortedDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
         return new(definition, [new NodeStructure(root, owner.Kind, []) { Name = role, Properties = properties }],
             new(new(new(componentId, values.ToDictionary(p => Id(p.Key), p => p.Key),
-                states.Select(s => new ControlTemplateVariant(s, Id(s.ToString()))).ToArray()),
+                states.Select(s => new ControlTemplateVariant(s, Id("variant:" + s))).ToArray()),
                 new Dictionary<Guid, ComponentValue>()), new Dictionary<string, ControlTemplateUse>()));
     }
 

@@ -694,7 +694,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         wrapper.style.pointerEvents='auto';wrapper.tabIndex=p.enabled?0:-1;
         wrapper.style.cursor=p.enabled?'pointer':'default';
         if(staticClip&&!intersects(box))wrapper.inert=true;
-        bindInteraction(wrapper,{id:p.controlId,events:[],options,toggle:true,templateButton:true,stateKey:p.stateKey,disabled:!p.enabled});
+        bindInteraction(wrapper,{id:p.controlId,events:[],options,role:'ClickSurface',toggle:true,templateButton:true,stateKey:p.stateKey,disabled:!p.enabled});
       }
     }
     if (node.textInputPart) {
@@ -717,9 +717,12 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     if (node.rangePart) {
       const p=node.rangePart;
       if(p.kind==='ProgressBar'){
+        // Native <progress> already exposes its own accessibility role.
+        if(!(surface instanceof HTMLProgressElement)){
         wrapper.setAttribute('role','progressbar');wrapper.setAttribute('aria-label',node.name||'Progress');
         wrapper.setAttribute('aria-valuemin',String(p.minimum));wrapper.setAttribute('aria-valuemax',String(p.maximum));
         if(!p.indeterminate)wrapper.setAttribute('aria-valuenow',String(p.value));
+        }
       }else{
         wrapper.dataset.controlPart='SliderSurface';wrapper.dataset.controlOwner=p.controlId;
         const native=p.native&&surface instanceof HTMLInputElement;

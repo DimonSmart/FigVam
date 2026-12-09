@@ -20,7 +20,7 @@ public static class DefaultToggleTemplate
             ControlVisualState.Focused, ControlVisualState.Disabled, ControlVisualState.Invalid };
         parameters.Add(new(stateParam, "Visual state", ComponentParameterType.Enum, new ComponentEnum("Default"),
             EnumValues: nativeStates.Select(s => s.ToString()).ToArray()));
-        var variants = nativeStates.Select(s => new ComponentVariant(Id(s.ToString()), s.ToString(),
+        var variants = nativeStates.Select(s => new ComponentVariant(Id("variant:" + s), s.ToString(),
             s switch { ControlVisualState.Default => ComponentVariantKind.Default, ControlVisualState.Hover => ComponentVariantKind.Hover,
                 ControlVisualState.Disabled => ComponentVariantKind.Disabled, _ => ComponentVariantKind.Custom }, null,
             new Dictionary<Guid, ComponentValue> { [stateParam] = new ComponentEnum(s.ToString()) })).ToArray();
@@ -35,7 +35,7 @@ public static class DefaultToggleTemplate
             .ToImmutableSortedDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
         return new(definition, [new NodeStructure(root, owner.Kind, []) { Name = "ClickSurface", Properties = properties }],
             new(new(new(componentId, values.Keys.ToDictionary(Id, k => k),
-                nativeStates.Select(s => new ControlTemplateVariant(s, Id(s.ToString()))).ToArray()),
+                nativeStates.Select(s => new ControlTemplateVariant(s, Id("variant:" + s))).ToArray()),
                 new Dictionary<Guid, ComponentValue>()), new Dictionary<string, ControlTemplateUse>()));
     }
 

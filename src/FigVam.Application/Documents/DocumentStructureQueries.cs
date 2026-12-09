@@ -126,7 +126,9 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         cancellationToken.ThrowIfCancellationRequested();
 
         var result = await layoutCache.GetOrCalculate(documentId, state.Revision, query,
-            () => CalculateScreenLayout(state.Document, read.Model!.ScreensById.GetValueOrDefault(query.ScreenId), query))
+            () => CalculateScreenLayout(state.Document, read.Model!.ScreensById.GetValueOrDefault(query.ScreenId), query),
+            id => read.Model!.NodesById.TryGetValue(id, out var owner)
+                ? ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == owner.Kind)?.PrimaryVisualRole : null)
             .WaitAsync(cancellationToken);
         return new(result.Code, result.Layout?.Page(documentId, state.Revision, query), result.StateDiagnostic);
     }

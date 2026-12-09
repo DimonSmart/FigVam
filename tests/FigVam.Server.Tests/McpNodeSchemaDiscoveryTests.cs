@@ -119,8 +119,13 @@ public sealed class McpNodeSchemaDiscoveryTests
         var summaryBytes = Bytes(Describe(kinds, "summary"));
         var compactBytes = Bytes(Describe(kinds, "compact"));
         var sizes = $"summary={summaryBytes} compact={compactBytes} legacy={legacyBytes} UTF-8 bytes";
-        Assert.True(summaryBytes <= 9000 && summaryBytes <= legacyBytes * .30, sizes);
-        Assert.True(compactBytes <= 16000 && compactBytes <= legacyBytes * .50, sizes);
+        // Wave 2 adds full control contracts (roles, context and action payloads).
+        // Keep the original absolute property-discovery budget independently;
+        // the additional metadata has its own measured bounded allowance.
+        Assert.True(Bytes(Describe(kinds, "summary", ["properties"])) <= 9000, sizes);
+        Assert.True(Bytes(Describe(kinds, "compact", ["properties"])) <= 16000, sizes);
+        Assert.True(summaryBytes <= 14000 && summaryBytes <= legacyBytes * .30, sizes);
+        Assert.True(compactBytes <= 20000 && compactBytes <= legacyBytes * .50, sizes);
     }
 
     [Fact]
