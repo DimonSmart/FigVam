@@ -1,4 +1,5 @@
 const {test,expect,bearer}=require('./fixtures');
+const {openMcp}=require('./synchronization-mcp');
 
 test('Basic Controls Gallery uses real templates in both themes and Form Showcase is interactive',async({server,request,page},testInfo)=>{
   test.setTimeout(480_000);
@@ -21,10 +22,28 @@ test('Basic Controls Gallery uses real templates in both themes and Form Showcas
   await page.goto('/documents/'+g.documentId);
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
-  await page.locator('#screens button.screen-select').filter({hasText:'Form Showcase'}).click();
+  await page.locator('#screens .screen-select[data-screen-id="'+g.screens.form+'"]').click();
+  const mcp=await openMcp(page,server,90_000);
+  const c=g.controls;
+  const before=await mcp.call('render_screen',{screenId:g.screens.form,revision:g.revision});
+  const after=await mcp.call('simulate_preview',{screenId:g.screens.form,revision:g.revision,includeImage:true,events:[
+    {nodeId:c.checkbox,role:'ClickSurface',event:'Click'},
+    {nodeId:c.radioB,role:'ClickSurface',event:'Click'},
+    {nodeId:c.switch,role:'ClickSurface',event:'Click'},
+    {nodeId:c.slider,role:'SliderSurface',event:'Change',value:'75'},
+    {nodeId:c.advance,event:'Click'}
+  ]});
+  expect(after.structuredContent.simulationStatus).toBe('Completed');
+  for(const [id,value] of [[c.checkbox,'true'],[c.radioB,'true'],[c.radioA,'false'],[c.switch,'true'],[c.slider,'75'],[c.progress,'75']])
+    expect(after.structuredContent.demoValues[id]).toBe(value);
+  const beforeImage=before.content.find(p=>p.type==='image'),afterImage=after.content.find(p=>p.type==='image');
+  expect(beforeImage?.data).toBeTruthy();expect(afterImage?.data).toBeTruthy();
+  expect(beforeImage.data).not.toEqual(afterImage.data);
+  const fs=require('node:fs/promises');
+  await fs.writeFile(testInfo.outputPath('basic-controls-mcp-before.png'),Buffer.from(beforeImage.data,'base64'));
+  await fs.writeFile(testInfo.outputPath('basic-controls-mcp-after.png'),Buffer.from(afterImage.data,'base64'));
   await page.getByRole('button',{name:'Preview',exact:true}).click();
   const preview=page.locator('#preview-viewport [data-preview-screen="'+g.screens.form+'"]');
-  const c=g.controls;
   const owner=id=>preview.locator('[data-visual-node="'+id+'"]');
   const check=owner(c.checkbox).getByRole('checkbox');
   await check.click();

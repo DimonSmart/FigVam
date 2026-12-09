@@ -60,6 +60,9 @@ async function openMcp(page, server, timeout) {
   }
   return {
     protocolVersion, initializeContentType: initialized.contentType,
+    async call(name, args = {}) {
+      return (await rpc('tools/call', { name, arguments: args })).result;
+    },
     async command(name, args, expectedResultRevision) {
       const { result, ...timing } = await rpc('tools/call', { name, arguments: { ...args, commandId: randomUUID() } });
       const revision = result.structuredContent?.revision;
