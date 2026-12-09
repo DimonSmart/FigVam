@@ -43,6 +43,7 @@ internal sealed class ScreenLayoutCache
                 TabHeaderStates = Ordered(query.TabHeaderStates),
                 NumericValues = Ordered(query.NumericValues),
                 ToggleValues = Ordered(query.ToggleValues),
+                TextValues = Ordered(query.TextValues),
                 ControlPartStates = Ordered(query.ControlPartStates),
                 SemanticPartStates = FigVam.Domain.Components.ControlPartStateOverride.CacheStates(query.SemanticPartStates)
             }));

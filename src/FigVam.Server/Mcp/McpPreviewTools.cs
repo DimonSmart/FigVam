@@ -112,7 +112,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         try
         {
             var projection = PreviewRuntimeProjection.Create(state.Document, selected, session, partStates.Values.ToArray());
-            var parts = projection.Nodes.Where(n => n.NumericPart is not null || n.TabHeader is not null || n.TogglePart is not null || n.Kind == "Button" && !n.TemplateVisual).ToArray();
+            var parts = projection.Nodes.Where(n => n.NumericPart is not null || n.TabHeader is not null || n.TogglePart is not null || n.TextInputPart is not null || n.Kind == "Button" && !n.TemplateVisual).ToArray();
             functionalPartsTotal = parts.Length;
             functionalParts = parts.Take(128).Select(n => DescribePart(n, partStates.Values)).ToArray();
         }
@@ -155,6 +155,13 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
 
     private static object DescribePart(NodeStructure node, IEnumerable<ControlPartStateOverride> states)
     {
+        if (node.TextInputPart is { } input)
+        {
+            var actions = ControlTemplateContracts.ActionsForRole(ControlTemplateContracts.TextInput, input.Role);
+            return new { nodeId = input.ControlId, role = input.Role, roleOptional = input.Role == "InputEditor",
+                input.Enabled, input.HasValue, input.Invalid, input.Multiline, input.IsPassword, state = input.State.ToString(),
+                actions, availableActions = input.Enabled ? actions : ["Default"] };
+        }
         if (node.TogglePart is { } toggle)
         {
             var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == toggle.Kind);

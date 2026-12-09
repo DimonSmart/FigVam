@@ -12317,6 +12317,8 @@ export interface paths {
                     numericValues?: string;
                     offset?: number | string;
                     previewHeight?: number | string;
+                    previewSessionId?: string;
+                    previewSessionVersion?: number | string;
                     previewWidth?: number | string;
                     revision?: number | string;
                     splitRatios?: string;
@@ -15838,6 +15840,7 @@ export interface components {
             tabHeader?: null | components["schemas"]["TabHeaderOccurrence"];
             tabHeaderPanel?: null | boolean;
             templateVisual?: null | boolean;
+            textInputPart?: null | components["schemas"]["TextInputPartOccurrence"];
             togglePart?: null | components["schemas"]["TogglePartOccurrence"];
             type: string;
         };
@@ -15912,6 +15915,22 @@ export interface components {
             title: string;
         };
         TokenCategory: number;
+        TextInputPartOccurrence: {
+            /** Format: uuid */
+            controlId: string;
+            enabled: boolean;
+            hasValue: boolean;
+            invalid: boolean;
+            isPassword: boolean;
+            multiline: boolean;
+            native: boolean;
+            placeholder: string;
+            role: string;
+            state: components["schemas"]["ControlVisualState"];
+            /** Format: uuid */
+            stateKey: string;
+            value: string;
+        };
         TogglePartOccurrence: {
             allowIndeterminate: boolean;
             checked: boolean;
