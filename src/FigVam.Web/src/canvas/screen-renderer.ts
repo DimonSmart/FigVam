@@ -730,7 +730,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         hit.setAttribute('aria-disabled',String(!p.enabled));hit.setAttribute('aria-invalid',String(p.invalid));
         if(options.preview){
           wrapper.style.pointerEvents='auto';hit.style.pointerEvents='auto';hit.inert=staticClip&&!intersects(box);
-          hit.tabIndex=p.enabled?0:-1;if(native)surface.disabled=!p.enabled;
+          hit.tabIndex=p.enabled?0:-1;if(native&&surface instanceof HTMLInputElement)surface.disabled=!p.enabled;
           else {hit.style.cursor=p.enabled?'pointer':'default';hit.style.touchAction='none';}
           bindRangePart(hit,{part:p,read:()=>demoNumber(demo(options,p.controlId,p.value),p.value),
             draft:next=>options.setDemo?.(p.controlId,next),state:flags=>options.setControlPartState?.(p.stateKey,flags),

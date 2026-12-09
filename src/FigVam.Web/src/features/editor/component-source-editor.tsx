@@ -11,6 +11,8 @@ type S=components['schemas'];
 type Definition=S['ComponentDefinition'];
 type Parameter=S['ComponentParameter'];
 type Value=S['ComponentValue'];
+type GeometryBinding=S['NormalizedGeometryBinding'];
+type RangeBinding=S['RangeTextBinding'];
 type AddParameter=Omit<S['AddComponentParameterRequest'],'commandId'|'definitionId'|'parameterId'|'name'|'nodeId'|'property'>;
 export interface ComponentSourceProps {
   node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;properties:PropertyDefinitions;tokens:TokenMap;
@@ -76,6 +78,50 @@ function ValueEditor({parameter,value,save,clear,resources}:{parameter:Parameter
     <input type={parameter.type===3?'number':'text'} value={input} onChange={e=>setInput(e.target.value)}/>}
     </label><Button type="button" disabled={!next||raw(value)===input} onClick={()=>{if(next)save(next)}}>Применить</Button>{clear&&<Button type="button" onClick={clear}>Наследовать</Button>}</div>;
 }
+function TemplateGeometryEditor({definition,contract,node,save}:{definition:Definition;contract:S['ControlTemplateContract'];node:CanvasNode;save(metadata:S['ControlTemplateMetadata']):void}){
+  const metadata=definition.controlTemplate!;
+  const role=metadata.roles[node.id]??'';
+  const geometry=contract.normalizedGeometry;
+  const bindings=metadata.geometryBindings??[],texts=metadata.textBindings??[];
+  const binding=bindings.find(b=>b.targetNodeId===node.id),textBinding=texts.find(b=>b.targetNodeId===node.id);
+  const related=bindings.find(b=>b.targetNodeId!==node.id);
+  const operation=geometry?.targets[role];
+  const references=geometry?[...Object.entries(metadata.roles).filter(([id,r])=>id!==node.id&&geometry.referenceRoles.includes(r)),
+    ...(geometry.allowRootReference&&!geometry.referenceRoles.includes(metadata.roles[definition.rootNodeId]??'')&&definition.rootNodeId!==node.id?[[definition.rootNodeId,'Root']]:[])]:[];
+  const update=(patch:Partial<GeometryBinding>)=>{
+    const ref=binding?.referenceNodeId??related?.referenceNodeId??references[0]?.[0];
+    if(!geometry||operation===undefined||!ref)return;
+    const axis=binding?.axis??related?.axis??(geometry.axes.includes(2)?2:geometry.axes[0]);
+    const next:GeometryBinding={contextField:geometry.contextField??'NormalizedValue',targetNodeId:node.id,referenceNodeId:ref,operation,axis,...patch};
+    // Slider has one working interval. Changing the reference/axis also
+    // updates the other geometry target, in the same document command.
+    save({...metadata,geometryBindings:[...bindings.filter(b=>b.targetNodeId!==node.id).map(b=>({...b,referenceNodeId:next.referenceNodeId,axis:next.axis})),next]});
+  };
+  const format=textBinding?.format===1?'percent':textBinding?.contextField==='NormalizedValue'?'normalized':textBinding?'number':'none';
+  function changeFormat(value:string){
+    const next:RangeBinding[] = texts.filter(b=>b.targetNodeId!==node.id);
+    if(value!=='none')next.push({targetNodeId:node.id,contextField:value==='number'?'Value':'NormalizedValue',format:value==='percent'?1:0});
+    save({...metadata,textBindings:next});
+  }
+  return <>
+    {contract.supportsOmitEmptyLabel&&role==='Label'&&<label><input type="checkbox" checked={metadata.omitEmptyLabel===true} onChange={e=>save({...metadata,omitEmptyLabel:e.target.checked})}/> Remove Label from layout when Text is empty</label>}
+    {geometry&&operation!==undefined&&<fieldset><legend>Normalized geometry</legend>
+      <p>{operation===0?'Position the center':'Fill from the beginning of the range'} · {geometry.contextField??'NormalizedValue'}</p>
+      {!binding?<Button type="button" disabled={!references.length} onClick={()=>update({})}>Add geometry binding</Button>:<>
+        <label>Reference <select value={binding.referenceNodeId} onChange={e=>update({referenceNodeId:e.target.value})}>{references.map(([id,r])=><option key={id} value={id}>{r}</option>)}</select></label>
+        <label>Axis <select value={binding.axis} onChange={e=>update({axis:Number(e.target.value)})}>{geometry.axes.map(axis=><option key={axis} value={axis}>{['Horizontal','Vertical','Orientation'][axis]}</option>)}</select></label>
+        <Button type="button" onClick={()=>save({...metadata,geometryBindings:bindings.filter(b=>b.targetNodeId!==node.id)})}>Remove geometry binding</Button>
+      </>}
+      {!references.length&&<p role="status">Assign a reference role first.</p>}
+    </fieldset>}
+    {geometry&&role==='ValueLabel'&&<label>Range label format <select value={format} onChange={e=>changeFormat(e.target.value)}>
+      <option value="none">Ordinary component binding</option>
+      {geometry.textFormats.includes(0)&&<><option value="number">Value (number)</option><option value="normalized">NormalizedValue (number)</option></>}
+      {geometry.textFormats.includes(1)&&<option value="percent">NormalizedValue (percent)</option>}
+    </select></label>}
+  </>;
+}
+
 export function ComponentSourceEditor(p:ComponentSourceProps){
   const [open,setOpen]=useState(false),[definitions,setDefinitions]=useState<Definition[]>([]),[loaded,setLoaded]=useState(false),[error,setError]=useState('');
   const [contracts,setContracts]=useState<S['ControlTemplateContract'][]>([]);
@@ -119,9 +165,10 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
         <strong>{definition.name}</strong>
         <label>Control Template <select value={metadata?.controlKind??''} onChange={e=>saveRoles(e.target.value?{controlKind:e.target.value,roles:{}}:null)}>
           <option value="">Обычный компонент</option>{contracts.filter(c=>c.controlKind!=='TabControl').map(c=><option key={c.controlKind}>{c.controlKind}</option>)}</select></label>
-        {contract&&metadata&&<><label>Control Role <select value={role} onChange={e=>{const roles={...metadata.roles};if(e.target.value)roles[p.node.id]=e.target.value;else delete roles[p.node.id];saveRoles({...metadata,roles});}}>
+        {contract&&metadata&&<><label>Control Role <select value={role} onChange={e=>{const roles={...metadata.roles};if(e.target.value)roles[p.node.id]=e.target.value;else delete roles[p.node.id];saveRoles({...metadata,roles,geometryBindings:metadata.geometryBindings?.filter(b=>b.targetNodeId!==p.node.id&&b.referenceNodeId!==p.node.id),textBindings:metadata.textBindings?.filter(b=>b.targetNodeId!==p.node.id),omitEmptyLabel:role==='Label'&&e.target.value!=='Label'?false:metadata.omitEmptyLabel});}}>
           <option value="">Декоративный слой</option>{contract.parts.map(part=><option key={part.name} disabled={(part.allowedKinds.length>0&&!part.allowedKinds.includes(p.node.kind))||Object.entries(metadata.roles).filter(([id,r])=>id!==p.node.id&&r===part.name).length>=Number(part.maximumCount)}>{part.name}{part.isFunctional===false?' (visual)':''}</option>)}</select></label>
           {contract.parts.filter(part=>Object.values(metadata.roles).filter(r=>r===part.name).length<Number(part.minimumCount)).map(part=><p key={part.name} role="status">Для полного шаблона требуется {part.name}</p>)}</>}
+        {contract&&metadata&&<TemplateGeometryEditor definition={definition} contract={contract} node={p.node} save={saveRoles}/>}
         {contract?.contentSlots?.map(slot=><div key={slot.name}>
           <span>{slot.name}: {definition.slots.find(s=>s.name===slot.name)?.containerNodeId===p.node.id?'этот слой':definition.slots.some(s=>s.name===slot.name)?'назначен':'не назначен'}</span>
           {!definition.slots.some(s=>s.name===slot.name)&&(p.node.kind==='Frame'||p.node.kind==='Button'||p.node.canContainChildren===true)&&<Button type="button" onClick={()=>submit(createDocumentCommand(p.documentId,'add-component-slot',{definitionId:definition.id,slotId:crypto.randomUUID(),containerNodeId:p.node.id,name:slot.name}))}>Назначить {slot.name}</Button>}

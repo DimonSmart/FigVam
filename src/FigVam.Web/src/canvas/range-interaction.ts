@@ -1,4 +1,5 @@
 import type { RangePart } from './canvas-model';
+import { validNumeric } from './numeric-interaction';
 
 export interface RangeInteraction {
   part:RangePart;read():number;draft(value:number):void;change(value:number):void;state(flags:number):void;dragging?:boolean;
@@ -14,7 +15,8 @@ export function quantizeRange(raw:number,min:number,max:number,step:number):numb
   const count=Math.floor((max-min)/step+1e-9);
   const index=Math.max(0,Math.min(count,Math.round((raw-min)/step)));
   const result=min+index*step;
-  return Math.min(max,Math.max(min,result));
+  const value=result>max&&result-max<=1e-12*step?max:result<min&&min-result<=1e-12*step?min:result;
+  return validNumeric(value,{minimum:min,maximum:max,step})?value:null;
 }
 export function rangeAt(point:number,start:number,length:number,thumb:number,vertical:boolean,min:number,max:number,step:number):number|null{
   const inset=Math.min(length/2,Math.max(0,thumb/2)),span=length-2*inset;
@@ -26,11 +28,12 @@ export function bindRangePart(el:HTMLElement,next:RangeInteraction|undefined){
   const previous=entries.get(el);
   if(next)next.dragging=previous?.dragging&&next.part.enabled;
   entries.set(el,next);
+  if(!next?.part.enabled&&previous?.dragging){const event=new Event('figvam-range-cancel');el.dispatchEvent(event);}
   if(!next||installed.has(el))return;
   installed.add(el);
   let flags=0,pointer:number|null=null,last:number|null=null;
   const native=el instanceof HTMLInputElement;
-  const active=()=>{const c=entries.get(el);return c?.part.enabled&&!el.inert?c:null;};
+  const active=()=>{const c=entries.get(el);return c?.part.enabled&&!el.closest('[inert]')?c:null;};
   const state=(flag:number,on:boolean)=>{
     const c=active();if(!c)return;
     const value=on?flags|flag:flags&~flag;
@@ -70,7 +73,7 @@ export function bindRangePart(el:HTMLElement,next:RangeInteraction|undefined){
   });
   el.addEventListener('pointermove',event=>{if(pointer===event.pointerId){if(active())point(event);else end();}});
   el.addEventListener('pointerup',event=>{if(pointer===event.pointerId){point(event);end();}else if(native){state(2,false);last=null;}});
-  el.addEventListener('pointercancel',end);el.addEventListener('lostpointercapture',end);
+  el.addEventListener('pointercancel',end);el.addEventListener('lostpointercapture',end);el.addEventListener('figvam-range-cancel',end);
   if(native){
     el.addEventListener('input',()=>{const c=active();if(c)publish(quantizeRange(el.valueAsNumber,c.part.minimum,c.part.maximum,c.part.step));});
     el.addEventListener('change',()=>{last=null;});

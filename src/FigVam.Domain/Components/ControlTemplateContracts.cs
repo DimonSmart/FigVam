@@ -11,6 +11,15 @@ public sealed record ControlPartDefinition(string Name, int MinimumCount, int Ma
 }
 
 public sealed record ControlContentSlotDefinition(string Name, int MinimumCount, int MaximumCount);
+public sealed record ControlGeometryContract(IReadOnlyDictionary<string, NormalizedGeometryOperation> Targets,
+    IReadOnlyList<NormalizedGeometryAxis> Axes, IReadOnlyList<string> ReferenceRoles,
+    bool AllowRootReference, IReadOnlyList<RangeTextFormat> TextFormats)
+{
+    public string ContextField => "NormalizedValue";
+}
+
+public sealed record ControlActionContract(string Event, string Value, bool RequiresTabId = false,
+    IReadOnlyList<string>? AllowedValues = null);
 
 public sealed record ControlTemplateContract(string ControlKind,
     IReadOnlyList<ControlPartDefinition> Parts,
@@ -18,6 +27,8 @@ public sealed record ControlTemplateContract(string ControlKind,
     ControlVisualState States)
 {
     public IReadOnlyList<ControlContentSlotDefinition> ContentSlots { get; init; } = [];
+    public ControlGeometryContract? NormalizedGeometry { get; init; }
+    public bool SupportsOmitEmptyLabel => Context.ContainsKey("Text") && Parts.Any(p => p.Name == "Label" && !p.IsFunctional);
     [System.Text.Json.Serialization.JsonIgnore]
     public string? PrimaryVisualRole { get; init; }
 }
@@ -118,10 +129,22 @@ public static class ControlTemplateContracts
 
     public static ControlTemplateContract Slider { get; } = new("Slider",
         [new("SliderSurface", 1, 1, []), Visual("Track"), Visual("FilledTrack"), Visual("Thumb"), Visual("ValueLabel")],
-        RangeContext(true), CommonStates | ControlVisualState.Invalid) { PrimaryVisualRole = "SliderSurface" };
+        RangeContext(true), CommonStates | ControlVisualState.Invalid)
+    {
+        PrimaryVisualRole = "SliderSurface",
+        NormalizedGeometry = new(new Dictionary<string, NormalizedGeometryOperation> {
+            ["Thumb"] = NormalizedGeometryOperation.Position, ["FilledTrack"] = NormalizedGeometryOperation.Fill },
+            [NormalizedGeometryAxis.Horizontal, NormalizedGeometryAxis.Vertical, NormalizedGeometryAxis.Orientation],
+            ["SliderSurface", "Track"], false, [RangeTextFormat.Number, RangeTextFormat.Percent])
+    };
     public static ControlTemplateContract ProgressBar { get; } = new("ProgressBar",
         [Visual("Track"), new("Indicator", 1, 1, []) { IsFunctional = false }, Visual("ValueLabel")],
-        RangeContext(false), ControlVisualState.Invalid | ControlVisualState.Indeterminate);
+        RangeContext(false), ControlVisualState.Invalid | ControlVisualState.Indeterminate)
+    {
+        NormalizedGeometry = new(new Dictionary<string, NormalizedGeometryOperation> { ["Indicator"] = NormalizedGeometryOperation.Fill },
+            [NormalizedGeometryAxis.Horizontal, NormalizedGeometryAxis.Vertical], ["Track"], true,
+            [RangeTextFormat.Number, RangeTextFormat.Percent])
+    };
     public static bool IsRange(string kind) => kind is "Slider" or "ProgressBar";
 
     public static IReadOnlyList<ControlTemplateContract> FullControls { get; } = [NumericInput, Button, Checkbox, RadioButton, Switch, TextInput, Slider, ProgressBar];
@@ -134,6 +157,20 @@ public static class ControlTemplateContracts
             ? ["Click", "Change", "Hover", "Pressed", "Focused", "Default", "SetState"]
             : ActionsForRole(role);
     }
+
+    public static IReadOnlyList<ControlActionContract> ActionContractsForRole(ControlTemplateContract contract, string role) =>
+        ActionsForRole(contract, role).Select(action => action switch
+        {
+            "SetState" => new ControlActionContract(action, "required-state-flags", role == "Header", ["Default", "Hover", "Pressed", "Focused"]),
+            "Change" when contract.ControlKind == "Checkbox" =>
+                new(action, "required-checkbox-value", false, ["true", "false", "indeterminate (when AllowIndeterminate)"]),
+            "Change" when IsToggle(contract.ControlKind) => new(action, "required-boolean", false, ["true", "false"]),
+            "Change" when role is "ValueEditor" or "SliderSurface" => new(action, "required-number"),
+            "Change" when role == "InputEditor" => new(action, "required-text"),
+            "Submit" when role == "InputEditor" => new(action, "optional-text"),
+            "Submit" when role == "ValueEditor" => new(action, "optional-number"),
+            _ => new(action, "none", role == "Header")
+        }).ToArray();
 
     public static string[] ActionsForRole(string role)
     {

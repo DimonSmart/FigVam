@@ -7,7 +7,7 @@ export interface NumericInteraction {
 const bindings=new WeakMap<HTMLElement,NumericInteraction>();
 const installed=new WeakSet<HTMLElement>();
 export function numericPartInteraction(node:HTMLElement){return bindings.get(node);}
-export function validNumeric(value:number,p:NumericPart){
+export function validNumeric(value:number,p:Pick<NumericPart,'minimum'|'maximum'|'step'>){
   const q=(value-p.minimum)/p.step;
   return Number.isFinite(value)&&value>=p.minimum&&value<=p.maximum&&p.step>0&&Math.abs(q-Math.round(q))<=1e-9*Math.max(1,Math.abs(q));
 }

@@ -13833,6 +13833,16 @@ export interface components {
             tabId?: null | string;
             value?: null | string;
         };
+        ControlGeometryContract: {
+            allowRootReference: boolean;
+            axes: components["schemas"]["NormalizedGeometryAxis"][];
+            contextField?: string;
+            referenceRoles: string[];
+            targets: {
+                [key: string]: components["schemas"]["NormalizedGeometryOperation"];
+            };
+            textFormats: components["schemas"]["RangeTextFormat"][];
+        };
         ControlPartDefinition: {
             allowedKinds: string[];
             isFunctional?: boolean;
@@ -13872,8 +13882,10 @@ export interface components {
                 [key: string]: components["schemas"]["ComponentParameterType"];
             };
             controlKind: string;
+            normalizedGeometry?: null | components["schemas"]["ControlGeometryContract"];
             parts: components["schemas"]["ControlPartDefinition"][];
             states: components["schemas"]["ControlVisualState"];
+            supportsOmitEmptyLabel?: boolean;
         };
         ControlTemplateMetadata: {
             controlKind: string;

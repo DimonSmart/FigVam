@@ -53,10 +53,11 @@ export function ControlTemplateInspector(p:ControlTemplateInspectorProps){
   return <fieldset disabled={p.blocked}><legend>Control Template</legend>
     <label>Template <select aria-label="Control Template" value={p.config?.full.assignment.definitionId??''} onChange={e=>{
       const d=fulls.find(d=>d.id===e.target.value);save(d?{full:assignment(d,contract),partTemplates:{}}:null);
-    }}><option value="">Standard template</option>{fulls.map(d=>{const missing=(p.contentSlots??[]).filter(name=>!d.slots.some(s=>s.name===name));return <option key={d.id} value={d.id} disabled={missing.length>0}>{d.name}{missing.length>0?' — missing '+missing.join(', '):''}</option>;})}</select></label>
+    }}><option value="">Standard template</option>{fulls.map(d=>{const missing=(p.contentSlots??[]).filter(name=>!d.slots.some(s=>s.name===name));return <option key={d.id} value={d.id} disabled={p.kind==='Button'&&missing.length>0}>{d.name}{missing.length>0?' — missing '+missing.join(', '):''}</option>;})}</select></label>
     <Button type="button" onClick={()=>p.apply([{action:'create-default-control-template',nodeId:p.nodeId,nodeIds:[crypto.randomUUID()]}])}>Create editable standard template</Button>
     {p.config&&<><Button type="button" onClick={()=>save(null)}>Restore default template</Button>
       <details><summary>Template parameters and states</summary>{edit(p.config.full,use=>save({...p.config!,full:use}),fulls)}</details>
+      {p.kind==='TextInput'&&<p>Preview passwords are temporary demonstration values. Do not enter real passwords.</p>}
       {p.kind!=='Button'&&<strong>Control Parts</strong>}
       {contract.parts.filter(part=>p.kind!=='Button'&&part.supportsPartTemplate!==false&&Object.values(full?.controlTemplate?.roles??{}).includes(part.name)).map(part=>{
         const parts=compatible.filter(d=>{const roles=Object.values(d.controlTemplate?.roles??{});return roles.length===1&&roles[0]===part.name;});

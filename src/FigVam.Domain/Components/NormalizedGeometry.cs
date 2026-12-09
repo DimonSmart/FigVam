@@ -25,7 +25,7 @@ public static class NormalizedGeometry
         if (metadata.OmitEmptyLabel)
         {
             var label = metadata.Roles.FirstOrDefault(p => p.Value == "Label").Key;
-            if (!contract.Context.ContainsKey("Text") || label == Guid.Empty || label == definition.RootNodeId)
+            if (!contract.SupportsOmitEmptyLabel || label == Guid.Empty || label == definition.RootNodeId)
                 Error("INVALID_EMPTY_LABEL", label, "OmitEmptyLabel requires a decorative Label with a Text context.");
             else
             {
@@ -40,7 +40,7 @@ public static class NormalizedGeometry
             Error("INVALID_NORMALIZED_GEOMETRY", null, "Geometry and text bindings must be arrays.");
             return errors;
         }
-        if (!ControlTemplateContracts.IsRange(contract.ControlKind))
+        if (contract.NormalizedGeometry is not { } capability)
         {
             if (metadata.GeometryBindings.Count != 0 || metadata.TextBindings.Count != 0)
                 Error("INVALID_NORMALIZED_GEOMETRY", null, "Only range templates support normalized bindings.");
@@ -55,7 +55,7 @@ public static class NormalizedGeometry
             .GroupBy(p => p.Child).ToDictionary(g => g.Key, g => g.First().Parent);
         foreach (var binding in metadata.GeometryBindings)
         {
-            if (binding.ContextField != "NormalizedValue" || !Enum.IsDefined(binding.Axis) || !Enum.IsDefined(binding.Operation) ||
+            if (binding.ContextField != capability.ContextField || !capability.Axes.Contains(binding.Axis) || !capability.Targets.Values.Contains(binding.Operation) ||
                 !members.Contains(binding.TargetNodeId) || !members.Contains(binding.ReferenceNodeId) ||
                 binding.TargetNodeId == binding.ReferenceNodeId || !targets.Add(binding.TargetNodeId) ||
                 references.Contains(binding.TargetNodeId) || !nodes.TryGetValue(binding.TargetNodeId, out var target) ||
@@ -65,14 +65,13 @@ public static class NormalizedGeometry
                 continue;
             }
             var role = metadata.Roles.GetValueOrDefault(target.Id);
-            var expected = binding.Operation == NormalizedGeometryOperation.Position ? "Thumb" : slider ? "FilledTrack" : "Indicator";
             var referenceRole = metadata.Roles.GetValueOrDefault(reference.Id);
             var axes = binding.Axis == NormalizedGeometryAxis.Orientation && slider ? new[] { "width", "height" } :
                 new[] { binding.Axis == NormalizedGeometryAxis.Vertical ? "height" : "width" };
-            if (role != expected || binding.Operation == NormalizedGeometryOperation.Position && !slider ||
-                slider && (surface == Guid.Empty || !ComponentValidator.Descendants(nodes, surface).Contains(reference.Id) ||
-                    referenceRole is not ("SliderSurface" or "Track")) ||
-                !slider && referenceRole != "Track" && reference.Id != definition.RootNodeId ||
+            if (role is null || !capability.Targets.TryGetValue(role, out var operation) || operation != binding.Operation ||
+                !(referenceRole is not null && capability.ReferenceRoles.Contains(referenceRole) ||
+                    capability.AllowRootReference && reference.Id == definition.RootNodeId) ||
+                slider && (surface == Guid.Empty || !ComponentValidator.Descendants(nodes, surface).Contains(reference.Id)) ||
                 ComponentValidator.Descendants(nodes, target.Id).Contains(reference.Id) ||
                 target.ChildIds.Count != 0 ||
                 parents.TryGetValue(target.Id, out var parent) &&
@@ -100,7 +99,7 @@ public static class NormalizedGeometry
             if (!textTargets.Add(binding.TargetNodeId) || !members.Contains(binding.TargetNodeId) ||
                 metadata.Roles.GetValueOrDefault(binding.TargetNodeId) != "ValueLabel" ||
                 !nodes.TryGetValue(binding.TargetNodeId, out var label) || label.Kind != "Text" ||
-                !Enum.IsDefined(binding.Format) || binding.ContextField is not ("Value" or "NormalizedValue") ||
+                !capability.TextFormats.Contains(binding.Format) || binding.ContextField is not ("Value" or "NormalizedValue") ||
                 binding.Format == RangeTextFormat.Percent && binding.ContextField != "NormalizedValue" ||
                 definition.Bindings.Any(b => b.NodeId == binding.TargetNodeId && b.Property == "text"))
                 Error("INVALID_RANGE_TEXT_BINDING", binding.TargetNodeId, "A unique Text ValueLabel requires a numeric field and compatible formatting without conflicting text bindings.");
