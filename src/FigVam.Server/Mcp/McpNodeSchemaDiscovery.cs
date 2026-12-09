@@ -40,8 +40,8 @@ internal static class McpNodeSchemaDiscovery
             result["controlTemplate"] = metadata;
         }
         if (actionField)
-            result["functionalActions"] = JsonSerializer.SerializeToNode(template.Parts.ToDictionary(
-                part => part.Name, part => McpPreviewTools.ActionsForRole(part.Name)), Options);
+            result["functionalActions"] = JsonSerializer.SerializeToNode(template.Parts.Where(p => p.IsFunctional).ToDictionary(
+                part => part.Name, part => ControlTemplateContracts.ActionsForRole(template, part.Name)), Options);
         return result;
     }
 

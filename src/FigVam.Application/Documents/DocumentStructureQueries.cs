@@ -56,7 +56,8 @@ public sealed record StructureItem(Guid Id, string Type,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NumericPartOccurrence? NumericPart = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? NumericTemplateOwner = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ControlVisualState? ButtonState = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ButtonUsesNativeState = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ButtonUsesNativeState = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TogglePartOccurrence? TogglePart = null);
 public sealed record StructureResponse(Guid DocumentId, long Revision, IReadOnlyList<StructureItem> Items,
     int Offset, int Limit, int Total);
 public sealed record StructureQueryResult(string Code, StructureResponse? Response = null);
@@ -71,6 +72,7 @@ public sealed record ScreenLayoutQuery(Guid ScreenId, long? Revision = null, int
     public IReadOnlyDictionary<Guid, Guid?>? TabSelections { get; init; }
     public IReadOnlyDictionary<Guid, ControlVisualState>? TabHeaderStates { get; init; }
     public IReadOnlyDictionary<Guid, double>? NumericValues { get; init; }
+    public IReadOnlyDictionary<Guid, string?>? ToggleValues { get; init; }
     public IReadOnlyDictionary<Guid, ControlVisualState>? ControlPartStates { get; init; }
     public IReadOnlyList<ControlPartStateOverride>? SemanticPartStates { get; init; }
 }
@@ -113,6 +115,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         if (query.NumericValues is { } numeric && (numeric.Count > 128 || numeric.Any(p => p.Key == Guid.Empty || !double.IsFinite(p.Value))) ||
             query.ControlPartStates is { } partStates && (partStates.Count > 128 || partStates.Any(p => p.Key == Guid.Empty || ((int)p.Value & ~39) != 0)))
             return new("INVALID_QUERY");
+        if (query.ToggleValues is { } toggles && (toggles.Count > 128 || toggles.Any(p => p.Key == Guid.Empty || p.Value is not ("true" or "false" or "indeterminate"))))
+            return new("INVALID_QUERY");
         if (!ControlPartStateOverride.ValidList(query.SemanticPartStates)) return new("INVALID_QUERY");
         var read = await reader.ReadAsync(documentId, query.Revision, cancellationToken);
         if (read.State is not { } state) return new(read.Code);
@@ -141,12 +145,12 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         }
         IReadOnlyDictionary<Guid, NodeStructure>? renderNodes = null;
         Dictionary<Guid, Guid>? renderParents = null;
-        if (query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button") || query.SemanticPartStates is { Count: > 0 })
+        if (query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || ControlTemplateContracts.IsToggle(n.Kind)) || query.SemanticPartStates is { Count: > 0 })
         {
             var semantic = query.SemanticPartStates;
             Dictionary<(Guid ControlId, Guid SourceTabId), Guid>? aliases = semantic is { Count: > 0 } ? new() : null;
             var projected = PreviewTreeProjection.Expand(document, query.ScreenId, profile, query.DatasetId, query.Theme, diagnostics,
-                query.TabSelections, query.TabHeaderStates, expandComponents: query.Viewport is not null, numericValues: query.NumericValues, controlPartStates: query.ControlPartStates, semanticPartStates: semantic, tabAliases: aliases);
+                query.TabSelections, query.TabHeaderStates, expandComponents: query.Viewport is not null, numericValues: query.NumericValues, controlPartStates: query.ControlPartStates, semanticPartStates: semantic, tabAliases: aliases, toggleValues: query.ToggleValues);
             if (semantic is { Count: > 0 })
             {
                 if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT")) return new("PREVIEW_EXPANSION_LIMIT");
@@ -241,7 +245,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                     TabControl: tab is null ? null : tab with { Tabs = Array.AsReadOnly(tab.Tabs.ToArray()) }, TabHeader: node.TabHeader,
                     TemplateVisual: node.TemplateVisual ? true : null, TabHeaderPanel: node.TabHeaderPanel ? true : null,
                     ControlTemplate: node.ControlTemplate, NumericPart: node.NumericPart,
-                    NumericTemplateOwner: node.NumericTemplateOwner ? true : null, ButtonState: node.ButtonState, ButtonUsesNativeState: node.ButtonUsesNativeState);
+                    NumericTemplateOwner: node.NumericTemplateOwner ? true : null, ButtonState: node.ButtonState, ButtonUsesNativeState: node.ButtonUsesNativeState, TogglePart: node.TogglePart);
             }
             return new ScreenLayoutRow(box with
             {

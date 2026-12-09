@@ -111,7 +111,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         try
         {
             var projection = PreviewRuntimeProjection.Create(state.Document, selected, session, partStates.Values.ToArray());
-            var parts = projection.Nodes.Where(n => n.NumericPart is not null || n.TabHeader is not null || n.Kind == "Button" && !n.TemplateVisual).ToArray();
+            var parts = projection.Nodes.Where(n => n.NumericPart is not null || n.TabHeader is not null || n.TogglePart is not null || n.Kind == "Button" && !n.TemplateVisual).ToArray();
             functionalPartsTotal = parts.Length;
             functionalParts = parts.Take(128).Select(n => DescribePart(n, partStates.Values)).ToArray();
         }
@@ -154,6 +154,14 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
 
     private static object DescribePart(NodeStructure node, IEnumerable<ControlPartStateOverride> states)
     {
+        if (node.TogglePart is { } toggle)
+        {
+            var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == toggle.Kind);
+            var actions = ControlTemplateContracts.ActionsForRole(contract, "ClickSurface");
+            return new { nodeId = toggle.ControlId, role = "ClickSurface", roleOptional = true, toggle.Enabled, toggle.Checked,
+                toggle.Indeterminate, toggle.AllowIndeterminate, toggle.Invalid, state = toggle.State.ToString(),
+                actions, availableActions = toggle.Enabled ? actions : ["Default"] };
+        }
         if (node.NumericPart is { } numeric)
         {
             var state = states.LastOrDefault(s => s.NodeId == numeric.ControlId && s.Role == numeric.Role)?.Flags ?? ControlVisualState.Default;

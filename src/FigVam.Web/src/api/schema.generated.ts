@@ -12323,6 +12323,7 @@ export interface paths {
                     tabHeaderStates?: string;
                     tabSelections?: string;
                     theme?: components["schemas"]["TokenTheme"];
+                    toggleValues?: string;
                     variantId?: string;
                 };
                 header?: never;
@@ -15836,6 +15837,7 @@ export interface components {
             tabHeader?: null | components["schemas"]["TabHeaderOccurrence"];
             tabHeaderPanel?: null | boolean;
             templateVisual?: null | boolean;
+            togglePart?: null | components["schemas"]["TogglePartOccurrence"];
             type: string;
         };
         StructureResponse: {
@@ -15909,6 +15911,22 @@ export interface components {
             title: string;
         };
         TokenCategory: number;
+        TogglePartOccurrence: {
+            allowIndeterminate: boolean;
+            checked: boolean;
+            /** Format: uuid */
+            controlId: string;
+            enabled: boolean;
+            group: string;
+            indeterminate: boolean;
+            invalid: boolean;
+            kind: string;
+            native: boolean;
+            state: components["schemas"]["ControlVisualState"];
+            /** Format: uuid */
+            stateKey: string;
+            text: string;
+        };
         TokenExportDiagnostic: {
             code: string;
             message: string;
