@@ -604,16 +604,16 @@ public sealed partial class SqliteDocumentJournal
                     command.Parameters.AddWithValue("$compensation", JsonSerializer.Serialize(compensationEvent));
                     command.ExecuteNonQuery();
                     command.CommandText = "UPDATE command_history SET status=$status,history_order=$revision WHERE command_id=$target AND actor_id=$actor";
-                    command.Parameters.AddWithValue("$status", compensationEvent.IsRedo ? "ACTIVE" : "UNDONE");
+                    command.Parameters.AddWithValue("$status", DocumentHistoryPolicy.CompensatedStatus(compensationEvent));
                     command.Parameters.AddWithValue("$target", compensationEvent.TargetCommandId.ToString());
                     if (command.ExecuteNonQuery() != 1) throw new InvalidOperationException("Compensation history mismatch.");
                 }
-                else if (change.Event is not (VersionSaved or DocumentDeleted))
+                else if (DocumentHistoryPolicy.DiscardsOwnRedo(change.Event))
                 {
                     command.CommandText = "UPDATE command_history SET status='DISCARDED' WHERE actor_id=$actor AND status='UNDONE'";
                     command.ExecuteNonQuery();
                 }
-                if (change.Event is not (VersionSaved or DocumentDeleted))
+                if (DocumentHistoryPolicy.RevalidatesRedo(change.Event))
                 {
                     command.CommandText = "SELECT DISTINCT actor_id FROM command_history WHERE status='UNDONE'";
                     var redoActors = new List<string>();
@@ -676,7 +676,7 @@ public sealed partial class SqliteDocumentJournal
                 command.CommandText = "INSERT INTO command_history(command_id,actor_id,result,type,patch,status,history_order) VALUES($id,$actor,$historyResult,$type,$patch,$historyStatus,$revision)";
                 command.Parameters.AddWithValue("$historyResult", JsonSerializer.Serialize(change.Result));
                 command.Parameters.AddWithValue("$patch", patch is null ? DBNull.Value : JsonSerializer.Serialize(patch));
-                command.Parameters.AddWithValue("$historyStatus", patch is null ? "RECORDED" : "ACTIVE");
+                command.Parameters.AddWithValue("$historyStatus", DocumentHistoryPolicy.InitialStatus(patch));
                 command.ExecuteNonQuery();
                 WriteMetadata(connection, transaction, next.Document, next.Revision, null, change.Result.Timestamp);
                 if (next.Revision % SnapshotInterval == 0)

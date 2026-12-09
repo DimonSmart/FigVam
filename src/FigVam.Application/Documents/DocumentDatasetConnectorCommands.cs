@@ -34,11 +34,9 @@ internal sealed partial class DocumentCommandOperations
             if (!remove && (!DatasetValidator.IsValidConnectorId(connectorId) || connectors?.IsAllowed(connectorId!) != true))
                 return new(Result("CONNECTOR_NOT_ALLOWED"), null);
             if (remove && dataset.ConnectorId is null) return new(Result("DATASET_CONNECTOR_NOT_FOUND"), null);
-            var next = new DocumentState(state.Document with
-            {
-                Datasets = state.Document.Datasets.Select(d => d.Id == datasetId ? d with { ConnectorId = connectorId } : d).ToArray()
-            }, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new DatasetConnectorSet(datasetId, connectorId));
+            var @event = new DatasetConnectorSet(datasetId, connectorId);
+            var next = new DocumentState(eventApplier.Apply(state.Document, @event, documentId, validateIntermediate: false), checked(state.Revision + 1));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
         }, ct, authorize: async () => await authorization.CanEditAsync(actor, documentId, ct) ? null : Result("FORBIDDEN"));
     }
 }

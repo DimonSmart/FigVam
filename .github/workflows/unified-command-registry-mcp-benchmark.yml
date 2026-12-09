@@ -1,4 +1,5 @@
 name: Unified command registry MCP benchmark
+# Recheck the final candidate after correctness fixes.
 on:
   push:
     branches: [refactor/unified-command-registry-v2]

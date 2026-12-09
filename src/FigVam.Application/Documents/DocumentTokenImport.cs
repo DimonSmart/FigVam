@@ -28,11 +28,12 @@ internal sealed partial class DocumentCommandOperations
             if (command.ExpectedRevision != state.Revision) return new(Result("REVISION_CONFLICT"), null);
             var imported = DtcgTokenImporter.Parse(command, state.Document.Tokens);
             if (imported.Diagnostics.Count > 0) return new(Result("INVALID_TOKEN_IMPORT", diagnostics: imported.Diagnostics), null);
-            var changed = state.Document with { Tokens = [.. state.Document.Tokens, .. imported.Tokens] };
+            var @event = new TokensImported(imported.Tokens);
+            var changed = eventApplier.Apply(state.Document, @event, command.DocumentId, validateIntermediate: false);
             var errors = DocumentStructureValidator.Validate(changed, profile);
             if (errors.Count > 0) return new(Result("INVALID_TOKEN_IMPORT", diagnostics: errors.Select(e => new TokenImportDiagnostic(e.Code, "$", e.Message)).ToArray()), null);
             var next = new DocumentState(changed, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision, imported.Tokens.Select(t => t.Id).ToArray()), next, new TokensImported(imported.Tokens));
+            return new(Result("ACCEPTED", next.Revision, imported.Tokens.Select(t => t.Id).ToArray()), next, @event);
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
 }

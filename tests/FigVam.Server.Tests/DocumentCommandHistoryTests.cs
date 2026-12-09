@@ -491,5 +491,44 @@ public sealed class DocumentCommandHistoryTests : IDisposable
         Assert.Single((await Journal().ReadEventsAsync(id, 0)).Events!);
     }
 
+
+    [Fact]
+    public async Task EventStateMismatchIsRejectedBeforeDurableCommit()
+    {
+        await Seed();
+        var commandId = Guid.NewGuid();
+        var journal = Journal();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => journal.ExecuteAsync(id, commandId, (state, _, _) =>
+        {
+            var next = new DocumentState(state!.Document with { Name = "Accepted state" }, state.Revision + 1);
+            var result = new CommandResult(id, commandId, "ACCEPTED", next.Revision, alice.Id, null, DateTimeOffset.UtcNow);
+            return new DocumentChange(result, next, new DocumentRenamed("Inconsistent event"));
+        }));
+        Assert.Equal(0, (await Journal().ReadAsync(id))!.Revision);
+        Assert.Equal("Document", (await Document()).Name);
+        Assert.Empty((await Journal().ReadEventsAsync(id, 0)).Events!);
+        Assert.Null(await Journal().ReadResultAsync(id, commandId, alice));
+        Assert.True((await Handler().HandleAsync(new RenameDocumentCommand(id, commandId, "Retry"), alice)).Accepted);
+        Assert.Equal("Retry", (await Document()).Name);
+    }
+
+    [Fact]
+    public async Task ExceptionAfterSuccessfulStagedOperationLeavesNoDurableMutation()
+    {
+        await Seed();
+        var commandId = Guid.NewGuid();
+        var node = Guid.NewGuid();
+        var executor = new DocumentBatchExecutor(new Authorization(), Journal(), new Profile());
+        await Assert.ThrowsAsync<InvalidDataException>(() => executor.ExecuteAsync(id, commandId, 0, alice, async scope =>
+        {
+            Assert.True((await scope.Handler.HandleAsync(new AddNodeCommand(id, Guid.NewGuid(), screen, node, "leaf"), alice)).Accepted);
+            throw new InvalidDataException("Injected staging failure");
+        }));
+        Assert.Equal(0, (await Journal().ReadAsync(id))!.Revision);
+        Assert.Empty((await Document()).Nodes);
+        Assert.Empty((await Journal().ReadEventsAsync(id, 0)).Events!);
+        Assert.Null(await Journal().ReadResultAsync(id, commandId, alice));
+    }
+
     public void Dispose() { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
 }

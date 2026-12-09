@@ -1,5 +1,5 @@
 name: Unified command registry one-off verification
-# Acceptance rerun after actor-source and rollback regression fixes.
+# Acceptance rerun after shared event application and cross-transport contract checks.
 
 on:
   push:

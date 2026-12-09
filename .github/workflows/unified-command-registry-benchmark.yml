@@ -57,10 +57,11 @@ jobs:
         run: |
           dotnet build "${RUNNER_TEMP}/figvam-baseline/tests/FigVam.Navigation.Fixtures" -c Release
           dotnet build tests/FigVam.Navigation.Fixtures -c Release
-      - name: Measure baseline
-        run: dotnet run --project "${RUNNER_TEMP}/figvam-baseline/tests/FigVam.Navigation.Fixtures" -c Release --no-build -- mutations "$PWD/results/baseline.json" 30
+      # Reverse the order of the previous run to check runner/order sensitivity.
       - name: Measure candidate
         run: dotnet run --project tests/FigVam.Navigation.Fixtures -c Release --no-build -- mutations "$PWD/results/candidate.json" 30
+      - name: Measure baseline
+        run: dotnet run --project "${RUNNER_TEMP}/figvam-baseline/tests/FigVam.Navigation.Fixtures" -c Release --no-build -- mutations "$PWD/results/baseline.json" 30
       - name: Compare latency allocations and transaction cost
         run: |
           python3 - <<'PY'

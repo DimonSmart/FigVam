@@ -5,6 +5,18 @@ namespace FigVam.Application.Documents;
 /// <summary>History decisions over authoritative state and candidates supplied by the journal.</summary>
 public static class DocumentHistoryPolicy
 {
+    public static bool DiscardsOwnRedo(DocumentEvent? @event)
+        => @event is not (VersionSaved or DocumentDeleted or HistoryCompensated);
+
+    public static bool RevalidatesRedo(DocumentEvent? @event)
+        => @event is not (VersionSaved or DocumentDeleted);
+
+    public static string CompensatedStatus(HistoryCompensated compensation)
+        => compensation.IsRedo ? "ACTIVE" : "UNDONE";
+
+    public static string InitialStatus(DocumentPatch? patch)
+        => patch is null ? "RECORDED" : "ACTIVE";
+
     public static DocumentPatch? CreatePatch(DocumentChange change, DocumentStructure previous, DocumentStructure next)
         => change.Event switch
         {

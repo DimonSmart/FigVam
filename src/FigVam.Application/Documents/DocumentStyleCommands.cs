@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using FigVam.Domain.Documents;
 
 namespace FigVam.Application.Documents;
@@ -21,15 +20,12 @@ internal sealed partial class DocumentCommandOperations
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (state.Revision != command.ExpectedRevision) return new(Result("REVISION_CONFLICT"), null);
-            var existing = state.Document.Styles.Any(s => s.Id == command.Style.Id);
-            IReadOnlyList<DesignStyle> styles = existing
-                ? state.Document.Styles.Select(s => s.Id == command.Style.Id ? command.Style : s).ToArray()
-                : [.. state.Document.Styles, command.Style];
-            var changed = state.Document with { Styles = styles };
+            var @event = new StyleUpserted(command.Style);
+            var changed = eventApplier.Apply(state.Document, @event, command.DocumentId, validateIntermediate: false);
             if (DocumentStructureValidator.Validate(changed, profile).FirstOrDefault() is { } error)
                 return new(Result("INVALID_STYLE", detail: $"{error.ObjectId} · {error.Property}: {error.Message}"), null);
             var next = new DocumentState(changed, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new StyleUpserted(command.Style));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
         }, ct, authorize: async () =>
             await authorization.CanEditAsync(actor, command.DocumentId, ct) ? null : Result("FORBIDDEN"));
     }
@@ -52,11 +48,12 @@ internal sealed partial class DocumentCommandOperations
             if (state.Revision != command.ExpectedRevision) return new(Result("REVISION_CONFLICT"), null);
             if (!state.Document.Styles.Any(s => s.Id == command.StyleId))
                 return new(Result("STYLE_NOT_FOUND"), null);
-            var changed = state.Document with { Styles = state.Document.Styles.Where(s => s.Id != command.StyleId).ToArray() };
+            var @event = new StyleDeleted(command.StyleId);
+            var changed = eventApplier.Apply(state.Document, @event, command.DocumentId, validateIntermediate: false);
             if (DocumentStructureValidator.Validate(changed, profile).FirstOrDefault() is { } error)
                 return new(Result("STYLE_IN_USE", detail: $"{error.ObjectId} · {error.Property}: {error.Message}"), null);
             var next = new DocumentState(changed, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new StyleDeleted(command.StyleId));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
         }, ct, authorize: async () =>
             await authorization.CanEditAsync(actor, command.DocumentId, ct) ? null : Result("FORBIDDEN"));
     }
@@ -84,13 +81,12 @@ internal sealed partial class DocumentCommandOperations
             if (node is null) return new(Result("NODE_NOT_FOUND"), null);
             if (command.Properties.Any(p => !node.Properties.ContainsKey(p)))
                 return new(Result("PROPERTY_OVERRIDE_NOT_FOUND"), null);
-            var values = node.Properties.RemoveRange(command.Properties);
-            var changed = state.Document with { Nodes = state.Document.Nodes.Select(n => n.Id == node.Id
-                ? n with { Properties = values } : n).ToArray() };
+            var @event = new NodePropertiesRemoved(node.Id, command.Properties);
+            var changed = eventApplier.Apply(state.Document, @event, command.DocumentId, validateIntermediate: false);
             if (DocumentStructureValidator.Validate(changed, profile).FirstOrDefault() is { } error)
                 return new(Result("INVALID_PROPERTY_VALUE", detail: error.Message), null);
             var next = new DocumentState(changed, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new NodePropertiesRemoved(node.Id, command.Properties));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
         }, ct, authorize: async () =>
             await authorization.CanEditAsync(actor, command.DocumentId, ct) ? null : Result("FORBIDDEN"));
     }
