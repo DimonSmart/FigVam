@@ -83,7 +83,7 @@ function setDisabled(surface: HTMLElement, disabled: boolean) {
 
 // Reconciled Preview surfaces keep their DOM identity. Dispatch through the
 // latest render's interaction context instead of retaining an obsolete closure.
-interface Interaction { id: string; events: readonly number[]; options: RenderOptions; templateButton?: boolean }
+interface Interaction { id: string; events: readonly number[]; options: RenderOptions; templateButton?: boolean; toggle?: boolean }
 const interactions = new WeakMap<HTMLElement, Interaction | undefined>();
 function bindInteraction(surface: HTMLElement, interaction: Interaction | undefined) {
   const bound = interactions.has(surface);
@@ -94,7 +94,12 @@ function bindInteraction(surface: HTMLElement, interaction: Interaction | undefi
     if (current?.events.includes(event)) current.options.trigger?.(current.id, event);
   };
   if (surface instanceof HTMLButtonElement) {
-    surface.addEventListener('click', () => { if (!surface.disabled) trigger(0); });
+    surface.addEventListener('click', () => {
+      const current = interactions.get(surface);
+      if (surface.disabled || !current) return;
+      if (current.toggle) current.options.trigger?.(current.id, 0);
+      else trigger(0);
+    });
     let flags = 0;
     const state = (flag: number, active: boolean) => {
       const current = interactions.get(surface);
@@ -415,27 +420,13 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       if (!button.textContent) button.setAttribute('aria-label', node.name || node.kind);
       paint();
       if (options.preview) {
-        button.addEventListener('click', () => {
-          if (!enabled) return;
-          if (node.kind === 'RadioButton') {
-            if (button.dataset.checked === 'true') return;
-            checked = true;
-            const host = button.closest('.preview-screen');
-            for (const other of host?.querySelectorAll<HTMLButtonElement>('[data-control-kind="RadioButton"]') ?? []) {
-              if (other === button || other.dataset.radioGroup !== group) continue;
-              if (other.getAttribute('aria-checked') === 'true') {
-                other.setAttribute('aria-checked', 'false'); other.dataset.checked = 'false';
-              }
-            }
-          } else if (triState)
-            checked = checked === false ? true : checked === true ? null : false;
-          else checked = !checked;
-          paint(); options.setDemo?.(id, checked === null ? 'indeterminate' : checked); triggerChange(options, kind, id);
-        });
+        // The Preview engine owns the transition, including group updates and
+        // tri-state cycling. Browser and MCP send the same semantic action.
+        bindInteraction(button, { id, events: kind.previewEvents, options, toggle: true });
         if (node.kind === 'RadioButton') button.addEventListener('keydown', event => {
           if (!['ArrowLeft','ArrowUp','ArrowRight','ArrowDown'].includes(event.key)) return;
           const radios = [...(button.closest('.preview-screen')?.querySelectorAll<HTMLButtonElement>('[data-control-kind="RadioButton"]') ?? [])]
-            .filter(item => item.dataset.radioGroup === group && !item.disabled);
+            .filter(item => item.dataset.radioGroup === button.dataset.radioGroup && !item.disabled);
           if (!radios.length) return;
           const current = radios.indexOf(button), delta = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
           const next = radios[(current + delta + radios.length) % radios.length];
