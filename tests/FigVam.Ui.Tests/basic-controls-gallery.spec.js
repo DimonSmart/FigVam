@@ -72,7 +72,7 @@ test('Basic Controls Gallery uses real templates in both themes and Form Showcas
   await slider.press('ArrowLeft');
   await expect(slider).toHaveAttribute('aria-valuenow','95');
   await owner(c.advance).getByRole('button').click();
-  await expect(owner(c.progress).getByRole('progressbar')).toHaveAttribute('aria-valuenow','75');
+  await expect(preview.getByRole('progressbar',{name:'Completion',exact:true})).toHaveAttribute('aria-valuenow','75');
   await preview.screenshot({path:testInfo.outputPath('basic-controls-light.png')});
   await page.getByRole('button',{name:'Тёмная тема',exact:true}).click();
   await expect(slider).toHaveAttribute('aria-valuenow','95');
@@ -81,5 +81,5 @@ test('Basic Controls Gallery uses real templates in both themes and Form Showcas
   await page.getByRole('button',{name:'Сбросить Preview',exact:true}).click();
   await expect(check).toHaveAttribute('aria-checked','false');
   await expect(slider).toHaveAttribute('aria-valuenow','25');
-  await expect(owner(c.progress).getByRole('progressbar')).toHaveAttribute('aria-valuenow','25');
+  await expect(preview.getByRole('progressbar',{name:'Completion',exact:true})).toHaveAttribute('aria-valuenow','25');
 });

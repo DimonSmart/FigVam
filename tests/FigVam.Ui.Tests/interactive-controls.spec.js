@@ -121,9 +121,13 @@ test('interactive controls share Design rendering and native Preview behavior', 
     const control = preview.locator(visual(id)).getByRole(role, { name, exact: true });
     await expect(control).toHaveText('');
     if (role !== 'button') {
+      const stableSurface = await control.elementHandle();
+      await control.hover();
       await control.click();
       await expect(control).toHaveAttribute('aria-checked', 'true');
       await expect(control).toHaveText('');
+      expect(await stableSurface.evaluate(el => el.isConnected)).toBe(true);
+      await stableSurface.dispose();
     }
   }
   await expect(preview.locator(visual(f.defaultCheckbox)).getByRole('checkbox')).toHaveText('Checkbox');

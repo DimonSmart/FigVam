@@ -927,13 +927,15 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
       if (!fresh) continue;
       const id = fresh.dataset.visualNode;
       let node = existing.get(id);
-      // Native composite controls still need replacement, but template-owned NumericInput
-      // is a projection of independent nodes. Replacing the whole owner on a Hover/Pressed
-      // layout response detaches the pointer target before its click and loses input focus.
+      // Composite native controls with render-local closures still require replacement.
+      // Controls bound through the current interaction context can be patched in place:
+      // Hover/Pressed must not detach a pointer target, focused editor or captured slider.
       const stableNumericTemplate = node?.hasAttribute('data-numeric-template-owner') &&
         fresh.hasAttribute('data-numeric-template-owner');
+      const stableNativeControl = node?.dataset.control === fresh.dataset.control &&
+        ['Checkbox','RadioButton','Switch','Slider','ProgressBar'].includes(fresh.dataset.control ?? '');
       if (node && node.dataset.semanticRole === fresh.dataset.semanticRole &&
-          (stableNumericTemplate || !customInteractiveKinds.has(fresh.dataset.control ?? ''))) update(node, fresh);
+          (stableNumericTemplate || stableNativeControl || !customInteractiveKinds.has(fresh.dataset.control ?? ''))) update(node, fresh);
       else if (node) {
         const active = document.activeElement;
         const focusables = [...node.querySelectorAll<HTMLElement>('button,input,select,textarea,[tabindex]')];
