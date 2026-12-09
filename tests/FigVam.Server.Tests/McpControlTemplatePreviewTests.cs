@@ -446,23 +446,23 @@ public sealed class McpControlTemplatePreviewTests
         {
             var owner = await Create(toggleScreen, kind, new { x = 20, y, width = 180, height = 60, text = "Toggle" });
             var other = await Create(toggleScreen, kind, new { x = 220, y, width = 180, height = 60, text = "Independent" });
-            var root = await Create(library, "Frame", new { width = 180, height = 60, layout = "Horizontal", backgroundColor = "#EEEEEE" });
-            var mark = await Create(root, "Ellipse", new { width = 20, height = 20, backgroundColor = "#2255AA" });
+            var toggleRoot = await Create(library, "Frame", new { width = 180, height = 60, layout = "Horizontal", backgroundColor = "#EEEEEE" });
+            var mark = await Create(toggleRoot, "Ellipse", new { width = 20, height = 20, backgroundColor = "#2255AA" });
             var partRoot = await Create(library, "Rectangle", new { width = 20, height = 20, backgroundColor = "#AA5522" });
-            var def = Guid.NewGuid(); var replacement = Guid.NewGuid(); var size = Guid.NewGuid(); var selected = Guid.NewGuid();
+            var def = Guid.NewGuid(); var replacement = Guid.NewGuid(); var size = Guid.NewGuid(); var selectedVariant = Guid.NewGuid();
             var assigned = new
             {
                 full = new { assignment = new { definitionId = def, contextBindings = new { },
-                    stateVariants = new[] { new { state = "Selected", variantId = selected } } }, parameterOverrides = new { } },
+                    stateVariants = new[] { new { state = "Selected", variantId = selectedVariant } } }, parameterOverrides = new { } },
                 partTemplates = new { }
             };
             await Batch(
                 Operation("copy", "create_default_control_template", new { nodeId = other, componentId = Guid.NewGuid() }),
-                Operation("full", "create_component", new { componentId = def, rootNodeId = root, name = kind + " custom", description = "" }),
+                Operation("full", "create_component", new { componentId = def, rootNodeId = toggleRoot, name = kind + " custom", description = "" }),
                 Operation("markSize", "add_component_parameter", new { definitionId = def, parameterId = size, name = "Mark width", type = "Number", defaultValue = Width(20), nodeId = mark, property = "width" }),
-                Operation("selected", "add_component_variant", new { definitionId = def, variantId = selected, name = "Selected", kind = "Selected", baseVariantId = (Guid?)null, parameterChanges = new Dictionary<Guid, object> { [size] = Width(40) } }),
+                Operation("selectedVariant", "add_component_variant", new { definitionId = def, variantId = selectedVariant, name = "Selected", kind = "Selected", baseVariantId = (Guid?)null, parameterChanges = new Dictionary<Guid, object> { [size] = Width(40) } }),
                 Operation("roles", "set_control_template_roles", new { componentId = def, controlTemplateRoles = new
-                    { controlKind = kind, roles = new Dictionary<Guid, string> { [root] = "ClickSurface", [mark] = decorative } } }),
+                    { controlKind = kind, roles = new Dictionary<Guid, string> { [toggleRoot] = "ClickSurface", [mark] = decorative } } }),
                 Operation("replacement", "create_component", new { componentId = replacement, rootNodeId = partRoot, name = kind + " mark", description = "" }),
                 Operation("replacementRoles", "set_control_template_roles", new { componentId = replacement, controlTemplateRoles = new
                     { controlKind = kind, roles = new Dictionary<Guid, string> { [partRoot] = decorative } } }),
