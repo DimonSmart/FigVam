@@ -151,15 +151,16 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
     public Task<McpWriteOutcome> DeleteNode(Guid nodeId, Guid? commandId = null, CancellationToken ct = default) =>
         Run(commandId, id => handler.HandleAsync(new DeleteNodeCommand(DocumentId, id, nodeId), Actor, ct));
 
-    private static T EnumName<T>(string name) where T : struct, Enum =>
+    private static T EnumName<T>(string name, string property) where T : struct, Enum =>
         Enum.GetNames<T>().Contains(name, StringComparer.Ordinal) ? Enum.Parse<T>(name) :
-            throw new McpContractException("INVALID_ENUM", "Expected one of: " + string.Join(", ", Enum.GetNames<T>()));
+            throw new McpContractException("INVALID_ENUM", "Expected one of: " + string.Join(", ", Enum.GetNames<T>()),
+                property, string.Join(", ", Enum.GetNames<T>()), "Unsupported enum value");
 
     public Task<McpWriteOutcome> CreateToken(string name, string type, JsonElement light, JsonElement dark, string? category = null, Guid? commandId = null, Guid? tokenId = null, CancellationToken ct = default) =>
         Run(commandId, id =>
         {
-            var tokenType = EnumName<TokenType>(type);
-            var tokenCategory = category is null ? (TokenCategory?)null : EnumName<TokenCategory>(category);
+            var tokenType = EnumName<TokenType>(type, "type");
+            var tokenCategory = category is null ? (TokenCategory?)null : EnumName<TokenCategory>(category, "category");
             // Preserve the historical compact Spacing shortcut. A canonical expression
             // copied from a legacy Spacing token must instead retain its original type.
             if (tokenType == TokenType.Spacing && tokenCategory is null &&
@@ -183,7 +184,7 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
             var state = await State(ct);
             var token = state.Document.Tokens.FirstOrDefault(t => t.Id == tokenId) ??
                 throw new McpContractException("TOKEN_NOT_FOUND", "Token not found.");
-            return await handler.HandleAsync(new SetTokenValueCommand(DocumentId, id, tokenId, EnumName<TokenTheme>(theme),
+            return await handler.HandleAsync(new SetTokenValueCommand(DocumentId, id, tokenId, EnumName<TokenTheme>(theme, "theme"),
                 McpPropertyAdapter.Token(token.Type, value)), Actor, ct);
         }, "tokenId");
 
@@ -201,7 +202,7 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
             });
 
     private static PreviewScenario Scenario(Guid id, Guid screenId, Guid nodeId, string @event, PreviewAction[] actions)
-        => new(id, screenId, nodeId, EnumName<PreviewEvent>(@event), actions);
+        => new(id, screenId, nodeId, EnumName<PreviewEvent>(@event, "event"), actions);
 
     public Task<McpWriteOutcome> CreateScenario(Guid screenId, Guid nodeId, string @event, PreviewAction[] actions, long? expectedRevision = null, Guid? commandId = null, Guid? scenarioId = null, CancellationToken ct = default) =>
         Run(commandId, id => handler.HandleAsync(new CreateScenarioCommand(DocumentId, id, Scenario(scenarioId ?? Guid.NewGuid(), screenId, nodeId, @event, actions), expectedRevision), Actor, ct), "scenarioId");

@@ -812,6 +812,24 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var index = required.ToList().FindIndex(n => n?.GetValue<string>() == "commandId");
             if (index >= 0) required.RemoveAt(index);
         }
+        // These arguments are string-backed on the wire, but the shared
+        // normalizer accepts only exact domain enum names.
+        void EnumValues<T>(string name, bool nullable = false) where T : struct, Enum
+        {
+            if (properties[name] is not JsonObject field) return;
+            field["enum"] = new JsonArray(Enum.GetNames<T>().Select(n => (JsonNode?)JsonValue.Create(n))
+                .Concat(nullable ? new JsonNode?[] { null } : []).ToArray());
+        }
+        if (binding.ArgumentsType == typeof(CreateTokenArguments))
+        {
+            EnumValues<TokenType>("type");
+            EnumValues<TokenCategory>("category", nullable: true);
+        }
+        if (binding.ArgumentsType == typeof(SetTokenValueArguments)) EnumValues<TokenTheme>("theme");
+        if (binding.ArgumentsType == typeof(CreateScenarioArguments) || binding.ArgumentsType == typeof(UpdateScenarioArguments))
+            EnumValues<PreviewEvent>("event");
+        if (binding.ArgumentsType == typeof(CreateGuideArguments))
+            properties["axis"]!.AsObject()["enum"] = new JsonArray("x", "y");
         if (standalone)
         {
             properties["commandId"] = Options.GetJsonSchemaAsNode(typeof(Guid?));
@@ -868,8 +886,28 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         return McpReadTools.Result("OK", new { command, binding.Category, binding.SupportsStandalone, binding.SupportsBatch,
             standaloneInputSchema = StandaloneSchema(command),
             batchInputSchema = binding.SupportsBatch ? ArgumentSchema(binding, false) : null,
-            resultSchema = ResultSchema(binding), referenceFields = binding.SupportsBatch ? binding.ReferenceFields : [],
+            resultSchema = ResultSchema(binding),
+            batchResultSchema = binding.SupportsBatch ? BatchStepSchema(binding) : null,
+            referenceFields = binding.SupportsBatch ? binding.ReferenceFields : [],
+            referenceSyntax = binding.SupportsBatch ? new { syntax = "{\"$ref\":\"operationId.field\"}", resolution = "Before typed argument parsing; only fields declared by a previous successful operation are available." } : null,
             relatedDiscovery = binding.RelatedDiscovery });
+    }
+
+    private static JsonObject BatchStepSchema(Binding binding)
+    {
+        var properties = new JsonObject
+        {
+            ["id"] = new JsonObject { ["type"] = "string" },
+            ["status"] = new JsonObject { ["const"] = "ACCEPTED" }
+        };
+        var required = new JsonArray("id", "status");
+        foreach (var field in binding.ReferenceFields)
+        {
+            properties[field] = Options.GetJsonSchemaAsNode(typeof(Guid));
+            required.Add(field);
+        }
+        return new JsonObject { ["type"] = "object", ["properties"] = properties,
+            ["required"] = required, ["additionalProperties"] = false };
     }
 
     private static JsonObject ResultSchema(Binding binding)
@@ -938,29 +976,47 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                 return Fail("INVALID_BATCH", "Operation IDs must be unique, nonempty, at most 128 characters, and cannot contain a dot.");
             if (operation.Command is null || !Bindings.TryGetValue(operation.Command, out var binding) || binding.Execute is null)
                 return Fail("INVALID_BATCH", "Command is not supported by execute_batch.");
+            JsonObject? resolved = null;
             try
             {
-                var resolved = Resolve(operation.Arguments, prior, "$") as JsonObject
+                resolved = Resolve(operation.Arguments, prior, "$") as JsonObject
                     ?? throw new JsonException("Expected an arguments object.");
                 if (resolved.ContainsKey("commandId") || resolved.ContainsKey("expectedRevision"))
-                    return Fail("INVALID_BATCH", "Nested commandId and expectedRevision are not allowed.");
+                    {
+                    var forbidden = resolved.ContainsKey("commandId") ? "commandId" : "expectedRevision";
+                    return Fail("INVALID_BATCH", "Nested commandId and expectedRevision are not allowed.",
+                        "arguments." + forbidden, expected: "Batch envelope only", actual: "Nested argument");
+                }
                 var outcome = await binding.Execute(new(grant.DocumentId, actor, scope, writeOperations), resolved, ct);
                 if (!outcome.Accepted)
                     return Fail(outcome.Code, outcome.Message ?? "The command was rejected.", outcome.Property, outcome.PropertyPath, outcome.Expected, outcome.Actual);
                 var references = new Dictionary<string, Guid>(StringComparer.Ordinal);
                 foreach (var field in binding.ReferenceFields)
-                    if (outcome.ReferenceIds?.TryGetValue(field, out var value) == true) references.Add(field, value);
+                {
+                    if (outcome.ReferenceIds?.TryGetValue(field, out var value) != true || value == Guid.Empty)
+                        return Fail("INVALID_COMMAND_RESULT", "The command did not return a declared result reference.",
+                            "results." + field, expected: "Nonempty GUID", actual: "Missing result reference");
+                    references.Add(field, value);
+                }
                 var item = new BatchStepResult(operation.Id) { ReferenceIds = references };
                 prior.Add(operation.Id, item);
                 results.Add(item);
             }
-            catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException)
+            catch (McpContractException error)
             {
-                var path = error is JsonException { Path: { } jsonPath }
-                    ? McpPropertyDiagnostics.SafePath("arguments" + (jsonPath.StartsWith('$') ? jsonPath[1..] : "." + jsonPath))
-                    : "arguments";
-                return Fail("INVALID_BATCH_ARGUMENTS", "Invalid arguments or reference for " + operation.Command + ".",
-                    path, path, "Declared command arguments or prior result reference", "Invalid argument");
+                return Fail(error.Code, error.Message, error.Property, error.Property, error.Expected, error.Actual);
+            }
+            catch (JsonException error)
+            {
+                var detail = McpBatchArgumentDiagnostics.Describe(
+                    resolved is null ? operation.Arguments : JsonSerializer.SerializeToElement(resolved, Options),
+                    ArgumentSchema(binding, false), error.Path);
+                return Fail("INVALID_BATCH_ARGUMENTS", detail.Message, detail.Property, detail.Property, detail.Expected, detail.Actual);
+            }
+            catch (Exception error) when (error is InvalidOperationException or ArgumentException)
+            {
+                return Fail("INVALID_BATCH_ARGUMENTS", "Invalid arguments for the declared command.",
+                    "arguments", expected: "Declared command arguments", actual: "Invalid argument");
             }
         }
         return new("ACCEPTED", new(BatchResultKind.Mcp, results.ToArray()));
@@ -996,22 +1052,31 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         {
             if (value.TryGetProperty("$ref", out var reference))
             {
+                var safePath = McpPropertyDiagnostics.SafePath("arguments" + path[1..]);
+                McpContractException Invalid(string expected, string actual) => new("INVALID_BATCH_ARGUMENTS",
+                    "Invalid batch result reference.", safePath, expected, actual);
                 if (value.EnumerateObject().Count() != 1 || reference.ValueKind != JsonValueKind.String)
-                    throw new JsonException("Invalid reference.", path, null, null);
+                    throw Invalid("Single-property object with a string $ref", reference.ValueKind != JsonValueKind.String
+                        ? reference.ValueKind.ToString() : "Additional object members");
                 var parts = reference.GetString()!.Split('.');
-                if (parts.Length != 2 || !prior.TryGetValue(parts[0], out var source) ||
-                    !References(source).Any(field => field.Key == parts[1]))
-                    throw new JsonException("Reference must point to a previous operation result.", path, null, null);
-                var target = References(source).Single(field => field.Key == parts[1]).Value;
-                if (target == Guid.Empty)
-                    throw new JsonException("Reference must point to a previous operation result.", path, null, null);
+                if (parts.Length != 2 || parts.Any(string.IsNullOrWhiteSpace))
+                    throw Invalid("operationId.field", "Invalid reference syntax");
+                if (!prior.TryGetValue(parts[0], out var source))
+                    throw Invalid("Previous successful operation ID", "Unknown or forward operation reference");
+                var fields = References(source).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+                if (!fields.TryGetValue(parts[1], out var target))
+                    throw Invalid(fields.Count == 0 ? "An operation that returns a reference" :
+                        string.Join(", ", fields.Keys.Order(StringComparer.Ordinal)), "Undeclared result field");
+                if (target == Guid.Empty) throw Invalid("Nonempty GUID", "Empty GUID");
                 return JsonValue.Create(target);
             }
             var obj = new JsonObject();
             foreach (var member in value.EnumerateObject())
             {
                 var memberPath = path + "." + member.Name;
-                if (obj.ContainsKey(member.Name)) throw new JsonException("Duplicate argument.", memberPath, null, null);
+                if (obj.ContainsKey(member.Name))
+                    throw new McpContractException("INVALID_BATCH_ARGUMENTS", "Duplicate argument.",
+                        McpPropertyDiagnostics.SafePath("arguments" + memberPath[1..]), "Unique property", "Duplicate property");
                 obj.Add(member.Name, Resolve(member.Value, prior, memberPath));
             }
             return obj;
