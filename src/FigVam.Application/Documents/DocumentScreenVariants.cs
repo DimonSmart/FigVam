@@ -9,7 +9,7 @@ public sealed record SetScreenVariantPropertiesCommand(Guid DocumentId, Guid Com
     Guid NodeId, IReadOnlyDictionary<string, NodePropertyValue> Properties, long ExpectedRevision, Guid? HistoryGroupId = null);
 public sealed record ScreenVariantChanged(Guid ScreenId, ScreenVariant Variant, string Operation) : DocumentEvent;
 
-public sealed partial class DocumentCommandHandler
+internal sealed partial class DocumentCommandOperations
 {
     public Task<CommandResult> HandleAsync(AddScreenVariantCommand c, DocumentActor actor, CancellationToken cancellationToken = default)
         => ChangeScreenVariant(c.DocumentId, c.CommandId, c.ScreenId, c.VariantId, c.Name, null, null, null, "ADD_SCREEN_VARIANT", actor, cancellationToken);
@@ -26,10 +26,10 @@ public sealed partial class DocumentCommandHandler
     {
         CommandResult Result(string code, long? revision = null, string? explanation = null) => new(documentId, commandId, code, revision,
             actor.Id, null, DateTimeOffset.UtcNow, ScreenId: screenId, NodeId: nodeId, Explanation: explanation, Property: property,
-            AffectedIds: code == "ACCEPTED" ? new Guid?[] { screenId, variantId, nodeId }.OfType<Guid>().ToArray() : null);
+            AffectedIds: code == "ACCEPTED" ? new Guid?[] { screenId, variantId, nodeId }.OfType<Guid>().ToArray() : null) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id)) return Result("FORBIDDEN");
         if (documentId == Guid.Empty || commandId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(documentId, commandId, (state, _, _) =>
+        return await execution.ExecuteAsync(documentId, commandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (expectedRevision is < 0) return new(Result("INVALID_REVISION"), null);

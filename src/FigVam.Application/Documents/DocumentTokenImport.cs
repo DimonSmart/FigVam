@@ -11,28 +11,29 @@ public sealed record ImportDesignTokensCommand(Guid DocumentId, Guid CommandId, 
     IReadOnlyDictionary<string, TokenCategory>? NumberCategories = null);
 public sealed record TokenImportDiagnostic(string Code, string Path, string Message);
 
-public sealed partial class DocumentCommandHandler
+internal sealed partial class DocumentCommandOperations
 {
     public async Task<CommandResult> HandleAsync(ImportDesignTokensCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(actor);
         CommandResult Result(string code, long? revision = null, IReadOnlyList<Guid>? ids = null, IReadOnlyList<TokenImportDiagnostic>? diagnostics = null) =>
-            new(command.DocumentId, command.CommandId, code, revision, actor.Id, null, DateTimeOffset.UtcNow, AffectedIds: ids, Diagnostics: diagnostics);
+            new(command.DocumentId, command.CommandId, code, revision, actor.Id, null, DateTimeOffset.UtcNow, AffectedIds: ids, Diagnostics: diagnostics) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (command.ExpectedRevision < 0) return new(Result("INVALID_REVISION"), null);
             if (command.ExpectedRevision != state.Revision) return new(Result("REVISION_CONFLICT"), null);
             var imported = DtcgTokenImporter.Parse(command, state.Document.Tokens);
             if (imported.Diagnostics.Count > 0) return new(Result("INVALID_TOKEN_IMPORT", diagnostics: imported.Diagnostics), null);
-            var changed = state.Document with { Tokens = [.. state.Document.Tokens, .. imported.Tokens] };
+            var @event = new TokensImported(imported.Tokens);
+            var changed = eventApplier.Apply(state.Document, @event, command.DocumentId, validateIntermediate: false);
             var errors = DocumentStructureValidator.Validate(changed, profile);
             if (errors.Count > 0) return new(Result("INVALID_TOKEN_IMPORT", diagnostics: errors.Select(e => new TokenImportDiagnostic(e.Code, "$", e.Message)).ToArray()), null);
             var next = new DocumentState(changed, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision, imported.Tokens.Select(t => t.Id).ToArray()), next, new TokensImported(imported.Tokens));
+            return new(Result("ACCEPTED", next.Revision, imported.Tokens.Select(t => t.Id).ToArray()), next, @event);
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
 }

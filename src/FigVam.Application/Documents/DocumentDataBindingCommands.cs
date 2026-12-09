@@ -2,7 +2,7 @@ using FigVam.Domain.Documents;
 
 namespace FigVam.Application.Documents;
 
-public sealed partial class DocumentCommandHandler
+internal sealed partial class DocumentCommandOperations
 {
     public Task<CommandResult> HandleAsync(BindNodeDataCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
         => ChangeNodeDataAsync(command.DocumentId, command.CommandId, command.NodeId, command.Property, command.Binding, true, actor, cancellationToken);
@@ -13,10 +13,10 @@ public sealed partial class DocumentCommandHandler
         NodeDataBinding? binding, bool bind, DocumentActor actor, CancellationToken ct)
     {
         CommandResult Result(string code, long? revision = null, string? explanation = null) => new(documentId, commandId, code, revision,
-            actor.Id, null, DateTimeOffset.UtcNow, NodeId: nodeId, Property: property, Explanation: explanation);
+            actor.Id, null, DateTimeOffset.UtcNow, NodeId: nodeId, Property: property, Explanation: explanation) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, documentId, ct)) return Result("FORBIDDEN");
         if (documentId == Guid.Empty || commandId == Guid.Empty || nodeId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(documentId, commandId, (state, _, _) =>
+        return await execution.ExecuteAsync(documentId, commandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var node = state.Document.Nodes.FirstOrDefault(n => n.Id == nodeId);

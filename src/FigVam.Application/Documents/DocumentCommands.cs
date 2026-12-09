@@ -84,13 +84,13 @@ public sealed record CommandResult(Guid DocumentId, Guid CommandId, string Code,
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? PropertyPath { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public string? BatchResponse { get; init; }
+    public BatchResult? Batch { get; init; }
     public bool Accepted => Code == "ACCEPTED";
     public bool Equals(CommandResult? other) => other is not null &&
         DocumentId == other.DocumentId && CommandId == other.CommandId && Code == other.Code && Revision == other.Revision &&
         ActorId == other.ActorId && Source == other.Source && PageId == other.PageId && Timestamp == other.Timestamp && ScreenId == other.ScreenId &&
         NodeId == other.NodeId && VersionId == other.VersionId && Explanation == other.Explanation && Property == other.Property &&
-        Expected == other.Expected && Actual == other.Actual && PropertyPath == other.PropertyPath && BatchResponse == other.BatchResponse &&
+        Expected == other.Expected && Actual == other.Actual && PropertyPath == other.PropertyPath && Equals(Batch, other.Batch) &&
         (AffectedIds is null ? other.AffectedIds is null : other.AffectedIds is not null && AffectedIds.SequenceEqual(other.AffectedIds)) &&
         (Diagnostics is null ? other.Diagnostics is null : other.Diagnostics is not null && Diagnostics.SequenceEqual(other.Diagnostics));
     public override int GetHashCode() => HashCode.Combine(DocumentId, CommandId, Code, Revision, ActorId, Timestamp);
@@ -299,10 +299,12 @@ public interface IDocumentCommandHandler
         CancellationToken cancellationToken = default);
 }
 
-public sealed partial class DocumentCommandHandler(IDocumentAuthorization authorization,
-    IDocumentCommandJournal journal, INodeProfile profile,
-    FigVam.Application.Connectors.IRemoteJsonConnectorCatalog? connectors = null) : IDocumentCommandHandler
+internal sealed partial class DocumentCommandOperations(IDocumentAuthorization authorization,
+    IDocumentCommandExecutionContext execution, INodeProfile profile,
+    FigVam.Application.Connectors.IRemoteJsonConnectorCatalog? connectors = null)
 {
+    private readonly DocumentEventApplier eventApplier = new(profile);
+
     public Task<CommandResult> HandleAsync(SetComponentVariantParameterChangeCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -324,7 +326,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             AffectedIds: code == "ACCEPTED" ? [definitionId, variantId, parameterId] : null) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id)) return Result("FORBIDDEN");
         if (documentId == Guid.Empty || commandId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(documentId, commandId, (state, _, _) =>
+        return await execution.ExecuteAsync(documentId, commandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (definitionId == Guid.Empty || variantId == Guid.Empty || parameterId == Guid.Empty) return new(Result("INVALID_ID"), null);
@@ -350,7 +352,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             AffectedIds: code == "ACCEPTED" ? [command.DefinitionId, command.ParameterId] : null) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (command.DefinitionId == Guid.Empty || command.ParameterId == Guid.Empty) return new(Result("INVALID_ID"), null);
@@ -376,7 +378,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.DefinitionId == Guid.Empty || command.Slot is null || command.Slot.Id == Guid.Empty) return Result("INVALID_ID");
         if (command.Slot.Name is null) return Result("INVALID_COMPONENT", explanation: "Slot name is required.");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (!state.Document.ComponentDefinitions.Any(d => d.Id == command.DefinitionId)) return new(Result("COMPONENT_NOT_FOUND"), null);
@@ -398,7 +400,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.DefinitionId == Guid.Empty || command.Variant is null || command.Variant.Id == Guid.Empty) return Result("INVALID_ID");
         if (command.Variant.ParameterChanges is null) return Result("INVALID_COMPONENT", explanation: "Parameter changes are required.");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (!state.Document.ComponentDefinitions.Any(d => d.Id == command.DefinitionId)) return new(Result("COMPONENT_NOT_FOUND"), null);
@@ -420,7 +422,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.NodeId == Guid.Empty || command.SlotId == Guid.Empty) return Result("INVALID_ID");
         if (command.ContentNodeIds is null) return Result("INVALID_COMPONENT", explanation: "Content node IDs are required; use an empty list to clear the slot.");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (!state.Document.Nodes.Any(n => n.Id == command.NodeId)) return new(Result("NODE_NOT_FOUND"), null);
@@ -448,7 +450,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             AffectedIds: code == "ACCEPTED" ? [command.NodeId] : null) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.NodeId == Guid.Empty || command.VariantId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (!state.Document.Nodes.Any(n => n.Id == command.NodeId)) return new(Result("NODE_NOT_FOUND"), null);
@@ -487,7 +489,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, documentId, cancellationToken)) return Result("FORBIDDEN");
         if (documentId == Guid.Empty || commandId == Guid.Empty || nodeId == Guid.Empty || parameterId == Guid.Empty) return Result("INVALID_ID");
         if (!remove && value is null) return Result("INVALID_COMPONENT", explanation: "Override value is required.");
-        return await journal.ExecuteAsync(documentId, commandId, (state, _, _) =>
+        return await execution.ExecuteAsync(documentId, commandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (!state.Document.Nodes.Any(n => n.Id == nodeId)) return new(Result("NODE_NOT_FOUND"), null);
@@ -512,7 +514,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             command.CommandId, code, revision, actor.Id, null, DateTimeOffset.UtcNow, Explanation: explanation) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (command.DefinitionId == Guid.Empty) return new(Result("INVALID_ID"), null);
@@ -547,7 +549,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.NodeId == Guid.Empty) return Result("INVALID_ID");
         if (command.ExpectedRevision < 0) return Result("INVALID_REVISION");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (!state.Document.Nodes.Any(n => n.Id == command.NodeId)) return new(Result("NODE_NOT_FOUND"), null);
@@ -579,7 +581,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             Explanation: explanation, AffectedIds: code == "ACCEPTED" ? [command.NodeId, command.ParentId] : null) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.NodeId == Guid.Empty || command.DefinitionId == Guid.Empty || command.ParentId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var document = state.Document;
@@ -612,7 +614,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.DefinitionId == Guid.Empty ||
             command.NodeId == Guid.Empty || command.Parameter is null || command.Parameter.Id == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (!state.Document.ComponentDefinitions.Any(d => d.Id == command.DefinitionId)) return new(Result("COMPONENT_NOT_FOUND"), null);
@@ -645,7 +647,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             AffectedIds: code == "ACCEPTED" ? [command.ComponentId] : null) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.ComponentId == Guid.Empty || command.RootNodeId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (!state.Document.Nodes.Any(n => n.Id == command.RootNodeId)) return new(Result("NODE_NOT_FOUND"), null);
@@ -667,22 +669,21 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             revision, actor.Id, null, DateTimeOffset.UtcNow, Explanation: explanation, AffectedIds: code == "ACCEPTED" ? [command.TokenId] : null) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.TokenId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var token = state.Document.Tokens.FirstOrDefault(t => t.Id == command.TokenId);
             if (token is null) return new(Result("TOKEN_NOT_FOUND"), null);
             if (!Enum.IsDefined(command.Theme) || command.Value is null) return new(Result("INVALID_TOKEN"), null);
-            var values = token.Values.ToDictionary(v => v.Key, v => v.Value);
-            values[command.Theme] = command.Value;
-            var document = state.Document with { Tokens = state.Document.Tokens.Select(t => t.Id == token.Id ? t with { Values = values } : t).ToArray() };
+            var @event = new TokenValueSet(command.TokenId, command.Theme, command.Value);
+            var document = eventApplier.Apply(state.Document, @event, state.Document.Id, validateIntermediate: false);
             if (DocumentStructureValidator.Validate(document, profile).FirstOrDefault() is { } error)
                 return new(WithTokenDiagnostic(Result("INVALID_TOKEN", explanation: error.Property is { } property
                     ? $"{error.ObjectId} · {property}: {error.Message}" : error.Message), error,
                     error.ObjectId == command.TokenId && error.TokenTheme == command.Theme ? "value" : null,
                     command.Value), null);
             var next = new DocumentState(document, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new TokenValueSet(command.TokenId, command.Theme, command.Value));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
 
@@ -695,15 +696,16 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.TokenId == Guid.Empty) return Result("INVALID_ID");
         if (command.ExpectedRevision < 0) return Result("INVALID_REVISION");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (command.ExpectedRevision is { } expected && state.Revision != expected) return new(Result("REVISION_CONFLICT", state.Revision), null);
             if (!state.Document.Tokens.Any(t => t.Id == command.TokenId)) return new(Result("TOKEN_NOT_FOUND"), null);
             if (!DesignTokenValidator.IsValidName(command.Name)) return new(Result("INVALID_TOKEN"), null);
-            var document = state.Document with { Tokens = state.Document.Tokens.Select(t => t.Id == command.TokenId ? t with { Name = command.Name } : t).ToArray() };
+            var @event = new TokenRenamed(command.TokenId, command.Name);
+            var document = eventApplier.Apply(state.Document, @event, state.Document.Id, validateIntermediate: false);
             var next = new DocumentState(document, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new TokenRenamed(command.TokenId, command.Name));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
 
@@ -716,11 +718,12 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             AffectedIds: code == "ACCEPTED" ? [command.Token!.Id] : null) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.Token is null || command.Token.Id == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var token = command.Token with { Values = command.Token.Values?.OrderBy(v => v.Key).ToDictionary(v => v.Key, v => v.Value)! };
-            var document = state.Document with { Tokens = state.Document.Tokens.Append(token).ToArray() };
+            var @event = new TokenAdded(token);
+            var document = eventApplier.Apply(state.Document, @event, state.Document.Id, validateIntermediate: false);
             var errors = DocumentStructureValidator.Validate(document, profile);
             if (errors.Count != 0)
             {
@@ -732,7 +735,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
                 return new(rejected, null);
             }
             var next = new DocumentState(document, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new TokenAdded(token));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
 
@@ -762,16 +765,16 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
         CommandResult Result(string code, long? revision = null) => new(documentId, commandId, code, revision, actor.Id, null, DateTimeOffset.UtcNow, NodeId: nodeId) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, documentId, ct)) return Result("FORBIDDEN");
         if (documentId == Guid.Empty || commandId == Guid.Empty || nodeId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(documentId, commandId, (state, _, _) =>
+        return await execution.ExecuteAsync(documentId, commandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var node = state.Document.Nodes.FirstOrDefault(n => n.Id == nodeId);
             if (node is null) return new(Result("NODE_NOT_FOUND"), null);
             if (!(semanticKey ? NodeMetadataValidator.IsValidSemanticKey(value) : NodeMetadataValidator.IsValidName(value)))
                 return new(Result("INVALID_NODE_METADATA"), null);
-            var updated = semanticKey ? node with { SemanticKey = value } : node with { Name = value! };
-            var next = new DocumentState(state.Document with { Nodes = state.Document.Nodes.Select(n => n.Id == nodeId ? updated : n).ToArray() }, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, semanticKey ? new NodeSemanticKeySet(nodeId, value) : new NodeNameSet(nodeId, value!), HistoryGroupId: historyGroupId);
+            DocumentEvent @event = semanticKey ? new NodeSemanticKeySet(nodeId, value) : new NodeNameSet(nodeId, value!);
+            var next = new DocumentState(eventApplier.Apply(state.Document, @event, state.Document.Id, validateIntermediate: false), checked(state.Revision + 1));
+            return new(Result("ACCEPTED", next.Revision), next, @event, HistoryGroupId: historyGroupId);
         }, ct, authorize: async () => await authorization.CanEditAsync(actor, documentId, ct) ? null : Result("FORBIDDEN"));
     }
 
@@ -786,7 +789,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.NodeId == Guid.Empty)
             return Result("INVALID_ID");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var node = DocumentStructureEditor.FindNode(state.Document, command.NodeId);
@@ -818,7 +821,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             command.ExpectedParentId == Guid.Empty)
             return Result("INVALID_ID");
 
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var document = state.Document;
@@ -916,7 +919,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             documentId, commandId, code, revision, actor.Id, null, DateTimeOffset.UtcNow, Explanation: explanation) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, documentId, cancellationToken)) return Result("FORBIDDEN");
         if (documentId == Guid.Empty || commandId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(documentId, commandId, (state, _, history) =>
+        return await execution.ExecuteAsync(documentId, commandId, (state, _, history) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var entry = history(actor.Id).Where(e => e.Patch is not null && e.Status == (redo ? "UNDONE" : "ACTIVE"))
@@ -946,7 +949,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.VersionId == Guid.Empty)
             return Result("INVALID_ID");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, readVersion, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, readVersion, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (DocumentStructureValidator.Validate(state.Document, profile).Count != 0)
@@ -980,7 +983,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             return Result("INVALID_ID");
         if (command.Name is not null && (string.IsNullOrWhiteSpace(command.Name) || command.Name.Length > 256))
             return Result("INVALID_VERSION_NAME");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var next = state with { Revision = checked(state.Revision + 1) };
@@ -999,12 +1002,13 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
         CommandResult Result(string code, long? revision = null) => new(command.DocumentId, command.CommandId, code, revision, actor.Id, null, DateTimeOffset.UtcNow) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (!DocumentNameValidator.IsValid(command.Name)) return new(Result("INVALID_DOCUMENT_NAME"), null);
-            var next = new DocumentState(state.Document with { Name = command.Name }, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new DocumentRenamed(command.Name));
+            var @event = new DocumentRenamed(command.Name);
+            var next = new DocumentState(eventApplier.Apply(state.Document, @event, state.Document.Id, validateIntermediate: false), checked(state.Revision + 1));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
 
@@ -1015,14 +1019,15 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
         CommandResult Result(string code, long? revision = null) => new(command.DocumentId, command.CommandId, code, revision, actor.Id, code == "ACCEPTED" ? command.PageId : null, DateTimeOffset.UtcNow) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.PageId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (!state.Document.Pages.Any(p => p.Id == command.PageId)) return new(Result("PAGE_NOT_FOUND"), null);
             if (!PageNameValidator.IsValid(command.Name)) return new(Result("INVALID_PAGE"), null);
-            var document = state.Document with { Pages = state.Document.Pages.Select(p => p.Id == command.PageId ? p with { Name = command.Name } : p).ToArray() };
+            var @event = new PageRenamed(command.PageId, command.Name);
+            var document = eventApplier.Apply(state.Document, @event, state.Document.Id, validateIntermediate: false);
             var next = new DocumentState(document, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new PageRenamed(command.PageId, command.Name));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
 
@@ -1033,14 +1038,15 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
         CommandResult Result(string code, long? revision = null) => new(command.DocumentId, command.CommandId, code, revision, actor.Id, null, DateTimeOffset.UtcNow, code == "ACCEPTED" ? command.ScreenId : null) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.ScreenId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (!state.Document.Screens.Any(s => s.Id == command.ScreenId)) return new(Result("SCREEN_NOT_FOUND"), null);
             if (!ScreenNameValidator.IsValid(command.Name)) return new(Result("INVALID_SCREEN_NAME"), null);
-            var document = state.Document with { Screens = state.Document.Screens.Select(s => s.Id == command.ScreenId ? s with { Name = command.Name } : s).ToArray() };
+            var @event = new ScreenRenamed(command.ScreenId, command.Name);
+            var document = eventApplier.Apply(state.Document, @event, state.Document.Id, validateIntermediate: false);
             var next = new DocumentState(document, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new ScreenRenamed(command.ScreenId, command.Name));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
 
@@ -1059,7 +1065,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.PageId == Guid.Empty)
             return Result("INVALID_ID");
 
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var document = state.Document;
@@ -1068,10 +1074,8 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
                 return new(Result("DUPLICATE_ID"), null);
             if (command.Name is not null && !PageNameValidator.IsValid(command.Name)) return new(Result("INVALID_PAGE"), null);
             var revision = checked(state.Revision + 1);
-            return new(Result("ACCEPTED", revision), new(document with
-            {
-                Pages = document.Pages.Append(new PageStructure(command.PageId, []) { Name = command.Name ?? "Page" }).ToArray()
-            }, revision), new PageAdded(command.PageId, command.Name));
+            var @event = new PageAdded(command.PageId, command.Name);
+            return new(Result("ACCEPTED", revision), new(eventApplier.Apply(document, @event, document.Id, validateIntermediate: false), revision), @event);
         }, cancellationToken, authorize: async () =>
             await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
@@ -1082,7 +1086,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
         CommandResult Result(string code, long? revision = null) => new(command.DocumentId, command.CommandId, code, revision, actor.Id, null, DateTimeOffset.UtcNow, code == "ACCEPTED" ? command.ScreenId : null) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.ScreenId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var screen = state.Document.Screens.FirstOrDefault(s => s.Id == command.ScreenId);
@@ -1092,9 +1096,10 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             var dimensions = new ScreenDimensions(
                 command.UpdateWidth ? command.Dimensions.Width : screen.Dimensions.Width,
                 command.UpdateHeight ? command.Dimensions.Height : screen.Dimensions.Height);
-            var document = state.Document with { Screens = state.Document.Screens.Select(s => s.Id == command.ScreenId ? s with { Dimensions = dimensions } : s).ToArray() };
+            var @event = new ScreenResized(command.ScreenId, dimensions);
+            var document = eventApplier.Apply(state.Document, @event, state.Document.Id, validateIntermediate: false);
             var next = new DocumentState(document, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new ScreenResized(command.ScreenId, dimensions), HistoryGroupId: command.HistoryGroupId);
+            return new(Result("ACCEPTED", next.Revision), next, @event, HistoryGroupId: command.HistoryGroupId);
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
 
@@ -1114,7 +1119,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             command.PageId == Guid.Empty || command.ScreenId == Guid.Empty)
             return Result("INVALID_ID");
 
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var document = state.Document;
@@ -1150,7 +1155,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             command.ParentId == Guid.Empty || command.NodeId == Guid.Empty)
             return Result("INVALID_ID");
 
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var document = state.Document;
@@ -1197,7 +1202,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
             return Result("INVALID_ID");
         if (command.ExpectedRevision is < 0) return Result("INVALID_REVISION");
 
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var document = state.Document;
@@ -1254,7 +1259,7 @@ public sealed partial class DocumentCommandHandler(IDocumentAuthorization author
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.NodeId == Guid.Empty)
             return Result("INVALID_ID");
 
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (!state.Document.Nodes.Any(n => n.Id == command.NodeId))

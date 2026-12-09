@@ -74,7 +74,7 @@ public sealed class DocumentAssets(IDocumentAuthorization authorization, IDocume
     }
 }
 
-public sealed partial class DocumentCommandHandler
+internal sealed partial class DocumentCommandOperations
 {
     public async Task<CommandResult> HandleAsync(UploadDocumentAssetCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
     {
@@ -86,7 +86,7 @@ public sealed partial class DocumentCommandHandler
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty) return Result("INVALID_ID");
         // Bound allocation even for internal clients. Freeze bytes before asynchronous execution.
         var content = command.Content is { Length: <= DocumentAssetValidator.MaxAssetBytes } ? command.Content.ToArray() : null;
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (command.AssetId == Guid.Empty) return new(Result("INVALID_ID"), null);

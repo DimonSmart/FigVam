@@ -116,7 +116,7 @@ public sealed class DocumentVersionTests : IDisposable
             """;
         using var reader = command.ExecuteReader();
         Assert.True(reader.Read());
-        Assert.Equal(2, reader.GetInt32(0));
+        Assert.Equal(3, reader.GetInt32(0));
         Assert.Equal(reader.GetInt32(0), reader.GetInt32(1));
         Assert.Equal(1, reader.GetInt32(2));
         Assert.Equal(reader.GetInt32(0), reader.GetInt32(3));

@@ -37,6 +37,30 @@ public sealed class DocumentCommandHistoryTests : IDisposable
     private async Task<DocumentStructure> Document() => (await Journal().ReadAsync(id))!.Document;
 
     [Fact]
+    public void EventApplicationIsDeterministicAndRejectsMissingTargets()
+    {
+        var original = new DocumentStructure(id, [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        var applier = new DocumentEventApplier(new Profile());
+        var events = new DocumentEvent[]
+        {
+            new DocumentRenamed("Renamed document"),
+            new PageRenamed(page, "Renamed page"),
+            new ScreenRenamed(screen, "Renamed screen"),
+            new ScreenResized(screen, new(640, 480))
+        };
+        DocumentStructure Replay() => events.Aggregate(original, (state, change) =>
+            applier.Apply(state, change, id, validateIntermediate: true));
+        var replayed = Replay();
+        Assert.True(DocumentStructuralEquality.Equal(replayed, Replay()));
+        Assert.Equal("Renamed document", replayed.Name);
+        Assert.Equal("Renamed page", replayed.Pages.Single().Name);
+        Assert.Equal("Renamed screen", replayed.Screens.Single().Name);
+        Assert.Equal(new ScreenDimensions(640, 480), replayed.Screens.Single().Dimensions);
+        Assert.Throws<InvalidDataException>(() => applier.Apply(original, new PageRenamed(Guid.Empty, "Missing"), id, false));
+        Assert.Throws<InvalidDataException>(() => applier.Apply(original, new VersionRestored(Guid.NewGuid(), original with { Id = Guid.NewGuid() }), id, false));
+    }
+
+    [Fact]
     public async Task BatchIsOneRecoverableRevisionWithDurableResultAndUndoRedo()
     {
         await Seed();
@@ -47,10 +71,11 @@ public sealed class DocumentCommandHistoryTests : IDisposable
         {
             Assert.True((await scope.Handler.HandleAsync(new AddNodeCommand(id, Guid.NewGuid(), screen, node, "container"), alice)).Accepted);
             Assert.True((await scope.Handler.HandleAsync(new AddNodeCommand(id, Guid.NewGuid(), node, child, "leaf"), alice)).Accepted);
-            return new BatchExecution("ACCEPTED", "durable outcome");
+            return new BatchExecution("ACCEPTED", new(BatchResultKind.CommandSequence, [new("step", NodeId: child)]));
         });
         Assert.True(result.Accepted);
         Assert.Equal(1, result.Revision);
+        Assert.Equal(child, Assert.Single(result.Batch!.Steps!).NodeId);
         Assert.Equal(2, (await Document()).Nodes.Count);
         Assert.Empty((await Journal().ReadAsync(id, 0)).State!.Document.Nodes);
         var events = (await Journal().ReadEventsAsync(id, 0)).Events!;
@@ -67,7 +92,7 @@ public sealed class DocumentCommandHistoryTests : IDisposable
         var failed = await reopened.ExecuteAsync(id, Guid.NewGuid(), before, alice, async scope =>
         {
             Assert.True((await scope.Handler.HandleAsync(new AddNodeCommand(id, Guid.NewGuid(), screen, Guid.NewGuid(), "leaf"), alice)).Accepted);
-            return new BatchExecution("INVALID_PROPERTY", "rejected");
+            return new BatchExecution("INVALID_PROPERTY", new(BatchResultKind.CommandSequence, Message: "rejected"));
         });
         Assert.False(failed.Accepted);
         Assert.Equal(before, (await Journal().ReadAsync(id))!.Revision);
@@ -361,6 +386,148 @@ public sealed class DocumentCommandHistoryTests : IDisposable
         Assert.Equal(before, JsonSerializer.Serialize(await Document()));
         Assert.True((await Redo()).Accepted);
         Assert.Equal(after, JsonSerializer.Serialize(await Document()));
+    }
+
+
+    [Theory]
+    [InlineData(DocumentCommandChannel.InternalBatch)]
+    [InlineData(DocumentCommandChannel.HttpBatch)]
+    [InlineData(DocumentCommandChannel.McpBatch)]
+    public async Task RegisteredAddNodeProducesSameDocumentInSingleAndBatchModes(DocumentCommandChannel channel)
+    {
+        await Seed();
+        var actor = alice with { Source = "MCP" };
+        var node = Guid.NewGuid();
+        var single = await Handler().HandleAsync(new AddNodeCommand(id, Guid.NewGuid(), screen, node, "leaf"), actor);
+        Assert.True(single.Accepted);
+        var expected = await Document();
+        Assert.True((await Undo(actor)).Accepted);
+        var before = (await Journal().ReadAsync(id))!.Revision;
+        var batch = await new DocumentBatchExecutor(new Authorization(), Journal(), new Profile()).ExecuteAsync(
+            id, Guid.NewGuid(), before, actor, async scope =>
+            {
+                var step = await scope.Handler.HandleAsync(new AddNodeCommand(id, Guid.NewGuid(), screen, node, "leaf"), actor);
+                Assert.True(step.Accepted);
+                Assert.Equal(actor.Source, step.Source);
+                return new BatchExecution(step.Code, new(BatchResultKind.CommandSequence));
+            }, channel: channel);
+        Assert.True(batch.Accepted);
+        Assert.Equal(before + 1, batch.Revision);
+        Assert.True(DocumentStructuralEquality.Equal(expected, await Document()));
+    }
+
+    [Fact]
+    public async Task McpStagingPreservesActorSourceForPageRenameAndScreenVariant()
+    {
+        await Seed();
+        var actor = alice with { Source = "MCP" };
+        var variant = Guid.NewGuid();
+        var result = await new DocumentBatchExecutor(new Authorization(), Journal(), new Profile()).ExecuteAsync(
+            id, Guid.NewGuid(), 0, actor, async scope =>
+            {
+                var rename = await scope.Handler.HandleAsync(new RenamePageCommand(id, Guid.NewGuid(), page, "Renamed"), actor);
+                var add = await scope.Handler.HandleAsync(new AddScreenVariantCommand(id, Guid.NewGuid(), screen, variant, "Variant"), actor);
+                Assert.True(rename.Accepted);
+                Assert.True(add.Accepted);
+                Assert.Equal(actor.Source, rename.Source);
+                Assert.Equal(actor.Source, add.Source);
+                return new BatchExecution("ACCEPTED", new(BatchResultKind.Mcp));
+            }, channel: DocumentCommandChannel.McpBatch);
+        Assert.True(result.Accepted);
+        Assert.Equal(1, result.Revision);
+        Assert.Equal("Renamed", Assert.Single((await Document()).Pages).Name);
+        Assert.Equal(variant, Assert.Single(Assert.Single((await Document()).Screens).Variants).Id);
+    }
+
+    [Fact]
+    public async Task PersistenceFailureAfterStagingRollsBackEventAndReceiptAndAllowsRetry()
+    {
+        await Seed();
+        var commandId = Guid.NewGuid();
+        var node = Guid.NewGuid();
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(directory, $"{id:N}.sqlite"), Pooling = false
+            }.ToString());
+        await connection.OpenAsync();
+        using var sql = connection.CreateCommand();
+        sql.CommandText = "CREATE TRIGGER inject_receipt_failure BEFORE INSERT ON results BEGIN SELECT RAISE(ABORT, 'injected receipt failure'); END;";
+        await sql.ExecuteNonQueryAsync();
+        async Task<BatchExecution> Apply(DocumentBatchScope scope)
+        {
+            var step = await scope.Handler.HandleAsync(new AddNodeCommand(id, Guid.NewGuid(), screen, node, "leaf"), alice);
+            Assert.True(step.Accepted);
+            return new("ACCEPTED", new(BatchResultKind.CommandSequence));
+        }
+        var executor = new DocumentBatchExecutor(new Authorization(), Journal(), new Profile());
+        await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => executor.ExecuteAsync(id, commandId, 0, alice, Apply));
+        Assert.Equal(0, (await Journal().ReadAsync(id))!.Revision);
+        Assert.Empty((await Document()).Nodes);
+        Assert.Empty((await Journal().ReadEventsAsync(id, 0)).Events!);
+        Assert.Null(await Journal().ReadResultAsync(id, commandId, alice));
+        sql.CommandText = "DROP TRIGGER inject_receipt_failure;";
+        await sql.ExecuteNonQueryAsync();
+        var result = await new DocumentBatchExecutor(new Authorization(), Journal(), new Profile()).ExecuteAsync(id, commandId, 0, alice, Apply);
+        Assert.True(result.Accepted);
+        Assert.Equal(1, result.Revision);
+        Assert.Equal(node, Assert.Single((await Document()).Nodes).Id);
+    }
+
+    [Fact]
+    public async Task CommandIdIsDocumentWideAndCannotCommitTwoDifferentKinds()
+    {
+        await Seed();
+        var commandId = Guid.NewGuid();
+        var first = await Handler().HandleAsync(new RenameDocumentCommand(id, commandId, "First"), alice);
+        Assert.True(first.Accepted);
+        var duplicate = await Handler().HandleAsync(new RenamePageCommand(id, commandId, page, "Other"), alice);
+        Assert.Equal(first, duplicate);
+        var batch = await new DocumentBatchExecutor(new Authorization(), Journal(), new Profile()).ExecuteAsync(
+            id, commandId, 1, alice, _ => throw new InvalidOperationException("Duplicate ID must not execute a second mutation."));
+        Assert.Equal(first, batch);
+        Assert.Equal(1, (await Journal().ReadAsync(id))!.Revision);
+        Assert.Equal("Page", Assert.Single((await Document()).Pages).Name);
+        Assert.Single((await Journal().ReadEventsAsync(id, 0)).Events!);
+    }
+
+
+    [Fact]
+    public async Task EventStateMismatchIsRejectedBeforeDurableCommit()
+    {
+        await Seed();
+        var commandId = Guid.NewGuid();
+        var journal = Journal();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => journal.ExecuteAsync(id, commandId, (state, _, _) =>
+        {
+            var next = new DocumentState(state!.Document with { Name = "Accepted state" }, state.Revision + 1);
+            var result = new CommandResult(id, commandId, "ACCEPTED", next.Revision, alice.Id, null, DateTimeOffset.UtcNow);
+            return new DocumentChange(result, next, new DocumentRenamed("Inconsistent event"));
+        }));
+        Assert.Equal(0, (await Journal().ReadAsync(id))!.Revision);
+        Assert.Equal("Document", (await Document()).Name);
+        Assert.Empty((await Journal().ReadEventsAsync(id, 0)).Events!);
+        Assert.Null(await Journal().ReadResultAsync(id, commandId, alice));
+        Assert.True((await Handler().HandleAsync(new RenameDocumentCommand(id, commandId, "Retry"), alice)).Accepted);
+        Assert.Equal("Retry", (await Document()).Name);
+    }
+
+    [Fact]
+    public async Task ExceptionAfterSuccessfulStagedOperationLeavesNoDurableMutation()
+    {
+        await Seed();
+        var commandId = Guid.NewGuid();
+        var node = Guid.NewGuid();
+        var executor = new DocumentBatchExecutor(new Authorization(), Journal(), new Profile());
+        await Assert.ThrowsAsync<InvalidDataException>(() => executor.ExecuteAsync(id, commandId, 0, alice, async scope =>
+        {
+            Assert.True((await scope.Handler.HandleAsync(new AddNodeCommand(id, Guid.NewGuid(), screen, node, "leaf"), alice)).Accepted);
+            throw new InvalidDataException("Injected staging failure");
+        }));
+        Assert.Equal(0, (await Journal().ReadAsync(id))!.Revision);
+        Assert.Empty((await Document()).Nodes);
+        Assert.Empty((await Journal().ReadEventsAsync(id, 0)).Events!);
+        Assert.Null(await Journal().ReadResultAsync(id, commandId, alice));
     }
 
     public void Dispose() { if (Directory.Exists(directory)) Directory.Delete(directory, true); }

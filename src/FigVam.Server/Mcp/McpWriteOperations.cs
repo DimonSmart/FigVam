@@ -1,0 +1,213 @@
+using System.Text.Json;
+using FigVam.Application.Documents;
+using FigVam.Domain.Documents;
+using FigVam.Domain.Preview;
+using FigVam.Domain.Tokens;
+
+namespace FigVam.Server.Mcp;
+
+internal sealed record McpWriteOutcome(string Code, Guid CommandId, long? Revision = null,
+    string? Message = null, string? Property = null, string? Expected = null, string? Actual = null,
+    IReadOnlyDictionary<string, Guid>? ReferenceIds = null, TokenUsagesResponse? TokenUsages = null)
+{
+    public bool Accepted => Code == "ACCEPTED";
+}
+
+/// <summary>Shared argument normalization and command invocation for standalone MCP and batch binding.
+/// No MCP SDK response is constructed here.</summary>
+internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, IDocumentCommandHandler handler,
+    IDocumentStateReader reader, INodeProfile profile, IDocumentCommandResultReader? results, IDocumentTokenQueries tokenQueries)
+{
+    private static McpWriteOutcome Error(string code, string message, Guid commandId, long? revision = null,
+        string? property = null, string? expected = null, string? actual = null)
+        => new(code, commandId, revision, message, property, expected, actual);
+
+    private static McpWriteOutcome Result(CommandResult result, string? affected = null)
+    {
+        if (!result.Accepted)
+        {
+            var message = result.Explanation ?? "The command was rejected.";
+            if (result.PropertyPath is { } path) message = $"Property '{path}': {message}";
+            return Error(result.Code, message, result.CommandId, result.Revision,
+                result.PropertyPath ?? result.Property, result.Expected, result.Actual);
+        }
+        var references = new Dictionary<string, Guid>();
+        if (result.PageId is { } page) references["pageId"] = page;
+        if (result.ScreenId is { } screen) references["screenId"] = screen;
+        if (result.NodeId is { } node) references["nodeId"] = node;
+        if (result.VersionId is { } version) references["versionId"] = version;
+        if (affected is not null && result.AffectedIds is { Count: > 0 }) references[affected] = result.AffectedIds[0];
+        return new(result.Code, result.CommandId, result.Revision, ReferenceIds: references);
+    }
+
+    private async Task<McpWriteOutcome> Run(Guid? commandId, Func<Guid, Task<CommandResult>> action, string? affected = null,
+        Func<CommandResult, Task<McpWriteOutcome>>? format = null)
+    {
+        var id = commandId ?? Guid.NewGuid();
+        try
+        {
+            if (commandId is not null && results is not null && await results.ReadResultAsync(DocumentId, id, Actor) is { } original)
+                return format is null ? Result(original, affected) : await format(original);
+            var result = await action(id);
+            return format is null ? Result(result, affected) : await format(result);
+        }
+        catch (McpContractException e) { return Error(e.Code, e.Message, id, property: e.Property, expected: e.Expected, actual: e.Actual); }
+    }
+
+    private async Task<DocumentState> State(CancellationToken ct)
+    {
+        var result = await reader.ReadAsync(DocumentId, null, ct);
+        return result.State ?? throw new McpContractException(result.Code, "Document unavailable.");
+    }
+
+    private INodeProfile Profile(DocumentState state)
+    {
+        if (PortableUiProfileResolver.Resolve(state.Document.Profile, profile, out var selected) is { } error)
+            throw new McpContractException(error.Code, error.Message);
+        return selected!;
+    }
+
+    public Task<McpWriteOutcome> CreatePage(Guid? commandId = null, Guid? pageId = null, string? name = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new AddPageCommand(DocumentId, id, pageId ?? Guid.NewGuid(), name), Actor, ct));
+
+    public Task<McpWriteOutcome> RenamePage(Guid pageId, string name, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new RenamePageCommand(DocumentId, id, pageId, name), Actor, ct));
+
+    public Task<McpWriteOutcome> CreateScreen(Guid pageId, double width, double height, Guid? commandId = null, Guid? screenId = null, string? name = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new AddScreenCommand(DocumentId, id, pageId, screenId ?? Guid.NewGuid(), new(width, height), name), Actor, ct));
+
+    public Task<McpWriteOutcome> RenameScreen(Guid screenId, string name, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new RenameScreenCommand(DocumentId, id, screenId, name), Actor, ct));
+
+    public Task<McpWriteOutcome> CreateGuide(Guid screenId, string axis, double position, long expectedRevision, Guid? guideId = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new EditScreenGuidesCommand(DocumentId, id, screenId, expectedRevision, "create", [new(guideId ?? Guid.NewGuid(), axis, position)]), Actor, ct), "guideId");
+
+    public Task<McpWriteOutcome> MoveGuide(Guid screenId, Guid guideId, double position, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new EditScreenGuidesCommand(DocumentId, id, screenId, expectedRevision, "move", [new(guideId, "x", position)]), Actor, ct));
+
+    public Task<McpWriteOutcome> DeleteGuide(Guid screenId, Guid guideId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new EditScreenGuidesCommand(DocumentId, id, screenId, expectedRevision, "delete", [new(guideId, "x", 0)]), Actor, ct));
+
+    public Task<McpWriteOutcome> ResizeScreen(Guid screenId, double width, double height, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new ResizeScreenCommand(DocumentId, id, screenId, new(width, height)), Actor, ct));
+
+    public Task<McpWriteOutcome> DuplicateScreen(Guid screenId, long expectedRevision, Guid? commandId = null, Guid? newScreenId = null, string? name = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new DuplicateScreenCommand(DocumentId, id, screenId, newScreenId ?? Guid.NewGuid(), expectedRevision, name), Actor, ct));
+
+    public Task<McpWriteOutcome> DeleteScreen(Guid screenId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new DeleteScreenCommand(DocumentId, id, screenId, expectedRevision), Actor, ct));
+
+    public Task<McpWriteOutcome> CreateNode(Guid parentId, string kind, Dictionary<string, JsonElement>? properties = null, Guid? commandId = null, Guid? nodeId = null, string? name = null, CancellationToken ct = default) =>
+        Run(commandId, async id =>
+        {
+            var state = await State(ct);
+            var values = McpPropertyAdapter.ConvertProperties(Profile(state), kind, properties ?? new());
+            return await handler.HandleAsync(new AddNodeCommand(DocumentId, id, parentId, nodeId ?? Guid.NewGuid(), kind, values, name), Actor, ct);
+        });
+
+    public Task<McpWriteOutcome> RenameNode(Guid nodeId, string name, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new SetNodeNameCommand(DocumentId, id, nodeId, name), Actor, ct));
+
+    public Task<McpWriteOutcome> SetNodeProperties(Guid nodeId, Dictionary<string, JsonElement> properties, Guid? expectedParentId = null, long? expectedRevision = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, async id =>
+        {
+            var state = await State(ct);
+            var node = state.Document.Nodes.FirstOrDefault(n => n.Id == nodeId) ??
+                throw new McpContractException("NODE_NOT_FOUND", "Node not found.");
+            var values = McpPropertyAdapter.ConvertProperties(Profile(state), node.Kind, properties);
+            return await handler.HandleAsync(new SetNodePropertiesCommand(DocumentId, id, nodeId, values, expectedParentId, expectedRevision), Actor, ct);
+        });
+
+    public Task<McpWriteOutcome> CreateScreenVariant(Guid screenId, Guid variantId, string name, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new AddScreenVariantCommand(DocumentId, id, screenId, variantId, name), Actor, ct));
+
+    public Task<McpWriteOutcome> SetScreenVariantProperties(Guid screenId, Guid variantId, Guid nodeId, Dictionary<string, JsonElement> properties, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, async id =>
+        {
+            var state = await State(ct);
+            var node = state.Document.Nodes.FirstOrDefault(n => n.Id == nodeId) ??
+                throw new McpContractException("NODE_NOT_FOUND", "Node not found.");
+            var values = McpPropertyAdapter.ConvertProperties(Profile(state), node.Kind, properties);
+            return await handler.HandleAsync(new SetScreenVariantPropertiesCommand(DocumentId, id, screenId, variantId, nodeId, values, expectedRevision), Actor, ct);
+        });
+
+    public Task<McpWriteOutcome> RemoveScreenVariantOverride(Guid screenId, Guid variantId, Guid nodeId, string property, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new RemoveScreenVariantOverrideCommand(DocumentId, id, screenId, variantId, nodeId, property, expectedRevision), Actor, ct));
+
+    public Task<McpWriteOutcome> RemoveNodeProperties(Guid nodeId, string[] properties, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new RemoveNodePropertiesCommand(DocumentId, id, nodeId, properties, expectedRevision), Actor, ct));
+
+    public Task<McpWriteOutcome> MoveNode(Guid nodeId, Guid expectedParentId, Guid targetParentId, int position, long? expectedRevision = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new MoveNodeCommand(DocumentId, id, nodeId, expectedParentId, targetParentId, position, expectedRevision), Actor, ct));
+
+    public Task<McpWriteOutcome> DeleteNode(Guid nodeId, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new DeleteNodeCommand(DocumentId, id, nodeId), Actor, ct));
+
+    private static T EnumName<T>(string name) where T : struct, Enum =>
+        Enum.GetNames<T>().Contains(name, StringComparer.Ordinal) ? Enum.Parse<T>(name) :
+            throw new McpContractException("INVALID_ENUM", "Expected one of: " + string.Join(", ", Enum.GetNames<T>()));
+
+    public Task<McpWriteOutcome> CreateToken(string name, string type, JsonElement light, JsonElement dark, string? category = null, Guid? commandId = null, Guid? tokenId = null, CancellationToken ct = default) =>
+        Run(commandId, id =>
+        {
+            var tokenType = EnumName<TokenType>(type);
+            var tokenCategory = category is null ? (TokenCategory?)null : EnumName<TokenCategory>(category);
+            // Preserve the historical compact Spacing shortcut. A canonical expression
+            // copied from a legacy Spacing token must instead retain its original type.
+            if (tokenType == TokenType.Spacing && tokenCategory is null &&
+                !McpPropertyAdapter.IsCanonicalTokenExpression(light) &&
+                !McpPropertyAdapter.IsCanonicalTokenExpression(dark))
+            {
+                tokenType = TokenType.Dimension;
+                tokenCategory = TokenCategory.Spacing;
+            }
+            var values = new Dictionary<TokenTheme, TokenExpression>
+            {
+                [TokenTheme.Light] = McpPropertyAdapter.Token(tokenType, light, "light"),
+                [TokenTheme.Dark] = McpPropertyAdapter.Token(tokenType, dark, "dark")
+            };
+            return handler.HandleAsync(new AddTokenCommand(DocumentId, id, new(tokenId ?? Guid.NewGuid(), name, tokenType, values, tokenCategory)), Actor, ct);
+        }, "tokenId");
+
+    public Task<McpWriteOutcome> SetTokenValue(Guid tokenId, string theme, JsonElement value, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, async id =>
+        {
+            var state = await State(ct);
+            var token = state.Document.Tokens.FirstOrDefault(t => t.Id == tokenId) ??
+                throw new McpContractException("TOKEN_NOT_FOUND", "Token not found.");
+            return await handler.HandleAsync(new SetTokenValueCommand(DocumentId, id, tokenId, EnumName<TokenTheme>(theme),
+                McpPropertyAdapter.Token(token.Type, value)), Actor, ct);
+        }, "tokenId");
+
+    public Task<McpWriteOutcome> RenameToken(Guid tokenId, string name, long? expectedRevision = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new RenameTokenCommand(DocumentId, id, tokenId, name, expectedRevision), Actor, ct), "tokenId");
+
+    public Task<McpWriteOutcome> DeleteToken(Guid tokenId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new DeleteTokenCommand(DocumentId, id, tokenId, expectedRevision), Actor, ct), "tokenId",
+            async result =>
+            {
+                if (result.Code != "TOKEN_IN_USE" || result.Revision is not { } revision) return Result(result, "tokenId");
+                var usages = await tokenQueries.UsagesAsync(DocumentId, tokenId, revision, 0, 20, Actor, ct);
+                if (usages.Response is not { } response) return Result(result, "tokenId");
+                return new McpWriteOutcome(result.Code, result.CommandId, revision, result.Explanation, TokenUsages: response);
+            });
+
+    private static PreviewScenario Scenario(Guid id, Guid screenId, Guid nodeId, string @event, McpWriteTools.ScenarioAction[] actions)
+    {
+        var mapped = actions.Select<McpWriteTools.ScenarioAction, PreviewAction>(a => a.Type == "navigate" ? new Navigate(a.ScreenId) :
+            throw new McpContractException("INVALID_SCENARIO", "Supported action: navigate.")).ToArray();
+        return new(id, screenId, nodeId, EnumName<PreviewEvent>(@event), mapped);
+    }
+
+    public Task<McpWriteOutcome> CreateScenario(Guid screenId, Guid nodeId, string @event, McpWriteTools.ScenarioAction[] actions, long? expectedRevision = null, Guid? commandId = null, Guid? scenarioId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new CreateScenarioCommand(DocumentId, id, Scenario(scenarioId ?? Guid.NewGuid(), screenId, nodeId, @event, actions), expectedRevision), Actor, ct), "scenarioId");
+
+    public Task<McpWriteOutcome> UpdateScenario(Guid scenarioId, Guid screenId, Guid nodeId, string @event, McpWriteTools.ScenarioAction[] actions, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new UpdateScenarioCommand(DocumentId, id, Scenario(scenarioId, screenId, nodeId, @event, actions), expectedRevision), Actor, ct), "scenarioId");
+
+    public Task<McpWriteOutcome> DeleteScenario(Guid scenarioId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new DeleteScenarioCommand(DocumentId, id, scenarioId, expectedRevision), Actor, ct), "scenarioId");
+
+    public Task<McpWriteOutcome> SaveVersion(string name, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new SaveDocumentCommand(DocumentId, id, name), Actor, ct));
+}

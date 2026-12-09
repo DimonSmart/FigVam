@@ -2,7 +2,7 @@ using FigVam.Domain.Documents;
 
 namespace FigVam.Application.Documents;
 
-public sealed partial class DocumentCommandHandler
+internal sealed partial class DocumentCommandOperations
 {
     public Task<CommandResult> HandleAsync(SetDatasetConnectorCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
     {
@@ -21,10 +21,10 @@ public sealed partial class DocumentCommandHandler
     {
         ArgumentNullException.ThrowIfNull(actor);
         CommandResult Result(string code, long? revision = null) => new(documentId, commandId, code, revision, actor.Id, null,
-            DateTimeOffset.UtcNow, AffectedIds: code == "ACCEPTED" ? [datasetId] : null);
+            DateTimeOffset.UtcNow, AffectedIds: code == "ACCEPTED" ? [datasetId] : null) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, documentId, ct)) return Result("FORBIDDEN");
         if (documentId == Guid.Empty || commandId == Guid.Empty || datasetId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(documentId, commandId, (state, _, _) =>
+        return await execution.ExecuteAsync(documentId, commandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (expectedRevision < 0) return new(Result("INVALID_REVISION"), null);
@@ -34,11 +34,9 @@ public sealed partial class DocumentCommandHandler
             if (!remove && (!DatasetValidator.IsValidConnectorId(connectorId) || connectors?.IsAllowed(connectorId!) != true))
                 return new(Result("CONNECTOR_NOT_ALLOWED"), null);
             if (remove && dataset.ConnectorId is null) return new(Result("DATASET_CONNECTOR_NOT_FOUND"), null);
-            var next = new DocumentState(state.Document with
-            {
-                Datasets = state.Document.Datasets.Select(d => d.Id == datasetId ? d with { ConnectorId = connectorId } : d).ToArray()
-            }, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new DatasetConnectorSet(datasetId, connectorId));
+            var @event = new DatasetConnectorSet(datasetId, connectorId);
+            var next = new DocumentState(eventApplier.Apply(state.Document, @event, documentId, validateIntermediate: false), checked(state.Revision + 1));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
         }, ct, authorize: async () => await authorization.CanEditAsync(actor, documentId, ct) ? null : Result("FORBIDDEN"));
     }
 }

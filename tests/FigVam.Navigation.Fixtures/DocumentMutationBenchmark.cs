@@ -93,7 +93,7 @@ internal static class DocumentMutationBenchmark
                         medianMs = (times[(samples - 1) / 2] + times[samples / 2]) / 2, p95Ms = times[(int)Math.Ceiling(samples * .95) - 1],
                         commandsPerSecond = commands * samples * 1000 / times.Sum(), allocatedBytes = allocations.Average(),
                         recoveries = recoveries - r, fullValidations = validations - v, patchCalculations = patches - p,
-                        transactionMs = (transactionMicros - t) / 1000.0, samplesMs = times };
+                        transactionMs = (transactionMicros - t) / 1000.0, meanTransactionMs = (transactionMicros - t) / (1000.0 * samples), samplesMs = times, samplesAllocatedBytes = allocations };
                     results.Add(row);
                     Console.WriteLine(JsonSerializer.Serialize(row));
                 }
@@ -113,7 +113,7 @@ internal static class DocumentMutationBenchmark
                 await Measure("Move", 1, () => Check(handler.HandleAsync(new MoveNodeCommand(doc, Guid.NewGuid(), moving, screen, screen, position++ % 2), actor)));
                 await Measure("Delete", 1, () => Check(handler.HandleAsync(new DeleteNodeCommand(doc, Guid.NewGuid(), added.Dequeue()), actor)));
                 revision = (await journal.ReadAsync(doc))!.Revision;
-                foreach (var count in new[] { 10, 50, 100 })
+                foreach (var count in new[] { 10, 32, 50, 100, 128 })
                     await Measure("Batch" + count, count, async () =>
                     {
                         await Check(batch.ExecuteAsync(doc, Guid.NewGuid(), revision, actor, async scope =>
@@ -121,7 +121,7 @@ internal static class DocumentMutationBenchmark
                             for (var i = 0; i < count; i++)
                                 await Check(scope.Handler.HandleAsync(new SetNodePropertyCommand(doc, Guid.NewGuid(), title,
                                     "text", new NodeStringValue("Batch " + ++serial)), actor));
-                            return new BatchExecution("ACCEPTED", "");
+                            return new BatchExecution("ACCEPTED", new(BatchResultKind.CommandSequence));
                         }));
                         revision++;
                     });
@@ -142,9 +142,12 @@ internal static class DocumentMutationBenchmark
                 await Measure("ParallelDifferent", 2, () => Task.WhenAll(Set(title, actor),
                     Check(handler.HandleAsync(new SetNodePropertyCommand(other.Id, Guid.NewGuid(), second.Id("screen/0/title"), "text",
                         new NodeStringValue("Other " + Interlocked.Increment(ref serial))), actor))));
-                var reopened = await new SqliteDocumentJournal(Path.Combine(directory, size.ToString()), profile).ReadAsync(doc);
-                if (reopened is null || DocumentStructureValidator.Validate(reopened.Document, profile).Count != 0)
-                    throw new InvalidOperationException("Invalid recovered document");
+                await Measure("ColdReopen", 1, async () =>
+                {
+                    var reopened = await new SqliteDocumentJournal(Path.Combine(directory, size.ToString()), profile).ReadAsync(doc);
+                    if (reopened is null || DocumentStructureValidator.Validate(reopened.Document, profile).Count != 0)
+                        throw new InvalidOperationException("Invalid recovered document");
+                });
             }
             await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new
             {

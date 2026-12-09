@@ -4,7 +4,7 @@ This index is a compact discovery projection for current Engineering Rules. Full
 
 The `Rule` column contains stable `ENG-NNNN` identifiers only. Resolve each ID to exactly one current `.idd/engineering/ENG-NNNN.rule-*.md` file.
 
-Next ID: ENG-0017
+Next ID: ENG-0018
 
 | Rule | Applicability | Applies when | Summary |
 | --- | --- | --- | --- |
@@ -24,3 +24,4 @@ Next ID: ENG-0017
 | ENG-0014 | Conditional | Жизненный цикл документа, команды, подписки и кеши | Единый Workspace и инкрементальная синхронизация |
 | ENG-0015 | Conditional | Серверный импорт внешних ресурсов | Единый ограниченный загрузчик с защитой от SSRF |
 | ENG-0016 | Conditional | Форматы хранения, снимков, событий и Portable UI Profile | Независимые версии; без миграций до production |
+| ENG-0017 | Conditional | Изменение команд, событий, истории, пакетного исполнения и адаптеров редактирования | Unified Command Registry & Event Application |

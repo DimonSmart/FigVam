@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -18,22 +17,362 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, Converters = { new JsonStringEnumConverter() } };
-    private static readonly HashSet<string> Allowed = new(StringComparer.Ordinal)
+    private sealed record Binding(Type CommandType, Func<BindingContext, JsonObject, CancellationToken, Task<McpWriteOutcome>> Execute);
+    private sealed record BindingContext(Guid DocumentId, DocumentActor Actor, DocumentBatchScope Scope, McpWriteOperations Operations);
+    private static readonly IReadOnlyDictionary<string, Binding> Bindings = BuildBindings();
+
+    public static IReadOnlyCollection<string> SupportedCommands => Bindings.Keys.ToArray();
+
+    private static IReadOnlyDictionary<string, Binding> BuildBindings()
     {
-        "create_page", "rename_page", "create_screen", "rename_screen", "resize_screen", "duplicate_screen",
-        "create_node", "rename_node", "move_node", "delete_node", "set_node_properties", "remove_node_properties",
-        "create_screen_variant", "set_screen_variant_properties", "remove_screen_variant_override",
-        "create_token", "set_token_value", "rename_token", "delete_token", "create_scenario", "update_scenario", "delete_scenario"
-    };
-    private static readonly HashSet<string> ComponentCommands = new(StringComparer.Ordinal)
+        var entries = new Dictionary<string, Binding>(StringComparer.Ordinal);
+        void Register<T>(string name, Func<BindingContext, JsonObject, CancellationToken, Task<McpWriteOutcome>> execute)
+        {
+            var descriptor = DocumentCommandRegistry.Descriptors.Single(d => d.CommandType == typeof(T));
+            if (!descriptor.Channels.HasFlag(DocumentCommandChannel.McpBatch))
+                throw new InvalidOperationException("Command is not available in MCP batches: " + name);
+            entries.Add(name, new(typeof(T), execute));
+        }
+
+        Register<AddPageCommand>("create_page", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var pageId = args.Optional<Guid?>("pageId");
+            var name = args.Optional<string?>("name");
+            args.Complete();
+            return context.Operations.CreatePage(null, pageId, name, ct);
+        });
+        Register<RenamePageCommand>("rename_page", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var pageId = args.Required<Guid>("pageId");
+            var name = args.Required<string>("name");
+            args.Complete();
+            return context.Operations.RenamePage(pageId, name, null, ct);
+        });
+        Register<AddScreenCommand>("create_screen", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var pageId = args.Required<Guid>("pageId");
+            var width = args.Required<double>("width");
+            var height = args.Required<double>("height");
+            var screenId = args.Optional<Guid?>("screenId");
+            var name = args.Optional<string?>("name");
+            args.Complete();
+            return context.Operations.CreateScreen(pageId, width, height, null, screenId, name, ct);
+        });
+        Register<RenameScreenCommand>("rename_screen", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var screenId = args.Required<Guid>("screenId");
+            var name = args.Required<string>("name");
+            args.Complete();
+            return context.Operations.RenameScreen(screenId, name, null, ct);
+        });
+        Register<ResizeScreenCommand>("resize_screen", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var screenId = args.Required<Guid>("screenId");
+            var width = args.Required<double>("width");
+            var height = args.Required<double>("height");
+            args.Complete();
+            return context.Operations.ResizeScreen(screenId, width, height, null, ct);
+        });
+        Register<DuplicateScreenCommand>("duplicate_screen", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var screenId = args.Required<Guid>("screenId");
+            var newScreenId = args.Optional<Guid?>("newScreenId");
+            var name = args.Optional<string?>("name");
+            args.Complete();
+            return context.Operations.DuplicateScreen(screenId, context.Scope.State.Revision, null, newScreenId, name, ct);
+        });
+        Register<AddNodeCommand>("create_node", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var parentId = args.Required<Guid>("parentId");
+            var kind = args.Required<string>("kind");
+            var properties = args.Optional<Dictionary<string, JsonElement>?>("properties");
+            var nodeId = args.Optional<Guid?>("nodeId");
+            var name = args.Optional<string?>("name");
+            args.Complete();
+            return context.Operations.CreateNode(parentId, kind, properties, null, nodeId, name, ct);
+        });
+        Register<SetNodeNameCommand>("rename_node", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var nodeId = args.Required<Guid>("nodeId");
+            var name = args.Required<string>("name");
+            args.Complete();
+            return context.Operations.RenameNode(nodeId, name, null, ct);
+        });
+        Register<MoveNodeCommand>("move_node", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var nodeId = args.Required<Guid>("nodeId");
+            var expectedParentId = args.Required<Guid>("expectedParentId");
+            var targetParentId = args.Required<Guid>("targetParentId");
+            var position = args.Required<int>("position");
+            args.Complete();
+            return context.Operations.MoveNode(nodeId, expectedParentId, targetParentId, position, context.Scope.State.Revision, null, ct);
+        });
+        Register<DeleteNodeCommand>("delete_node", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var nodeId = args.Required<Guid>("nodeId");
+            args.Complete();
+            return context.Operations.DeleteNode(nodeId, null, ct);
+        });
+        Register<SetNodePropertiesCommand>("set_node_properties", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var nodeId = args.Required<Guid>("nodeId");
+            var properties = args.Required<Dictionary<string, JsonElement>>("properties");
+            var expectedParentId = args.Optional<Guid?>("expectedParentId");
+            args.Complete();
+            return context.Operations.SetNodeProperties(nodeId, properties, expectedParentId, context.Scope.State.Revision, null, ct);
+        });
+        Register<RemoveNodePropertiesCommand>("remove_node_properties", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var nodeId = args.Required<Guid>("nodeId");
+            var properties = args.Required<string[]>("properties");
+            args.Complete();
+            return context.Operations.RemoveNodeProperties(nodeId, properties, context.Scope.State.Revision, null, ct);
+        });
+        Register<AddScreenVariantCommand>("create_screen_variant", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var screenId = args.Required<Guid>("screenId");
+            var variantId = args.Required<Guid>("variantId");
+            var name = args.Required<string>("name");
+            args.Complete();
+            return context.Operations.CreateScreenVariant(screenId, variantId, name, null, ct);
+        });
+        Register<SetScreenVariantPropertiesCommand>("set_screen_variant_properties", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var screenId = args.Required<Guid>("screenId");
+            var variantId = args.Required<Guid>("variantId");
+            var nodeId = args.Required<Guid>("nodeId");
+            var properties = args.Required<Dictionary<string, JsonElement>>("properties");
+            args.Complete();
+            return context.Operations.SetScreenVariantProperties(screenId, variantId, nodeId, properties, context.Scope.State.Revision, null, ct);
+        });
+        Register<RemoveScreenVariantOverrideCommand>("remove_screen_variant_override", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var screenId = args.Required<Guid>("screenId");
+            var variantId = args.Required<Guid>("variantId");
+            var nodeId = args.Required<Guid>("nodeId");
+            var property = args.Required<string>("property");
+            args.Complete();
+            return context.Operations.RemoveScreenVariantOverride(screenId, variantId, nodeId, property, context.Scope.State.Revision, null, ct);
+        });
+        Register<AddTokenCommand>("create_token", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var name = args.Required<string>("name");
+            var type = args.Required<string>("type");
+            var light = args.Required<JsonElement>("light");
+            var dark = args.Required<JsonElement>("dark");
+            var category = args.Optional<string?>("category");
+            var tokenId = args.Optional<Guid?>("tokenId");
+            args.Complete();
+            return context.Operations.CreateToken(name, type, light, dark, category, null, tokenId, ct);
+        });
+        Register<SetTokenValueCommand>("set_token_value", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var tokenId = args.Required<Guid>("tokenId");
+            var theme = args.Required<string>("theme");
+            var value = args.Required<JsonElement>("value");
+            args.Complete();
+            return context.Operations.SetTokenValue(tokenId, theme, value, null, ct);
+        });
+        Register<RenameTokenCommand>("rename_token", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var tokenId = args.Required<Guid>("tokenId");
+            var name = args.Required<string>("name");
+            args.Complete();
+            return context.Operations.RenameToken(tokenId, name, context.Scope.State.Revision, null, ct);
+        });
+        Register<DeleteTokenCommand>("delete_token", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var tokenId = args.Required<Guid>("tokenId");
+            args.Complete();
+            return context.Operations.DeleteToken(tokenId, context.Scope.State.Revision, null, ct);
+        });
+        Register<CreateScenarioCommand>("create_scenario", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var screenId = args.Required<Guid>("screenId");
+            var nodeId = args.Required<Guid>("nodeId");
+            var @event = args.Required<string>("event");
+            var actions = args.Required<McpWriteTools.ScenarioAction[]>("actions");
+            var scenarioId = args.Optional<Guid?>("scenarioId");
+            args.Complete();
+            return context.Operations.CreateScenario(screenId, nodeId, @event, actions, context.Scope.State.Revision, null, scenarioId, ct);
+        });
+        Register<UpdateScenarioCommand>("update_scenario", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var scenarioId = args.Required<Guid>("scenarioId");
+            var screenId = args.Required<Guid>("screenId");
+            var nodeId = args.Required<Guid>("nodeId");
+            var @event = args.Required<string>("event");
+            var actions = args.Required<McpWriteTools.ScenarioAction[]>("actions");
+            args.Complete();
+            return context.Operations.UpdateScenario(scenarioId, screenId, nodeId, @event, actions, context.Scope.State.Revision, null, ct);
+        });
+        Register<DeleteScenarioCommand>("delete_scenario", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var scenarioId = args.Required<Guid>("scenarioId");
+            args.Complete();
+            return context.Operations.DeleteScenario(scenarioId, context.Scope.State.Revision, null, ct);
+        });
+        Register<AddComponentDefinitionCommand>("create_component", static async (context, resolved, ct) =>
+        {
+            var id = Guid.NewGuid();
+            var request = ComponentRequest<AddComponentDefinitionRequest>(resolved, id);
+            var result = await context.Scope.Handler.ExecuteAsync(new AddComponentDefinitionCommand(context.DocumentId, id, request.ComponentId, request.Name, request.Description, request.RootNodeId), context.Actor, ct);
+            return Outcome(result, "Component edit rejected.", new Dictionary<string, Guid> { ["componentId"] = request.ComponentId });
+        });
+        Register<AddComponentSlotCommand>("add_component_slot", static async (context, resolved, ct) =>
+        {
+            var id = Guid.NewGuid();
+            var request = ComponentRequest<AddComponentSlotRequest>(resolved, id);
+            var result = await context.Scope.Handler.ExecuteAsync(new AddComponentSlotCommand(context.DocumentId, id, request.DefinitionId, new(request.SlotId, request.Name, request.ContainerNodeId)), context.Actor, ct);
+            return Outcome(result, "Component edit rejected.", null);
+        });
+        Register<AddComponentParameterCommand>("add_component_parameter", static async (context, resolved, ct) =>
+        {
+            var id = Guid.NewGuid();
+            var request = ComponentRequest<AddComponentParameterRequest>(resolved, id);
+            var result = await context.Scope.Handler.ExecuteAsync(new AddComponentParameterCommand(context.DocumentId, id, request.DefinitionId, new(request.ParameterId, request.Name, request.Type, request.DefaultValue, request.TokenType, request.EnumValues, request.TokenCategory, request.StyleType), request.NodeId, request.Property), context.Actor, ct);
+            return Outcome(result, "Component edit rejected.", new Dictionary<string, Guid> { ["parameterId"] = request.ParameterId });
+        });
+        Register<AddComponentVariantCommand>("add_component_variant", static async (context, resolved, ct) =>
+        {
+            var id = Guid.NewGuid();
+            var request = ComponentRequest<AddComponentVariantRequest>(resolved, id);
+            var result = await context.Scope.Handler.ExecuteAsync(new AddComponentVariantCommand(context.DocumentId, id, request.DefinitionId, new(request.VariantId, request.Name, request.Kind, request.BaseVariantId, request.ParameterChanges)), context.Actor, ct);
+            return Outcome(result, "Component edit rejected.", new Dictionary<string, Guid> { ["variantId"] = request.VariantId });
+        });
+        Register<SetComponentParameterDefaultCommand>("set_component_parameter_default", static async (context, resolved, ct) =>
+        {
+            var id = Guid.NewGuid();
+            var request = ComponentRequest<SetComponentParameterDefaultRequest>(resolved, id);
+            var result = await context.Scope.Handler.ExecuteAsync(new SetComponentParameterDefaultCommand(context.DocumentId, id, request.DefinitionId, request.ParameterId, request.Value), context.Actor, ct);
+            return Outcome(result, "Component edit rejected.", null);
+        });
+        Register<SetComponentVariantParameterChangeCommand>("set_component_variant_parameter_change", static async (context, resolved, ct) =>
+        {
+            var id = Guid.NewGuid();
+            var request = ComponentRequest<SetComponentVariantParameterChangeRequest>(resolved, id);
+            var result = await context.Scope.Handler.ExecuteAsync(new SetComponentVariantParameterChangeCommand(context.DocumentId, id, request.DefinitionId, request.VariantId, request.ParameterId, request.Value), context.Actor, ct);
+            return Outcome(result, "Component edit rejected.", null);
+        });
+        Register<RemoveComponentVariantParameterChangeCommand>("remove_component_variant_parameter_change", static async (context, resolved, ct) =>
+        {
+            var id = Guid.NewGuid();
+            var request = ComponentRequest<RemoveComponentVariantParameterChangeRequest>(resolved, id);
+            var result = await context.Scope.Handler.ExecuteAsync(new RemoveComponentVariantParameterChangeCommand(context.DocumentId, id, request.DefinitionId, request.VariantId, request.ParameterId), context.Actor, ct);
+            return Outcome(result, "Component edit rejected.", null);
+        });
+        Register<CopyDefaultControlTemplateCommand>("create_default_control_template", static async (context, resolved, ct) =>
+        {
+            if (resolved.Count != 2 || resolved["nodeId"] is not { } target || resolved["componentId"] is not { } component)
+                return Invalid("Expected nodeId and componentId.");
+            var nodeId = target.Deserialize<Guid>(Options);
+            var componentId = component.Deserialize<Guid>(Options);
+            var step = await context.Scope.Handler.ExecuteAsync(new CopyDefaultControlTemplateCommand(context.DocumentId, Guid.NewGuid(), nodeId, componentId), context.Actor, ct);
+            return Outcome(step, "Cannot create editable standard template.", new Dictionary<string, Guid> { ["nodeId"] = nodeId, ["componentId"] = componentId });
+        });
+        Register<EditControlTemplateCommand>("set_control_template", static async (context, resolved, ct) =>
+        {
+            if (resolved.Count != 2 || resolved["nodeId"] is not { } target || !resolved.ContainsKey("controlTemplate"))
+                return Invalid("Expected nodeId and controlTemplate.");
+            var nodeId = target.Deserialize<Guid>(Options);
+            var step = await context.Scope.Handler.ExecuteAsync(new EditControlTemplateCommand(context.DocumentId, Guid.NewGuid(), nodeId, resolved["controlTemplate"]?.Deserialize<ControlTemplateConfiguration>(Options)), context.Actor, ct);
+            return Outcome(step, "Invalid control template configuration.", new Dictionary<string, Guid> { ["nodeId"] = nodeId });
+        });
+        Register<EditControlTemplateRolesCommand>("set_control_template_roles", static async (context, resolved, ct) =>
+        {
+            if (resolved.Count != 2 || resolved["componentId"] is not { } target || !resolved.ContainsKey("controlTemplateRoles"))
+                return Invalid("Expected componentId and controlTemplateRoles.");
+            var componentId = target.Deserialize<Guid>(Options);
+            var step = await context.Scope.Handler.ExecuteAsync(new EditControlTemplateRolesCommand(context.DocumentId, Guid.NewGuid(), componentId, resolved["controlTemplateRoles"]?.Deserialize<ControlTemplateMetadata>(Options)), context.Actor, ct);
+            return Outcome(step, "Invalid control template configuration.", new Dictionary<string, Guid> { ["componentId"] = componentId });
+        });
+        Register<EditTabControlCommand>("set_tab_control", static async (context, resolved, ct) =>
+        {
+            if (resolved.Count != 2 || resolved["nodeId"] is not { } target || resolved["tabControl"] is not { } config)
+                return Invalid("Expected nodeId and tabControl.");
+            var nodeId = target.Deserialize<Guid>(Options);
+            var definition = config.Deserialize<TabControlDefinition>(Options);
+            if (definition is null) return Invalid("Tab control configuration is required.");
+            var step = await context.Scope.Handler.ExecuteAsync(new EditTabControlCommand(context.DocumentId, Guid.NewGuid(), nodeId, definition), context.Actor, ct);
+            return step.Accepted ? Outcome(step, "", new Dictionary<string, Guid> { ["nodeId"] = nodeId })
+                : new(step.Code, step.CommandId, step.Revision, "Invalid tab control configuration.");
+        });
+        Register<GroupEditCommand>("duplicate_tab", static (context, resolved, ct) => DuplicateTab(context, resolved, "duplicate-tab", ct));
+        Register<GroupEditCommand>("duplicate_tab_control", static (context, resolved, ct) => DuplicateTab(context, resolved, "duplicate-tab-control", ct));
+        var available = DocumentCommandRegistry.Descriptors.Where(d => d.Channels.HasFlag(DocumentCommandChannel.McpBatch)).Select(d => d.CommandType).ToHashSet();
+        if (!available.SetEquals(entries.Values.Select(b => b.CommandType)))
+            throw new InvalidOperationException("MCP batch bindings do not cover the application registry.");
+        return entries;
+    }
+
+    private static T ComponentRequest<T>(JsonObject resolved, Guid id) where T : class
     {
-        "create_component", "add_component_parameter", "add_component_variant", "add_component_slot",
-        "set_component_parameter_default", "set_component_variant_parameter_change", "remove_component_variant_parameter_change"
-    };
-    private static readonly IReadOnlyDictionary<string, MethodInfo> Methods = typeof(McpWriteTools).GetMethods()
-        .Select(method => (method, name: method.GetCustomAttribute<McpServerToolAttribute>()?.Name))
-        .Where(item => item.name is not null && Allowed.Contains(item.name))
-        .ToDictionary(item => item.name!, item => item.method, StringComparer.Ordinal);
+        resolved["commandId"] = id;
+        return resolved.Deserialize<T>(Options) ?? throw new JsonException("Invalid component arguments.");
+    }
+
+    private static McpWriteOutcome Invalid(string message) => new("INVALID_BATCH_ARGUMENTS", Guid.Empty, Message: message);
+
+    private static McpWriteOutcome Outcome(CommandResult result, string fallback, IReadOnlyDictionary<string, Guid>? references) =>
+        new(result.Code, result.CommandId, result.Revision, result.Accepted ? null : result.Explanation ?? fallback,
+            result.Property, ReferenceIds: result.Accepted ? references : null);
+
+    private static async Task<McpWriteOutcome> DuplicateTab(BindingContext context, JsonObject resolved, string action, CancellationToken ct)
+    {
+        if (resolved.Count != 2 || resolved["nodeId"] is not { } target || resolved["newNodeId"] is not { } copy)
+            return Invalid("Expected nodeId and newNodeId.");
+        var nodeId = target.Deserialize<Guid>(Options);
+        var newId = copy.Deserialize<Guid>(Options);
+        var step = await context.Scope.Handler.ExecuteAsync(new GroupEditCommand(context.DocumentId, Guid.NewGuid(), action, newId, [nodeId]), context.Actor, ct);
+        return step.Accepted ? Outcome(step, "", new Dictionary<string, Guid> { ["nodeId"] = newId })
+            : new(step.Code, step.CommandId, step.Revision, "Cannot duplicate the selected tab subtree.");
+    }
+
+    private sealed class BatchArguments(JsonObject arguments)
+    {
+        public T Required<T>(string name)
+        {
+            if (!arguments.TryGetPropertyValue(name, out var value)) throw new JsonException("Missing required argument: " + name);
+            if (value is null) throw new JsonException("Required argument is null.");
+            arguments.Remove(name);
+            return value.Deserialize<T>(Options)!;
+        }
+
+        public T? Optional<T>(string name)
+        {
+            if (!arguments.TryGetPropertyValue(name, out var value)) return default;
+            arguments.Remove(name);
+            return value is null ? default : value.Deserialize<T>(Options);
+        }
+
+        public void Complete()
+        {
+            if (arguments.Count != 0) throw new JsonException("Unknown argument.");
+        }
+    }
+
     private static readonly HashSet<string> ReferenceFields = new(StringComparer.Ordinal)
     { "pageId", "screenId", "nodeId", "tokenId", "scenarioId", "componentId", "parameterId", "variantId" };
 
@@ -51,30 +390,37 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         var actor = new DocumentActor(grant.UserId) { Source = "MCP" };
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, grant.CaptureRevoked);
         var result = await executor.ExecuteAsync(grant.DocumentId, id, expectedRevision, actor,
-            scope => Apply(scope, id, expectedRevision, operations, linked.Token), linked.Token);
-        if (result.BatchResponse is not null)
-            return Respond(JsonSerializer.Deserialize<JsonElement>(result.BatchResponse), !result.Accepted);
+            scope => Apply(scope, operations, linked.Token), linked.Token, DocumentCommandChannel.McpBatch);
+        if (result.Batch is { Kind: BatchResultKind.Mcp } batch)
+        {
+            if (result.Accepted)
+                return Respond(JsonSerializer.SerializeToElement(new { status = "ACCEPTED", commandId = result.CommandId,
+                    revision = result.Revision, results = batch.Steps!.Select(WireStep).ToArray() }, Options), false);
+            return Respond(JsonSerializer.SerializeToElement(new { status = "REJECTED", commandId = result.CommandId,
+                revision = result.Revision, failedOperation = batch.FailedOperation, operationIndex = batch.OperationIndex,
+                code = result.Code, message = batch.Message, property = batch.Property, rolledBack = true }, Options), true);
+        }
         return Respond(JsonSerializer.SerializeToElement(new { status = "REJECTED", commandId = id, revision = result.Revision,
             code = result.Accepted ? "COMMAND_ID_IN_USE" : result.Code, rolledBack = true }), true);
     }
 
-    private async Task<BatchExecution> Apply(DocumentBatchScope scope, Guid id, long revision, Operation[] operations, CancellationToken ct)
+    private async Task<BatchExecution> Apply(DocumentBatchScope scope, Operation[] operations, CancellationToken ct)
     {
-        var tools = new McpWriteTools(accessor, scope.Handler, scope, profile, scope, scope.TokenQueries);
-        var prior = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
-        var results = new JsonArray();
+        var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
+        var actor = new DocumentActor(grant.UserId) { Source = "MCP" };
+        var writeOperations = new McpWriteOperations(grant.DocumentId, actor, scope.Handler, scope, profile, null, scope.TokenQueries);
+        var prior = new Dictionary<string, BatchStepResult>(StringComparer.Ordinal);
+        var results = new List<BatchStepResult>();
         for (var index = 0; index < operations.Length; index++)
         {
             ct.ThrowIfCancellationRequested();
             var operation = operations[index];
             BatchExecution Fail(string code, string message, string? property = null) =>
-                new(code, JsonSerializer.Serialize(new { status = "REJECTED", commandId = id, revision,
-                    failedOperation = operation?.Id, operationIndex = index, code, message, property, rolledBack = true }, Options));
+                new(code, new(BatchResultKind.Mcp, FailedOperation: operation?.Id, OperationIndex: index, Message: message, Property: property));
             if (operation is null || string.IsNullOrWhiteSpace(operation.Id) || operation.Id.Length > 128 ||
                 operation.Id.Contains('.') || prior.ContainsKey(operation.Id))
                 return Fail("INVALID_BATCH", "Operation IDs must be unique, nonempty, at most 128 characters, and cannot contain a dot.");
-            MethodInfo? method = null;
-            if (operation.Command is null || (operation.Command is not ("set_tab_control" or "create_default_control_template" or "set_control_template" or "set_control_template_roles" or "duplicate_tab" or "duplicate_tab_control") && !ComponentCommands.Contains(operation.Command) && !Methods.TryGetValue(operation.Command, out method)))
+            if (operation.Command is null || !Bindings.TryGetValue(operation.Command, out var binding))
                 return Fail("INVALID_BATCH", "Command is not supported by execute_batch.");
             try
             {
@@ -82,160 +428,45 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     ?? throw new JsonException("Expected an arguments object.");
                 if (resolved.ContainsKey("commandId") || resolved.ContainsKey("expectedRevision"))
                     return Fail("INVALID_BATCH", "Nested commandId and expectedRevision are not allowed.");
-                if (ComponentCommands.Contains(operation.Command))
-                {
-                    var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
-                    var actor = new DocumentActor(grant.UserId) { Source = "MCP" };
-                    var commandId = Guid.NewGuid();
-                    resolved["commandId"] = commandId;
-                    T Request<T>() where T : class => resolved.Deserialize<T>(Options) ?? throw new JsonException("Invalid component arguments.");
-                    CommandResult result;
-                    var componentItem = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED" };
-                    switch (operation.Command)
-                    {
-                        case "create_component":
-                            var definition = Request<AddComponentDefinitionRequest>();
-                            result = await scope.Handler.HandleAsync(new AddComponentDefinitionCommand(grant.DocumentId, commandId,
-                                definition.ComponentId, definition.Name, definition.Description, definition.RootNodeId), actor, ct);
-                            componentItem["componentId"] = definition.ComponentId;
-                            break;
-                        case "add_component_slot":
-                            var slot = Request<AddComponentSlotRequest>();
-                            result = await scope.Handler.HandleAsync(new AddComponentSlotCommand(grant.DocumentId, commandId,
-                                slot.DefinitionId, new(slot.SlotId, slot.Name, slot.ContainerNodeId)), actor, ct);
-                            break;
-                        case "add_component_parameter":
-                            var parameter = Request<AddComponentParameterRequest>();
-                            result = await scope.Handler.HandleAsync(new AddComponentParameterCommand(grant.DocumentId, commandId,
-                                parameter.DefinitionId, new(parameter.ParameterId, parameter.Name, parameter.Type, parameter.DefaultValue,
-                                    parameter.TokenType, parameter.EnumValues, parameter.TokenCategory, parameter.StyleType),
-                                parameter.NodeId, parameter.Property), actor, ct);
-                            componentItem["parameterId"] = parameter.ParameterId;
-                            break;
-                        case "add_component_variant":
-                            var variant = Request<AddComponentVariantRequest>();
-                            result = await scope.Handler.HandleAsync(new AddComponentVariantCommand(grant.DocumentId, commandId,
-                                variant.DefinitionId, new(variant.VariantId, variant.Name, variant.Kind, variant.BaseVariantId,
-                                    variant.ParameterChanges)), actor, ct);
-                            componentItem["variantId"] = variant.VariantId;
-                            break;
-                        case "set_component_parameter_default":
-                            var defaultValue = Request<SetComponentParameterDefaultRequest>();
-                            result = await scope.Handler.HandleAsync(new SetComponentParameterDefaultCommand(grant.DocumentId, commandId,
-                                defaultValue.DefinitionId, defaultValue.ParameterId, defaultValue.Value), actor, ct);
-                            break;
-                        case "set_component_variant_parameter_change":
-                            var change = Request<SetComponentVariantParameterChangeRequest>();
-                            result = await scope.Handler.HandleAsync(new SetComponentVariantParameterChangeCommand(grant.DocumentId, commandId,
-                                change.DefinitionId, change.VariantId, change.ParameterId, change.Value), actor, ct);
-                            break;
-                        default:
-                            var remove = Request<RemoveComponentVariantParameterChangeRequest>();
-                            result = await scope.Handler.HandleAsync(new RemoveComponentVariantParameterChangeCommand(grant.DocumentId, commandId,
-                                remove.DefinitionId, remove.VariantId, remove.ParameterId), actor, ct);
-                            break;
-                    }
-                    if (!result.Accepted) return Fail(result.Code, result.Explanation ?? "Component edit rejected.", result.Property);
-                    prior.Add(operation.Id, componentItem); results.Add(componentItem);
-                    continue;
-                }
-                if (operation.Command == "create_default_control_template")
-                {
-                    if (resolved.Count != 2 || resolved["nodeId"] is not { } target || resolved["componentId"] is not { } component)
-                        return Fail("INVALID_BATCH_ARGUMENTS", "Expected nodeId and componentId.");
-                    var nodeId = target.Deserialize<Guid>(Options);
-                    var componentId = component.Deserialize<Guid>(Options);
-                    var code = scope.CreateDefaultControlTemplateCopy(nodeId, componentId);
-                    if (code != "ACCEPTED") return Fail(code, scope.TemplateDiagnostic?.Message ?? "Cannot create editable standard template.", scope.TemplateDiagnostic?.Property);
-                    var accepted = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED", ["nodeId"] = nodeId, ["componentId"] = componentId };
-                    prior.Add(operation.Id, accepted); results.Add(accepted);
-                    continue;
-                }
-                if (operation.Command is "set_control_template" or "set_control_template_roles")
-                {
-                    var roleEdit = operation.Command == "set_control_template_roles";
-                    var idField = roleEdit ? "componentId" : "nodeId";
-                    var configField = roleEdit ? "controlTemplateRoles" : "controlTemplate";
-                    if (resolved.Count != 2 || resolved[idField] is not { } target || !resolved.ContainsKey(configField))
-                        return Fail("INVALID_BATCH_ARGUMENTS", $"Expected {idField} and {configField}.");
-                    var targetId = target.Deserialize<Guid>(Options);
-                    var code = roleEdit
-                        ? scope.ApplyControlTemplateRoles(targetId, resolved[configField]?.Deserialize<ControlTemplateMetadata>(Options))
-                        : scope.ApplyControlTemplateEdit(targetId, resolved[configField]?.Deserialize<ControlTemplateConfiguration>(Options));
-                    if (code != "ACCEPTED") return Fail(code, scope.TemplateDiagnostic?.Message ?? "Invalid control template configuration.", scope.TemplateDiagnostic?.Property);
-                    var accepted = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED", [idField] = targetId };
-                    prior.Add(operation.Id, accepted); results.Add(accepted);
-                    continue;
-                }
-                if (operation.Command == "set_tab_control")
-                {
-                    if (resolved.Count != 2 || resolved["nodeId"] is not { } target || resolved["tabControl"] is not { } config)
-                        return Fail("INVALID_BATCH_ARGUMENTS", "Expected nodeId and tabControl.");
-                    var nodeId = target.Deserialize<Guid>(Options);
-                    var definition = config.Deserialize<TabControlDefinition>(Options);
-                    if (definition is null) return Fail("INVALID_BATCH_ARGUMENTS", "Tab control configuration is required.");
-                    var code = scope.ApplyTabControlEdit(nodeId, definition);
-                    if (code != "ACCEPTED") return Fail(code, "Invalid tab control configuration.");
-                    var accepted = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED", ["nodeId"] = nodeId };
-                    prior.Add(operation.Id, accepted);
-                    results.Add(accepted);
-                    continue;
-                }
-                if (operation.Command is "duplicate_tab" or "duplicate_tab_control")
-                {
-                    if (resolved.Count != 2 || resolved["nodeId"] is not { } target || resolved["newNodeId"] is not { } copy)
-                        return Fail("INVALID_BATCH_ARGUMENTS", "Expected nodeId and newNodeId.");
-                    var nodeId = target.Deserialize<Guid>(Options);
-                    var newId = copy.Deserialize<Guid>(Options);
-                    var code = scope.ApplyGroupEdit(operation.Command.Replace('_', '-'), newId, [nodeId]);
-                    if (code != "ACCEPTED") return Fail(code, "Cannot duplicate the selected tab subtree.");
-                    var accepted = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED", ["nodeId"] = newId };
-                    prior.Add(operation.Id, accepted); results.Add(accepted);
-                    continue;
-                }
-                var parameters = method!.GetParameters();
-                var args = new object?[parameters.Length];
-                for (var i = 0; i < parameters.Length; i++)
-                {
-                    var parameter = parameters[i];
-                    var name = parameter.Name!;
-                    if (parameter.ParameterType == typeof(CancellationToken)) args[i] = ct;
-                    else if (name == "commandId") args[i] = null;
-                    else if (name == "expectedRevision") args[i] = scope.State.Revision;
-                    else if (resolved.TryGetPropertyValue(name, out var value))
-                    {
-                        if (value is null && (!parameter.HasDefaultValue || parameter.DefaultValue is not null))
-                            throw new JsonException("Required argument is null.");
-                        args[i] = value?.Deserialize(parameter.ParameterType, Options);
-                        resolved.Remove(name);
-                    }
-                    else if (parameter.HasDefaultValue) args[i] = parameter.DefaultValue;
-                    else throw new JsonException("Missing required argument: " + name);
-                }
-                if (resolved.Count != 0) throw new JsonException("Unknown argument.");
-                // Invoke the same typed adapter, never JSON-RPC or the durable journal.
-                var call = await (Task<CallToolResult>)method!.Invoke(tools, args)!;
-                var data = JsonNode.Parse(call.StructuredContent!.Value.GetRawText())!.AsObject();
-                if (call.IsError == true)
-                    return Fail(data["code"]?.GetValue<string>() ?? "REJECTED",
-                        data["message"]?.GetValue<string>() ?? "The command was rejected.", data["property"]?.GetValue<string>());
-                var item = new JsonObject { ["id"] = operation.Id, ["status"] = "ACCEPTED" };
-                foreach (var field in ReferenceFields)
-                    if (data[field] is { } value) item[field] = value.DeepClone();
+                var outcome = await binding.Execute(new(grant.DocumentId, actor, scope, writeOperations), resolved, ct);
+                if (!outcome.Accepted)
+                    return Fail(outcome.Code, outcome.Message ?? "The command was rejected.", outcome.Property);
+                Guid? Reference(string field) => outcome.ReferenceIds is { } references && references.TryGetValue(field, out var value) ? value : null;
+                var item = new BatchStepResult(operation.Id, Reference("pageId"), Reference("screenId"), Reference("nodeId"),
+                    Reference("tokenId"), Reference("scenarioId"), Reference("componentId"), Reference("parameterId"), Reference("variantId"));
                 prior.Add(operation.Id, item);
                 results.Add(item);
             }
-            catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException or TargetInvocationException)
+            catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException)
             {
                 return Fail("INVALID_BATCH_ARGUMENTS", "Invalid arguments or reference for " + operation.Command + ".");
             }
         }
-        var response = new JsonObject { ["status"] = "ACCEPTED", ["commandId"] = id,
-            ["revision"] = checked(revision + 1), ["results"] = results };
-        return new("ACCEPTED", response.ToJsonString());
+        return new("ACCEPTED", new(BatchResultKind.Mcp, results.ToArray()));
     }
 
-    private static JsonNode? Resolve(JsonElement value, IReadOnlyDictionary<string, JsonObject> prior)
+    private static Guid? Reference(BatchStepResult step, string field) => field switch
+    {
+        "pageId" => step.PageId,
+        "screenId" => step.ScreenId,
+        "nodeId" => step.NodeId,
+        "tokenId" => step.TokenId,
+        "scenarioId" => step.ScenarioId,
+        "componentId" => step.ComponentId,
+        "parameterId" => step.ParameterId,
+        "variantId" => step.VariantId,
+        _ => null
+    };
+
+    private static Dictionary<string, object> WireStep(BatchStepResult step)
+    {
+        var result = new Dictionary<string, object> { ["id"] = step.Id, ["status"] = "ACCEPTED" };
+        foreach (var field in ReferenceFields)
+            if (Reference(step, field) is { } id) result[field] = id;
+        return result;
+    }
+
+    private static JsonNode? Resolve(JsonElement value, IReadOnlyDictionary<string, BatchStepResult> prior)
     {
         if (value.ValueKind == JsonValueKind.Object)
         {
@@ -245,9 +476,9 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     throw new JsonException("Invalid reference.");
                 var parts = reference.GetString()!.Split('.');
                 if (parts.Length != 2 || !ReferenceFields.Contains(parts[1]) || !prior.TryGetValue(parts[0], out var source) ||
-                    source[parts[1]] is not { } target)
+                    Reference(source, parts[1]) is not { } target)
                     throw new JsonException("Reference must point to a previous operation result.");
-                return target.DeepClone();
+                return JsonValue.Create(target);
             }
             var obj = new JsonObject();
             foreach (var member in value.EnumerateObject()) obj.Add(member.Name, Resolve(member.Value, prior));

@@ -5,7 +5,7 @@ namespace FigVam.Application.Documents;
 public sealed record EditScreenGuidesCommand(Guid DocumentId, Guid CommandId, Guid ScreenId,
     long ExpectedRevision, string Action, IReadOnlyList<ScreenGuide> Guides);
 
-public sealed partial class DocumentCommandHandler
+internal sealed partial class DocumentCommandOperations
 {
     public async Task<CommandResult> HandleAsync(EditScreenGuidesCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
     {
@@ -17,7 +17,7 @@ public sealed partial class DocumentCommandHandler
             return Result("INVALID_ID");
         if (command.ExpectedRevision < 0) return Result("INVALID_REVISION");
 
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (state.Revision != command.ExpectedRevision) return new(Result("REVISION_CONFLICT"), null);

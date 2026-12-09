@@ -2,7 +2,7 @@ using FigVam.Domain.Documents;
 
 namespace FigVam.Application.Documents;
 
-public sealed partial class DocumentCommandHandler
+internal sealed partial class DocumentCommandOperations
 {
     public async Task<CommandResult> HandleAsync(DeleteTokenCommand command, DocumentActor actor, CancellationToken ct = default)
     {
@@ -16,7 +16,7 @@ public sealed partial class DocumentCommandHandler
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.TokenId == Guid.Empty)
             return Result("INVALID_ID");
         if (command.ExpectedRevision < 0) return Result("INVALID_REVISION");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (state.Revision != command.ExpectedRevision) return new(Result("REVISION_CONFLICT"), null);
@@ -29,14 +29,12 @@ public sealed partial class DocumentCommandHandler
                 return new(Result("TOKEN_IN_USE", state.Revision, detail:
                     $"Token has {uses.Count} dependent usages. First: {first.Label} ({first.Kind}.{first.Property})."), null);
             }
-            var changed = state.Document with
-            {
-                Tokens = state.Document.Tokens.Where(t => t.Id != command.TokenId).ToArray()
-            };
+            var @event = new TokenDeleted(command.TokenId);
+            var changed = eventApplier.Apply(state.Document, @event, command.DocumentId, validateIntermediate: false);
             if (DocumentStructureValidator.Validate(changed, profile).FirstOrDefault() is { } error)
                 return new(Result("TOKEN_IN_USE", state.Revision, detail: $"{error.ObjectId} · {error.Property}: {error.Message}"), null);
             var next = new DocumentState(changed, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new TokenDeleted(command.TokenId));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
         }, ct, authorize: async () =>
             await authorization.CanEditAsync(actor, command.DocumentId, ct) ? null : Result("FORBIDDEN"));
     }

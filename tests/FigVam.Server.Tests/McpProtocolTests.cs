@@ -403,6 +403,45 @@ public sealed class McpProtocolTests
         Assert.Equal("REST frame", (await Call("get_node", new { nodeId = restNodeId })).GetProperty("items")[0].GetProperty("name").GetString());
         Assert.Equal("REST copy", (await Call("get_screen", new { screenId = restCopyId })).GetProperty("items")[0].GetProperty("name").GetString());
 
+        // Compare all three public execution paths on the same mutation and document.
+        var httpNode = Guid.NewGuid();
+        var httpBatchId = Guid.NewGuid();
+        var beforeHttpBatch = (await Call("get_document")).GetProperty("revision").GetInt64();
+        var httpArgs = new { commandId = httpBatchId, expectedRevision = beforeHttpBatch, operations = new[]
+        {
+            new { action = "add", nodeId = httpNode, parentId = restScreenId, kind = "Frame", name = "Equivalent node" }
+        } };
+        using (var firstHttp = await user.PostAsJsonAsync(root + "/commands/edit-nodes", httpArgs))
+        using (var retryHttp = await user.PostAsJsonAsync(root + "/commands/edit-nodes", httpArgs))
+        {
+            firstHttp.EnsureSuccessStatusCode();
+            retryHttp.EnsureSuccessStatusCode();
+            Assert.Equal(await firstHttp.Content.ReadAsStringAsync(), await retryHttp.Content.ReadAsStringAsync());
+        }
+        var standaloneNode = (await Call("create_node", new { parentId = restScreenId, kind = "Frame", name = "Equivalent node" })).GetProperty("nodeId").GetGuid();
+        var beforeMcpBatch = (await Call("get_document")).GetProperty("revision").GetInt64();
+        var mcpBatchId = Guid.NewGuid();
+        var equivalentBatch = await Call("execute_batch", new { commandId = mcpBatchId, expectedRevision = beforeMcpBatch, operations = new[]
+        {
+            new { id = "equivalent", command = "create_node", arguments = new { parentId = restScreenId, kind = "Frame", name = "Equivalent node" } }
+        } });
+        var mcpNode = equivalentBatch.GetProperty("results")[0].GetProperty("nodeId").GetGuid();
+        var expectedNode = (await Call("get_node", new { nodeId = standaloneNode })).GetProperty("items")[0];
+        foreach (var equivalentId in new[] { httpNode, mcpNode })
+        {
+            var actualNode = (await Call("get_node", new { nodeId = equivalentId })).GetProperty("items")[0];
+            foreach (var field in new[] { "kind", "name", "properties" })
+                Assert.Equal(expectedNode.GetProperty(field).GetRawText(), actualNode.GetProperty(field).GetRawText());
+        }
+        var collisionRevision = (await Call("get_document")).GetProperty("revision").GetInt64();
+        Assert.Equal("COMMAND_ID_IN_USE", (await Call("execute_batch", new { commandId = httpBatchId, expectedRevision = collisionRevision, operations = new[]
+        {
+            new { id = "collision", command = "create_page", arguments = new { name = "Must not commit" } }
+        } }, true)).GetProperty("code").GetString());
+        using (var collision = await user.PostAsJsonAsync(root + "/commands/edit-nodes", new { commandId = mcpBatchId, expectedRevision = collisionRevision, operations = httpArgs.operations }))
+            Assert.Equal(HttpStatusCode.Conflict, collision.StatusCode);
+        Assert.Equal(collisionRevision, (await Call("get_document")).GetProperty("revision").GetInt64());
+
         var foreignRevision = (await ForeignCall("get_document")).GetProperty("revision").GetInt64();
         (await foreignOwner.PostAsJsonAsync($"/api/v1/documents/{foreignId}/commands/delete-document", new { commandId = Guid.NewGuid(), expectedRevision = foreignRevision })).EnsureSuccessStatusCode();
         using var deletedDocumentAccess = server.CreateClient();

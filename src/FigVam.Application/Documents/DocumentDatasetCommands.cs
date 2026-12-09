@@ -2,7 +2,7 @@ using FigVam.Domain.Documents;
 
 namespace FigVam.Application.Documents;
 
-public sealed partial class DocumentCommandHandler
+internal sealed partial class DocumentCommandOperations
 {
     public Task<CommandResult> HandleAsync(AddCsvDatasetCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
     {
@@ -33,10 +33,10 @@ public sealed partial class DocumentCommandHandler
     {
         ArgumentNullException.ThrowIfNull(actor);
         CommandResult Result(string code, long? revision = null) => new(documentId, commandId, code, revision, actor.Id, null,
-            DateTimeOffset.UtcNow, AffectedIds: code == "ACCEPTED" ? [datasetId] : null);
+            DateTimeOffset.UtcNow, AffectedIds: code == "ACCEPTED" ? [datasetId] : null) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, documentId, ct)) return Result("FORBIDDEN");
         if (documentId == Guid.Empty || commandId == Guid.Empty || datasetId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(documentId, commandId, (state, _, _) =>
+        return await execution.ExecuteAsync(documentId, commandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var document = state.Document;
@@ -58,19 +58,20 @@ public sealed partial class DocumentCommandHandler
             if (csv && !CsvDatasetImporter.TryConvert(fixtureJson, out fixtureJson)) return new(Result("INVALID_CSV_FIXTURE"), null);
             if (!DatasetValidator.IsValidFixture(fixtureJson)) return new(Result("INVALID_DATASET_FIXTURE"), null);
             var dataset = new DocumentDataset(datasetId, existing?.Name ?? name!, fixtureJson, existing?.ConnectorId);
-            var changed = document with { Datasets = expectedRevision is null ? [.. document.Datasets, dataset] : document.Datasets.Select(d => d.Id == datasetId ? dataset : d).ToArray() };
+            DocumentEvent @event = expectedRevision is null ? new DatasetAdded(dataset) : new DatasetFixtureReplaced(datasetId, fixtureJson);
+            var changed = eventApplier.Apply(document, @event, documentId, validateIntermediate: false);
             if (!DatasetValidator.IsValid(changed.Datasets)) return new(Result("DATASET_LIMIT_EXCEEDED"), null);
             var next = new DocumentState(changed, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, expectedRevision is null ? new DatasetAdded(dataset) : new DatasetFixtureReplaced(datasetId, fixtureJson));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
         }, ct, authorize: async () => await authorization.CanEditAsync(actor, documentId, ct) ? null : Result("FORBIDDEN"));
     }
     public async Task<CommandResult> HandleAsync(DeleteDatasetCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
     {
         CommandResult Result(string code, long? revision = null) => new(command.DocumentId, command.CommandId, code, revision, actor.Id, null,
-            DateTimeOffset.UtcNow, AffectedIds: code == "ACCEPTED" ? [command.DatasetId] : null);
+            DateTimeOffset.UtcNow, AffectedIds: code == "ACCEPTED" ? [command.DatasetId] : null) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.DatasetId == Guid.Empty) return Result("INVALID_ID");
-        return await journal.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (command.ExpectedRevision < 0) return new(Result("INVALID_REVISION"), null);
@@ -78,8 +79,9 @@ public sealed partial class DocumentCommandHandler
             if (state.Revision != command.ExpectedRevision) return new(Result("REVISION_CONFLICT"), null);
             if (state.Document.Nodes.Any(n => n.Repeater?.DatasetId == command.DatasetId || n.DataBindings.Values.Any(b => b.DatasetId == command.DatasetId))) return new(Result("DATASET_IN_USE"), null);
             if (state.Document.Scenarios.Any(s => s.Actions.OfType<FigVam.Domain.Preview.SelectDataset>().Any(a => a.DatasetId == command.DatasetId))) return new(Result("SCENARIO_IN_USE"), null);
-            var next = new DocumentState(state.Document with { Datasets = state.Document.Datasets.Where(d => d.Id != command.DatasetId).ToArray() }, checked(state.Revision + 1));
-            return new(Result("ACCEPTED", next.Revision), next, new DatasetDeleted(command.DatasetId));
+            var @event = new DatasetDeleted(command.DatasetId);
+            var next = new DocumentState(eventApplier.Apply(state.Document, @event, command.DocumentId, validateIntermediate: false), checked(state.Revision + 1));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
 }
