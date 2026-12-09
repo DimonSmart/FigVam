@@ -15914,7 +15914,6 @@ export interface components {
             headerTemplate?: null | components["schemas"]["ControlTemplateAssignment"];
             title: string;
         };
-        TokenCategory: number;
         TextInputPartOccurrence: {
             /** Format: uuid */
             controlId: string;
@@ -15947,6 +15946,7 @@ export interface components {
             stateKey: string;
             text: string;
         };
+        TokenCategory: number;
         TokenExportDiagnostic: {
             code: string;
             message: string;

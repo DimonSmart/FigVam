@@ -98,8 +98,34 @@ public static class ControlTemplateContracts
         ContentSlots = [new("Prefix", 0, 1), new("Suffix", 0, 1)]
     };
 
-    public static IReadOnlyList<ControlTemplateContract> FullControls { get; } = [NumericInput, Button, Checkbox, RadioButton, Switch, TextInput];
-    public static IReadOnlyList<ControlTemplateContract> All { get; } = [NumericInput, TabHeader, Button, Checkbox, RadioButton, Switch, TextInput];
+    private static Dictionary<string, ComponentParameterType> RangeContext(bool slider)
+    {
+        var fields = new Dictionary<string, ComponentParameterType>(StringComparer.Ordinal)
+        {
+            ["Value"] = ComponentParameterType.Number, ["Minimum"] = ComponentParameterType.Number,
+            ["Maximum"] = ComponentParameterType.Number, ["NormalizedValue"] = ComponentParameterType.Number,
+            ["Invalid"] = ComponentParameterType.Bool
+        };
+        if (slider)
+        {
+            fields["Step"] = ComponentParameterType.Number;
+            fields["Orientation"] = ComponentParameterType.Text;
+            fields["Enabled"] = ComponentParameterType.Bool;
+        }
+        else fields["Indeterminate"] = ComponentParameterType.Bool;
+        return fields;
+    }
+
+    public static ControlTemplateContract Slider { get; } = new("Slider",
+        [new("SliderSurface", 1, 1, []), Visual("Track"), Visual("FilledTrack"), Visual("Thumb"), Visual("ValueLabel")],
+        RangeContext(true), CommonStates | ControlVisualState.Invalid) { PrimaryVisualRole = "SliderSurface" };
+    public static ControlTemplateContract ProgressBar { get; } = new("ProgressBar",
+        [Visual("Track"), new("Indicator", 1, 1, []) { IsFunctional = false }, Visual("ValueLabel")],
+        RangeContext(false), ControlVisualState.Invalid | ControlVisualState.Indeterminate);
+    public static bool IsRange(string kind) => kind is "Slider" or "ProgressBar";
+
+    public static IReadOnlyList<ControlTemplateContract> FullControls { get; } = [NumericInput, Button, Checkbox, RadioButton, Switch, TextInput, Slider, ProgressBar];
+    public static IReadOnlyList<ControlTemplateContract> All { get; } = [NumericInput, TabHeader, Button, Checkbox, RadioButton, Switch, TextInput, Slider, ProgressBar];
 
     public static string[] ActionsForRole(ControlTemplateContract contract, string role)
     {
@@ -112,6 +138,7 @@ public static class ControlTemplateContracts
     public static string[] ActionsForRole(string role)
     {
         if (!All.Any(contract => contract.Parts.Any(part => part.Name == role && part.IsFunctional))) return [];
+        if (role == "SliderSurface") return ["Change", "Hover", "Pressed", "Focused", "Default", "SetState"];
         return role is "ValueEditor" or "InputEditor"
             ? ["Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState"]
             : ["Click", "Hover", "Pressed", "Focused", "Default", "SetState"];

@@ -66,7 +66,9 @@ internal sealed partial class DocumentCommandOperations
                     ? DefaultToggleTemplate.CreateEditableCopy(document, command.NodeId, command.ComponentId, selected)
                     : owner.Kind == "TextInput"
                         ? DefaultTextInputTemplate.CreateEditableCopy(document, command.NodeId, command.ComponentId, selected)
-                        : DefaultNumericTemplate.CreateEditableCopy(document, command.NodeId, command.ComponentId, selected), selected);
+                        : ControlTemplateContracts.IsRange(owner.Kind)
+                            ? DefaultRangeTemplate.CreateEditableCopy(document, command.NodeId, command.ComponentId, selected)
+                            : DefaultNumericTemplate.CreateEditableCopy(document, command.NodeId, command.ComponentId, selected), selected);
         }, ct);
 
     public Task<CommandResult> HandleAsync(EditControlTemplateCommand command, DocumentActor actor, CancellationToken ct)
