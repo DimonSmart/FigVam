@@ -13822,6 +13822,16 @@ export interface components {
             minimumCount: number | string;
             name: string;
         };
+        ControlGeometryContract: {
+            allowRootReference: boolean;
+            axes: components["schemas"]["NormalizedGeometryAxis"][];
+            contextField?: null | string;
+            referenceRoles: string[];
+            targets: {
+                [key: string]: components["schemas"]["NormalizedGeometryOperation"];
+            };
+            textFormats: components["schemas"]["RangeTextFormat"][];
+        };
         ControlInteraction: {
             event: string;
             /** @default false */
@@ -13832,16 +13842,6 @@ export interface components {
             /** Format: uuid */
             tabId?: null | string;
             value?: null | string;
-        };
-        ControlGeometryContract: {
-            allowRootReference: boolean;
-            axes: components["schemas"]["NormalizedGeometryAxis"][];
-            contextField?: string;
-            referenceRoles: string[];
-            targets: {
-                [key: string]: components["schemas"]["NormalizedGeometryOperation"];
-            };
-            textFormats: components["schemas"]["RangeTextFormat"][];
         };
         ControlPartDefinition: {
             allowedKinds: string[];
