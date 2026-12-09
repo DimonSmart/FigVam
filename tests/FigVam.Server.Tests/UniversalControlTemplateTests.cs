@@ -64,8 +64,8 @@ public sealed class UniversalControlTemplateTests
                     ("minimum", N(0)), ("maximum", N(10)), ("value", N(0))) with { ControlTemplate = configuration },
                 Node(root, "Frame", slider ? [track, fill, thumb, label] : [track, fill, label],
                     ("width", N(240)), ("height", N(40)), ("layout", new NodeEnumValue("Free"))),
-                Node(track, "Rectangle", [], ("x", N(20)), ("y", N(15)), ("width", N(200)), ("height", N(8))),
-                Node(fill, "Rectangle", [], ("x", N(20)), ("y", N(15)), ("width", N(20)), ("height", N(8))),
+                Node(track, "Frame", [], ("x", N(20)), ("y", N(15)), ("width", N(200)), ("height", N(8))),
+                Node(fill, "Frame", [], ("x", N(20)), ("y", N(15)), ("width", N(20)), ("height", N(8))),
                 Node(label, "Text", [], ("x", N(0)), ("y", N(0)), ("width", N(100)), ("height", N(14)))
             };
             if (slider) nodes.Add(Node(thumb, "Ellipse", [], ("x", N(20)), ("y", N(10)), ("width", N(20)), ("height", N(20))));

@@ -448,7 +448,7 @@ public sealed class McpControlTemplatePreviewTests
             var other = await Create(toggleScreen, kind, new { x = 220, y, width = 180, height = 60, text = "Independent" });
             var toggleRoot = await Create(library, "Frame", new { width = 180, height = 60, layout = "Horizontal", backgroundColor = "#EEEEEE" });
             var mark = await Create(toggleRoot, "Ellipse", new { width = 20, height = 20, backgroundColor = "#2255AA" });
-            var partRoot = await Create(library, "Rectangle", new { width = 20, height = 20, backgroundColor = "#AA5522" });
+            var partRoot = await Create(library, "Frame", new { width = 20, height = 20, backgroundColor = "#AA5522" });
             var def = Guid.NewGuid(); var replacement = Guid.NewGuid(); var size = Guid.NewGuid(); var selectedVariant = Guid.NewGuid();
             var assigned = new
             {
@@ -487,7 +487,7 @@ public sealed class McpControlTemplatePreviewTests
             } }));
             var replacementLayout = await Call("get_screen_layout", new { screenId = toggleScreen, revision = await Revision(), limit = 100 });
             Assert.Contains(replacementLayout.GetProperty("renderNodes").EnumerateArray(),
-                n => n.GetProperty("kind").GetString() == "Rectangle");
+                n => n.GetProperty("kind").GetString() == "Frame");
             Assert.True(Part(await Sim(toggleScreen, Role(owner, "ClickSurface")), owner, "ClickSurface").GetProperty("checked").GetBoolean());
         }
 
@@ -516,8 +516,8 @@ public sealed class McpControlTemplatePreviewTests
         var sliderOwner = await Create(rangeScreen, "Slider", new { x = 20, y = 20, width = 240, height = 50, minimum = 0, maximum = 10, step = 0.5, value = 0 });
         var progressOwner = await Create(rangeScreen, "ProgressBar", new { x = 20, y = 90, width = 240, height = 16, minimum = 0, maximum = 100, value = 0 });
         var sliderRoot = await Create(library, "Frame", new { width = 240, height = 50, layout = "Free" });
-        var rangeTrack = await Create(sliderRoot, "Rectangle", new { x = 20, y = 20, width = 200, height = 8, backgroundColor = "#B8C2D0" });
-        var rangeFill = await Create(sliderRoot, "Rectangle", new { x = 20, y = 20, width = 10, height = 8, backgroundColor = "#2255AA" });
+        var rangeTrack = await Create(sliderRoot, "Frame", new { x = 20, y = 20, width = 200, height = 8, backgroundColor = "#B8C2D0" });
+        var rangeFill = await Create(sliderRoot, "Frame", new { x = 20, y = 20, width = 10, height = 8, backgroundColor = "#2255AA" });
         var rangeThumb = await Create(sliderRoot, "Ellipse", new { x = 20, y = 14, width = 20, height = 20, backgroundColor = "#2255AA" });
         var sliderDefinition = Guid.NewGuid();
         await Batch(
