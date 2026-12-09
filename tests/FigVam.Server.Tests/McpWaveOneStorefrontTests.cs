@@ -135,13 +135,13 @@ public sealed class McpWaveOneStorefrontTests
         var list = await Node(screenId, "Frame", new { x = 16, y = 480, width = 760, height = 280, layout = "Vertical", gap = 8 });
         var template = await Node(list, "Text", new { text = "Product", width = 200 });
         var empty = await Node(list, "Text", new { text = "No products", width = 200 });
-        static object Path(string name, string expectedType) => new { path = new[] { new { type = "property", name } }, operation = "Value", expectedType };
+        static object BindingPath(string name, string expectedType) => new { path = new[] { new { type = "property", name } }, operation = "Value", expectedType };
         var datasetBatch = await Batch(
             Op("products", "create_dataset", new { name = "products", fixtureJson = fixture }),
             Op("repeater", "set_repeater", new { nodeId = list, repeater = new
             {
-                datasetId = Ref("products.datasetId"), items = Path("products", "Array"), templateNodeId = template, emptyViewNodeId = empty,
-                bindings = new[] { new { nodeId = template, property = "text", binding = Path("title", "String") } }
+                datasetId = Ref("products.datasetId"), items = BindingPath("products", "Array"), templateNodeId = template, emptyViewNodeId = empty,
+                bindings = new[] { new { nodeId = template, property = "text", binding = BindingPath("title", "String") } }
             }}));
         var datasetId = datasetBatch.GetProperty("results")[0].GetProperty("datasetId").GetGuid();
         Assert.Equal(1, (await Call("list_datasets")).GetProperty("total").GetInt32());
@@ -185,6 +185,8 @@ public sealed class McpWaveOneStorefrontTests
         var png = Assert.Single(rendered.Content.OfType<ImageContentBlock>());
         Assert.Equal("image/png", png.MimeType);
         Assert.Equal("OK", FigVam.Server.Mcp.ScreenCaptureResult.FromPng(png.DecodedData.ToArray()).Code);
+        if (Environment.GetEnvironmentVariable("FIGVAM_WAVE1_PNG") is { Length: > 0 } output)
+            await File.WriteAllBytesAsync(output, png.DecodedData.ToArray());
         Assert.Equal(revision, await Revision());
     }
 }
