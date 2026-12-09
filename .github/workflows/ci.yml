@@ -3,6 +3,8 @@ name: CI
 on:
   workflow_dispatch:
   push:
+    branches:
+      - 'feature/wave-1-mcp-contract-quality'
     tags:
       - 'v*'
 
