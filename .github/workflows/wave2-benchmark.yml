@@ -2,9 +2,7 @@ name: Wave 2 preview benchmark
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - wave-2-universal-control-templates
+  workflow_call:
 
 permissions:
   contents: read
