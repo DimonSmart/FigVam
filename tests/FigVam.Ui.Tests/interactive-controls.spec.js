@@ -55,13 +55,21 @@ async function seed(request) {
   const invalid = await node('Select', 700, { options: text('one=One\ntwo=Two'), value: text('one'), invalid: flag(true), designState: option('Invalid'), activeColor: active }, 'Invalid select');
   const advance = await node('Button', 750, { text: text('Advance progress') }, 'Advance progress');
 
+  const blankCheckbox = await node('Checkbox', 20, { ...geometry(330, 20, 200, 40), text: text('') }, 'Unnamed checkbox');
+  const blankRadio = await node('RadioButton', 70, { ...geometry(330, 70, 200, 40), text: text(''), group: text('blank') }, 'Unnamed radio');
+  const blankSwitch = await node('Switch', 120, { ...geometry(330, 120, 72, 36) }, 'Unnamed switch');
+  const blankButton = await node('Button', 170, { ...geometry(330, 170, 200, 40), text: text('') }, 'Unnamed button');
+  const defaultCheckbox = await node('Checkbox', 220, { ...geometry(330, 220, 200, 40) });
+  const defaultRadio = await node('RadioButton', 270, { ...geometry(330, 270, 200, 40), group: text('default') });
+
   await command('create-scenario', { scenario: { id: randomUUID(), screenId, nodeId: toggle, event: 1,
     actions: [{ type: 'setDemoValue', nodeId: select, value: 'two' }] } });
   await command('create-scenario', { scenario: { id: randomUUID(), screenId, nodeId: advance, event: 0,
     actions: [{ type: 'setDemoValue', nodeId: progress, value: '75' }] } });
 
   return { documentId, screenId, checkbox, radioA, radioB, toggle, select, combo, slider, numeric, progress,
-    indeterminate, date, time, color, disabled, invalid, advance };
+    indeterminate, date, time, color, disabled, invalid, advance, blankCheckbox, blankRadio, blankSwitch,
+    blankButton, defaultCheckbox, defaultRadio };
 }
 
 async function open(page, documentId) {
@@ -83,6 +91,11 @@ test('interactive controls share Design rendering and native Preview behavior', 
   await expect(design.locator(visual(f.disabled)).locator('[role=switch]')).toBeDisabled();
   await expect(design.locator(visual(f.invalid)).locator('.visual-surface')).toHaveAttribute('data-invalid', 'true');
 
+  for (const id of [f.blankCheckbox, f.blankRadio, f.blankSwitch, f.blankButton])
+    await expect(design.locator(visual(id)).locator('button')).toHaveText('');
+  await expect(design.locator(visual(f.defaultCheckbox)).getByRole('checkbox')).toHaveText('Checkbox');
+  await expect(design.locator(visual(f.defaultRadio)).getByRole('radio')).toHaveText('Radio option');
+
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const preview = page.locator(`#preview-viewport [data-preview-screen="${f.screenId}"]`);
   const checkbox = preview.locator(visual(f.checkbox)).getByRole('checkbox');
@@ -102,6 +115,20 @@ test('interactive controls share Design rendering and native Preview behavior', 
   const loading = preview.locator(visual(f.indeterminate)).getByRole('progressbar');
   const disabled = preview.locator(visual(f.disabled)).getByRole('switch');
 
+  for (const [id, role, name] of [[f.blankCheckbox, 'checkbox', 'Unnamed checkbox'],
+    [f.blankRadio, 'radio', 'Unnamed radio'], [f.blankSwitch, 'switch', 'Unnamed switch'],
+    [f.blankButton, 'button', 'Unnamed button']]) {
+    const control = preview.locator(visual(id)).getByRole(role, { name, exact: true });
+    await expect(control).toHaveText('');
+    if (role !== 'button') {
+      await control.click();
+      await expect(control).toHaveAttribute('aria-checked', 'true');
+      await expect(control).toHaveText('');
+    }
+  }
+  await expect(preview.locator(visual(f.defaultCheckbox)).getByRole('checkbox')).toHaveText('Checkbox');
+  await expect(preview.locator(visual(f.defaultRadio)).getByRole('radio')).toHaveText('Radio option');
+
   await checkbox.focus();
   await page.keyboard.press('Tab');
   await expect(radioA).toBeFocused();
@@ -112,6 +139,8 @@ test('interactive controls share Design rendering and native Preview behavior', 
   await expect(checkbox).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('Space');
   await expect(checkbox).toHaveAttribute('aria-checked', 'mixed');
+  await page.keyboard.press('Space');
+  await expect(checkbox).toHaveAttribute('aria-checked', 'false');
 
   await radioA.focus();
   await page.keyboard.press('ArrowDown');

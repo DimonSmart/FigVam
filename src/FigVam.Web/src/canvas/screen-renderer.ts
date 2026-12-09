@@ -409,10 +409,10 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       const paint = () => {
         button.dataset.checked = checked === true ? 'true' : checked === null ? 'mixed' : 'false';
         button.setAttribute('aria-checked', checked === null ? 'mixed' : checked ? 'true' : 'false');
-        if (node.kind === 'Switch' && !string(value('text'))) button.textContent = checked ? 'On' : 'Off';
       };
       button.setAttribute('role', node.kind === 'Switch' ? 'switch' : node.kind === 'RadioButton' ? 'radio' : 'checkbox');
-      button.textContent = string(value('text')) || (node.kind === 'Switch' ? (checked ? 'On' : 'Off') : node.name || node.kind);
+      button.textContent = string(value('text'));
+      if (!button.textContent) button.setAttribute('aria-label', node.name || node.kind);
       paint();
       if (options.preview) {
         button.addEventListener('click', () => {
