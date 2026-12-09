@@ -86,7 +86,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const raw=playback?.values[id];
       if((typeof raw==='number'||typeof raw==='string'&&raw.trim())&&Number.isFinite(Number(raw)))values[id]=Number(raw);
     }
-    return {numericValues:JSON.stringify(values),controlPartStates:JSON.stringify(Object.fromEntries(controlPartStates))};
+    const toggles=Object.fromEntries(Object.entries(playback?.values??{}).filter(([,v])=>v==='true'||v==='false'||v==='indeterminate').slice(0,128));
+    return {numericValues:JSON.stringify(values),toggleValues:JSON.stringify(toggles),controlPartStates:JSON.stringify(Object.fromEntries(controlPartStates))};
   }
   let splitPreviewTimer:ReturnType<typeof setTimeout>|undefined;
   let previewLayoutRequest:AbortSignal|null=null;
@@ -605,6 +606,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         for (const node of active?.orderedNodes ?? []) {
           if (!active?.boxes.has(node.id)) continue;
           if (node.numericPart?.enabled) parts.add(node.numericPart.stateKey);
+          if (node.togglePart?.enabled) parts.add(node.togglePart.stateKey);
           if (node.kind === 'Button' && node.buttonState !== undefined && !(node.buttonState & 16)) parts.add(node.id);
           if (node.tabHeader?.enabled) headers.add(node.id);
         }
@@ -637,7 +639,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
             const previous=controlPartStates.get(id)??0;
             if(state===0)controlPartStates.delete(id);else if(controlPartStates.size<128||controlPartStates.has(id))controlPartStates.set(id,state);else return;
             const part=model.orderedNodes.find(n=>n.numericPart?.stateKey===id)?.numericPart;
-            if((previous&7)!==(state&7))setVisualState(part?.controlId??id,part?.role??'ClickSurface',state);
+            const toggle=model.orderedNodes.find(n=>n.togglePart?.stateKey===id)?.togglePart;
+            if((previous&7)!==(state&7))setVisualState(part?.controlId??toggle?.controlId??id,part?.role??'ClickSurface',state);
             renderActive();},
           setTab:(id,tab)=>{
             if(!acceptsInteraction())return;
@@ -851,13 +854,13 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const confirmed=new Map(result.partStates.map(p=>[visualKey(p.nodeId,p.role??'ClickSurface',p.tabId),
       (p.state.includes('Hover')?1:0)|(p.state.includes('Pressed')?2:0)|(p.state.includes('Focused')?4:0)]));
     for(const node of activePreviewNodes) {
-      const part=node.numericPart,header=node.tabHeader;
-      if(!part&&!header&&node.kind!=='Button')continue;
-      const owner=part?.controlId??header?.controlId??node.id;
+      const part=node.numericPart,header=node.tabHeader,toggle=node.togglePart;
+      if(!part&&!header&&!toggle&&node.kind!=='Button')continue;
+      const owner=part?.controlId??header?.controlId??toggle?.controlId??node.id;
       const key=visualKey(owner,part?.role??(header?'Header':'ClickSurface'),header?.tabId);
       if(pendingVisual.has(key))continue;
       const target=header?headerStates:controlPartStates;
-      const id=part?.stateKey??node.id;
+      const id=part?.stateKey??toggle?.stateKey??node.id;
       const flags=(confirmed.get(key)??0)|((target.get(id)??0)&32);
       if(flags)target.set(id,flags);else target.delete(id);
     }

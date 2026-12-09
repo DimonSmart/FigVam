@@ -83,7 +83,7 @@ function setDisabled(surface: HTMLElement, disabled: boolean) {
 
 // Reconciled Preview surfaces keep their DOM identity. Dispatch through the
 // latest render's interaction context instead of retaining an obsolete closure.
-interface Interaction { id: string; events: readonly number[]; options: RenderOptions; templateButton?: boolean; toggle?: boolean }
+interface Interaction { id: string; events: readonly number[]; options: RenderOptions; templateButton?: boolean; toggle?: boolean; stateKey?:string; disabled?:boolean }
 const interactions = new WeakMap<HTMLElement, Interaction | undefined>();
 function bindInteraction(surface: HTMLElement, interaction: Interaction | undefined) {
   const bound = interactions.has(surface);
@@ -93,21 +93,21 @@ function bindInteraction(surface: HTMLElement, interaction: Interaction | undefi
     const current = interactions.get(surface);
     if (current?.events.includes(event)) current.options.trigger?.(current.id, event);
   };
-  if (surface instanceof HTMLButtonElement) {
+  if (surface instanceof HTMLButtonElement || interaction.toggle) {
     surface.addEventListener('click', () => {
       const current = interactions.get(surface);
-      if (surface.disabled || !current) return;
+      if (!current || current.disabled || surface instanceof HTMLButtonElement && surface.disabled) return;
       if (current.toggle) current.options.trigger?.(current.id, 0);
       else trigger(0);
     });
     let flags = 0;
     const state = (flag: number, active: boolean) => {
       const current = interactions.get(surface);
-      if (!current?.templateButton || surface.disabled) return;
+      if (!current?.templateButton || current.disabled || surface instanceof HTMLButtonElement && surface.disabled) return;
       const next = active ? flags | flag : flags & ~flag;
       if (next === flags) return;
       flags = next;
-      current.options.setControlPartState?.(current.id, flags);
+      current.options.setControlPartState?.(current.stateKey??current.id, flags);
     };
     surface.addEventListener('pointerenter', () => state(1, true));
     surface.addEventListener('pointerleave', () => { state(1, false); state(2, false); });
@@ -117,7 +117,25 @@ function bindInteraction(surface: HTMLElement, interaction: Interaction | undefi
     surface.addEventListener('focus', () => state(4, true));
     surface.addEventListener('blur', () => { state(4, false); state(2, false); });
     surface.addEventListener('keydown', event => { if (event.key === ' ' || event.key === 'Enter') state(2, true); });
-    surface.addEventListener('keyup', event => { if (event.key === ' ' || event.key === 'Enter') state(2, false); });
+    surface.addEventListener('keyup', event => {
+      if (event.key === ' ' || event.key === 'Enter') {
+        state(2, false);
+        if (!(surface instanceof HTMLButtonElement) && interactions.get(surface)?.toggle) surface.click();
+      }
+    });
+    if (!(surface instanceof HTMLButtonElement)) surface.addEventListener('keydown', event => {
+      if (event.key === ' ' || event.key === 'Enter') event.preventDefault();
+    });
+    surface.addEventListener('keydown', event => {
+      if (surface.dataset.controlKind !== 'RadioButton' || !['ArrowLeft','ArrowUp','ArrowRight','ArrowDown'].includes(event.key)) return;
+      const radios = [...(surface.closest('.preview-screen')?.querySelectorAll<HTMLElement>('[data-control-kind="RadioButton"]') ?? [])]
+        .filter(item => item.dataset.radioGroup === surface.dataset.radioGroup && item.getAttribute('aria-disabled') !== 'true' &&
+          !(item instanceof HTMLButtonElement && item.disabled) && !item.inert);
+      if (!radios.length) return;
+      const index = radios.indexOf(surface), delta = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
+      const next = radios[(index + delta + radios.length) % radios.length];
+      if (next) { event.preventDefault(); next.focus(); next.click(); }
+    });
   }
   if (isInput(surface)) {
     surface.addEventListener('input', () => {
@@ -303,6 +321,9 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
   const buttonVisuals = new Set<string>();
   const activeTabHeaders = new Map<string, CanvasNode>();
   const numericVisuals = new Set<string>();
+  const toggleVisuals = new Set<string>();
+  for (const node of [...nodes.values()].reverse()) if (node.togglePart && !node.togglePart.native || toggleVisuals.has(node.id))
+    toggleVisuals.add(node.parentId);
   for (const node of nodes.values()) {
     if (node.kind==='Button' || buttonVisuals.has(node.parentId)) buttonVisuals.add(node.id);
     if (node.tabHeader?.selected) activeTabHeaders.set(node.tabHeader.tabId, node);
@@ -404,9 +425,10 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       const current = demo(options, id, initial);
       let checked: boolean | null = triState && current === 'indeterminate' ? null : demoBoolean(current, fallback);
       const group = string(value('group'));
+      if (node.togglePart?.native) checked = node.togglePart.indeterminate ? null : node.togglePart.checked;
       if (node.kind === 'RadioButton') {
         button.dataset.radioGroup = group;
-        if (checked === true) {
+        if (!node.togglePart && checked === true) {
           if (selectedRadioGroups.has(group)) checked = false;
           else selectedRadioGroups.add(group);
         }
@@ -419,19 +441,9 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       button.textContent = string(value('text'));
       if (!button.textContent) button.setAttribute('aria-label', node.name || node.kind);
       paint();
-      if (options.preview) {
-        // The Preview engine owns the transition, including group updates and
-        // tri-state cycling. Browser and MCP send the same semantic action.
-        bindInteraction(button, { id, events: kind.previewEvents, options, toggle: true });
-        if (node.kind === 'RadioButton') button.addEventListener('keydown', event => {
-          if (!['ArrowLeft','ArrowUp','ArrowRight','ArrowDown'].includes(event.key)) return;
-          const radios = [...(button.closest('.preview-screen')?.querySelectorAll<HTMLButtonElement>('[data-control-kind="RadioButton"]') ?? [])]
-            .filter(item => item.dataset.radioGroup === button.dataset.radioGroup && !item.disabled);
-          if (!radios.length) return;
-          const current = radios.indexOf(button), delta = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
-          const next = radios[(current + delta + radios.length) % radios.length];
-          if (next) { event.preventDefault(); next.focus(); next.click(); }
-        });
+      if (options.preview && !node.templateVisual) {
+        bindInteraction(button, { id, events: kind.previewEvents, options, toggle: true,
+          templateButton: !!node.togglePart, stateKey:node.togglePart?.stateKey });
       }
       button.dataset.controlNode = id;
       surface = button;
@@ -642,7 +654,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         childHost.style.pointerEvents = 'none';
       }
       if (node.templateVisual && !node.tabHeaderPanel) {
-        childHost.inert = (!numericVisuals.has(id) || !!node.numericPart) && (options.preview || !buttonVisuals.has(id));
+        childHost.inert = (!numericVisuals.has(id) || !!node.numericPart) && !toggleVisuals.has(id) && (options.preview || !buttonVisuals.has(id));
         childHost.style.pointerEvents = 'none';
       }
       if (node.tabHeaderPanel) {
@@ -660,6 +672,21 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       wrapper.dataset.numericTemplateOwner='';
       wrapper.dataset.control='NumericInput';
       surface.style.pointerEvents='none';
+    }
+    if (node.togglePart && !node.togglePart.native) {
+      const p=node.togglePart;
+      wrapper.dataset.controlPart='ClickSurface';wrapper.dataset.controlOwner=p.controlId;
+      wrapper.dataset.controlKind=p.kind;wrapper.dataset.radioGroup=p.group;
+      wrapper.setAttribute('role',p.kind==='RadioButton'?'radio':p.kind==='Switch'?'switch':'checkbox');
+      wrapper.setAttribute('aria-label',p.text||node.name||p.kind);
+      wrapper.setAttribute('aria-checked',p.indeterminate?'mixed':String(p.checked));
+      wrapper.setAttribute('aria-disabled',String(!p.enabled));
+      if(options.preview){
+        wrapper.style.pointerEvents='auto';wrapper.tabIndex=p.enabled?0:-1;
+        wrapper.style.cursor=p.enabled?'pointer':'default';
+        if(staticClip&&!intersects(box))wrapper.inert=true;
+        bindInteraction(wrapper,{id:p.controlId,events:[],options,toggle:true,templateButton:true,stateKey:p.stateKey,disabled:!p.enabled});
+      }
     }
     if (node.numericPart) {
       const part=node.numericPart;
@@ -782,6 +809,7 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
   }
 
   function update(current: HTMLElement, target: HTMLElement) {
+    if (interactions.has(target) || interactions.has(current)) bindInteraction(current, interactions.get(target));
     bindTab(current,tabInteraction(target));
     bindNumericPart(current,numericPartInteraction(target));
     attributes(current, target, new Set(['data-selected', 'data-canvas-editable', 'data-editor-locked']));
