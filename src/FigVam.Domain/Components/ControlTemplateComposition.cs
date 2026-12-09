@@ -51,7 +51,7 @@ public static class ControlTemplateCompositionResolver
             var descriptor = contract.Parts.Single(p => p.Name == role);
             var members = membersByRole[placement.Key];
             if (!descriptor.SupportsPartTemplate || full.Roles.Keys.Any(id => id != placement.Key && members.Contains(id)) ||
-                definition.Slots.Any(slot => members.Contains(slot.ContainerNodeId)))
+                definition.Slots.Any(slot => contract.ContentSlots.Any(s => s.Name == slot.Name) && members.Contains(slot.ContainerNodeId)))
                 throw new InvalidOperationException($"Role '{role}' cannot be replaced without losing nested roles or slots.");
         }
 
@@ -68,7 +68,7 @@ public static class ControlTemplateCompositionResolver
             if (composition.PartTemplates.TryGetValue(role, out var replacement))
             {
                 var replacementDefinition = Validate(replacement, role);
-                if (replacementDefinition.Slots.Count > 0)
+                if (replacementDefinition.Slots.Any(slot => contract.ContentSlots.Any(s => s.Name == slot.Name)))
                     throw new InvalidOperationException($"Part template for '{role}' must not introduce slots.");
                 var part = Resolve(replacement, state);
                 RequireValid(ControlTemplateContracts.ValidateRoles(contract, replacementDefinition, part.Nodes, replacement.Roles, role));

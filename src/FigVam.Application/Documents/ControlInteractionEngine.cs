@@ -73,7 +73,28 @@ public static class ControlInteractionEngine
             if (interaction.Event is not ("Click" or "Change" or "Submit" or "ScenarioHover" or "Leave"))
                 throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "The requested event is not supported.");
             var @event = interaction.Event == "ScenarioHover" ? PreviewEvent.Hover : Enum.Parse<PreviewEvent>(interaction.Event);
-            if (interaction.Role is { } role)
+            if (kind is "Checkbox" or "RadioButton" or "Switch" &&
+                (interaction.Role is null or "ClickSurface") &&
+                (@event == PreviewEvent.Click || @event == PreviewEvent.Change && (hasValue || interaction.Role is not null)))
+            {
+                if (interaction.TabId is not null || @event == PreviewEvent.Click && hasValue ||
+                    @event == PreviewEvent.Change && !hasValue)
+                    throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "ClickSurface accepts Click without a value or Change with a value.");
+                resolvedRole = "ClickSurface";
+                var profile = preview.Data.Profile;
+                var current = EffectiveToggleValue(owner, session, profile);
+                var value = @event == PreviewEvent.Click
+                    ? ToggleValue(owner, current, profile) : interaction.Value;
+                var proposed = PreviewDemoValues.Parse(PreviewDemoValues.KindForNode(kind)!.Value, value,
+                    VisualNodeProfile.DemoValueConstraint(profile, owner));
+                if (!Equals(current, proposed))
+                {
+                    next = session.WithInput(interaction.NodeId, value);
+                    scenarios = next.MatchingScenarios(interaction.NodeId, PreviewEvent.Change);
+                    next = next.Trigger(interaction.NodeId, PreviewEvent.Change);
+                }
+            }
+            else if (interaction.Role is { } role)
             {
                 var part = projection.RequirePart(interaction.NodeId, role, interaction.TabId);
                 if (role == "ClickSurface" && part.Kind == "Button")
@@ -158,6 +179,34 @@ public static class ControlInteractionEngine
 
         return new(next, partStates.Values.ToArray(), resolvedRole, resolvedTabId, scenarios);
     }
+
+    private static bool Flag(NodeStructure node, INodeProfile profile, string property) =>
+        (node.Properties.GetValueOrDefault(property) ?? profile.GetProperty(node.Kind, property)?.DefaultValue) is NodeBooleanValue { Value: true };
+
+    private static PreviewDemoValue EffectiveToggleValue(NodeStructure node, PreviewSession session, INodeProfile profile)
+    {
+        var checkedValue = Flag(node, profile, "checked");
+        var stored = session.TypedValues.GetValueOrDefault(node.Id);
+        if (node.Kind != "Checkbox") return stored as PreviewBooleanValue ?? new PreviewBooleanValue(checkedValue);
+        var allowIndeterminate = Flag(node, profile, "allowIndeterminate");
+        if (stored is PreviewCheckboxValue checkbox && (checkbox.Value is not null || allowIndeterminate))
+            return checkbox;
+        return new PreviewCheckboxValue(allowIndeterminate && Flag(node, profile, "indeterminate") ? null : checkedValue);
+    }
+
+    private static string ToggleValue(NodeStructure node, PreviewDemoValue current, INodeProfile profile) =>
+        node.Kind switch
+        {
+            "RadioButton" => "true",
+            "Switch" => current is PreviewBooleanValue { Value: true } ? "false" : "true",
+            "Checkbox" => current switch
+            {
+                PreviewCheckboxValue { Value: false } => "true",
+                PreviewCheckboxValue { Value: true } when Flag(node, profile, "allowIndeterminate") => "indeterminate",
+                _ => "false"
+            },
+            _ => throw new InvalidOperationException("Unsupported toggle kind.")
+        };
 
     private static PreviewSession SetNumericInput(PreviewSession session, Guid nodeId, string value)
     {

@@ -107,6 +107,68 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ToggleActionsUseOneTransitionAndDispatchChangeOnlyWhenValueChanges()
+    {
+        var screen = Guid.NewGuid(); var checkbox = Guid.NewGuid(); var radioA = Guid.NewGuid();
+        var radioB = Guid.NewGuid(); var toggle = Guid.NewGuid(); var disabled = Guid.NewGuid();
+        var observer = Guid.NewGuid();
+        var document = new DocumentStructure(Guid.NewGuid(), [], [new(screen, [], new(800, 600))], []);
+        document = DocumentStructureEditor.AddNode(document, screen, checkbox, "Checkbox");
+        document = DocumentStructureEditor.AddNode(document, screen, radioA, "RadioButton");
+        document = DocumentStructureEditor.AddNode(document, screen, radioB, "RadioButton");
+        document = DocumentStructureEditor.AddNode(document, screen, toggle, "Switch");
+        document = DocumentStructureEditor.AddNode(document, screen, disabled, "Switch");
+        document = DocumentStructureEditor.AddNode(document, screen, observer, "TextInput");
+        document = document with
+        {
+            Nodes = document.Nodes.Select(n => n.Id == checkbox
+                ? n with { Properties = n.Properties.SetItem("allowIndeterminate", new NodeBooleanValue(true)) }
+                : n.Id == radioA
+                    ? n with { Properties = n.Properties.SetItem("checked", new NodeBooleanValue(true)) }
+                    : n.Id == disabled
+                        ? n with { Properties = n.Properties.SetItem("enabled", new NodeBooleanValue(false)) } : n).ToArray(),
+            Scenarios = [
+                new(Guid.NewGuid(), screen, checkbox, PreviewEvent.Change, [new SetDemoValue(observer, "checkbox")]),
+                new(Guid.NewGuid(), screen, radioA, PreviewEvent.Change, [new SetDemoValue(observer, "radioA")]),
+                new(Guid.NewGuid(), screen, radioB, PreviewEvent.Change, [new SetDemoValue(observer, "radioB")]),
+                new(Guid.NewGuid(), screen, toggle, PreviewEvent.Change, [new SetDemoValue(observer, "switch")])
+            ]
+        };
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(document), new VisualNodeProfile(), new NoRemoteReader());
+        var selection = new PreviewSelection(screen, null, null, TokenTheme.Light, new(800, 600));
+        var preview = (await factory.CreateAsync(document.Id, 7, selection, new("viewer"))).Preview!;
+        ControlInteractionResult Execute(ControlInteraction interaction)
+        {
+            var result = ControlInteractionEngine.Execute(preview, interaction);
+            preview = preview with { Session = result.Session };
+            return result;
+        }
+
+        foreach (var value in new[] { "true", "indeterminate", "false" })
+        {
+            var changed = Execute(new(checkbox, "Click", Role: "ClickSurface"));
+            Assert.Single(changed.Scenarios);
+            Assert.Equal(value, changed.Session.Values[checkbox]);
+        }
+        Assert.Empty(Execute(new(checkbox, "Change", "false")).Scenarios);
+        Assert.Empty(Execute(new(radioA, "Click")).Scenarios);
+        var selected = Execute(new(radioB, "Click", Role: "ClickSurface"));
+        Assert.Single(selected.Scenarios);
+        Assert.Equal("true", selected.Session.Values[radioB]);
+        Assert.Equal("false", selected.Session.Values[radioA]);
+        Assert.Equal("radioB", selected.Session.Values[observer]);
+        Assert.Empty(Execute(new(radioB, "Click")).Scenarios);
+        Assert.Single(Execute(new(toggle, "Click")).Scenarios);
+        Assert.Equal("true", preview.Session.Values[toggle]);
+        Assert.Empty(Execute(new(toggle, "Change", "true", "ClickSurface")).Scenarios);
+        Assert.Single(Execute(new(toggle, "Change", "false")).Scenarios);
+        Assert.Throws<PreviewInteractionException>(() => Execute(new(disabled, "Click")));
+        Assert.Throws<InvalidOperationException>(() => Execute(new(toggle, "Change", "indeterminate")));
+        Assert.Equal("false", preview.Session.Values[toggle]);
+        Assert.False(preview.Session.Values.ContainsKey(disabled));
+    }
+
+    [Fact]
     public async Task IncrementalStoreRejectsStaleAndForeignOperationsAndReplaysConfirmedRetry()
     {
         var f = new Fixture();
