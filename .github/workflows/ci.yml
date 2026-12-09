@@ -3,6 +3,8 @@ name: CI
 on:
   workflow_dispatch:
   push:
+    branches:
+      - wave-2-universal-control-templates
     tags:
       - 'v*'
 
