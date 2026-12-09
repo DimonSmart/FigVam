@@ -19,6 +19,7 @@ export interface RenderOptions {
   trigger?(id: string, event: number): void;
   triggerNumeric?(id:string,event:number,role?:string,value?:number):void;
   getDemo?(id: string, fallback: DemoValue): DemoValue;
+  getEditorDemo?(id:string,fallback:string,password:boolean):string;
   setDemo?(id: string, value: DemoValue): void;
   setSplit?(id: string, ratio: number): void;
   commitSplit?(id: string, ratio: number): void;
@@ -83,7 +84,7 @@ function setDisabled(surface: HTMLElement, disabled: boolean) {
 
 // Reconciled Preview surfaces keep their DOM identity. Dispatch through the
 // latest render's interaction context instead of retaining an obsolete closure.
-interface Interaction { id: string; events: readonly number[]; options: RenderOptions; templateButton?: boolean; toggle?: boolean; stateKey?:string; disabled?:boolean }
+interface Interaction { id: string; events: readonly number[]; options: RenderOptions; templateButton?: boolean; toggle?: boolean; stateKey?:string; disabled?:boolean; role?:string }
 const interactions = new WeakMap<HTMLElement, Interaction | undefined>();
 function bindInteraction(surface: HTMLElement, interaction: Interaction | undefined) {
   const bound = interactions.has(surface);
@@ -91,15 +92,21 @@ function bindInteraction(surface: HTMLElement, interaction: Interaction | undefi
   if (bound || !interaction) return;
   const trigger = (event: number) => {
     const current = interactions.get(surface);
-    if (current?.events.includes(event)) current.options.trigger?.(current.id, event);
+    if (current?.events.includes(event)) {
+      if(current.role&&current.options.triggerNumeric)current.options.triggerNumeric(current.id,event,current.role);
+      else current.options.trigger?.(current.id,event);
+    }
   };
   if (surface instanceof HTMLButtonElement || interaction.toggle) {
     surface.addEventListener('click', () => {
       const current = interactions.get(surface);
       if (!current || current.disabled || surface instanceof HTMLButtonElement && surface.disabled) return;
-      if (current.toggle) current.options.trigger?.(current.id, 0);
+      if (current.toggle&&current.role&&current.options.triggerNumeric) current.options.triggerNumeric(current.id,0,current.role);
+      else if (current.toggle) current.options.trigger?.(current.id, 0);
       else trigger(0);
     });
+  }
+  if (surface instanceof HTMLButtonElement || interaction.toggle || isInput(surface)) {
     let flags = 0;
     const state = (flag: number, active: boolean) => {
       const current = interactions.get(surface);
@@ -123,7 +130,7 @@ function bindInteraction(surface: HTMLElement, interaction: Interaction | undefi
         if (!(surface instanceof HTMLButtonElement) && interactions.get(surface)?.toggle) surface.click();
       }
     });
-    if (!(surface instanceof HTMLButtonElement)) surface.addEventListener('keydown', event => {
+    if (!(surface instanceof HTMLButtonElement) && !isInput(surface)) surface.addEventListener('keydown', event => {
       if (event.key === ' ' || event.key === 'Enter') event.preventDefault();
     });
     surface.addEventListener('keydown', event => {
@@ -322,7 +329,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
   const activeTabHeaders = new Map<string, CanvasNode>();
   const numericVisuals = new Set<string>();
   const toggleVisuals = new Set<string>();
-  for (const node of [...nodes.values()].reverse()) if (node.togglePart && !node.togglePart.native || toggleVisuals.has(node.id))
+  for (const node of [...nodes.values()].reverse()) if (node.togglePart && !node.togglePart.native || node.textInputPart && !node.textInputPart.native || toggleVisuals.has(node.id))
     toggleVisuals.add(node.parentId);
   for (const node of nodes.values()) {
     if (node.kind==='Button' || buttonVisuals.has(node.parentId)) buttonVisuals.add(node.id);
@@ -529,8 +536,9 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       surface = input;
       if (input instanceof HTMLInputElement) input.type = value('inputType') === 'Password' ? 'password' : 'text';
       input.placeholder = string(value('placeholder'));
-      const fallback = string(value('value'));
-      input.value = demoString(demo(options, id, fallback), fallback);
+      const fallback = node.textInputPart?.value??string(value('value'));
+      const owner=node.textInputPart?.controlId??id;
+      input.value = options.getEditorDemo?.(owner,fallback,node.textInputPart?.isPassword??false)??demoString(demo(options, owner, fallback), fallback);
       const maxLength = kind.properties.value?.maxLength;
       if (finite(maxLength) && Number.isInteger(maxLength)) input.maxLength = maxLength;
       input.setAttribute('aria-label', node.name || input.placeholder || 'Поле ввода');
@@ -686,6 +694,23 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         wrapper.style.cursor=p.enabled?'pointer':'default';
         if(staticClip&&!intersects(box))wrapper.inert=true;
         bindInteraction(wrapper,{id:p.controlId,events:[],options,toggle:true,templateButton:true,stateKey:p.stateKey,disabled:!p.enabled});
+      }
+    }
+    if (node.textInputPart) {
+      const p=node.textInputPart;
+      wrapper.dataset.controlPart=p.role;wrapper.dataset.controlOwner=p.controlId;
+      wrapper.setAttribute('aria-disabled',String(!p.enabled));
+      if(options.preview){
+        wrapper.style.pointerEvents='auto';
+        if(p.role==='InputEditor'&&isInput(surface)){
+          surface.inert=staticClip&&!intersects(box);surface.style.pointerEvents='auto';surface.disabled=!p.enabled;
+          bindInteraction(surface,{id:p.controlId,events:[1,4],options,role:p.role,templateButton:true,stateKey:p.stateKey,disabled:!p.enabled});
+        }else if(p.role==='ClearButton'){
+          wrapper.setAttribute('role','button');wrapper.setAttribute('aria-label','Clear');wrapper.tabIndex=p.enabled?0:-1;
+          wrapper.style.cursor=p.enabled?'pointer':'default';
+          if(staticClip&&!intersects(box))wrapper.inert=true;
+          bindInteraction(wrapper,{id:p.controlId,events:[0],options,role:p.role,toggle:true,templateButton:true,stateKey:p.stateKey,disabled:!p.enabled});
+        }
       }
     }
     if (node.numericPart) {
