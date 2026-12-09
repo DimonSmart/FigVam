@@ -66,6 +66,8 @@ public sealed record NodeStructure(Guid Id, string Kind, IReadOnlyList<Guid> Chi
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ControlTemplateConfiguration? ControlTemplate { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public NumericPartOccurrence? NumericPart { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public TogglePartOccurrence? TogglePart { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public TogglePartOccurrence? ToggleOwner { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public bool NumericTemplateOwner { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public ControlVisualState? ButtonState { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public bool? ButtonUsesNativeState { get; init; }

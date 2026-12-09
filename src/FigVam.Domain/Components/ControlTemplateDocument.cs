@@ -48,6 +48,8 @@ public static class ControlTemplateDocument
     public static IReadOnlyDictionary<string, ComponentValue> Context(NodeStructure node, INodeProfile profile)
     {
         if (node.Kind == "NumericInput") return NumericContext(node, profile);
+        if (ControlTemplateContracts.IsToggle(node.Kind))
+            return TogglePartOccurrence.Create(node, profile, null).Context();
         if (node.Kind != "Button") throw new InvalidOperationException("Unsupported full control template kind.");
         NodePropertyValue? Value(string name) => node.Properties.GetValueOrDefault(name) ?? profile.GetProperty(node.Kind, name)?.DefaultValue;
         return new Dictionary<string, ComponentValue>(StringComparer.Ordinal)
@@ -156,7 +158,10 @@ public static class ControlTemplateDocument
                 foreach (var (role, part) in composition.PartTemplates)
                     foreach (var variant in part.Assignment.StateVariants)
                         ControlTemplateCompositionResolver.Resolve(model, contract, composition, context,
-                            ControlVisualState.Default, new Dictionary<string, ControlVisualState> { [role] = variant.State }, profile, sourceNodes);
+                            contract.Parts.Single(p => p.Name == role).IsFunctional ? ControlVisualState.Default : variant.State,
+                            contract.Parts.Single(p => p.Name == role).IsFunctional
+                                ? new Dictionary<string, ControlVisualState> { [role] = variant.State }
+                                : new Dictionary<string, ControlVisualState>(), profile, sourceNodes);
             }
             catch (InvalidOperationException e)
             {

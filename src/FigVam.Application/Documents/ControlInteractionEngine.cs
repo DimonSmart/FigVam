@@ -69,7 +69,7 @@ public static class ControlInteractionEngine
         else
         {
             var owner = projection.RequireControl(interaction.NodeId);
-            var kind = owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind;
+            var kind = owner.ToggleOwner?.Kind ?? (owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind);
             if (interaction.Event is not ("Click" or "Change" or "Submit" or "ScenarioHover" or "Leave"))
                 throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "The requested event is not supported.");
             var @event = interaction.Event == "ScenarioHover" ? PreviewEvent.Hover : Enum.Parse<PreviewEvent>(interaction.Event);
@@ -81,12 +81,14 @@ public static class ControlInteractionEngine
                     @event == PreviewEvent.Change && !hasValue)
                     throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "ClickSurface accepts Click without a value or Change with a value.");
                 resolvedRole = "ClickSurface";
-                var profile = preview.Data.Profile;
-                var current = EffectiveToggleValue(owner, session, profile);
-                var value = @event == PreviewEvent.Click
-                    ? ToggleValue(owner, current, profile) : interaction.Value;
+                var part = projection.RequirePart(interaction.NodeId, "ClickSurface");
+                var toggle = part.TogglePart ?? throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "Toggle surface is missing.");
+                var current = toggle.CurrentValue();
+                var value = @event == PreviewEvent.Click ? ToggleValue(toggle, current) : interaction.Value;
                 var proposed = PreviewDemoValues.Parse(PreviewDemoValues.KindForNode(kind)!.Value, value,
-                    VisualNodeProfile.DemoValueConstraint(profile, owner));
+                    new PreviewValueConstraint(false, toggle.AllowIndeterminate
+                        ? new HashSet<string>(["true", "false", "indeterminate"], StringComparer.Ordinal)
+                        : new HashSet<string>(["true", "false"], StringComparer.Ordinal)));
                 if (!Equals(current, proposed))
                 {
                     next = session.WithInput(interaction.NodeId, value);
@@ -180,29 +182,15 @@ public static class ControlInteractionEngine
         return new(next, partStates.Values.ToArray(), resolvedRole, resolvedTabId, scenarios);
     }
 
-    private static bool Flag(NodeStructure node, INodeProfile profile, string property) =>
-        (node.Properties.GetValueOrDefault(property) ?? profile.GetProperty(node.Kind, property)?.DefaultValue) is NodeBooleanValue { Value: true };
-
-    private static PreviewDemoValue EffectiveToggleValue(NodeStructure node, PreviewSession session, INodeProfile profile)
-    {
-        var checkedValue = Flag(node, profile, "checked");
-        var stored = session.TypedValues.GetValueOrDefault(node.Id);
-        if (node.Kind != "Checkbox") return stored as PreviewBooleanValue ?? new PreviewBooleanValue(checkedValue);
-        var allowIndeterminate = Flag(node, profile, "allowIndeterminate");
-        if (stored is PreviewCheckboxValue checkbox && (checkbox.Value is not null || allowIndeterminate))
-            return checkbox;
-        return new PreviewCheckboxValue(allowIndeterminate && Flag(node, profile, "indeterminate") ? null : checkedValue);
-    }
-
-    private static string ToggleValue(NodeStructure node, PreviewDemoValue current, INodeProfile profile) =>
-        node.Kind switch
+    private static string ToggleValue(TogglePartOccurrence toggle, PreviewDemoValue current) =>
+        toggle.Kind switch
         {
             "RadioButton" => "true",
             "Switch" => current is PreviewBooleanValue { Value: true } ? "false" : "true",
             "Checkbox" => current switch
             {
                 PreviewCheckboxValue { Value: false } => "true",
-                PreviewCheckboxValue { Value: true } when Flag(node, profile, "allowIndeterminate") => "indeterminate",
+                PreviewCheckboxValue { Value: true } when toggle.AllowIndeterminate => "indeterminate",
                 _ => "false"
             },
             _ => throw new InvalidOperationException("Unsupported toggle kind.")

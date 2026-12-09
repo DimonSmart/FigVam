@@ -58,12 +58,45 @@ public static class ControlTemplateContracts
         PrimaryVisualRole = "ClickSurface"
     };
 
-    public static IReadOnlyList<ControlTemplateContract> FullControls { get; } = [NumericInput, Button];
-    public static IReadOnlyList<ControlTemplateContract> All { get; } = [NumericInput, TabHeader, Button];
+
+    private static ControlPartDefinition Visual(string role) => new(role, 0, 1, []) { IsFunctional = false };
+    private static ControlTemplateContract Toggle(string kind, params string[] visuals)
+    {
+        var context = new Dictionary<string, ComponentParameterType>(StringComparer.Ordinal)
+        {
+            ["Text"] = ComponentParameterType.Text, ["Checked"] = ComponentParameterType.Bool,
+            ["Enabled"] = ComponentParameterType.Bool, ["Invalid"] = ComponentParameterType.Bool
+        };
+        if (kind == "Checkbox")
+        {
+            context["Indeterminate"] = ComponentParameterType.Bool;
+            context["AllowIndeterminate"] = ComponentParameterType.Bool;
+        }
+        if (kind == "RadioButton") context["Group"] = ComponentParameterType.Text;
+        return new(kind, [new("ClickSurface", 1, 1, []), .. visuals.Select(Visual)], context,
+            CommonStates | ControlVisualState.Selected | ControlVisualState.Invalid |
+            (kind == "Checkbox" ? ControlVisualState.Indeterminate : ControlVisualState.Default))
+        { PrimaryVisualRole = "ClickSurface" };
+    }
+    public static ControlTemplateContract Checkbox { get; } = Toggle("Checkbox", "Indicator", "CheckMark", "IndeterminateMark", "Label");
+    public static ControlTemplateContract RadioButton { get; } = Toggle("RadioButton", "Indicator", "SelectionMark", "Label");
+    public static ControlTemplateContract Switch { get; } = Toggle("Switch", "Track", "Thumb", "Label");
+    public static bool IsToggle(string kind) => kind is "Checkbox" or "RadioButton" or "Switch";
+
+    public static IReadOnlyList<ControlTemplateContract> FullControls { get; } = [NumericInput, Button, Checkbox, RadioButton, Switch];
+    public static IReadOnlyList<ControlTemplateContract> All { get; } = [NumericInput, TabHeader, Button, Checkbox, RadioButton, Switch];
+
+    public static string[] ActionsForRole(ControlTemplateContract contract, string role)
+    {
+        if (!contract.Parts.Any(p => p.Name == role && p.IsFunctional)) return [];
+        return IsToggle(contract.ControlKind) && role == "ClickSurface"
+            ? ["Click", "Change", "Hover", "Pressed", "Focused", "Default", "SetState"]
+            : ActionsForRole(role);
+    }
 
     public static string[] ActionsForRole(string role)
     {
-        if (!All.Any(contract => contract.Parts.Any(part => part.Name == role))) return [];
+        if (!All.Any(contract => contract.Parts.Any(part => part.Name == role && part.IsFunctional))) return [];
         return role == "ValueEditor"
             ? ["Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState"]
             : ["Click", "Hover", "Pressed", "Focused", "Default", "SetState"];

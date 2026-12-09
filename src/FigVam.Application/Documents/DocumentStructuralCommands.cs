@@ -62,7 +62,9 @@ internal sealed partial class DocumentCommandOperations
             if (command.ComponentId == Guid.Empty || document.ComponentDefinitions.Any(d => d.Id == command.ComponentId)) return new("DUPLICATE_ID");
             return ValidateTemplate(owner.Kind == "Button"
                 ? DefaultButtonTemplate.CreateEditableCopy(document, command.NodeId, command.ComponentId, selected)
-                : DefaultNumericTemplate.CreateEditableCopy(document, command.NodeId, command.ComponentId, selected), selected);
+                : ControlTemplateContracts.IsToggle(owner.Kind)
+                    ? DefaultToggleTemplate.CreateEditableCopy(document, command.NodeId, command.ComponentId, selected)
+                    : DefaultNumericTemplate.CreateEditableCopy(document, command.NodeId, command.ComponentId, selected), selected);
         }, ct);
 
     public Task<CommandResult> HandleAsync(EditControlTemplateCommand command, DocumentActor actor, CancellationToken ct)

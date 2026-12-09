@@ -36,7 +36,7 @@ public sealed class PreviewRuntimeProjection
         var diagnostics = new List<LayoutDiagnostic>();
         var effective = ScreenLayoutPreview.Project(document, screen, variant, selection.DatasetId, profile, [], diagnostics, selection.Theme);
         var projected = PreviewTreeProjection.Expand(effective, screenId, profile, selection.DatasetId, selection.Theme,
-            diagnostics, session.TabSelections(), numericValues: session.NumericValues(), semanticPartStates: partStates);
+            diagnostics, session.TabSelections(), numericValues: session.NumericValues(), semanticPartStates: partStates, toggleValues: session.ToggleValues());
         if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
             throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "The active screen exceeds preview expansion limits.");
         return FromProjected(projected, screenId, session);
@@ -85,7 +85,8 @@ public sealed class PreviewRuntimeProjection
     {
         if (!nodes.TryGetValue(id, out var node) || node.TemplateVisual)
             throw new PreviewInteractionException("PREVIEW_NODE_UNAVAILABLE", "The control is not on the active screen or tab.");
-        if (requireEnabled && (node.Properties.GetValueOrDefault("enabled") is NodeBooleanValue { Value: false } ||
+        if (requireEnabled && (node.ToggleOwner is { Enabled: false } || node.TogglePart is { Enabled: false } ||
+            node.Properties.GetValueOrDefault("enabled") is NodeBooleanValue { Value: false } ||
             nodes.Values.Any(n => n.NumericPart is { } p && p.ControlId == id && !p.ControlEnabled)))
             throw new PreviewInteractionException("PREVIEW_CONTROL_DISABLED", "The control is disabled.");
         return node;
@@ -96,15 +97,15 @@ public sealed class PreviewRuntimeProjection
         if (!address.TryFlags(out var flags))
             throw new PreviewInteractionException("INVALID_PART_STATE", "Only Default, Hover, Pressed and Focused are supported.");
         var owner = RequireControl(address.NodeId, false);
-        var kind = owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind;
+        var kind = owner.ToggleOwner?.Kind ?? (owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind);
         var contract = ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == kind);
         var role = address.Role ?? contract?.PrimaryVisualRole;
         if (role is null)
         {
-            var roles = contract is null ? "none" : string.Join(", ", contract.Parts.Select(p => p.Name));
+            var roles = contract is null ? "none" : string.Join(", ", contract.Parts.Where(p => p.IsFunctional).Select(p => p.Name));
             throw new PreviewInteractionException("CONTROL_ROLE_REQUIRED", $"Specify a functional role. Available roles: {roles}.");
         }
-        if (contract?.Parts.Any(p => p.Name == role) != true)
+        if (contract?.Parts.Any(p => p.Name == role && p.IsFunctional) != true)
             throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", $"The control does not support role '{role}'.");
         var part = RequirePart(address.NodeId, role, address.TabId, requireAvailability && flags != ControlVisualState.Default);
         return address with { Role = role, State = flags.ToString(), TabId = part.TabHeader?.TabId };
@@ -116,9 +117,12 @@ public sealed class PreviewRuntimeProjection
         NodeStructure? part;
         if (role == "ClickSurface")
         {
-            if (owner.Kind != "Button" || tabId is not null)
-                throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "ClickSurface belongs to a Button and does not accept tabId.");
-            part = owner;
+            if (tabId is not null)
+                throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "ClickSurface does not accept tabId.");
+            part = owner.Kind == "Button" ? owner :
+                nodes.Values.FirstOrDefault(n => n.TogglePart is { } p && p.ControlId == id);
+            if (part is null)
+                throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "The requested ClickSurface is not present.");
         }
         else if (role == "Header")
         {
@@ -144,6 +148,8 @@ public sealed class PreviewRuntimeProjection
 
     public static void RequireAvailable(NodeStructure part)
     {
+        if (part.TogglePart is { Enabled: false })
+            throw new PreviewInteractionException("PREVIEW_CONTROL_DISABLED", "The control is disabled.");
         if (part.NumericPart is { Enabled: false } p)
         {
             if (!p.ControlEnabled) throw new PreviewInteractionException("PREVIEW_CONTROL_DISABLED", "The control is disabled.");
