@@ -55,7 +55,7 @@ public static class DocumentCommandRegistry
             CommandRevisionPolicy.Optional, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<ImportDesignTokensCommand>("ImportDesignTokens", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
-        Register<SetNodeRepeaterCommand>("SetNodeRepeater", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
+        Register<SetNodeRepeaterCommand>("SetNodeRepeater", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<BindNodeDataCommand>("BindNodeData", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
@@ -65,33 +65,33 @@ public static class DocumentCommandRegistry
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<RemoveDatasetConnectorCommand>("RemoveDatasetConnector", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
-        Register<DeleteDatasetCommand>("DeleteDataset", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
+        Register<DeleteDatasetCommand>("DeleteDataset", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
-        Register<AddCsvDatasetCommand>("AddCsvDataset", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
+        Register<AddCsvDatasetCommand>("AddCsvDataset", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
-        Register<ReplaceDatasetFixtureFromCsvCommand>("ReplaceDatasetFixtureFromCsv", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
+        Register<ReplaceDatasetFixtureFromCsvCommand>("ReplaceDatasetFixtureFromCsv", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
-        Register<AddDatasetCommand>("AddDataset", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
+        Register<AddDatasetCommand>("AddDataset", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
-        Register<ReplaceDatasetFixtureCommand>("ReplaceDatasetFixture", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
+        Register<ReplaceDatasetFixtureCommand>("ReplaceDatasetFixture", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<AddComponentSlotCommand>("AddComponentSlot", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
-        Register<SetComponentSlotContentCommand>("SetComponentSlotContent", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
+        Register<SetComponentSlotContentCommand>("SetComponentSlotContent", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<AddComponentVariantCommand>("AddComponentVariant", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
-        Register<SetComponentInstanceVariantCommand>("SetComponentInstanceVariant", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
+        Register<SetComponentInstanceVariantCommand>("SetComponentInstanceVariant", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<DeleteComponentDefinitionCommand>("DeleteComponentDefinition", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
-        Register<DetachComponentInstanceCommand>("DetachComponentInstance", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
+        Register<DetachComponentInstanceCommand>("DetachComponentInstance", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
-        Register<InsertComponentInstanceCommand>("InsertComponentInstance", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
+        Register<InsertComponentInstanceCommand>("InsertComponentInstance", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
-        Register<SetComponentParameterOverrideCommand>("SetComponentParameterOverride", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
+        Register<SetComponentParameterOverrideCommand>("SetComponentParameterOverride", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
-        Register<RemoveComponentParameterOverrideCommand>("RemoveComponentParameterOverride", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
+        Register<RemoveComponentParameterOverrideCommand>("RemoveComponentParameterOverride", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<SetComponentVariantParameterChangeCommand>("SetComponentVariantParameterChange", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));

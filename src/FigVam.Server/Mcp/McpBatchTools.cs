@@ -322,6 +322,106 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         });
         Register<GroupEditCommand>("duplicate_tab", static (context, resolved, ct) => DuplicateTab(context, resolved, "duplicate-tab", ct));
         Register<GroupEditCommand>("duplicate_tab_control", static (context, resolved, ct) => DuplicateTab(context, resolved, "duplicate-tab-control", ct));
+        Register<InsertComponentInstanceCommand>("create_component_instance", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var componentId = args.Required<Guid>("componentId");
+            var parentId = args.Required<Guid>("parentId");
+            var position = args.Required<int>("position");
+            var nodeId = args.Optional<Guid?>("nodeId");
+            args.Complete();
+            return context.Operations.CreateComponentInstance(componentId, parentId, position, nodeId, null, ct);
+        });
+        Register<SetComponentParameterOverrideCommand>("set_instance_parameter", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var nodeId = args.Required<Guid>("nodeId");
+            var parameterId = args.Required<Guid>("parameterId");
+            var value = args.Required<ComponentValue>("value");
+            args.Complete();
+            return context.Operations.SetInstanceParameter(nodeId, parameterId, value, null, ct);
+        });
+        Register<RemoveComponentParameterOverrideCommand>("reset_instance_parameter", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var nodeId = args.Required<Guid>("nodeId");
+            var parameterId = args.Required<Guid>("parameterId");
+            args.Complete();
+            return context.Operations.ResetInstanceParameter(nodeId, parameterId, null, ct);
+        });
+        Register<SetComponentInstanceVariantCommand>("set_instance_variant", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var nodeId = args.Required<Guid>("nodeId");
+            var variantId = args.RequiredNullable<Guid?>("variantId");
+            args.Complete();
+            return context.Operations.SetInstanceVariant(nodeId, variantId, null, ct);
+        });
+        Register<SetComponentSlotContentCommand>("set_component_slot_content", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var nodeId = args.Required<Guid>("nodeId");
+            var slotId = args.Required<Guid>("slotId");
+            var contentNodeIds = args.Required<Guid[]>("contentNodeIds");
+            args.Complete();
+            return context.Operations.SetComponentSlotContent(nodeId, slotId, contentNodeIds, null, ct);
+        });
+        Register<DetachComponentInstanceCommand>("detach_component_instance", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var nodeId = args.Required<Guid>("nodeId");
+            args.Complete();
+            return context.Operations.DetachComponentInstance(nodeId, context.Scope.State.Revision, null, ct);
+        });
+        Register<AddDatasetCommand>("create_dataset", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var name = args.Required<string>("name");
+            var fixtureJson = args.Required<string>("fixtureJson");
+            var datasetId = args.Optional<Guid?>("datasetId");
+            args.Complete();
+            return context.Operations.CreateDataset(name, fixtureJson, datasetId, null, ct);
+        });
+        Register<ReplaceDatasetFixtureCommand>("replace_dataset_fixture", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var datasetId = args.Required<Guid>("datasetId");
+            var fixtureJson = args.Required<string>("fixtureJson");
+            args.Complete();
+            return context.Operations.ReplaceDatasetFixture(datasetId, fixtureJson, context.Scope.State.Revision, null, ct);
+        });
+        Register<DeleteDatasetCommand>("delete_dataset", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var datasetId = args.Required<Guid>("datasetId");
+            args.Complete();
+            return context.Operations.DeleteDataset(datasetId, context.Scope.State.Revision, null, ct);
+        });
+        Register<AddCsvDatasetCommand>("create_dataset_from_csv", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var name = args.Required<string>("name");
+            var csv = args.Required<string>("csv");
+            var datasetId = args.Optional<Guid?>("datasetId");
+            args.Complete();
+            return context.Operations.CreateDatasetFromCsv(name, csv, datasetId, null, ct);
+        });
+        Register<ReplaceDatasetFixtureFromCsvCommand>("replace_dataset_fixture_from_csv", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var datasetId = args.Required<Guid>("datasetId");
+            var csv = args.Required<string>("csv");
+            args.Complete();
+            return context.Operations.ReplaceDatasetFixtureFromCsv(datasetId, csv, context.Scope.State.Revision, null, ct);
+        });
+        Register<SetNodeRepeaterCommand>("set_repeater", static (context, resolved, ct) =>
+        {
+            var args = new BatchArguments(resolved);
+            var nodeId = args.Required<Guid>("nodeId");
+            var repeater = args.RequiredNullable<NodeRepeater?>("repeater");
+            args.Complete();
+            return context.Operations.SetRepeater(nodeId, repeater, context.Scope.State.Revision, null, ct);
+        });
         var available = DocumentCommandRegistry.Descriptors.Where(d => d.Channels.HasFlag(DocumentCommandChannel.McpBatch)).Select(d => d.CommandType).ToHashSet();
         if (!available.SetEquals(entries.Values.Select(b => b.CommandType)))
             throw new InvalidOperationException("MCP batch bindings do not cover the application registry.");
@@ -361,6 +461,13 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             return value.Deserialize<T>(Options)!;
         }
 
+        public T RequiredNullable<T>(string name)
+        {
+            if (!arguments.TryGetPropertyValue(name, out var value)) throw new JsonException("Missing required argument: " + name);
+            arguments.Remove(name);
+            return value is null ? default! : value.Deserialize<T>(Options)!;
+        }
+
         public T? Optional<T>(string name)
         {
             if (!arguments.TryGetPropertyValue(name, out var value)) return default;
@@ -375,12 +482,12 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
     }
 
     private static readonly HashSet<string> ReferenceFields = new(StringComparer.Ordinal)
-    { "pageId", "screenId", "nodeId", "tokenId", "scenarioId", "componentId", "parameterId", "variantId" };
+    { "pageId", "screenId", "nodeId", "tokenId", "scenarioId", "componentId", "parameterId", "variantId", "datasetId" };
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record Operation(string Id, string Command, JsonElement Arguments);
 
-    [McpServerTool(Name = "execute_batch"), Description("Execute 1–128 document mutations atomically at expectedRevision, maximum 1 MiB. Commands: create_page, rename_page, create_screen, rename_screen, resize_screen, duplicate_screen, create_node, rename_node, move_node, delete_node, set_node_properties, remove_node_properties, create_screen_variant, set_screen_variant_properties, remove_screen_variant_override, create_token, set_token_value, rename_token, delete_token, create_scenario, update_scenario, delete_scenario, set_tab_control (arguments: nodeId, tabControl), create_component (componentId, rootNodeId, name, description), add_component_slot (definitionId, slotId, name, containerNodeId), add_component_parameter (definitionId, parameterId, name, type, defaultValue, nodeId, property, optional tokenType, tokenCategory, styleType, enumValues), add_component_variant (definitionId, variantId, name, kind, baseVariantId, parameterChanges), set_component_parameter_default (definitionId, parameterId, value), set_component_variant_parameter_change (definitionId, variantId, parameterId, value), remove_component_variant_parameter_change (definitionId, variantId, parameterId), create_default_control_template (nodeId, componentId), set_control_template (nodeId, controlTemplate), set_control_template_roles (componentId, controlTemplateRoles), duplicate_tab (arguments: nodeId, newNodeId), duplicate_tab_control (arguments: nodeId, newNodeId). Arguments match the standalone tool schemas except commandId and expectedRevision are supplied by the batch. Use a unique operation id and an object {\"$ref\":\"previousId.nodeId\"} anywhere an earlier result ID (pageId, screenId, nodeId, tokenId, scenarioId) is needed. One durable revision; failures roll back all mutations. Repeat commandId to retrieve the original outcome.")]
+    [McpServerTool(Name = "execute_batch"), Description("Execute 1–128 document mutations atomically at expectedRevision, maximum 1 MiB. Commands: create_page, rename_page, create_screen, rename_screen, resize_screen, duplicate_screen, create_node, rename_node, move_node, delete_node, set_node_properties, remove_node_properties, create_screen_variant, set_screen_variant_properties, remove_screen_variant_override, create_token, set_token_value, rename_token, delete_token, create_scenario, update_scenario, delete_scenario, set_tab_control (arguments: nodeId, tabControl), create_component (componentId, rootNodeId, name, description), add_component_slot (definitionId, slotId, name, containerNodeId), add_component_parameter (definitionId, parameterId, name, type, defaultValue, nodeId, property, optional tokenType, tokenCategory, styleType, enumValues), add_component_variant (definitionId, variantId, name, kind, baseVariantId, parameterChanges), set_component_parameter_default (definitionId, parameterId, value), set_component_variant_parameter_change (definitionId, variantId, parameterId, value), remove_component_variant_parameter_change (definitionId, variantId, parameterId), create_default_control_template (nodeId, componentId), set_control_template (nodeId, controlTemplate), set_control_template_roles (componentId, controlTemplateRoles), duplicate_tab (arguments: nodeId, newNodeId), duplicate_tab_control (arguments: nodeId, newNodeId), create_component_instance, set_instance_parameter, reset_instance_parameter, set_instance_variant, set_component_slot_content, detach_component_instance, create_dataset, replace_dataset_fixture, delete_dataset, create_dataset_from_csv, replace_dataset_fixture_from_csv, set_repeater. Arguments match the standalone tool schemas except commandId and expectedRevision are supplied by the batch. Use a unique operation id and an object {\"$ref\":\"previousId.nodeId\"} anywhere an earlier result ID (pageId, screenId, nodeId, tokenId, scenarioId) is needed. One durable revision; failures roll back all mutations. Repeat commandId to retrieve the original outcome.")]
     public async Task<CallToolResult> ExecuteBatch(long expectedRevision, Operation[] operations, Guid? commandId = null, CancellationToken ct = default)
     {
         var id = commandId ?? Guid.NewGuid();
@@ -434,7 +541,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                     return Fail(outcome.Code, outcome.Message ?? "The command was rejected.", outcome.Property);
                 Guid? Reference(string field) => outcome.ReferenceIds is { } references && references.TryGetValue(field, out var value) ? value : null;
                 var item = new BatchStepResult(operation.Id, Reference("pageId"), Reference("screenId"), Reference("nodeId"),
-                    Reference("tokenId"), Reference("scenarioId"), Reference("componentId"), Reference("parameterId"), Reference("variantId"));
+                    Reference("tokenId"), Reference("scenarioId"), Reference("componentId"), Reference("parameterId"), Reference("variantId"), Reference("datasetId"));
                 prior.Add(operation.Id, item);
                 results.Add(item);
             }
@@ -456,6 +563,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         "componentId" => step.ComponentId,
         "parameterId" => step.ParameterId,
         "variantId" => step.VariantId,
+        "datasetId" => step.DatasetId,
         _ => null
     };
 

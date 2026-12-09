@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FigVam.Application.Documents;
 using FigVam.Domain.Documents;
+using FigVam.Domain.Components;
 using FigVam.Domain.Preview;
 using FigVam.Domain.Tokens;
 
@@ -206,4 +207,40 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
 
     public Task<McpWriteOutcome> SaveVersion(string name, Guid? commandId = null, CancellationToken ct = default) =>
         Run(commandId, id => handler.HandleAsync(new SaveDocumentCommand(DocumentId, id, name), Actor, ct));
+
+    public Task<McpWriteOutcome> CreateComponentInstance(Guid componentId, Guid parentId, int position, Guid? nodeId = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new InsertComponentInstanceCommand(DocumentId, id, nodeId ?? Guid.NewGuid(), componentId, parentId, position), Actor, ct));
+
+    public Task<McpWriteOutcome> SetInstanceParameter(Guid nodeId, Guid parameterId, ComponentValue value, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new SetComponentParameterOverrideCommand(DocumentId, id, nodeId, parameterId, value), Actor, ct));
+
+    public Task<McpWriteOutcome> ResetInstanceParameter(Guid nodeId, Guid parameterId, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new RemoveComponentParameterOverrideCommand(DocumentId, id, nodeId, parameterId), Actor, ct));
+
+    public Task<McpWriteOutcome> SetInstanceVariant(Guid nodeId, Guid? variantId, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new SetComponentInstanceVariantCommand(DocumentId, id, nodeId, variantId), Actor, ct));
+
+    public Task<McpWriteOutcome> SetComponentSlotContent(Guid nodeId, Guid slotId, Guid[] contentNodeIds, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new SetComponentSlotContentCommand(DocumentId, id, nodeId, slotId, contentNodeIds), Actor, ct));
+
+    public Task<McpWriteOutcome> DetachComponentInstance(Guid nodeId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new DetachComponentInstanceCommand(DocumentId, id, nodeId, expectedRevision), Actor, ct));
+
+    public Task<McpWriteOutcome> CreateDataset(string name, string fixtureJson, Guid? datasetId = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new AddDatasetCommand(DocumentId, id, datasetId ?? Guid.NewGuid(), name, fixtureJson), Actor, ct), "datasetId");
+
+    public Task<McpWriteOutcome> ReplaceDatasetFixture(Guid datasetId, string fixtureJson, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new ReplaceDatasetFixtureCommand(DocumentId, id, datasetId, expectedRevision, fixtureJson), Actor, ct), "datasetId");
+
+    public Task<McpWriteOutcome> DeleteDataset(Guid datasetId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new DeleteDatasetCommand(DocumentId, id, datasetId, expectedRevision), Actor, ct), "datasetId");
+
+    public Task<McpWriteOutcome> CreateDatasetFromCsv(string name, string csv, Guid? datasetId = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new AddCsvDatasetCommand(DocumentId, id, datasetId ?? Guid.NewGuid(), name, csv), Actor, ct), "datasetId");
+
+    public Task<McpWriteOutcome> ReplaceDatasetFixtureFromCsv(Guid datasetId, string csv, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new ReplaceDatasetFixtureFromCsvCommand(DocumentId, id, datasetId, expectedRevision, csv), Actor, ct), "datasetId");
+
+    public Task<McpWriteOutcome> SetRepeater(Guid nodeId, NodeRepeater? repeater, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new SetNodeRepeaterCommand(DocumentId, id, nodeId, expectedRevision, repeater), Actor, ct));
 }

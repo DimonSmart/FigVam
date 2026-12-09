@@ -15,7 +15,7 @@ public interface IDocumentBatchJournal
 public enum BatchResultKind { CommandSequence, Mcp, EditNodes, GroupEdit }
 
 public sealed record BatchStepResult(string Id, Guid? PageId = null, Guid? ScreenId = null, Guid? NodeId = null,
-    Guid? TokenId = null, Guid? ScenarioId = null, Guid? ComponentId = null, Guid? ParameterId = null, Guid? VariantId = null);
+    Guid? TokenId = null, Guid? ScenarioId = null, Guid? ComponentId = null, Guid? ParameterId = null, Guid? VariantId = null, Guid? DatasetId = null);
 
 public sealed record BatchResult(BatchResultKind Kind, IReadOnlyList<BatchStepResult>? Steps = null,
     string? FailedOperation = null, int? OperationIndex = null, string? Message = null, string? Property = null, Guid? NodeId = null)

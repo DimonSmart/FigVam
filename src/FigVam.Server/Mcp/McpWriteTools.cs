@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Text.Json;
 using FigVam.Application.Documents;
 using FigVam.Domain.Documents;
+using FigVam.Domain.Components;
 using FigVam.Domain.Preview;
 using FigVam.Domain.Tokens;
 using ModelContextProtocol.Protocol;
@@ -149,4 +150,52 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
     [McpServerTool(Name = "save_version"), Description("Save a named immutable version of the document.")]
     public async Task<CallToolResult> SaveVersion(string name, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.SaveVersion(name, commandId, ct));
+
+    [McpServerTool(Name = "create_component_instance"), Description("Create an instance of an existing component at a child position.")]
+    public async Task<CallToolResult> CreateComponentInstance(Guid componentId, Guid parentId, int position, Guid? nodeId = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.CreateComponentInstance(componentId, parentId, position, nodeId, commandId, ct));
+
+    [McpServerTool(Name = "set_instance_parameter"), Description("Set a typed ComponentValue override on an instance.")]
+    public async Task<CallToolResult> SetInstanceParameter(Guid nodeId, Guid parameterId, ComponentValue value, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.SetInstanceParameter(nodeId, parameterId, value, commandId, ct));
+
+    [McpServerTool(Name = "reset_instance_parameter"), Description("Remove an explicit instance parameter override.")]
+    public async Task<CallToolResult> ResetInstanceParameter(Guid nodeId, Guid parameterId, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.ResetInstanceParameter(nodeId, parameterId, commandId, ct));
+
+    [McpServerTool(Name = "set_instance_variant"), Description("Set the instance variant; explicit null clears the selection.")]
+    public async Task<CallToolResult> SetInstanceVariant(Guid nodeId, Guid? variantId, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.SetInstanceVariant(nodeId, variantId, commandId, ct));
+
+    [McpServerTool(Name = "set_component_slot_content"), Description("Assign existing content nodes to a component slot; empty array clears it.")]
+    public async Task<CallToolResult> SetComponentSlotContent(Guid nodeId, Guid slotId, Guid[] contentNodeIds, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.SetComponentSlotContent(nodeId, slotId, contentNodeIds, commandId, ct));
+
+    [McpServerTool(Name = "detach_component_instance"), Description("Materialize a component instance using the current effective appearance.")]
+    public async Task<CallToolResult> DetachComponentInstance(Guid nodeId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.DetachComponentInstance(nodeId, expectedRevision, commandId, ct));
+
+    [McpServerTool(Name = "create_dataset"), Description("Create a dataset from a saved JSON fixture string; no remote connector.")]
+    public async Task<CallToolResult> CreateDataset(string name, string fixtureJson, Guid? datasetId = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.CreateDataset(name, fixtureJson, datasetId, commandId, ct));
+
+    [McpServerTool(Name = "replace_dataset_fixture"), Description("Replace a dataset's local JSON fixture.")]
+    public async Task<CallToolResult> ReplaceDatasetFixture(Guid datasetId, string fixtureJson, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.ReplaceDatasetFixture(datasetId, fixtureJson, expectedRevision, commandId, ct));
+
+    [McpServerTool(Name = "delete_dataset"), Description("Delete an unused dataset at the expected revision.")]
+    public async Task<CallToolResult> DeleteDataset(Guid datasetId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.DeleteDataset(datasetId, expectedRevision, commandId, ct));
+
+    [McpServerTool(Name = "create_dataset_from_csv"), Description("Import a local CSV fixture using the existing CSV importer.")]
+    public async Task<CallToolResult> CreateDatasetFromCsv(string name, string csv, Guid? datasetId = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.CreateDatasetFromCsv(name, csv, datasetId, commandId, ct));
+
+    [McpServerTool(Name = "replace_dataset_fixture_from_csv"), Description("Replace a saved fixture using the existing CSV importer.")]
+    public async Task<CallToolResult> ReplaceDatasetFixtureFromCsv(Guid datasetId, string csv, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.ReplaceDatasetFixtureFromCsv(datasetId, csv, expectedRevision, commandId, ct));
+
+    [McpServerTool(Name = "set_repeater"), Description("Set the complete NodeRepeater configuration; explicit null removes it.")]
+    public async Task<CallToolResult> SetRepeater(Guid nodeId, NodeRepeater? repeater, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.SetRepeater(nodeId, repeater, expectedRevision, commandId, ct));
 }
