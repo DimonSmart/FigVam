@@ -475,8 +475,9 @@ public sealed class McpControlTemplatePreviewTests
             Assert.True(Part(changed, owner, "ClickSurface").GetProperty("checked").GetBoolean());
             Assert.False(Part(changed, other, "ClickSurface").GetProperty("checked").GetBoolean());
             Assert.Equal("true", Value(changed, owner));
-            Assert.False(defaultImage.SequenceEqual(Png(await Raw("simulate_preview", new { screenId = toggleScreen, revision = pinned,
-                includeImage = true, events = new[] { Role(owner, "ClickSurface") } }))));
+            var selectedImage = Png(await Raw("simulate_preview", new { screenId = toggleScreen, revision = pinned,
+                includeImage = true, events = new[] { Role(owner, "ClickSurface") } }));
+            Assert.False(defaultImage.SequenceEqual(selectedImage));
             await Reject(toggleScreen, "CONTROL_ROLE_NOT_FOUND", Role(owner, decorative, "Hover"));
             Assert.Equal(pinned, await Revision());
             await Batch(Operation("replace", "set_control_template", new { nodeId = owner, controlTemplate = new
