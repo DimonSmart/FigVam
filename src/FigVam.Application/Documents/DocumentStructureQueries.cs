@@ -147,7 +147,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         }
         IReadOnlyDictionary<Guid, NodeStructure>? renderNodes = null;
         Dictionary<Guid, Guid>? renderParents = null;
-        if (query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind)) || query.SemanticPartStates is { Count: > 0 })
+        if (query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind)) || query.SemanticPartStates is { Count: > 0 })
         {
             var semantic = query.SemanticPartStates;
             Dictionary<(Guid ControlId, Guid SourceTabId), Guid>? aliases = semantic is { Count: > 0 } ? new() : null;

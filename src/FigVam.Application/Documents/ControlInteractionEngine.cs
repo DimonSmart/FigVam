@@ -69,11 +69,29 @@ public static class ControlInteractionEngine
         else
         {
             var owner = projection.RequireControl(interaction.NodeId);
-            var kind = owner.TextInputOwner is not null ? "TextInput" : owner.ToggleOwner?.Kind ?? (owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind);
+            var kind = owner.RangeOwner?.Kind ?? (owner.TextInputOwner is not null ? "TextInput" : owner.ToggleOwner?.Kind ?? (owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind));
             if (interaction.Event is not ("Click" or "Change" or "Submit" or "ScenarioHover" or "Leave"))
                 throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "The requested event is not supported.");
             var @event = interaction.Event == "ScenarioHover" ? PreviewEvent.Hover : Enum.Parse<PreviewEvent>(interaction.Event);
-            if (kind == "TextInput" && (interaction.Role is not null || @event is PreviewEvent.Change or PreviewEvent.Submit))
+            if (kind == "ProgressBar")
+                throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "ProgressBar has no user interaction.");
+            if (kind == "Slider" && (interaction.Role is not null || @event == PreviewEvent.Change && hasValue))
+            {
+                if (interaction.Role is not (null or "SliderSurface") || @event != PreviewEvent.Change || !hasValue || interaction.Value is null)
+                    throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "SliderSurface accepts Change with a value.");
+                var part = projection.RequirePart(interaction.NodeId, "SliderSurface", interaction.TabId);
+                var range = part.RangePart!;
+                resolvedRole = "SliderSurface";
+                var proposed = PreviewDemoValues.Parse(PreviewValueKind.Number, interaction.Value,
+                    new PreviewValueConstraint(false, Minimum: range.Minimum, Maximum: range.Maximum, Step: range.Step)) as PreviewNumberValue;
+                if (proposed is not null && proposed.Value != range.Value)
+                {
+                    next = session.WithNumericInput(interaction.NodeId, proposed.Value);
+                    scenarios = next.MatchingScenarios(interaction.NodeId, PreviewEvent.Change);
+                    next = next.Trigger(interaction.NodeId, PreviewEvent.Change);
+                }
+            }
+            else if (kind == "TextInput" && (interaction.Role is not null || @event is PreviewEvent.Change or PreviewEvent.Submit))
             {
                 var inputRole = interaction.Role ?? "InputEditor";
                 var part = projection.RequirePart(interaction.NodeId, inputRole, interaction.TabId);

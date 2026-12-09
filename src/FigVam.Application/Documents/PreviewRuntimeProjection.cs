@@ -87,6 +87,7 @@ public sealed class PreviewRuntimeProjection
             throw new PreviewInteractionException("PREVIEW_NODE_UNAVAILABLE", "The control is not on the active screen or tab.");
         if (requireEnabled && (node.ToggleOwner is { Enabled: false } || node.TogglePart is { Enabled: false } ||
             node.TextInputOwner is { Enabled: false } || node.TextInputPart is { Enabled: false } ||
+            node.RangeOwner is { Kind: "Slider", Enabled: false } || node.RangePart is { Enabled: false } ||
             node.Properties.GetValueOrDefault("enabled") is NodeBooleanValue { Value: false } ||
             nodes.Values.Any(n => n.NumericPart is { } p && p.ControlId == id && !p.ControlEnabled)))
             throw new PreviewInteractionException("PREVIEW_CONTROL_DISABLED", "The control is disabled.");
@@ -98,7 +99,7 @@ public sealed class PreviewRuntimeProjection
         if (!address.TryFlags(out var flags))
             throw new PreviewInteractionException("INVALID_PART_STATE", "Only Default, Hover, Pressed and Focused are supported.");
         var owner = RequireControl(address.NodeId, false);
-        var kind = owner.TextInputOwner is not null ? "TextInput" : owner.ToggleOwner?.Kind ?? (owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind);
+        var kind = owner.RangeOwner?.Kind ?? (owner.TextInputOwner is not null ? "TextInput" : owner.ToggleOwner?.Kind ?? (owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind));
         var contract = ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == kind);
         var role = address.Role ?? contract?.PrimaryVisualRole;
         if (role is null)
@@ -124,6 +125,12 @@ public sealed class PreviewRuntimeProjection
                 nodes.Values.FirstOrDefault(n => n.TogglePart is { } p && p.ControlId == id);
             if (part is null)
                 throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "The requested ClickSurface is not present.");
+        }
+        else if (role == "SliderSurface")
+        {
+            if (tabId is not null) throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Only Header accepts tabId.");
+            part = nodes.Values.FirstOrDefault(n => n.RangePart is { } p && p.ControlId == id);
+            if (part is null) throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "SliderSurface is not present.");
         }
         else if (role is "InputEditor" or "ClearButton")
         {
@@ -155,7 +162,7 @@ public sealed class PreviewRuntimeProjection
 
     public static void RequireAvailable(NodeStructure part)
     {
-        if (part.TogglePart is { Enabled: false } || part.TextInputPart is { Enabled: false })
+        if (part.TogglePart is { Enabled: false } || part.TextInputPart is { Enabled: false } || part.RangePart is { Enabled: false })
             throw new PreviewInteractionException("PREVIEW_CONTROL_DISABLED", "The control is disabled.");
         if (part.NumericPart is { Enabled: false } p)
         {
@@ -171,6 +178,8 @@ public sealed class PreviewRuntimeProjection
     public void RequireLegacyAction(Guid id, PreviewEvent @event, Guid? tabId = null)
     {
         var node = RequireControl(id);
+        if ((node.RangeOwner?.Kind == "Slider" || node.RangePart is not null) && @event == PreviewEvent.Change)
+            RequirePart(id, "SliderSurface");
         if ((node.TextInputOwner is not null || node.TextInputPart is not null) && @event is PreviewEvent.Change or PreviewEvent.Submit)
             RequirePart(id, "InputEditor");
         if (node.NumericTemplateOwner && @event is PreviewEvent.Change or PreviewEvent.Submit)

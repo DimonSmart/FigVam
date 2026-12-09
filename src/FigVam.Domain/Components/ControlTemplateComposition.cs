@@ -93,6 +93,14 @@ public static class ControlTemplateCompositionResolver
         var result = resolved with { Nodes = resolved.Nodes.Select(n => effectiveNodes[n.Id]).ToArray() };
         RequireValid(ControlTemplateContracts.ValidateRoles(contract, definition, result.Nodes, full.Roles));
         RequireValid(NormalizedGeometry.Validate(contract, definition, result.Nodes.ToDictionary(n => n.Id)));
+        if (definition.ControlTemplate?.OmitEmptyLabel == true && context.GetValueOrDefault("Text") is ComponentText { Value: "" } &&
+            full.Roles.FirstOrDefault(p => p.Value == "Label").Key is var label && label != Guid.Empty)
+        {
+            var removed = ComponentValidator.Descendants(effectiveNodes, label);
+            result = result with { Nodes = result.Nodes.Where(n => !removed.Contains(n.Id)).Select(n =>
+                n with { ChildIds = n.ChildIds.Where(id => !removed.Contains(id)).ToArray() }).ToArray() };
+            parts.RemoveAll(p => p.Role == "Label");
+        }
         return new(result, parts);
 
         ComponentDefinition Validate(ControlTemplateSource source, string? role)

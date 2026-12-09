@@ -19,7 +19,7 @@ public static class DocumentScreenLayout
             return new([], [new(profileError.Code, document.Id, "profile", profileError.Message)]);
 
         // Direct layout callers (for example grouping) also need the reference geometry of tabs.
-        if (projectTabs && document.Nodes.Any(n => n.Kind == "TabControl" && n.TabControl is not null || n.Kind == "NumericInput" && !n.TemplateVisual || (n.Kind == "Button" || n.Kind == "TextInput") && !n.TemplateVisual || ControlTemplateContracts.IsToggle(n.Kind) && !n.TemplateVisual) && document.Screens.Any(s => s.Id == screenId))
+        if (projectTabs && document.Nodes.Any(n => n.Kind == "TabControl" && n.TabControl is not null || n.Kind == "NumericInput" && !n.TemplateVisual || (n.Kind == "Button" || n.Kind == "TextInput") && !n.TemplateVisual || (ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind)) && !n.TemplateVisual) && document.Screens.Any(s => s.Id == screenId))
         {
             var projectionDiagnostics = new List<LayoutDiagnostic>();
             var projected = PreviewTreeProjection.Expand(document, screenId, profile!, null, theme, projectionDiagnostics, expandComponents: false);
@@ -87,8 +87,19 @@ public static class DocumentScreenLayout
                 if (visited.Contains(childId) && !owned.Add(childId))
                     throw Invalid("multiple-parents", childId, "childIds", "Each child must occur exactly once.");
 
-            return ReferenceLayoutEngine.Calculate(new(screenId, layoutNodes, size),
+            var layout = ReferenceLayoutEngine.Calculate(new(screenId, layoutNodes, size),
                 (node, width) => measures[node.Id].Measure(width));
+            var geometries = document.Nodes.Where(n => n.RangeGeometry is not null).ToDictionary(n => n.Id, n => n.RangeGeometry!);
+            if (geometries.Count == 0) return layout;
+            var boxes = layout.Boxes.ToDictionary(b => b.ObjectId);
+            return layout with { Boxes = layout.Boxes.Select(box =>
+            {
+                if (!geometries.TryGetValue(box.ObjectId, out var geometry) ||
+                    !boxes.TryGetValue(geometry.ReferenceId, out var reference)) return box;
+                var thumb = geometry.ThumbId is Guid thumbId ? boxes.GetValueOrDefault(thumbId)?.Bounds : null;
+                return box with { Bounds = NormalizedGeometry.Apply(box.Bounds, reference.Bounds, thumb,
+                    geometry.NormalizedValue, geometry.Operation, geometry.Vertical) };
+            }).ToArray() };
 
             void AddChildren(LayoutNode parent, int depth)
             {

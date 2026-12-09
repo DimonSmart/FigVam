@@ -24,7 +24,7 @@ public static class NormalizedGeometry
         var members = ComponentValidator.Descendants(nodes, definition.RootNodeId);
         if (metadata.OmitEmptyLabel)
         {
-            var label = metadata.Roles.SingleOrDefault(p => p.Value == "Label").Key;
+            var label = metadata.Roles.FirstOrDefault(p => p.Value == "Label").Key;
             if (!contract.Context.ContainsKey("Text") || label == Guid.Empty || label == definition.RootNodeId)
                 Error("INVALID_EMPTY_LABEL", label, "OmitEmptyLabel requires a decorative Label with a Text context.");
             else
@@ -47,8 +47,8 @@ public static class NormalizedGeometry
             return errors;
         }
         var slider = contract.ControlKind == "Slider";
-        var surface = metadata.Roles.SingleOrDefault(p => p.Value == "SliderSurface").Key;
-        var thumb = metadata.Roles.SingleOrDefault(p => p.Value == "Thumb").Key;
+        var surface = metadata.Roles.FirstOrDefault(p => p.Value == "SliderSurface").Key;
+        var thumb = metadata.Roles.FirstOrDefault(p => p.Value == "Thumb").Key;
         var targets = new HashSet<Guid>();
         var references = metadata.GeometryBindings.Select(b => b.ReferenceNodeId).ToHashSet();
         var parents = nodes.Values.SelectMany(n => n.ChildIds.Select(c => (Child: c, Parent: n)))
