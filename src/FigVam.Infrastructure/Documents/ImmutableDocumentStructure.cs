@@ -139,7 +139,7 @@ internal static class ImmutableDocumentStructure
             ParameterChanges = variant.ParameterChanges.ToImmutableSortedDictionary()
         }).ToImmutableList(),
         ControlTemplate = definition.ControlTemplate is { } metadata
-            ? metadata with { Roles = metadata.Roles.ToImmutableSortedDictionary() }
+            ? metadata with { Roles = metadata.Roles.ToImmutableSortedDictionary(), GeometryBindings = metadata.GeometryBindings.ToImmutableList(), TextBindings = metadata.TextBindings.ToImmutableList() }
             : null
     };
 }

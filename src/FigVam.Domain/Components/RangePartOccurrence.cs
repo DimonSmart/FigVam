@@ -7,6 +7,9 @@ public sealed record RangePartOccurrence(Guid ControlId, string Kind, double Val
     double Step, double NormalizedValue, string Orientation, bool Enabled, bool Invalid, bool Indeterminate,
     Guid StateKey, ControlVisualState State, bool Native)
 {
+    public Guid? ReferenceId { get; init; }
+    public Guid? ThumbId { get; init; }
+
     public static double Normalize(double value, double minimum, double maximum) =>
         !double.IsFinite(value) || !double.IsFinite(minimum) || !double.IsFinite(maximum) || maximum <= minimum
             ? 0 : Math.Clamp((value - minimum) / (maximum - minimum), 0, 1);

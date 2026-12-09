@@ -51,6 +51,8 @@ public static class ControlTemplateCompositionResolver
             var descriptor = contract.Parts.Single(p => p.Name == role);
             var members = membersByRole[placement.Key];
             if (!descriptor.SupportsPartTemplate || full.Roles.Keys.Any(id => id != placement.Key && members.Contains(id)) ||
+                definition.ControlTemplate?.GeometryBindings.Any(b => b.ReferenceNodeId != placement.Key && members.Contains(b.ReferenceNodeId) || b.TargetNodeId != placement.Key && members.Contains(b.TargetNodeId)) == true ||
+                definition.ControlTemplate?.TextBindings.Any(b => members.Contains(b.TargetNodeId)) == true ||
                 definition.Slots.Any(slot => contract.ContentSlots.Any(s => s.Name == slot.Name) && members.Contains(slot.ContainerNodeId)))
                 throw new InvalidOperationException($"Role '{role}' cannot be replaced without losing nested roles or slots.");
         }
@@ -90,6 +92,7 @@ public static class ControlTemplateCompositionResolver
         }
         var result = resolved with { Nodes = resolved.Nodes.Select(n => effectiveNodes[n.Id]).ToArray() };
         RequireValid(ControlTemplateContracts.ValidateRoles(contract, definition, result.Nodes, full.Roles));
+        RequireValid(NormalizedGeometry.Validate(contract, definition, result.Nodes.ToDictionary(n => n.Id)));
         return new(result, parts);
 
         ComponentDefinition Validate(ControlTemplateSource source, string? role)

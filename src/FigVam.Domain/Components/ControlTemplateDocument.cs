@@ -3,7 +3,12 @@ using FigVam.Domain.Documents;
 namespace FigVam.Domain.Components;
 
 // Role metadata belongs to the ordinary definition and is shared by every use.
-public sealed record ControlTemplateMetadata(string ControlKind, IReadOnlyDictionary<Guid, string> Roles);
+public sealed record ControlTemplateMetadata(string ControlKind, IReadOnlyDictionary<Guid, string> Roles)
+{
+    public IReadOnlyList<NormalizedGeometryBinding> GeometryBindings { get; init; } = [];
+    public IReadOnlyList<RangeTextBinding> TextBindings { get; init; } = [];
+    public bool OmitEmptyLabel { get; init; }
+}
 public sealed record ControlTemplateUse(ControlTemplateAssignment Assignment,
     IReadOnlyDictionary<Guid, ComponentValue> ParameterOverrides);
 public sealed record ControlTemplateConfiguration(ControlTemplateUse Full,
@@ -140,6 +145,7 @@ public static class ControlTemplateDocument
             try { ValidateSlots(contract, definition, sourceNodes.ById); }
             catch (InvalidOperationException e)
             { errors.Add(new("INVALID_CONTROL_TEMPLATE", definition.Id, null, e.Message)); }
+            errors.AddRange(NormalizedGeometry.Validate(contract, definition, sourceNodes.ById));
             // Unassigned definitions can be incomplete while being authored.
             // Unknown roles, incompatible nodes, nested roles and duplicates are not accepted.
             var diagnostics = ControlTemplateContracts.ValidateRoles(contract, definition, sourceNodes.ById, metadata.Roles);
