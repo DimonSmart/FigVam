@@ -301,6 +301,11 @@ public sealed class McpProtocolTests
         var actions = new[] { new { type = "navigate", screenId = target } };
         var scenario = await Call("create_scenario", new { screenId, nodeId, @event = "Click", actions });
         var scenarioId = scenario.GetProperty("scenarioId").GetGuid();
+        var capabilities = await Call("get_scenario_capabilities", new { revision = scenario.GetProperty("revision").GetInt64(), nodeId, targetId = target });
+        Assert.Contains(capabilities.GetProperty("events").EnumerateArray(), e => e.GetString() == "Click");
+        Assert.Contains(capabilities.GetProperty("actions").EnumerateArray(), a => a.GetString() == "navigate");
+        var datasets = await Call("list_datasets");
+        Assert.Equal(0, datasets.GetProperty("total").GetInt32());
         var updatedScenario = await Call("update_scenario", new { scenarioId, screenId, nodeId, @event = "Click", actions, expectedRevision = scenario.GetProperty("revision").GetInt64() });
         await Call("list_scenarios", new { screenId });
         var previewCheckbox = (await Call("create_node", new { parentId = screenId, kind = "Checkbox",
@@ -326,6 +331,7 @@ public sealed class McpProtocolTests
         }
         var unavailable = await Call("simulate_preview", new { screenId, includeImage = true, events = new[] { new { nodeId, @event = "Click" } } }, true);
         Assert.Equal("Completed", unavailable.GetProperty("simulationStatus").GetString());
+        Assert.Equal("Completed", unavailable.GetProperty("status").GetString());
         Assert.Equal(target, unavailable.GetProperty("activeScreenId").GetGuid());
         Assert.Equal("Failed", unavailable.GetProperty("render").GetProperty("status").GetString());
         Assert.Equal("RENDER_UNAVAILABLE", unavailable.GetProperty("render").GetProperty("code").GetString());

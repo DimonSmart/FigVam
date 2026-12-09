@@ -81,6 +81,7 @@ public static class McpServiceRegistration
                 return result;
             }))
             .WithTools<McpReadTools>()
+            .WithTools<McpDataReadTools>()
             .WithTools<McpAssetTools>()
             .WithTools<McpRenderTools>()
             .WithTools<McpPreviewTools>()
