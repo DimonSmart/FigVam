@@ -15,6 +15,19 @@ public sealed record NodeKindDefinition(string Kind, NodeSemanticRole SemanticRo
 
 public sealed class VisualNodeProfile : INodeProfile
 {
+    // Null is used by portable consumers without an installed renderer. Persisted
+    // names remain syntactically valid; membership is checked on new mutations.
+    public VisualNodeProfile(IEnumerable<string>? iconNames = null)
+    {
+        IconNames = iconNames?.ToFrozenSet(StringComparer.Ordinal);
+    }
+
+    public IReadOnlySet<string>? IconNames { get; }
+
+    public bool IsUnknownIcon(string kind, string property, NodePropertyValue? value) =>
+        kind == "Icon" && property == "iconName" && value is NodeStringValue name &&
+        IconNames is not null && !IconNames.Contains(name.Value);
+
     private static readonly FrozenDictionary<Type, string> Actions = new Dictionary<Type, string>
     {
         [typeof(Navigate)] = "navigate",

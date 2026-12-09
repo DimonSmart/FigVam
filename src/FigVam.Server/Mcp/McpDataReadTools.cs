@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using FigVam.Application.Documents;
 using FigVam.Domain.Preview;
+using FigVam.Domain.Documents;
 using FigVam.Domain.Components;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -12,10 +13,22 @@ namespace FigVam.Server.Mcp;
 [McpServerToolType]
 public sealed class McpDataReadTools(IHttpContextAccessor accessor, IDocumentDatasetQueries datasets,
     IDocumentRepeaterQueries repeaters, IDocumentComponentQueries components, IScenarioCapabilitiesQuery capabilities,
-    IDocumentStateReader reader, IDocumentAuthorization authorization)
+    IDocumentStateReader reader, IDocumentAuthorization authorization, INodeProfile profile)
 {
     private McpDocumentGrant Grant => (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
     private DocumentActor Actor => new(Grant.UserId);
+
+    [McpServerTool(Name = "list_icons", ReadOnly = true), Description("Search and page through the exact installed Lucide icon names accepted by the editor and MCP.")]
+    public CallToolResult ListIcons(string? search = null, int offset = 0, int limit = 50)
+    {
+        if (offset < 0 || limit is < 1 or > 100 || search?.Length > 100)
+            return McpReadTools.Result("INVALID_QUERY", null);
+        if (profile is not VisualNodeProfile { IconNames: { } names })
+            return McpReadTools.Result("ICON_CATALOG_UNAVAILABLE", null);
+        var matches = names.Where(n => search is null || n.Contains(search, StringComparison.OrdinalIgnoreCase))
+            .Order(StringComparer.Ordinal).ToArray();
+        return McpReadTools.Result("OK", new { offset, limit, total = matches.Length, items = matches.Skip(offset).Take(limit).ToArray() });
+    }
 
     [McpServerTool(Name = "get_scenario_capabilities", ReadOnly = true), Description("Read contextually valid Preview events and actions for candidate targets at a revision. Prefix uses the same PreviewAction contract as create_scenario.")]
     public async Task<CallToolResult> GetScenarioCapabilities(long revision, Guid nodeId,

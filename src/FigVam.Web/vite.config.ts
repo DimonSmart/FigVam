@@ -7,11 +7,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 // depend on React or dynamically load remote icon data.
 function lucideCatalog(): Plugin {
   const id = 'virtual:figvam-lucide';
-  return {
-    name: 'figvam-lucide-catalog',
-    resolveId(source) { return source === id ? '\0' + id : undefined; },
-    load(source) {
-      if (source !== '\0' + id) return;
+  let cached: Record<string, string> | undefined;
+  function getCatalog(): Record<string, string> {
+      if (cached) return cached;
       const catalog: Record<string, string> = {};
       for (const Icon of Object.values(icons)) {
         const svg = renderToStaticMarkup(createElement(Icon, { width: '100%', height: '100%' }));
@@ -19,7 +17,17 @@ function lucideCatalog(): Plugin {
         const name = names.find(value => /^lucide-[a-z0-9-]+$/.test(value) && value !== "lucide-icon")?.slice(7);
         if (name) catalog[name] = svg;
       }
-      return 'export default ' + JSON.stringify(catalog);
+      return cached = catalog;
+  }
+  return {
+    name: 'figvam-lucide-catalog',
+    resolveId(source) { return source === id ? '\0' + id : undefined; },
+    load(source) {
+      if (source !== '\0' + id) return;
+      return 'export default ' + JSON.stringify(getCatalog());
+    },
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'lucide-icon-names.json', source: JSON.stringify(Object.keys(getCatalog()).sort()) });
     }
   };
 }

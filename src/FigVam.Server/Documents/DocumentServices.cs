@@ -12,7 +12,11 @@ public static class DocumentServices
         if (string.IsNullOrWhiteSpace(directory))
             throw new InvalidOperationException("Storage:Directory is required.");
         var fullPath = Path.GetFullPath(directory, builder.Environment.ContentRootPath);
-        var profile = new VisualNodeProfile();
+        var catalogPath = Path.Combine(AppContext.BaseDirectory, "wwwroot", "lucide-icon-names.json");
+        var names = System.Text.Json.JsonSerializer.Deserialize<string[]>(File.ReadAllText(catalogPath));
+        if (names is not { Length: > 0 } || !names.Contains("circle", StringComparer.Ordinal))
+            throw new InvalidOperationException("The generated Lucide catalog is missing or invalid.");
+        var profile = new VisualNodeProfile(names);
         var journal = new SqliteDocumentJournal(fullPath, profile);
         builder.Services.AddSingleton<INodeProfile>(profile);
         builder.Services.AddSingleton(journal);
