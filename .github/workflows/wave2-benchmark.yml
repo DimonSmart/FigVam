@@ -1,0 +1,78 @@
+name: Wave 2 preview benchmark
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - wave-2-universal-control-templates
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wave2-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Configure npm 11
+        run: npm install --global npm@11
+      - name: Run identical workloads on baseline and candidate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $baseline = 'd60c8dd386c3a6ce39113e7010598bfdc7c6a5b3'
+          $candidate = (git rev-parse HEAD).Trim()
+          $root = (Get-Location).Path
+          $old = Join-Path $env:RUNNER_TEMP 'wave2-baseline'
+          $results = Join-Path $root 'wave2-benchmark-results'
+          New-Item -ItemType Directory -Force $results | Out-Null
+          git worktree add --detach $old $baseline
+          $test = 'tests/FigVam.Server.Tests/PreviewInteractionBenchmark.cs'
+          $project = 'tests/FigVam.Server.Tests/FigVam.Server.Tests.csproj'
+          Copy-Item (Join-Path $root $test) (Join-Path $old $test) -Force
+          $env:FIGVAM_PREVIEW_BENCHMARK = '1'
+          foreach ($case in @(@{Name='baseline';Root=$old},@{Name='candidate';Root=$root})) {
+            Push-Location $case.Root
+            try {
+              dotnet restore FigVam.sln --locked-mode
+              dotnet build $project --no-restore -c Release
+              foreach ($workload in @('original','many-controls')) {
+                $env:FIGVAM_PREVIEW_BENCHMARK_MANY = if ($workload -eq 'many-controls') {'1'} else {'0'}
+                $env:FIGVAM_PREVIEW_BENCHMARK_OUTPUT = Join-Path $results ($case.Name + '-' + $workload + '.json')
+                dotnet test $project --no-build -c Release --filter FullyQualifiedName~PreviewInteractionBenchmark --logger 'console;verbosity=detailed'
+                if (!(Test-Path $env:FIGVAM_PREVIEW_BENCHMARK_OUTPUT)) { throw 'Benchmark produced no JSON' }
+              }
+            } finally { Pop-Location }
+          }
+          $lines = @('# Wave 2 benchmark', '', "Baseline: $baseline", "Candidate: $candidate", '', 'Windows runner; Release; identical fixture and incremental path. Latencies in milliseconds.', '', '| Workload | Actions | Baseline p50 | Candidate p50 | Baseline p95 | Candidate p95 | p95 ratio |', '|---|---:|---:|---:|---:|---:|---:|')
+          foreach ($workload in @('original','many-controls')) {
+            $before = Get-Content (Join-Path $results ('baseline-' + $workload + '.json')) -Raw | ConvertFrom-Json
+            $after = Get-Content (Join-Path $results ('candidate-' + $workload + '.json')) -Raw | ConvertFrom-Json
+            foreach ($point in $after.report) {
+              $b = $before.report | Where-Object count -eq $point.count
+              $ratio = if ($b.p95Ms -gt 0) { $point.p95Ms / $b.p95Ms } else { 0 }
+              $lines += '| {0} | {1} | {2:F3} | {3:F3} | {4:F3} | {5:F3} | {6:F2} |' -f $workload,$point.count,$b.medianMs,$point.medianMs,$b.p95Ms,$point.p95Ms,$ratio
+            }
+          }
+          $lines | Set-Content (Join-Path $results 'comparison.md')
+          $lines | Add-Content $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wave2-preview-benchmark
+          path: wave2-benchmark-results/
+          retention-days: 14

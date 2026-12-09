@@ -57,19 +57,26 @@ export async function createBasicControlsGallery(url,bearer,fetcher=fetch){
     return screenId;
   }
   async function template(kind,style,index){
-    const second=style===1,vertical=kind==='Slider'&&second;
+    const second=style!==0,third=style===2,vertical=kind==='Slider'&&second;
     const w=vertical?100:kind==='Switch'?240:kind==='TextInput'?320:280;
     const h=vertical?160:kind==='TextInput'?76:kind==='ProgressBar'?54:kind==='Slider'?60:second?52:40;
-    const root=await add(libraryScreen,'Frame',kind+(second?' / alternate':' / compact'),{...geom(20+style*480,20+index*280,w,h),layout:e('Free')});
+    const root=await add(libraryScreen,'Frame',kind+(third?' / segmented':second?' / alternate':' / compact'),{...geom(20+style*320,20+index*280,w,h),layout:e('Free')});
     const roles={},bindings=[],variants=[],geometryBindings=[],textBindings=[],slots=[];
     let omitEmptyLabel=false;
     const bind=(nodeId,property,name,type,defaultValue,context,tokenType)=>bindings.push({nodeId,property,name,type,defaultValue,context,tokenType});
     if(['Checkbox','RadioButton','Switch'].includes(kind)){
       roles[root]='ClickSurface';
       const radio=kind==='RadioButton',sw=kind==='Switch';
-      const cy=Math.floor(h/2),diameter=second?28:20;
+      const cy=Math.floor(h/2),diameter=third?16:second?28:20;
       const frame=await box(root,sw?'Track':'Indicator',12,cy-diameter/2,sw?54:diameter,diameter,muted,sw?diameter/2:radio?diameter/2:second?8:3,{borderColor:token(outline),borderWidth:n(1)});
       roles[frame]=sw?'Track':'Indicator';
+      if(third&&radio){
+        // Segment the entire click surface, not only its selection marker.
+        bind(root,'cornerRadius','Segment radius',3,number(18));
+        bind(root,'borderColor','Segment outline',4,ct(outline),null,0);
+        bind(root,'borderWidth','Segment border',3,number(1));
+        variants.push([8,3,'Selected',{'Segment outline':ct(accent),'Segment border':number(3)}]);
+      }
       if(sw){
         const thumb=await ellipse(root,'Thumb',15,cy-diameter/2+3,diameter-6,diameter-6,white);roles[thumb]='Thumb';
         bind(thumb,'x','Thumb position',3,number(15));
@@ -92,7 +99,7 @@ export async function createBasicControlsGallery(url,bearer,fetcher=fetch){
       variants.push([1,1,'Hover',{'Surface':ct(hover)}],[4,4,'Focused',{'Surface':ct(hover)}],[32,4,'Invalid',{'Surface':ct(hover)}]);
     }else if(kind==='TextInput'){
       roles[root]='FieldContainer';
-      const title=await label(root,'Floating label','Field',12,0,w-24,20,{fontSize:n(second?15:13)});roles[title]='Label';
+      const title=await label(root,'Floating label','Field',12,5,w-24,20,{fontSize:n(second?15:13)});roles[title]='Label';
       const prefix=await add(root,'Frame','Prefix slot',{...geom(0,24,32,40),layout:e('Free')});slots.push(['Prefix',prefix]);
       const editor=await add(root,'TextInput','Native editor',{...geom(32,24,w-100,40),fontSize:n(15),backgroundColor:token(field),textColor:token(ink),borderColor:token(outline),borderWidth:n(1),cornerRadius:n(second?18:4)});roles[editor]='InputEditor';
       const suffix=await add(root,'Frame','Suffix slot',{...geom(w-68,24,28,40),layout:e('Free')});slots.push(['Suffix',suffix]);
@@ -100,9 +107,10 @@ export async function createBasicControlsGallery(url,bearer,fetcher=fetch){
       await label(clear,'Clear glyph','×',0,3,30,24,{textAlignment:e('Center'),fontSize:n(19)});
       bind(editor,'borderColor','Border',4,ct(outline),null,0);
       bind(title,'fontSize','Label size',3,number(second?15:13));
-      variants.push([4,4,'Focused',{'Border':ct(accent),'Label size':number(12)}],
-        [128,4,'Has value',{'Label size':number(12)}],
-        [132,4,'Focused with value',{'Border':ct(accent),'Label size':number(12)}],
+      bind(title,'y','Label position',3,number(5));
+      variants.push([4,4,'Focused',{'Border':ct(accent),'Label size':number(12),'Label position':number(0)}],
+        [128,4,'Has value',{'Label size':number(12),'Label position':number(0)}],
+        [132,4,'Focused with value',{'Border':ct(accent),'Label size':number(12),'Label position':number(0)}],
         [32,4,'Invalid',{'Border':ct(danger)}]);
       bind(root,'opacity','Opacity',3,number(1));variants.push([16,2,'Disabled',{'Opacity':number(.45)}]);
     }else{
@@ -124,7 +132,7 @@ export async function createBasicControlsGallery(url,bearer,fetcher=fetch){
       roles[value]='ValueLabel';textBindings.push({contextField:'NormalizedValue',targetNodeId:value,format:1});
     }
     const definitionId=randomUUID();
-    await command('add-component-definition',{componentId:definitionId,rootNodeId:root,name:kind+(second?' Alternate':' Compact'),description:'Editable ordinary component'});
+    await command('add-component-definition',{componentId:definitionId,rootNodeId:root,name:kind+(third?' Segmented':second?' Alternate':' Compact'),description:'Editable ordinary component'});
     const contextBindings={},parameterIds={};
     for(const {nodeId,property,name,type,defaultValue,context,tokenType} of bindings){
       const parameterId=randomUUID();parameterIds[name]=parameterId;
@@ -148,10 +156,11 @@ export async function createBasicControlsGallery(url,bearer,fetcher=fetch){
   }
   for(const [index,kind] of kinds.entries()){
     templates[kind]=[await template(kind,0,index),await template(kind,1,index)];
+    if(kind==='RadioButton'||kind==='Switch')templates[kind].push(await template(kind,2,index));
     const id=screens[kind]=await screen(kind+' Gallery');instances[kind]=[];
-    for(const style of [0,1]){
-      const x=32+style*480;
-      await label(id,'Style title',style?'Alternate / large':'Compact',x,78,420,30,{fontSize:n(19),fontWeight:e('Bold')});
+    for(const style of templates[kind].keys()){
+      const x=32+style*(templates[kind].length===3?320:480);
+      await label(id,'Style title',style===2?(kind==='RadioButton'?'Segmented':'Compact track'):style?'Alternate / large':'Compact',x,78,templates[kind].length===3?300:420,30,{fontSize:n(19),fontWeight:e('Bold')});
       for(let state=0;state<3;state++){
         const props=kind==='Checkbox'?{text:t(state===2?'Mixed':'Option '+(state+1)),allowIndeterminate:b(true),checked:b(state===1),indeterminate:b(state===2)}:
           kind==='RadioButton'?{text:t('Choice '+(state+1)),group:t('gallery-'+style),checked:b(state===0)}:
@@ -162,10 +171,15 @@ export async function createBasicControlsGallery(url,bearer,fetcher=fetch){
         const posY=kind==='Slider'&&style?120+state*178:120+state*108;
         instances[kind].push(await instance(id,kind,style,kind+' '+style+' '+state,x,posY,props));
       }
+      if(kind==='TextInput'){
+        const multi=await instance(id,kind,style,'Multiline',x,444,{multiline:b(true),value:t('First line\nSecond line')});
+        instances[kind].push(multi);
+        if(style===0)await label(multi,'Suffix','*',0,6,24,24,{controlSlot:t('Suffix')});
+      }
       if(kind!=='ProgressBar'&&!(kind==='Slider'&&style)){
         const disabled=kind==='Slider'?{value:n(25),enabled:b(false)}:
           kind==='TextInput'?{value:t('Read only'),enabled:b(false)}:{text:t('Disabled'),enabled:b(false)};
-        instances[kind].push(await instance(id,kind,style,'Disabled',x,462,disabled));
+        instances[kind].push(await instance(id,kind,style,'Disabled',x,kind==='TextInput'?550:462,disabled));
       }
     }
   }
