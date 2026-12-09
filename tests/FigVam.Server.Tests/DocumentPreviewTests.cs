@@ -169,6 +169,40 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task PasswordValuesAreInternalEvenAfterVariantChangeAndReplaySerialization()
+    {
+        var screen = Guid.NewGuid(); var input = Guid.NewGuid(); var variant = Guid.NewGuid();
+        var plain = Guid.NewGuid(); var trigger = Guid.NewGuid();
+        var document = new DocumentStructure(Guid.NewGuid(), [], [new(screen, [], new(800, 600))], []);
+        document = DocumentStructureEditor.AddNode(document, screen, input, "TextInput");
+        document = DocumentStructureEditor.AddNode(document, screen, plain, "TextInput");
+        document = DocumentStructureEditor.AddNode(document, screen, trigger, "Button");
+        const string secret = "Distinct-preview-secret-61209";
+        document = document with
+        {
+            Screens = document.Screens.Select(s => s with
+            {
+                Variants = [new(variant, "Password", [new(input, "inputType", new NodeEnumValue("Password"))])]
+            }).ToArray(),
+            Scenarios = [new(Guid.NewGuid(), screen, trigger, PreviewEvent.Click, [new SetDemoValue(input, secret)])]
+        };
+        var selection = new PreviewSelection(screen, variant, null, TokenTheme.Light, new(800, 600));
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(document), new VisualNodeProfile(), new NoRemoteReader());
+        var preview = (await factory.CreateAsync(document.Id, 7, selection, new("viewer"))).Preview!;
+        var session = preview.Session.WithInput(input, secret).WithInput(plain, "public");
+        Assert.Equal(secret, session.Values[input]);
+        Assert.Equal(new string('•', secret.Length), session.PublicValues[input]);
+        Assert.Equal("public", session.PublicValues[plain]);
+        Assert.Contains(input, session.RedactedValueIds);
+        var switched = session.Select(selection with { VariantId = null });
+        Assert.DoesNotContain(secret, JsonSerializer.Serialize(switched));
+        Assert.DoesNotContain(secret, JsonSerializer.Serialize(preview with { Session = switched }));
+        var replay = await factory.ReplayAsync(document.Id, 7, selection, [new(trigger, PreviewEvent.Click)], new("viewer"));
+        Assert.Equal(secret, replay.Preview!.Session.Values[input]);
+        Assert.DoesNotContain(secret, JsonSerializer.Serialize(replay.Preview));
+    }
+
+    [Fact]
     public async Task IncrementalStoreRejectsStaleAndForeignOperationsAndReplaysConfirmedRetry()
     {
         var f = new Fixture();

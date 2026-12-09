@@ -92,6 +92,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
 
         bool Password(Guid id)
         {
+            if (session.IsSensitiveTextInput(id)) return true;
             if (session.IsTabControl(id) || session.TypedValues.GetValueOrDefault(id) is PreviewNumberValue) return false;
             // Derived input types may be overridden by component parameters.
             if (session.SourceNodeId(id) != id || !nodes.TryGetValue(id, out var node)) return true;

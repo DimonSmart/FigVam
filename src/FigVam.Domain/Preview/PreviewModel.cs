@@ -149,6 +149,8 @@ public sealed record PreviewDefinition(IReadOnlyList<PreviewScreen> Screens, IRe
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, Guid> SourceNodeIds { get; init; } = new Dictionary<Guid, Guid>();
     [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlySet<Guid> SensitiveTextInputs { get; init; } = new HashSet<Guid>();
+    [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, Guid?> TabDefaults { get; init; } =
         new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, Guid?>(new Dictionary<Guid, Guid?>());
     [System.Text.Json.Serialization.JsonIgnore]
@@ -245,8 +247,16 @@ public sealed class PreviewSession
     public PreviewSelection Selection => current.Selection;
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, PreviewDemoValue?> TypedValues => current.Values;
+    [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, string?> Values => new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, string?>(
         current.Values.ToDictionary(pair => pair.Key, pair => PreviewDemoValues.Serialize(pair.Value)));
+    // A revision-pinned prototype session is not an authoring API. Never serialize
+    // raw values of controls that can display as passwords in any effective variant.
+    [System.Text.Json.Serialization.JsonPropertyName("values")]
+    public IReadOnlyDictionary<Guid, string?> PublicValues => Values.ToDictionary(p => p.Key,
+        p => IsSensitiveTextInput(p.Key) && p.Value is not null ? new string('•', p.Value.Length) : p.Value);
+    public IReadOnlyList<Guid> RedactedValueIds => current.Values.Keys.Where(IsSensitiveTextInput).ToArray();
+    public bool IsSensitiveTextInput(Guid id) => definition.SensitiveTextInputs.Contains(id);
     public IReadOnlyList<Guid> Overlays => current.Overlays;
     public bool CanGoBack => history.Count > 0;
     public IReadOnlyDictionary<string, double> SplitRatios => current.SplitRatios;
@@ -284,7 +294,10 @@ public sealed class PreviewSession
     }
 
     public PreviewSession WithRevisionDefinition(PreviewSession replacement) =>
-        new(replacement.definition, initial, current, history);
+        new(replacement.definition with
+        {
+            SensitiveTextInputs = definition.SensitiveTextInputs.Concat(replacement.definition.SensitiveTextInputs).ToHashSet()
+        }, initial, current, history);
 
     private static string SplitPrefix(Guid screen, Guid? variant) => $"split:{screen:D}:{(variant?.ToString("D") ?? "base")}:";
     public IReadOnlyDictionary<Guid, double> SplitRatiosFor(Guid screen, Guid? variant)
@@ -323,6 +336,7 @@ public sealed class PreviewSession
             TabAncestors = definition.TabAncestors.ToDictionary(p => p.Key, p => (IReadOnlyList<TabContentAncestor>)p.Value.ToArray()),
             TabAliases = definition.TabAliases.ToDictionary(p => p.Key, p => (IReadOnlyDictionary<Guid, Guid>)new Dictionary<Guid, Guid>(p.Value)),
             SourceNodeIds = new Dictionary<Guid, Guid>(definition.SourceNodeIds),
+            SensitiveTextInputs = definition.SensitiveTextInputs.ToHashSet(),
             ValueKinds = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueKind>(
                 new Dictionary<Guid, PreviewValueKind>(definition.ValueKinds)),
             ValueConstraints = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueConstraint>(

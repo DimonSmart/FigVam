@@ -15253,6 +15253,7 @@ export interface components {
         PreviewSession: {
             canGoBack?: boolean;
             overlays?: null | string[];
+            redactedValueIds?: null | string[];
             selection?: components["schemas"]["PreviewSelection"];
             splitRatios?: null | {
                 [key: string]: number | string;
