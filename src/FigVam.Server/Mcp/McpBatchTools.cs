@@ -838,7 +838,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         };
         foreach (var field in binding.ReferenceFields) properties[field] = Options.GetJsonSchemaAsNode(typeof(Guid));
         foreach (var field in new[] { "message", "property", "propertyPath", "expected", "actual" })
-            properties[field] = Options.GetJsonSchemaAsNode(typeof(string?));
+            properties[field] = Options.GetJsonSchemaAsNode(typeof(string));
         return new JsonObject { ["type"] = "object", ["properties"] = properties, ["required"] = new JsonArray("status") };
     }
 
