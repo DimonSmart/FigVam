@@ -1,6 +1,8 @@
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Json.Schema;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -54,8 +56,25 @@ public sealed class McpWaveOneStorefrontTests
         static object Number(double value) => new { valueType = "number", value };
         static object Bool(bool value) => new { valueType = "bool", value };
         static object Asset(Guid assetId) => new { valueType = "asset", assetId };
-        async Task<JsonElement> Batch(params object[] operations) =>
-            await Call("execute_batch", new { expectedRevision = await Revision(), operations });
+        var resultSchemas = new Dictionary<string, JsonSchema>();
+        async Task<JsonElement> Batch(params object[] operations)
+        {
+            var result = await Call("execute_batch", new { expectedRevision = await Revision(), operations });
+            var steps = result.GetProperty("results");
+            Assert.Equal(operations.Length, steps.GetArrayLength());
+            for (var i = 0; i < operations.Length; i++)
+            {
+                var command = JsonSerializer.SerializeToElement(operations[i]).GetProperty("command").GetString()!;
+                if (!resultSchemas.TryGetValue(command, out var validator))
+                {
+                    var schema = (await Call("get_command_schema", new { command })).GetProperty("batchResultSchema");
+                    validator = JsonSchema.Build(schema, new BuildOptions { SchemaRegistry = new SchemaRegistry() });
+                    resultSchemas.Add(command, validator);
+                }
+                Assert.True(validator.EvaluateNode(JsonNode.Parse(steps[i].GetRawText())!).IsValid, command);
+            }
+            return result;
+        }
 
         var pageId = (await Call("create_page", new { name = "Shop" })).GetProperty("pageId").GetGuid();
         var screenId = await Screen(pageId, "Products");

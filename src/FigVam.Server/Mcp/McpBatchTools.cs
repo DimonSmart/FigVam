@@ -982,7 +982,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                 resolved = Resolve(operation.Arguments, prior, "$") as JsonObject
                     ?? throw new JsonException("Expected an arguments object.");
                 if (resolved.ContainsKey("commandId") || resolved.ContainsKey("expectedRevision"))
-                    {
+                {
                     var forbidden = resolved.ContainsKey("commandId") ? "commandId" : "expectedRevision";
                     return Fail("INVALID_BATCH", "Nested commandId and expectedRevision are not allowed.",
                         "arguments." + forbidden, expected: "Batch envelope only", actual: "Nested argument");

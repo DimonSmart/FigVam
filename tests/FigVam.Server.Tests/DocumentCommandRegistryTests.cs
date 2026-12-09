@@ -1,4 +1,8 @@
 using System.Reflection;
+using System.Text.Json;
+using ModelContextProtocol.Server;
+using FigVam.Domain.Preview;
+using FigVam.Domain.Tokens;
 using FigVam.Application.Documents;
 using FigVam.Domain.Documents;
 using FigVam.Server.Mcp;
@@ -41,6 +45,51 @@ public sealed class DocumentCommandRegistryTests
             var schema = result.StructuredContent!.Value.GetProperty("batchInputSchema");
             Assert.False(schema.GetProperty("properties").TryGetProperty("commandId", out _));
             Assert.False(schema.GetProperty("properties").TryGetProperty("expectedRevision", out _));
+        }
+    }
+
+    [Fact]
+    public void StandaloneDiscoveryMatchesEveryPublishedMutationSignature()
+    {
+        var tools = new McpBatchTools(null!, null!, null!);
+        var methods = new[] { typeof(McpWriteTools), typeof(McpGroupTools), typeof(McpAssetTools) }
+            .SelectMany(t => t.GetMethods(BindingFlags.Instance | BindingFlags.Public))
+            .Select(m => (Method: m, Tool: m.GetCustomAttribute<McpServerToolAttribute>()))
+            .Where(item => item.Tool is not null && item.Tool.Name is not ("list_assets" or "get_asset_info"))
+            .ToDictionary(item => item.Tool!.Name!, item => item.Method);
+        var commands = tools.ListCommands(limit: 100).StructuredContent!.Value.GetProperty("items").EnumerateArray()
+            .Where(item => item.GetProperty("supportsStandalone").GetBoolean())
+            .Select(item => item.GetProperty("name").GetString()!).ToArray();
+        Assert.Equal(methods.Keys.Order(StringComparer.Ordinal), commands.Order(StringComparer.Ordinal));
+        foreach (var command in commands)
+        {
+            var parameters = methods[command].GetParameters().Where(p => p.ParameterType != typeof(CancellationToken)).ToArray();
+            var schema = tools.GetCommandSchema(command).StructuredContent!.Value.GetProperty("standaloneInputSchema");
+            Assert.Equal(parameters.Select(p => p.Name).Order(StringComparer.Ordinal),
+                schema.GetProperty("properties").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+            Assert.Equal(parameters.Where(p => !p.HasDefaultValue).Select(p => p.Name).Order(StringComparer.Ordinal),
+                schema.GetProperty("required").EnumerateArray().Select(p => p.GetString()).Order(StringComparer.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void DiscoveryPublishesExactNamedEnumsAndBatchResultReferences()
+    {
+        var tools = new McpBatchTools(null!, null!, null!);
+        JsonElement Schema(string command) => tools.GetCommandSchema(command).StructuredContent!.Value;
+        Assert.Equal(Enum.GetNames<PreviewEvent>(), Schema("create_scenario").GetProperty("batchInputSchema")
+            .GetProperty("properties").GetProperty("event").GetProperty("enum").EnumerateArray().Select(v => v.GetString()));
+        Assert.Equal(Enum.GetNames<TokenType>(), Schema("create_token").GetProperty("batchInputSchema")
+            .GetProperty("properties").GetProperty("type").GetProperty("enum").EnumerateArray().Select(v => v.GetString()));
+        foreach (var command in McpBatchTools.SupportedCommands)
+        {
+            var result = Schema(command);
+            var fields = result.GetProperty("referenceFields").EnumerateArray().Select(f => f.GetString()!).ToArray();
+            var stepSchema = result.GetProperty("batchResultSchema");
+            Assert.Equal(new[] { "id", "status" }.Concat(fields).Order(StringComparer.Ordinal),
+                stepSchema.GetProperty("required").EnumerateArray().Select(f => f.GetString()).Order(StringComparer.Ordinal));
+            Assert.False(stepSchema.GetProperty("additionalProperties").GetBoolean());
+            Assert.Equal(fields.Length + 2, stepSchema.GetProperty("properties").EnumerateObject().Count());
         }
     }
 

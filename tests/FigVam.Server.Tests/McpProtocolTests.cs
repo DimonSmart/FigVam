@@ -89,6 +89,39 @@ public sealed class McpProtocolTests
         Assert.NotEmpty(failed.GetProperty("actual").GetString()!);
         Assert.Equal(batchRevision + 1, (await Call("get_document")).GetProperty("revision").GetInt64());
         Assert.DoesNotContain((await Call("list_pages")).GetProperty("items").EnumerateArray(), p => p.GetProperty("name").GetString() == "Not committed");
+        async Task<JsonElement> InvalidArguments(string command, object arguments, string path, string expected, string actual, string code = "INVALID_BATCH_ARGUMENTS")
+        {
+            var retryId = Guid.NewGuid();
+            var args = new { commandId = retryId, expectedRevision = batchRevision + 1,
+                operations = new[] { new { id = "invalid", command, arguments } } };
+            var rejection = await Call("execute_batch", args, true);
+            Assert.Equal(code, rejection.GetProperty("code").GetString());
+            Assert.Equal(path, rejection.GetProperty("propertyPath").GetString());
+            Assert.Equal(expected, rejection.GetProperty("expected").GetString());
+            Assert.Equal(actual, rejection.GetProperty("actual").GetString());
+            Assert.Equal(rejection.GetRawText(), (await Call("execute_batch", args, true)).GetRawText());
+            return rejection;
+        }
+        await InvalidArguments("create_screen", new { pageId = Guid.NewGuid(), width = "not-a-number", height = 100 },
+            "arguments.width", "Number", "String");
+        await InvalidArguments("create_screen", new { width = 100, height = 100 },
+            "arguments.pageId", "GUID", "Missing");
+        await InvalidArguments("create_screen", new { pageId = "not-a-guid", width = 100, height = 100 },
+            "arguments.pageId", "GUID", "Invalid GUID format");
+        await InvalidArguments("create_page", new { typo = true }, "arguments.typo", "A declared property", "Unknown property");
+        await InvalidArguments("set_component_slot_content", new { nodeId = batchNode, slotId = Guid.NewGuid(), contentNodeIds = new[] { "bad" } },
+            "arguments.contentNodeIds[0]", "GUID", "Invalid GUID format");
+        await InvalidArguments("create_screen", new { pageId = new Dictionary<string, object> { ["$ref"] = 42 }, width = 100, height = 100 },
+            "arguments.pageId", "Single-property object with a string $ref", "Number");
+        var badField = await Call("execute_batch", new { expectedRevision = batchRevision + 1, operations = new object[]
+        {
+            new { id = "page", command = "create_page", arguments = new { name = "Temporary" } },
+            new { id = "bad", command = "create_screen", arguments = new { pageId = new Dictionary<string, string> { ["$ref"] = "page.nodeId" }, width = 100, height = 100 } }
+        } }, true);
+        Assert.Equal("pageId", badField.GetProperty("expected").GetString());
+        Assert.Equal("Undeclared result field", badField.GetProperty("actual").GetString());
+        Assert.Equal(batchRevision + 1, (await Call("get_document")).GetProperty("revision").GetInt64());
+
         doc = await Call("get_document");
         var commandId = Guid.NewGuid();
         var page = await Call("create_page", new { commandId, name = "Login Prototype" });
@@ -230,7 +263,7 @@ public sealed class McpProtocolTests
         var variantBatch = await Call("execute_batch", new { expectedRevision = variantRevision, operations = new object[]
         {
             new { id = "variant", command = "create_screen_variant", arguments = new { screenId, variantId, name = "Visual editing" } },
-            new { id = "size", command = "set_screen_variant_properties", arguments = new { screenId, variantId, nodeId, properties = new { width = 180, height = 60 } } },
+            new { id = "size", command = "set_screen_variant_properties", arguments = new { screenId, variantId = new Dictionary<string,string> { ["$ref"] = "variant.variantId" }, nodeId, properties = new { width = 180, height = 60 } } },
             new { id = "reset", command = "remove_screen_variant_override", arguments = new { screenId, variantId, nodeId, property = "height" } }
         } });
         Assert.Equal(variantRevision + 1, variantBatch.GetProperty("revision").GetInt64());
