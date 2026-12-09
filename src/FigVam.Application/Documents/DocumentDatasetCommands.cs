@@ -33,7 +33,7 @@ internal sealed partial class DocumentCommandOperations
     {
         ArgumentNullException.ThrowIfNull(actor);
         CommandResult Result(string code, long? revision = null) => new(documentId, commandId, code, revision, actor.Id, null,
-            DateTimeOffset.UtcNow, AffectedIds: code == "ACCEPTED" ? [datasetId] : null);
+            DateTimeOffset.UtcNow, AffectedIds: code == "ACCEPTED" ? [datasetId] : null) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, documentId, ct)) return Result("FORBIDDEN");
         if (documentId == Guid.Empty || commandId == Guid.Empty || datasetId == Guid.Empty) return Result("INVALID_ID");
         return await execution.ExecuteAsync(documentId, commandId, (state, _, _) =>
@@ -67,7 +67,7 @@ internal sealed partial class DocumentCommandOperations
     public async Task<CommandResult> HandleAsync(DeleteDatasetCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
     {
         CommandResult Result(string code, long? revision = null) => new(command.DocumentId, command.CommandId, code, revision, actor.Id, null,
-            DateTimeOffset.UtcNow, AffectedIds: code == "ACCEPTED" ? [command.DatasetId] : null);
+            DateTimeOffset.UtcNow, AffectedIds: code == "ACCEPTED" ? [command.DatasetId] : null) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.DatasetId == Guid.Empty) return Result("INVALID_ID");
         return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>

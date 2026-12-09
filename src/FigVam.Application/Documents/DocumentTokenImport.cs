@@ -18,7 +18,7 @@ internal sealed partial class DocumentCommandOperations
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(actor);
         CommandResult Result(string code, long? revision = null, IReadOnlyList<Guid>? ids = null, IReadOnlyList<TokenImportDiagnostic>? diagnostics = null) =>
-            new(command.DocumentId, command.CommandId, code, revision, actor.Id, null, DateTimeOffset.UtcNow, AffectedIds: ids, Diagnostics: diagnostics);
+            new(command.DocumentId, command.CommandId, code, revision, actor.Id, null, DateTimeOffset.UtcNow, AffectedIds: ids, Diagnostics: diagnostics) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty) return Result("INVALID_ID");
         return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>

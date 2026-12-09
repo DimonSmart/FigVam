@@ -7,7 +7,7 @@ internal sealed partial class DocumentCommandOperations
     public async Task<CommandResult> HandleAsync(SetNodeRepeaterCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
     {
         CommandResult Result(string code, long? revision = null, string? explanation = null) => new(command.DocumentId, command.CommandId,
-            code, revision, actor.Id, null, DateTimeOffset.UtcNow, NodeId: command.NodeId, Explanation: explanation, Property: "repeater");
+            code, revision, actor.Id, null, DateTimeOffset.UtcNow, NodeId: command.NodeId, Explanation: explanation, Property: "repeater") { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.NodeId == Guid.Empty) return Result("INVALID_ID");
         return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>

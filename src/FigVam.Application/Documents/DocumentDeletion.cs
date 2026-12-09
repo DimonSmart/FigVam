@@ -9,7 +9,7 @@ internal sealed partial class DocumentCommandOperations
         ArgumentNullException.ThrowIfNull(actor);
         CommandResult Result(string code, long? revision = null) => new(command.DocumentId,
             command.CommandId, code, revision, actor.Id, null, DateTimeOffset.UtcNow,
-            AffectedIds: code == "ACCEPTED" ? [command.DocumentId] : null);
+            AffectedIds: code == "ACCEPTED" ? [command.DocumentId] : null) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanDeleteAsync(actor, command.DocumentId, cancellationToken))
             return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty) return Result("INVALID_ID");

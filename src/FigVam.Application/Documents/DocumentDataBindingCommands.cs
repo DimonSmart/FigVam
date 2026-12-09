@@ -13,7 +13,7 @@ internal sealed partial class DocumentCommandOperations
         NodeDataBinding? binding, bool bind, DocumentActor actor, CancellationToken ct)
     {
         CommandResult Result(string code, long? revision = null, string? explanation = null) => new(documentId, commandId, code, revision,
-            actor.Id, null, DateTimeOffset.UtcNow, NodeId: nodeId, Property: property, Explanation: explanation);
+            actor.Id, null, DateTimeOffset.UtcNow, NodeId: nodeId, Property: property, Explanation: explanation) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, documentId, ct)) return Result("FORBIDDEN");
         if (documentId == Guid.Empty || commandId == Guid.Empty || nodeId == Guid.Empty) return Result("INVALID_ID");
         return await execution.ExecuteAsync(documentId, commandId, (state, _, _) =>

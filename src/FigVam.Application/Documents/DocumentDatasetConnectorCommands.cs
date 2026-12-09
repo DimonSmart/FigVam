@@ -21,7 +21,7 @@ internal sealed partial class DocumentCommandOperations
     {
         ArgumentNullException.ThrowIfNull(actor);
         CommandResult Result(string code, long? revision = null) => new(documentId, commandId, code, revision, actor.Id, null,
-            DateTimeOffset.UtcNow, AffectedIds: code == "ACCEPTED" ? [datasetId] : null);
+            DateTimeOffset.UtcNow, AffectedIds: code == "ACCEPTED" ? [datasetId] : null) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, documentId, ct)) return Result("FORBIDDEN");
         if (documentId == Guid.Empty || commandId == Guid.Empty || datasetId == Guid.Empty) return Result("INVALID_ID");
         return await execution.ExecuteAsync(documentId, commandId, (state, _, _) =>

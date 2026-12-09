@@ -26,7 +26,7 @@ internal sealed partial class DocumentCommandOperations
     {
         CommandResult Result(string code, long? revision = null, string? explanation = null) => new(documentId, commandId, code, revision,
             actor.Id, null, DateTimeOffset.UtcNow, ScreenId: screenId, NodeId: nodeId, Explanation: explanation, Property: property,
-            AffectedIds: code == "ACCEPTED" ? new Guid?[] { screenId, variantId, nodeId }.OfType<Guid>().ToArray() : null);
+            AffectedIds: code == "ACCEPTED" ? new Guid?[] { screenId, variantId, nodeId }.OfType<Guid>().ToArray() : null) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id)) return Result("FORBIDDEN");
         if (documentId == Guid.Empty || commandId == Guid.Empty) return Result("INVALID_ID");
         return await execution.ExecuteAsync(documentId, commandId, (state, _, _) =>
