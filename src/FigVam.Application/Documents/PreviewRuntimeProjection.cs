@@ -36,7 +36,7 @@ public sealed class PreviewRuntimeProjection
         var diagnostics = new List<LayoutDiagnostic>();
         var effective = ScreenLayoutPreview.Project(document, screen, variant, selection.DatasetId, profile, [], diagnostics, selection.Theme);
         var projected = PreviewTreeProjection.Expand(effective, screenId, profile, selection.DatasetId, selection.Theme,
-            diagnostics, session.TabSelections(), numericValues: session.NumericValues(), semanticPartStates: partStates, toggleValues: session.ToggleValues());
+            diagnostics, session.TabSelections(), numericValues: session.NumericValues(), semanticPartStates: partStates, toggleValues: session.ToggleValues(), textValues: session.TextInputValues());
         if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
             throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "The active screen exceeds preview expansion limits.");
         return FromProjected(projected, screenId, session);
@@ -86,6 +86,7 @@ public sealed class PreviewRuntimeProjection
         if (!nodes.TryGetValue(id, out var node) || node.TemplateVisual)
             throw new PreviewInteractionException("PREVIEW_NODE_UNAVAILABLE", "The control is not on the active screen or tab.");
         if (requireEnabled && (node.ToggleOwner is { Enabled: false } || node.TogglePart is { Enabled: false } ||
+            node.TextInputOwner is { Enabled: false } || node.TextInputPart is { Enabled: false } ||
             node.Properties.GetValueOrDefault("enabled") is NodeBooleanValue { Value: false } ||
             nodes.Values.Any(n => n.NumericPart is { } p && p.ControlId == id && !p.ControlEnabled)))
             throw new PreviewInteractionException("PREVIEW_CONTROL_DISABLED", "The control is disabled.");
@@ -97,7 +98,7 @@ public sealed class PreviewRuntimeProjection
         if (!address.TryFlags(out var flags))
             throw new PreviewInteractionException("INVALID_PART_STATE", "Only Default, Hover, Pressed and Focused are supported.");
         var owner = RequireControl(address.NodeId, false);
-        var kind = owner.ToggleOwner?.Kind ?? (owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind);
+        var kind = owner.TextInputOwner is not null ? "TextInput" : owner.ToggleOwner?.Kind ?? (owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind);
         var contract = ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == kind);
         var role = address.Role ?? contract?.PrimaryVisualRole;
         if (role is null)
@@ -124,6 +125,12 @@ public sealed class PreviewRuntimeProjection
             if (part is null)
                 throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "The requested ClickSurface is not present.");
         }
+        else if (role is "InputEditor" or "ClearButton")
+        {
+            if (tabId is not null) throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Only Header accepts tabId.");
+            part = nodes.Values.FirstOrDefault(n => n.TextInputPart is { } p && p.ControlId == id && p.Role == role);
+            if (part is null) throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "The requested text input role is not present.");
+        }
         else if (role == "Header")
         {
             if (owner.TabControl is null)
@@ -148,7 +155,7 @@ public sealed class PreviewRuntimeProjection
 
     public static void RequireAvailable(NodeStructure part)
     {
-        if (part.TogglePart is { Enabled: false })
+        if (part.TogglePart is { Enabled: false } || part.TextInputPart is { Enabled: false })
             throw new PreviewInteractionException("PREVIEW_CONTROL_DISABLED", "The control is disabled.");
         if (part.NumericPart is { Enabled: false } p)
         {
@@ -164,6 +171,8 @@ public sealed class PreviewRuntimeProjection
     public void RequireLegacyAction(Guid id, PreviewEvent @event, Guid? tabId = null)
     {
         var node = RequireControl(id);
+        if ((node.TextInputOwner is not null || node.TextInputPart is not null) && @event is PreviewEvent.Change or PreviewEvent.Submit)
+            RequirePart(id, "InputEditor");
         if (node.NumericTemplateOwner && @event is PreviewEvent.Change or PreviewEvent.Submit)
             RequirePart(id, "ValueEditor");
         if (node.TabControl is not null && @event == PreviewEvent.Change)

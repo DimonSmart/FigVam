@@ -69,11 +69,37 @@ public static class ControlInteractionEngine
         else
         {
             var owner = projection.RequireControl(interaction.NodeId);
-            var kind = owner.ToggleOwner?.Kind ?? (owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind);
+            var kind = owner.TextInputOwner is not null ? "TextInput" : owner.ToggleOwner?.Kind ?? (owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind);
             if (interaction.Event is not ("Click" or "Change" or "Submit" or "ScenarioHover" or "Leave"))
                 throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "The requested event is not supported.");
             var @event = interaction.Event == "ScenarioHover" ? PreviewEvent.Hover : Enum.Parse<PreviewEvent>(interaction.Event);
-            if (kind is "Checkbox" or "RadioButton" or "Switch" &&
+            if (kind == "TextInput" && (interaction.Role is not null || @event is PreviewEvent.Change or PreviewEvent.Submit))
+            {
+                var inputRole = interaction.Role ?? "InputEditor";
+                var part = projection.RequirePart(interaction.NodeId, inputRole, interaction.TabId);
+                var input = part.TextInputPart ?? throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "Text editor part is missing.");
+                resolvedRole = inputRole;
+                if (inputRole == "ClearButton")
+                {
+                    if (@event != PreviewEvent.Click || hasValue)
+                        throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "ClearButton accepts Click without a value.");
+                    @event = PreviewEvent.Change;
+                    hasValue = true;
+                }
+                else if (inputRole != "InputEditor" || @event is not (PreviewEvent.Change or PreviewEvent.Submit))
+                    throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "InputEditor accepts Change or Submit.");
+                var current = session.TypedValues.TryGetValue(interaction.NodeId, out var stored)
+                    ? PreviewDemoValues.Serialize(stored) ?? "" : input.AuthorValue;
+                var value = inputRole == "ClearButton" ? "" : interaction.Value ?? "";
+                if (hasValue && value != current)
+                    next = session.WithInput(interaction.NodeId, value);
+                if (@event == PreviewEvent.Submit || !hasValue || value != current)
+                {
+                    scenarios = next.MatchingScenarios(interaction.NodeId, @event);
+                    next = next.Trigger(interaction.NodeId, @event);
+                }
+            }
+            else if (kind is "Checkbox" or "RadioButton" or "Switch" &&
                 (interaction.Role is null or "ClickSurface") &&
                 (@event == PreviewEvent.Click || @event == PreviewEvent.Change && (hasValue || interaction.Role is not null)))
             {
