@@ -83,6 +83,10 @@ public sealed class McpProtocolTests
         } }, true);
         Assert.True(failed.GetProperty("rolledBack").GetBoolean());
         Assert.Equal(1, failed.GetProperty("operationIndex").GetInt32());
+        Assert.Equal("create_screen", failed.GetProperty("command").GetString());
+        Assert.Equal("arguments.pageId", failed.GetProperty("propertyPath").GetString());
+        Assert.NotEmpty(failed.GetProperty("expected").GetString()!);
+        Assert.NotEmpty(failed.GetProperty("actual").GetString()!);
         Assert.Equal(batchRevision + 1, (await Call("get_document")).GetProperty("revision").GetInt64());
         Assert.DoesNotContain((await Call("list_pages")).GetProperty("items").EnumerateArray(), p => p.GetProperty("name").GetString() == "Not committed");
         doc = await Call("get_document");
@@ -110,6 +114,28 @@ public sealed class McpProtocolTests
         Assert.Equal("Sign in", (await Call("get_screen", new { screenId })).GetProperty("items")[0].GetProperty("name").GetString());
         await Call("rename_screen", new { screenId, name = "Login" });
         await Call("resize_screen", new { screenId, width = 810, height = 610 });
+        var iconCatalog = await Call("list_icons", new { search = "circle", limit = 100 });
+        Assert.Contains(iconCatalog.GetProperty("items").EnumerateArray(), n => n.GetString() == "circle");
+        var icon = await Call("create_node", new { parentId = screenId, kind = "Icon", properties = new { iconName = "circle" } });
+        var iconRevision = icon.GetProperty("revision").GetInt64();
+        var unknownIcon = await Call("set_node_properties", new { nodeId = icon.GetProperty("nodeId").GetGuid(),
+            properties = new { iconName = "not-a-real-lucide-icon" } }, true);
+        Assert.Equal("ICON_NOT_FOUND", unknownIcon.GetProperty("code").GetString());
+        Assert.Equal("iconName", unknownIcon.GetProperty("propertyPath").GetString());
+        Assert.Equal(iconRevision, (await Call("get_document")).GetProperty("revision").GetInt64());
+        var invalidIconBatch = await Call("execute_batch", new { expectedRevision = iconRevision, operations = new[] {
+            new { id = "icon", command = "create_node", arguments = new { parentId = screenId, kind = "Icon", properties = new { iconName = "not-a-real-lucide-icon" } } }
+        } }, true);
+        Assert.Equal("ICON_NOT_FOUND", invalidIconBatch.GetProperty("code").GetString());
+        Assert.True(invalidIconBatch.GetProperty("rolledBack").GetBoolean());
+        var commands = await Call("list_commands", new { limit = 100 });
+        foreach (var item in commands.GetProperty("items").EnumerateArray().Where(x => x.GetProperty("supportsStandalone").GetBoolean()))
+        {
+            var name = item.GetProperty("name").GetString()!;
+            var schema = (await Call("get_command_schema", new { command = name })).GetProperty("standaloneInputSchema");
+            var published = tools.Single(t => t.Name == name).JsonSchema;
+            Assert.True(JsonElement.DeepEquals(schema, published), name);
+        }
         // Discover the exact MCP input shape, then use it to create and edit a real shadow.
         var numericSchema = await Call("get_node_schema", new { kind = "NumericInput" });
         Assert.Contains(numericSchema.GetProperty("controlTemplate").GetProperty("parts").EnumerateArray(),

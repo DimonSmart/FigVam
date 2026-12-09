@@ -27,7 +27,9 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
             AllowOutOfOrderMetadataProperties = true,
             RespectNullableAnnotations = true,
-            Converters = { new JsonStringEnumConverter() }
+            NumberHandling = JsonNumberHandling.Strict,
+            PropertyNameCaseInsensitive = false,
+            Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
         };
         options.MakeReadOnly(populateMissingResolver: true);
         return options;
@@ -116,7 +118,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var name = args.Name;
             return context.Operations.DuplicateScreen(screenId, context.Scope.State.Revision, null, newScreenId, name, ct);
         });
-        Register<AddNodeCommand, CreateNodeArguments>("create_node", "Node", "Create a node with an optional display name and initial properties atomically. Accepts compact or canonical get_node property values, mixed in one request. Use get_node_schema for inputSchema. For a composite Button, create the Button first and add decorative children using its node ID as parentId; Text is the fallback when there are no children. Independently interactive children are rejected.", true, StandaloneRevision.None, ["nodeId"], ["get_node_schema"], static (context, args, ct) =>
+        Register<AddNodeCommand, CreateNodeArguments>("create_node", "Node", "Create a node with an optional display name and initial properties atomically. Accepts compact or canonical get_node property values, mixed in one request. Use get_node_schema for inputSchema. For a composite Button, create the Button first and add decorative children using its node ID as parentId; Text is the fallback when there are no children. Independently interactive children are rejected.", true, StandaloneRevision.None, ["nodeId"], ["get_node_schema", "list_icons"], static (context, args, ct) =>
         {
             var parentId = args.ParentId;
             var kind = args.Kind;
@@ -157,7 +159,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var properties = args.Properties;
             return context.Operations.RemoveNodeProperties(nodeId, properties, context.Scope.State.Revision, null, ct);
         });
-        Register<AddScreenVariantCommand, CreateScreenVariantArguments>("create_screen_variant", "Screen", "Create an empty variant inheriting the base screen properties.", true, StandaloneRevision.None, ["screenId"], [], static (context, args, ct) =>
+        Register<AddScreenVariantCommand, CreateScreenVariantArguments>("create_screen_variant", "Screen", "Create an empty variant inheriting the base screen properties.", true, StandaloneRevision.None, ["screenId", "variantId"], [], static (context, args, ct) =>
         {
             var screenId = args.ScreenId;
             var variantId = args.VariantId;
@@ -797,9 +799,28 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         return schema;
     }
 
-    internal static JsonObject? StandaloneSchema(string command) =>
-        Bindings.TryGetValue(command, out var binding) && binding.SupportsStandalone
-            ? ArgumentSchema(binding, true) : null;
+    internal static JsonObject? StandaloneSchema(string command)
+    {
+        if (!Bindings.TryGetValue(command, out var binding) || !binding.SupportsStandalone) return null;
+        var schema = ArgumentSchema(binding, true);
+        if (command == "upload_asset") ApplyAssetContract(schema);
+        return schema;
+    }
+
+    private static void ApplyAssetContract(JsonObject schema)
+    {
+        schema["properties"]!["contentType"]!["enum"] = JsonSerializer.SerializeToNode(DocumentAssetContentFormat.SupportedContentTypes);
+        schema["properties"]!["contentBase64"]!["maxLength"] = McpAssetTools.MaxEncodedAssetLength;
+        schema["properties"]!["svg"]!["maxLength"] = DocumentAssetValidator.MaxAssetBytes;
+        schema["properties"]!["url"]!["maxLength"] = 8192;
+        schema["oneOf"] = JsonNode.Parse("""
+            [
+              {"required":["svg"],"properties":{"svg":{"type":"string"},"contentType":{"enum":["image/svg+xml",null]},"font":{"type":"null"},"url":{"type":"null"},"contentBase64":{"type":"null"}}},
+              {"required":["url"],"properties":{"url":{"type":"string"},"font":{"type":"null"},"svg":{"type":"null"},"contentBase64":{"type":"null"}}},
+              {"required":["contentBase64","contentType"],"properties":{"contentBase64":{"type":"string"},"font":{},"svg":{"type":"null"},"url":{"type":"null"}}}
+            ]
+            """);
+    }
 
     [McpServerTool(Name = "list_commands", ReadOnly = true), Description("Discover MCP document mutation commands. Filter by name/description, category and page. Use get_command_schema for the exact typed argument contract.")]
     public CallToolResult ListCommands(string? search = null, string? category = null, int offset = 0, int limit = 50)
@@ -820,7 +841,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         if (string.IsNullOrEmpty(command) || !Bindings.TryGetValue(command, out var binding))
             return McpReadTools.Result("COMMAND_NOT_FOUND", null);
         return McpReadTools.Result("OK", new { command, binding.Category, binding.SupportsStandalone, binding.SupportsBatch,
-            standaloneInputSchema = binding.SupportsStandalone ? ArgumentSchema(binding, true) : null,
+            standaloneInputSchema = StandaloneSchema(command),
             batchInputSchema = binding.SupportsBatch ? ArgumentSchema(binding, false) : null,
             resultSchema = ResultSchema(binding), referenceFields = binding.SupportsBatch ? binding.ReferenceFields : [],
             relatedDiscovery = binding.RelatedDiscovery });
@@ -894,7 +915,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                 return Fail("INVALID_BATCH", "Command is not supported by execute_batch.");
             try
             {
-                var resolved = Resolve(operation.Arguments, prior) as JsonObject
+                var resolved = Resolve(operation.Arguments, prior, "$") as JsonObject
                     ?? throw new JsonException("Expected an arguments object.");
                 if (resolved.ContainsKey("commandId") || resolved.ContainsKey("expectedRevision"))
                     return Fail("INVALID_BATCH", "Nested commandId and expectedRevision are not allowed.");
@@ -941,29 +962,34 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         return result;
     }
 
-    private static JsonNode? Resolve(JsonElement value, IReadOnlyDictionary<string, BatchStepResult> prior)
+    private static JsonNode? Resolve(JsonElement value, IReadOnlyDictionary<string, BatchStepResult> prior, string path)
     {
         if (value.ValueKind == JsonValueKind.Object)
         {
             if (value.TryGetProperty("$ref", out var reference))
             {
                 if (value.EnumerateObject().Count() != 1 || reference.ValueKind != JsonValueKind.String)
-                    throw new JsonException("Invalid reference.");
+                    throw new JsonException("Invalid reference.", path, null, null);
                 var parts = reference.GetString()!.Split('.');
                 if (parts.Length != 2 || !prior.TryGetValue(parts[0], out var source) ||
                     !References(source).Any(field => field.Key == parts[1]))
-                    throw new JsonException("Reference must point to a previous operation result.");
+                    throw new JsonException("Reference must point to a previous operation result.", path, null, null);
                 var target = References(source).Single(field => field.Key == parts[1]).Value;
                 if (target == Guid.Empty)
-                    throw new JsonException("Reference must point to a previous operation result.");
+                    throw new JsonException("Reference must point to a previous operation result.", path, null, null);
                 return JsonValue.Create(target);
             }
             var obj = new JsonObject();
-            foreach (var member in value.EnumerateObject()) obj.Add(member.Name, Resolve(member.Value, prior));
+            foreach (var member in value.EnumerateObject())
+            {
+                var memberPath = path + "." + member.Name;
+                if (obj.ContainsKey(member.Name)) throw new JsonException("Duplicate argument.", memberPath, null, null);
+                obj.Add(member.Name, Resolve(member.Value, prior, memberPath));
+            }
             return obj;
         }
-        if (value.ValueKind == JsonValueKind.Array) return new JsonArray(value.EnumerateArray().Select(v => Resolve(v, prior)).ToArray());
-        if (value.ValueKind == JsonValueKind.Undefined) throw new JsonException("Missing arguments.");
+        if (value.ValueKind == JsonValueKind.Array) return new JsonArray(value.EnumerateArray().Select((v, i) => Resolve(v, prior, path + "[" + i + "]")).ToArray());
+        if (value.ValueKind == JsonValueKind.Undefined) throw new JsonException("Missing arguments.", path, null, null);
         return JsonNode.Parse(value.GetRawText());
     }
 
@@ -1014,10 +1040,10 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                 var parts = reference.GetString()!.Split('.');
                 if (parts.Length != 2 || !prior.TryGetValue(parts[0], out var source) ||
                     !References(source).Any(field => field.Key == parts[1]))
-                    throw new JsonException("Reference must point to a previous operation result.");
+                    throw new JsonException("Reference must point to a previous operation result.", path, null, null);
                 var target = References(source).Single(field => field.Key == parts[1]).Value;
                 if (target == Guid.Empty)
-                    throw new JsonException("Reference must point to a previous operation result.");
+                    throw new JsonException("Reference must point to a previous operation result.", path, null, null);
                 return JsonValue.Create(target);
             }
             var obj = new JsonObject();

@@ -870,7 +870,7 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
 
     private static CommandResult UnknownIcon(CommandResult result) => result with
     {
-        PropertyPath = "iconName", Expected = "Installed Lucide icon name", Actual = "Unknown icon name"
+        Code = "ICON_NOT_FOUND", PropertyPath = "iconName", Expected = "Installed Lucide icon name", Actual = "Unknown icon name"
     };
 
     private static CommandResult WithReferenceDiagnostic(CommandResult result, StructureError error,

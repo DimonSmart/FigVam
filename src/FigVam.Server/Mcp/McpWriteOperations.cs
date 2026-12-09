@@ -120,7 +120,14 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
         });
 
     public Task<McpWriteOutcome> CreateScreenVariant(Guid screenId, Guid variantId, string name, Guid? commandId = null, CancellationToken ct = default) =>
-        Run(commandId, id => handler.HandleAsync(new AddScreenVariantCommand(DocumentId, id, screenId, variantId, name), Actor, ct));
+        Run(commandId, id => handler.HandleAsync(new AddScreenVariantCommand(DocumentId, id, screenId, variantId, name), Actor, ct),
+            format: result =>
+            {
+                var outcome = Result(result);
+                if (result.Accepted && result.AffectedIds is { Count: > 1 } ids)
+                    outcome = outcome with { ReferenceIds = new Dictionary<string, Guid> { ["screenId"] = ids[0], ["variantId"] = ids[1] } };
+                return Task.FromResult(outcome);
+            });
 
     public Task<McpWriteOutcome> SetScreenVariantProperties(Guid screenId, Guid variantId, Guid nodeId, Dictionary<string, JsonElement> properties, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Run(commandId, async id =>
