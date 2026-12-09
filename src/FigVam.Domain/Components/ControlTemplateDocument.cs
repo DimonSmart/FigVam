@@ -50,6 +50,7 @@ public static class ControlTemplateDocument
         if (node.Kind == "NumericInput") return NumericContext(node, profile);
         if (ControlTemplateContracts.IsToggle(node.Kind))
             return TogglePartOccurrence.Create(node, profile, null).Context();
+        if (node.Kind == "TextInput") return TextInputPartOccurrence.Create(node, profile, null).Context();
         if (node.Kind != "Button") throw new InvalidOperationException("Unsupported full control template kind.");
         NodePropertyValue? Value(string name) => node.Properties.GetValueOrDefault(name) ?? profile.GetProperty(node.Kind, name)?.DefaultValue;
         return new Dictionary<string, ComponentValue>(StringComparer.Ordinal)
@@ -74,6 +75,13 @@ public static class ControlTemplateDocument
                 if (ComponentValidator.Descendants(nodes, slot.ContainerNodeId).Any(id =>
                     definition.Slots.Any(other => other.Id != slot.Id && other.ContainerNodeId == id)))
                     throw new InvalidOperationException("Semantic content slot containers cannot contain another slot.");
+        if (contract.ControlKind == "TextInput" && nodes is not null && definition.ControlTemplate is { } metadata)
+            foreach (var slot in definition.Slots)
+            {
+                var subtree = ComponentValidator.Descendants(nodes, slot.ContainerNodeId);
+                if (metadata.Roles.Any(p => subtree.Contains(p.Key) && contract.Parts.Any(r => r.Name == p.Value && r.IsFunctional)))
+                    throw new InvalidOperationException("TextInput content slots must not contain a functional role.");
+            }
         foreach (var slot in contract.ContentSlots)
         {
             var count = definition.Slots.Count(s => s.Name == slot.Name);
@@ -83,7 +91,8 @@ public static class ControlTemplateDocument
     }
 
     public static IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> ResolveContent(ControlTemplateContract contract,
-        ComponentDefinition definition, NodeStructure owner, Func<Guid, NodeStructure> lookup)
+        ComponentDefinition definition, NodeStructure owner, Func<Guid, NodeStructure> lookup,
+        Action<string>? missingSlot = null)
     {
         if (contract.ContentSlots.Count == 0) return new Dictionary<Guid, IReadOnlyList<Guid>>();
         ValidateSlots(contract, definition);
@@ -93,17 +102,23 @@ public static class ControlTemplateDocument
             // The slot name belongs to the structural child, so it survives
             // copying, moving, undo, persistence and template reassignment.
             var name = (lookup(child).Properties.GetValueOrDefault("controlSlot") as NodeStringValue)?.Value;
-            if (string.IsNullOrEmpty(name)) name = "Content";
+            if (string.IsNullOrEmpty(name) && contract.ControlKind == "Button") name = "Content";
             if (!contract.ContentSlots.Any(s => s.Name == name))
                 throw new InvalidOperationException($"'{name}' is not a content slot of {contract.ControlKind}.");
-            if (!supplied.TryGetValue(name, out var children)) supplied[name] = children = [];
+            if (!supplied.TryGetValue(name!, out var children)) supplied[name!] = children = [];
             children.Add(child);
         }
         var result = new Dictionary<Guid, IReadOnlyList<Guid>>();
         foreach (var (name, children) in supplied)
         {
-            var slot = definition.Slots.SingleOrDefault(s => s.Name == name)
-                ?? throw new InvalidOperationException($"{contract.ControlKind} has individual content but the assigned template does not declare '{name}'.");
+            var slot = definition.Slots.SingleOrDefault(s => s.Name == name);
+            if (slot is null)
+            {
+                if (contract.ControlKind != "TextInput")
+                    throw new InvalidOperationException($"{contract.ControlKind} has individual content but the assigned template does not declare '{name}'.");
+                missingSlot?.Invoke(name);
+                continue;
+            }
             result.Add(slot.ContainerNodeId, children);
         }
         return result;

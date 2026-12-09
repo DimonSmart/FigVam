@@ -151,6 +151,8 @@ public sealed record PreviewDefinition(IReadOnlyList<PreviewScreen> Screens, IRe
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlySet<Guid> SensitiveTextInputs { get; init; } = new HashSet<Guid>();
     [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlySet<Guid> TextInputIds { get; init; } = new HashSet<Guid>();
+    [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, Guid?> TabDefaults { get; init; } =
         new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, Guid?>(new Dictionary<Guid, Guid?>());
     [System.Text.Json.Serialization.JsonIgnore]
@@ -337,6 +339,7 @@ public sealed class PreviewSession
             TabAliases = definition.TabAliases.ToDictionary(p => p.Key, p => (IReadOnlyDictionary<Guid, Guid>)new Dictionary<Guid, Guid>(p.Value)),
             SourceNodeIds = new Dictionary<Guid, Guid>(definition.SourceNodeIds),
             SensitiveTextInputs = definition.SensitiveTextInputs.ToHashSet(),
+            TextInputIds = definition.TextInputIds.ToHashSet(),
             ValueKinds = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueKind>(
                 new Dictionary<Guid, PreviewValueKind>(definition.ValueKinds)),
             ValueConstraints = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueConstraint>(
@@ -379,6 +382,9 @@ public sealed class PreviewSession
     public Guid SourceNodeId(Guid nodeId) => definition.SourceNodeIds.GetValueOrDefault(nodeId, nodeId);
     public IReadOnlyDictionary<Guid, Guid?> TabSelections() => current.Values.Where(p => IsTabControl(p.Key))
         .ToDictionary(p => p.Key, p => p.Value is PreviewOptionValue option && Guid.TryParse(option.Id, out var id) ? (Guid?)id : null);
+
+    public IReadOnlyDictionary<Guid, string?> TextInputValues() => PublicValues
+        .Where(p => definition.TextInputIds.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value);
 
     public IReadOnlyDictionary<Guid, string?> ToggleValues() => current.Values
         .Where(p => p.Value is PreviewBooleanValue or PreviewCheckboxValue)

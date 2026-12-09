@@ -83,8 +83,23 @@ public static class ControlTemplateContracts
     public static ControlTemplateContract Switch { get; } = Toggle("Switch", "Track", "Thumb", "Label");
     public static bool IsToggle(string kind) => kind is "Checkbox" or "RadioButton" or "Switch";
 
-    public static IReadOnlyList<ControlTemplateContract> FullControls { get; } = [NumericInput, Button, Checkbox, RadioButton, Switch];
-    public static IReadOnlyList<ControlTemplateContract> All { get; } = [NumericInput, TabHeader, Button, Checkbox, RadioButton, Switch];
+    public static ControlTemplateContract TextInput { get; } = new("TextInput",
+        [new("InputEditor", 1, 1, ["TextInput"]), Visual("FieldContainer"), Visual("Label"),
+            Visual("SupportingText"), new("ClearButton", 0, 1, [])],
+        new Dictionary<string, ComponentParameterType>(StringComparer.Ordinal)
+        {
+            ["Value"] = ComponentParameterType.Text, ["Placeholder"] = ComponentParameterType.Text,
+            ["HasValue"] = ComponentParameterType.Bool, ["Enabled"] = ComponentParameterType.Bool,
+            ["Invalid"] = ComponentParameterType.Bool, ["Multiline"] = ComponentParameterType.Bool,
+            ["IsPassword"] = ComponentParameterType.Bool
+        }, CommonStates | ControlVisualState.Invalid | ControlVisualState.HasValue)
+    {
+        PrimaryVisualRole = "InputEditor",
+        ContentSlots = [new("Prefix", 0, 1), new("Suffix", 0, 1)]
+    };
+
+    public static IReadOnlyList<ControlTemplateContract> FullControls { get; } = [NumericInput, Button, Checkbox, RadioButton, Switch, TextInput];
+    public static IReadOnlyList<ControlTemplateContract> All { get; } = [NumericInput, TabHeader, Button, Checkbox, RadioButton, Switch, TextInput];
 
     public static string[] ActionsForRole(ControlTemplateContract contract, string role)
     {
@@ -97,7 +112,7 @@ public static class ControlTemplateContracts
     public static string[] ActionsForRole(string role)
     {
         if (!All.Any(contract => contract.Parts.Any(part => part.Name == role && part.IsFunctional))) return [];
-        return role == "ValueEditor"
+        return role is "ValueEditor" or "InputEditor"
             ? ["Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState"]
             : ["Click", "Hover", "Pressed", "Focused", "Default", "SetState"];
     }
@@ -141,6 +156,9 @@ public static class ControlTemplateContracts
                 errors.Add(new("INVALID_CONTROL_PART_NODE", definition.Id, id, "ClickSurface must cover the entire Button template root."));
             if (descriptor.AllowedKinds.Count > 0 && !descriptor.AllowedKinds.Contains(node.Kind))
                 errors.Add(new("INVALID_CONTROL_PART_KIND", definition.Id, id, $"Role '{role}' does not accept '{node.Kind}'."));
+            if (contract.ControlKind == "TextInput" && role == "InputEditor" &&
+                (node.ControlTemplate is not null || node.ChildIds.Count != 0))
+                errors.Add(new("INVALID_CONTROL_PART_KIND", definition.Id, id, "InputEditor must be a native leaf without a control template."));
             if (node.Kind == "TextInput" && role == "ValueEditor" &&
                 (node.Properties.GetValueOrDefault("multiline") is NodeBooleanValue { Value: true } ||
                  node.Properties.GetValueOrDefault("inputType") is NodeEnumValue { Value: "Password" }))

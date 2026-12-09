@@ -68,6 +68,8 @@ public sealed record NodeStructure(Guid Id, string Kind, IReadOnlyList<Guid> Chi
     [System.Text.Json.Serialization.JsonIgnore] public NumericPartOccurrence? NumericPart { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public TogglePartOccurrence? TogglePart { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public TogglePartOccurrence? ToggleOwner { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public TextInputPartOccurrence? TextInputPart { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public TextInputPartOccurrence? TextInputOwner { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public bool NumericTemplateOwner { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public ControlVisualState? ButtonState { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public bool? ButtonUsesNativeState { get; init; }
@@ -503,7 +505,7 @@ public static class DocumentStructureValidator
 
         // The entire Button content subtree is decorative, including the
         // effective structure of any referenced ordinary component.
-        var contentButtons = document.Nodes.Where(n => n.Kind == "Button" && n.ChildIds.Count > 0).ToArray();
+        var contentButtons = document.Nodes.Where(n => n.Kind is "Button" or "TextInput" && n.ChildIds.Count > 0).ToArray();
         if (contentButtons.Length != 0)
         {
             var interactiveKinds = profile.Kinds.Where(k => k.PreviewEvents.Count != 0)
@@ -514,13 +516,17 @@ public static class DocumentStructureValidator
                 .DistinctBy(i => i.NodeId).ToDictionary(i => i.NodeId);
             foreach (var button in contentButtons)
             {
+                var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == button.Kind);
+                var contentCode = button.Kind == "Button" ? "INVALID_BUTTON_CONTENT" : "INVALID_TEXT_INPUT_CONTENT";
                 foreach (var childId in button.ChildIds)
-                    if (nodeIndex.TryGetValue(childId, out var direct) &&
-                        direct.Properties?.GetValueOrDefault("controlSlot") is NodeStringValue slot &&
-                        !string.IsNullOrEmpty(slot.Value) &&
-                        !ControlTemplateContracts.Button.ContentSlots.Any(s => s.Name == slot.Value))
-                        errors.Add(new("INVALID_BUTTON_CONTENT", button.Id, childId,
-                            $"Unknown Button content slot '{slot.Value}'.", "controlSlot"));
+                    if (nodeIndex.TryGetValue(childId, out var direct))
+                    {
+                        var slot = (direct.Properties?.GetValueOrDefault("controlSlot") as NodeStringValue)?.Value;
+                        if (string.IsNullOrEmpty(slot) && button.Kind == "Button") slot = "Content";
+                        if (!contract.ContentSlots.Any(s => s.Name == slot))
+                            errors.Add(new(contentCode, button.Id, childId,
+                                $"Unknown {button.Kind} content slot '{slot}'.", "controlSlot"));
+                    }
                 var visited = new HashSet<Guid>();
                 var pending = new Stack<Guid>(button.ChildIds);
                 while (pending.TryPop(out var id))
@@ -528,8 +534,8 @@ public static class DocumentStructureValidator
                     if (!visited.Add(id) || !nodeIndex.TryGetValue(id, out var child)) continue;
                     if (interactiveKinds.Contains(child.Kind) || child.Properties?.GetValueOrDefault("layout") is NodeEnumValue { Value: "Split" })
                     {
-                        errors.Add(new("INVALID_BUTTON_CONTENT", button.Id, id,
-                            $"Button content must be decorative; '{child.Kind}' is independently interactive.", "childIds"));
+                        errors.Add(new(contentCode, button.Id, id,
+                            $"{button.Kind} content must be decorative; '{child.Kind}' is independently interactive.", "childIds"));
                         break;
                     }
                     foreach (var nested in child.ChildIds) pending.Push(nested);

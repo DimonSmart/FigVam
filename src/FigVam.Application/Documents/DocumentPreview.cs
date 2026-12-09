@@ -115,6 +115,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             TabAliases = runtime.TabAliases,
             SourceNodeIds = runtime.SourceIds,
             SensitiveTextInputs = sensitiveInputs,
+            TextInputIds = runtime.Nodes.Values.Where(n => n.Kind == "TextInput").Select(n => n.Id).ToHashSet(),
             TabDefaults = runtime.Nodes.Values.Where(n => n.TabControl is not null)
                 .ToDictionary(n => n.Id, n => TabControlSelection.Initial(n.TabControl!)),
             ValueKinds = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueKind>(
