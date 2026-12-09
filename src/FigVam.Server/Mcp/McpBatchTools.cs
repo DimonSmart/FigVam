@@ -3,6 +3,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.Json.Schema;
+using FigVam.Domain.Tokens;
 using FigVam.Application.Documents;
 using FigVam.Domain.Documents;
 using FigVam.Domain.Components;
@@ -16,478 +18,834 @@ namespace FigVam.Server.Mcp;
 [McpServerToolType]
 public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchExecutor executor, INodeProfile profile)
 {
-    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
-    { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowOutOfOrderMetadataProperties = true, Converters = { new JsonStringEnumConverter() } };
-    private sealed record Binding(Type CommandType, Func<BindingContext, JsonObject, CancellationToken, Task<McpWriteOutcome>> Execute);
+    private static readonly JsonSerializerOptions Options = CreateOptions();
+
+    private static JsonSerializerOptions CreateOptions()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+            AllowOutOfOrderMetadataProperties = true,
+            RespectNullableAnnotations = true,
+            Converters = { new JsonStringEnumConverter() }
+        };
+        options.MakeReadOnly(populateMissingResolver: true);
+        return options;
+    }
+
+    private enum StandaloneRevision { None, Optional, Required }
+    private sealed record Binding(DocumentCommandDescriptor Application, string Category, string Description,
+        bool SupportsStandalone, StandaloneRevision Revision, Type ArgumentsType, bool InjectCommandId,
+        string[] ReferenceFields, string[] RelatedDiscovery,
+        Func<BindingContext, JsonObject, CancellationToken, Task<McpWriteOutcome>>? Execute)
+    {
+        public bool SupportsBatch => Execute is not null;
+    }
     private sealed record BindingContext(Guid DocumentId, DocumentActor Actor, DocumentBatchScope Scope, McpWriteOperations Operations);
     private static readonly IReadOnlyDictionary<string, Binding> Bindings = BuildBindings();
 
-    public static IReadOnlyCollection<string> SupportedCommands => Bindings.Keys.ToArray();
+    public static IReadOnlyCollection<string> SupportedCommands => Bindings.Where(p => p.Value.SupportsBatch).Select(p => p.Key).ToArray();
 
     private static IReadOnlyDictionary<string, Binding> BuildBindings()
     {
         var entries = new Dictionary<string, Binding>(StringComparer.Ordinal);
-        void Register<T>(string name, Func<BindingContext, JsonObject, CancellationToken, Task<McpWriteOutcome>> execute)
+        void Register<TCommand, TArguments>(string name, string category, string description, bool standalone,
+            StandaloneRevision revision, string[] references, string[] related,
+            Func<BindingContext, TArguments, CancellationToken, Task<McpWriteOutcome>> execute,
+            bool injectCommandId = false) where TArguments : class
         {
-            var descriptor = DocumentCommandRegistry.Descriptors.Single(d => d.CommandType == typeof(T));
+            var descriptor = DocumentCommandRegistry.Descriptors.Single(d => d.CommandType == typeof(TCommand));
             if (!descriptor.Channels.HasFlag(DocumentCommandChannel.McpBatch))
                 throw new InvalidOperationException("Command is not available in MCP batches: " + name);
-            entries.Add(name, new(typeof(T), execute));
+            entries.Add(name, new(descriptor, category, description, standalone, revision, typeof(TArguments),
+                injectCommandId, references, related, (context, resolved, ct) =>
+                {
+                    if (injectCommandId) resolved["commandId"] = Guid.NewGuid();
+                    var arguments = resolved.Deserialize<TArguments>(Options)
+                        ?? throw new JsonException("Expected a typed arguments object.");
+                    return execute(context, arguments, ct);
+                }));
         }
 
-        Register<AddPageCommand>("create_page", static (context, resolved, ct) =>
+        void RegisterStandalone<TCommand, TArguments>(string name, string category, string description, bool standalone,
+            StandaloneRevision revision, string[] references, string[] related) where TArguments : class
         {
-            var args = new BatchArguments(resolved);
-            var pageId = args.Optional<Guid?>("pageId");
-            var name = args.Optional<string?>("name");
-            args.Complete();
+            var descriptor = DocumentCommandRegistry.Descriptors.Single(d => d.CommandType == typeof(TCommand));
+            entries.Add(name, new(descriptor, category, description, standalone, revision, typeof(TArguments),
+                false, references, related, null));
+        }
+
+        Register<AddPageCommand, CreatePageArguments>("create_page", "Document", "Create a page with an optional display name.", true, StandaloneRevision.None, ["pageId"], [], static (context, args, ct) =>
+        {
+            var pageId = args.PageId;
+            var name = args.Name;
             return context.Operations.CreatePage(null, pageId, name, ct);
         });
-        Register<RenamePageCommand>("rename_page", static (context, resolved, ct) =>
+        Register<RenamePageCommand, RenamePageArguments>("rename_page", "Document", "Rename an existing page.", true, StandaloneRevision.None, ["pageId"], [], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var pageId = args.Required<Guid>("pageId");
-            var name = args.Required<string>("name");
-            args.Complete();
+            var pageId = args.PageId;
+            var name = args.Name;
             return context.Operations.RenamePage(pageId, name, null, ct);
         });
-        Register<AddScreenCommand>("create_screen", static (context, resolved, ct) =>
+        Register<AddScreenCommand, CreateScreenArguments>("create_screen", "Screen", "Create a screen in a page with dimensions in logical UI units and an optional display name.", true, StandaloneRevision.None, ["pageId", "screenId"], [], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var pageId = args.Required<Guid>("pageId");
-            var width = args.Required<double>("width");
-            var height = args.Required<double>("height");
-            var screenId = args.Optional<Guid?>("screenId");
-            var name = args.Optional<string?>("name");
-            args.Complete();
+            var pageId = args.PageId;
+            var width = args.Width;
+            var height = args.Height;
+            var screenId = args.ScreenId;
+            var name = args.Name;
             return context.Operations.CreateScreen(pageId, width, height, null, screenId, name, ct);
         });
-        Register<RenameScreenCommand>("rename_screen", static (context, resolved, ct) =>
+        Register<RenameScreenCommand, RenameScreenArguments>("rename_screen", "Screen", "Rename an existing screen.", true, StandaloneRevision.None, ["screenId"], [], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var screenId = args.Required<Guid>("screenId");
-            var name = args.Required<string>("name");
-            args.Complete();
+            var screenId = args.ScreenId;
+            var name = args.Name;
             return context.Operations.RenameScreen(screenId, name, null, ct);
         });
-        Register<ResizeScreenCommand>("resize_screen", static (context, resolved, ct) =>
+        Register<ResizeScreenCommand, ResizeScreenArguments>("resize_screen", "Screen", "Resize a screen without changing its children.", true, StandaloneRevision.None, ["screenId"], [], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var screenId = args.Required<Guid>("screenId");
-            var width = args.Required<double>("width");
-            var height = args.Required<double>("height");
-            args.Complete();
+            var screenId = args.ScreenId;
+            var width = args.Width;
+            var height = args.Height;
             return context.Operations.ResizeScreen(screenId, width, height, null, ct);
         });
-        Register<DuplicateScreenCommand>("duplicate_screen", static (context, resolved, ct) =>
+        Register<DuplicateScreenCommand, DuplicateScreenArguments>("duplicate_screen", "Screen", "Duplicate a screen and all its children at the expected revision, optionally specifying the new screen name.", true, StandaloneRevision.Required, ["pageId", "screenId"], [], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var screenId = args.Required<Guid>("screenId");
-            var newScreenId = args.Optional<Guid?>("newScreenId");
-            var name = args.Optional<string?>("name");
-            args.Complete();
+            var screenId = args.ScreenId;
+            var newScreenId = args.NewScreenId;
+            var name = args.Name;
             return context.Operations.DuplicateScreen(screenId, context.Scope.State.Revision, null, newScreenId, name, ct);
         });
-        Register<AddNodeCommand>("create_node", static (context, resolved, ct) =>
+        Register<AddNodeCommand, CreateNodeArguments>("create_node", "Node", "Create a node with an optional display name and initial properties atomically. Accepts compact or canonical get_node property values, mixed in one request. Use get_node_schema for inputSchema. For a composite Button, create the Button first and add decorative children using its node ID as parentId; Text is the fallback when there are no children. Independently interactive children are rejected.", true, StandaloneRevision.None, ["nodeId"], ["get_node_schema"], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var parentId = args.Required<Guid>("parentId");
-            var kind = args.Required<string>("kind");
-            var properties = args.Optional<Dictionary<string, JsonElement>?>("properties");
-            var nodeId = args.Optional<Guid?>("nodeId");
-            var name = args.Optional<string?>("name");
-            args.Complete();
+            var parentId = args.ParentId;
+            var kind = args.Kind;
+            var properties = args.Properties;
+            var nodeId = args.NodeId;
+            var name = args.Name;
             return context.Operations.CreateNode(parentId, kind, properties, null, nodeId, name, ct);
         });
-        Register<SetNodeNameCommand>("rename_node", static (context, resolved, ct) =>
+        Register<SetNodeNameCommand, RenameNodeArguments>("rename_node", "Node", "Set the display name of an existing node.", true, StandaloneRevision.None, ["nodeId"], [], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var nodeId = args.Required<Guid>("nodeId");
-            var name = args.Required<string>("name");
-            args.Complete();
+            var nodeId = args.NodeId;
+            var name = args.Name;
             return context.Operations.RenameNode(nodeId, name, null, ct);
         });
-        Register<MoveNodeCommand>("move_node", static (context, resolved, ct) =>
+        Register<MoveNodeCommand, MoveNodeArguments>("move_node", "Node", "Move or reorder a node. Position is a zero-based index; expectedParentId guards concurrent moves.", true, StandaloneRevision.Optional, ["nodeId"], [], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var nodeId = args.Required<Guid>("nodeId");
-            var expectedParentId = args.Required<Guid>("expectedParentId");
-            var targetParentId = args.Required<Guid>("targetParentId");
-            var position = args.Required<int>("position");
-            args.Complete();
+            var nodeId = args.NodeId;
+            var expectedParentId = args.ExpectedParentId;
+            var targetParentId = args.TargetParentId;
+            var position = args.Position;
             return context.Operations.MoveNode(nodeId, expectedParentId, targetParentId, position, context.Scope.State.Revision, null, ct);
         });
-        Register<DeleteNodeCommand>("delete_node", static (context, resolved, ct) =>
+        Register<DeleteNodeCommand, DeleteNodeArguments>("delete_node", "Node", "Delete a node and its descendants using the domain deletion rules.", true, StandaloneRevision.None, ["nodeId"], [], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var nodeId = args.Required<Guid>("nodeId");
-            args.Complete();
+            var nodeId = args.NodeId;
             return context.Operations.DeleteNode(nodeId, null, ct);
         });
-        Register<SetNodePropertiesCommand>("set_node_properties", static (context, resolved, ct) =>
+        Register<SetNodePropertiesCommand, SetNodePropertiesArguments>("set_node_properties", "Node", "Atomically set only the supplied node properties. Accepts compact or canonical get_node property values, mixed in one request. Use get_node_schema for inputSchema.", true, StandaloneRevision.Optional, ["nodeId"], ["get_node_schema"], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var nodeId = args.Required<Guid>("nodeId");
-            var properties = args.Required<Dictionary<string, JsonElement>>("properties");
-            var expectedParentId = args.Optional<Guid?>("expectedParentId");
-            args.Complete();
+            var nodeId = args.NodeId;
+            var properties = args.Properties;
+            var expectedParentId = args.ExpectedParentId;
             return context.Operations.SetNodeProperties(nodeId, properties, expectedParentId, context.Scope.State.Revision, null, ct);
         });
-        Register<RemoveNodePropertiesCommand>("remove_node_properties", static (context, resolved, ct) =>
+        Register<RemoveNodePropertiesCommand, RemoveNodePropertiesArguments>("remove_node_properties", "Node", "Remove explicitly stored properties at an expected revision.", true, StandaloneRevision.Required, ["nodeId"], ["get_node_schema"], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var nodeId = args.Required<Guid>("nodeId");
-            var properties = args.Required<string[]>("properties");
-            args.Complete();
+            var nodeId = args.NodeId;
+            var properties = args.Properties;
             return context.Operations.RemoveNodeProperties(nodeId, properties, context.Scope.State.Revision, null, ct);
         });
-        Register<AddScreenVariantCommand>("create_screen_variant", static (context, resolved, ct) =>
+        Register<AddScreenVariantCommand, CreateScreenVariantArguments>("create_screen_variant", "Screen", "Create an empty variant inheriting the base screen properties.", true, StandaloneRevision.None, ["screenId"], [], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var screenId = args.Required<Guid>("screenId");
-            var variantId = args.Required<Guid>("variantId");
-            var name = args.Required<string>("name");
-            args.Complete();
+            var screenId = args.ScreenId;
+            var variantId = args.VariantId;
+            var name = args.Name;
             return context.Operations.CreateScreenVariant(screenId, variantId, name, null, ct);
         });
-        Register<SetScreenVariantPropertiesCommand>("set_screen_variant_properties", static (context, resolved, ct) =>
+        Register<SetScreenVariantPropertiesCommand, SetScreenVariantPropertiesArguments>("set_screen_variant_properties", "Screen", "Atomically set typed property overrides for a node in a screen variant. Accepts the same property values as set_node_properties.", true, StandaloneRevision.Required, ["screenId", "nodeId"], ["get_node_schema"], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var screenId = args.Required<Guid>("screenId");
-            var variantId = args.Required<Guid>("variantId");
-            var nodeId = args.Required<Guid>("nodeId");
-            var properties = args.Required<Dictionary<string, JsonElement>>("properties");
-            args.Complete();
+            var screenId = args.ScreenId;
+            var variantId = args.VariantId;
+            var nodeId = args.NodeId;
+            var properties = args.Properties;
             return context.Operations.SetScreenVariantProperties(screenId, variantId, nodeId, properties, context.Scope.State.Revision, null, ct);
         });
-        Register<RemoveScreenVariantOverrideCommand>("remove_screen_variant_override", static (context, resolved, ct) =>
+        Register<RemoveScreenVariantOverrideCommand, RemoveScreenVariantOverrideArguments>("remove_screen_variant_override", "Screen", "Remove a property override from a screen variant to inherit its base property.", true, StandaloneRevision.Required, ["screenId", "nodeId"], [], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var screenId = args.Required<Guid>("screenId");
-            var variantId = args.Required<Guid>("variantId");
-            var nodeId = args.Required<Guid>("nodeId");
-            var property = args.Required<string>("property");
-            args.Complete();
+            var screenId = args.ScreenId;
+            var variantId = args.VariantId;
+            var nodeId = args.NodeId;
+            var property = args.Property;
             return context.Operations.RemoveScreenVariantOverride(screenId, variantId, nodeId, property, context.Scope.State.Revision, null, ct);
         });
-        Register<AddTokenCommand>("create_token", static (context, resolved, ct) =>
+        Register<AddTokenCommand, CreateTokenArguments>("create_token", "Token", "Create a design token with required independent light and dark values. Category is a semantic constraint; required categories depend on type. Use list_token_types and get_token_schema for allowed categories and exact value formats (including aliases and typography). Accepts unchanged expressions from list_tokens.", true, StandaloneRevision.None, ["tokenId"], ["get_token_schema"], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var name = args.Required<string>("name");
-            var type = args.Required<string>("type");
-            var light = args.Required<JsonElement>("light");
-            var dark = args.Required<JsonElement>("dark");
-            var category = args.Optional<string?>("category");
-            var tokenId = args.Optional<Guid?>("tokenId");
-            args.Complete();
+            var name = args.Name;
+            var type = args.Type;
+            var light = args.Light;
+            var dark = args.Dark;
+            var category = args.Category;
+            var tokenId = args.TokenId;
             return context.Operations.CreateToken(name, type, light, dark, category, null, tokenId, ct);
         });
-        Register<SetTokenValueCommand>("set_token_value", static (context, resolved, ct) =>
+        Register<SetTokenValueCommand, SetTokenValueArguments>("set_token_value", "Token", "Set one design token value for Light or Dark without changing the other. Use list_tokens for the stored type/category and list_token_types and get_token_schema for the exact accepted value formats and constraints.", true, StandaloneRevision.None, ["tokenId"], ["get_token_schema"], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var tokenId = args.Required<Guid>("tokenId");
-            var theme = args.Required<string>("theme");
-            var value = args.Required<JsonElement>("value");
-            args.Complete();
+            var tokenId = args.TokenId;
+            var theme = args.Theme;
+            var value = args.Value;
             return context.Operations.SetTokenValue(tokenId, theme, value, null, ct);
         });
-        Register<RenameTokenCommand>("rename_token", static (context, resolved, ct) =>
+        Register<RenameTokenCommand, RenameTokenArguments>("rename_token", "Token", "Rename a token without changing its ID, values or references. Optional expectedRevision prevents concurrent changes.", true, StandaloneRevision.Optional, ["tokenId"], [], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var tokenId = args.Required<Guid>("tokenId");
-            var name = args.Required<string>("name");
-            args.Complete();
+            var tokenId = args.TokenId;
+            var name = args.Name;
             return context.Operations.RenameToken(tokenId, name, context.Scope.State.Revision, null, ct);
         });
-        Register<DeleteTokenCommand>("delete_token", static (context, resolved, ct) =>
+        Register<DeleteTokenCommand, DeleteTokenArguments>("delete_token", "Token", "Delete an unused token at the required expectedRevision. TOKEN_IN_USE includes a bounded list of dependencies; use get_token_usages to read all.", true, StandaloneRevision.Required, ["tokenId"], [], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var tokenId = args.Required<Guid>("tokenId");
-            args.Complete();
+            var tokenId = args.TokenId;
             return context.Operations.DeleteToken(tokenId, context.Scope.State.Revision, null, ct);
         });
-        Register<CreateScenarioCommand>("create_scenario", static (context, resolved, ct) =>
+        Register<CreateScenarioCommand, CreateScenarioArguments>("create_scenario", "Scenario", "Create an interactive scenario with profile-supported Preview events and actions. Use get_scenario_capabilities to discover contextually valid events and actions.", true, StandaloneRevision.Optional, ["scenarioId"], ["get_scenario_capabilities", "get_node_schema"], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var screenId = args.Required<Guid>("screenId");
-            var nodeId = args.Required<Guid>("nodeId");
-            var @event = args.Required<string>("event");
-            var actions = args.Required<PreviewAction[]>("actions");
-            var scenarioId = args.Optional<Guid?>("scenarioId");
-            args.Complete();
+            var screenId = args.ScreenId;
+            var nodeId = args.NodeId;
+            var @event = args.Event;
+            var actions = args.Actions;
+            var scenarioId = args.ScenarioId;
             return context.Operations.CreateScenario(screenId, nodeId, @event, actions, context.Scope.State.Revision, null, scenarioId, ct);
         });
-        Register<UpdateScenarioCommand>("update_scenario", static (context, resolved, ct) =>
+        Register<UpdateScenarioCommand, UpdateScenarioArguments>("update_scenario", "Scenario", "Replace a scenario at the expected revision.", true, StandaloneRevision.Required, ["scenarioId"], ["get_scenario_capabilities", "get_node_schema"], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var scenarioId = args.Required<Guid>("scenarioId");
-            var screenId = args.Required<Guid>("screenId");
-            var nodeId = args.Required<Guid>("nodeId");
-            var @event = args.Required<string>("event");
-            var actions = args.Required<PreviewAction[]>("actions");
-            args.Complete();
+            var scenarioId = args.ScenarioId;
+            var screenId = args.ScreenId;
+            var nodeId = args.NodeId;
+            var @event = args.Event;
+            var actions = args.Actions;
             return context.Operations.UpdateScenario(scenarioId, screenId, nodeId, @event, actions, context.Scope.State.Revision, null, ct);
         });
-        Register<DeleteScenarioCommand>("delete_scenario", static (context, resolved, ct) =>
+        Register<DeleteScenarioCommand, DeleteScenarioArguments>("delete_scenario", "Scenario", "Delete a scenario at the expected revision.", true, StandaloneRevision.Required, ["scenarioId"], ["get_scenario_capabilities", "get_node_schema"], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var scenarioId = args.Required<Guid>("scenarioId");
-            args.Complete();
+            var scenarioId = args.ScenarioId;
             return context.Operations.DeleteScenario(scenarioId, context.Scope.State.Revision, null, ct);
         });
-        Register<AddComponentDefinitionCommand>("create_component", static async (context, resolved, ct) =>
+        Register<AddComponentDefinitionCommand, AddComponentDefinitionRequest>("create_component", "Component", "Create Component. Uses the existing application command.", false, StandaloneRevision.None, ["componentId"], [], static async (context, request, ct) =>
         {
-            var id = Guid.NewGuid();
-            var request = ComponentRequest<AddComponentDefinitionRequest>(resolved, id);
+            var id = request.CommandId;
             var result = await context.Scope.Handler.ExecuteAsync(new AddComponentDefinitionCommand(context.DocumentId, id, request.ComponentId, request.Name, request.Description, request.RootNodeId), context.Actor, ct);
             return Outcome(result, "Component edit rejected.", new Dictionary<string, Guid> { ["componentId"] = request.ComponentId });
-        });
-        Register<AddComponentSlotCommand>("add_component_slot", static async (context, resolved, ct) =>
+        }, injectCommandId: true);
+        Register<AddComponentSlotCommand, AddComponentSlotRequest>("add_component_slot", "Component", "Add Component Slot. Uses the existing application command.", false, StandaloneRevision.None, ["slotId"], [], static async (context, request, ct) =>
         {
-            var id = Guid.NewGuid();
-            var request = ComponentRequest<AddComponentSlotRequest>(resolved, id);
+            var id = request.CommandId;
             var result = await context.Scope.Handler.ExecuteAsync(new AddComponentSlotCommand(context.DocumentId, id, request.DefinitionId, new(request.SlotId, request.Name, request.ContainerNodeId)), context.Actor, ct);
-            return Outcome(result, "Component edit rejected.", null);
-        });
-        Register<AddComponentParameterCommand>("add_component_parameter", static async (context, resolved, ct) =>
+            return Outcome(result, "Component edit rejected.", new Dictionary<string, Guid> { ["slotId"] = request.SlotId });
+        }, injectCommandId: true);
+        Register<AddComponentParameterCommand, AddComponentParameterRequest>("add_component_parameter", "Component", "Add Component Parameter. Uses the existing application command.", false, StandaloneRevision.None, ["parameterId"], [], static async (context, request, ct) =>
         {
-            var id = Guid.NewGuid();
-            var request = ComponentRequest<AddComponentParameterRequest>(resolved, id);
+            var id = request.CommandId;
             var result = await context.Scope.Handler.ExecuteAsync(new AddComponentParameterCommand(context.DocumentId, id, request.DefinitionId, new(request.ParameterId, request.Name, request.Type, request.DefaultValue, request.TokenType, request.EnumValues, request.TokenCategory, request.StyleType), request.NodeId, request.Property), context.Actor, ct);
             return Outcome(result, "Component edit rejected.", new Dictionary<string, Guid> { ["parameterId"] = request.ParameterId });
-        });
-        Register<AddComponentVariantCommand>("add_component_variant", static async (context, resolved, ct) =>
+        }, injectCommandId: true);
+        Register<AddComponentVariantCommand, AddComponentVariantRequest>("add_component_variant", "Component", "Add Component Variant. Uses the existing application command.", false, StandaloneRevision.None, ["variantId"], [], static async (context, request, ct) =>
         {
-            var id = Guid.NewGuid();
-            var request = ComponentRequest<AddComponentVariantRequest>(resolved, id);
+            var id = request.CommandId;
             var result = await context.Scope.Handler.ExecuteAsync(new AddComponentVariantCommand(context.DocumentId, id, request.DefinitionId, new(request.VariantId, request.Name, request.Kind, request.BaseVariantId, request.ParameterChanges)), context.Actor, ct);
             return Outcome(result, "Component edit rejected.", new Dictionary<string, Guid> { ["variantId"] = request.VariantId });
-        });
-        Register<SetComponentParameterDefaultCommand>("set_component_parameter_default", static async (context, resolved, ct) =>
+        }, injectCommandId: true);
+        Register<SetComponentParameterDefaultCommand, SetComponentParameterDefaultRequest>("set_component_parameter_default", "Component", "Set Component Parameter Default. Uses the existing application command.", false, StandaloneRevision.None, [], [], static async (context, request, ct) =>
         {
-            var id = Guid.NewGuid();
-            var request = ComponentRequest<SetComponentParameterDefaultRequest>(resolved, id);
+            var id = request.CommandId;
             var result = await context.Scope.Handler.ExecuteAsync(new SetComponentParameterDefaultCommand(context.DocumentId, id, request.DefinitionId, request.ParameterId, request.Value), context.Actor, ct);
             return Outcome(result, "Component edit rejected.", null);
-        });
-        Register<SetComponentVariantParameterChangeCommand>("set_component_variant_parameter_change", static async (context, resolved, ct) =>
+        }, injectCommandId: true);
+        Register<SetComponentVariantParameterChangeCommand, SetComponentVariantParameterChangeRequest>("set_component_variant_parameter_change", "Component", "Set Component Variant Parameter Change. Uses the existing application command.", false, StandaloneRevision.None, [], [], static async (context, request, ct) =>
         {
-            var id = Guid.NewGuid();
-            var request = ComponentRequest<SetComponentVariantParameterChangeRequest>(resolved, id);
+            var id = request.CommandId;
             var result = await context.Scope.Handler.ExecuteAsync(new SetComponentVariantParameterChangeCommand(context.DocumentId, id, request.DefinitionId, request.VariantId, request.ParameterId, request.Value), context.Actor, ct);
             return Outcome(result, "Component edit rejected.", null);
-        });
-        Register<RemoveComponentVariantParameterChangeCommand>("remove_component_variant_parameter_change", static async (context, resolved, ct) =>
+        }, injectCommandId: true);
+        Register<RemoveComponentVariantParameterChangeCommand, RemoveComponentVariantParameterChangeRequest>("remove_component_variant_parameter_change", "Component", "Remove Component Variant Parameter Change. Uses the existing application command.", false, StandaloneRevision.None, [], [], static async (context, request, ct) =>
         {
-            var id = Guid.NewGuid();
-            var request = ComponentRequest<RemoveComponentVariantParameterChangeRequest>(resolved, id);
+            var id = request.CommandId;
             var result = await context.Scope.Handler.ExecuteAsync(new RemoveComponentVariantParameterChangeCommand(context.DocumentId, id, request.DefinitionId, request.VariantId, request.ParameterId), context.Actor, ct);
             return Outcome(result, "Component edit rejected.", null);
-        });
-        Register<CopyDefaultControlTemplateCommand>("create_default_control_template", static async (context, resolved, ct) =>
+        }, injectCommandId: true);
+        Register<CopyDefaultControlTemplateCommand, CreateDefaultControlTemplateArguments>("create_default_control_template", "ControlTemplate", "Create Default Control Template. Uses the existing application command.", false, StandaloneRevision.None, ["nodeId", "componentId"], ["get_node_schema"], static async (context, args, ct) =>
         {
-            if (resolved.Count != 2 || resolved["nodeId"] is not { } target || resolved["componentId"] is not { } component)
-                return Invalid("Expected nodeId and componentId.");
-            var nodeId = target.Deserialize<Guid>(Options);
-            var componentId = component.Deserialize<Guid>(Options);
-            var step = await context.Scope.Handler.ExecuteAsync(new CopyDefaultControlTemplateCommand(context.DocumentId, Guid.NewGuid(), nodeId, componentId), context.Actor, ct);
-            return Outcome(step, "Cannot create editable standard template.", new Dictionary<string, Guid> { ["nodeId"] = nodeId, ["componentId"] = componentId });
+            var step = await context.Scope.Handler.ExecuteAsync(new CopyDefaultControlTemplateCommand(context.DocumentId, Guid.NewGuid(), args.NodeId, args.ComponentId), context.Actor, ct);
+            return Outcome(step, "Cannot create editable standard template.", new Dictionary<string, Guid> { ["nodeId"] = args.NodeId, ["componentId"] = args.ComponentId });
         });
-        Register<EditControlTemplateCommand>("set_control_template", static async (context, resolved, ct) =>
+        Register<EditControlTemplateCommand, SetControlTemplateArguments>("set_control_template", "ControlTemplate", "Set Control Template. Uses the existing application command.", false, StandaloneRevision.None, ["nodeId"], ["get_node_schema"], static async (context, args, ct) =>
         {
-            if (resolved.Count != 2 || resolved["nodeId"] is not { } target || !resolved.ContainsKey("controlTemplate"))
-                return Invalid("Expected nodeId and controlTemplate.");
-            var nodeId = target.Deserialize<Guid>(Options);
-            var step = await context.Scope.Handler.ExecuteAsync(new EditControlTemplateCommand(context.DocumentId, Guid.NewGuid(), nodeId, resolved["controlTemplate"]?.Deserialize<ControlTemplateConfiguration>(Options)), context.Actor, ct);
-            return Outcome(step, "Invalid control template configuration.", new Dictionary<string, Guid> { ["nodeId"] = nodeId });
+            var step = await context.Scope.Handler.ExecuteAsync(new EditControlTemplateCommand(context.DocumentId, Guid.NewGuid(), args.NodeId, args.ControlTemplate), context.Actor, ct);
+            return Outcome(step, "Invalid control template configuration.", new Dictionary<string, Guid> { ["nodeId"] = args.NodeId });
         });
-        Register<EditControlTemplateRolesCommand>("set_control_template_roles", static async (context, resolved, ct) =>
+        Register<EditControlTemplateRolesCommand, SetControlTemplateRolesArguments>("set_control_template_roles", "ControlTemplate", "Set Control Template Roles. Uses the existing application command.", false, StandaloneRevision.None, ["componentId"], ["get_node_schema"], static async (context, args, ct) =>
         {
-            if (resolved.Count != 2 || resolved["componentId"] is not { } target || !resolved.ContainsKey("controlTemplateRoles"))
-                return Invalid("Expected componentId and controlTemplateRoles.");
-            var componentId = target.Deserialize<Guid>(Options);
-            var step = await context.Scope.Handler.ExecuteAsync(new EditControlTemplateRolesCommand(context.DocumentId, Guid.NewGuid(), componentId, resolved["controlTemplateRoles"]?.Deserialize<ControlTemplateMetadata>(Options)), context.Actor, ct);
-            return Outcome(step, "Invalid control template configuration.", new Dictionary<string, Guid> { ["componentId"] = componentId });
+            var step = await context.Scope.Handler.ExecuteAsync(new EditControlTemplateRolesCommand(context.DocumentId, Guid.NewGuid(), args.ComponentId, args.ControlTemplateRoles), context.Actor, ct);
+            return Outcome(step, "Invalid control template configuration.", new Dictionary<string, Guid> { ["componentId"] = args.ComponentId });
         });
-        Register<EditTabControlCommand>("set_tab_control", static async (context, resolved, ct) =>
+        Register<EditTabControlCommand, SetTabControlArguments>("set_tab_control", "ControlTemplate", "Set Tab Control. Uses the existing application command.", false, StandaloneRevision.None, ["nodeId"], ["get_node_schema"], static async (context, args, ct) =>
         {
-            if (resolved.Count != 2 || resolved["nodeId"] is not { } target || resolved["tabControl"] is not { } config)
-                return Invalid("Expected nodeId and tabControl.");
-            var nodeId = target.Deserialize<Guid>(Options);
-            var definition = config.Deserialize<TabControlDefinition>(Options);
-            if (definition is null) return Invalid("Tab control configuration is required.");
-            var step = await context.Scope.Handler.ExecuteAsync(new EditTabControlCommand(context.DocumentId, Guid.NewGuid(), nodeId, definition), context.Actor, ct);
-            return step.Accepted ? Outcome(step, "", new Dictionary<string, Guid> { ["nodeId"] = nodeId })
-                : new(step.Code, step.CommandId, step.Revision, "Invalid tab control configuration.");
+            var step = await context.Scope.Handler.ExecuteAsync(new EditTabControlCommand(context.DocumentId, Guid.NewGuid(), args.NodeId, args.TabControl), context.Actor, ct);
+            return Outcome(step, "Invalid tab control configuration.", new Dictionary<string, Guid> { ["nodeId"] = args.NodeId });
         });
-        Register<GroupEditCommand>("duplicate_tab", static (context, resolved, ct) => DuplicateTab(context, resolved, "duplicate-tab", ct));
-        Register<GroupEditCommand>("duplicate_tab_control", static (context, resolved, ct) => DuplicateTab(context, resolved, "duplicate-tab-control", ct));
-        Register<InsertComponentInstanceCommand>("create_component_instance", static (context, resolved, ct) =>
+        Register<GroupEditCommand, DuplicateTabArguments>("duplicate_tab", "ControlTemplate", "Duplicate Tab. Uses the existing application command.", false, StandaloneRevision.None, ["nodeId"], ["get_node_schema"], static (context, args, ct) => DuplicateTab(context, args, "duplicate-tab", ct));
+        Register<GroupEditCommand, DuplicateTabArguments>("duplicate_tab_control", "ControlTemplate", "Duplicate Tab Control. Uses the existing application command.", false, StandaloneRevision.None, ["nodeId"], ["get_node_schema"], static (context, args, ct) => DuplicateTab(context, args, "duplicate-tab-control", ct));
+        Register<InsertComponentInstanceCommand, CreateComponentInstanceArguments>("create_component_instance", "ComponentInstance", "Create an instance of an existing component at a child position.", true, StandaloneRevision.None, ["nodeId"], ["get_component", "get_component_instance"], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var componentId = args.Required<Guid>("componentId");
-            var parentId = args.Required<Guid>("parentId");
-            var position = args.Required<int>("position");
-            var nodeId = args.Optional<Guid?>("nodeId");
-            args.Complete();
+            var componentId = args.ComponentId;
+            var parentId = args.ParentId;
+            var position = args.Position;
+            var nodeId = args.NodeId;
             return context.Operations.CreateComponentInstance(componentId, parentId, position, nodeId, null, ct);
         });
-        Register<SetComponentParameterOverrideCommand>("set_instance_parameter", static (context, resolved, ct) =>
+        Register<SetComponentParameterOverrideCommand, SetInstanceParameterArguments>("set_instance_parameter", "ComponentInstance", "Set a typed ComponentValue override on an instance.", true, StandaloneRevision.None, ["nodeId"], ["get_component", "get_component_instance"], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var nodeId = args.Required<Guid>("nodeId");
-            var parameterId = args.Required<Guid>("parameterId");
-            var value = args.Required<ComponentValue>("value");
-            args.Complete();
+            var nodeId = args.NodeId;
+            var parameterId = args.ParameterId;
+            var value = args.Value;
             return context.Operations.SetInstanceParameter(nodeId, parameterId, value, null, ct);
         });
-        Register<RemoveComponentParameterOverrideCommand>("reset_instance_parameter", static (context, resolved, ct) =>
+        Register<RemoveComponentParameterOverrideCommand, ResetInstanceParameterArguments>("reset_instance_parameter", "ComponentInstance", "Remove an explicit instance parameter override.", true, StandaloneRevision.None, ["nodeId"], ["get_component", "get_component_instance"], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var nodeId = args.Required<Guid>("nodeId");
-            var parameterId = args.Required<Guid>("parameterId");
-            args.Complete();
+            var nodeId = args.NodeId;
+            var parameterId = args.ParameterId;
             return context.Operations.ResetInstanceParameter(nodeId, parameterId, null, ct);
         });
-        Register<SetComponentInstanceVariantCommand>("set_instance_variant", static (context, resolved, ct) =>
+        Register<SetComponentInstanceVariantCommand, SetInstanceVariantArguments>("set_instance_variant", "ComponentInstance", "Set the instance variant; explicit null clears the selection.", true, StandaloneRevision.None, ["nodeId"], ["get_component", "get_component_instance"], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var nodeId = args.Required<Guid>("nodeId");
-            var variantId = args.RequiredNullable<Guid?>("variantId");
-            args.Complete();
+            var nodeId = args.NodeId;
+            var variantId = args.VariantId;
             return context.Operations.SetInstanceVariant(nodeId, variantId, null, ct);
         });
-        Register<SetComponentSlotContentCommand>("set_component_slot_content", static (context, resolved, ct) =>
+        Register<SetComponentSlotContentCommand, SetComponentSlotContentArguments>("set_component_slot_content", "ComponentInstance", "Assign existing content nodes to a component slot; empty array clears it.", true, StandaloneRevision.None, ["nodeId"], ["get_component", "get_component_instance"], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var nodeId = args.Required<Guid>("nodeId");
-            var slotId = args.Required<Guid>("slotId");
-            var contentNodeIds = args.Required<Guid[]>("contentNodeIds");
-            args.Complete();
+            var nodeId = args.NodeId;
+            var slotId = args.SlotId;
+            var contentNodeIds = args.ContentNodeIds;
             return context.Operations.SetComponentSlotContent(nodeId, slotId, contentNodeIds, null, ct);
         });
-        Register<DetachComponentInstanceCommand>("detach_component_instance", static (context, resolved, ct) =>
+        Register<DetachComponentInstanceCommand, DetachComponentInstanceArguments>("detach_component_instance", "ComponentInstance", "Materialize a component instance using the current effective appearance.", true, StandaloneRevision.Required, ["nodeId"], ["get_component", "get_component_instance"], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var nodeId = args.Required<Guid>("nodeId");
-            args.Complete();
+            var nodeId = args.NodeId;
             return context.Operations.DetachComponentInstance(nodeId, context.Scope.State.Revision, null, ct);
         });
-        Register<AddDatasetCommand>("create_dataset", static (context, resolved, ct) =>
+        Register<AddDatasetCommand, CreateDatasetArguments>("create_dataset", "Dataset", "Create a dataset from a saved JSON fixture string; no remote connector.", true, StandaloneRevision.None, ["datasetId"], [], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var name = args.Required<string>("name");
-            var fixtureJson = args.Required<string>("fixtureJson");
-            var datasetId = args.Optional<Guid?>("datasetId");
-            args.Complete();
+            var name = args.Name;
+            var fixtureJson = args.FixtureJson;
+            var datasetId = args.DatasetId;
             return context.Operations.CreateDataset(name, fixtureJson, datasetId, null, ct);
         });
-        Register<ReplaceDatasetFixtureCommand>("replace_dataset_fixture", static (context, resolved, ct) =>
+        Register<ReplaceDatasetFixtureCommand, ReplaceDatasetFixtureArguments>("replace_dataset_fixture", "Dataset", "Replace a dataset's local JSON fixture.", true, StandaloneRevision.Required, ["datasetId"], [], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var datasetId = args.Required<Guid>("datasetId");
-            var fixtureJson = args.Required<string>("fixtureJson");
-            args.Complete();
+            var datasetId = args.DatasetId;
+            var fixtureJson = args.FixtureJson;
             return context.Operations.ReplaceDatasetFixture(datasetId, fixtureJson, context.Scope.State.Revision, null, ct);
         });
-        Register<DeleteDatasetCommand>("delete_dataset", static (context, resolved, ct) =>
+        Register<DeleteDatasetCommand, DeleteDatasetArguments>("delete_dataset", "Dataset", "Delete an unused dataset at the expected revision.", true, StandaloneRevision.Required, ["datasetId"], [], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var datasetId = args.Required<Guid>("datasetId");
-            args.Complete();
+            var datasetId = args.DatasetId;
             return context.Operations.DeleteDataset(datasetId, context.Scope.State.Revision, null, ct);
         });
-        Register<AddCsvDatasetCommand>("create_dataset_from_csv", static (context, resolved, ct) =>
+        Register<AddCsvDatasetCommand, CreateDatasetFromCsvArguments>("create_dataset_from_csv", "Dataset", "Import a local CSV fixture using the existing CSV importer.", true, StandaloneRevision.None, ["datasetId"], [], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var name = args.Required<string>("name");
-            var csv = args.Required<string>("csv");
-            var datasetId = args.Optional<Guid?>("datasetId");
-            args.Complete();
+            var name = args.Name;
+            var csv = args.Csv;
+            var datasetId = args.DatasetId;
             return context.Operations.CreateDatasetFromCsv(name, csv, datasetId, null, ct);
         });
-        Register<ReplaceDatasetFixtureFromCsvCommand>("replace_dataset_fixture_from_csv", static (context, resolved, ct) =>
+        Register<ReplaceDatasetFixtureFromCsvCommand, ReplaceDatasetFixtureFromCsvArguments>("replace_dataset_fixture_from_csv", "Dataset", "Replace a saved fixture using the existing CSV importer.", true, StandaloneRevision.Required, ["datasetId"], [], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var datasetId = args.Required<Guid>("datasetId");
-            var csv = args.Required<string>("csv");
-            args.Complete();
+            var datasetId = args.DatasetId;
+            var csv = args.Csv;
             return context.Operations.ReplaceDatasetFixtureFromCsv(datasetId, csv, context.Scope.State.Revision, null, ct);
         });
-        Register<SetNodeRepeaterCommand>("set_repeater", static (context, resolved, ct) =>
+        Register<SetNodeRepeaterCommand, SetRepeaterArguments>("set_repeater", "Repeater", "Set the complete NodeRepeater configuration; explicit null removes it.", true, StandaloneRevision.Required, ["nodeId"], ["get_node_schema"], static (context, args, ct) =>
         {
-            var args = new BatchArguments(resolved);
-            var nodeId = args.Required<Guid>("nodeId");
-            var repeater = args.RequiredNullable<NodeRepeater?>("repeater");
-            args.Complete();
+            var nodeId = args.NodeId;
+            var repeater = args.Repeater;
             return context.Operations.SetRepeater(nodeId, repeater, context.Scope.State.Revision, null, ct);
         });
+        RegisterStandalone<EditScreenGuidesCommand, CreateGuideArguments>("create_guide", "Layout", "Create a shared screen guide. Axis x is vertical, y is horizontal; position is in logical UI units.", true, StandaloneRevision.Required, ["screenId", "guideId"], []);
+        RegisterStandalone<EditScreenGuidesCommand, MoveGuideArguments>("move_guide", "Layout", "Move a shared guide without changing its orientation.", true, StandaloneRevision.Required, ["screenId"], []);
+        RegisterStandalone<EditScreenGuidesCommand, DeleteGuideArguments>("delete_guide", "Layout", "Delete a shared screen guide.", true, StandaloneRevision.Required, ["screenId"], []);
+        RegisterStandalone<DeleteScreenCommand, DeleteScreenArguments>("delete_screen", "Screen", "Delete a screen and its contents at the expected revision. Retained references block deletion.", true, StandaloneRevision.Required, ["screenId"], []);
+        RegisterStandalone<SaveDocumentCommand, SaveVersionArguments>("save_version", "Document", "Save a named immutable version of the document.", true, StandaloneRevision.None, ["versionId"], []);
+        RegisterStandalone<GroupEditCommand, GroupNodesArguments>("group_nodes", "Layout", "Atomically group sibling nodes into a structural Group in all screen variants. The new node ID may be supplied or generated. Supply an optional name to name the group in the same operation; omit it or pass null for the default Group name.", true, StandaloneRevision.Required, ["nodeId"], []);
+        RegisterStandalone<GroupEditCommand, UngroupNodesArguments>("ungroup_nodes", "Layout", "Atomically remove one Group level and preserve its children's transforms.", true, StandaloneRevision.Required, ["nodeId"], []);
+        RegisterStandalone<GroupEditCommand, ConvertLegacyGroupArguments>("convert_legacy_group", "Layout", "Convert a visually neutral legacy editorGroup Frame to Group without discarding styling or user data.", true, StandaloneRevision.Required, ["nodeId"], []);
+        RegisterStandalone<GroupEditCommand, DuplicateGroupArguments>("duplicate_group", "Layout", "Copy a Group and its entire subtree, including variant overrides and interactions, next to the source.", true, StandaloneRevision.Required, ["nodeId"], []);
+        RegisterStandalone<UploadDocumentAssetCommand, UploadAssetArguments>("upload_asset", "Asset", "Upload one source: svg (raw SVG), url (import image), or contentBase64 (requires contentType and standard padded Base64 without whitespace or a data URI). Use list_assets for supported MIME types and size limits. Original image bytes are preserved without conversion. Use commandId for safe retries; use returned assetId in Image.properties.asset. Font metadata is required for Base64 font uploads.", true, StandaloneRevision.None, ["assetId"], ["list_assets"]);
         var available = DocumentCommandRegistry.Descriptors.Where(d => d.Channels.HasFlag(DocumentCommandChannel.McpBatch)).Select(d => d.CommandType).ToHashSet();
-        if (!available.SetEquals(entries.Values.Select(b => b.CommandType)))
+        if (!available.SetEquals(entries.Values.Where(b => b.SupportsBatch).Select(b => b.Application.CommandType)))
             throw new InvalidOperationException("MCP batch bindings do not cover the application registry.");
         return entries;
     }
 
-    private static T ComponentRequest<T>(JsonObject resolved, Guid id) where T : class
+    private sealed class CreatePageArguments
     {
-        resolved["commandId"] = id;
-        return resolved.Deserialize<T>(Options) ?? throw new JsonException("Invalid component arguments.");
+        public CreatePageArguments() { }
+        public Guid? PageId { get; init; }
+        public string? Name { get; init; }
     }
 
-    private static McpWriteOutcome Invalid(string message) => new("INVALID_BATCH_ARGUMENTS", Guid.Empty, Message: message);
+    private sealed class RenamePageArguments
+    {
+        public RenamePageArguments() { }
+        public required Guid PageId { get; init; }
+        public required string Name { get; init; }
+    }
+
+    private sealed class CreateScreenArguments
+    {
+        public CreateScreenArguments() { }
+        public required Guid PageId { get; init; }
+        public required double Width { get; init; }
+        public required double Height { get; init; }
+        public Guid? ScreenId { get; init; }
+        public string? Name { get; init; }
+    }
+
+    private sealed class RenameScreenArguments
+    {
+        public RenameScreenArguments() { }
+        public required Guid ScreenId { get; init; }
+        public required string Name { get; init; }
+    }
+
+    private sealed class ResizeScreenArguments
+    {
+        public ResizeScreenArguments() { }
+        public required Guid ScreenId { get; init; }
+        public required double Width { get; init; }
+        public required double Height { get; init; }
+    }
+
+    private sealed class DuplicateScreenArguments
+    {
+        public DuplicateScreenArguments() { }
+        public required Guid ScreenId { get; init; }
+        public Guid? NewScreenId { get; init; }
+        public string? Name { get; init; }
+    }
+
+    private sealed class CreateNodeArguments
+    {
+        public CreateNodeArguments() { }
+        public required Guid ParentId { get; init; }
+        public required string Kind { get; init; }
+        public Dictionary<string, JsonElement>? Properties { get; init; }
+        public Guid? NodeId { get; init; }
+        public string? Name { get; init; }
+    }
+
+    private sealed class RenameNodeArguments
+    {
+        public RenameNodeArguments() { }
+        public required Guid NodeId { get; init; }
+        public required string Name { get; init; }
+    }
+
+    private sealed class MoveNodeArguments
+    {
+        public MoveNodeArguments() { }
+        public required Guid NodeId { get; init; }
+        public required Guid ExpectedParentId { get; init; }
+        public required Guid TargetParentId { get; init; }
+        public required int Position { get; init; }
+    }
+
+    private sealed class DeleteNodeArguments
+    {
+        public DeleteNodeArguments() { }
+        public required Guid NodeId { get; init; }
+    }
+
+    private sealed class SetNodePropertiesArguments
+    {
+        public SetNodePropertiesArguments() { }
+        public required Guid NodeId { get; init; }
+        public required Dictionary<string, JsonElement> Properties { get; init; }
+        public Guid? ExpectedParentId { get; init; }
+    }
+
+    private sealed class RemoveNodePropertiesArguments
+    {
+        public RemoveNodePropertiesArguments() { }
+        public required Guid NodeId { get; init; }
+        public required string[] Properties { get; init; }
+    }
+
+    private sealed class CreateScreenVariantArguments
+    {
+        public CreateScreenVariantArguments() { }
+        public required Guid ScreenId { get; init; }
+        public required Guid VariantId { get; init; }
+        public required string Name { get; init; }
+    }
+
+    private sealed class SetScreenVariantPropertiesArguments
+    {
+        public SetScreenVariantPropertiesArguments() { }
+        public required Guid ScreenId { get; init; }
+        public required Guid VariantId { get; init; }
+        public required Guid NodeId { get; init; }
+        public required Dictionary<string, JsonElement> Properties { get; init; }
+    }
+
+    private sealed class RemoveScreenVariantOverrideArguments
+    {
+        public RemoveScreenVariantOverrideArguments() { }
+        public required Guid ScreenId { get; init; }
+        public required Guid VariantId { get; init; }
+        public required Guid NodeId { get; init; }
+        public required string Property { get; init; }
+    }
+
+    private sealed class CreateTokenArguments
+    {
+        public CreateTokenArguments() { }
+        public required string Name { get; init; }
+        public required string Type { get; init; }
+        public required JsonElement Light { get; init; }
+        public required JsonElement Dark { get; init; }
+        public string? Category { get; init; }
+        public Guid? TokenId { get; init; }
+    }
+
+    private sealed class SetTokenValueArguments
+    {
+        public SetTokenValueArguments() { }
+        public required Guid TokenId { get; init; }
+        public required string Theme { get; init; }
+        public required JsonElement Value { get; init; }
+    }
+
+    private sealed class RenameTokenArguments
+    {
+        public RenameTokenArguments() { }
+        public required Guid TokenId { get; init; }
+        public required string Name { get; init; }
+    }
+
+    private sealed class DeleteTokenArguments
+    {
+        public DeleteTokenArguments() { }
+        public required Guid TokenId { get; init; }
+    }
+
+    private sealed class CreateScenarioArguments
+    {
+        public CreateScenarioArguments() { }
+        public required Guid ScreenId { get; init; }
+        public required Guid NodeId { get; init; }
+        public required string Event { get; init; }
+        public required PreviewAction[] Actions { get; init; }
+        public Guid? ScenarioId { get; init; }
+    }
+
+    private sealed class UpdateScenarioArguments
+    {
+        public UpdateScenarioArguments() { }
+        public required Guid ScenarioId { get; init; }
+        public required Guid ScreenId { get; init; }
+        public required Guid NodeId { get; init; }
+        public required string Event { get; init; }
+        public required PreviewAction[] Actions { get; init; }
+    }
+
+    private sealed class DeleteScenarioArguments
+    {
+        public DeleteScenarioArguments() { }
+        public required Guid ScenarioId { get; init; }
+    }
+
+    private sealed class CreateComponentInstanceArguments
+    {
+        public CreateComponentInstanceArguments() { }
+        public required Guid ComponentId { get; init; }
+        public required Guid ParentId { get; init; }
+        public required int Position { get; init; }
+        public Guid? NodeId { get; init; }
+    }
+
+    private sealed class SetInstanceParameterArguments
+    {
+        public SetInstanceParameterArguments() { }
+        public required Guid NodeId { get; init; }
+        public required Guid ParameterId { get; init; }
+        public required ComponentValue Value { get; init; }
+    }
+
+    private sealed class ResetInstanceParameterArguments
+    {
+        public ResetInstanceParameterArguments() { }
+        public required Guid NodeId { get; init; }
+        public required Guid ParameterId { get; init; }
+    }
+
+    private sealed class SetInstanceVariantArguments
+    {
+        public SetInstanceVariantArguments() { }
+        public required Guid NodeId { get; init; }
+        public required Guid? VariantId { get; init; }
+    }
+
+    private sealed class SetComponentSlotContentArguments
+    {
+        public SetComponentSlotContentArguments() { }
+        public required Guid NodeId { get; init; }
+        public required Guid SlotId { get; init; }
+        public required Guid[] ContentNodeIds { get; init; }
+    }
+
+    private sealed class DetachComponentInstanceArguments
+    {
+        public DetachComponentInstanceArguments() { }
+        public required Guid NodeId { get; init; }
+    }
+
+    private sealed class CreateDatasetArguments
+    {
+        public CreateDatasetArguments() { }
+        public required string Name { get; init; }
+        public required string FixtureJson { get; init; }
+        public Guid? DatasetId { get; init; }
+    }
+
+    private sealed class ReplaceDatasetFixtureArguments
+    {
+        public ReplaceDatasetFixtureArguments() { }
+        public required Guid DatasetId { get; init; }
+        public required string FixtureJson { get; init; }
+    }
+
+    private sealed class DeleteDatasetArguments
+    {
+        public DeleteDatasetArguments() { }
+        public required Guid DatasetId { get; init; }
+    }
+
+    private sealed class CreateDatasetFromCsvArguments
+    {
+        public CreateDatasetFromCsvArguments() { }
+        public required string Name { get; init; }
+        public required string Csv { get; init; }
+        public Guid? DatasetId { get; init; }
+    }
+
+    private sealed class ReplaceDatasetFixtureFromCsvArguments
+    {
+        public ReplaceDatasetFixtureFromCsvArguments() { }
+        public required Guid DatasetId { get; init; }
+        public required string Csv { get; init; }
+    }
+
+    private sealed class SetRepeaterArguments
+    {
+        public SetRepeaterArguments() { }
+        public required Guid NodeId { get; init; }
+        public required NodeRepeater? Repeater { get; init; }
+    }
+
+    private sealed class CreateDefaultControlTemplateArguments
+    {
+        public CreateDefaultControlTemplateArguments() { }
+        public required Guid NodeId { get; init; }
+        public required Guid ComponentId { get; init; }
+    }
+
+    private sealed class SetControlTemplateArguments
+    {
+        public SetControlTemplateArguments() { }
+        public required Guid NodeId { get; init; }
+        public required ControlTemplateConfiguration? ControlTemplate { get; init; }
+    }
+
+    private sealed class SetControlTemplateRolesArguments
+    {
+        public SetControlTemplateRolesArguments() { }
+        public required Guid ComponentId { get; init; }
+        public required ControlTemplateMetadata? ControlTemplateRoles { get; init; }
+    }
+
+    private sealed class SetTabControlArguments
+    {
+        public SetTabControlArguments() { }
+        public required Guid NodeId { get; init; }
+        public required TabControlDefinition TabControl { get; init; }
+    }
+
+    private sealed class DuplicateTabArguments
+    {
+        public DuplicateTabArguments() { }
+        public required Guid NodeId { get; init; }
+        public required Guid NewNodeId { get; init; }
+    }
+
+    private sealed class CreateGuideArguments
+    {
+        public CreateGuideArguments() { }
+        public required Guid ScreenId { get; init; }
+        public required string Axis { get; init; }
+        public required double Position { get; init; }
+        public Guid? GuideId { get; init; }
+    }
+
+    private sealed class MoveGuideArguments
+    {
+        public MoveGuideArguments() { }
+        public required Guid ScreenId { get; init; }
+        public required Guid GuideId { get; init; }
+        public required double Position { get; init; }
+    }
+
+    private sealed class DeleteGuideArguments
+    {
+        public DeleteGuideArguments() { }
+        public required Guid ScreenId { get; init; }
+        public required Guid GuideId { get; init; }
+    }
+
+    private sealed class DeleteScreenArguments
+    {
+        public DeleteScreenArguments() { }
+        public required Guid ScreenId { get; init; }
+    }
+
+    private sealed class SaveVersionArguments
+    {
+        public SaveVersionArguments() { }
+        public required string Name { get; init; }
+    }
+
+    private sealed class GroupNodesArguments
+    {
+        public GroupNodesArguments() { }
+        public required Guid[] NodeIds { get; init; }
+        public Guid? GroupId { get; init; }
+        public string? Name { get; init; }
+    }
+
+    private sealed class UngroupNodesArguments
+    {
+        public UngroupNodesArguments() { }
+        public required Guid GroupId { get; init; }
+    }
+
+    private sealed class ConvertLegacyGroupArguments
+    {
+        public ConvertLegacyGroupArguments() { }
+        public required Guid GroupId { get; init; }
+    }
+
+    private sealed class DuplicateGroupArguments
+    {
+        public DuplicateGroupArguments() { }
+        public required Guid GroupId { get; init; }
+        public Guid? NewGroupId { get; init; }
+    }
+
+    private sealed class UploadAssetArguments
+    {
+        public UploadAssetArguments() { }
+        public string? ContentType { get; init; }
+        public string? ContentBase64 { get; init; }
+        public Guid? AssetId { get; init; }
+        public FontUploadMetadata? Font { get; init; }
+        public string? Svg { get; init; }
+        public string? Url { get; init; }
+    }
 
     private static McpWriteOutcome Outcome(CommandResult result, string fallback, IReadOnlyDictionary<string, Guid>? references) =>
         new(result.Code, result.CommandId, result.Revision, result.Accepted ? null : result.Explanation ?? fallback,
             result.Property, ReferenceIds: result.Accepted ? references : null);
 
-    private static async Task<McpWriteOutcome> DuplicateTab(BindingContext context, JsonObject resolved, string action, CancellationToken ct)
+    private static async Task<McpWriteOutcome> DuplicateTab(BindingContext context, DuplicateTabArguments args, string action, CancellationToken ct)
     {
-        if (resolved.Count != 2 || resolved["nodeId"] is not { } target || resolved["newNodeId"] is not { } copy)
-            return Invalid("Expected nodeId and newNodeId.");
-        var nodeId = target.Deserialize<Guid>(Options);
-        var newId = copy.Deserialize<Guid>(Options);
-        var step = await context.Scope.Handler.ExecuteAsync(new GroupEditCommand(context.DocumentId, Guid.NewGuid(), action, newId, [nodeId]), context.Actor, ct);
-        return step.Accepted ? Outcome(step, "", new Dictionary<string, Guid> { ["nodeId"] = newId })
-            : new(step.Code, step.CommandId, step.Revision, "Cannot duplicate the selected tab subtree.");
+        var step = await context.Scope.Handler.ExecuteAsync(new GroupEditCommand(context.DocumentId, Guid.NewGuid(), action, args.NewNodeId, [args.NodeId]), context.Actor, ct);
+        return Outcome(step, "Cannot duplicate the selected tab subtree.", new Dictionary<string, Guid> { ["nodeId"] = args.NewNodeId });
     }
 
-    private sealed class BatchArguments(JsonObject arguments)
+    private static JsonObject ArgumentSchema(Binding binding, bool standalone)
     {
-        public T Required<T>(string name)
+        var schema = Options.GetJsonSchemaAsNode(binding.ArgumentsType,
+            new JsonSchemaExporterOptions { TreatNullObliviousAsNonNullable = true }).AsObject();
+        var properties = schema["properties"]!.AsObject();
+        var required = schema["required"] as JsonArray ?? new JsonArray();
+        if (schema["required"] is null) schema["required"] = required;
+        if (binding.InjectCommandId)
         {
-            if (!arguments.TryGetPropertyValue(name, out var value)) throw new JsonException("Missing required argument: " + name);
-            if (value is null) throw new JsonException("Required argument is null.");
-            arguments.Remove(name);
-            return value.Deserialize<T>(Options)!;
+            properties.Remove("commandId");
+            var index = required.ToList().FindIndex(n => n?.GetValue<string>() == "commandId");
+            if (index >= 0) required.RemoveAt(index);
         }
-
-        public T RequiredNullable<T>(string name)
+        if (standalone)
         {
-            if (!arguments.TryGetPropertyValue(name, out var value)) throw new JsonException("Missing required argument: " + name);
-            arguments.Remove(name);
-            return value is null ? default! : value.Deserialize<T>(Options)!;
+            properties["commandId"] = Options.GetJsonSchemaAsNode(typeof(Guid?));
+            if (binding.Revision != StandaloneRevision.None)
+            {
+                properties["expectedRevision"] = Options.GetJsonSchemaAsNode(binding.Revision == StandaloneRevision.Required ? typeof(long) : typeof(long?));
+                if (binding.Revision == StandaloneRevision.Required) required.Add("expectedRevision");
+            }
         }
-
-        public T? Optional<T>(string name)
-        {
-            if (!arguments.TryGetPropertyValue(name, out var value)) return default;
-            arguments.Remove(name);
-            return value is null ? default : value.Deserialize<T>(Options);
-        }
-
-        public void Complete()
-        {
-            if (arguments.Count != 0) throw new JsonException("Unknown argument.");
-        }
+        return schema;
     }
 
-    private static readonly HashSet<string> ReferenceFields = new(StringComparer.Ordinal)
-    { "pageId", "screenId", "nodeId", "tokenId", "scenarioId", "componentId", "parameterId", "variantId", "datasetId" };
+    internal static JsonObject? StandaloneSchema(string command) =>
+        Bindings.TryGetValue(command, out var binding) && binding.SupportsStandalone
+            ? ArgumentSchema(binding, true) : null;
+
+    [McpServerTool(Name = "list_commands", ReadOnly = true), Description("Discover MCP document mutation commands. Filter by name/description, category and page. Use get_command_schema for the exact typed argument contract.")]
+    public CallToolResult ListCommands(string? search = null, string? category = null, int offset = 0, int limit = 50)
+    {
+        if (offset < 0 || limit is < 1 or > 100 || search?.Length > 256 || category?.Length > 64)
+            return McpReadTools.Result("INVALID_QUERY", null);
+        var matches = Bindings.Where(p => (category is null || p.Value.Category.Equals(category, StringComparison.OrdinalIgnoreCase)) &&
+            (search is null || p.Key.Contains(search, StringComparison.OrdinalIgnoreCase) || p.Value.Description.Contains(search, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(p => p.Key, StringComparer.Ordinal).ToArray();
+        return McpReadTools.Result("OK", new { offset, limit, total = matches.Length,
+            items = matches.Skip(offset).Take(limit).Select(p => new { name = p.Key, p.Value.Description, p.Value.Category,
+                p.Value.SupportsStandalone, p.Value.SupportsBatch, mutatesDocument = true, revisionPolicy = p.Value.Application.Revision }).ToArray() });
+    }
+
+    [McpServerTool(Name = "get_command_schema", ReadOnly = true), Description("Read the typed wire contract and reference fields of one document mutation. Batch arguments are shown after reference resolution and exclude commandId and expectedRevision. Use relatedDiscovery for context-dependent property and token contracts.")]
+    public CallToolResult GetCommandSchema(string command)
+    {
+        if (string.IsNullOrEmpty(command) || !Bindings.TryGetValue(command, out var binding))
+            return McpReadTools.Result("COMMAND_NOT_FOUND", null);
+        return McpReadTools.Result("OK", new { command, binding.Category, binding.SupportsStandalone, binding.SupportsBatch,
+            standaloneInputSchema = binding.SupportsStandalone ? ArgumentSchema(binding, true) : null,
+            batchInputSchema = binding.SupportsBatch ? ArgumentSchema(binding, false) : null,
+            resultSchema = ResultSchema(binding), referenceFields = binding.SupportsBatch ? binding.ReferenceFields : [],
+            relatedDiscovery = binding.RelatedDiscovery });
+    }
+
+    private static JsonObject ResultSchema(Binding binding)
+    {
+        var properties = new JsonObject
+        {
+            ["status"] = Options.GetJsonSchemaAsNode(typeof(string)),
+            ["code"] = Options.GetJsonSchemaAsNode(typeof(string)),
+            ["commandId"] = Options.GetJsonSchemaAsNode(typeof(Guid)),
+            ["revision"] = Options.GetJsonSchemaAsNode(typeof(long?)),
+            ["id"] = Options.GetJsonSchemaAsNode(typeof(string))
+        };
+        foreach (var field in binding.ReferenceFields) properties[field] = Options.GetJsonSchemaAsNode(typeof(Guid));
+        foreach (var field in new[] { "message", "property", "propertyPath", "expected", "actual" })
+            properties[field] = Options.GetJsonSchemaAsNode(typeof(string?));
+        return new JsonObject { ["type"] = "object", ["properties"] = properties, ["required"] = new JsonArray("status") };
+    }
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record Operation(string Id, string Command, JsonElement Arguments);
 
-    [McpServerTool(Name = "execute_batch"), Description("Execute 1–128 document mutations atomically at expectedRevision, maximum 1 MiB. Commands: create_page, rename_page, create_screen, rename_screen, resize_screen, duplicate_screen, create_node, rename_node, move_node, delete_node, set_node_properties, remove_node_properties, create_screen_variant, set_screen_variant_properties, remove_screen_variant_override, create_token, set_token_value, rename_token, delete_token, create_scenario, update_scenario, delete_scenario, set_tab_control (arguments: nodeId, tabControl), create_component (componentId, rootNodeId, name, description), add_component_slot (definitionId, slotId, name, containerNodeId), add_component_parameter (definitionId, parameterId, name, type, defaultValue, nodeId, property, optional tokenType, tokenCategory, styleType, enumValues), add_component_variant (definitionId, variantId, name, kind, baseVariantId, parameterChanges), set_component_parameter_default (definitionId, parameterId, value), set_component_variant_parameter_change (definitionId, variantId, parameterId, value), remove_component_variant_parameter_change (definitionId, variantId, parameterId), create_default_control_template (nodeId, componentId), set_control_template (nodeId, controlTemplate), set_control_template_roles (componentId, controlTemplateRoles), duplicate_tab (arguments: nodeId, newNodeId), duplicate_tab_control (arguments: nodeId, newNodeId), create_component_instance, set_instance_parameter, reset_instance_parameter, set_instance_variant, set_component_slot_content, detach_component_instance, create_dataset, replace_dataset_fixture, delete_dataset, create_dataset_from_csv, replace_dataset_fixture_from_csv, set_repeater. Arguments match the standalone tool schemas except commandId and expectedRevision are supplied by the batch. Use a unique operation id and an object {\"$ref\":\"previousId.nodeId\"} anywhere an earlier result ID (pageId, screenId, nodeId, tokenId, scenarioId) is needed. One durable revision; failures roll back all mutations. Repeat commandId to retrieve the original outcome.")]
+    [McpServerTool(Name = "execute_batch"), Description("Execute 1–128 document mutations atomically at expectedRevision, maximum 1 MiB. Discover supported commands with list_commands and their arguments with get_command_schema. Nested commandId and expectedRevision are prohibited. Use a unique operation id and a single-property $ref object pointing to a previous operation ID and its declared result field. One durable revision; failures roll back all changes. Repeat commandId to retrieve the original outcome.")]
     public async Task<CallToolResult> ExecuteBatch(long expectedRevision, Operation[] operations, Guid? commandId = null, CancellationToken ct = default)
     {
         var id = commandId ?? Guid.NewGuid();
@@ -528,7 +886,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             if (operation is null || string.IsNullOrWhiteSpace(operation.Id) || operation.Id.Length > 128 ||
                 operation.Id.Contains('.') || prior.ContainsKey(operation.Id))
                 return Fail("INVALID_BATCH", "Operation IDs must be unique, nonempty, at most 128 characters, and cannot contain a dot.");
-            if (operation.Command is null || !Bindings.TryGetValue(operation.Command, out var binding))
+            if (operation.Command is null || !Bindings.TryGetValue(operation.Command, out var binding) || binding.Execute is null)
                 return Fail("INVALID_BATCH", "Command is not supported by execute_batch.");
             try
             {
@@ -539,9 +897,10 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                 var outcome = await binding.Execute(new(grant.DocumentId, actor, scope, writeOperations), resolved, ct);
                 if (!outcome.Accepted)
                     return Fail(outcome.Code, outcome.Message ?? "The command was rejected.", outcome.Property);
-                Guid? Reference(string field) => outcome.ReferenceIds is { } references && references.TryGetValue(field, out var value) ? value : null;
-                var item = new BatchStepResult(operation.Id, Reference("pageId"), Reference("screenId"), Reference("nodeId"),
-                    Reference("tokenId"), Reference("scenarioId"), Reference("componentId"), Reference("parameterId"), Reference("variantId"), Reference("datasetId"));
+                var references = new Dictionary<string, Guid>(StringComparer.Ordinal);
+                foreach (var field in binding.ReferenceFields)
+                    if (outcome.ReferenceIds?.TryGetValue(field, out var value) == true) references.Add(field, value);
+                var item = new BatchStepResult(operation.Id) { ReferenceIds = references };
                 prior.Add(operation.Id, item);
                 results.Add(item);
             }
@@ -553,25 +912,27 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         return new("ACCEPTED", new(BatchResultKind.Mcp, results.ToArray()));
     }
 
-    private static Guid? Reference(BatchStepResult step, string field) => field switch
+    private static IEnumerable<KeyValuePair<string, Guid>> References(BatchStepResult step)
     {
-        "pageId" => step.PageId,
-        "screenId" => step.ScreenId,
-        "nodeId" => step.NodeId,
-        "tokenId" => step.TokenId,
-        "scenarioId" => step.ScenarioId,
-        "componentId" => step.ComponentId,
-        "parameterId" => step.ParameterId,
-        "variantId" => step.VariantId,
-        "datasetId" => step.DatasetId,
-        _ => null
-    };
+        if (step.ReferenceIds is { } references)
+        {
+            foreach (var field in references) yield return field;
+            yield break;
+        }
+        // Legacy typed receipt fields remain readable without a document migration.
+        foreach (var field in new (string Name, Guid? Value)[]
+        {
+            ("pageId", step.PageId), ("screenId", step.ScreenId), ("nodeId", step.NodeId),
+            ("tokenId", step.TokenId), ("scenarioId", step.ScenarioId), ("componentId", step.ComponentId),
+            ("parameterId", step.ParameterId), ("variantId", step.VariantId), ("datasetId", step.DatasetId)
+        })
+            if (field.Value is Guid value) yield return new(field.Name, value);
+    }
 
     private static Dictionary<string, object> WireStep(BatchStepResult step)
     {
         var result = new Dictionary<string, object> { ["id"] = step.Id, ["status"] = "ACCEPTED" };
-        foreach (var field in ReferenceFields)
-            if (Reference(step, field) is { } id) result[field] = id;
+        foreach (var field in References(step)) result.Add(field.Key, field.Value);
         return result;
     }
 
@@ -584,8 +945,11 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
                 if (value.EnumerateObject().Count() != 1 || reference.ValueKind != JsonValueKind.String)
                     throw new JsonException("Invalid reference.");
                 var parts = reference.GetString()!.Split('.');
-                if (parts.Length != 2 || !ReferenceFields.Contains(parts[1]) || !prior.TryGetValue(parts[0], out var source) ||
-                    Reference(source, parts[1]) is not { } target)
+                if (parts.Length != 2 || !prior.TryGetValue(parts[0], out var source) ||
+                    !References(source).Any(field => field.Key == parts[1]))
+                    throw new JsonException("Reference must point to a previous operation result.");
+                var target = References(source).Single(field => field.Key == parts[1]).Value;
+                if (target == Guid.Empty)
                     throw new JsonException("Reference must point to a previous operation result.");
                 return JsonValue.Create(target);
             }

@@ -15,7 +15,21 @@ public interface IDocumentBatchJournal
 public enum BatchResultKind { CommandSequence, Mcp, EditNodes, GroupEdit }
 
 public sealed record BatchStepResult(string Id, Guid? PageId = null, Guid? ScreenId = null, Guid? NodeId = null,
-    Guid? TokenId = null, Guid? ScenarioId = null, Guid? ComponentId = null, Guid? ParameterId = null, Guid? VariantId = null, Guid? DatasetId = null);
+    Guid? TokenId = null, Guid? ScenarioId = null, Guid? ComponentId = null, Guid? ParameterId = null, Guid? VariantId = null, Guid? DatasetId = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, Guid>? ReferenceIds { get; init; }
+
+    public bool Equals(BatchStepResult? other) => other is not null && Id == other.Id &&
+        PageId == other.PageId && ScreenId == other.ScreenId && NodeId == other.NodeId &&
+        TokenId == other.TokenId && ScenarioId == other.ScenarioId && ComponentId == other.ComponentId &&
+        ParameterId == other.ParameterId && VariantId == other.VariantId && DatasetId == other.DatasetId &&
+        (ReferenceIds is null ? other.ReferenceIds is null : other.ReferenceIds is not null &&
+            ReferenceIds.Count == other.ReferenceIds.Count &&
+            ReferenceIds.All(p => other.ReferenceIds.TryGetValue(p.Key, out var value) && value == p.Value));
+
+    public override int GetHashCode() => Id.GetHashCode(StringComparison.Ordinal);
+}
 
 public sealed record BatchResult(BatchResultKind Kind, IReadOnlyList<BatchStepResult>? Steps = null,
     string? FailedOperation = null, int? OperationIndex = null, string? Message = null, string? Property = null, Guid? NodeId = null)

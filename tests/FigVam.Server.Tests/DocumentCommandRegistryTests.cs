@@ -1,6 +1,4 @@
-using System.ComponentModel;
 using System.Reflection;
-using System.Text.RegularExpressions;
 using FigVam.Application.Documents;
 using FigVam.Domain.Documents;
 using FigVam.Server.Mcp;
@@ -29,17 +27,21 @@ public sealed class DocumentCommandRegistryTests
     }
 
     [Fact]
-    public void PublishedBatchCommandListMatchesExecutableBindings()
+    public void DiscoveryCoversExecutableBindings()
     {
-        var description = typeof(McpBatchTools).GetMethod(nameof(McpBatchTools.ExecuteBatch))!
-            .GetCustomAttribute<DescriptionAttribute>()!.Description;
-        var list = description.Split("Commands: ", StringSplitOptions.None)[1]
-            .Split(". Arguments match", StringSplitOptions.None)[0];
-        // Remove argument descriptions, not actual command names.
-        list = Regex.Replace(list, @"\([^()]*\)", "");
-        var published = list.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal(published.Length, published.Distinct().Count());
-        Assert.Equal(published.OrderBy(x => x), McpBatchTools.SupportedCommands.OrderBy(x => x));
+        var tools = new McpBatchTools(null!, null!, null!);
+        var discovered = tools.ListCommands(limit: 100).StructuredContent!.Value.GetProperty("items").EnumerateArray()
+            .Where(item => item.GetProperty("supportsBatch").GetBoolean())
+            .Select(item => item.GetProperty("name").GetString()).ToArray();
+        Assert.Equal(discovered.OrderBy(x => x), McpBatchTools.SupportedCommands.OrderBy(x => x));
+        foreach (var command in McpBatchTools.SupportedCommands)
+        {
+            var result = tools.GetCommandSchema(command);
+            Assert.False(result.IsError == true);
+            var schema = result.StructuredContent!.Value.GetProperty("batchInputSchema");
+            Assert.False(schema.GetProperty("properties").TryGetProperty("commandId", out _));
+            Assert.False(schema.GetProperty("properties").TryGetProperty("expectedRevision", out _));
+        }
     }
 
     [Fact]
