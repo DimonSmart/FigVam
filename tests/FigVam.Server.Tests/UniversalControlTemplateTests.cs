@@ -1,4 +1,7 @@
+using System.Collections.Immutable;
 using FigVam.Domain.Components;
+using FigVam.Domain.Layout;
+using FigVam.Domain.Tokens;
 using FigVam.Domain.Documents;
 
 namespace FigVam.Server.Tests;
@@ -28,6 +31,102 @@ public sealed class UniversalControlTemplateTests
         var standard = DefaultToggleTemplate.Create(Guid.NewGuid(), owner, profile);
         Assert.Empty(ControlTemplateContracts.ValidateAssignment(contract, standard.Definition, standard.Configuration.Full.Assignment));
         Assert.Empty(ControlTemplateContracts.ValidateRoles(contract, standard.Definition, standard.Nodes, standard.Definition.ControlTemplate!.Roles));
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(5, 0.5)]
+    [InlineData(10, 1)]
+    public void RangeTemplatesShareContinuousGeometry(double value, double fraction)
+    {
+        foreach (var kind in new[] { "Slider", "ProgressBar" })
+        {
+            var slider = kind == "Slider";
+            var screen = Guid.NewGuid(); var library = Guid.NewGuid(); var owner = Guid.NewGuid();
+            var root = Guid.NewGuid(); var track = Guid.NewGuid(); var fill = Guid.NewGuid();
+            var thumb = Guid.NewGuid(); var label = Guid.NewGuid(); var component = Guid.NewGuid();
+            NodeStructure Node(Guid id, string type, Guid[] children, params (string Key, NodePropertyValue Value)[] props) =>
+                new(id, type, children) { Properties = props.ToImmutableSortedDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal) };
+            NodeNumberValue N(double n) => new(n);
+            var roles = new Dictionary<Guid, string> { [track] = "Track", [fill] = slider ? "FilledTrack" : "Indicator", [label] = "ValueLabel" };
+            if (slider) { roles[root] = "SliderSurface"; roles[thumb] = "Thumb"; }
+            var bindings = new List<NormalizedGeometryBinding> { new("NormalizedValue", fill, track, NormalizedGeometryOperation.Fill, NormalizedGeometryAxis.Horizontal) };
+            if (slider) bindings.Add(new("NormalizedValue", thumb, track, NormalizedGeometryOperation.Position, NormalizedGeometryAxis.Horizontal));
+            var definition = new ComponentDefinition(component, kind, "", root, [], [], [])
+            {
+                ControlTemplate = new(kind, roles) { GeometryBindings = bindings, TextBindings = [new("NormalizedValue", label, RangeTextFormat.Percent)] }
+            };
+            var configuration = new ControlTemplateConfiguration(new(new(component, new Dictionary<Guid, string>(), []),
+                new Dictionary<Guid, ComponentValue>()), new Dictionary<string, ControlTemplateUse>());
+            var nodes = new List<NodeStructure>
+            {
+                Node(owner, kind, [], ("x", N(30)), ("y", N(20)), ("width", N(240)), ("height", N(40)),
+                    ("minimum", N(0)), ("maximum", N(10)), ("value", N(0))) with { ControlTemplate = configuration },
+                Node(root, "Frame", slider ? [track, fill, thumb, label] : [track, fill, label],
+                    ("width", N(240)), ("height", N(40)), ("layout", new NodeEnumValue("Free"))),
+                Node(track, "Rectangle", [], ("x", N(20)), ("y", N(15)), ("width", N(200)), ("height", N(8))),
+                Node(fill, "Rectangle", [], ("x", N(20)), ("y", N(15)), ("width", N(20)), ("height", N(8))),
+                Node(label, "Text", [], ("x", N(0)), ("y", N(0)), ("width", N(100)), ("height", N(14)))
+            };
+            if (slider) nodes.Add(Node(thumb, "Ellipse", [], ("x", N(20)), ("y", N(10)), ("width", N(20)), ("height", N(20))));
+            var document = new DocumentStructure(Guid.NewGuid(), [], [new(screen, [owner], new(400, 200)), new(library, [root], new(400, 200))], nodes)
+            { ComponentDefinitions = [definition] };
+            var profile = new VisualNodeProfile();
+            var diagnostics = new List<LayoutDiagnostic>();
+            var projected = PreviewTreeProjection.Expand(document, screen, profile, null, TokenTheme.Light, diagnostics,
+                numericValues: new Dictionary<Guid, double> { [owner] = value });
+            Assert.Empty(diagnostics);
+            var geometry = projected.Nodes.Where(n => n.RangeGeometry is not null).ToArray();
+            Assert.Equal(slider ? 2 : 1, geometry.Length);
+            var layout = DocumentScreenLayout.Calculate(projected, screen, profile, projectControls: false);
+            Assert.Empty(layout.Diagnostics);
+            var boxes = layout.Boxes.ToDictionary(b => b.ObjectId, b => b.Bounds);
+            var filled = geometry.Single(n => n.RangeGeometry!.Operation == NormalizedGeometryOperation.Fill);
+            var reference = boxes[filled.RangeGeometry!.ReferenceId];
+            var inset = slider ? 10d : 0d;
+            Assert.Equal(reference.X + inset, boxes[filled.Id].X, 6);
+            Assert.Equal((reference.Width - 2 * inset) * fraction, boxes[filled.Id].Width, 6);
+            if (slider)
+            {
+                var positioned = geometry.Single(n => n.RangeGeometry!.Operation == NormalizedGeometryOperation.Position);
+                Assert.Equal(reference.X + inset + (reference.Width - 2 * inset) * fraction,
+                    boxes[positioned.Id].X + boxes[positioned.Id].Width / 2, 6);
+                Assert.Equal(fraction, projected.Nodes.Single(n => n.RangePart is not null).RangePart!.NormalizedValue, 6);
+            }
+            else Assert.DoesNotContain(projected.Nodes, n => n.RangePart is not null);
+            Assert.Contains(projected.Nodes, n => n.Kind == "Text" && n.Properties.GetValueOrDefault("text") is NodeStringValue s &&
+                s.Value == NormalizedGeometry.Format(fraction, RangeTextFormat.Percent));
+            Assert.Equal(new NodeNumberValue(0), document.Nodes.Single(n => n.Id == owner).Properties["value"]);
+        }
+    }
+
+    [Fact]
+    public void RangeGeometryDegenerateAndVerticalIntervalsStayFinite()
+    {
+        Assert.Equal(0d, RangePartOccurrence.Normalize(1, 1, 1));
+        Assert.Equal(0d, RangePartOccurrence.Normalize(double.NaN, 0, 10));
+        Assert.Equal(1d, RangePartOccurrence.Normalize(11, 0, 10));
+        var track = new LayoutRect(0, 10, 8, 100);
+        var thumb = new LayoutRect(0, 0, 20, 20);
+        var fill = new LayoutRect(0, 0, 8, 1);
+        Assert.Equal(new LayoutRect(0, 60, 8, 40),
+            NormalizedGeometry.Apply(fill, track, thumb, 0.5, NormalizedGeometryOperation.Fill, true));
+        Assert.Equal(0d, NormalizedGeometry.Interval(new(0, 0, 2, 2), thumb, false).Length);
+        Assert.Equal("50%", NormalizedGeometry.Format(0.5, RangeTextFormat.Percent));
+    }
+
+    [Fact]
+    public void PasswordContextNeverExposesCurrentValue()
+    {
+        var profile = new VisualNodeProfile();
+        var input = new NodeStructure(Guid.NewGuid(), "TextInput", []) { Properties =
+            ImmutableSortedDictionary<string, NodePropertyValue>.Empty.Add("inputType", new NodeEnumValue("Password")) };
+        var occurrence = TextInputPartOccurrence.Create(input, profile, "temporary-secret");
+        Assert.Equal("", ((ComponentText)occurrence.Context()["Value"]).Value);
+        Assert.Equal(new ComponentBool(true), occurrence.Context()["HasValue"]);
+        Assert.Equal(new string('•', "temporary-secret".Length), occurrence.Value);
+        Assert.Equal(ControlVisualState.HasValue | ControlVisualState.Focused, occurrence.ResolveState(ControlVisualState.Focused));
+        Assert.DoesNotContain("temporary-secret", System.Text.Json.JsonSerializer.Serialize(occurrence));
     }
 
     [Fact]

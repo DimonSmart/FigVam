@@ -124,6 +124,24 @@ public sealed class McpNodeSchemaDiscoveryTests
     }
 
     [Fact]
+    public void BasicControlsDiscoverOnlyTheirFunctionalActionsAndGeometryCapabilities()
+    {
+        var kinds = new[] { "Checkbox", "RadioButton", "Switch", "TextInput", "Slider", "ProgressBar" };
+        foreach (var kind in kinds)
+        {
+            var schema = McpNodeSchemaDiscovery.Legacy(Profile.Kinds.Single(k => k.Kind == kind), ControlTemplateContracts.All, compact: true);
+            var contract = schema["controlTemplate"]!.AsObject();
+            var actions = schema["functionalActions"]!.AsObject();
+            var expected = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == kind);
+            Assert.Equal(expected.Parts.Where(p => p.IsFunctional).Select(p => p.Name).Order(),
+                actions.Select(p => p.Key).Order());
+            Assert.Equal(kind is "Slider" or "ProgressBar", contract["normalizedGeometry"] is JsonObject);
+            Assert.Equal(kind != "ProgressBar", contract["roleOptional"]!.GetValue<bool>());
+            if (kind == "ProgressBar") Assert.Empty(contract["transientStates"]!.AsArray());
+        }
+    }
+
+    [Fact]
     public void FilteringIsAppliedBeforeGroupingAndFullSchemasRemainAvailable()
     {
         var kinds = Profile.Kinds.Where(k => k.Kind is "Frame" or "Button").ToArray();

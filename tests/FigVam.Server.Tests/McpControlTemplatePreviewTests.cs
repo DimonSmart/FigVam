@@ -491,6 +491,58 @@ public sealed class McpControlTemplatePreviewTests
             Assert.True(Part(await Sim(toggleScreen, Role(owner, "ClickSurface")), owner, "ClickSurface").GetProperty("checked").GetBoolean());
         }
 
+        // TextInput keeps the secret on the functional owner. The visual
+        // editor is a leaf of an ordinary component; ClearButton is independent.
+        var textScreen = await Screen(page, "TextInput templates", 440, 220);
+        var passwordOwner = await Create(textScreen, "TextInput", new { x = 20, y = 20, width = 300, height = 50, inputType = "Password" });
+        var inputRoot = await Create(library, "Frame", new { width = 300, height = 50, layout = "Horizontal", gap = 4 });
+        var inputEditor = await Create(inputRoot, "TextInput", new { widthMode = "Fill", heightMode = "Fill" });
+        var clearButton = await Create(inputRoot, "Ellipse", new { width = 40, height = 40 });
+        var inputDefinition = Guid.NewGuid();
+        await Batch(
+            Operation("input", "create_component", new { componentId = inputDefinition, rootNodeId = inputRoot, name = "Custom password editor", description = "" }),
+            Operation("inputRoles", "set_control_template_roles", new { componentId = inputDefinition, controlTemplateRoles = new
+                { controlKind = "TextInput", roles = new Dictionary<Guid, string> { [inputEditor] = "InputEditor", [clearButton] = "ClearButton" } } }),
+            Operation("assignInput", "set_control_template", new { nodeId = passwordOwner, controlTemplate = new { full = Use(inputDefinition), partTemplates = new { } } }));
+        const string privateValue = "mcp-temporary-password-721";
+        var typedPassword = await Sim(textScreen, Role(passwordOwner, "InputEditor", "Change", privateValue));
+        Assert.Equal("Completed", typedPassword.GetProperty("simulationStatus").GetString());
+        Assert.True(Part(typedPassword, passwordOwner, "InputEditor").GetProperty("hasValue").GetBoolean());
+        Assert.DoesNotContain(privateValue, typedPassword.GetRawText());
+        var cleared = await Sim(textScreen, Role(passwordOwner, "InputEditor", "Change", privateValue), Role(passwordOwner, "ClearButton"));
+        Assert.False(Part(cleared, passwordOwner, "InputEditor").GetProperty("hasValue").GetBoolean());
+
+        var rangeScreen = await Screen(page, "Range templates", 440, 220);
+        var sliderOwner = await Create(rangeScreen, "Slider", new { x = 20, y = 20, width = 240, height = 50, minimum = 0, maximum = 10, step = 0.5, value = 0 });
+        var progressOwner = await Create(rangeScreen, "ProgressBar", new { x = 20, y = 90, width = 240, height = 16, minimum = 0, maximum = 100, value = 0 });
+        var sliderRoot = await Create(library, "Frame", new { width = 240, height = 50, layout = "Free" });
+        var rangeTrack = await Create(sliderRoot, "Rectangle", new { x = 20, y = 20, width = 200, height = 8, backgroundColor = "#B8C2D0" });
+        var rangeFill = await Create(sliderRoot, "Rectangle", new { x = 20, y = 20, width = 10, height = 8, backgroundColor = "#2255AA" });
+        var rangeThumb = await Create(sliderRoot, "Ellipse", new { x = 20, y = 14, width = 20, height = 20, backgroundColor = "#2255AA" });
+        var sliderDefinition = Guid.NewGuid();
+        await Batch(
+            Operation("slider", "create_component", new { componentId = sliderDefinition, rootNodeId = sliderRoot, name = "Custom slider", description = "" }),
+            Operation("rangeRoles", "set_control_template_roles", new { componentId = sliderDefinition, controlTemplateRoles = new
+            {
+                controlKind = "Slider", roles = new Dictionary<Guid, string> { [sliderRoot] = "SliderSurface", [rangeTrack] = "Track", [rangeFill] = "FilledTrack", [rangeThumb] = "Thumb" },
+                geometryBindings = new[] {
+                    new { contextField = "NormalizedValue", targetNodeId = rangeFill, referenceNodeId = rangeTrack, operation = "Fill", axis = "Horizontal" },
+                    new { contextField = "NormalizedValue", targetNodeId = rangeThumb, referenceNodeId = rangeTrack, operation = "Position", axis = "Horizontal" }
+                }
+            } }),
+            Operation("rangeAssign", "set_control_template", new { nodeId = sliderOwner, controlTemplate = new { full = Use(sliderDefinition), partTemplates = new { } } }));
+        pinned = await Revision();
+        var rangeBefore = Png(await Raw("render_screen", new { screenId = rangeScreen, revision = pinned }));
+        var rangeChanged = await Sim(rangeScreen, Role(sliderOwner, "SliderSurface", "Change", "7.5"));
+        Assert.Equal("7.5", Value(rangeChanged, sliderOwner));
+        Assert.Equal(0.75, Part(rangeChanged, sliderOwner, "SliderSurface").GetProperty("normalizedValue").GetDouble(), 6);
+        Assert.DoesNotContain(rangeChanged.GetProperty("functionalParts").EnumerateArray(), p => p.GetProperty("nodeId").GetGuid() == progressOwner);
+        var rangeAfter = Png(await Raw("simulate_preview", new { screenId = rangeScreen, revision = pinned, includeImage = true,
+            events = new[] { Role(sliderOwner, "SliderSurface", "Change", "7.5") } }));
+        Assert.False(rangeBefore.SequenceEqual(rangeAfter));
+        await Reject(rangeScreen, "UNSUPPORTED_PREVIEW_ACTION", new { nodeId = progressOwner, @event = "Click" });
+        Assert.Equal(pinned, await Revision());
+
         // The MCP catalog has no insert-component-instance operation. Use the existing
         // document command for fixture creation; all occurrence queries and states use MCP.
         var occurrencesScreen = await Screen(page, "Component occurrences", 440, 220);

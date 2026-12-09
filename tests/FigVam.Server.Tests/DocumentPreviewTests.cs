@@ -203,6 +203,67 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task TemplateTextInputAndSliderKeepValuesOnTheOwnerAndRejectProgressInteraction()
+    {
+        var screen = Guid.NewGuid(); var library = Guid.NewGuid(); var input = Guid.NewGuid(); var plain = Guid.NewGuid();
+        var root = Guid.NewGuid(); var editor = Guid.NewGuid(); var clear = Guid.NewGuid();
+        var slider = Guid.NewGuid(); var progress = Guid.NewGuid(); var definition = Guid.NewGuid();
+        var doc = new DocumentStructure(Guid.NewGuid(), [], [new(screen, [], new(800, 600)), new(library, [], new(400, 200))], []);
+        foreach (var (id, kind) in new[] { (input, "TextInput"), (plain, "TextInput"), (slider, "Slider"), (progress, "ProgressBar") })
+            doc = DocumentStructureEditor.AddNode(doc, screen, id, kind);
+        doc = DocumentStructureEditor.AddNode(doc, library, root, "Frame");
+        doc = DocumentStructureEditor.AddNode(doc, root, editor, "TextInput");
+        doc = DocumentStructureEditor.AddNode(doc, root, clear, "Ellipse");
+        var template = new ComponentDefinition(definition, "Input", "", root, [], [], [])
+        {
+            ControlTemplate = new("TextInput", new Dictionary<Guid, string> { [editor] = "InputEditor", [clear] = "ClearButton" })
+        };
+        doc = doc with
+        {
+            ComponentDefinitions = [template],
+            Nodes = doc.Nodes.Select(n => n.Id == input ? n with
+            {
+                Properties = n.Properties.SetItem("inputType", new NodeEnumValue("Password")),
+                ControlTemplate = new(new(new(definition, new Dictionary<Guid, string>(), []), new Dictionary<Guid, ComponentValue>()),
+                    new Dictionary<string, ControlTemplateUse>())
+            } : n).ToArray(),
+            Scenarios = [
+                new(Guid.NewGuid(), screen, input, PreviewEvent.Change, [new SetDemoValue(plain, "changed")]),
+                new(Guid.NewGuid(), screen, slider, PreviewEvent.Change, [new SetDemoValue(progress, "75")])
+            ]
+        };
+        var profile = new VisualNodeProfile();
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(doc), profile, new NoRemoteReader());
+        var selection = new PreviewSelection(screen, null, null, TokenTheme.Light, new(800, 600));
+        var created = await factory.CreateAsync(doc.Id, 7, selection, new("viewer"));
+        Assert.Equal("OK", created.Code);
+        var preview = created.Preview!;
+        ControlInteractionResult Execute(ControlInteraction interaction)
+        {
+            var result = ControlInteractionEngine.Execute(preview, interaction);
+            preview = preview with { Session = result.Session };
+            return result;
+        }
+        const string secret = "typed-private-123";
+        var typed = Execute(new(input, "Change", secret, "InputEditor"));
+        Assert.Single(typed.Scenarios);
+        Assert.Equal(secret, typed.Session.Values[input]);
+        Assert.DoesNotContain(secret, JsonSerializer.Serialize(typed.Session));
+        var projected = PreviewRuntimeProjection.Create(doc, profile, typed.Session);
+        var part = projected.Nodes.Single(n => n.TextInputPart?.ControlId == input && n.TextInputPart.Role == "InputEditor");
+        Assert.Equal(new string('•', secret.Length), part.TextInputPart!.Value);
+        Assert.Empty(Execute(new(input, "Change", secret)).Scenarios);
+        Assert.Single(Execute(new(input, "Click", Role: "ClearButton")).Scenarios);
+        Assert.Equal("", preview.Session.Values[input]);
+        Assert.Empty(Execute(new(input, "Click", Role: "ClearButton")).Scenarios);
+        Assert.Single(Execute(new(slider, "Change", "70", "SliderSurface")).Scenarios);
+        Assert.Equal("75", preview.Session.Values[progress]);
+        Assert.Empty(Execute(new(slider, "Change", "70")).Scenarios);
+        Assert.Throws<PreviewInteractionException>(() => Execute(new(progress, "Change", "30")));
+        Assert.Equal("75", preview.Session.Values[progress]);
+    }
+
+    [Fact]
     public async Task IncrementalStoreRejectsStaleAndForeignOperationsAndReplaysConfirmedRetry()
     {
         var f = new Fixture();

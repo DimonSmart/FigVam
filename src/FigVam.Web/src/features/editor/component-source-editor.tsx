@@ -91,7 +91,7 @@ function TemplateGeometryEditor({definition,contract,node,save}:{definition:Defi
   const update=(patch:Partial<GeometryBinding>)=>{
     const ref=binding?.referenceNodeId??related?.referenceNodeId??references[0]?.[0];
     if(!geometry||operation===undefined||!ref)return;
-    const axis=binding?.axis??related?.axis??(geometry.axes.includes(2)?2:geometry.axes[0]);
+    const axis=binding?.axis??related?.axis??(geometry.axes.includes(2)?2:geometry.axes[0]??0);
     const next:GeometryBinding={contextField:geometry.contextField??'NormalizedValue',targetNodeId:node.id,referenceNodeId:ref,operation,axis,...patch};
     // Slider has one working interval. Changing the reference/axis also
     // updates the other geometry target, in the same document command.
