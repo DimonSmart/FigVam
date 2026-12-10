@@ -1,3 +1,4 @@
+using FigVam.Domain.Layout;
 using System.Text.Json.Serialization;
 
 namespace FigVam.Domain.Preview;
@@ -11,6 +12,18 @@ public sealed record OverlayConfiguration
     public OverlayPlacement Placement { get; init; } = OverlayPlacement.Center;
     public OverlayOverflowStrategy OverflowStrategy { get; init; } = OverlayOverflowStrategy.FlipAndShift;
     public Guid? AnchorNodeId { get; init; }
+    public double? PointX { get; init; }
+    public double? PointY { get; init; }
+    public LayoutSizeMode WidthMode { get; init; }
+    public LayoutSizeMode HeightMode { get; init; }
+    public double? Width { get; init; }
+    public double? Height { get; init; }
+    public double MinWidth { get; init; }
+    public double MinHeight { get; init; }
+    public double? MaxWidth { get; init; }
+    public double? MaxHeight { get; init; }
+    public bool MatchAnchorWidth { get; init; }
+    public string? BackdropColor { get; init; }
     public double OffsetX { get; init; }
     public double OffsetY { get; init; }
     public bool Modal { get; init; } = true;
@@ -30,6 +43,18 @@ public sealed record OverlayConfiguration
         if (!Enum.IsDefined(PlacementMode) || !Enum.IsDefined(Placement) ||
             !Enum.IsDefined(OverflowStrategy) || !Enum.IsDefined(OutsideClickPolicy))
             return "Unsupported overlay configuration.";
+        if (!Enum.IsDefined(WidthMode) || !Enum.IsDefined(HeightMode) ||
+            !ValidDimension(Width, MinWidth, MaxWidth) || !ValidDimension(Height, MinHeight, MaxHeight))
+            return "Overlay sizes must be finite, nonnegative and respect their limits.";
+        if (MatchAnchorWidth && PlacementMode != OverlayPlacementMode.Anchor)
+            return "Matching anchor width requires Anchor placement.";
+        if (PlacementMode == OverlayPlacementMode.Point &&
+            (PointX is not double x || !double.IsFinite(x) || PointY is not double y || !double.IsFinite(y)))
+            return "Point placement requires finite viewport coordinates.";
+        if (PlacementMode != OverlayPlacementMode.Point && (PointX is not null || PointY is not null))
+            return "Point coordinates require Point placement.";
+        if (BackdropColor is not null && !System.Text.RegularExpressions.Regex.IsMatch(BackdropColor, "^#[0-9a-fA-F]{8}$"))
+            return "Backdrop color must use #RRGGBBAA.";
         if (!double.IsFinite(OffsetX) || !double.IsFinite(OffsetY))
             return "Overlay offsets must be finite.";
         if (AnchorNodeId == Guid.Empty || AnchorNodeId is not null && PlacementMode != OverlayPlacementMode.Anchor)
@@ -40,6 +65,11 @@ public sealed record OverlayConfiguration
             return "Anchor leave dismissal requires Anchor placement.";
         return null;
     }
+
+    private static bool ValidDimension(double? value, double minimum, double? maximum) =>
+        double.IsFinite(minimum) && minimum >= 0 &&
+        (value is not double v || double.IsFinite(v) && v >= 0) &&
+        (maximum is not double max || double.IsFinite(max) && max >= minimum);
 }
 
 public sealed record PreviewOverlayInstance(Guid Id, Guid ScreenId, Guid? ParentId, Guid TriggerNodeId,

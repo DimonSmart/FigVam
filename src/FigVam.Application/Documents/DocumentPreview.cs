@@ -5,7 +5,10 @@ using FigVam.Domain.Preview;
 namespace FigVam.Application.Documents;
 
 public sealed record DocumentPreview(Guid DocumentId, long Revision, PreviewSession Session,
-    [property: System.Text.Json.Serialization.JsonIgnore] DocumentPreviewData Data);
+    [property: System.Text.Json.Serialization.JsonIgnore] DocumentPreviewData Data)
+{
+    public IReadOnlyList<OverlaySurfaceLayout> OverlaySurfaces => Data.ProjectSurfaces(Session).Surfaces;
+}
 public sealed record DocumentPreviewResult(string Code, DocumentPreview? Preview = null,
     IReadOnlyList<StructureError>? DocumentDiagnostics = null, IReadOnlyList<PreviewDiagnostic>? PreviewDiagnostics = null);
 public sealed record PreviewTrigger(Guid NodeId, PreviewEvent Event, Guid? TabId = null, double? NumericValue = null);

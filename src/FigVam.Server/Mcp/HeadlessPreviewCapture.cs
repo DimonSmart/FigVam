@@ -34,7 +34,7 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
     }
 
     public async Task<ScreenCaptureResult> CaptureAsync(McpDocumentGrant grant, long revision, PreviewSession session,
-        IReadOnlyDictionary<Guid, string?> values, CancellationToken ct, ScreenCaptureOverrides? runtimeOverrides = null)
+        IReadOnlyDictionary<Guid, string?> values, CancellationToken ct, ScreenCaptureOverrides? runtimeOverrides = null, IReadOnlyList<OverlaySurfaceLayout>? overlaySurfaces = null)
     {
         var screen = session.Selection.ScreenId;
         var actor = new DocumentActor(grant.UserId);
@@ -72,8 +72,10 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
 
             var surfaces = new List<object>();
             var referenced = new HashSet<Guid>();
-            foreach (var (id, index) in session.Overlays.Prepend(screen).Select((id, index) => (id, index)))
+            foreach (var (id, index) in (overlaySurfaces?.Select(s => s.ScreenId) ?? session.Overlays.Prepend(screen)).Select((id, index) => (id, index)))
             {
+                var surfaceLayout = overlaySurfaces?[index];
+                var surfaceDimensions = surfaceLayout is null ? dimensions : new ScreenDimensions(surfaceLayout.Bounds.Width, surfaceLayout.Bounds.Height);
                 var nodes = new List<StructureItem>();
                 var boxes = new List<LayoutBox>();
                 var overrides = new List<ScreenLayoutOverride>();
@@ -90,7 +92,7 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                 do
                 {
                     var page = await queries.ReadScreenLayoutAsync(grant.DocumentId, new(id, revision, boxes.Count, 100,
-                        dimensions, index == 0 ? session.Selection.VariantId : null, session.Selection.DatasetId, theme)
+                        surfaceDimensions, index == 0 ? session.Selection.VariantId : null, session.Selection.DatasetId, theme)
                     {
                         SplitRatios = session.SplitRatiosFor(id, index == 0 ? session.Selection.VariantId : null),
                         TabSelections = runtimeOverrides?.TabSelections ?? session.TabSelections(),
@@ -99,7 +101,8 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                         TextValues = session.TextInputValues(),
                         TabHeaderStates = runtimeOverrides?.TabHeaderStates,
                         ControlPartStates = runtimeOverrides?.ControlPartStates,
-                        SemanticPartStates = index == session.Overlays.Count ? runtimeOverrides?.PartStates : null
+                        SemanticPartStates = surfaceLayout?.Interactive == true || surfaceLayout is null && index == session.Overlays.Count
+                            ? runtimeOverrides?.PartStates?.Where(state => session.IsNodeOnScreen(id, state.NodeId)).ToArray() : null
                     }, actor, token);
                     if (page.Response is not { } response) return new(page.Code, StateDiagnostic: page.StateDiagnostic);
                     boxes.AddRange(response.Boxes);
@@ -111,7 +114,7 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                 if (renderNodes is not null) nodes = renderNodes;
                 referenced.UnionWith(nodes.SelectMany(n => n.Properties?.Values ?? Enumerable.Empty<NodePropertyValue>())
                     .Concat(overrides.SelectMany(o => o.Properties.Values)).OfType<NodeAssetValue>().Select(v => v.AssetId));
-                surfaces.Add(new { screen = id, theme = theme.ToString(), nodes, boxes, overrides });
+                surfaces.Add(new { screen = id, theme = theme.ToString(), nodes, boxes, overrides, surfaceLayout });
             }
             referenced.UnionWith(manifest.Response.Fonts.SelectMany(f => f.Faces).Select(f => f.AssetId));
             var assetData = new Dictionary<Guid, string>();

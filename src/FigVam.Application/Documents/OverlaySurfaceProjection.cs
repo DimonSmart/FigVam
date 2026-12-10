@@ -1,0 +1,138 @@
+using FigVam.Domain.Documents;
+using FigVam.Domain.Layout;
+using FigVam.Domain.Preview;
+
+namespace FigVam.Application.Documents;
+
+public sealed record OverlaySurfaceLayout(Guid? InstanceId, Guid ScreenId, LayoutRect Bounds, bool Interactive,
+    bool Modal, OverlayPlacement? RequestedPlacement = null, OverlayPlacement? ActualPlacement = null,
+    string? BackdropColor = null);
+
+internal sealed record OverlayLayoutProjection(IReadOnlyList<OverlaySurfaceLayout> Surfaces,
+    IReadOnlyList<Guid> MissingAnchorInstances);
+
+// Authoring, layout queries and Preview geometry use the same reference layout calculation.
+internal static class OverlaySurfaceProjection
+{
+    internal static OverlayLayoutProjection Calculate(DocumentStructure document, INodeProfile profile, PreviewSession session)
+    {
+        var selection = session.Selection;
+        var viewport = new LayoutSize(selection.Viewport.Width, selection.Viewport.Height);
+        var viewportBounds = new LayoutRect(0, 0, viewport.Width, viewport.Height);
+        var instances = session.OverlayInstances;
+        var modalIndex = -1;
+        for (var index = 0; index < instances.Count; index++)
+            if (instances[index].EffectiveConfiguration.Modal) modalIndex = index;
+        var surfaces = new List<OverlaySurfaceLayout>
+        {
+            new(null, selection.ScreenId, viewportBounds, modalIndex < 0, false)
+        };
+        var missing = new HashSet<Guid>();
+        var layouts = new Dictionary<(Guid Screen, double Width, double Height, bool Base), CalculatedScreenLayout?>();
+
+        CalculatedScreenLayout? Layout(Guid screenId, double width, double height, bool isBase)
+        {
+            var key = (screenId, width, height, isBase);
+            if (layouts.TryGetValue(key, out var cached)) return cached;
+            var variant = isBase ? selection.VariantId : null;
+            var query = new ScreenLayoutQuery(screenId, Viewport: new(width, height),
+                VariantId: variant, DatasetId: selection.DatasetId, Theme: selection.Theme)
+            {
+                SplitRatios = session.SplitRatiosFor(screenId, variant),
+                TabSelections = session.TabSelections(),
+                NumericValues = session.NumericValues(),
+                ToggleValues = session.ToggleValues(),
+                TextValues = session.TextInputValues()
+            };
+            var result = DocumentStructureQueries.CalculateScreenLayout(document,
+                document.Screens.FirstOrDefault(s => s.Id == screenId), query, profile).Layout;
+            layouts.Add(key, result);
+            return result;
+        }
+
+        for (var index = 0; index < instances.Count; index++)
+        {
+            var instance = instances[index];
+            if (instance.ParentId is Guid parentId && missing.Contains(parentId))
+            {
+                missing.Add(instance.Id);
+                continue;
+            }
+            var configuration = instance.EffectiveConfiguration;
+            var interactive = index >= modalIndex && configuration.Interactive;
+            if (instance.Configuration is null)
+            {
+                surfaces.Add(new(instance.Id, instance.ScreenId, viewportBounds, interactive, configuration.Modal));
+                continue;
+            }
+            var screen = document.Screens.FirstOrDefault(s => s.Id == instance.ScreenId);
+            if (screen is null)
+            {
+                missing.Add(instance.Id);
+                continue;
+            }
+            LayoutRect? anchor = null;
+            if (configuration.PlacementMode == OverlayPlacementMode.Anchor)
+            {
+                var parent = surfaces.FirstOrDefault(s => s.InstanceId == instance.ParentId);
+                if (parent is null || instance.AnchorNodeId is not Guid anchorId ||
+                    Layout(parent.ScreenId, parent.Bounds.Width, parent.Bounds.Height, parent.InstanceId is null) is not { } parentLayout ||
+                    VisibleAnchor(parentLayout, anchorId) is not { } local)
+                {
+                    missing.Add(instance.Id);
+                    continue;
+                }
+                anchor = local with { X = local.X + parent.Bounds.X, Y = local.Y + parent.Bounds.Y };
+            }
+            else if (configuration.PlacementMode == OverlayPlacementMode.Point)
+                anchor = new(configuration.PointX!.Value, configuration.PointY!.Value, 0, 0);
+
+            var authoredWidth = configuration.Width ?? screen.Dimensions.Width;
+            var authoredHeight = configuration.Height ?? screen.Dimensions.Height;
+            var width = configuration.WidthMode == LayoutSizeMode.Fill ? viewport.Width : authoredWidth;
+            var height = configuration.HeightMode == LayoutSizeMode.Fill ? viewport.Height : authoredHeight;
+            if (configuration.WidthMode == LayoutSizeMode.Content || configuration.HeightMode == LayoutSizeMode.Content)
+            {
+                var content = Layout(screen.Id, width, height, false)?.Rows.Where(r => r.Box.ObjectId != screen.Id).ToArray() ?? [];
+                if (configuration.WidthMode == LayoutSizeMode.Content)
+                    width = content.Select(r => r.Box.Bounds.X + r.Box.Bounds.Width).DefaultIfEmpty(0).Max();
+                if (configuration.HeightMode == LayoutSizeMode.Content)
+                    height = content.Select(r => r.Box.Bounds.Y + r.Box.Bounds.Height).DefaultIfEmpty(0).Max();
+            }
+            if (configuration.MatchAnchorWidth && anchor is { } anchorBounds) width = anchorBounds.Width;
+            width = Math.Clamp(width, configuration.MinWidth, configuration.MaxWidth ?? double.MaxValue);
+            height = Math.Clamp(height, configuration.MinHeight, configuration.MaxHeight ?? double.MaxValue);
+            var position = OverlayPlacementEngine.Calculate(viewport, new(width, height), configuration.PlacementMode,
+                configuration.Placement, configuration.OverflowStrategy, anchor, configuration.OffsetX, configuration.OffsetY);
+            surfaces.Add(new(instance.Id, instance.ScreenId, position.Bounds, interactive, configuration.Modal,
+                position.RequestedPlacement, position.ActualPlacement, configuration.BackdropColor));
+        }
+        // If a missing modal was removed, recompute the actual interaction boundary.
+        var lastModal = surfaces.FindLastIndex(s => s.Modal);
+        for (var index = 0; index < surfaces.Count; index++)
+        {
+            var surface = surfaces[index];
+            var accepts = surface.InstanceId is null || instances.Single(o => o.Id == surface.InstanceId).EffectiveConfiguration.Interactive;
+            surfaces[index] = surface with { Interactive = index >= lastModal && accepts };
+        }
+        return new(Array.AsReadOnly(surfaces.ToArray()), Array.AsReadOnly(missing.ToArray()));
+    }
+
+    private static LayoutRect? VisibleAnchor(CalculatedScreenLayout layout, Guid id)
+    {
+        var row = layout.Rows.FirstOrDefault(r => r.Box.ObjectId == id);
+        if (row is null) return null;
+        var byId = layout.Rows.ToDictionary(r => r.Box.ObjectId);
+        for (var node = row.RenderNode; node is not null;)
+        {
+            if (node.Properties?.GetValueOrDefault("visible") is NodeBooleanValue { Value: false }) return null;
+            node = node.ParentId is Guid parent && byId.TryGetValue(parent, out var parentRow) ? parentRow.RenderNode : null;
+        }
+        var bounds = row.Box.Bounds;
+        if (bounds.Width <= 0 || bounds.Height <= 0) return null;
+        if (row.Box.Clip is { } clip &&
+            (bounds.X + bounds.Width <= clip.X || bounds.Y + bounds.Height <= clip.Y ||
+             clip.X + clip.Width <= bounds.X || clip.Y + clip.Height <= bounds.Y)) return null;
+        return bounds;
+    }
+}

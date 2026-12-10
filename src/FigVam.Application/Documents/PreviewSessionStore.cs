@@ -174,6 +174,7 @@ public sealed class PreviewSessionStore : IDisposable
                     PreviewSessionOperation.Presentation => preview.Session.WithPresentation(command.Presentation!.Theme, command.Presentation.Viewport),
                     _ => throw new InvalidOperationException("Unsupported preview operation.")
                 } };
+                preview = preview with { Session = preview.Data.NormalizeSurfaces(preview.Session) };
                 if (command.Operation != PreviewSessionOperation.Presentation) partStates = [];
             }
 

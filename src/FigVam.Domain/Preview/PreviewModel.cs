@@ -295,6 +295,10 @@ public sealed class PreviewSession
         return null;
     }
 
+    public bool IsInteractiveNode(Guid nodeId) => AvailableScreenFor(current, nodeId) is not null;
+    public bool IsNodeOnScreen(Guid screenId, Guid nodeId) =>
+        definition.Screens.FirstOrDefault(s => s.Id == screenId)?.NodeIds.Contains(nodeId) == true;
+
     private Guid? OwnerFor(Snapshot state, Guid nodeId)
     {
         foreach (var overlay in state.OverlayInstances.Reverse())
@@ -570,6 +574,14 @@ public sealed class PreviewSession
             };
         }
         return (this, false);
+    }
+
+    public PreviewSession WithoutOverlayInstances(IEnumerable<Guid> ids)
+    {
+        var next = current;
+        foreach (var id in ids)
+            if (next.OverlayInstances.Any(o => o.Id == id)) next = RemoveSurface(next, id);
+        return ReferenceEquals(next, current) ? this : new(definition, initial, next, history);
     }
 
     public PreviewSession DismissOverlayOnEscape()

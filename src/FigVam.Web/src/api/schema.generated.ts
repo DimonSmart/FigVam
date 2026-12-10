@@ -14569,6 +14569,7 @@ export interface components {
         DocumentPreview: {
             /** Format: uuid */
             documentId: string;
+            overlaySurfaces?: null | components["schemas"]["OverlaySurfaceLayout"][];
             /** Format: int64 */
             revision: number | string;
             session: components["schemas"]["PreviewSession"];
@@ -14897,6 +14898,7 @@ export interface components {
             /** Format: double */
             y?: number | string;
         };
+        LayoutSizeMode: number;
         MoveNodeRequest: {
             /** Format: uuid */
             commandId: string;
@@ -15127,9 +15129,22 @@ export interface components {
         OverlayConfiguration: {
             /** Format: uuid */
             anchorNodeId?: null | string;
+            backdropColor?: null | string;
             dismissOnAnchorLeave?: boolean;
             dismissOnEscape?: boolean;
+            /** Format: double */
+            height?: null | number | string;
+            heightMode?: components["schemas"]["LayoutSizeMode"];
             interactive?: boolean;
+            matchAnchorWidth?: boolean;
+            /** Format: double */
+            maxHeight?: null | number | string;
+            /** Format: double */
+            maxWidth?: null | number | string;
+            /** Format: double */
+            minHeight?: number | string;
+            /** Format: double */
+            minWidth?: number | string;
             modal?: boolean;
             /** Format: double */
             offsetX?: number | string;
@@ -15139,11 +15154,30 @@ export interface components {
             overflowStrategy?: components["schemas"]["OverlayOverflowStrategy"];
             placement?: components["schemas"]["OverlayPlacement"];
             placementMode?: components["schemas"]["OverlayPlacementMode"];
+            /** Format: double */
+            pointX?: null | number | string;
+            /** Format: double */
+            pointY?: null | number | string;
+            /** Format: double */
+            width?: null | number | string;
+            widthMode?: components["schemas"]["LayoutSizeMode"];
         };
         OverlayOutsideClickPolicy: number;
         OverlayOverflowStrategy: number;
         OverlayPlacement: number;
         OverlayPlacementMode: number;
+        OverlaySurfaceLayout: {
+            actualPlacement?: null | components["schemas"]["OverlayPlacement"];
+            backdropColor?: null | string;
+            bounds: components["schemas"]["LayoutRect"];
+            /** Format: uuid */
+            instanceId: null | string;
+            interactive: boolean;
+            modal: boolean;
+            requestedPlacement?: null | components["schemas"]["OverlayPlacement"];
+            /** Format: uuid */
+            screenId: string;
+        };
         PageStructure: {
             /** Format: uuid */
             id: string;

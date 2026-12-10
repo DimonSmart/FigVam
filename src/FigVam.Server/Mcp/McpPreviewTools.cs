@@ -127,7 +127,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         {
             var values = session.Values.ToDictionary(pair => pair.Key, pair => Password(pair.Key) && pair.Value is not null
                 ? new string('•', pair.Value.Length) : pair.Value);
-            image = await capture.CaptureAsync(grant, pinned, session, values, ct, new(PartStates: partStates.Values.ToArray()));
+            image = await capture.CaptureAsync(grant, pinned, session, values, ct, new(PartStates: partStates.Values.ToArray()), snapshot.Preview.OverlaySurfaces);
             if (image.Png is null)
             {
                 diagnostics.Add(new { code = image.Code, message = RenderMessage(image.Code) });
@@ -142,7 +142,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         var response = new { status = failed ? "Rejected" : "Completed", simulationStatus, render, revision = pinned,
             sessionId = snapshot.SessionId, sessionVersion = snapshot.Version, splitRatios = session.SplitRatios,
             initialScreenId = screenId, activeScreenId = session.Selection.ScreenId, theme = session.Selection.Theme,
-            session.Selection.VariantId, session.Selection.DatasetId, session.Overlays, session.OverlayInstances, session.InteractiveScreenIds, steps, diagnostics,
+            session.Selection.VariantId, session.Selection.DatasetId, session.Overlays, session.OverlayInstances, session.InteractiveScreenIds, snapshot.Preview.OverlaySurfaces, steps, diagnostics,
             partStates = partStates.Values.ToArray(), functionalParts, functionalPartsTotal,
             demoValues = session.Values.Where(pair => !Password(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value) };
         var result = McpReadTools.Result("OK", response);

@@ -70,6 +70,52 @@ public sealed class DocumentPreviewTests
             .CreateAsync(Document.Id, 7, selection ?? Selection, new("viewer"));
     }
 
+    [Theory]
+    [InlineData(OverlayOutsideClickPolicy.DismissAndConsume, false)]
+    [InlineData(OverlayOutsideClickPolicy.DismissAndPassThrough, true)]
+    public async Task ConfiguredOverlayUsesReferenceGeometryAndOutsideClickPolicy(
+        OverlayOutsideClickPolicy policy, bool passesClick)
+    {
+        var main = Guid.NewGuid(); var popup = Guid.NewGuid();
+        var trigger = Guid.NewGuid(); var other = Guid.NewGuid(); var input = Guid.NewGuid();
+        var document = new DocumentStructure(Guid.NewGuid(), [], [new(main, [], new(300, 200)), new(popup, [], new(100, 80))], []);
+        document = DocumentStructureEditor.AddNode(document, main, trigger, "Button");
+        document = DocumentStructureEditor.AddNode(document, main, other, "Button");
+        document = DocumentStructureEditor.AddNode(document, main, input, "TextInput");
+        document = document with
+        {
+            Nodes = document.Nodes.Select(n => n.Id == trigger ? n with
+            {
+                Properties = n.Properties.SetItem("x", new NodeNumberValue(270)).SetItem("y", new NodeNumberValue(160))
+                    .SetItem("width", new NodeNumberValue(20)).SetItem("height", new NodeNumberValue(20))
+                    .SetItem("widthMode", new NodeEnumValue("Fixed")).SetItem("heightMode", new NodeEnumValue("Fixed"))
+            } : n).ToArray(),
+            Scenarios = [
+                new(Guid.NewGuid(), main, trigger, PreviewEvent.Click,
+                    [new OpenOverlay(popup) { Configuration = new() {
+                        Modal = false, PlacementMode = OverlayPlacementMode.Anchor, Placement = OverlayPlacement.BottomStart,
+                        OutsideClickPolicy = policy, Width = 100, Height = 80
+                    }}]),
+                new(Guid.NewGuid(), main, other, PreviewEvent.Click, [new SetDemoValue(input, "passed")])
+            ]
+        };
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(document), new VisualNodeProfile(), new NoRemoteReader());
+        var preview = (await factory.CreateAsync(document.Id, 7,
+            new(main, null, null, TokenTheme.Light, new(300, 200)), new("viewer"))).Preview!;
+        preview = preview with { Session = ControlInteractionEngine.Execute(preview, new(trigger, "Click")).Session };
+        Assert.Equal(2, preview.OverlaySurfaces.Count);
+        Assert.True(preview.OverlaySurfaces[0].Interactive);
+        var overlay = preview.OverlaySurfaces[1];
+        Assert.Equal(OverlayPlacement.TopStart, overlay.ActualPlacement);
+        Assert.Equal(new LayoutRect(200, 80, 100, 80), overlay.Bounds);
+        var dismissed = ControlInteractionEngine.Execute(preview, new(other, "Click"));
+        Assert.Empty(dismissed.Session.OverlayInstances);
+        Assert.Equal(passesClick, dismissed.Session.Values.ContainsKey(input));
+        if (passesClick) Assert.Equal("passed", dismissed.Session.Values[input]);
+        var escaped = ControlInteractionEngine.Execute(preview, new(Guid.Empty, "Escape"));
+        Assert.Empty(escaped.Session.OverlayInstances);
+    }
+
     [Fact]
     public async Task InteractionEnginePreservesReplayAndSeparatesVisualStateFromScenarios()
     {

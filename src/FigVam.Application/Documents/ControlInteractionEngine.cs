@@ -24,7 +24,7 @@ public static class ControlInteractionEngine
         => ExecuteCore(preview, new(trigger.NodeId, trigger.Event.ToString(), TabId: trigger.TabId), states, trigger);
 
     private static ControlInteractionResult ExecuteCore(DocumentPreview preview, ControlInteraction interaction,
-        IReadOnlyList<ControlPartStateOverride>? states, PreviewTrigger? legacy)
+        IReadOnlyList<ControlPartStateOverride>? states, PreviewTrigger? legacy, bool routeOutsideClick = true)
     {
         if (legacy is null && !SupportedEvents.Contains(interaction.Event))
             throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "The requested event is not supported.");
@@ -51,9 +51,18 @@ public static class ControlInteractionEngine
                 var result = session.DismissOverlayOnOutsideClick(target);
                 updated = result.Session;
                 if (result.PassThrough && target is Guid nodeId)
-                    return ExecuteCore(preview with { Session = updated }, new(nodeId, "Click"), [], null);
+                    return ExecuteCore(preview with { Session = updated }, new(nodeId, "Click"), [], null, false);
             }
             return new(updated, ReferenceEquals(updated, session) ? partStates.Values.ToArray() : [], null, null, []);
+        }
+        if (legacy is null && routeOutsideClick && interaction.Event == "Click" &&
+            session.IsInteractiveNode(interaction.NodeId))
+        {
+            var dismissed = session.DismissOverlayOnOutsideClick(interaction.NodeId);
+            if (!ReferenceEquals(dismissed.Session, session))
+                return dismissed.PassThrough
+                    ? ExecuteCore(preview with { Session = dismissed.Session }, interaction, [], null, false)
+                    : new(dismissed.Session, [], null, null, []);
         }
         var projection = preview.Data.ProjectRuntime(session, partStates.Values.ToArray());
         var next = session;
@@ -232,6 +241,7 @@ public static class ControlInteractionEngine
                 }
             }
         }
+        next = preview.Data.NormalizeSurfaces(next);
         if (next.Overlays.Count > 32) throw new PreviewInteractionException("PREVIEW_OVERLAY_LIMIT", "Preview overlay limit exceeded.");
         if (next.Selection != before || !next.OverlayInstances.SequenceEqual(session.OverlayInstances) ||
             scenarios.SelectMany(s => s.Actions).Any(a => a is ResetPreview))
