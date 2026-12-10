@@ -117,6 +117,46 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ContextMenuUsesEventCoordinatesAndResolvesBackdropByTheme()
+    {
+        var main = Guid.NewGuid(); var popup = Guid.NewGuid();
+        var trigger = Guid.NewGuid(); var token = Guid.NewGuid();
+        var document = new DocumentStructure(Guid.NewGuid(), [], [new(main, [], new(300, 200)), new(popup, [], new(100, 80))], []);
+        document = DocumentStructureEditor.AddNode(document, main, trigger, "Button");
+        document = document with
+        {
+            Tokens = [new DesignToken(token, "Backdrop", TokenType.Color, new Dictionary<TokenTheme, TokenExpression>
+            {
+                [TokenTheme.Light] = new LiteralTokenValue(new ColorValue(10, 20, 30, 128)),
+                [TokenTheme.Dark] = new LiteralTokenValue(new ColorValue(20, 30, 40, 192))
+            })],
+            Scenarios = [
+                new(Guid.NewGuid(), main, trigger, PreviewEvent.ContextMenu,
+                    [new OpenOverlay(popup) { Configuration = new() {
+                        Modal = false, PlacementMode = OverlayPlacementMode.Point,
+                        Placement = OverlayPlacement.BottomStart, UseEventPoint = true, BackdropTokenId = token
+                    }}])
+            ]
+        };
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(document), new VisualNodeProfile(), new NoRemoteReader());
+        var preview = (await factory.CreateAsync(document.Id, 7,
+            new(main, null, null, TokenTheme.Light, new(300, 200)), new("viewer"))).Preview!;
+        Assert.Throws<InvalidOperationException>(() => ControlInteractionEngine.Execute(preview, new(trigger, "ContextMenu")));
+        var visual = ControlInteractionEngine.Execute(preview, new(trigger, "Hover"));
+        Assert.Empty(visual.Session.OverlayInstances);
+        var opened = ControlInteractionEngine.Execute(preview, new(trigger, "ContextMenu", PointX: 75, PointY: 40));
+        preview = preview with { Session = opened.Session };
+        Assert.Equal(new LayoutRect(75, 40, 100, 80), preview.OverlaySurfaces[1].Bounds);
+        Assert.Equal("#0A141E80", preview.OverlaySurfaces[1].BackdropColor);
+        var dark = preview with { Session = preview.Session.WithPresentation(TokenTheme.Dark, new(300, 200)) };
+        Assert.Equal("#141E28C0", dark.OverlaySurfaces[1].BackdropColor);
+        Assert.Contains(new DesignResourceDependencies(document).Usages("token", token), usage => usage.Kind == "overlayBackdrop");
+        var replay = await factory.ReplayAsync(document.Id, 7, preview.Session.Selection,
+            [new(trigger, PreviewEvent.ContextMenu, PointX: 75, PointY: 40)], new("viewer"));
+        Assert.Equal(preview.OverlaySurfaces[1].Bounds, replay.Preview!.OverlaySurfaces[1].Bounds);
+    }
+
+    [Fact]
     public async Task InteractionEnginePreservesReplayAndSeparatesVisualStateFromScenarios()
     {
         var screen = Guid.NewGuid();

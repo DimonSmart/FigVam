@@ -54,5 +54,6 @@ export function validOverlayConfiguration(c:ActionDraft['configuration']):boolea
     (c.anchorNodeId==null||mode===2&&id(c.anchorNodeId))&&
     (!(c.matchAnchorWidth||c.dismissOnAnchorLeave)||mode===2)&&
     (!(c.modal??true)||((c.interactive??true)&&c.outsideClickPolicy!==2))&&
-    (c.backdropColor==null||/^#[0-9a-f]{8}$/i.test(c.backdropColor));
+    (c.backdropColor==null||/^#[0-9a-f]{8}$/i.test(c.backdropColor))&&
+    (c.backdropTokenId==null||id(c.backdropTokenId)&&c.backdropColor==null);
 }

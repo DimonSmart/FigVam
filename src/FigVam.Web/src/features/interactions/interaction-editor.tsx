@@ -77,7 +77,7 @@ function InteractionRows({actions,rows,catalog,sourceScreenId,moveAction,removeA
               <ChoiceOptions items={options} value={value}/>
             </select></label>
           </>}
-          {action.type==='openOverlay'&&<OverlayConfigurationEditor value={action.configuration} onChange={next=>set('configuration',next)} anchors={catalog?.nodes.filter(n=>n.screenId===sourceScreenId)??[]} />}
+          {action.type==='openOverlay'&&<OverlayConfigurationEditor value={action.configuration} onChange={next=>set('configuration',next)} anchors={catalog?.nodes.filter(n=>n.screenId===sourceScreenId)??[]} colorTokens={catalog?.colorTokens??[]} />}
           {action.type==='setDemoValue'&&<>
             <label className="ui-checkbox-row"><span>Значение null</span><Checkbox aria-label="Значение null" checked={action.value===null}
               onChange={event=>set('value',event.currentTarget.checked?null:row.valueDraft)}/></label>
@@ -266,6 +266,8 @@ export function createInteractionEditor({ model, element, request, current, cata
         if (!prefixValid) error = 'Сначала исправьте предыдущее действие.';
         else if (!ctx.potentialActions.includes(action.type)) error = action.type ? 'Действие не поддерживается профилем.' : 'Выберите действие.';
         else if (!actionComplete(action)) error = 'Заполните параметры действия.';
+        else if (action.type==='openOverlay' && action.configuration?.useEventPoint && d.scenario.event!==6) error='Координаты события доступны только для ContextMenu.';
+        else if (action.type==='openOverlay' && action.configuration?.backdropTokenId && !objects.colorTokens?.some(t=>t.id===action.configuration?.backdropTokenId)) error='Цветовой токен недоступен.';
         else if (pickerLabel(action.type) && !options.some(o => o.id === parameter(action))) error = 'Цель недоступна в текущем контексте.';
         else {
           const checked = await capabilities(d, d.scenario.actions.slice(0, i), exact(action, ctx, objects, d));

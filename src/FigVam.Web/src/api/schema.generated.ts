@@ -15134,6 +15134,8 @@ export interface components {
             /** Format: uuid */
             anchorNodeId?: null | string;
             backdropColor?: null | string;
+            /** Format: uuid */
+            backdropTokenId?: null | string;
             dismissOnAnchorLeave?: boolean;
             dismissOnEscape?: boolean;
             /** Format: double */

@@ -25,6 +25,7 @@ public sealed record OverlayConfiguration
     public double? MaxHeight { get; init; }
     public bool MatchAnchorWidth { get; init; }
     public string? BackdropColor { get; init; }
+    public Guid? BackdropTokenId { get; init; }
     public double OffsetX { get; init; }
     public double OffsetY { get; init; }
     public bool Modal { get; init; } = true;
@@ -56,6 +57,8 @@ public sealed record OverlayConfiguration
             return "Point placement requires finite viewport coordinates.";
         if ((PlacementMode != OverlayPlacementMode.Point || UseEventPoint) && (PointX is not null || PointY is not null))
             return "Point coordinates require Point placement.";
+        if (BackdropTokenId == Guid.Empty || BackdropTokenId is not null && BackdropColor is not null)
+            return "Backdrop accepts either a color token or a literal color.";
         if (BackdropColor is not null && !System.Text.RegularExpressions.Regex.IsMatch(BackdropColor, "^#[0-9a-fA-F]{8}$"))
             return "Backdrop color must use #RRGGBBAA.";
         if (!double.IsFinite(OffsetX) || !double.IsFinite(OffsetY))

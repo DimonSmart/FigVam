@@ -30,6 +30,10 @@ public sealed class DesignResourceDependencies
             if (expression is LiteralTokenValue { Value: TypographyFieldsValue fields })
                 Fields(fields, "tokenTypographyField", token.Id, "typography", theme, null, "token", token.Id);
         }
+        foreach (var scenario in document.Scenarios)
+        foreach (var action in scenario.Actions.OfType<FigVam.Domain.Preview.OpenOverlay>())
+            if (action.Configuration?.BackdropTokenId is Guid tokenId)
+                Add("token", tokenId, "overlayBackdrop", scenario.Id, "backdropTokenId");
         foreach (var style in document.Styles)
         {
             if (style.BasedOnStyleId is { } parent)

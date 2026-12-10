@@ -90,11 +90,29 @@ public class OverlaySessionTests
     }
 
     [Fact]
+    public void TooltipClosesOnAnchorLeaveWithoutBlockingBackground()
+    {
+        var d = Definition(false, false);
+        var trigger = d.Screens[0].NodeIds[0];
+        var opening = (OpenOverlay)d.Scenarios[0].Actions[0];
+        d = d with { Scenarios = [d.Scenarios[0] with {
+            Event = PreviewEvent.Hover,
+            Actions = [opening with { Configuration = opening.Configuration! with { DismissOnAnchorLeave = true } }]
+        }] };
+        var session = PreviewSession.Start(d).Trigger(trigger, PreviewEvent.Hover);
+        Assert.Single(session.OverlayInstances);
+        Assert.True(session.IsInteractiveNode(trigger));
+        Assert.Empty(session.Trigger(trigger, PreviewEvent.Leave).OverlayInstances);
+    }
+
+    [Fact]
     public void ConfigurationRejectsInvalidCombinations()
     {
         Assert.NotNull(new OverlayConfiguration { Modal = true, Interactive = false }.ValidationError());
         Assert.NotNull(new OverlayConfiguration { Modal = true, OutsideClickPolicy = OverlayOutsideClickPolicy.DismissAndPassThrough }.ValidationError());
         Assert.NotNull(new OverlayConfiguration { OffsetX = double.NaN }.ValidationError());
         Assert.NotNull(new OverlayConfiguration { AnchorNodeId = Guid.NewGuid() }.ValidationError());
+        Assert.NotNull(new OverlayConfiguration { BackdropTokenId = Guid.NewGuid(), BackdropColor = "#00000066" }.ValidationError());
+        Assert.NotNull(new OverlayConfiguration { UseEventPoint = true }.ValidationError());
     }
 }

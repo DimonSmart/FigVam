@@ -9,6 +9,7 @@ type Labeled<T> = T & { label: string };
 export interface Catalog {
   screens: Labeled<Named & { pageName: string }>[];
   datasets: Labeled<Named>[];
+  colorTokens?: Labeled<Named>[];
   nodes: (Labeled<NodeItem> & { screenId: string })[];
   variants: (Labeled<Named> & { screenId: string })[];
 }
@@ -59,8 +60,9 @@ export async function readInteractionCatalog(request: ApiClient, doc: string, re
     (await all('pages/' + encodeURIComponent(page.id) + '/screens', { fields: 'name' }, named))
       .map((screen, index) => ({ ...screen, name: screen.name?.trim() || 'Экран ' + (index + 1), pageName: page.name?.trim() || 'Страница' }))));
   const screens = disambiguate(screenGroups.flat(), s => s.pageName + ' / ' + (s.name?.trim() || 'Экран'));
-  const [datasets, ...details] = await Promise.all([
+  const [datasets, colorTokens, ...details] = await Promise.all([
     all('datasets', {}, named),
+    all('tokens', {}, value=>{const token=requiredRecord(value);return {...named(value),type:token.type};}),
     ...screens.map(async screen => {
       const [nodes, variants] = await Promise.all([
         all('nodes', { screenId: screen.id, fields: 'kind,properties,name,parentId,childCount' }, nodeItem),
@@ -86,6 +88,7 @@ export async function readInteractionCatalog(request: ApiClient, doc: string, re
   return {
     screens,
     datasets: disambiguate(datasets, d => d.name?.trim() || 'Датасет'),
+    colorTokens: disambiguate(colorTokens.filter(t=>t.type===0), t=>t.name?.trim()||'Токен'),
     nodes: details.flatMap(d => d.nodes.map(n => ({ ...n, screenId: d.screenId }))),
     variants: details.flatMap(d => d.variants.map(v => ({ ...v, screenId: d.screenId })))
   };
@@ -94,5 +97,5 @@ export async function readInteractionCatalog(request: ApiClient, doc: string, re
 export function interactionObjectName(catalog: Catalog | null | undefined, kind: keyof Catalog, id: string) {
   const items = catalog?.[kind] ?? [];
   return items.find(item => item.id === id)?.label ??
-    ({ screens: 'Экран недоступен', nodes: 'Элемент недоступен', variants: 'Вариант недоступен', datasets: 'Датасет недоступен' })[kind];
+    ({ screens: 'Экран недоступен', nodes: 'Элемент недоступен', variants: 'Вариант недоступен', datasets: 'Датасет недоступен', colorTokens: 'Токен недоступен' })[kind];
 }

@@ -1,6 +1,7 @@
 using FigVam.Domain.Documents;
 using FigVam.Domain.Layout;
 using FigVam.Domain.Preview;
+using FigVam.Domain.Tokens;
 
 namespace FigVam.Application.Documents;
 
@@ -105,7 +106,13 @@ internal static class OverlaySurfaceProjection
             var position = OverlayPlacementEngine.Calculate(viewport, new(width, height), configuration.PlacementMode,
                 configuration.Placement, configuration.OverflowStrategy, anchor, configuration.OffsetX, configuration.OffsetY);
             surfaces.Add(new(instance.Id, instance.ScreenId, position.Bounds, interactive, configuration.Modal,
-                position.RequestedPlacement, position.ActualPlacement, configuration.BackdropColor));
+                position.RequestedPlacement, position.ActualPlacement, ResolveBackdrop(configuration)));
+        }
+        string? ResolveBackdrop(OverlayConfiguration configuration)
+        {
+            if (configuration.BackdropTokenId is not Guid token) return configuration.BackdropColor;
+            var resolved = DesignTokenValidator.Resolve(document.Tokens, token, selection.Theme);
+            return resolved.Value is ColorValue c ? $"#{c.Red:X2}{c.Green:X2}{c.Blue:X2}{c.Alpha:X2}" : null;
         }
         // If a missing modal was removed, recompute the actual interaction boundary.
         var lastModal = surfaces.FindLastIndex(s => s.Modal);

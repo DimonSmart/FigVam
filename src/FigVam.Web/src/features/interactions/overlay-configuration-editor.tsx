@@ -7,6 +7,7 @@ interface Props {
   value:ActionDraft['configuration'];
   onChange(next:Configuration|null):void;
   anchors:readonly {id:string;label:string}[];
+  colorTokens:readonly {id:string;label:string}[];
 }
 const placements=['Центр','Сверху слева','Сверху','Сверху справа','Снизу слева','Снизу','Снизу справа','Слева сверху','Слева','Слева снизу','Справа сверху','Справа','Справа снизу'];
 const presets:Record<string,Configuration>={
@@ -17,7 +18,7 @@ const presets:Record<string,Configuration>={
   sheet:{modal:true,placementMode:1,placement:5,widthMode:2,backdropColor:'#00000066',outsideClickPolicy:1}
 };
 
-export function OverlayConfigurationEditor({value,onChange,anchors}:Props){
+export function OverlayConfigurationEditor({value,onChange,anchors,colorTokens}:Props){
   const c=value;
   const patch=(changes:Partial<Configuration>)=>onChange({...c,...changes});
   const select=(label:string,current:number,options:readonly string[],change:(n:number)=>void)=>
@@ -67,7 +68,10 @@ export function OverlayConfigurationEditor({value,onChange,anchors}:Props){
       {check('Интерактивная',c.interactive??true,b=>patch({interactive:b,...(!b?{modal:false}:{})}))}
       {check('Закрыть по Escape',c.dismissOnEscape??true,b=>patch({dismissOnEscape:b}))}
       {select('Клик вне поверхности',c.outsideClickPolicy??0,['Игнорировать','Закрыть','Закрыть и передать клик'],n=>patch({outsideClickPolicy:n}))}
-      <label>Backdrop (#RRGGBBAA)<TextInput placeholder="#00000066" value={c.backdropColor??''} onChange={e=>patch({backdropColor:e.currentTarget.value||null})}/></label>
+      <label>Backdrop token<select aria-label="Backdrop token" value={c.backdropTokenId??''} onChange={e=>patch({backdropTokenId:e.currentTarget.value||null,backdropColor:null})}>
+        <option value="">Без токена</option>{colorTokens.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}
+      </select></label>
+      {!c.backdropTokenId&&<label>Backdrop (#RRGGBBAA)<TextInput placeholder="#00000066" value={c.backdropColor??''} onChange={e=>patch({backdropColor:e.currentTarget.value||null})}/></label>}
       {!validOverlayConfiguration(c)&&<p role="status">Проверьте параметры размещения, размеры и модальность.</p>}
     </>}
   </fieldset>;
