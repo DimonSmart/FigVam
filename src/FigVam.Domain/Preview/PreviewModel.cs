@@ -257,7 +257,7 @@ public sealed record PreviewDynamicPart(Guid Id, string Key, string Value, strin
     bool Enabled = true, bool Selected = false, bool Active = false, string? State = null);
 
 public sealed record PreviewControlPopupContent(Guid OwnerNodeId, string Kind, string PopupRole, string DynamicRole,
-    IReadOnlyList<PreviewDynamicPart> DynamicParts);
+    Guid ContentRootNodeId, IReadOnlyList<PreviewDynamicPart> DynamicParts);
 
 public sealed class PreviewSession
 {
@@ -546,10 +546,10 @@ public sealed class PreviewSession
     }
 
     public PreviewSession OpenControlPopup(Guid nodeId, string kind, string popupRole, string dynamicRole,
-        IReadOnlyList<PreviewDynamicPart> dynamicParts, OverlayConfiguration configuration, Guid? sourceSurfaceId = null)
+        Guid contentRootNodeId, IReadOnlyList<PreviewDynamicPart> dynamicParts, OverlayConfiguration configuration, Guid? sourceSurfaceId = null)
     {
         if (nodeId == Guid.Empty || string.IsNullOrWhiteSpace(kind) || string.IsNullOrWhiteSpace(popupRole) ||
-            string.IsNullOrWhiteSpace(dynamicRole) || dynamicParts is null ||
+            string.IsNullOrWhiteSpace(dynamicRole) || contentRootNodeId == Guid.Empty || dynamicParts is null ||
             dynamicParts.Count > 512 || dynamicParts.Any(part => part is null || part.Id == Guid.Empty ||
                 string.IsNullOrWhiteSpace(part.Key) || part.Key.Length > 256 || part.Value is null || part.Label is null))
             throw new InvalidOperationException("Invalid control popup content.");
@@ -567,7 +567,7 @@ public sealed class PreviewSession
         if (existing is not null) next = RemoveSurface(next, existing.Id);
         if (next.OverlayInstances.Count >= MaxOpenOverlays)
             throw new InvalidOperationException("Preview overlay limit exceeded.");
-        var content = new PreviewControlPopupContent(nodeId, kind, popupRole, dynamicRole, Array.AsReadOnly(dynamicParts.ToArray()));
+        var content = new PreviewControlPopupContent(nodeId, kind, popupRole, dynamicRole, contentRootNodeId, Array.AsReadOnly(dynamicParts.ToArray()));
         var instance = new PreviewOverlayInstance(Guid.NewGuid(), screenId, parent, nodeId, nodeId, configuration)
         {
             ControlPopup = content
