@@ -178,9 +178,44 @@ public static class DefaultDisclosureTemplate
                     .SetItem("value", new NodeNumberValue(0))
                     .SetItem("widthMode", new NodeEnumValue("Fill"));
             if (role.Kind is "Frame" or "Ellipse")
-                properties = properties.SetItem("width", new NodeNumberValue(role.Role is "Popup" or "CalendarPopup" ? 240 : 24))
-                    .SetItem("height", new NodeNumberValue(role.Role is "Popup" or "CalendarPopup" ? 180 : 24))
-                    .SetItem("widthMode", new NodeEnumValue(role.Role is "Popup" or "CalendarPopup" ? "Content" : "Fixed"));
+            {
+                var popup = role.Role is "Popup" or "CalendarPopup";
+                var width = role.Role switch
+                {
+                    "CalendarPopup" => 280d, "Popup" when owner.Kind == "TimePicker" => 200d,
+                    "Popup" when owner.Kind == "ColorPicker" => 320d, "Popup" => 240d,
+                    "ColorField" => 64d, "HueTrack" or "AlphaTrack" => 280d, _ => 24d
+                };
+                var height = role.Role switch
+                {
+                    "CalendarPopup" => 320d, "Popup" when owner.Kind == "TimePicker" => 320d,
+                    "Popup" when owner.Kind == "ColorPicker" => 360d, "Popup" => 240d,
+                    "ColorField" => 64d, "HueTrack" or "AlphaTrack" => 8d, _ => 24d
+                };
+                properties = properties.SetItem("width", new NodeNumberValue(width))
+                    .SetItem("height", new NodeNumberValue(height))
+                    .SetItem("widthMode", new NodeEnumValue(popup ? "Fixed" : role.Role is "CalendarHeader" or "CalendarWeekdays" or "CalendarGrid" or "CalendarFooter" or "ColorSwatches" or "HourColumn" or "MinuteColumn" or "HueTrack" or "AlphaTrack" ? "Fill" : "Fixed"))
+                    .SetItem("heightMode", new NodeEnumValue(popup ? "Fixed" : role.Role is "CalendarHeader" or "CalendarWeekdays" or "CalendarFooter" ? "Content" : role.Role is "CalendarGrid" or "ColorSwatches" or "HourColumn" or "MinuteColumn" ? "Fill" : "Fixed"));
+                if (popup)
+                    properties = properties.SetItem("layout", new NodeEnumValue(owner.Kind == "TimePicker" ? "Horizontal" : "Vertical"))
+                        .SetItem("gap", new NodeNumberValue(6));
+                if (role.Role is "CalendarHeader" or "CalendarWeekdays" or "CalendarFooter")
+                    properties = properties.SetItem("layout", new NodeEnumValue("Horizontal"))
+                        .SetItem("gap", new NodeNumberValue(4));
+                if (role.Role is "CalendarGrid" or "ColorSwatches")
+                {
+                    var columns = role.Role == "CalendarGrid" ? 7 : 8;
+                    var rows = role.Role == "CalendarGrid" ? 6 : 8;
+                    properties = properties.SetItem("layout", new NodeEnumValue("Grid"))
+                        .SetItem("gridColumns", new NodeStringValue(string.Join(", ", Enumerable.Repeat("Fill:1", columns))))
+                        .SetItem("gridRows", new NodeStringValue(string.Join(", ", Enumerable.Repeat("Content", rows))))
+                        .SetItem("gridColumnGap", new NodeNumberValue(2))
+                        .SetItem("gridRowGap", new NodeNumberValue(2));
+                }
+                if (role.Role is "HourColumn" or "MinuteColumn")
+                    properties = properties.SetItem("layout", new NodeEnumValue("Vertical"))
+                        .SetItem("gap", new NodeNumberValue(2));
+            }
             nodes.Add(new(role.Id, role.Kind, childrenByParent.GetValueOrDefault(role.Id) ?? [])
             {
                 Name = role.Role,
