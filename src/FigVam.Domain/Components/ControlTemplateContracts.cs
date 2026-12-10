@@ -148,8 +148,8 @@ public static class ControlTemplateContracts
     };
     public static bool IsRange(string kind) => kind is "Slider" or "ProgressBar";
 
-    private static ControlPartDefinition Dynamic(string role) => new(role, 0, 1, []) { IsDynamic = true };
-    private static ControlPartDefinition DynamicVisual(string role) => new(role, 0, 1, [])
+    private static ControlPartDefinition Dynamic(string role) => new(role, 1, 1, []) { IsDynamic = true };
+    private static ControlPartDefinition DynamicVisual(string role) => new(role, 1, 1, [])
         { IsFunctional = false, IsDynamic = true };
 
     private static ControlTemplateContract Disclosure(string kind, IReadOnlyList<ControlPartDefinition> parts,
