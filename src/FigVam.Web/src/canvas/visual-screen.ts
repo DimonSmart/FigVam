@@ -1021,6 +1021,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(surface?.dataset.previewInstance===top.id)return;
     const owner=target?.closest<HTMLElement>('[data-control-owner]')?.dataset.controlOwner;
     const visual=target?.closest<HTMLElement>('[data-visual-node]')?.dataset.visualNode;
+    // Disclosure Click already routes dismissal and pass-through in the shared engine.
+    // Keep its functional role instead of reducing ClearButton/Trigger to an anonymous click.
+    if(target?.closest('[data-control-kind]')&&
+       playback.surfaces.find(s=>s.instanceId===top.id)?.contentSource==='ControlTemplatePart')return;
     const candidate=owner??visual;
     const targetNodeId=candidate&&activePreviewNodes.some(node=>node.id===candidate)?candidate:emptyOverlayTarget;
     const targetSurfaceId=surface?(surface.dataset.previewInstance||emptyOverlayTarget):undefined;
@@ -1070,6 +1074,11 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
   function scenarioFocus(event:FocusEvent){
     if(!isPreview||suppressScenarioFocus)return;
+    const combo=event.target instanceof Element?event.target.closest<HTMLElement>('[data-control-kind="ComboBox"][data-control-role="InputEditor"]'):null;
+    if(combo?.dataset.controlOwner&&event.target instanceof HTMLInputElement&&event.target.getAttribute('aria-expanded')!=='true'&&
+       event.relatedTarget instanceof Element&& !combo.contains(event.relatedTarget)){
+      trigger(combo.dataset.controlOwner,5,'InputEditor',undefined,scenarioSurfaceId(event.target));return;
+    }
     const id=scenarioNode(event.target,5);
     if(id&&id!==scenarioNode(event.relatedTarget,5))trigger(id,5,undefined,undefined,scenarioSurfaceId(event.target));
   }
