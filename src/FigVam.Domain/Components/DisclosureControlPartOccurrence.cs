@@ -58,10 +58,11 @@ public sealed record DisclosureControlPartOccurrence(
         {
             "Select" => selectedLabel.Length > 0 ? selectedLabel : placeholder,
             "ComboBox" => expanded ? query ?? "" : selectedLabel.Length > 0 ? selectedLabel : current,
-            "DatePicker" => current.Length > 0 ? current : placeholder,
+            "DatePicker" => draftValue ?? current,
+            "TimePicker" when draftValue is not null => draftValue,
             "TimePicker" when Enum("hourCycle", "24") == "12" && parsedTime is not null =>
                 parsedTime.Value.ToString("hh:mm tt", System.Globalization.CultureInfo.InvariantCulture),
-            "TimePicker" => current.Length > 0 ? current : placeholder,
+            "TimePicker" => current,
             "ColorPicker" => current,
             _ => current
         };
