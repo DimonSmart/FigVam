@@ -4,6 +4,7 @@ using FigVam.Domain.Documents;
 using FigVam.Domain.Components;
 using FigVam.Domain.Layout;
 using FigVam.Domain.Tokens;
+using FigVam.Domain.Preview;
 
 namespace FigVam.Application.Documents;
 
@@ -81,6 +82,8 @@ public sealed record ScreenLayoutQuery(Guid ScreenId, long? Revision = null, int
     public IReadOnlyDictionary<Guid, string?>? TextValues { get; init; }
     public IReadOnlyDictionary<Guid, ControlVisualState>? ControlPartStates { get; init; }
     public IReadOnlyList<ControlPartStateOverride>? SemanticPartStates { get; init; }
+    public PreviewSession? PreviewSession { get; init; }
+    public Guid? PreviewSurfaceId { get; init; }
 }
 public sealed record ScreenLayoutOverride(Guid NodeId, IReadOnlyDictionary<string, NodePropertyValue> Properties);
 public sealed record ScreenLayoutResponse(Guid DocumentId, long Revision, Guid ScreenId,
