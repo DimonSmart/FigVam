@@ -35,7 +35,7 @@ export async function createDisclosureControlsGallery(url,bearer,fetcher=fetch){
   await send('/api/v1/documents','POST',{documentId,name:'Disclosure Controls Gallery'});
   await command('add-page',{pageId,name:'Interactive gallery'});
   const screenId=randomUUID();
-  await command('add-screen',{pageId,screenId,name:'Disclosure Controls Gallery',width:960,height:720});
+  await command('add-screen',{pageId,screenId,name:'Disclosure Controls Gallery',dimensions:{width:960,height:720}});
   const surface=await token('Surface',[255,255,255],[31,41,55]);
   const background=await token('Background',[244,247,251],[15,23,42]);
   const ink=await token('Ink',[23,34,52],[241,245,249]);
