@@ -156,6 +156,13 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             Dictionary<(Guid ControlId, Guid SourceTabId), Guid>? aliases = semantic is { Count: > 0 } ? new() : null;
             var projected = PreviewTreeProjection.Expand(document, query.ScreenId, profile, query.DatasetId, query.Theme, diagnostics,
                 query.TabSelections, query.TabHeaderStates, expandComponents: query.Viewport is not null, numericValues: query.NumericValues, controlPartStates: query.ControlPartStates, semanticPartStates: semantic, tabAliases: aliases, toggleValues: query.ToggleValues, textValues: query.TextValues);
+            // Preview queries expose renderNodes even when expansion is a no-op.
+            // A live overlay can point at an ordinary screen with no components,
+            // but its caller still needs the projected node data for that surface.
+            renderNodes = projected.Nodes.ToDictionary(n => n.Id);
+            renderParents = projected.Screens.SelectMany(s => s.ChildIds.Select(id => (Child: id, Parent: s.Id)))
+                .Concat(projected.Nodes.SelectMany(n => n.ChildIds.Select(id => (Child: id, Parent: n.Id))))
+                .ToDictionary(pair => pair.Child, pair => pair.Parent);
             if (semantic is { Count: > 0 })
             {
                 if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT")) return new("PREVIEW_EXPANSION_LIMIT");
@@ -185,10 +192,6 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             if (!ReferenceEquals(projected, document))
             {
                 document = projected;
-                renderNodes = document.Nodes.ToDictionary(n => n.Id);
-                renderParents = document.Screens.SelectMany(s => s.ChildIds.Select(id => (Child: id, Parent: s.Id)))
-                    .Concat(document.Nodes.SelectMany(n => n.ChildIds.Select(id => (Child: id, Parent: n.Id))))
-                    .ToDictionary(pair => pair.Child, pair => pair.Parent);
                 // Preserve the public override contract for surviving nodes, but use the
                 // projected values rather than overwriting them with pre-projection values.
                 foreach (var id in overrides.Keys.ToArray())

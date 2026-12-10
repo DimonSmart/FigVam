@@ -47,8 +47,14 @@ public sealed class InteractiveControlTests
             Assert.Equal(TokenType.Color, profile.GetProperty(kind, "invalidBorderColor")!.TokenType);
         }
 
-        Assert.Equal([PreviewEvent.Change], Assert.Single(profile.Kinds, k => k.Kind == "Checkbox").PreviewEvents);
-        Assert.Equal([PreviewEvent.Change, PreviewEvent.Submit], Assert.Single(profile.Kinds, k => k.Kind == "ComboBox").PreviewEvents);
+        Assert.Equal([PreviewEvent.Change, PreviewEvent.Hover, PreviewEvent.Leave, PreviewEvent.ContextMenu, PreviewEvent.Focus],
+            Assert.Single(profile.Kinds, k => k.Kind == "Checkbox").PreviewEvents);
+        Assert.Equal([PreviewEvent.Change, PreviewEvent.Submit, PreviewEvent.Hover, PreviewEvent.Leave, PreviewEvent.ContextMenu, PreviewEvent.Focus],
+            Assert.Single(profile.Kinds, k => k.Kind == "ComboBox").PreviewEvents);
+        Assert.Equal([PreviewEvent.Hover, PreviewEvent.Leave, PreviewEvent.ContextMenu],
+            Assert.Single(profile.Kinds, k => k.Kind == "Text").PreviewEvents);
+        Assert.Equal([PreviewEvent.Hover, PreviewEvent.Leave, PreviewEvent.ContextMenu],
+            Assert.Single(profile.Kinds, k => k.Kind == "Icon").PreviewEvents);
         Assert.Empty(Assert.Single(profile.Kinds, k => k.Kind == "ProgressBar").PreviewEvents);
         Assert.Equal("group", Assert.IsType<NodeStringValue>(profile.GetProperty("RadioButton", "group")!.DefaultValue).Value);
         Assert.Equal("Horizontal", Assert.IsType<NodeEnumValue>(profile.GetProperty("Slider", "orientation")!.DefaultValue).Value);
