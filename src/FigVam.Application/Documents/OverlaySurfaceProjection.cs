@@ -15,6 +15,8 @@ public sealed record OverlaySurfaceLayout(Guid? InstanceId, Guid ScreenId, Layou
     public string? DynamicRole { get; init; }
     public Guid? ContentRootNodeId { get; init; }
     public IReadOnlyList<PreviewDynamicPart> DynamicParts { get; init; } = [];
+    public string? SecondaryDynamicRole { get; init; }
+    public IReadOnlyList<PreviewDynamicPart> SecondaryDynamicParts { get; init; } = [];
 }
 
 internal sealed record OverlayLayoutProjection(IReadOnlyList<OverlaySurfaceLayout> Surfaces,
@@ -129,7 +131,9 @@ internal static class OverlaySurfaceProjection
                 PopupRole = instance.ControlPopup?.PopupRole,
                 DynamicRole = instance.ControlPopup?.DynamicRole,
                 ContentRootNodeId = instance.ControlPopup?.ContentRootNodeId,
-                DynamicParts = instance.ControlPopup?.DynamicParts ?? []
+                DynamicParts = instance.ControlPopup?.DynamicParts ?? [],
+                SecondaryDynamicRole = instance.ControlPopup?.SecondaryDynamicRole,
+                SecondaryDynamicParts = instance.ControlPopup?.SecondaryDynamicParts ?? []
             });
         }
         string? ResolveBackdrop(OverlayConfiguration configuration)
