@@ -9,7 +9,7 @@ using ModelContextProtocol.Server;
 
 namespace FigVam.Server.Mcp;
 
-public sealed record McpPreviewEvent(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null, bool HasValue = false, double? PointX = null, double? PointY = null, Guid? TargetSurfaceId = null);
+public sealed record McpPreviewEvent(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null, bool HasValue = false, double? PointX = null, double? PointY = null, Guid? TargetSurfaceId = null, string? PartKey = null);
 
 [McpServerToolType]
 public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStructureQueries queries,
@@ -24,7 +24,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
     {
         if (theme is not ("Light" or "Dark")) return McpReadTools.Result("INVALID_THEME", null);
         if (events is null || events.Count > 128 ||
-            events.Any(e => e is null || e.NodeId == Guid.Empty && e.Event is not ("Escape" or "OutsideClick" or "BackdropClick" or "CloseOverlay") || string.IsNullOrEmpty(e.Event) || e.Event.Length > 32 || e.Role?.Length > 32 || e.TabId == Guid.Empty || e.Value?.Length > 4096))
+            events.Any(e => e is null || e.NodeId == Guid.Empty && e.Event is not ("Escape" or "OutsideClick" or "BackdropClick" or "CloseOverlay") || string.IsNullOrEmpty(e.Event) || e.Event.Length > 32 || e.Role?.Length > 32 || e.PartKey?.Length > 256 || e.TabId == Guid.Empty || e.Value?.Length > 4096))
             return McpReadTools.Result("INVALID_PREVIEW_REQUEST", null);
 
         var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
@@ -68,7 +68,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         {
             var executed = await sessions.ExecuteAsync(grant.DocumentId, snapshot.SessionId, owner,
                 new(operationId ?? Guid.NewGuid(), sessionVersion ?? snapshot.Version, PreviewSessionOperation.Interact,
-                    events.Select(e => new ControlInteraction(e.NodeId, e.Event, e.Value, e.Role, e.TabId, e.HasValue, e.PointX, e.PointY, e.TargetSurfaceId)).ToArray()), ct);
+                    events.Select(e => new ControlInteraction(e.NodeId, e.Event, e.Value, e.Role, e.TabId, e.HasValue, e.PointX, e.PointY, e.TargetSurfaceId, e.PartKey)).ToArray()), ct);
             if (executed.State is not { } next || executed.Steps is null)
                 return McpReadTools.Result(executed.Code, null);
             snapshot = next;
@@ -112,7 +112,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         try
         {
             var projection = PreviewRuntimeProjection.Create(state.Document, selected, session, partStates.Values.ToArray());
-            var parts = projection.Nodes.Where(n => n.NumericPart is not null || n.TabHeader is not null || n.TogglePart is not null || n.TextInputPart is not null || n.RangePart is { Kind: "Slider" } || n.Kind == "Button" && !n.TemplateVisual).ToArray();
+            var parts = projection.Nodes.Where(n => n.NumericPart is not null || n.TabHeader is not null || n.TogglePart is not null || n.TextInputPart is not null || n.RangePart is { Kind: "Slider" } || n.DisclosurePart is not null || n.Kind == "Button" && !n.TemplateVisual).ToArray();
             functionalPartsTotal = parts.Length;
             functionalParts = parts.Take(128).Select(n => DescribePart(n, partStates.Values)).ToArray();
         }
