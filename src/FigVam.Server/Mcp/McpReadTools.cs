@@ -235,10 +235,10 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
             if (surface is null) return Result("PREVIEW_SURFACE_NOT_FOUND", null);
             var session = previewState.Session;
             var variantId = surface.InstanceId is null ? session.Selection.VariantId : null;
-            var tabSelections = session.TabSelections().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
-            var numericValues = session.NumericValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
-            var toggleValues = session.ToggleValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
-            var textValues = session.TextInputValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
+            var sessionTabSelections = session.TabSelections().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
+            var sessionNumericValues = session.NumericValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
+            var sessionToggleValues = session.ToggleValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
+            var sessionTextValues = session.TextInputValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
             var partStatesForSurface = snapshot.PartStates.Where(p => session.IsNodeOnScreen(screenId, p.NodeId)).ToArray();
             var layout = await queries.ReadScreenLayoutAsync(Grant.DocumentId,
                 new(screenId, previewState.Revision, offset, limit,
@@ -246,10 +246,10 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
                     VariantId: variantId, DatasetId: session.Selection.DatasetId, Theme: session.Selection.Theme)
                 {
                     SplitRatios = session.SplitRatiosFor(screenId, variantId),
-                    TabSelections = tabSelections,
-                    NumericValues = numericValues,
-                    ToggleValues = toggleValues,
-                    TextValues = textValues,
+                    TabSelections = sessionTabSelections,
+                    NumericValues = sessionNumericValues,
+                    ToggleValues = sessionToggleValues,
+                    TextValues = sessionTextValues,
                     SemanticPartStates = partStatesForSurface
                 }, Actor, ct);
             if (layout.StateDiagnostic is { } stateDiagnostic) return StateError(stateDiagnostic);
