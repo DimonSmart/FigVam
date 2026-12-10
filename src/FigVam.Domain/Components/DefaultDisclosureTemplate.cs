@@ -250,7 +250,7 @@ public static class DefaultDisclosureTemplate
             Bind("DisplayValue", editor, "value");
             Bind("Placeholder", editor, "placeholder");
         }
-        foreach (var role in roleNodes.Where(n => n.Kind == "Button"))
+        foreach (var role in roleNodes.Where(n => n.Kind == "Button" || n.Kind == "TextInput" || n.Kind == "Slider"))
         {
             if (profile.GetProperty(role.Kind, "enabled") is not null)
                 Bind("Enabled", role.Id, "enabled");
