@@ -204,7 +204,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         var needsControlProjection = true;
         if (query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) || query.SemanticPartStates is { Count: > 0 })
         {
-            var semantic = query.SemanticPartStates;
+            var semantic = query.PreviewSession is null ? query.SemanticPartStates : query.SemanticPartStates?.Where(s => s.PartKey is null).ToArray();
             Dictionary<(Guid ControlId, Guid SourceTabId), Guid>? aliases = semantic is { Count: > 0 } ? new() : null;
             var projected = PreviewTreeProjection.Expand(document, query.ScreenId, profile, query.DatasetId, query.Theme, diagnostics,
                 query.TabSelections, query.TabHeaderStates, expandComponents: query.Viewport is not null, numericValues: query.NumericValues, controlPartStates: query.ControlPartStates, semanticPartStates: semantic, tabAliases: aliases, toggleValues: query.ToggleValues, textValues: query.TextValues,
@@ -214,13 +214,13 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             {
                 if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT")) return new("PREVIEW_EXPANSION_LIMIT");
                 var projection = PreviewRuntimeProjection.FromProjected(projected, query.ScreenId, tabAliases: aliases);
-                var canonical = new Dictionary<(Guid, string?, Guid?), ControlPartStateOverride>();
+                var canonical = new Dictionary<(Guid, string?, Guid?, string?), ControlPartStateOverride>();
                 foreach (var address in semantic)
                 {
                     try
                     {
                         var resolved = projection.ResolveState(address, requireAvailability: false);
-                        canonical[(resolved.NodeId, resolved.Role, resolved.TabId)] = resolved;
+                        canonical[(resolved.NodeId, resolved.Role, resolved.TabId, resolved.PartKey)] = resolved;
                     }
                     catch (PreviewInteractionException error)
                     {
