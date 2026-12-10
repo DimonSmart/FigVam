@@ -63,7 +63,7 @@ public sealed class DocumentPreviewData
         var surface = ProjectSurfaces(session).Surfaces.FirstOrDefault(item =>
             item.InstanceId == surfaceId && item.ContentSource == "ControlTemplatePart" &&
             item.OwnerNodeId is not null && item.ContentRootNodeId is not null);
-        if (surface?.OwnerNodeId is not Guid ownerId || surface.ContentRootNodeId is not Guid rootId)
+        if (surface is null || surface.OwnerNodeId is not Guid ownerId || surface.ContentRootNodeId is not Guid rootId)
             return null;
 
         var runtime = PreviewRuntimeProjection.Create(document, profile, session, partStates);
