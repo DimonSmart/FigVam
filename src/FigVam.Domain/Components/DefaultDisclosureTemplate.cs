@@ -191,13 +191,18 @@ public static class DefaultDisclosureTemplate
                 bindings.Add(new(parameter.Id, nodeId, property));
         }
 
-        if (owner.Kind is "Select" or "ColorPicker")
+        if (owner.Kind == "Select")
+            Bind("SelectedLabel", roleNodes.Single(n => n.Role == "Trigger").Id, "text");
+        if (owner.Kind == "ColorPicker")
+        {
             Bind("Value", roleNodes.Single(n => n.Role == "Trigger").Id, "text");
+            Bind("DraftColor", roleNodes.Single(n => n.Role == "HexEditor").Id, "value");
+        }
         if (owner.Kind is "ComboBox" or "DatePicker" or "TimePicker")
         {
-            var editorRole = owner.Kind == "ComboBox" ? "InputEditor" : "InputEditor";
-            Bind("Value", roleNodes.Single(n => n.Role == editorRole).Id, "value");
-            Bind("Placeholder", roleNodes.Single(n => n.Role == editorRole).Id, "placeholder");
+            var editor = roleNodes.Single(n => n.Role == "InputEditor").Id;
+            Bind("DisplayValue", editor, "value");
+            Bind("Placeholder", editor, "placeholder");
         }
         foreach (var role in roleNodes.Where(n => n.Kind == "Button"))
         {
