@@ -630,6 +630,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const diagnostics = new Set<string>(), content = document.createDocumentFragment();
       let shown = false;
       for (const [index, model] of models.entries()) {
+        const presentation=presentations[index];
         const { screen, boxes } = model;
         for (const item of model.diagnostics) {
           const name = model.nodes.get(item.objectId)?.name || item.objectId;
