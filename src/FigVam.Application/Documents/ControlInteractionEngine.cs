@@ -313,7 +313,7 @@ public static class ControlInteractionEngine
 
         var state = session.DisclosureState(id);
         var current = session.Values.GetValueOrDefault(id) ?? occurrence.Value;
-        var scenarios = (IReadOnlyList<PreviewScenario>)[];
+        IReadOnlyList<PreviewScenario> scenarios = [];
         var next = session;
 
         PreviewSession Close(PreviewSession value) => value.CloseControlPopup(id);
@@ -380,7 +380,7 @@ public static class ControlInteractionEngine
             if (!hasValue || string.IsNullOrEmpty(interaction.Value) || interaction.Value.Length > 32 ||
                 interaction.Role is not null && interaction.Role != role)
                 throw new PreviewInteractionException("INVALID_KEY", "KeyDown requires one supported key in value and the primary control role.");
-            return HandleDisclosureKey(preview, projection, session, occurrence, interaction, interaction.Value, state, current, role);
+            return HandleDisclosureKey(preview, projection, session, occurrence, interaction, interaction.Value, state, current, role, Open);
         }
 
         if (interaction.Event == "Click")
@@ -573,13 +573,13 @@ public static class ControlInteractionEngine
         {
             if (key is "ArrowDown" or "ArrowUp" or "Enter" or "Space")
             {
-                var next = Open(session, state);
+                var next = open(session, state);
                 return new(next, [], role);
             }
             if (kind == "ComboBox" && key.Length == 1 && !char.IsControl(key[0]))
             {
                 var proposed = state with { Query = key, Expanded = true, ActiveKey = null };
-                return new(Open(session, proposed), [], role);
+                return new(open(session, proposed), [], role);
             }
             return new(session, [], role);
         }
@@ -601,7 +601,7 @@ public static class ControlInteractionEngine
                 var proposed = state with { Query = (state.Query ?? "") + key, ActiveKey = null };
                 var match = (occurrence with { Query = proposed.Query }).FilteredOptions().FirstOrDefault();
                 proposed = proposed with { ActiveKey = match?.Id };
-                return new(Open(session, proposed), [], role);
+                return new(open(session, proposed), [], role);
             }
             var index = Array.FindIndex(enabled, item => item.Key == state.ActiveKey);
             var target = key switch
@@ -613,7 +613,7 @@ public static class ControlInteractionEngine
                 _ => null
             };
             if (target is not null)
-                return new(Open(session, state with { ActiveKey = target.Key }), [], role);
+                return new(open(session, state with { ActiveKey = target.Key }), [], role);
             if (key is "Enter" or "Space" && state.ActiveKey is { } active)
             {
                 var item = enabled.FirstOrDefault(part => part.Key == active);
@@ -657,7 +657,7 @@ public static class ControlInteractionEngine
                 return new(next.CloseControlPopup(id), scenarios, role);
             }
             if (moved != active)
-                return new(Open(session, state with { ActiveKey = moved.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), Month = moved.Month, Year = moved.Year }), [], role);
+                return new(open(session, state with { ActiveKey = moved.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), Month = moved.Month, Year = moved.Year }), [], role);
             return new(session, [], role);
         }
 
@@ -667,7 +667,7 @@ public static class ControlInteractionEngine
             if (key is "ArrowDown" or "ArrowUp")
             {
                 var targetIndex = Math.Clamp(index + (key == "ArrowDown" ? 1 : -1), 0, enabled.Length - 1);
-                return new(Open(session, state with { ActiveKey = enabled[targetIndex].Key }), [], role);
+                return new(open(session, state with { ActiveKey = enabled[targetIndex].Key }), [], role);
             }
             if (key == "Enter" && state.ActiveKey is { } active)
             {
