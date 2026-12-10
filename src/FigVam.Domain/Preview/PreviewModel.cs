@@ -563,6 +563,8 @@ public sealed class PreviewSession
                 part.Label is null || part.Label.Length > 1024) ||
             dynamicParts.Select(part => part.Id).Distinct().Count() != dynamicParts.Count ||
             dynamicParts.Select(part => part.Key).Distinct(StringComparer.Ordinal).Count() != dynamicParts.Count ||
+            secondaryDynamicRole is not null && string.IsNullOrWhiteSpace(secondaryDynamicRole) ||
+            (secondaryDynamicRole is null) != (secondaryDynamicParts is null || secondaryDynamicParts.Count == 0) ||
             secondaryDynamicParts?.Count > 128 ||
             secondaryDynamicParts?.Any(part => part is null || part.Id == Guid.Empty || string.IsNullOrWhiteSpace(part.Key) ||
                 part.Key.Length > 256 || part.Value is null || part.Value.Length > 1024 || part.Label is null || part.Label.Length > 1024) == true ||
