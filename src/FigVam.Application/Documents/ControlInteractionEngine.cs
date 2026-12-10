@@ -308,8 +308,11 @@ public static class ControlInteractionEngine
         var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == kind);
         var role = interaction.Role ?? contract.PrimaryVisualRole ?? throw new PreviewInteractionException(
             "CONTROL_ROLE_REQUIRED", "Specify a functional role.");
+        if (role == "Trigger" && kind is ("DatePicker" or "TimePicker")) role = "InputEditor";
         if (interaction.TabId is not null)
             throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Disclosure controls do not accept tabId.");
+        var roleDefinition = contract.Parts.FirstOrDefault(part => part.IsFunctional && part.Name == role)
+            ?? throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", $"The control does not support role '{role}'.");
 
         var state = session.DisclosureState(id);
         var current = session.Values.GetValueOrDefault(id) ?? occurrence.Value;
@@ -356,13 +359,16 @@ public static class ControlInteractionEngine
                         ? selectedDate : DateAllowed(effective, today) ? today :
                             DateOnly.ParseExact(first.Key, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
                         .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
-                    : useTimeColumns ? "hour:" + effective.Hour.ToString("00", System.Globalization.CultureInfo.InvariantCulture) : first.Key;
+                    : useTimeColumns ? "hour:" + (parts.FirstOrDefault(p => p.Enabled && p.Selected) ?? first).Key
+                        : (parts.FirstOrDefault(p => p.Enabled && p.Selected) ?? first).Key;
                 proposed = proposed with { ActiveKey = activeKey };
                 effective = effective with { ActiveKey = activeKey };
                 parts = kind == "TimePicker"
                     ? useTimeColumns ? BuildHourParts(effective, proposed) : BuildDynamicParts(effective, proposed, today)
                     : BuildDynamicParts(effective, proposed, today);
             }
+            if (parts.Length > 512)
+                throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "The popup contains more than 512 dynamic elements.");
             value = value.WithDisclosureState(id, proposed);
             var popupRole = kind == "DatePicker" ? "CalendarPopup" : "Popup";
             var contentRoot = projection.RequireVisualPart(id, popupRole).Id;
@@ -401,13 +407,74 @@ public static class ControlInteractionEngine
             return part;
         }
 
+        string PreserveHiddenAlpha(string color) => !occurrence.ShowAlpha &&
+            System.Text.RegularExpressions.Regex.IsMatch(color, "^#[0-9A-Fa-f]{8}$") &&
+            System.Text.RegularExpressions.Regex.IsMatch(current, "^#[0-9A-Fa-f]{8}$")
+                ? color[..7] + current[7..] : color;
+
+        if (interaction.Event == "Change" && interaction.Role is null)
+        {
+            if (!hasValue) throw new PreviewInteractionException("PREVIEW_VALUE_REQUIRED", "Change requires a value.");
+            var value = interaction.Value ?? "";
+            if (kind == "DatePicker" && value.Length != 0 &&
+                (!DateOnly.TryParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var date) || !DateAllowed(occurrence, date)))
+                throw new PreviewInteractionException("INVALID_DATE", "Date is outside the configured range or is malformed.");
+            if (kind == "TimePicker" && value.Length != 0 &&
+                (!TimeOnly.TryParse(value, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var time) || !TimeAllowed(occurrence, time, false)))
+                throw new PreviewInteractionException("INVALID_TIME", "Time is outside the configured range or is malformed.");
+            var result = Commit(value);
+            return new(result.Session, result.Scenarios, role);
+        }
+
+        if (interaction.Event is "ScenarioHover" or "Leave" or "Focus" or "ContextMenu")
+        {
+            if (interaction.Role is not null && interaction.Event != "Focus" || hasValue)
+                throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Scenario events do not accept a value or functional role.");
+            var @event = interaction.Event == "ScenarioHover" ? PreviewEvent.Hover : Enum.Parse<PreviewEvent>(interaction.Event);
+            var matched = preview.Data.Profile.SupportsPreviewEvent(kind, @event)
+                ? session.MatchingScenarios(id, @event) : [];
+            var changed = matched.Count > 0
+                ? session.Trigger(id, @event, interaction.PointX, interaction.PointY, interaction.TargetSurfaceId) : session;
+            if (kind == "ComboBox" && interaction.Event == "Focus" && !state.Expanded &&
+                changed.Selection == session.Selection)
+                changed = Open(changed, state);
+            return new(changed, matched, role);
+        }
+
         if (interaction.Event == "KeyDown")
         {
-            if (!hasValue || string.IsNullOrEmpty(interaction.Value) || interaction.Value.Length > 32 ||
-                interaction.Role is not null && interaction.Role != role)
-                throw new PreviewInteractionException("INVALID_KEY", "KeyDown requires one supported key in value and the primary control role.");
+            if (!hasValue || string.IsNullOrEmpty(interaction.Value) || interaction.Value.Length > 32)
+                throw new PreviewInteractionException("INVALID_KEY", "KeyDown requires a supported key in value.");
+            if (!roleDefinition.IsDynamic) Part(role);
+            else if (interaction.PartKey is not null) Part(role, interaction.PartKey);
+            if (kind == "ComboBox" && state.Expanded &&
+                (interaction.Value == "Tab" || interaction.Value == "Enter" && occurrence.FilteredOptions().Count == 0))
+            {
+                var query = state.Query ?? "";
+                var exact = occurrence.Options.FirstOrDefault(option =>
+                    string.Equals(option.Id, query, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(option.Label, query, StringComparison.OrdinalIgnoreCase));
+                if (exact is not null || occurrence.AllowCustom && query.Length > 0)
+                {
+                    var result = Commit(exact?.Id ?? query);
+                    return new(result.Session, result.Scenarios, role);
+                }
+                return new(Close(session), [], role);
+            }
+            if (kind == "ColorPicker" && state.Expanded && interaction.Value == "Enter")
+            {
+                var draft = state.DraftValue ?? current;
+                if (!System.Text.RegularExpressions.Regex.IsMatch(draft, "^#[0-9A-Fa-f]{8}$"))
+                    throw new PreviewInteractionException("INVALID_COLOR", "Apply requires a valid #RRGGBBAA color.");
+                var result = Commit(PreserveHiddenAlpha(draft).ToUpperInvariant());
+                return new(result.Session, result.Scenarios, role);
+            }
             return HandleDisclosureKey(preview, projection, session, occurrence, interaction, interaction.Value, state, current, role, Open);
         }
+
+        if (!roleDefinition.IsDynamic) Part(role);
 
         if (interaction.Event == "Click")
         {
@@ -415,7 +482,7 @@ public static class ControlInteractionEngine
             {
                 if (hasValue)
                     throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Disclosure trigger accepts Click without a value.");
-                if (state.Expanded) return new(Close(session), [], role);
+                if (state.Expanded) return new(kind == "ComboBox" ? session : Close(session), [], role);
                 next = Open(session, state with { DraftValue = kind == "ColorPicker" ? current : state.DraftValue });
                 return new(next, [], role);
             }
@@ -425,6 +492,15 @@ public static class ControlInteractionEngine
                 var key = Key();
                 if (string.IsNullOrWhiteSpace(key))
                     throw new PreviewInteractionException("DYNAMIC_PART_KEY_REQUIRED", $"Role '{role}' requires partKey or value.");
+                if (kind == "TimePicker" && role == "TimeOption" && state.Expanded &&
+                    session.OverlayInstances.Any(overlay => overlay.ControlPopup is { DynamicRole: "HourOption" } popup && popup.OwnerNodeId == id))
+                {
+                    if (!TimeOnly.TryParse(key, System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.None, out var time) || !TimeAllowed(occurrence, time))
+                        throw new PreviewInteractionException("INVALID_TIME", "Time option is not in the configured range and step.");
+                    var result = Commit(time.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture));
+                    return new(result.Session, result.Scenarios, role);
+                }
                 var part = Part(role, key);
                 var item = part.DisclosurePart!;
                 if (!item.Enabled)
@@ -476,7 +552,7 @@ public static class ControlInteractionEngine
                     var color = DisclosureControlPartOccurrence.NormalizeColor(item.Value, "");
                     if (color.Length == 0)
                         throw new PreviewInteractionException("INVALID_COLOR", "Preset swatch must use #RRGGBBAA.");
-                    next = Open(session, state with { DraftValue = color, IsDirty = true, ActiveKey = item.Key });
+                    next = Open(session, state with { DraftValue = PreserveHiddenAlpha(color), IsDirty = true, ActiveKey = item.Key });
                     return new(next, [], role);
                 }
             }
@@ -513,7 +589,7 @@ public static class ControlInteractionEngine
                 var draft = state.DraftValue ?? current;
                 if (!System.Text.RegularExpressions.Regex.IsMatch(draft, "^#[0-9A-Fa-f]{8}$"))
                     throw new PreviewInteractionException("INVALID_COLOR", "Apply requires a valid #RRGGBBAA color.");
-                var result = Commit(draft.ToUpperInvariant());
+                var result = Commit(PreserveHiddenAlpha(draft).ToUpperInvariant());
                 return new(result.Session, result.Scenarios, role);
             }
             if (role == "Cancel" && kind == "ColorPicker")
@@ -553,7 +629,7 @@ public static class ControlInteractionEngine
             {
                 if (!System.Text.RegularExpressions.Regex.IsMatch(interaction.Value, "^#[0-9A-Fa-f]{8}$"))
                     throw new PreviewInteractionException("INVALID_COLOR", "ColorField requires #RRGGBBAA.");
-                next = Open(session, state with { DraftValue = interaction.Value.ToUpperInvariant(), IsDirty = true });
+                next = Open(session, state with { DraftValue = PreserveHiddenAlpha(interaction.Value).ToUpperInvariant(), IsDirty = true });
                 return new(next, [], role);
             }
             if (kind == "ColorPicker" && role is "HueSlider" or "AlphaSlider")
@@ -585,6 +661,11 @@ public static class ControlInteractionEngine
             if (role == "InputEditor" && kind == "DatePicker")
             {
                 var proposed = interaction.Value ?? state.DraftValue ?? current;
+                if (proposed.Length == 0)
+                {
+                    var cleared = Commit("");
+                    return new(cleared.Session, cleared.Scenarios, role);
+                }
                 if (!DateOnly.TryParseExact(proposed, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
                     System.Globalization.DateTimeStyles.None, out var date) || !DateAllowed(occurrence, date))
                     throw new PreviewInteractionException("INVALID_DATE", "Date must be yyyy-MM-dd and within the configured range.");
@@ -594,8 +675,13 @@ public static class ControlInteractionEngine
             if (role == "InputEditor" && kind == "TimePicker")
             {
                 var proposed = interaction.Value ?? state.DraftValue ?? current;
+                if (proposed.Length == 0)
+                {
+                    var cleared = Commit("");
+                    return new(cleared.Session, cleared.Scenarios, role);
+                }
                 if (!TimeOnly.TryParse(proposed, System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.None, out var time) || !TimeAllowed(occurrence, time))
+                    System.Globalization.DateTimeStyles.None, out var time) || !TimeAllowed(occurrence, time, false))
                     throw new PreviewInteractionException("INVALID_TIME", "Time must be HH:mm and within the configured range.");
                 var result = Commit(time.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture));
                 return new(result.Session, result.Scenarios, role);
@@ -617,6 +703,8 @@ public static class ControlInteractionEngine
             return new(session.CloseControlPopup(id), [], role);
         if (kind == "ColorPicker")
         {
+            if (!state.Expanded && key is ("Enter" or "Space" or "ArrowDown"))
+                return new(open(session, state with { DraftValue = current }), [], role);
             if (key == "Enter" && state.Expanded)
             {
                 var draft = state.DraftValue ?? current;
@@ -738,7 +826,7 @@ public static class ControlInteractionEngine
                 "End" => ShiftDays(active, 6 - weekOffset),
                 _ => active
             };
-            if (key == "Enter")
+            if (key is "Enter" or "Space")
             {
                 if (!DateAllowed(occurrence, active))
                     throw new PreviewInteractionException("INVALID_DATE", "The active date is outside the configured range.");
@@ -905,14 +993,14 @@ public static class ControlInteractionEngine
         return allowed.Length == 0 ? minute : allowed.OrderBy(value => Math.Abs(value - minute)).First();
     }
 
-    private static bool TimeAllowed(DisclosureControlPartOccurrence occurrence, TimeOnly time)
+    private static bool TimeAllowed(DisclosureControlPartOccurrence occurrence, TimeOnly time, bool enforceStep = true)
     {
         var minimum = TimeOnly.TryParse(occurrence.MinimumTime, System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.None, out var min) ? min : (TimeOnly?)null;
         var maximum = TimeOnly.TryParse(occurrence.MaximumTime, System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.None, out var max) ? max : (TimeOnly?)null;
         var step = Math.Clamp(occurrence.MinuteStep, 1, 60);
-        return time.Minute % step == 0 && time.Second == 0 &&
+        return (!enforceStep || time.Minute % step == 0 && time.Second == 0) &&
             (minimum is null || time >= minimum.Value) && (maximum is null || time <= maximum.Value);
     }
 
@@ -952,20 +1040,10 @@ public static class ControlInteractionEngine
         if (occurrence.Kind == "TimePicker")
         {
             var step = Math.Clamp(occurrence.MinuteStep, 1, 60);
-            var times = Enumerable.Range(0, (1440 + step - 1) / step)
-                .Select(index => index * step).Where(minute => minute < 1440).ToArray();
-            if (times.Length > 512)
-            {
-                var selectedMinute = TimeOnly.TryParse(occurrence.Value, System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.None, out var selected) ? selected.Hour * 60 + selected.Minute : 720;
-                var selectedIndex = Array.FindIndex(times, minute => minute >= selectedMinute);
-                var start = Math.Clamp((selectedIndex < 0 ? times.Length - 1 : selectedIndex) - 256, 0, times.Length - 512);
-                times = times.Skip(start).Take(512).ToArray();
-            }
-            TimeOnly? minimum = TimeOnly.TryParse(occurrence.MinimumTime, System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.None, out var min) ? min : null;
-            TimeOnly? maximum = TimeOnly.TryParse(occurrence.MaximumTime, System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.None, out var max) ? max : null;
+            var times = Enumerable.Range(0, 24)
+                .SelectMany(hour => Enumerable.Range(0, (60 + step - 1) / step)
+                    .Select(index => index * step).Where(minute => minute < 60)
+                    .Select(minute => hour * 60 + minute)).ToArray();
             return times.Select(minute =>
             {
                 var time = TimeOnly.FromTimeSpan(TimeSpan.FromMinutes(minute));
@@ -973,7 +1051,7 @@ public static class ControlInteractionEngine
                 var label = occurrence.HourCycle == "12"
                     ? $"{(time.Hour % 12 == 0 ? 12 : time.Hour % 12):00}:{time.Minute:00} {(time.Hour < 12 ? "AM" : "PM")}"
                     : key;
-                var allowed = (minimum is null || time >= minimum.Value) && (maximum is null || time <= maximum.Value);
+                var allowed = TimeAllowed(occurrence, time);
                 return Item("TimeOption", key, key, label, allowed, key == occurrence.Value, key == state.ActiveKey);
             }).ToArray();
         }
