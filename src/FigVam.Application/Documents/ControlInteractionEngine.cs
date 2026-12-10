@@ -277,7 +277,7 @@ public static class ControlInteractionEngine
         }
         next = preview.Data.NormalizeSurfaces(next);
         if (next.Overlays.Count > 32) throw new PreviewInteractionException("PREVIEW_OVERLAY_LIMIT", "Preview overlay limit exceeded.");
-        if (next.Selection != before || !next.OverlayInstances.SequenceEqual(session.OverlayInstances) ||
+        if (next.Selection != before || !next.OverlayInstances.Select(o => o.Id).SequenceEqual(session.OverlayInstances.Select(o => o.Id)) ||
             scenarios.SelectMany(s => s.Actions).Any(a => a is ResetPreview))
             partStates.Clear();
         if (!ReferenceEquals(next, session) && partStates.Count > 0)
@@ -889,7 +889,15 @@ public static class ControlInteractionEngine
                     "ArrowDown" => Math.Clamp(index + 1, 0, enabled.Length - 1),
                     _ => Math.Clamp(index - 1, 0, enabled.Length - 1)
                 };
-                return new(open(session, state with { ActiveKey = prefix + enabled[targetIndex].Key }), [], role);
+                var item = enabled[targetIndex];
+                if (role == "InputEditor")
+                {
+                    var existingTime = TimeOnly.TryParse(state.DraftValue ?? current, out var time) ? time : new TimeOnly(12, 0);
+                    var hour = int.Parse(item.Key, System.Globalization.CultureInfo.InvariantCulture);
+                    var candidate = new TimeOnly(hour, ClampMinute(occurrence, hour, existingTime.Minute));
+                    return new(open(session, state with { ActiveKey = prefix + item.Key, DraftValue = candidate.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture), IsDirty = true }), [], role);
+                }
+                return new(open(session, state with { ActiveKey = prefix + item.Key }), [], role);
             }
             if (key == "Enter")
             {
