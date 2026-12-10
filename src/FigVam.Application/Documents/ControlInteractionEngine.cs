@@ -46,7 +46,7 @@ public static class ControlInteractionEngine
         }
         var before = session.Selection;
         var hasValue = interaction.HasValue || interaction.Value is not null;
-        var partStates = (states ?? []).ToDictionary(s => (s.NodeId, s.Role, s.TabId));
+        var partStates = (states ?? []).ToDictionary(s => (s.NodeId, s.Role, s.TabId, s.PartKey));
         if (legacy is null && interaction.Event is "Escape" or "OutsideClick" or "BackdropClick" or "CloseOverlay")
         {
             if (interaction.Role is not null || interaction.TabId is not null || hasValue)
@@ -103,13 +103,13 @@ public static class ControlInteractionEngine
         else if (interaction.Event is "Hover" or "Pressed" or "Focused" or "Default" or "SetState")
         {
             var requested = interaction.Event == "SetState" ? interaction.Value ?? "" : interaction.Event;
-            var address = new ControlPartStateOverride(interaction.NodeId, interaction.Role, requested, interaction.TabId);
+            var address = new ControlPartStateOverride(interaction.NodeId, interaction.Role, requested, interaction.TabId, interaction.PartKey);
             if (!address.TryFlags(out var flags) || interaction.Event != "SetState" && hasValue)
                 throw new PreviewInteractionException("INVALID_PART_STATE", "Only Default, Hover, Pressed and Focused are supported.");
             address = projection.ResolveState(address);
             resolvedRole = address.Role;
             resolvedTabId = address.TabId;
-            var key = (address.NodeId, address.Role, address.TabId);
+            var key = (address.NodeId, address.Role, address.TabId, address.PartKey);
             if (address.Flags == ControlVisualState.Default) partStates.Remove(key);
             else partStates[key] = address;
         }
