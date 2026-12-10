@@ -178,10 +178,14 @@ public static class DefaultDisclosureTemplate
                     .SetItem("placeholder", new NodeStringValue(occurrence.Placeholder))
                     .SetItem("widthMode", new NodeEnumValue("Fill"));
             if (role.Kind == "Slider")
+            {
+                var hue = role.Role == "HueSlider";
                 properties = properties.SetItem("minimum", new NodeNumberValue(0))
-                    .SetItem("maximum", new NodeNumberValue(100))
-                    .SetItem("value", new NodeNumberValue(0))
+                    .SetItem("maximum", new NodeNumberValue(hue ? 360 : 1))
+                    .SetItem("step", new NodeNumberValue(hue ? 1 : 0.01))
+                    .SetItem("value", new NodeNumberValue(hue ? occurrence.Hue : occurrence.Alpha))
                     .SetItem("widthMode", new NodeEnumValue("Fill"));
+            }
             if (role.Kind is "Frame" or "Ellipse")
             {
                 var popup = role.Role is "Popup" or "CalendarPopup";
