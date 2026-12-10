@@ -236,7 +236,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   const visualProperties = new Set(['visible', 'opacity', 'text', 'textColor', 'textAlignment', 'fontSize', 'fontFamily', 'fontFallback', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wrap', 'enabled', 'placeholder', 'value', 'multiline', 'inputType', 'backgroundColor', 'borderColor', 'borderWidth', 'cornerRadius', 'shadow', 'altText', 'fit', 'overflow', 'scrollbarVisibility', 'rotation', 'transformScale', 'iconName', 'strokeColor', 'strokeWidth', 'lineDirection', 'startArrow', 'endArrow', 'borderPattern', 'imageClip', 'linearGradient', 'radiusTopLeft', 'radiusTopRight', 'radiusBottomRight', 'radiusBottomLeft',
     'checked', 'allowIndeterminate', 'indeterminate', 'group', 'options', 'allowEmpty', 'allowCustom', 'minimum', 'maximum', 'step',
     'orientation', 'trackColor', 'activeColor', 'invalid', 'designState', 'hoverBackgroundColor', 'pressedBackgroundColor',
-    'invalidBorderColor', 'showAlpha']);
+    'invalidBorderColor', 'showAlpha', 'minimumDate', 'maximumDate', 'weekStartsOn', 'minimumTime', 'maximumTime', 'minuteStep', 'hourCycle', 'swatches']);
 
   function projected(model:DrawingModel):DrawingModel {
     if (!context || !model) return model;
@@ -604,7 +604,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         const variant = index === 0 ? variantId : null;
         const ratioParameters = previewMode ? splitParameters(screen, variant) : {};
         const presentation = presentations[index];
-        const query = { ...parameters, ...(presentation&&index>0?{previewWidth:presentation.bounds.width,previewHeight:presentation.bounds.height}:{}), ...(variant ? { variantId: variant } : {}), ...ratioParameters,
+        const query = { ...parameters, ...(presentation&&index>0?{previewWidth:presentation.bounds.width,previewHeight:presentation.bounds.height}:{}),
+          ...(presentation?.instanceId?{previewSurfaceId:presentation.instanceId}:{}), ...(variant ? { variantId: variant } : {}), ...ratioParameters,
           ...tabParameters(previewMode), ...numericParameters(previewMode) };
         const cacheKey = JSON.stringify([previewMode, query]);
         const key = JSON.stringify([screen, cacheKey]);
@@ -625,6 +626,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           if (node.togglePart?.enabled) parts.add(node.togglePart.stateKey);
           if (node.textInputPart?.enabled) parts.add(node.textInputPart.stateKey);
           if (node.rangePart?.enabled && node.rangePart.kind==='Slider') parts.add(node.rangePart.stateKey);
+          if (node.disclosurePart?.enabled) parts.add(node.disclosurePart.stateKey);
+          if (node.disclosureVisualPart) parts.add(node.disclosureVisualPart.stateKey);
           if (node.kind === 'Button' && node.buttonState !== undefined && !(node.buttonState & 16)) parts.add(node.id);
           if (node.tabHeader?.enabled) headers.add(node.id);
         }
@@ -647,7 +650,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           numericDrafts.size === 0 && model.nodes.size <= 1000;
         const renderDiagnostics: string[] = [];
         const options: RenderOptions = {
-          preview: previewMode, trigger: (id, event) => { if(acceptsInteraction()) trigger(id,event,undefined,undefined,presentation?.instanceId??emptyOverlayTarget); },
+          preview: previewMode, trigger: (id, event, role, value, partKey) => {
+            if(acceptsInteraction()) trigger(id,event,role,value,presentation?.instanceId??emptyOverlayTarget,partKey);
+          },
           triggerNumeric:(id,event,role,value)=>{if(acceptsInteraction())trigger(id,event,role,value,presentation?.instanceId??emptyOverlayTarget);},
           getDemo: previewMode ? displayDemo : undefined,
           setDemo: (id, value) => { if (acceptsInteraction()) setDraft(id, value); },
@@ -677,7 +682,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
             const toggle=model.orderedNodes.find(n=>n.togglePart?.stateKey===id)?.togglePart;
             const editor=model.orderedNodes.find(n=>n.textInputPart?.stateKey===id)?.textInputPart;
             const range=model.orderedNodes.find(n=>n.rangePart?.stateKey===id)?.rangePart;
-            if((previous&7)!==(state&7))setVisualState(part?.controlId??toggle?.controlId??editor?.controlId??range?.controlId??id,part?.role??editor?.role??(range?'SliderSurface':'ClickSurface'),state);
+            const disclosure=model.orderedNodes.find(n=>n.disclosurePart?.stateKey===id)?.disclosurePart;
+            const disclosureVisual=model.orderedNodes.find(n=>n.disclosureVisualPart?.stateKey===id)?.disclosureVisualPart;
+            if((previous&7)!==(state&7))setVisualState(part?.controlId??toggle?.controlId??editor?.controlId??range?.controlId??disclosure?.controlId??disclosureVisual?.controlId??id,
+              part?.role??editor?.role??disclosure?.role??disclosureVisual?.role??(range?'SliderSurface':'ClickSurface'),state);
             renderActive();},
           setTab:(id,tab)=>{
             if(!acceptsInteraction())return;
@@ -915,13 +923,14 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const confirmed=new Map(result.partStates.map(p=>[visualKey(p.nodeId,p.role??'ClickSurface',p.tabId),
       (p.state.includes('Hover')?1:0)|(p.state.includes('Pressed')?2:0)|(p.state.includes('Focused')?4:0)]));
     for(const node of activePreviewNodes) {
-      const part=node.numericPart,header=node.tabHeader,toggle=node.togglePart,editor=node.textInputPart,range=node.rangePart?.kind==='Slider'?node.rangePart:undefined;
-      if(!part&&!header&&!toggle&&!editor&&!range&&node.kind!=='Button')continue;
-      const owner=part?.controlId??header?.controlId??toggle?.controlId??editor?.controlId??range?.controlId??node.id;
-      const key=visualKey(owner,part?.role??editor?.role??(header?'Header':range?'SliderSurface':'ClickSurface'),header?.tabId);
+      const part=node.numericPart,header=node.tabHeader,toggle=node.togglePart,editor=node.textInputPart,range=node.rangePart?.kind==='Slider'?node.rangePart:undefined,
+        disclosure=node.disclosurePart,disclosureVisual=node.disclosureVisualPart;
+      if(!part&&!header&&!toggle&&!editor&&!range&&!disclosure&&!disclosureVisual&&node.kind!=='Button')continue;
+      const owner=part?.controlId??header?.controlId??toggle?.controlId??editor?.controlId??range?.controlId??disclosure?.controlId??disclosureVisual?.controlId??node.id;
+      const key=visualKey(owner,part?.role??editor?.role??disclosure?.role??disclosureVisual?.role??(header?'Header':range?'SliderSurface':'ClickSurface'),header?.tabId);
       if(pendingVisual.has(key))continue;
       const target=header?headerStates:controlPartStates;
-      const id=part?.stateKey??toggle?.stateKey??editor?.stateKey??range?.stateKey??node.id;
+      const id=part?.stateKey??toggle?.stateKey??editor?.stateKey??range?.stateKey??disclosure?.stateKey??disclosureVisual?.stateKey??node.id;
       const flags=(confirmed.get(key)??0)|((target.get(id)??0)&32);
       if(flags)target.set(id,flags);else target.delete(id);
     }
@@ -940,12 +949,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     });
   }
 
-  function trigger(nodeId:string,event:number,role?:string,value?:number,surfaceId?:string|null) {
-    const name=({0:'Click',1:'Change',2:'ScenarioHover',3:'Leave',4:'Submit',5:'Focus',6:'ContextMenu'} as Record<number,string>)[event];
+  function trigger(nodeId:string,event:number,role?:string,value?:string|number|null,surfaceId?:string|null,partKey?:string) {
+    const name=({0:'Click',1:'Change',2:'ScenarioHover',3:'Leave',4:'Submit',5:'Focus',6:'ContextMenu',7:'KeyDown'} as Record<number,string>)[event];
     if(!name)return;
-    const hasValue=(event===1||event===4)&&(value!==undefined||inputValues.has(nodeId));
+    const hasValue=(event===1||event===4||event===7)&&(value!==undefined||inputValues.has(nodeId));
     const raw=value??inputValues.get(nodeId);
-    void executePreview(0,{nodeId,event:name,role,targetSurfaceId:surfaceId??emptyOverlayTarget,hasValue,...(hasValue?{value:raw==null?null:String(raw)}:{})});
+    void executePreview(0,{nodeId,event:name,role,partKey,targetSurfaceId:surfaceId??emptyOverlayTarget,hasValue,...(hasValue?{value:raw==null?null:String(raw)}:{})});
   }
 
   function openPreview() {
