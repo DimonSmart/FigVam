@@ -201,8 +201,9 @@ public static class ControlTemplateContracts
         }, "InputEditor");
 
     public static ControlTemplateContract TimePicker { get; } = Disclosure("TimePicker",
-        [new("InputEditor", 1, 1, ["TextInput"]), Dynamic("HourOption"), Dynamic("MinuteOption"),
-         new("TimeOption", 0, 512, []) { IsDynamic = true }, new("ClearButton", 0, 1, []),
+        [new("InputEditor", 1, 1, ["TextInput"]), Dynamic("TimeOption"),
+         new("HourOption", 0, 512, ["Button"]) { IsDynamic = true },
+         new("MinuteOption", 0, 512, ["Button"]) { IsDynamic = true }, new("ClearButton", 0, 1, []),
          Visual("Popup"), Visual("HourColumn"), Visual("MinuteColumn"), Visual("HourLabel"), Visual("MinuteLabel"),
          Visual("SelectedIndicator")],
         new Dictionary<string, ComponentParameterType>(DisclosureContext(), StringComparer.Ordinal)
