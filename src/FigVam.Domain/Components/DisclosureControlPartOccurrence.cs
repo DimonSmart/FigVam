@@ -49,7 +49,7 @@ public sealed record DisclosureControlPartOccurrence(
         var parsedTime = TimeOnly.TryParse(current, System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.None, out var time) ? time : (TimeOnly?)null;
         var draftColor = draftValue ?? current;
-        var color = NormalizeColor(current, "#2F57BFFF");
+        var color = NormalizeColor(draftColor, "#2F57BFFF");
         var alpha = byte.Parse(color.AsSpan(7, 2), System.Globalization.NumberStyles.HexNumber,
             System.Globalization.CultureInfo.InvariantCulture) / 255d;
         var hue = HueFromHex(color);
