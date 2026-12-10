@@ -199,7 +199,9 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             var semantic = query.SemanticPartStates;
             Dictionary<(Guid ControlId, Guid SourceTabId), Guid>? aliases = semantic is { Count: > 0 } ? new() : null;
             var projected = PreviewTreeProjection.Expand(document, query.ScreenId, profile, query.DatasetId, query.Theme, diagnostics,
-                query.TabSelections, query.TabHeaderStates, expandComponents: query.Viewport is not null, numericValues: query.NumericValues, controlPartStates: query.ControlPartStates, semanticPartStates: semantic, tabAliases: aliases, toggleValues: query.ToggleValues, textValues: query.TextValues);
+                query.TabSelections, query.TabHeaderStates, expandComponents: query.Viewport is not null, numericValues: query.NumericValues, controlPartStates: query.ControlPartStates, semanticPartStates: semantic, tabAliases: aliases, toggleValues: query.ToggleValues, textValues: query.TextValues,
+                disclosureStates: query.PreviewSession?.DisclosureStates, disclosureValues: query.PreviewSession?.Values,
+                previewToday: query.PreviewSession?.PreviewToday);
             if (semantic is { Count: > 0 })
             {
                 if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT")) return new("PREVIEW_EXPANSION_LIMIT");
