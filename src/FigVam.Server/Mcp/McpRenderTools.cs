@@ -50,7 +50,7 @@ public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStruc
             var values = session.Values.ToDictionary(pair => pair.Key, pair =>
                 session.IsSensitiveTextInput(pair.Key) && pair.Value is not null ? new string('•', pair.Value.Length) : pair.Value);
             var combinedParts = snapshot.PartStates.Concat(partStates ?? [])
-                .GroupBy(state => (state.NodeId, state.Role, state.TabId)).Select(group => group.Last()).ToArray();
+                .GroupBy(state => (state.NodeId, state.Role, state.TabId, state.PartKey)).Select(group => group.Last()).ToArray();
             result = await capture.CaptureAsync(grant, target, session, values, ct,
                 new(numericValues, controlPartStates, tabSelections, tabHeaderStates, combinedParts),
                 snapshot.Preview.OverlaySurfaces);
