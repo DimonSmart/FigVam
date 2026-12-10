@@ -1,7 +1,7 @@
 import { requiredRecord, text, array } from '../api/decode';
 import { normalizedTokenType, normalizedTokenCategory } from '../core/tokens/token-resolution';
 import type { ColorChannels, DesignToken, NodePropertyValue, PropertyDefinition, ShadowValue, Theme, TokenExpression, TokenValue } from '../core/tokens/token-model';
-import type { Bounds, CanvasNode, CanvasKind, LayoutBox, NodeProperties } from './canvas-model';
+import type { Bounds, CanvasNode, CanvasKind, LayoutBox, NodeProperties, DisclosureOwner, DisclosurePart, DisclosureVisualPart } from './canvas-model';
 import type { RenderModel } from './screen-renderer';
 
 export function number(value:unknown):number {
@@ -110,6 +110,29 @@ function templateUse(value:unknown):Schema['ControlTemplateUse']{
   const v=requiredRecord(value);
   return{assignment:templateAssignment(v.assignment),parameterOverrides:Object.fromEntries(Object.entries(requiredRecord(v.parameterOverrides)).map(([k,x])=>[k,componentValue(x)]))};
 }
+function disclosureOwner(value:unknown):DisclosureOwner {
+  const x=requiredRecord(value);
+  return {controlId:text(x.controlId),kind:text(x.kind),value:text(x.value),displayValue:text(x.displayValue),
+    placeholder:text(x.placeholder),hasValue:bool(x.hasValue),enabled:bool(x.enabled),invalid:bool(x.invalid),
+    expanded:bool(x.expanded),query:x.query==null?null:text(x.query),activeKey:x.activeKey==null?null:text(x.activeKey),
+    allowEmpty:bool(x.allowEmpty),allowCustom:bool(x.allowCustom),minimumDate:text(x.minimumDate),maximumDate:text(x.maximumDate),
+    weekStartsOn:text(x.weekStartsOn),month:number(x.month),year:number(x.year),today:text(x.today),
+    selectedDate:text(x.selectedDate),activeDate:text(x.activeDate),minimumTime:text(x.minimumTime),maximumTime:text(x.maximumTime),
+    minuteStep:number(x.minuteStep),hourCycle:text(x.hourCycle),hour:number(x.hour),minute:number(x.minute),
+    draftTime:text(x.draftTime),showAlpha:bool(x.showAlpha),draftColor:text(x.draftColor),hue:number(x.hue),alpha:number(x.alpha),
+    options:array(x.options??[],item=>{const option=requiredRecord(item);return{id:text(option.id),label:text(option.label)}}),
+    swatches:array(x.swatches??[],text)};
+}
+function disclosurePart(value:unknown):DisclosurePart {
+  const x=requiredRecord(value);
+  return {controlId:text(x.controlId),kind:text(x.kind),role:text(x.role),key:x.key==null?null:text(x.key),
+    value:text(x.value),label:text(x.label),enabled:bool(x.enabled),selected:bool(x.selected),active:bool(x.active),
+    invalid:bool(x.invalid),state:x.state==null?'Default':String(x.state),stateKey:text(x.stateKey),native:x.native===true};
+}
+function disclosureVisualPart(value:unknown):DisclosureVisualPart {
+  const x=requiredRecord(value);
+  return {controlId:text(x.controlId),kind:text(x.kind),role:text(x.role),stateKey:text(x.stateKey)};
+}
 export function node(value:unknown):CanvasNode {
   const v=requiredRecord(value);
   const h=v.tabHeader==null?null:requiredRecord(v.tabHeader), t=v.tabControl==null?null:requiredRecord(v.tabControl);
@@ -117,7 +140,11 @@ export function node(value:unknown):CanvasNode {
   const q=v.togglePart==null?null:requiredRecord(v.togglePart);
   const e=v.textInputPart==null?null:requiredRecord(v.textInputPart);
   const r=v.rangePart==null?null:requiredRecord(v.rangePart);
-  return{...(r?{rangePart:{controlId:text(r.controlId),kind:text(r.kind),value:number(r.value),minimum:number(r.minimum),maximum:number(r.maximum),step:number(r.step),normalizedValue:number(r.normalizedValue),orientation:text(r.orientation),enabled:bool(r.enabled),invalid:bool(r.invalid),indeterminate:bool(r.indeterminate),stateKey:text(r.stateKey),state:number(r.state),native:bool(r.native),referenceId:r.referenceId==null?undefined:text(r.referenceId),thumbId:r.thumbId==null?undefined:text(r.thumbId)}}:{}),...(e?{textInputPart:{controlId:text(e.controlId),role:text(e.role),value:text(e.value),placeholder:text(e.placeholder),hasValue:bool(e.hasValue),enabled:bool(e.enabled),invalid:bool(e.invalid),multiline:bool(e.multiline),isPassword:bool(e.isPassword),stateKey:text(e.stateKey),state:number(e.state),native:bool(e.native)}}:{}),...(q?{togglePart:{controlId:text(q.controlId),kind:text(q.kind),text:text(q.text),group:text(q.group),checked:bool(q.checked),indeterminate:bool(q.indeterminate),allowIndeterminate:bool(q.allowIndeterminate),enabled:bool(q.enabled),invalid:bool(q.invalid),stateKey:text(q.stateKey),state:number(q.state),native:bool(q.native)}}:{}),...(v.buttonState==null?{}:{buttonState:number(v.buttonState)}),...(v.buttonUsesNativeState==null?{}:{buttonUsesNativeState:bool(v.buttonUsesNativeState)}),...(p?{numericPart:{controlId:text(p.controlId),stateKey:text(p.stateKey),role:text(p.role),value:number(p.value),minimum:number(p.minimum),maximum:number(p.maximum),step:number(p.step),placeholder:text(p.placeholder),enabled:bool(p.enabled),invalid:bool(p.invalid),canIncrement:bool(p.canIncrement),canDecrement:bool(p.canDecrement)}}:{}),...(c?{controlTemplate:{full:templateUse(c.full),partTemplates:Object.fromEntries(Object.entries(requiredRecord(c.partTemplates)).map(([k,x])=>[k,templateUse(x)]))}}:{}),numericTemplateOwner:v.numericTemplateOwner===true,...(h?{tabHeader:{controlId:text(h.controlId),tabId:text(h.tabId),title:text(h.title),enabled:bool(h.enabled),selected:bool(h.selected),vertical:h.placement===2||h.placement===3||h.placement==='Left'||h.placement==='Right'}}:{}),...(t?{tabControl:{tabs:array(t.tabs,item=>{const x=requiredRecord(item);return{contentNodeId:text(x.contentNodeId),title:text(x.title),enabled:bool(x.enabled),headerTemplate:x.headerTemplate==null?null:templateAssignment(x.headerTemplate),headerParameters:x.headerParameters==null?null:Object.fromEntries(Object.entries(requiredRecord(x.headerParameters)).map(([k,v])=>[k,componentValue(v)]))}}),defaultTabId:t.defaultTabId==null?null:text(t.defaultTabId),placement:number(t.placement),headerTemplate:templateAssignment(t.headerTemplate)}}:{}),templateVisual:v.templateVisual===true,tabHeaderPanel:v.tabHeaderPanel===true,id:text(v.id),name:v.name==null?undefined:text(v.name),kind:text(v.kind),parentId:text(v.parentId),properties:v.properties==null?{}:properties(v.properties),childCount:v.childCount==null?undefined:number(v.childCount),canContainChildren:v.canContainChildren===true};
+  const disclosureOwnerValue=v.disclosureOwner==null?null:disclosureOwner(v.disclosureOwner);
+  const disclosurePartValue=v.disclosurePart==null?null:disclosurePart(v.disclosurePart);
+  const disclosureVisualPartValue=v.disclosureVisualPart==null?null:disclosureVisualPart(v.disclosureVisualPart);
+  return{...(disclosureOwnerValue?{disclosureOwner:disclosureOwnerValue}:{}),...(disclosurePartValue?{disclosurePart:disclosurePartValue}:{}),
+    ...(disclosureVisualPartValue?{disclosureVisualPart:disclosureVisualPartValue}:{}),...(r?{rangePart:{controlId:text(r.controlId),kind:text(r.kind),value:number(r.value),minimum:number(r.minimum),maximum:number(r.maximum),step:number(r.step),normalizedValue:number(r.normalizedValue),orientation:text(r.orientation),enabled:bool(r.enabled),invalid:bool(r.invalid),indeterminate:bool(r.indeterminate),stateKey:text(r.stateKey),state:number(r.state),native:bool(r.native),referenceId:r.referenceId==null?undefined:text(r.referenceId),thumbId:r.thumbId==null?undefined:text(r.thumbId)}}:{}),...(e?{textInputPart:{controlId:text(e.controlId),role:text(e.role),value:text(e.value),placeholder:text(e.placeholder),hasValue:bool(e.hasValue),enabled:bool(e.enabled),invalid:bool(e.invalid),multiline:bool(e.multiline),isPassword:bool(e.isPassword),stateKey:text(e.stateKey),state:number(e.state),native:bool(e.native)}}:{}),...(q?{togglePart:{controlId:text(q.controlId),kind:text(q.kind),text:text(q.text),group:text(q.group),checked:bool(q.checked),indeterminate:bool(q.indeterminate),allowIndeterminate:bool(q.allowIndeterminate),enabled:bool(q.enabled),invalid:bool(q.invalid),stateKey:text(q.stateKey),state:number(q.state),native:bool(q.native)}}:{}),...(v.buttonState==null?{}:{buttonState:number(v.buttonState)}),...(v.buttonUsesNativeState==null?{}:{buttonUsesNativeState:bool(v.buttonUsesNativeState)}),...(p?{numericPart:{controlId:text(p.controlId),stateKey:text(p.stateKey),role:text(p.role),value:number(p.value),minimum:number(p.minimum),maximum:number(p.maximum),step:number(p.step),placeholder:text(p.placeholder),enabled:bool(p.enabled),invalid:bool(p.invalid),canIncrement:bool(p.canIncrement),canDecrement:bool(p.canDecrement)}}:{}),...(c?{controlTemplate:{full:templateUse(c.full),partTemplates:Object.fromEntries(Object.entries(requiredRecord(c.partTemplates)).map(([k,x])=>[k,templateUse(x)]))}}:{}),numericTemplateOwner:v.numericTemplateOwner===true,...(h?{tabHeader:{controlId:text(h.controlId),tabId:text(h.tabId),title:text(h.title),enabled:bool(h.enabled),selected:bool(h.selected),vertical:h.placement===2||h.placement===3||h.placement==='Left'||h.placement==='Right'}}:{}),...(t?{tabControl:{tabs:array(t.tabs,item=>{const x=requiredRecord(item);return{contentNodeId:text(x.contentNodeId),title:text(x.title),enabled:bool(x.enabled),headerTemplate:x.headerTemplate==null?null:templateAssignment(x.headerTemplate),headerParameters:x.headerParameters==null?null:Object.fromEntries(Object.entries(requiredRecord(x.headerParameters)).map(([k,v])=>[k,componentValue(v)]))}}),defaultTabId:t.defaultTabId==null?null:text(t.defaultTabId),placement:number(t.placement),headerTemplate:templateAssignment(t.headerTemplate)}}:{}),templateVisual:v.templateVisual===true,tabHeaderPanel:v.tabHeaderPanel===true,id:text(v.id),name:v.name==null?undefined:text(v.name),kind:text(v.kind),parentId:text(v.parentId),properties:v.properties==null?{}:properties(v.properties),childCount:v.childCount==null?undefined:number(v.childCount),canContainChildren:v.canContainChildren===true};
 }
 export function readRenderModel(value:unknown):RenderModel {
   const v=requiredRecord(value);
