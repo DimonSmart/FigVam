@@ -350,7 +350,13 @@ public static class ControlInteractionEngine
                 : BuildDynamicParts(effective, proposed, today);
             if (proposed.ActiveKey is null && parts.FirstOrDefault(part => part.Enabled) is { } first)
             {
-                var activeKey = useTimeColumns ? "hour:" + effective.Hour.ToString("00", System.Globalization.CultureInfo.InvariantCulture) : first.Key;
+                var activeKey = kind == "DatePicker"
+                    ? (DateOnly.TryParseExact(effective.Value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.None, out var selectedDate) && DateAllowed(effective, selectedDate)
+                        ? selectedDate : DateAllowed(effective, today) ? today :
+                            DateOnly.ParseExact(first.Key, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                        .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+                    : useTimeColumns ? "hour:" + effective.Hour.ToString("00", System.Globalization.CultureInfo.InvariantCulture) : first.Key;
                 proposed = proposed with { ActiveKey = activeKey };
                 effective = effective with { ActiveKey = activeKey };
                 parts = kind == "TimePicker"
