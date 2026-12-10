@@ -46,7 +46,8 @@ public sealed record DisclosureControlPartOccurrence(
             ? date : (DateOnly?)null;
         var parsedTime = TimeOnly.TryParse(current, System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.None, out var time) ? time : (TimeOnly?)null;
-        var color = NormalizeColor(draftValue ?? current, "#2F57BFFF");
+        var draftColor = draftValue ?? current;
+        var color = NormalizeColor(current, "#2F57BFFF");
         var alpha = byte.Parse(color.AsSpan(7, 2), System.Globalization.NumberStyles.HexNumber,
             System.Globalization.CultureInfo.InvariantCulture) / 255d;
         var hue = HueFromHex(color);
@@ -68,7 +69,7 @@ public sealed record DisclosureControlPartOccurrence(
             parsedDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "",
             Text("minimumTime"), Text("maximumTime"), (int)Number("minuteStep", 15),
             Enum("hourCycle", "24"), parsedTime?.Hour ?? 0, parsedTime?.Minute ?? 0,
-            draftValue ?? current, Flag("showAlpha", true), color, hue, alpha, options, swatches);
+            draftValue ?? current, Flag("showAlpha", true), draftColor, hue, alpha, options, swatches);
     }
 
     public IReadOnlyDictionary<string, ComponentValue> Context()
