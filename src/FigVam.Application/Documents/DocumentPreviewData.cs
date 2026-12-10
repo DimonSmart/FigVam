@@ -69,8 +69,8 @@ public sealed class DocumentPreviewData
         var runtime = PreviewRuntimeProjection.Create(document, profile, session, partStates);
         var nodes = runtime.Nodes.ToDictionary(pair => pair.Key, pair => pair.Value);
         if (!nodes.TryGetValue(rootId, out var popupRoot)) return null;
-        if (nodes.Values.FirstOrDefault(node => node.DisclosureOwner?.ControlId == ownerId) is { } owner)
-            nodes[owner.Id] = owner with { ChildIds = owner.ChildIds.Where(child => child != rootId).ToArray() };
+        if (nodes.Values.FirstOrDefault(node => node.ChildIds.Contains(rootId)) is { } parent)
+            nodes[parent.Id] = parent with { ChildIds = parent.ChildIds.Where(child => child != rootId).ToArray() };
 
         var rootProperties = popupRoot.Properties.SetItem("visible", new NodeBooleanValue(true));
         if (profile.GetProperty(popupRoot.Kind, "width") is not null)
