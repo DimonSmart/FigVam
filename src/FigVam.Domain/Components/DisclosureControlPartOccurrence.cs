@@ -72,7 +72,7 @@ public sealed record DisclosureControlPartOccurrence(
             Text("minimumDate"), Text("maximumDate"), Enum("weekStartsOn", "Monday"),
             activeMonth, activeYear, localToday.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
             parsedDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "",
-            parsedDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "",
+            activeKey ?? parsedDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "",
             Text("minimumTime"), Text("maximumTime"), (int)Number("minuteStep", 15),
             Enum("hourCycle", "24"), parsedTime?.Hour ?? 0, parsedTime?.Minute ?? 0,
             draftValue ?? current, Flag("showAlpha", true), draftColor, hue, alpha, options, swatches);

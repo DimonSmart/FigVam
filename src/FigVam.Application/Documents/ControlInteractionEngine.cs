@@ -751,8 +751,6 @@ public static class ControlInteractionEngine
             Year = state.Year == 0 ? session.PreviewToday.Year : state.Year
         }, state, session.PreviewToday);
         var enabled = items.Where(item => item.Enabled).ToArray();
-        if (enabled.Length == 0) return new(session, [], role);
-
         if (kind is "Select" or "ComboBox")
         {
             if (key.Length == 1 && !char.IsControl(key[0]) && kind == "ComboBox")
@@ -775,6 +773,7 @@ public static class ControlInteractionEngine
                 }
                 return new(open(session, state with { Query = query, ActiveKey = match?.Id }), [], role);
             }
+            if (enabled.Length == 0) return new(session, [], role);
             var index = Array.FindIndex(enabled, item => item.Key == state.ActiveKey);
             var target = key switch
             {
@@ -844,6 +843,7 @@ public static class ControlInteractionEngine
 
         if (kind == "TimePicker")
         {
+            if (enabled.Length == 0) return new(session, [], role);
             if (role == "TimeOption")
             {
                 var index = Array.FindIndex(enabled, item => item.Key == state.ActiveKey);

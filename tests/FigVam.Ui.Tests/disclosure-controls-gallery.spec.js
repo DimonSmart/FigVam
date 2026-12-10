@@ -128,6 +128,12 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   expect(dateSurface.secondaryDynamicParts.map(p=>p.label)).toEqual(['Mon','Tue','Wed','Thu','Fri','Sat','Sun']);
   const dateSelected=await simulate([click(g.controls.datePicker,'CalendarDay','2026-12-15')],date.structuredContent);
   expect(dateSelected.structuredContent.demoValues[g.controls.datePicker]).toBe('2026-12-15');
+  // A month with no selectable dates must not trap keyboard navigation.
+  const monthNavigation=await simulate([click(g.controls.datePicker,'InputEditor')]);
+  const nextMonth=await simulate([click(g.controls.datePicker,'NextMonth')],monthNavigation.structuredContent);
+  expect(nextMonth.structuredContent.overlaySurfaces[1].dynamicParts.every(p=>!p.enabled)).toBeTruthy();
+  const backMonth=await simulate([key(g.controls.datePicker,'InputEditor','PageUp')],nextMonth.structuredContent);
+  expect(backMonth.structuredContent.overlaySurfaces[1].dynamicParts.some(p=>p.key==='2026-12-15'&&p.enabled)).toBeTruthy();
   const sunday=await simulate([click(g.controls.datePickerSunday,'InputEditor')]);
   expect(sunday.structuredContent.overlaySurfaces[1].secondaryDynamicParts.map(p=>p.label))
     .toEqual(['Sun','Mon','Tue','Wed','Thu','Fri','Sat']);
