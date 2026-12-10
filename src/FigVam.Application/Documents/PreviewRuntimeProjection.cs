@@ -38,6 +38,33 @@ public sealed class PreviewRuntimeProjection
             foreach (var node in surface.Nodes)
                 if (all.TryAdd(node.Id, node)) owners.Add(node.Id, surface);
         }
+        foreach (var popup in session.OverlayInstances.Select(o => o.ControlPopup).Where(p => p is not null).Cast<PreviewControlPopupContent>())
+        {
+            var template = all.Values.FirstOrDefault(n => n.DisclosurePart is { } part &&
+                part.ControlId == popup.OwnerNodeId && part.Role == popup.DynamicRole);
+            if (template?.DisclosurePart is not { } role) continue;
+            foreach (var item in popup.DynamicParts)
+            {
+                var properties = template.Properties;
+                if (profile.GetProperty(template.Kind, "text") is not null)
+                    properties = properties.SetItem("text", new NodeStringValue(item.Label));
+                if (profile.GetProperty(template.Kind, "value") is not null)
+                    properties = properties.SetItem("value", new NodeStringValue(item.Value));
+                var state = item.State is not null && Enum.TryParse<ControlVisualState>(item.State, out var parsed)
+                    ? parsed : item.Selected ? ControlVisualState.Selected : item.Active ? ControlVisualState.Active : ControlVisualState.Default;
+                var dynamic = template with
+                {
+                    Id = item.Id, Name = item.Label, Properties = properties,
+                    DisclosurePart = role with
+                    {
+                        Key = item.Key, Value = item.Value, Label = item.Label, Enabled = item.Enabled,
+                        Selected = item.Selected, Active = item.Active, State = state,
+                        StateKey = DisclosureControlPartOccurrence.StablePartId(popup.OwnerNodeId, popup.DynamicRole, item.Key)
+                    }
+                };
+                all.TryAdd(dynamic.Id, dynamic);
+            }
+        }
         return new(all, session, null) { surfacesByNode = owners };
     }
 
@@ -50,7 +77,9 @@ public sealed class PreviewRuntimeProjection
         var diagnostics = new List<LayoutDiagnostic>();
         var effective = ScreenLayoutPreview.Project(document, screen, variant, selection.DatasetId, profile, [], diagnostics, selection.Theme);
         var projected = PreviewTreeProjection.Expand(effective, screenId, profile, selection.DatasetId, selection.Theme,
-            diagnostics, session.TabSelections(), numericValues: session.NumericValues(), semanticPartStates: partStates, toggleValues: session.ToggleValues(), textValues: session.TextInputValues());
+            diagnostics, session.TabSelections(), numericValues: session.NumericValues(), semanticPartStates: partStates,
+            toggleValues: session.ToggleValues(), textValues: session.TextInputValues(),
+            disclosureStates: session.DisclosureStates, disclosureValues: session.Values, previewToday: session.PreviewToday);
         if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
             throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "The active screen exceeds preview expansion limits.");
         return FromProjected(projected, screenId, session);
@@ -104,6 +133,7 @@ public sealed class PreviewRuntimeProjection
         if (requireEnabled && (node.ToggleOwner is { Enabled: false } || node.TogglePart is { Enabled: false } ||
             node.TextInputOwner is { Enabled: false } || node.TextInputPart is { Enabled: false } ||
             node.RangeOwner is { Kind: "Slider", Enabled: false } || node.RangePart is { Enabled: false } ||
+            node.DisclosureOwner is { Enabled: false } ||
             node.Properties.GetValueOrDefault("enabled") is NodeBooleanValue { Value: false } ||
             nodes.Values.Any(n => n.NumericPart is { } p && p.ControlId == id && !p.ControlEnabled)))
             throw new PreviewInteractionException("PREVIEW_CONTROL_DISABLED", "The control is disabled.");
@@ -115,7 +145,7 @@ public sealed class PreviewRuntimeProjection
         if (!address.TryFlags(out var flags))
             throw new PreviewInteractionException("INVALID_PART_STATE", "Only Default, Hover, Pressed and Focused are supported.");
         var owner = RequireControl(address.NodeId, false);
-        var kind = owner.RangeOwner?.Kind ?? (owner.TextInputOwner is not null ? "TextInput" : owner.ToggleOwner?.Kind ?? (owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind));
+        var kind = owner.DisclosureOwner?.Kind ?? owner.RangeOwner?.Kind ?? (owner.TextInputOwner is not null ? "TextInput" : owner.ToggleOwner?.Kind ?? (owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind));
         var contract = ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == kind);
         var role = address.Role ?? contract?.PrimaryVisualRole;
         if (role is null)
@@ -129,7 +159,7 @@ public sealed class PreviewRuntimeProjection
         return address with { Role = role, State = flags.ToString(), TabId = part.TabHeader?.TabId };
     }
 
-    public NodeStructure RequirePart(Guid id, string role, Guid? tabId = null, bool requireAvailable = true)
+    public NodeStructure RequirePart(Guid id, string role, Guid? tabId = null, bool requireAvailable = true, string? partKey = null)
     {
         var owner = RequireControl(id, requireAvailable);
         NodeStructure? part;
@@ -153,6 +183,16 @@ public sealed class PreviewRuntimeProjection
             if (tabId is not null) throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Only Header accepts tabId.");
             part = nodes.Values.FirstOrDefault(n => n.TextInputPart is { } p && p.ControlId == id && p.Role == role);
             if (part is null) throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "The requested text input role is not present.");
+        }
+        else if (owner.DisclosureOwner is not null)
+        {
+            if (tabId is not null)
+                throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Disclosure controls do not accept tabId.");
+            part = nodes.Values.FirstOrDefault(n => n.DisclosurePart is { } p && p.ControlId == id &&
+                p.Role == role && (partKey is null ? p.Key is null : p.Key == partKey));
+            if (part is null)
+                throw new PreviewInteractionException(partKey is null ? "CONTROL_ROLE_NOT_FOUND" : "DYNAMIC_PART_NOT_FOUND",
+                    partKey is null ? $"The requested functional role '{role}' is not present." : $"The dynamic item '{partKey}' is not present for role '{role}'.");
         }
         else if (role == "Header")
         {
@@ -178,7 +218,8 @@ public sealed class PreviewRuntimeProjection
 
     public static void RequireAvailable(NodeStructure part)
     {
-        if (part.TogglePart is { Enabled: false } || part.TextInputPart is { Enabled: false } || part.RangePart is { Enabled: false })
+        if (part.TogglePart is { Enabled: false } || part.TextInputPart is { Enabled: false } ||
+            part.RangePart is { Enabled: false } || part.DisclosurePart is { Enabled: false })
             throw new PreviewInteractionException("PREVIEW_CONTROL_DISABLED", "The control is disabled.");
         if (part.NumericPart is { Enabled: false } p)
         {
