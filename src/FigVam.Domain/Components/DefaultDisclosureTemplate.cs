@@ -233,7 +233,10 @@ public static class DefaultDisclosureTemplate
         }
 
         if (owner.Kind == "Select")
-            Bind("SelectedLabel", roleNodes.Single(n => n.Role == "Trigger").Id, "text");
+        {
+            Bind("SelectedLabel", roleNodes.Single(n => n.Role == "Value").Id, "text");
+            Bind("Placeholder", roleNodes.Single(n => n.Role == "Placeholder").Id, "text");
+        }
         if (owner.Kind == "ColorPicker")
         {
             Bind("Value", roleNodes.Single(n => n.Role == "Trigger").Id, "text");
