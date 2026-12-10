@@ -119,6 +119,7 @@ public static class DefaultDisclosureTemplate
                 AddRole("MinuteLabel", "Text", Id("role:MinuteColumn"), "Minute");
                 AddRole("HourOption", "Button", Id("role:HourColumn"), "00");
                 AddRole("MinuteOption", "Button", Id("role:MinuteColumn"), "00");
+                AddRole("TimeOption", "Button", Id("role:MinuteColumn"), "00:00");
                 AddRole("TimeActions", "Frame", Id("role:Popup"));
                 AddRole("Apply", "Button", Id("role:TimeActions"), "Apply");
                 break;
