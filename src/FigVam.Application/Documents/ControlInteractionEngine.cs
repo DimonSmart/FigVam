@@ -925,10 +925,12 @@ public static class ControlInteractionEngine
                 ? new DateOnly(state.Year, state.Month, 1) : new DateOnly(today.Year, today.Month, 1);
             var offset = occurrence.WeekStartsOn == "Sunday"
                 ? (int)month.DayOfWeek : ((int)month.DayOfWeek + 6) % 7;
-            var first = month.AddDays(-offset);
-            return Enumerable.Range(0, 42).Select(index =>
+            var firstDayNumber = Math.Max(DateOnly.MinValue.DayNumber, month.DayNumber - offset);
+            return Enumerable.Range(0, 42).Select(index => firstDayNumber + index)
+                .Where(dayNumber => dayNumber <= DateOnly.MaxValue.DayNumber)
+                .Select(dayNumber =>
             {
-                var date = first.AddDays(index);
+                var date = DateOnly.FromDayNumber(dayNumber);
                 var key = date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
                 var stateName = date == today ? "Today" : date.Month != month.Month ? "AdjacentMonth" : null;
                 return Item("CalendarDay", key, key, date.Day.ToString(System.Globalization.CultureInfo.InvariantCulture),
