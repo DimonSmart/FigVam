@@ -13839,84 +13839,21 @@ export interface components {
             hasValue: boolean;
             /** Format: uuid */
             nodeId: string;
+            partKey?: null | string;
             /** Format: double */
             pointX?: null | number | string;
             /** Format: double */
             pointY?: null | number | string;
             role?: null | string;
-            partKey?: null | string;
             /** Format: uuid */
             tabId?: null | string;
             /** Format: uuid */
             targetSurfaceId?: null | string;
             value?: null | string;
         };
-        DisclosureOption: {
-            id: string;
-            label: string;
-        };
-        DisclosureControlPartOccurrence: {
-            activeDate: string;
-            activeKey: null | string;
-            allowCustom: boolean;
-            allowEmpty: boolean;
-            alpha: number | string;
-            draftColor: string;
-            draftTime: string;
-            displayValue: string;
-            enabled: boolean;
-            expanded: boolean;
-            hasValue: boolean;
-            hour: number | string;
-            hourCycle: string;
-            hue: number | string;
-            invalid: boolean;
-            kind: string;
-            maximumDate: string;
-            maximumTime: string;
-            minimumDate: string;
-            minimumTime: string;
-            minute: number | string;
-            minuteStep: number | string;
-            month: number | string;
-            options: components["schemas"]["DisclosureOption"][];
-            placeholder: string;
-            query: null | string;
-            selectedDate: string;
-            showAlpha: boolean;
-            swatches: string[];
-            today: string;
-            value: string;
-            weekStartsOn: string;
-            year: number | string;
-            /** Format: uuid */
-            controlId: string;
-        };
-        DisclosurePartOccurrence: {
-            active: boolean;
-            controlId: string;
-            enabled: boolean;
-            invalid: boolean;
-            key: null | string;
-            kind: string;
-            label: string;
-            native?: boolean;
-            role: string;
-            selected: boolean;
-            state: string;
-            /** Format: uuid */
-            stateKey: string;
-            value: string;
-        };
-        DisclosureVisualPartOccurrence: {
-            controlId: string;
-            kind: string;
-            role: string;
-            /** Format: uuid */
-            stateKey: string;
-        };
         ControlPartDefinition: {
             allowedKinds: string[];
+            isDynamic?: boolean;
             isFunctional?: boolean;
             /** Format: int32 */
             maximumCount: number | string;
@@ -13924,7 +13861,6 @@ export interface components {
             minimumCount: number | string;
             name: string;
             supportsPartTemplate?: boolean;
-            isDynamic?: boolean;
         };
         ControlPartStateOverride: {
             /** Format: uuid */
@@ -14174,6 +14110,80 @@ export interface components {
             expectedRevision: number | string;
             /** Format: uuid */
             nodeId: string;
+        };
+        DisclosureControlPartOccurrence: {
+            activeDate: string;
+            activeKey: null | string;
+            allowCustom: boolean;
+            allowEmpty: boolean;
+            /** Format: double */
+            alpha: number | string;
+            /** Format: uuid */
+            controlId: string;
+            displayValue: string;
+            draftColor: string;
+            draftTime: string;
+            enabled: boolean;
+            expanded: boolean;
+            hasValue: boolean;
+            /** Format: int32 */
+            hour: number | string;
+            hourCycle: string;
+            /** Format: double */
+            hue: number | string;
+            invalid: boolean;
+            kind: string;
+            maximumDate: string;
+            maximumTime: string;
+            minimumDate: string;
+            minimumTime: string;
+            /** Format: int32 */
+            minute: number | string;
+            /** Format: int32 */
+            minuteStep: number | string;
+            /** Format: int32 */
+            month: number | string;
+            options: components["schemas"]["DisclosureOption"][];
+            placeholder: string;
+            query: null | string;
+            selectedDate: string;
+            showAlpha: boolean;
+            swatches: string[];
+            today: string;
+            value: string;
+            weekStartsOn: string;
+            /** Format: int32 */
+            year: number | string;
+        };
+        DisclosureOption: {
+            id: string;
+            label: string;
+        };
+        DisclosurePartOccurrence: {
+            active: boolean;
+            /** Format: uuid */
+            controlId: string;
+            enabled: boolean;
+            invalid: boolean;
+            key: null | string;
+            kind: string;
+            label: string;
+            /** @default false */
+            native: boolean;
+            role: string;
+            selected: boolean;
+            state: string;
+            /** Format: uuid */
+            stateKey: string;
+            value: string;
+        };
+        DisclosureVisualPartOccurrence: {
+            /** Format: uuid */
+            controlId: string;
+            kind: string;
+            role: string;
+            /** Format: uuid */
+            stateKey: string;
         };
         DocumentAccessResponse: {
             code: string;
@@ -15246,22 +15256,24 @@ export interface components {
         OverlaySurfaceLayout: {
             actualPlacement?: null | components["schemas"]["OverlayPlacement"];
             backdropColor?: null | string;
-            contentSource?: string;
-            contentRootNodeId?: null | string;
-            dynamicRole?: null | string;
-            dynamicParts?: components["schemas"]["PreviewDynamicPart"][];
-            secondaryDynamicRole?: null | string;
-            secondaryDynamicParts?: components["schemas"]["PreviewDynamicPart"][];
-            ownerNodeId?: null | string;
-            popupRole?: null | string;
             bounds: components["schemas"]["LayoutRect"];
+            /** Format: uuid */
+            contentRootNodeId?: null | string;
+            contentSource?: string;
+            dynamicParts?: components["schemas"]["PreviewDynamicPart"][];
+            dynamicRole?: null | string;
             /** Format: uuid */
             instanceId: null | string;
             interactive: boolean;
             modal: boolean;
+            /** Format: uuid */
+            ownerNodeId?: null | string;
+            popupRole?: null | string;
             requestedPlacement?: null | components["schemas"]["OverlayPlacement"];
             /** Format: uuid */
             screenId: string;
+            secondaryDynamicParts?: components["schemas"]["PreviewDynamicPart"][];
+            secondaryDynamicRole?: null | string;
         };
         PageStructure: {
             /** Format: uuid */
@@ -15387,34 +15399,38 @@ export interface components {
             /** Format: uuid */
             variantId: null | string;
         };
-        PreviewEvent: number;
         PreviewControlPopupContent: {
             /** Format: uuid */
             contentRootNodeId: string;
             dynamicParts: components["schemas"]["PreviewDynamicPart"][];
-            secondaryDynamicRole?: null | string;
-            secondaryDynamicParts?: components["schemas"]["PreviewDynamicPart"][];
             dynamicRole: string;
             kind: string;
             /** Format: uuid */
             ownerNodeId: string;
             popupRole: string;
+            secondaryDynamicParts?: components["schemas"]["PreviewDynamicPart"][];
+            secondaryDynamicRole?: null | string;
         };
         PreviewDynamicPart: {
+            /** @default false */
             active: boolean;
+            /** @default true */
             enabled: boolean;
+            /** Format: uuid */
             id: string;
             key: string;
             label: string;
+            /** @default false */
             selected: boolean;
-            state: null | string;
+            state?: null | string;
             value: string;
         };
+        PreviewEvent: number;
         PreviewOverlayInstance: {
-            controlPopup?: null | components["schemas"]["PreviewControlPopupContent"];
             /** Format: uuid */
             anchorNodeId: null | string;
             configuration: null | components["schemas"]["OverlayConfiguration"];
+            controlPopup?: null | components["schemas"]["PreviewControlPopupContent"];
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -15459,6 +15475,8 @@ export interface components {
             interactiveScreenIds?: null | string[];
             overlayInstances?: null | components["schemas"]["PreviewOverlayInstance"][];
             overlays?: null | string[];
+            /** Format: date */
+            previewToday?: string;
             redactedValueIds?: null | string[];
             selection?: components["schemas"]["PreviewSelection"];
             splitRatios?: null | {
@@ -16062,6 +16080,9 @@ export interface components {
                 [key: string]: components["schemas"]["NodeDataBinding"];
             };
             dimensions?: null | components["schemas"]["ScreenDimensions"];
+            disclosureOwner?: null | components["schemas"]["DisclosureControlPartOccurrence"];
+            disclosurePart?: null | components["schemas"]["DisclosurePartOccurrence"];
+            disclosureVisualPart?: null | components["schemas"]["DisclosureVisualPartOccurrence"];
             guides?: null | components["schemas"]["ScreenGuide"][];
             /** Format: uuid */
             id: string;
@@ -16075,9 +16096,6 @@ export interface components {
                 [key: string]: components["schemas"]["NodePropertyValue"];
             };
             rangePart?: null | components["schemas"]["RangePartOccurrence"];
-            disclosureOwner?: null | components["schemas"]["DisclosureControlPartOccurrence"];
-            disclosurePart?: null | components["schemas"]["DisclosurePartOccurrence"];
-            disclosureVisualPart?: null | components["schemas"]["DisclosureVisualPartOccurrence"];
             repeater?: null | components["schemas"]["NodeRepeater"];
             resolutionDiagnostics?: null | components["schemas"]["LayoutDiagnostic"][];
             resolvedProperties?: null | {
