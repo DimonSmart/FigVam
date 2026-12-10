@@ -432,6 +432,13 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         input.placeholder=string(value('placeholder'));
         input.disabled=!part.enabled;input.setAttribute('aria-label',node.name||input.placeholder||part.kind);
         input.setAttribute('aria-invalid',String(part.invalid));
+        if(part.kind==='ComboBox'){
+          input.setAttribute('role','combobox');input.setAttribute('aria-autocomplete','list');
+          input.setAttribute('aria-expanded',String(node.disclosureOwner?.expanded??false));
+        } else if(part.kind==='DatePicker'||part.kind==='TimePicker'){
+          input.setAttribute('aria-haspopup','dialog');
+          input.setAttribute('aria-expanded',String(node.disclosureOwner?.expanded??false));
+        }
         if(options.preview){
           if(part.role==='InputEditor')input.addEventListener('click',()=>send(0));
           input.addEventListener('input',()=>send(1,input.value));
@@ -523,10 +530,19 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         surface=field;
       } else {
         const button=document.createElement('button');button.type='button';button.disabled=!part.enabled;
-        const label=string(value('text'))||part.label;button.textContent=label;
-        button.setAttribute('aria-label',node.name||label||part.role);
+        const label=part.role==='Trigger'&&part.kind==='Select'?'':string(value('text'))||part.label;
+        button.textContent=label;
+        const accessibleLabel=part.role==='Trigger'&&part.kind==='Select'
+          ? node.disclosureOwner?.displayValue||node.disclosureOwner?.placeholder||'Select'
+          : node.name||label||part.role;
+        button.setAttribute('aria-label',accessibleLabel);
+        if(part.role==='Trigger'){
+          button.setAttribute('aria-haspopup',part.kind==='Select'?'listbox':'dialog');
+          button.setAttribute('aria-expanded',String(node.disclosureOwner?.expanded??false));
+        }
         button.setAttribute('aria-selected',String(part.selected));
         button.setAttribute('aria-invalid',String(part.invalid));
+        if(part.state.includes('Today'))button.setAttribute('aria-current','date');
         button.dataset.partState=part.state;
         if(part.active)button.dataset.active='true';
         if(part.selected)button.dataset.selected='true';
