@@ -13929,6 +13929,7 @@ export interface components {
         ControlPartStateOverride: {
             /** Format: uuid */
             nodeId: string;
+            partKey?: null | string;
             role?: null | string;
             /** @default  */
             state: string;
