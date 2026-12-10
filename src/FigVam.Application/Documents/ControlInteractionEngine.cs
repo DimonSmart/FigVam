@@ -4,7 +4,7 @@ using FigVam.Domain.Preview;
 
 namespace FigVam.Application.Documents;
 
-public sealed record ControlInteraction(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null, bool HasValue = false, double? PointX = null, double? PointY = null);
+public sealed record ControlInteraction(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null, bool HasValue = false, double? PointX = null, double? PointY = null, Guid? TargetSurfaceId = null);
 
 public sealed record ControlInteractionResult(PreviewSession Session, IReadOnlyList<ControlPartStateOverride> PartStates,
     string? Role, Guid? TabId, IReadOnlyList<PreviewScenario> Scenarios);
@@ -32,6 +32,11 @@ public static class ControlInteractionEngine
             (interaction.Event != "ContextMenu" || interaction.PointX is not double x || !double.IsFinite(x) || interaction.PointY is not double y || !double.IsFinite(y)))
             throw new PreviewInteractionException("INVALID_PREVIEW_POINT", "ContextMenu requires a finite coordinate pair.");
         var session = preview.Session;
+        if (interaction.TargetSurfaceId is not null && interaction.Event is not ("Click" or "OutsideClick"))
+            throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "TargetSurfaceId is only valid for click routing.");
+        if (interaction.TargetSurfaceId is Guid targetSurfaceId && targetSurfaceId != Guid.Empty &&
+            !session.OverlayInstances.Any(o => o.Id == targetSurfaceId))
+            throw new PreviewInteractionException("INVALID_OVERLAY_INSTANCE", "The target surface is not part of this Preview session.");
         var before = session.Selection;
         var hasValue = interaction.HasValue || interaction.Value is not null;
         var partStates = (states ?? []).ToDictionary(s => (s.NodeId, s.Role, s.TabId));
@@ -51,7 +56,7 @@ public static class ControlInteractionEngine
             else
             {
                 var target = interaction.NodeId == Guid.Empty ? (Guid?)null : interaction.NodeId;
-                var result = session.DismissOverlayOnOutsideClick(target);
+                var result = session.DismissOverlayOnOutsideClick(target, interaction.TargetSurfaceId);
                 updated = result.Session;
                 if (result.PassThrough && target is Guid nodeId)
                     return ExecuteCore(preview with { Session = updated }, new(nodeId, "Click"), [], null, false);
@@ -61,7 +66,7 @@ public static class ControlInteractionEngine
         if (legacy is null && routeOutsideClick && interaction.Event == "Click" &&
             session.IsInteractiveNode(interaction.NodeId))
         {
-            var dismissed = session.DismissOverlayOnOutsideClick(interaction.NodeId);
+            var dismissed = session.DismissOverlayOnOutsideClick(interaction.NodeId, interaction.TargetSurfaceId);
             if (!ReferenceEquals(dismissed.Session, session))
                 return dismissed.PassThrough
                     ? ExecuteCore(preview with { Session = dismissed.Session }, interaction, [], null, false)

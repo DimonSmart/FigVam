@@ -106,6 +106,31 @@ public class OverlaySessionTests
     }
 
     [Fact]
+    public void OutsideClickUsesRuntimeSurfaceIdentityWhenScreenIsRepeated()
+    {
+        var screen = Guid.NewGuid(); var trigger = Guid.NewGuid();
+        var definition = new PreviewDefinition(
+            [new(screen, [trigger])], [], [],
+            [new(Guid.NewGuid(), screen, trigger, PreviewEvent.Click,
+                [new OpenOverlay(screen) { Configuration = new()
+                {
+                    Modal = false, PlacementMode = OverlayPlacementMode.Anchor,
+                    OutsideClickPolicy = OverlayOutsideClickPolicy.DismissAndPassThrough
+                }}])],
+            new(screen, null, null, TokenTheme.Light, new(400, 300)));
+        var opened = PreviewSession.Start(definition).Trigger(trigger, PreviewEvent.Click);
+        var overlay = Assert.Single(opened.OverlayInstances);
+
+        var fromBase = opened.DismissOverlayOnOutsideClick(trigger, Guid.Empty);
+        Assert.True(fromBase.PassThrough);
+        Assert.Empty(fromBase.Session.OverlayInstances);
+
+        var insideOverlay = opened.DismissOverlayOnOutsideClick(trigger, overlay.Id);
+        Assert.False(insideOverlay.PassThrough);
+        Assert.Same(opened, insideOverlay.Session);
+    }
+
+    [Fact]
     public void ConfigurationRejectsInvalidCombinations()
     {
         Assert.NotNull(new OverlayConfiguration { Modal = true, Interactive = false }.ValidationError());

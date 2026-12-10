@@ -66,6 +66,17 @@ test('Overlay Gallery exercises authored surfaces in Browser and MCP',async({ser
   await expect(screen(g.panels.delete)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(screen(g.panels.delete)).toHaveCount(0);
+  await trigger('nested').click();
+  await expect(screen(g.panels.nested)).toBeVisible();
+  const nestedTrigger=screen(g.panels.nested).locator('[data-visual-node="'+g.controls.nestedTrigger+'"]').getByRole('button');
+  await nestedTrigger.click();
+  await expect(screen(g.panels.child)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(screen(g.panels.child)).toHaveCount(0);
+  await expect(nestedTrigger).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(screen(g.panels.nested)).toHaveCount(0);
+  await expect(trigger('nested')).toBeFocused();
   await trigger('tooltip').hover();
   await expect(screen(g.panels.tooltip)).toBeVisible();
   await expect(screen(g.panels.tooltip)).toHaveAttribute('inert','');

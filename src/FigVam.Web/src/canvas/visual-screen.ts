@@ -19,7 +19,7 @@ import type { CanvasNode, CanvasKind, LayoutBox, NodeProperties } from './canvas
 type Schema=components['schemas'];
 type PreviewAction={type:'setDemoValue';nodeId:string}|{type:'resetPreview'}|{type:'other'};
 interface Scenario {nodeId:string;event:number;actions:PreviewAction[]}
-interface Playback {surfaces:SurfacePresentation[];overlayInstances:{id:string;triggerNodeId:string;anchorNodeId:string|null;configuration:Record<string,unknown>|null}[];redactedValueIds:string[];selection:{screenId:string;datasetId:string|null;variantId:string|null};overlays:string[];values:Record<string,string|null>;splitRatios:Record<string,number>;canGoBack:boolean}
+interface Playback {surfaces:SurfacePresentation[];overlayInstances:{id:string;triggerNodeId:string;anchorNodeId:string|null;parentId:string|null;configuration:Record<string,unknown>|null}[];redactedValueIds:string[];selection:{screenId:string;datasetId:string|null;variantId:string|null};overlays:string[];values:Record<string,string|null>;splitRatios:Record<string,number>;canGoBack:boolean}
 interface Asset {id:string;width:number;height:number;contentType?:string}
 interface Style {id:string;name:string;type:number|string}
 interface Resources {fontFamilies?: ReadonlyMap<string,string>;kinds:Map<string,CanvasKind & {kind:string}>;assets:Map<string,Asset>;tokens:Map<string,DesignToken>;styles:Map<string,Style>}
@@ -38,7 +38,7 @@ type Context=Omit<InputContext,'documentId'|'revision'|'screen'|'sourceNodes'>&{
 interface Options {chrome:PreviewChrome;publishMode(next:boolean):void;element(id:string):HTMLElement;request:ApiClient;getContext():InputContext;closeInaccessibleDocument(status:number):void;onDesignChange():void}
 type Query=Record<string,string|number>;
 function scenario(value:unknown):Scenario{const v=requiredRecord(value);return{nodeId:text(v.nodeId),event:number(v.event),actions:array(v.actions,a=>{const x=requiredRecord(a);return x.type==='setDemoValue'?{type:'setDemoValue',nodeId:text(x.nodeId)}:x.type==='resetPreview'?{type:'resetPreview'}:{type:'other'};})};}
-function playbackValue(value:unknown,surfaces:unknown):Playback{const p=requiredRecord(value),selection=requiredRecord(p.selection);return{surfaces:array(surfaces??[],readSurfacePresentation),overlayInstances:array(p.overlayInstances??[],item=>{const i=requiredRecord(item);return{id:text(i.id),triggerNodeId:text(i.triggerNodeId),anchorNodeId:i.anchorNodeId==null?null:text(i.anchorNodeId),configuration:i.configuration==null?null:requiredRecord(i.configuration)};}),redactedValueIds:array(p.redactedValueIds??[],text),selection:{screenId:text(selection.screenId),datasetId:selection.datasetId==null?null:text(selection.datasetId),variantId:selection.variantId==null?null:text(selection.variantId)},overlays:array(p.overlays,text),values:Object.fromEntries(Object.entries(requiredRecord(p.values)).map(([id,v])=>[id,v==null?null:text(v)])),splitRatios:Object.fromEntries(Object.entries(requiredRecord(p.splitRatios??{})).map(([id,v])=>[id,Number(v)])),canGoBack:p.canGoBack===true};}
+function playbackValue(value:unknown,surfaces:unknown):Playback{const p=requiredRecord(value),selection=requiredRecord(p.selection);return{surfaces:array(surfaces??[],readSurfacePresentation),overlayInstances:array(p.overlayInstances??[],item=>{const i=requiredRecord(item);return{id:text(i.id),triggerNodeId:text(i.triggerNodeId),anchorNodeId:i.anchorNodeId==null?null:text(i.anchorNodeId),parentId:i.parentId==null?null:text(i.parentId),configuration:i.configuration==null?null:requiredRecord(i.configuration)};}),redactedValueIds:array(p.redactedValueIds??[],text),selection:{screenId:text(selection.screenId),datasetId:selection.datasetId==null?null:text(selection.datasetId),variantId:selection.variantId==null?null:text(selection.variantId)},overlays:array(p.overlays,text),values:Object.fromEntries(Object.entries(requiredRecord(p.values)).map(([id,v])=>[id,v==null?null:text(v)])),splitRatios:Object.fromEntries(Object.entries(requiredRecord(p.splitRatios??{})).map(([id,v])=>[id,Number(v)])),canGoBack:p.canGoBack===true};}
 function asset(value:unknown):Asset{const a=requiredRecord(value);return{id:text(a.id),width:number(a.width),height:number(a.height),contentType:typeof a.contentType==='string'?a.contentType:undefined};}
 function style(value:unknown):Style{const a=requiredRecord(value);return{id:text(a.id),name:text(a.name),type:typeof a.type==='number'?a.type:text(a.type)};}
 function scalar(value:ResolvableValue|null|undefined):unknown{return value&&'value' in value?value.value:undefined;}
@@ -71,7 +71,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   const headerStates=new Map<string,number>();
   let activePreviewNodes:CanvasNode[]=[];
   let activeScenarioEvents=new Set<string>();
-  let pendingFocusRestore:string|null=null;
+  let pendingFocusRestore:{nodeId:string;parentId:string|null}|null=null;
   let pendingModalFocus=false;
   let suppressScenarioFocus=false;
   const pendingVisual=new Map<string,number>();
@@ -762,7 +762,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       if(previewMode&&(pendingFocusRestore||pendingModalFocus)){
         suppressScenarioFocus=true;
         try{
-          const source=pendingFocusRestore?view.host.querySelector<HTMLElement>('.preview-screen:not([inert]) [data-visual-node="'+CSS.escape(pendingFocusRestore)+'"]'):null;
+          const restoreSurface=pendingFocusRestore?.parentId
+            ? '.preview-screen[data-preview-instance="'+CSS.escape(pendingFocusRestore.parentId)+'"]:not([inert])'
+            : '.preview-screen[data-preview-instance=""]:not([inert])';
+          const source=pendingFocusRestore?view.host.querySelector<HTMLElement>(restoreSurface+' [data-visual-node="'+CSS.escape(pendingFocusRestore.nodeId)+'"]'):null;
           const restored=source?.matches('button,input,select,textarea,[tabindex]')?source:source?.querySelector<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]');
           const first=view.host.querySelector<HTMLElement>('.preview-screen:not([inert]) button:not(:disabled),.preview-screen:not([inert]) input:not(:disabled),.preview-screen:not([inert]) select:not(:disabled),.preview-screen:not([inert]) textarea:not(:disabled),.preview-screen:not([inert]) [tabindex="0"]');
           const modalRoot=view.host.querySelector<HTMLElement>('.preview-screen[data-overlay-modal="true"]:not([inert])');
@@ -814,7 +817,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       ? document.activeElement.closest<HTMLElement>('.preview-screen') : null;
     const focusWasInsideRemoved=!!focusedSurface&&removed.some(o=>o.id===focusedSurface.dataset.previewInstance);
     if(removed.length&&(previousModal!==nextModal||focusWasInsideRemoved))
-      pendingFocusRestore=removed[0]?.triggerNodeId??null;
+      pendingFocusRestore=removed[0]?{nodeId:removed[0].triggerNodeId,parentId:removed[0].parentId}:null;
     if(previousModal!==nextModal&&nextModal)pendingModalFocus=true;
     if((previousSelection?.screenId??context.screen.id)!==nextPlayback.selection.screenId||
        (previousSelection?previousSelection.variantId:context.variantId)!==nextPlayback.selection.variantId||
@@ -1008,9 +1011,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const visual=target?.closest<HTMLElement>('[data-visual-node]')?.dataset.visualNode;
     const candidate=owner??visual;
     const targetNodeId=candidate&&activePreviewNodes.some(node=>node.id===candidate)?candidate:emptyOverlayTarget;
+    const targetSurfaceId=surface?(surface.dataset.previewInstance||emptyOverlayTarget):undefined;
     const outsideEvent=surface?'OutsideClick':'BackdropClick';
     event.preventDefault();event.stopPropagation();
-    void executePreview(0,{nodeId:outsideEvent==='BackdropClick'?emptyOverlayTarget:targetNodeId,event:outsideEvent,hasValue:false});
+    void executePreview(0,{nodeId:outsideEvent==='BackdropClick'?emptyOverlayTarget:targetNodeId,targetSurfaceId,event:outsideEvent,hasValue:false});
   }
   function scenarioNode(target:EventTarget|null,event:number):string|null{
     if(!(target instanceof Element)||!viewport.contains(target)||target.closest('[inert]'))return null;

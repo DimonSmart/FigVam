@@ -48,6 +48,7 @@ public sealed class McpOverlayRuntimeLayoutTests
             .GetProperty("events").GetProperty("items").GetProperty("properties");
         Assert.True(previewSchema.TryGetProperty("pointX", out _));
         Assert.True(previewSchema.TryGetProperty("pointY", out _));
+        Assert.True(previewSchema.TryGetProperty("targetSurfaceId", out _));
         var layoutSchema = tools.Single(t => t.Name == "get_screen_layout").JsonSchema.GetProperty("properties");
         Assert.True(layoutSchema.TryGetProperty("previewSessionId", out _));
         Assert.True(layoutSchema.TryGetProperty("previewSessionVersion", out _));

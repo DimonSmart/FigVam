@@ -569,14 +569,16 @@ public sealed class PreviewSession
     public PreviewSession CloseOverlayInstance(Guid id) =>
         current.OverlayInstances.Any(o => o.Id == id) ? Commit(RemoveSurface(current, id)) : this;
 
-    public (PreviewSession Session, bool PassThrough) DismissOverlayOnOutsideClick(Guid? targetNodeId)
+    public (PreviewSession Session, bool PassThrough) DismissOverlayOnOutsideClick(Guid? targetNodeId, Guid? targetSurfaceId = null)
     {
         foreach (var overlay in current.OverlayInstances.Reverse())
         {
             var configuration = overlay.EffectiveConfiguration;
             if (!configuration.Interactive) continue;
             if (targetNodeId is Guid target &&
-                definition.Screens.Single(s => s.Id == overlay.ScreenId).NodeIds.Contains(target))
+                (targetSurfaceId is Guid surfaceId
+                    ? surfaceId == overlay.Id
+                    : definition.Screens.Single(s => s.Id == overlay.ScreenId).NodeIds.Contains(target)))
                 return (this, false);
             return configuration.OutsideClickPolicy switch
             {

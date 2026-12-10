@@ -13842,6 +13842,8 @@ export interface components {
             pointX?: null | number | string;
             /** Format: double */
             pointY?: null | number | string;
+            /** Format: uuid */
+            targetSurfaceId?: null | string;
             role?: null | string;
             /** Format: uuid */
             tabId?: null | string;
