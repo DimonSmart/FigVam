@@ -81,6 +81,12 @@ public static class PreviewDemoValues
             if (constraint?.AllowNull == false) throw new InvalidOperationException("This control requires a demonstration value.");
             return null;
         }
+        if (value.Length == 0 && constraint?.AllowNull == true)
+        {
+            if (kind == PreviewValueKind.OptionId) return new PreviewOptionValue("");
+            if (kind == PreviewValueKind.Date) return new PreviewDateValue("");
+            if (kind == PreviewValueKind.Time) return new PreviewTimeValue("");
+        }
         PreviewDemoValue parsed = kind switch
         {
             PreviewValueKind.String => new PreviewStringValue(value),
@@ -581,19 +587,20 @@ public sealed class PreviewSession
             o.ParentId == parent && o.ControlPopup.OwnerNodeId != nodeId).Select(o => o.Id).ToArray();
         foreach (var sibling in siblings) next = RemoveSurface(next, sibling);
         existing = next.OverlayInstances.LastOrDefault(o => o.ControlPopup?.OwnerNodeId == nodeId);
-        if (existing is not null) next = RemoveSurface(next, existing.Id);
-        if (next.OverlayInstances.Count >= MaxOpenOverlays)
+        if (existing is null && next.OverlayInstances.Count >= MaxOpenOverlays)
             throw new InvalidOperationException("Preview overlay limit exceeded.");
         var content = new PreviewControlPopupContent(nodeId, kind, popupRole, dynamicRole, contentRootNodeId, Array.AsReadOnly(dynamicParts.ToArray()))
         {
             SecondaryDynamicRole = secondaryDynamicRole,
             SecondaryDynamicParts = Array.AsReadOnly((secondaryDynamicParts ?? []).ToArray())
         };
-        var instance = new PreviewOverlayInstance(Guid.NewGuid(), screenId, parent, nodeId, nodeId, configuration)
+        var instance = new PreviewOverlayInstance(existing?.Id ?? Guid.NewGuid(), screenId, parent, nodeId, nodeId, configuration)
         {
             ControlPopup = content
         };
-        var overlays = Array.AsReadOnly(next.OverlayInstances.Append(instance).ToArray());
+        var overlays = Array.AsReadOnly(existing is null
+            ? next.OverlayInstances.Append(instance).ToArray()
+            : next.OverlayInstances.Select(overlay => overlay.Id == existing.Id ? instance : overlay).ToArray());
         var states = new Dictionary<Guid, PreviewDisclosureState>(next.DisclosureStates)
         {
             [nodeId] = requestedState with { Expanded = true }
