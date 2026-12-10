@@ -43,6 +43,7 @@ public sealed class PreviewRuntimeProjection
             var template = all.Values.FirstOrDefault(n => n.DisclosurePart is { } part &&
                 part.ControlId == popup.OwnerNodeId && part.Role == popup.DynamicRole);
             if (template?.DisclosurePart is not { } role) continue;
+            var dynamicIds = new List<Guid>();
             foreach (var item in popup.DynamicParts)
             {
                 var properties = template.Properties;
@@ -52,7 +53,7 @@ public sealed class PreviewRuntimeProjection
                     properties = properties.SetItem("value", new NodeStringValue(item.Value));
                 var state = item.State is not null && Enum.TryParse<ControlVisualState>(item.State, out var parsed)
                     ? parsed : item.Selected ? ControlVisualState.Selected : item.Active ? ControlVisualState.Active : ControlVisualState.Default;
-                var dynamic = template with
+                var dynamicNode = template with
                 {
                     Id = item.Id, Name = item.Label, Properties = properties,
                     DisclosurePart = role with
@@ -62,8 +63,15 @@ public sealed class PreviewRuntimeProjection
                         StateKey = DisclosureControlPartOccurrence.StablePartId(popup.OwnerNodeId, popup.DynamicRole, item.Key)
                     }
                 };
-                all.TryAdd(dynamic.Id, dynamic);
+                if (all.TryAdd(dynamicNode.Id, dynamicNode)) dynamicIds.Add(dynamicNode.Id);
             }
+            var parent = all.Values.FirstOrDefault(node => node.ChildIds.Contains(template.Id));
+            if (parent is not null)
+                all[parent.Id] = parent with
+                {
+                    ChildIds = parent.ChildIds.SelectMany(child => child == template.Id ? dynamicIds : [child]).ToArray()
+                };
+            all.Remove(template.Id);
         }
         return new(all, session, null) { surfacesByNode = owners };
     }
