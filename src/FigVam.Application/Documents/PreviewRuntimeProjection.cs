@@ -140,6 +140,16 @@ public sealed class PreviewRuntimeProjection
         return node;
     }
 
+    public NodeStructure RequireVisualPart(Guid id, string role)
+    {
+        var owner = RequireControl(id, false);
+        if (owner.DisclosureOwner is null)
+            throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "The owner is not a disclosure control.");
+        return nodes.Values.FirstOrDefault(n => n.DisclosureVisualPart is { } part &&
+            part.ControlId == id && part.Role == role)
+            ?? throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", $"Visual role '{role}' is not present.");
+    }
+
     public ControlPartStateOverride ResolveState(ControlPartStateOverride address, bool requireAvailability = true)
     {
         if (!address.TryFlags(out var flags))
