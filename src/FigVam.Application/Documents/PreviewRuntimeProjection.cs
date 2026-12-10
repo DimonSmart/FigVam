@@ -40,38 +40,68 @@ public sealed class PreviewRuntimeProjection
         }
         foreach (var popup in session.OverlayInstances.Select(o => o.ControlPopup).Where(p => p is not null).Cast<PreviewControlPopupContent>())
         {
-            var template = all.Values.FirstOrDefault(n => n.DisclosurePart is { } part &&
-                part.ControlId == popup.OwnerNodeId && part.Role == popup.DynamicRole);
-            if (template?.DisclosurePart is not { } role) continue;
-            var dynamicIds = new List<Guid>();
-            foreach (var item in popup.DynamicParts)
+            void ExpandRole(string roleName, IReadOnlyList<PreviewDynamicPart> items)
             {
-                var properties = template.Properties;
-                if (profile.GetProperty(template.Kind, "text") is not null)
-                    properties = properties.SetItem("text", new NodeStringValue(item.Label));
-                if (profile.GetProperty(template.Kind, "value") is not null)
-                    properties = properties.SetItem("value", new NodeStringValue(item.Value));
-                var state = item.State is not null && Enum.TryParse<ControlVisualState>(item.State, out var parsed)
-                    ? parsed : item.Selected ? ControlVisualState.Selected : item.Active ? ControlVisualState.Active : ControlVisualState.Default;
-                var dynamicNode = template with
+                var template = all.Values.FirstOrDefault(node =>
+                    node.DisclosurePart is { } part && part.ControlId == popup.OwnerNodeId && part.Role == roleName ||
+                    node.DisclosureVisualPart is { } visual && visual.ControlId == popup.OwnerNodeId && visual.Role == roleName);
+                if (template is null) return;
+                var functionalRole = template.DisclosurePart;
+                var visualRole = template.DisclosureVisualPart;
+                var dynamicIds = new List<Guid>();
+                for (var index = 0; index < items.Count; index++)
                 {
-                    Id = item.Id, Name = item.Label, Properties = properties,
-                    DisclosurePart = role with
+                    var item = items[index];
+                    var properties = template.Properties;
+                    if (profile.GetProperty(template.Kind, "text") is not null)
+                        properties = properties.SetItem("text", new NodeStringValue(item.Label));
+                    if (profile.GetProperty(template.Kind, "value") is not null)
+                        properties = properties.SetItem("value", new NodeStringValue(item.Value));
+                    if (roleName == "CalendarDay")
+                        properties = properties.SetItem("gridRow", new NodeNumberValue(index / 7 + 1))
+                            .SetItem("gridColumn", new NodeNumberValue(index % 7 + 1));
+                    if (roleName == "PresetSwatch")
+                        properties = properties.SetItem("gridRow", new NodeNumberValue(index / 8 + 1))
+                            .SetItem("gridColumn", new NodeNumberValue(index % 8 + 1));
+                    var state = item.State is not null && Enum.TryParse<ControlVisualState>(item.State, out var parsed)
+                        ? parsed : item.Selected ? ControlVisualState.Selected : item.Active ? ControlVisualState.Active : ControlVisualState.Default;
+                    var dynamicNode = template with { Id = item.Id, Name = item.Label, Properties = properties };
+                    if (functionalRole is not null)
                     {
-                        Key = item.Key, Value = item.Value, Label = item.Label, Enabled = item.Enabled,
-                        Selected = item.Selected, Active = item.Active, State = state.ToString(),
-                        StateKey = DisclosureControlPartOccurrence.StablePartId(popup.OwnerNodeId, popup.DynamicRole, item.Key)
+                        dynamicNode = dynamicNode with
+                        {
+                            DisclosurePart = functionalRole with
+                            {
+                                Key = item.Key, Value = item.Value, Label = item.Label, Enabled = item.Enabled,
+                                Selected = item.Selected, Active = item.Active, State = state.ToString(),
+                                StateKey = DisclosureControlPartOccurrence.StablePartId(popup.OwnerNodeId, roleName, item.Key)
+                            }
+                        };
                     }
-                };
-                if (all.TryAdd(dynamicNode.Id, dynamicNode)) dynamicIds.Add(dynamicNode.Id);
+                    else if (visualRole is not null)
+                    {
+                        dynamicNode = dynamicNode with
+                        {
+                            DisclosureVisualPart = visualRole with
+                            {
+                                StateKey = DisclosureControlPartOccurrence.StablePartId(popup.OwnerNodeId, roleName, item.Key)
+                            }
+                        };
+                    }
+                    if (all.TryAdd(dynamicNode.Id, dynamicNode)) dynamicIds.Add(dynamicNode.Id);
+                }
+                var parent = all.Values.FirstOrDefault(node => node.ChildIds.Contains(template.Id));
+                if (parent is not null)
+                    all[parent.Id] = parent with
+                    {
+                        ChildIds = parent.ChildIds.SelectMany(child => child == template.Id ? dynamicIds : new[] { child }).ToArray()
+                    };
+                all.Remove(template.Id);
             }
-            var parent = all.Values.FirstOrDefault(node => node.ChildIds.Contains(template.Id));
-            if (parent is not null)
-                all[parent.Id] = parent with
-                {
-                    ChildIds = parent.ChildIds.SelectMany(child => child == template.Id ? dynamicIds : new[] { child }).ToArray()
-                };
-            all.Remove(template.Id);
+
+            ExpandRole(popup.DynamicRole, popup.DynamicParts);
+            if (popup.SecondaryDynamicRole is { } secondaryRole)
+                ExpandRole(secondaryRole, popup.SecondaryDynamicParts);
         }
         return new(all, session, null) { surfacesByNode = owners };
     }
