@@ -13,7 +13,7 @@ export interface ControlTemplateInspectorProps {
   nodeId:string;kind:string;config?:Config;contentSlots?:readonly string[];documentId:string;revision:number;request:ApiClient;blocked:boolean;
   apply(operations:NodeEdit[]):boolean;openTemplate?(rootId:string):void;
 }
-const stateOptions=[['Default',0],['Hover',1],['Pressed',2],['Focused',4],['Selected',8],['Disabled',16],['Invalid',32],['Indeterminate',64],['HasValue',128]] as const;
+const stateOptions=[['Default',0],['Hover',1],['Pressed',2],['Focused',4],['Selected',8],['Disabled',16],['Invalid',32],['Indeterminate',64],['HasValue',128],['Expanded',256],['Active',512],['Today',1024],['AdjacentMonth',2048]] as const;
 function assignment(definition:Definition,contract:S['ControlTemplateContract']):Use {
   const contextBindings=Object.fromEntries(definition.parameters.filter(p=>contract.context[p.name]===p.type).map(p=>[p.id,p.name]));
   const stateVariants=stateOptions.flatMap(([label,state])=>{
