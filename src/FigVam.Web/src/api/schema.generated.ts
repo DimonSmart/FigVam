@@ -12319,6 +12319,7 @@ export interface paths {
                     previewHeight?: number | string;
                     previewSessionId?: string;
                     previewSessionVersion?: number | string;
+                    previewSurfaceId?: string;
                     previewWidth?: number | string;
                     revision?: number | string;
                     splitRatios?: string;
@@ -13843,11 +13844,76 @@ export interface components {
             /** Format: double */
             pointY?: null | number | string;
             role?: null | string;
+            partKey?: null | string;
             /** Format: uuid */
             tabId?: null | string;
             /** Format: uuid */
             targetSurfaceId?: null | string;
             value?: null | string;
+        };
+        DisclosureOption: {
+            id: string;
+            label: string;
+        };
+        DisclosureControlPartOccurrence: {
+            activeDate: string;
+            activeKey: null | string;
+            allowCustom: boolean;
+            allowEmpty: boolean;
+            alpha: number | string;
+            draftColor: string;
+            draftTime: string;
+            displayValue: string;
+            enabled: boolean;
+            expanded: boolean;
+            hasValue: boolean;
+            hour: number | string;
+            hourCycle: string;
+            hue: number | string;
+            invalid: boolean;
+            kind: string;
+            maximumDate: string;
+            maximumTime: string;
+            minimumDate: string;
+            minimumTime: string;
+            minute: number | string;
+            minuteStep: number | string;
+            month: number | string;
+            options: components["schemas"]["DisclosureOption"][];
+            placeholder: string;
+            query: null | string;
+            selectedDate: string;
+            showAlpha: boolean;
+            swatches: string[];
+            today: string;
+            value: string;
+            weekStartsOn: string;
+            year: number | string;
+            /** Format: uuid */
+            controlId: string;
+        };
+        DisclosurePartOccurrence: {
+            active: boolean;
+            controlId: string;
+            enabled: boolean;
+            invalid: boolean;
+            key: null | string;
+            kind: string;
+            label: string;
+            native?: boolean;
+            role: string;
+            selected: boolean;
+            state: string;
+            /** Format: uuid */
+            stateKey: string;
+            value: string;
+        };
+        DisclosureVisualPartOccurrence: {
+            controlId: string;
+            kind: string;
+            role: string;
+            /** Format: uuid */
+            stateKey: string;
         };
         ControlPartDefinition: {
             allowedKinds: string[];
@@ -13858,6 +13924,7 @@ export interface components {
             minimumCount: number | string;
             name: string;
             supportsPartTemplate?: boolean;
+            isDynamic?: boolean;
         };
         ControlPartStateOverride: {
             /** Format: uuid */
@@ -15178,6 +15245,12 @@ export interface components {
         OverlaySurfaceLayout: {
             actualPlacement?: null | components["schemas"]["OverlayPlacement"];
             backdropColor?: null | string;
+            contentSource?: string;
+            contentRootNodeId?: null | string;
+            dynamicRole?: null | string;
+            dynamicParts?: components["schemas"]["PreviewDynamicPart"][];
+            ownerNodeId?: null | string;
+            popupRole?: null | string;
             bounds: components["schemas"]["LayoutRect"];
             /** Format: uuid */
             instanceId: null | string;
@@ -15312,7 +15385,28 @@ export interface components {
             variantId: null | string;
         };
         PreviewEvent: number;
+        PreviewControlPopupContent: {
+            /** Format: uuid */
+            contentRootNodeId: string;
+            dynamicParts: components["schemas"]["PreviewDynamicPart"][];
+            dynamicRole: string;
+            kind: string;
+            /** Format: uuid */
+            ownerNodeId: string;
+            popupRole: string;
+        };
+        PreviewDynamicPart: {
+            active: boolean;
+            enabled: boolean;
+            id: string;
+            key: string;
+            label: string;
+            selected: boolean;
+            state: null | string;
+            value: string;
+        };
         PreviewOverlayInstance: {
+            controlPopup?: null | components["schemas"]["PreviewControlPopupContent"];
             /** Format: uuid */
             anchorNodeId: null | string;
             configuration: null | components["schemas"]["OverlayConfiguration"];
@@ -15976,6 +16070,9 @@ export interface components {
                 [key: string]: components["schemas"]["NodePropertyValue"];
             };
             rangePart?: null | components["schemas"]["RangePartOccurrence"];
+            disclosureOwner?: null | components["schemas"]["DisclosureControlPartOccurrence"];
+            disclosurePart?: null | components["schemas"]["DisclosurePartOccurrence"];
+            disclosureVisualPart?: null | components["schemas"]["DisclosureVisualPartOccurrence"];
             repeater?: null | components["schemas"]["NodeRepeater"];
             resolutionDiagnostics?: null | components["schemas"]["LayoutDiagnostic"][];
             resolvedProperties?: null | {
