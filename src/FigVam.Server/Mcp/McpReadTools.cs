@@ -265,9 +265,9 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
                         DisclosurePart: node.DisclosurePart, DisclosureVisualPart: node.DisclosureVisualPart,
                         DisclosureOwner: node.DisclosureOwner);
                 }).ToArray();
-                var response = new ScreenLayoutResponse(Grant.DocumentId, previewState.Revision, screenId,
+                var popupLayoutResponse = new ScreenLayoutResponse(Grant.DocumentId, previewState.Revision, screenId,
                     page, popup.Layout.Diagnostics, offset, limit, boxes.Count, RenderNodes: renderNodes);
-                var popupResponse = JsonSerializer.SerializeToNode(response, ResponseOptions)!.AsObject();
+                var popupResponse = JsonSerializer.SerializeToNode(popupLayoutResponse, ResponseOptions)!.AsObject();
                 popupResponse["theme"] = session.Selection.Theme.ToString();
                 popupResponse["previewSessionId"] = JsonValue.Create(snapshot.SessionId);
                 popupResponse["previewSessionVersion"] = JsonValue.Create(snapshot.Version);

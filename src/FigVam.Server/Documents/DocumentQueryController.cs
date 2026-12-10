@@ -128,10 +128,10 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
                         DisclosurePart: node.DisclosurePart, DisclosureVisualPart: node.DisclosureVisualPart,
                         DisclosureOwner: node.DisclosureOwner);
                 }).ToArray();
-                var response = new ScreenLayoutResponse(documentId, confirmed.Preview.Revision, screenId,
+                var popupResponse = new ScreenLayoutResponse(documentId, confirmed.Preview.Revision, screenId,
                     page, offset == 0 ? popup.Layout.Diagnostics : [], offset, limit, boxes.Count,
                     RenderNodes: renderNodes);
-                return Ok(response);
+                return Ok(popupResponse);
             }
             textValues = session.TextInputValues();
             // Include scenario-driven values, including noninteractive ProgressBar.
