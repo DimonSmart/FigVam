@@ -718,6 +718,26 @@ public static class ControlInteractionEngine
 
         if (kind == "TimePicker")
         {
+            if (role == "TimeOption")
+            {
+                var index = Array.FindIndex(enabled, item => item.Key == state.ActiveKey);
+                if (key is "ArrowDown" or "ArrowUp")
+                {
+                    var targetIndex = Math.Clamp(index + (key == "ArrowDown" ? 1 : -1), 0, enabled.Length - 1);
+                    return new(open(session, state with { ActiveKey = enabled[targetIndex].Key }), [], role);
+                }
+                if (key == "Enter" && state.ActiveKey is { } active)
+                {
+                    var item = enabled.FirstOrDefault(part => part.Key == active);
+                    if (item is null) return new(session, [], role);
+                    var changed = !string.Equals(current, item.Value, StringComparison.Ordinal);
+                    var next = changed ? session.WithInput(id, item.Value) : session;
+                    var scenarios = changed ? next.MatchingScenarios(id, PreviewEvent.Change) : [];
+                    if (changed) next = next.Trigger(id, PreviewEvent.Change, sourceSurfaceId: interaction.TargetSurfaceId);
+                    return new(next.CloseControlPopup(id), scenarios, role);
+                }
+                return new(session, [], role);
+            }
             if (role == "InputEditor" && key == "Enter")
             {
                 var draftText = state.DraftValue ?? current;
