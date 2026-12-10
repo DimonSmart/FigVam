@@ -168,7 +168,15 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             return new("OK", response);
         }
 
-        var result = await layoutCache.GetOrCalculate(documentId, state.Revision, query,
+        // Disclosure drafts are session-local and deliberately excluded from the public session JSON.
+        // Never reuse a cached result across different private drafts.
+        if (query.PreviewSession is not null && state.Document.Nodes.Any(node => ControlTemplateContracts.IsDisclosure(node.Kind)))
+        {
+            var live = CalculateScreenLayout(state.Document, read.Model!.ScreensById.GetValueOrDefault(query.ScreenId), query, profile);
+            return new(live.Code, live.Layout?.Page(documentId, state.Revision, query), live.StateDiagnostic);
+        }
+
+        var result = await layoutCache.GetOrCalculate(documentId, state.Revision, query with { PreviewSession = null },
             () => CalculateScreenLayout(state.Document, read.Model!.ScreensById.GetValueOrDefault(query.ScreenId), query, profile),
             id => read.Model!.NodesById.TryGetValue(id, out var owner)
                 ? ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == owner.Kind)?.PrimaryVisualRole : null)

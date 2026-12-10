@@ -605,7 +605,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         const ratioParameters = previewMode ? splitParameters(screen, variant) : {};
         const presentation = presentations[index];
         const query = { ...parameters, ...(presentation&&index>0?{previewWidth:presentation.bounds.width,previewHeight:presentation.bounds.height}:{}),
-          ...(presentation?.instanceId?{previewSurfaceId:presentation.instanceId}:{}), ...(variant ? { variantId: variant } : {}), ...ratioParameters,
+          ...(presentation?.contentSource==='ControlTemplatePart'&&presentation.instanceId?{previewSurfaceId:presentation.instanceId}:{}), ...(variant ? { variantId: variant } : {}), ...ratioParameters,
           ...tabParameters(previewMode), ...numericParameters(previewMode) };
         const cacheKey = JSON.stringify([previewMode, query]);
         const key = JSON.stringify([screen, cacheKey]);

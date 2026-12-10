@@ -47,14 +47,35 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   });
   expect(layout.structuredContent.renderNodes.some(node=>node.disclosurePart?.role==='OptionItem')).toBeTruthy();
 
+  // HTTP sessions have a different authorization scope from MCP grants.
+  const httpBase=new URL('/api/v1/documents/'+g.documentId+'/preview/sessions',server.url);
+  const headers={Authorization:'Bearer '+bearer,'Content-Type':'application/json'};
+  const started=await fetch(httpBase,{method:'POST',headers,body:JSON.stringify({
+    revision:g.revision,selection:{screenId:g.screenId,variantId:null,datasetId:null,theme:0,viewport:{width:960,height:720}}
+  })});
+  expect(started.ok).toBeTruthy();
+  const httpSession=await started.json();
+  const httpInteracted=await fetch(httpBase+'/'+httpSession.sessionId+'/interact',{method:'POST',headers,
+    body:JSON.stringify({operationId:randomUUID(),expectedVersion:httpSession.version,operation:0,
+      interactions:[click(g.controls.select)]})});
+  expect(httpInteracted.ok).toBeTruthy();
+  const httpOpened=await httpInteracted.json();
+  const httpPopup=httpOpened.preview.overlaySurfaces.find(surface=>surface.contentSource==='ControlTemplatePart');
+  expect(httpPopup.dynamicParts.map(p=>p.id)).toEqual(selectSurface.dynamicParts.map(p=>p.id));
   const httpUrl=new URL('/api/v1/documents/'+g.documentId+'/screens/'+g.screenId+'/layout'+
     '?revision='+g.revision+'&previewWidth=960&previewHeight=720'+
-    '&previewSessionId='+opened.structuredContent.sessionId+
-    '&previewSessionVersion='+opened.structuredContent.sessionVersion+'&previewSurfaceId='+popupId,server.url);
-  const httpLayout=await fetch(httpUrl,{headers:{Authorization:'Bearer '+bearer}});
+    '&previewSessionId='+httpOpened.sessionId+
+    '&previewSessionVersion='+httpOpened.version+'&previewSurfaceId='+httpPopup.instanceId,server.url);
+  const httpLayout=await fetch(httpUrl,{headers});
   expect(httpLayout.ok).toBeTruthy();
   const httpJson=await httpLayout.json();
   expect(httpJson.renderNodes.some(node=>node.disclosurePart?.role==='OptionItem')).toBeTruthy();
+  const crossScope=new URL(httpUrl);
+  crossScope.searchParams.set('previewSessionId',opened.structuredContent.sessionId);
+  crossScope.searchParams.set('previewSessionVersion',opened.structuredContent.sessionVersion);
+  crossScope.searchParams.set('previewSurfaceId',popupId);
+  expect((await fetch(crossScope,{headers})).ok).toBeFalsy();
+  await fetch(httpBase+'/'+httpOpened.sessionId,{method:'DELETE',headers});
 
   const rendered=await mcp.call('render_screen',{
     screenId:g.screenId,revision:g.revision,
@@ -110,7 +131,8 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   const sunday=await simulate([click(g.controls.datePickerSunday,'InputEditor')]);
   expect(sunday.structuredContent.overlaySurfaces[1].secondaryDynamicParts.map(p=>p.label))
     .toEqual(['Sun','Mon','Tue','Wed','Thu','Fri','Sat']);
-  const keyboardDate=await simulate([key(g.controls.datePicker,'InputEditor','ArrowRight')],date.structuredContent);
+  const keyboardOpen=await simulate([click(g.controls.datePicker,'InputEditor')]);
+  const keyboardDate=await simulate([key(g.controls.datePicker,'InputEditor','ArrowRight')],keyboardOpen.structuredContent);
   const keyboardSelected=await simulate([key(g.controls.datePicker,'InputEditor','Enter')],keyboardDate.structuredContent);
   expect(keyboardSelected.structuredContent.demoValues[g.controls.datePicker]).not.toBe('2026-12-10');
 
@@ -235,7 +257,7 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   await expect(root.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="ColorField"]')).toBeVisible();
   await expect(root.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="PresetSwatch"]')).toHaveCount(6);
   await expect(root.locator('input[type="color"]')).toHaveCount(0);
-  await owner(g.controls.colorPicker).locator('[data-control-role="HexEditor"] input').fill('#E5A00080');
+  await root.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="HexEditor"] input').fill('#E5A00080');
   await root.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="Apply"] button').click();
 
   const disabledTrigger=owner(g.controls.disabled.select).locator('[data-control-role="Trigger"] button');

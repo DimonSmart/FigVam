@@ -64,6 +64,19 @@ public sealed class PreviewRuntimeProjection
                 if (template is null) return;
                 var functionalRole = template.DisclosurePart;
                 var visualRole = template.DisclosureVisualPart;
+                var subtree = new Dictionary<Guid, NodeStructure>();
+                void Collect(Guid nodeId)
+                {
+                    if (subtree.ContainsKey(nodeId) || !all.TryGetValue(nodeId, out var node)) return;
+                    subtree.Add(nodeId, node);
+                    foreach (var child in node.ChildIds) Collect(child);
+                }
+                Collect(template.Id);
+                if ((long)subtree.Count * items.Count + all.Count > DataBindingEvaluator.MaxRepeaterWork)
+                    throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "Dynamic popup template exceeds the preview expansion budget.");
+
+                Guid CloneId(Guid rootId, Guid sourceId) => sourceId == template.Id
+                    ? rootId : DisclosureControlPartOccurrence.StablePartId(rootId, "descendant", sourceId.ToString("N"));
                 var dynamicIds = new List<Guid>();
                 for (var index = 0; index < items.Count; index++)
                 {
@@ -80,8 +93,15 @@ public sealed class PreviewRuntimeProjection
                         properties = properties.SetItem("gridRow", new NodeNumberValue(index / 8 + 1))
                             .SetItem("gridColumn", new NodeNumberValue(index % 8 + 1));
                     var state = item.State is not null && Enum.TryParse<ControlVisualState>(item.State, out var parsed)
-                        ? parsed : item.Selected ? ControlVisualState.Selected : item.Active ? ControlVisualState.Active : ControlVisualState.Default;
-                    var dynamicNode = template with { Id = item.Id, Name = item.Label, Properties = properties };
+                        ? parsed : ControlVisualState.Default;
+                    if (item.Selected) state |= ControlVisualState.Selected;
+                    if (item.Active) state |= ControlVisualState.Active;
+                    if (!item.Enabled) state |= ControlVisualState.Disabled;
+                    var dynamicNode = template with
+                    {
+                        Id = item.Id, Name = item.Label, Properties = properties,
+                        ChildIds = template.ChildIds.Select(child => CloneId(item.Id, child)).ToArray()
+                    };
                     if (functionalRole is not null)
                     {
                         dynamicNode = dynamicNode with
@@ -104,7 +124,19 @@ public sealed class PreviewRuntimeProjection
                             }
                         };
                     }
-                    if (all.TryAdd(dynamicNode.Id, dynamicNode)) dynamicIds.Add(dynamicNode.Id);
+                    if (!all.TryAdd(dynamicNode.Id, dynamicNode))
+                        throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "Dynamic popup node identity collision.");
+                    dynamicIds.Add(dynamicNode.Id);
+                    foreach (var descendant in subtree.Values.Where(node => node.Id != template.Id))
+                    {
+                        var clone = descendant with
+                        {
+                            Id = CloneId(item.Id, descendant.Id),
+                            ChildIds = descendant.ChildIds.Select(child => CloneId(item.Id, child)).ToArray()
+                        };
+                        if (!all.TryAdd(clone.Id, clone))
+                            throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "Dynamic popup descendant identity collision.");
+                    }
                 }
                 var parent = all.Values.FirstOrDefault(node => node.ChildIds.Contains(template.Id));
                 if (parent is not null)
@@ -112,7 +144,7 @@ public sealed class PreviewRuntimeProjection
                     {
                         ChildIds = parent.ChildIds.SelectMany(child => child == template.Id ? dynamicIds : new[] { child }).ToArray()
                     };
-                all.Remove(template.Id);
+                foreach (var sourceId in subtree.Keys) all.Remove(sourceId);
             }
 
             ExpandRole(popup.DynamicRole, popup.DynamicParts);
