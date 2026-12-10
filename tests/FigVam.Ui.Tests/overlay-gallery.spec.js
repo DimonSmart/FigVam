@@ -85,6 +85,7 @@ test('Overlay Gallery exercises authored surfaces in Browser and MCP',async({ser
   await expect(screen(g.panels.nested)).toHaveCount(0);
   await expect(trigger('nested')).toBeFocused();
   await trigger('tooltip').hover();
+  await expect(screen(g.panels.tooltip)).toHaveCount(1);
   await expect(screen(g.panels.tooltip)).toBeVisible();
   await expect(screen(g.panels.tooltip)).toHaveAttribute('inert','');
   await page.keyboard.press('Escape');

@@ -71,6 +71,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   const headerStates=new Map<string,number>();
   let activePreviewNodes:CanvasNode[]=[];
   let activeScenarioEvents=new Set<string>();
+  // A hover scenario can replace the DOM under the pointer. Browsers then
+  // report pointerover again for the replacement node even though the pointer
+  // never left the logical anchor. Keep the hover active by node and surface.
+  const activeScenarioHovers=new Set<string>();
   let pendingFocusRestore:{nodeId:string;parentId:string|null}|null=null;
   let pendingModalFocus=false;
   let suppressScenarioFocus=false;
@@ -804,7 +808,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
 
   function clearPreviewDrafts() {
     clearSplitPreviewTimer();
-    inputValues.clear();localPasswordValues.clear();draftEpochs.clear();pendingVisual.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
+    inputValues.clear();localPasswordValues.clear();draftEpochs.clear();pendingVisual.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();activeScenarioHovers.clear();
   }
 
   function applyPlayback(result:ConfirmedPreviewSession, interaction?:ControlInteraction, submittedEpoch?:number) {
@@ -1037,15 +1041,25 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   function scenarioPointerOver(event:PointerEvent){
     if(!isPreview)return;
     const id=scenarioNode(event.target,2);
-    if(id&&id!==scenarioNode(event.relatedTarget,2))trigger(id,2,undefined,undefined,scenarioSurfaceId(event.target));
+    if(!id||id===scenarioNode(event.relatedTarget,2))return;
+    const surfaceId=scenarioSurfaceId(event.target);
+    const key=surfaceId+':'+id;
+    if(activeScenarioHovers.has(key))return;
+    activeScenarioHovers.add(key);
+    trigger(id,2,undefined,undefined,surfaceId);
   }
   function scenarioPointerOut(event:PointerEvent){
     if(!isPreview)return;
-    const id=scenarioNode(event.target,3);
-    if(!id)return;
+    // Ignore pointerout from a node removed during a Preview rerender. It is
+    // not a real leave: the pointer may still be over the replacement anchor.
+    const hoverId=scenarioNode(event.target,2);
+    const leaveId=scenarioNode(event.target,3);
+    if(!hoverId&&!leaveId)return;
     const related=event.relatedTarget;
-    if(related instanceof Element&&related.closest('[data-visual-node="'+CSS.escape(id)+'"],[data-control-owner="'+CSS.escape(id)+'"]'))return;
-    trigger(id,3,undefined,undefined,scenarioSurfaceId(event.target));
+    if(hoverId&&!(related instanceof Element&&related.closest('[data-visual-node="'+CSS.escape(hoverId)+'"],[data-control-owner="'+CSS.escape(hoverId)+'"]')))
+      activeScenarioHovers.delete(scenarioSurfaceId(event.target)+':'+hoverId);
+    if(leaveId&&!(related instanceof Element&&related.closest('[data-visual-node="'+CSS.escape(leaveId)+'"],[data-control-owner="'+CSS.escape(leaveId)+'"]')))
+      trigger(leaveId,3,undefined,undefined,scenarioSurfaceId(event.target));
   }
   function scenarioFocus(event:FocusEvent){
     if(!isPreview||suppressScenarioFocus)return;

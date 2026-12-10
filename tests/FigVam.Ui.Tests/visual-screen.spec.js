@@ -332,7 +332,10 @@ test('Design and Preview use the server bounds, clipping, typed styling and loca
   await preview.getByRole('textbox', { name: 'Комментарий' }).fill('Строка 1\nСтрока 2');
   const originalRoot = await preview.locator(screenRoot).elementHandle();
   const originalInput = await preview.locator(`${visual(textarea)} textarea`).elementHandle();
-  const resized = page.waitForResponse(response => response.url().includes('/layout?') && new URL(response.url()).searchParams.get('previewWidth') === '302');
+  // A concurrent Preview session update can make the first resize request stale
+  // (409). Wait for the successful request that uses the latest confirmed version.
+  const resized = page.waitForResponse(response => response.status() === 200 &&
+    response.url().includes('/layout?') && new URL(response.url()).searchParams.get('previewWidth') === '302');
   await page.setViewportSize({ width: 302, height: 900 });
   const resizedLayout = await (await resized).json();
   expect(new URL((await resized).url()).searchParams.get('variantId')).toBe(variantId);
