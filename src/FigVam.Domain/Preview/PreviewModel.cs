@@ -377,6 +377,7 @@ public sealed class PreviewSession
             screens.Add(snapshot.Selection.ScreenId);
             screens.UnionWith(snapshot.OverlayInstances.Select(o => o.ScreenId));
             nodes.UnionWith(snapshot.Values.Keys);
+            nodes.UnionWith(snapshot.DisclosureStates.Keys);
             foreach (var key in snapshot.SplitRatios.Keys)
                 screens.Add(Guid.Parse(key.Split(':', 3)[1]));
         }
@@ -644,7 +645,12 @@ public sealed class PreviewSession
         [.. history.Skip(Math.Max(0, history.Count - MaxBackEntries + 1)), current]);
     private Snapshot Apply(Snapshot state, PreviewAction action, Guid triggerNodeId, Guid? ownerId, double? pointX = null, double? pointY = null) => action switch
     {
-        Navigate a => state with { Selection = state.Selection with { ScreenId = a.ScreenId, VariantId = a.ScreenId == state.Selection.ScreenId ? state.Selection.VariantId : null }, OverlayInstances = Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()) },
+        Navigate a => state with
+        {
+            Selection = state.Selection with { ScreenId = a.ScreenId, VariantId = a.ScreenId == state.Selection.ScreenId ? state.Selection.VariantId : null },
+            OverlayInstances = Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()),
+            DisclosureStates = EmptyDisclosureStates()
+        },
         ShowVariant a => state with { Selection = state.Selection with { VariantId = a.VariantId } },
         SetDemoValue a => SetDemoValue(state, a.NodeId, ParseDemoValue(state, a.NodeId, a.Value)),
         SelectDataset a => state with { Selection = state.Selection with { DatasetId = a.DatasetId } },
@@ -705,7 +711,8 @@ public sealed class PreviewSession
             if (!configuration.Interactive) continue;
             if (targetNodeId is Guid target &&
                 (targetSurfaceId is Guid insideSurfaceId
-                    ? insideSurfaceId == overlay.Id && IsNodeOnSurface(current, insideSurfaceId, target)
+                    ? insideSurfaceId == overlay.Id && IsNodeOnSurface(current, insideSurfaceId, target) ||
+                        overlay.ControlPopup?.OwnerNodeId == target
                     : overlay.ControlPopup is { } popup
                         ? popup.OwnerNodeId == target || popup.DynamicParts.Any(part => part.Id == target)
                         : definition.Screens.Single(s => s.Id == overlay.ScreenId).NodeIds.Contains(target)))
