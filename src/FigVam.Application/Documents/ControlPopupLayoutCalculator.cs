@@ -1,3 +1,4 @@
+using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
 using FigVam.Domain.Layout;
 using FigVam.Domain.Preview;
@@ -16,7 +17,7 @@ public static class ControlPopupLayoutCalculator
             return null;
 
         var runtime = PreviewRuntimeProjection.Create(document, profile, session, partStates);
-        var nodes = runtime.Nodes.ToDictionary(pair => pair.Key, pair => pair.Value);
+        var nodes = runtime.Nodes.ToDictionary(node => node.Id);
         if (!nodes.TryGetValue(rootId, out var popupRoot)) return null;
         if (nodes.Values.FirstOrDefault(node => node.ChildIds.Contains(rootId)) is { } parent)
             nodes[parent.Id] = parent with { ChildIds = parent.ChildIds.Where(child => child != rootId).ToArray() };
