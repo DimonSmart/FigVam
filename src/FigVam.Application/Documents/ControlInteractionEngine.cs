@@ -833,13 +833,10 @@ public static class ControlInteractionEngine
 
     private static bool HourAllowed(DisclosureControlPartOccurrence occurrence, int hour)
     {
-        var start = new TimeOnly(hour, 0);
-        var end = new TimeOnly(hour, 59);
-        var minimum = TimeOnly.TryParse(occurrence.MinimumTime, System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.None, out var min) ? min : (TimeOnly?)null;
-        var maximum = TimeOnly.TryParse(occurrence.MaximumTime, System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.None, out var max) ? max : (TimeOnly?)null;
-        return (minimum is null || end >= minimum.Value) && (maximum is null || start <= maximum.Value);
+        var step = Math.Clamp(occurrence.MinuteStep, 1, 60);
+        return Enumerable.Range(0, (60 + step - 1) / step)
+            .Select(index => index * step).Where(minute => minute < 60)
+            .Any(minute => TimeAllowed(occurrence, new TimeOnly(hour, minute)));
     }
 
     private static int ClampMinute(DisclosureControlPartOccurrence occurrence, int hour, int minute)
@@ -856,7 +853,9 @@ public static class ControlInteractionEngine
             System.Globalization.DateTimeStyles.None, out var min) ? min : (TimeOnly?)null;
         var maximum = TimeOnly.TryParse(occurrence.MaximumTime, System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.None, out var max) ? max : (TimeOnly?)null;
-        return (minimum is null || time >= minimum.Value) && (maximum is null || time <= maximum.Value);
+        var step = Math.Clamp(occurrence.MinuteStep, 1, 60);
+        return time.Minute % step == 0 && time.Second == 0 &&
+            (minimum is null || time >= minimum.Value) && (maximum is null || time <= maximum.Value);
     }
 
     private static PreviewDynamicPart[] BuildDynamicParts(DisclosureControlPartOccurrence occurrence,
