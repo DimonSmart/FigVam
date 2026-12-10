@@ -430,7 +430,7 @@ public static class ControlInteractionEngine
                         System.Globalization.DateTimeStyles.None, out var draft) ? draft :
                         TimeOnly.TryParse(current, System.Globalization.CultureInfo.InvariantCulture,
                             System.Globalization.DateTimeStyles.None, out var existing) ? existing : new TimeOnly(12, 0);
-                    var candidate = new TimeOnly(hour, draftTime.Minute);
+                    var candidate = new TimeOnly(hour, ClampMinute(occurrence, hour, draftTime.Minute));
                     if (!TimeAllowed(occurrence, candidate))
                         throw new PreviewInteractionException("INVALID_TIME", "The selected hour is outside the allowed time range.");
                     next = Open(session, state with
@@ -744,7 +744,8 @@ public static class ControlInteractionEngine
                         System.Globalization.DateTimeStyles.None, out var existing) ? existing : new TimeOnly(12, 0);
                 if (role == "HourOption")
                 {
-                    var candidate = new TimeOnly(int.Parse(item.Key, System.Globalization.CultureInfo.InvariantCulture), draftTime.Minute);
+                    var selectedHour = int.Parse(item.Key, System.Globalization.CultureInfo.InvariantCulture);
+                    var candidate = new TimeOnly(selectedHour, ClampMinute(occurrence, selectedHour, draftTime.Minute));
                     if (!TimeAllowed(occurrence, candidate))
                         throw new PreviewInteractionException("INVALID_TIME", "The selected hour is outside the allowed time range.");
                     return new(open(session, state with
@@ -793,8 +794,7 @@ public static class ControlInteractionEngine
             var key = hour.ToString("00", System.Globalization.CultureInfo.InvariantCulture);
             var label = occurrence.HourCycle == "12"
                 ? $"{(hour % 12 == 0 ? 12 : hour % 12):00} {(hour < 12 ? "AM" : "PM")}" : key;
-            var candidate = new TimeOnly(hour, time.Minute);
-            var allowed = TimeAllowed(occurrence, candidate);
+            var allowed = HourAllowed(occurrence, hour);
             return new PreviewDynamicPart(DisclosureControlPartOccurrence.StablePartId(occurrence.ControlId, "HourOption", key),
                 key, key, label, allowed && occurrence.Enabled, hour == time.Hour, key == activeHour);
         }).ToArray();
@@ -818,6 +818,25 @@ public static class ControlInteractionEngine
                     key, key, key, TimeAllowed(occurrence, candidate) && occurrence.Enabled,
                     minute == time.Minute, key == activeMinute);
             }).ToArray();
+    }
+
+    private static bool HourAllowed(DisclosureControlPartOccurrence occurrence, int hour)
+    {
+        var start = new TimeOnly(hour, 0);
+        var end = new TimeOnly(hour, 59);
+        var minimum = TimeOnly.TryParse(occurrence.MinimumTime, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var min) ? min : (TimeOnly?)null;
+        var maximum = TimeOnly.TryParse(occurrence.MaximumTime, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var max) ? max : (TimeOnly?)null;
+        return (minimum is null || end >= minimum.Value) && (maximum is null || start <= maximum.Value);
+    }
+
+    private static int ClampMinute(DisclosureControlPartOccurrence occurrence, int hour, int minute)
+    {
+        var step = Math.Clamp(occurrence.MinuteStep, 1, 60);
+        var candidates = Enumerable.Range(0, (60 + step - 1) / step).Select(index => index * step).Where(value => value < 60);
+        var allowed = candidates.Where(value => TimeAllowed(occurrence, new TimeOnly(hour, value))).ToArray();
+        return allowed.Length == 0 ? minute : allowed.OrderBy(value => Math.Abs(value - minute)).First();
     }
 
     private static bool TimeAllowed(DisclosureControlPartOccurrence occurrence, TimeOnly time)
