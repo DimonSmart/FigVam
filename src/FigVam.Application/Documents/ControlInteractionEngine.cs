@@ -352,7 +352,8 @@ public static class ControlInteractionEngine
                 "ColorPicker" => "PresetSwatch",
                 _ => throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Unknown disclosure control.")
             };
-            return value.OpenControlPopup(id, kind, popupRole, dynamicRole, parts,
+            var contentRoot = projection.RequireVisualPart(id, popupRole).Id;
+            return value.OpenControlPopup(id, kind, popupRole, dynamicRole, contentRoot, parts,
                 PopupConfiguration(kind), interaction.TargetSurfaceId);
         }
 
