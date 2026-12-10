@@ -160,9 +160,11 @@ public static class DefaultDisclosureTemplate
             var properties = Props(role.Kind);
             if (role.Kind == "Button")
                 properties = properties.SetItem("text", new NodeStringValue(role.Text))
-                    .SetItem("widthMode", new NodeEnumValue(role.Role is "HourOption" or "MinuteOption" ? "Fill" : "Content"))
+                    .SetItem("widthMode", new NodeEnumValue(role.Role is "Trigger" or "HourOption" or "MinuteOption" ? "Fill" : role.Role == "ClearButton" ? "Fixed" : "Content"))
                     .SetItem("heightMode", new NodeEnumValue("Fixed"))
                     .SetItem("height", new NodeNumberValue(32));
+            if (role.Role == "ClearButton")
+                properties = properties.SetItem("width", new NodeNumberValue(28));
             if (role.Kind == "Text")
             {
                 properties = properties.SetItem("text", new NodeStringValue(role.Text));

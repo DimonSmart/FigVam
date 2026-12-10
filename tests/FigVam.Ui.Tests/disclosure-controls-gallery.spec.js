@@ -232,47 +232,59 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   // Browser preview uses the same dynamic roles and behavior as MCP.
   await page.getByRole('button',{name:'Preview',exact:true}).click();
   const root=page.locator('#preview-viewport');
-  const owner=id=>root.locator('[data-visual-node="'+id+'"]');
+  const base=root.locator('.preview-screen[data-preview-instance=""]');
+  const popup=root.locator('.preview-screen[data-preview-instance]:not([data-preview-instance=""])');
+  const owner=id=>base.locator('[data-visual-node="'+id+'"]');
+  // Every closed trigger must fit its own owner, even beside a custom template.
+  for(const id of [g.controls.select,g.controls.customSelect]){
+    const trigger=owner(id).locator('[data-control-role="Trigger"] > button');
+    await expect(trigger).toBeVisible();
+    await expect.poll(()=>trigger.evaluate(el=>{
+      const a=el.getBoundingClientRect(),b=el.closest('[data-visual-node="'+el.closest('[data-control-owner]').dataset.controlOwner+'"]').getBoundingClientRect();
+      return a.width>0&&a.left>=b.left-1&&a.right<=b.right+1&&a.top>=b.top-1&&a.bottom<=b.bottom+1;
+    })).toBe(true);
+  }
   const selectTrigger=owner(g.controls.select).locator('[data-control-role="Trigger"] > button');
   await expect(selectTrigger).toBeEnabled();
   await expect.poll(()=>selectTrigger.evaluate(el=>!!el.closest('[inert]'))).toBe(false);
   await selectTrigger.click({timeout:10_000});
-  const option=root.locator('[data-control-owner="'+g.controls.select+'"][data-control-role="OptionItem"][data-control-part-key="basic"]');
+  const option=popup.locator('[data-control-owner="'+g.controls.select+'"][data-control-role="OptionItem"][data-control-part-key="basic"]');
   await expect(option).toBeVisible();
   const optionButton=option.locator('> button');
   await expect.poll(()=>optionButton.evaluate(el=>!!el.closest('[inert]'))).toBe(false);
   await optionButton.click({timeout:10_000});
   await expect(selectTrigger).toHaveAttribute('aria-label','Basic');
-  await expect(root.locator('[data-control-owner="'+g.controls.select+'"][data-control-role="OptionItem"]')).toHaveCount(0);
+  await expect(popup.locator('[data-control-owner="'+g.controls.select+'"][data-control-role="OptionItem"]')).toHaveCount(0);
 
   const comboInput=owner(g.controls.comboBox).locator('[data-control-role="InputEditor"] input');
   await comboInput.fill('ger');
-  const germany=root.locator('[data-control-owner="'+g.controls.comboBox+'"][data-control-role="OptionItem"][data-control-part-key="de"]');
+  const germany=popup.locator('[data-control-owner="'+g.controls.comboBox+'"][data-control-role="OptionItem"][data-control-part-key="de"]');
   await expect(germany).toBeVisible();
   await germany.locator('> button').click({timeout:10_000});
   await expect(comboInput).toHaveValue('Germany');
 
   await owner(g.controls.datePicker).locator('[data-control-role="InputEditor"] input').click();
-  await expect(root.locator('[data-control-owner="'+g.controls.datePicker+'"][data-control-role="CalendarDay"]')).toHaveCount(42);
+  await expect(popup.locator('[data-control-owner="'+g.controls.datePicker+'"][data-control-role="CalendarDay"]')).toHaveCount(42);
   await root.screenshot({path:testInfo.outputPath('disclosure-controls-gallery-browser.png')});
   const dateInput=owner(g.controls.datePicker).locator('[data-control-role="InputEditor"] input');
   await page.keyboard.press('Escape');
-  await expect(root.locator('[data-control-owner="'+g.controls.datePicker+'"][data-control-role="CalendarDay"]')).toHaveCount(0);
+  await expect(popup.locator('[data-control-owner="'+g.controls.datePicker+'"][data-control-role="CalendarDay"]')).toHaveCount(0);
   await expect(dateInput).toBeFocused();
 
   await owner(g.controls.timePicker).locator('[data-control-role="InputEditor"] input').click();
-  await expect(root.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="HourOption"]')).toHaveCount(24);
-  await expect(root.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="MinuteOption"]')).toHaveCount(4);
-  await root.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="HourOption"][data-control-part-key="16"] > button').click({timeout:10_000});
-  await root.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="MinuteOption"][data-control-part-key="45"] > button').click({timeout:10_000});
+  await expect(popup.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="HourOption"]')).toHaveCount(24);
+  await expect(popup.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="MinuteOption"]')).toHaveCount(4);
+  await popup.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="HourOption"][data-control-part-key="16"] > button').click({timeout:10_000});
+  await popup.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="MinuteOption"][data-control-part-key="45"] > button').click({timeout:10_000});
   await expect(owner(g.controls.timePicker).locator('[data-control-role="InputEditor"] input')).toHaveValue('16:45');
 
   await owner(g.controls.colorPicker).locator('[data-control-role="Trigger"] button').click();
-  await expect(root.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="ColorField"]')).toBeVisible();
-  await expect(root.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="PresetSwatch"]')).toHaveCount(6);
+  await expect(popup.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="ColorField"]')).toBeVisible();
+  await expect(popup.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="PresetSwatch"]')).toHaveCount(6);
   await expect(root.locator('input[type="color"]')).toHaveCount(0);
-  await root.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="HexEditor"] input').fill('#E5A00080');
-  await root.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="Apply"] button').click();
+  await popup.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="HexEditor"] input').fill('#E5A00080');
+  await popup.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="Apply"] button').click();
+  await expect(owner(g.controls.colorPicker).locator('[data-control-role="Trigger"] > button')).toHaveText('#E5A00080');
 
   const disabledTrigger=owner(g.controls.disabled.select).locator('[data-control-role="Trigger"] button');
   await expect(disabledTrigger).toBeDisabled();

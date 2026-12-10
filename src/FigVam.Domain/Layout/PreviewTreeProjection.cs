@@ -1030,7 +1030,8 @@ public static class PreviewTreeProjection
                 Add(effective with
                 {
                     Id = id, Kind = "Frame", ChildIds = [projected.Root],
-                    Properties = OwnerFrameProperties(effective), ControlTemplate = null,
+                    // The owner bounds are the closed control hit area. Its popup is laid out separately.
+                    Properties = OwnerFrameProperties(effective).SetItem("overflow", new NodeEnumValue("Clip")), ControlTemplate = null,
                     DisclosureOwner = occurrence
                 });
                 return id;

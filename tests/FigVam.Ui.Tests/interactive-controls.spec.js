@@ -110,7 +110,7 @@ test('interactive controls share Design rendering and native Preview behavior', 
   const date = preview.locator(visual(f.date)).locator('[data-control-role="InputEditor"] > input');
   const time = preview.locator(visual(f.time)).locator('[data-control-role="InputEditor"] > input');
   const colorTrigger = preview.locator(visual(f.color)).locator('[data-control-role="Trigger"] > button');
-  const colorPart = role => page.locator(`#preview-viewport [data-control-owner="${f.color}"][data-control-role="${role}"] > .visual-surface`);
+  const colorPart = role => page.locator(`#preview-viewport .preview-screen[data-preview-instance]:not([data-preview-instance=""]) [data-control-owner="${f.color}"][data-control-role="${role}"] > .visual-surface`);
   const progress = preview.locator(visual(f.progress)).getByRole('progressbar');
   const loading = preview.locator(visual(f.indeterminate)).getByRole('progressbar');
   const disabled = preview.locator(visual(f.disabled)).getByRole('switch');
@@ -181,6 +181,7 @@ test('interactive controls share Design rendering and native Preview behavior', 
   await expect(time).toHaveValue('18:45');
   await colorTrigger.click();
   await colorPart('HexEditor').fill('#FF0000FF');
+  await expect(colorPart('AlphaSlider')).toHaveValue('1');
   await colorPart('AlphaSlider').fill('0.5');
   await expect(colorPart('HexEditor')).toHaveValue('#FF000080');
   await colorPart('Apply').click();
