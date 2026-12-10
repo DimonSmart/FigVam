@@ -17,7 +17,7 @@ export type DemoValue = string | number | boolean | null;
 export interface RenderOptions {
   preview: boolean;
   report(node: CanvasNode, name: string, message: string): void;
-  trigger?(id: string, event: number): void;
+  trigger?(id: string, event: number, role?: string, value?: string | number | null, partKey?: string): void;
   triggerNumeric?(id:string,event:number,role?:string,value?:number):void;
   getDemo?(id: string, fallback: DemoValue): DemoValue;
   getEditorDemo?(id:string,fallback:string,password:boolean):string;
