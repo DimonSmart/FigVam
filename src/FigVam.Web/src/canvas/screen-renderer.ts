@@ -734,7 +734,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       surface.style.backgroundImage='linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,hsl('+hue+',100%,50%))';
       surface.style.touchAction='none';
     }
-    if (role === 'Ellipse' || role === 'Image' && value('imageClip') === 'Ellipse') surface.style.borderRadius = '50%';
+    if ((role === 'Ellipse' && node.disclosurePart?.role !== 'ColorField') || role === 'Image' && value('imageClip') === 'Ellipse') surface.style.borderRadius = '50%';
     else if (role === 'Image' && value('imageClip') !== 'RoundedRectangle') surface.style.borderRadius = '0';
     if (role === 'Icon' || role === 'Line') {
       const strokeColor = property('strokeColor');
