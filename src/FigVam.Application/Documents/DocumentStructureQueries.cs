@@ -309,7 +309,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                     NumericTemplateOwner: node.NumericTemplateOwner ? true : null, ButtonState: node.ButtonState, ButtonUsesNativeState: node.ButtonUsesNativeState, TogglePart: node.TogglePart, TextInputPart: node.TextInputPart,
                     RangePart: node.RangePart ?? (node.RangeOwner is { Kind: "ProgressBar" } progress ? progress : null),
                     DisclosurePart: node.DisclosurePart, DisclosureVisualPart: node.DisclosureVisualPart,
-                    DisclosureOwner: node.DisclosureOwner));
+                    DisclosureOwner: node.DisclosureOwner);
             }
             return new ScreenLayoutRow(box with
             {
