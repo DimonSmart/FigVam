@@ -77,6 +77,9 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   expect(typedSelected.structuredContent.demoValues[g.controls.select]).toBe('enterprise');
   const cleared=await simulate([click(g.controls.select,'ClearButton')],typedSelected.structuredContent);
   expect(cleared.structuredContent.demoValues[g.controls.select]).toBe('');
+  const secondOpen=await simulate([click(g.controls.select)]);
+  expect(secondOpen.structuredContent.overlaySurfaces[1].dynamicParts.map(p=>p.id))
+    .toEqual(opened.structuredContent.overlaySurfaces[1].dynamicParts.map(p=>p.id));
   const customSelect=await simulate([click(g.controls.customSelect)]);
   const customSelected=await simulate([click(g.controls.customSelect,'OptionItem','enterprise')],customSelect.structuredContent);
   expect(customSelected.structuredContent.demoValues[g.controls.customSelect]).toBe('enterprise');
@@ -147,12 +150,23 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   const disabled=await simulate([click(g.controls.disabled.select,'Trigger')]);
   expect(disabled.structuredContent.overlayInstances).toHaveLength(0);
   const states=await simulate([]);
-  const invalidPart=states.structuredContent.functionalParts.find(p=>p.nodeId===g.controls.invalid.select&&p.role==='Trigger');
-  expect(invalidPart?.invalid).toBeTruthy();
-  const hover=await simulate([{nodeId:g.controls.select,event:'Hover',role:'Trigger'}]);
-  expect(hover.structuredContent.functionalParts.find(p=>p.nodeId===g.controls.select&&p.role==='Trigger').state).toContain('Hover');
-  const focused=await simulate([{nodeId:g.controls.select,event:'Focused',role:'Trigger'}],hover.structuredContent);
-  expect(focused.structuredContent.functionalParts.find(p=>p.nodeId===g.controls.select&&p.role==='Trigger').state).toContain('Focused');
+  for(const family of ['select','comboBox','datePicker','timePicker','colorPicker']){
+    const nodeId=g.controls.invalid[family];
+    expect(states.structuredContent.functionalParts.some(p=>p.nodeId===nodeId&&p.invalid)).toBeTruthy();
+  }
+  const disabledRoles={select:'Trigger',comboBox:'InputEditor',datePicker:'InputEditor',timePicker:'InputEditor',colorPicker:'Trigger'};
+  for(const family of Object.keys(disabledRoles)){
+    const result=await simulate([click(g.controls.disabled[family],disabledRoles[family])]);
+    expect(result.structuredContent.overlayInstances).toHaveLength(0);
+  }
+  const transientRoles={select:'Trigger',comboBox:'InputEditor',datePicker:'InputEditor',timePicker:'InputEditor',colorPicker:'Trigger'};
+  for(const family of Object.keys(transientRoles)){
+    const nodeId=g.controls[family];
+    const hover=await simulate([{nodeId,event:'Hover',role:transientRoles[family]}]);
+    expect(hover.structuredContent.functionalParts.some(p=>p.nodeId===nodeId&&p.role===transientRoles[family]&&p.state.includes('Hover'))).toBeTruthy();
+    const focused=await simulate([{nodeId,event:'Focused',role:transientRoles[family]}],hover.structuredContent);
+    expect(focused.structuredContent.functionalParts.some(p=>p.nodeId===nodeId&&p.role===transientRoles[family]&&p.state.includes('Focused'))).toBeTruthy();
+  }
 
   const dark=await simulate([],undefined,{theme:'Dark',includeImage:true});
   expect(dark.structuredContent.theme).toBe('Dark');
@@ -206,8 +220,10 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   await owner(g.controls.datePicker).locator('[data-control-role="InputEditor"] input').click();
   await expect(root.locator('[data-control-owner="'+g.controls.datePicker+'"][data-control-role="CalendarDay"]')).toHaveCount(42);
   await root.screenshot({path:testInfo.outputPath('disclosure-controls-gallery-browser.png')});
+  const dateInput=owner(g.controls.datePicker).locator('[data-control-role="InputEditor"] input');
   await page.keyboard.press('Escape');
   await expect(root.locator('[data-control-owner="'+g.controls.datePicker+'"][data-control-role="CalendarDay"]')).toHaveCount(0);
+  await expect(dateInput).toBeFocused();
 
   await owner(g.controls.timePicker).locator('[data-control-role="InputEditor"] input').click();
   await expect(root.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="HourOption"]')).toHaveCount(24);
@@ -218,6 +234,7 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   await owner(g.controls.colorPicker).locator('[data-control-role="Trigger"] button').click();
   await expect(root.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="ColorField"]')).toBeVisible();
   await expect(root.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="PresetSwatch"]')).toHaveCount(6);
+  await expect(root.locator('input[type="color"]')).toHaveCount(0);
   await owner(g.controls.colorPicker).locator('[data-control-role="HexEditor"] input').fill('#E5A00080');
   await root.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="Apply"] button').click();
 
