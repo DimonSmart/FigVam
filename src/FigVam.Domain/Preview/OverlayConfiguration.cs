@@ -81,6 +81,8 @@ public sealed record OverlayConfiguration
 public sealed record PreviewOverlayInstance(Guid Id, Guid ScreenId, Guid? ParentId, Guid TriggerNodeId,
     Guid? AnchorNodeId, OverlayConfiguration? Configuration)
 {
+    public PreviewControlPopupContent? ControlPopup { get; init; }
+
     [JsonIgnore]
     public OverlayConfiguration EffectiveConfiguration => Configuration ?? OverlayConfiguration.Legacy;
 }
