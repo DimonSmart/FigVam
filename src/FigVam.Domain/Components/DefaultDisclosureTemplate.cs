@@ -114,7 +114,6 @@ public static class DefaultDisclosureTemplate
                 AddRole("Popup", "Frame", root);
                 AddRole("MinuteColumn", "Frame", Id("role:Popup"));
                 AddRole("TimeOption", "Button", Id("role:MinuteColumn"), "00:00");
-                AddRole("SelectedIndicator", "Text", Id("role:Popup"), "✓");
                 break;
             case "ColorPicker":
                 AddRole("Trigger", "Button", root, occurrence.DisplayValue);
