@@ -605,12 +605,12 @@ public sealed class PreviewSession
             var configuration = overlay.EffectiveConfiguration;
             if (!configuration.Interactive) continue;
             if (targetNodeId is Guid target &&
-                (targetSurfaceId is Guid surfaceId
-                    ? surfaceId == overlay.Id
+                (targetSurfaceId is Guid insideSurfaceId
+                    ? insideSurfaceId == overlay.Id
                     : definition.Screens.Single(s => s.Id == overlay.ScreenId).NodeIds.Contains(target)))
                 return (this, false);
-            var canPassThrough = targetNodeId is Guid target &&
-                (targetSurfaceId is Guid surfaceId ? IsInteractiveSurface(current, surfaceId) : IsInteractiveNode(target));
+            var canPassThrough = targetNodeId is Guid passThroughNode &&
+                (targetSurfaceId is Guid passThroughSurfaceId ? IsInteractiveSurface(current, passThroughSurfaceId) : IsInteractiveNode(passThroughNode));
             return configuration.OutsideClickPolicy switch
             {
                 OverlayOutsideClickPolicy.DismissAndConsume => (CloseOverlayInstance(overlay.Id), false),
