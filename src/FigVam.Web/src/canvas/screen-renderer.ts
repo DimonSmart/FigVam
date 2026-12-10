@@ -909,6 +909,20 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         }
       }
     }
+    if (node.disclosurePart) {
+      const part=node.disclosurePart;
+      wrapper.dataset.controlPart=part.role;wrapper.dataset.controlOwner=part.controlId;
+      wrapper.dataset.controlKind=part.kind;wrapper.setAttribute('aria-disabled',String(!part.enabled));
+      wrapper.setAttribute('aria-invalid',String(part.invalid));wrapper.setAttribute('aria-selected',String(part.selected));
+      if(options.preview){
+        wrapper.style.pointerEvents='auto';wrapper.style.cursor=part.enabled?'pointer':'default';
+        surface.inert=staticClip&&!intersects(box);surface.style.pointerEvents='auto';
+        if(surface instanceof HTMLInputElement||surface instanceof HTMLButtonElement)surface.disabled=!part.enabled;
+        surface.tabIndex=part.enabled?0:-1;
+        if(!part.enabled)wrapper.setAttribute('aria-disabled','true');
+        if(staticClip&&!intersects(box))wrapper.inert=true;
+      }
+    }
     if (node.tabHeader) {
       const h=node.tabHeader;
       wrapper.id='tab-'+screen+'-'+id;
