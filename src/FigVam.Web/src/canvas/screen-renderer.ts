@@ -382,6 +382,9 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     wrapper.className = 'visual-node';
     wrapper.dataset.visualNode = id;
     wrapper.dataset.semanticRole = role;
+    if(node.disclosureOwner){wrapper.dataset.controlOwner=node.disclosureOwner.controlId;wrapper.dataset.disclosureKind=node.disclosureOwner.kind;}
+    if(node.disclosurePart){wrapper.dataset.controlOwner=node.disclosurePart.controlId;wrapper.dataset.controlRole=node.disclosurePart.role;if(node.disclosurePart.key)wrapper.dataset.controlPartKey=node.disclosurePart.key;}
+    if(node.disclosureVisualPart){wrapper.dataset.controlOwner=node.disclosureVisualPart.controlId;wrapper.dataset.controlRole=node.disclosureVisualPart.role;}
     // Native clipping in Design follows live bounds during a local gesture.
     const parentBox = boxes.get(node.parentId);
     if (!parentBox) throw new Error('Отсутствует геометрия родительского слоя.');
@@ -416,7 +419,62 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     let surface: HTMLElement;
     const support: HTMLElement[] = [];
     const enabled = value('enabled') !== false;
-    if (node.numericPart?.role === 'ValueEditor') {
+    if (node.disclosurePart) {
+      const part=node.disclosurePart;
+      const send=(event:number,value?:string|number,partKey?:string)=>options.trigger?.(part.controlId,event,part.role,value,partKey);
+      if(part.role==='InputEditor'||part.role==='HexEditor'){
+        const input=document.createElement('input');input.type='text';
+        input.value=string(value('value'))||part.value;
+        input.placeholder=string(value('placeholder'));
+        input.disabled=!part.enabled;input.setAttribute('aria-label',node.name||input.placeholder||part.kind);
+        input.setAttribute('aria-invalid',String(part.invalid));
+        if(options.preview){
+          input.addEventListener('click',()=>send(0));
+          input.addEventListener('input',()=>send(1,input.value));
+          input.addEventListener('change',()=>{if(part.kind==='DatePicker'||part.kind==='TimePicker')send(4,input.value);});
+          input.addEventListener('keydown',event=>{
+            if(event.key==='Enter'&&!event.isComposing){
+              event.preventDefault();
+              if(part.kind==='ComboBox'||part.kind==='DatePicker'||part.kind==='TimePicker')send(4,input.value);
+              else send(7,event.key);
+            } else if(['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End','PageUp','PageDown','Escape','Tab','Space'].includes(event.key))send(7,event.key);
+          });
+        } else input.readOnly=true;
+        surface=input;
+      } else if(part.role==='HueSlider'||part.role==='AlphaSlider'){
+        const input=document.createElement('input');input.type='range';
+        input.min=String(value('minimum')??(part.role==='HueSlider'?0:0));
+        input.max=String(value('maximum')??(part.role==='HueSlider'?360:1));
+        input.step=String(value('step')??(part.role==='HueSlider'?1:0.01));
+        input.value=String(value('value')??(part.role==='HueSlider'?0:1));
+        input.disabled=!part.enabled;input.setAttribute('aria-label',part.role);
+        if(options.preview)input.addEventListener('input',()=>send(1,input.value));
+        surface=input;
+      } else if(part.role==='ColorField'){
+        const field=document.createElement('input');field.type='color';
+        field.value=/^#[0-9a-f]{8}$/i.test(part.value)?part.value.slice(0,7):'#2F57BF';
+        field.disabled=!part.enabled;field.setAttribute('aria-label','Color');
+        if(options.preview)field.addEventListener('input',()=>send(1,field.value.toUpperCase()+(part.value.slice(7,9)||'FF')));
+        surface=field;
+      } else {
+        const button=document.createElement('button');button.type='button';button.disabled=!part.enabled;
+        const label=string(value('text'))||part.label;button.textContent=label;
+        button.setAttribute('aria-label',node.name||label||part.role);
+        button.setAttribute('aria-selected',String(part.selected));
+        button.setAttribute('aria-invalid',String(part.invalid));
+        button.dataset.partState=part.state;
+        if(part.active)button.dataset.active='true';
+        if(part.selected)button.dataset.selected='true';
+        if(part.role==='PresetSwatch'&&/^#[0-9a-f]{8}$/i.test(part.value)){
+          button.style.backgroundColor=part.value.slice(0,7);button.title=part.value;button.textContent='';
+        }
+        if(options.preview)button.addEventListener('click',()=>{
+          const dynamic=['OptionItem','CalendarDay','TimeOption','PresetSwatch'].includes(part.role);
+          send(0,dynamic?part.value:undefined,dynamic?part.key??undefined:undefined);
+        });
+        surface=button;
+      }
+    } else if (node.numericPart?.role === 'ValueEditor') {
       const field=document.createElement('input');field.type='number';field.dataset.numericEditor='';
       const part=node.numericPart;
       field.min=String(part.minimum);field.max=String(part.maximum);field.step=String(part.step);
