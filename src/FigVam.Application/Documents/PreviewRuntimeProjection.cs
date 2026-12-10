@@ -15,6 +15,7 @@ public sealed class PreviewInteractionException(string code, string message) : I
 public sealed class PreviewRuntimeProjection
 {
     private readonly Dictionary<Guid, NodeStructure> nodes;
+    private readonly Dictionary<Guid, NodeStructure> templateNodes;
     private DocumentStructure? projectedDocument;
     private Guid projectedScreen;
     private Dictionary<Guid, PreviewRuntimeProjection>? surfacesByNode;
@@ -22,8 +23,10 @@ public sealed class PreviewRuntimeProjection
     private readonly IReadOnlyDictionary<(Guid ControlId, Guid SourceTabId), Guid>? tabAliases;
 
     private PreviewRuntimeProjection(Dictionary<Guid, NodeStructure> nodes, PreviewSession? session,
-        IReadOnlyDictionary<(Guid ControlId, Guid SourceTabId), Guid>? tabAliases)
-        => (this.nodes, this.session, this.tabAliases) = (nodes, session, tabAliases);
+        IReadOnlyDictionary<(Guid ControlId, Guid SourceTabId), Guid>? tabAliases,
+        Dictionary<Guid, NodeStructure>? templateNodes = null)
+        => (this.nodes, this.session, this.tabAliases, this.templateNodes) =
+            (nodes, session, tabAliases, templateNodes ?? []);
 
     public IEnumerable<NodeStructure> Nodes => nodes.Values;
 
@@ -31,15 +34,28 @@ public sealed class PreviewRuntimeProjection
         IReadOnlyList<ControlPartStateOverride>? partStates = null)
     {
         var all = new Dictionary<Guid, NodeStructure>();
+        var templates = new Dictionary<Guid, NodeStructure>();
         var owners = new Dictionary<Guid, PreviewRuntimeProjection>();
         foreach (var screenId in session.InteractiveScreenIds)
         {
             var surface = ProjectScreen(document, profile, session, screenId, partStates);
             foreach (var node in surface.Nodes)
                 if (all.TryAdd(node.Id, node)) owners.Add(node.Id, surface);
+            foreach (var node in surface.templateNodes.Values)
+                templates.TryAdd(node.Id, node);
         }
         foreach (var popup in session.OverlayInstances.Select(o => o.ControlPopup).Where(p => p is not null).Cast<PreviewControlPopupContent>())
         {
+            // A Control Template popup is hidden in the base screen tree. Promote
+            // only its own subtree when its Overlay instance is open.
+            var pendingTemplate = new Stack<Guid>();
+            pendingTemplate.Push(popup.ContentRootNodeId);
+            while (pendingTemplate.TryPop(out var templateId))
+            {
+                if (!templates.Remove(templateId, out var templateNode)) continue;
+                all.TryAdd(templateId, templateNode);
+                foreach (var child in templateNode.ChildIds) pendingTemplate.Push(child);
+            }
             void ExpandRole(string roleName, IReadOnlyList<PreviewDynamicPart> items)
             {
                 var template = all.Values.FirstOrDefault(node =>
@@ -103,7 +119,7 @@ public sealed class PreviewRuntimeProjection
             if (popup.SecondaryDynamicRole is { } secondaryRole)
                 ExpandRole(secondaryRole, popup.SecondaryDynamicParts);
         }
-        return new(all, session, null) { surfacesByNode = owners };
+        return new(all, session, null, templates) { surfacesByNode = owners };
     }
 
     private static PreviewRuntimeProjection ProjectScreen(DocumentStructure document, INodeProfile profile,
@@ -128,14 +144,31 @@ public sealed class PreviewRuntimeProjection
     {
         var byId = projected.Nodes.ToDictionary(n => n.Id);
         var nodes = new Dictionary<Guid, NodeStructure>();
-        var pending = new Stack<Guid>(projected.Screens.Single(s => s.Id == screenId).ChildIds);
-        while (pending.TryPop(out var id))
+        var templates = new Dictionary<Guid, NodeStructure>();
+        var pending = new Stack<(Guid Id, bool Template)>(
+            projected.Screens.Single(s => s.Id == screenId).ChildIds.Select(id => (id, false)));
+        while (pending.TryPop(out var item))
         {
-            if (!byId.TryGetValue(id, out var node) || node.Properties.GetValueOrDefault("visible") is NodeBooleanValue { Value: false }) continue;
-            if (!nodes.TryAdd(id, node)) continue;
-            foreach (var child in node.ChildIds) pending.Push(child);
+            if (!byId.TryGetValue(item.Id, out var node)) continue;
+            if (item.Template)
+            {
+                if (!templates.TryAdd(item.Id, node)) continue;
+                foreach (var child in node.ChildIds) pending.Push((child, true));
+                continue;
+            }
+            if (node.Properties.GetValueOrDefault("visible") is NodeBooleanValue { Value: false })
+            {
+                if (node.TemplateVisual)
+                {
+                    templates.TryAdd(item.Id, node);
+                    foreach (var child in node.ChildIds) pending.Push((child, true));
+                }
+                continue;
+            }
+            if (!nodes.TryAdd(item.Id, node)) continue;
+            foreach (var child in node.ChildIds) pending.Push((child, false));
         }
-        return new(nodes, session, tabAliases) { projectedDocument = projected, projectedScreen = screenId };
+        return new(nodes, session, tabAliases, templates) { projectedDocument = projected, projectedScreen = screenId };
     }
 
     public double ResolveSplitRatio(Guid id, double proposed, INodeProfile profile)
@@ -183,7 +216,7 @@ public sealed class PreviewRuntimeProjection
         var owner = RequireControl(id, false);
         if (owner.DisclosureOwner is null)
             throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "The owner is not a disclosure control.");
-        return nodes.Values.FirstOrDefault(n => n.DisclosureVisualPart is { } part &&
+        return nodes.Values.Concat(templateNodes.Values).FirstOrDefault(n => n.DisclosureVisualPart is { } part &&
             part.ControlId == id && part.Role == role)
             ?? throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", $"Visual role '{role}' is not present.");
     }
