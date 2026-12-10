@@ -204,6 +204,10 @@ public sealed class VisualNodeProfile : INodeProfile
         Kind("DatePicker", NodeSemanticRole.TextInput, 180, 40, events: [PreviewEvent.Change], demoValue: true, properties:
         [
             ("value", String("") with { Pattern = @"^(?:|\d{4}-\d{2}-\d{2})$" }),
+            ("placeholder", String("Choose date…")),
+            ("minimumDate", String("") with { Pattern = @"^(?:|\d{4}-\d{2}-\d{2})$" }),
+            ("maximumDate", String("") with { Pattern = @"^(?:|\d{4}-\d{2}-\d{2})$" }),
+            ("weekStartsOn", Options("Monday", "Sunday")),
             .. Typography(14, Ink),
             .. Decoration(White, 1, Outline, 6),
             .. ControlState(new(47, 87, 191))
@@ -211,6 +215,11 @@ public sealed class VisualNodeProfile : INodeProfile
         Kind("TimePicker", NodeSemanticRole.TextInput, 160, 40, events: [PreviewEvent.Change], demoValue: true, properties:
         [
             ("value", String("") with { Pattern = @"^(?:|\d{2}:\d{2}(?::\d{2}(?:\.\d{1,7})?)?)$" }),
+            ("placeholder", String("Choose time…")),
+            ("minimumTime", String("") with { Pattern = @"^(?:|\d{2}:\d{2}(?::\d{2}(?:\.\d{1,7})?)?)$" }),
+            ("maximumTime", String("") with { Pattern = @"^(?:|\d{2}:\d{2}(?::\d{2}(?:\.\d{1,7})?)?)$" }),
+            ("minuteStep", Number(15, 1, 60) with { ValidateValue = v => v is NodeNumberValue n && n.Value == Math.Truncate(n.Value) ? null : "Minute step must be an integer from 1 to 60." }),
+            ("hourCycle", Options("24", "12")),
             .. Typography(14, Ink),
             .. Decoration(White, 1, Outline, 6),
             .. ControlState(new(47, 87, 191))
@@ -219,6 +228,11 @@ public sealed class VisualNodeProfile : INodeProfile
         [
             ("value", String("#2F57BFFF") with { Pattern = "^#[0-9A-Fa-f]{8}$" }),
             ("showAlpha", Boolean(true)),
+            ("swatches", String("") with { MaxLength = 4096, ValidateValue = v =>
+                v is NodeStringValue s && s.Value.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .All(color => System.Text.RegularExpressions.Regex.IsMatch(color, "^#[0-9A-Fa-f]{8}$")) &&
+                s.Value.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).Count() <= 64
+                    ? null : "Swatches must contain up to 64 unique #RRGGBBAA colors, one per line." }),
             .. Typography(14, Ink),
             .. Decoration(White, 1, Outline, 6),
             .. ControlState(new(47, 87, 191))
