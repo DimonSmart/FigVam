@@ -703,6 +703,55 @@ public static class ControlInteractionEngine
             label, label, label, true, false, false)).ToArray();
     }
 
+    private static PreviewDynamicPart[] BuildHourParts(DisclosureControlPartOccurrence occurrence, PreviewDisclosureState state)
+    {
+        var time = TimeOnly.TryParse(occurrence.DraftTime, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var draft) ? draft :
+            TimeOnly.TryParse(occurrence.Value, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var current) ? current : new TimeOnly(12, 0);
+        var activeHour = state.ActiveKey?.StartsWith("hour:", StringComparison.Ordinal) == true
+            ? state.ActiveKey[5..] : time.Hour.ToString("00", System.Globalization.CultureInfo.InvariantCulture);
+        return Enumerable.Range(0, 24).Select(hour =>
+        {
+            var key = hour.ToString("00", System.Globalization.CultureInfo.InvariantCulture);
+            var label = occurrence.HourCycle == "12"
+                ? $"{(hour % 12 == 0 ? 12 : hour % 12):00} {(hour < 12 ? "AM" : "PM")}" : key;
+            var candidate = new TimeOnly(hour, time.Minute);
+            var allowed = TimeAllowed(occurrence, candidate);
+            return new PreviewDynamicPart(DisclosureControlPartOccurrence.StablePartId(occurrence.ControlId, "HourOption", key),
+                key, key, label, allowed && occurrence.Enabled, hour == time.Hour, key == activeHour);
+        }).ToArray();
+    }
+
+    private static PreviewDynamicPart[] BuildMinuteParts(DisclosureControlPartOccurrence occurrence, PreviewDisclosureState state)
+    {
+        var time = TimeOnly.TryParse(occurrence.DraftTime, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var draft) ? draft :
+            TimeOnly.TryParse(occurrence.Value, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var current) ? current : new TimeOnly(12, 0);
+        var activeMinute = state.ActiveKey?.StartsWith("minute:", StringComparison.Ordinal) == true
+            ? state.ActiveKey[7..] : time.Minute.ToString("00", System.Globalization.CultureInfo.InvariantCulture);
+        var step = Math.Clamp(occurrence.MinuteStep, 1, 60);
+        return Enumerable.Range(0, (60 + step - 1) / step).Select(index => index * step).Where(minute => minute < 60)
+            .Select(minute =>
+            {
+                var key = minute.ToString("00", System.Globalization.CultureInfo.InvariantCulture);
+                var candidate = new TimeOnly(time.Hour, minute);
+                return new PreviewDynamicPart(DisclosureControlPartOccurrence.StablePartId(occurrence.ControlId, "MinuteOption", key),
+                    key, key, key, TimeAllowed(occurrence, candidate) && occurrence.Enabled,
+                    minute == time.Minute, key == activeMinute);
+            }).ToArray();
+    }
+
+    private static bool TimeAllowed(DisclosureControlPartOccurrence occurrence, TimeOnly time)
+    {
+        var minimum = TimeOnly.TryParse(occurrence.MinimumTime, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var min) ? min : (TimeOnly?)null;
+        var maximum = TimeOnly.TryParse(occurrence.MaximumTime, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var max) ? max : (TimeOnly?)null;
+        return (minimum is null || time >= minimum.Value) && (maximum is null || time <= maximum.Value);
+    }
+
     private static PreviewDynamicPart[] BuildDynamicParts(DisclosureControlPartOccurrence occurrence,
         PreviewDisclosureState state, DateOnly today)
     {
