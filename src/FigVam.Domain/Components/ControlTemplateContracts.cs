@@ -201,9 +201,9 @@ public static class ControlTemplateContracts
         }, "InputEditor");
 
     public static ControlTemplateContract TimePicker { get; } = Disclosure("TimePicker",
-        [new("InputEditor", 1, 1, ["TextInput"]), Dynamic("TimeOption"),
-         new("HourOption", 0, 512, ["Button"]) { IsDynamic = true },
-         new("MinuteOption", 0, 512, ["Button"]) { IsDynamic = true }, new("ClearButton", 0, 1, []),
+        [new("InputEditor", 1, 1, ["TextInput"]), new("TimeOption", 0, 1, ["Button"]) { IsDynamic = true },
+         new("HourOption", 0, 1, ["Button"]) { IsDynamic = true },
+         new("MinuteOption", 0, 1, ["Button"]) { IsDynamic = true }, new("ClearButton", 0, 1, []),
          Visual("Popup"), Visual("TimeColumns"), Visual("HourColumn"), Visual("MinuteColumn"),
          Visual("HourLabel"), Visual("MinuteLabel"), Visual("SelectedIndicator")],
         new Dictionary<string, ComponentParameterType>(DisclosureContext(), StringComparer.Ordinal)
@@ -340,6 +340,11 @@ public static class ControlTemplateContracts
                 errors.Add(new("INVALID_CONTROL_PART_COUNT", definition.Id, null,
                     $"Role '{descriptor.Name}' requires {minimum} to {descriptor.MaximumCount} nodes."));
         }
+        if (part is null && IsDisclosure(contract.ControlKind) && !roles.Values.Contains("Popup"))
+            errors.Add(new("INVALID_CONTROL_PART_COUNT", definition.Id, null, "Disclosure templates require a Popup role."));
+        if (part is null && contract.ControlKind == "TimePicker" && !roles.Values.Contains("TimeOption") &&
+            !(roles.Values.Contains("HourOption") && roles.Values.Contains("MinuteOption")))
+            errors.Add(new("INVALID_CONTROL_PART_COUNT", definition.Id, null, "TimePicker requires TimeOption or both HourOption and MinuteOption."));
         return errors;
     }
 
