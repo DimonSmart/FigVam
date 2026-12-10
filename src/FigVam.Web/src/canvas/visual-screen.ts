@@ -594,6 +594,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(previewMode)previewLayoutRequest=signal;
     const drawingContext = context;
     const drawingPreviewLifetime = previewLifetime;
+    const drawingSessionVersion = sessionController.confirmed?.version;
     const current = () => !signal.aborted && context === drawingContext && isPreview === previewMode;
     const acceptsSurfaceInteraction = (index:number) => isPreview === previewMode && (previewMode
       ? previewLifetime === drawingPreviewLifetime && (playback?.surfaces.length
@@ -616,6 +617,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         const read=reads.get(key);if(!read)throw new Error('Missing screen read');return read;
       }));
       if (!current()) return;
+      // A newer command may have arrived while these layouts were being read.
+      // Never publish an older drawing over the current interactive surface.
+      if(previewMode&&view.host.hasChildNodes()&&
+        (sessionController.pending||sessionController.confirmed?.version!==drawingSessionVersion)){
+        view.key=null;return;
+      }
       if(previewMode){
         const interactiveModels=models.filter((_,index)=>interactive(index));
         activePreviewNodes=interactiveModels.flatMap(model=>model.orderedNodes);
@@ -734,6 +741,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       }
       const focus = view.host.contains(document.activeElement) ? document.activeElement : null;
       const focusedNode = focus?.closest<HTMLElement>('[data-visual-node]')?.dataset.visualNode;
+      const focusedSurface=focus?.closest<HTMLElement>('.preview-screen');
       const focusedScrollHost = focus instanceof HTMLElement && focus.hasAttribute('data-scroll-container');
       const focusedSplitter = focus instanceof HTMLElement && focus.hasAttribute('data-splitter');
       const selection = inputControl(focus) ? [focus.selectionStart, focus.selectionEnd, focus.selectionDirection] as const : null;
@@ -759,7 +767,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           const position=view.host.children[index]??null;
           if(position!==root)view.host.insertBefore(root,position);
         }
-        view.host.dataset.previewSessionVersion=String(sessionController.confirmed?.version??0);
+        view.host.dataset.previewSessionVersion=String(drawingSessionVersion??0);
       } else view.host.replaceChildren(content);
       initializeScrollContainers(view.host);
       view.feedback.patch({diagnostics:[...diagnostics],status:shown ? '' : 'Геометрию экрана не удалось рассчитать.'});
@@ -771,7 +779,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         syncSelection();
       }
       if (focusedNode && !(focus instanceof HTMLElement && (focus.getAttribute('role')==='tab'||focus.hasAttribute('data-control-part')) && focus.isConnected)) {
-        const control = view.host.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(focusedNode)}"] > ${focusedSplitter ? '.visual-splitter' : focusedScrollHost ? '.visual-children[data-scroll-container]' : '.visual-surface'}`);
+        const focusRoot=focusedSurface&&view.host.contains(focusedSurface)?focusedSurface:view.host;
+        const selector=`[data-visual-node="${CSS.escape(focusedNode)}"] > ${focusedSplitter ? '.visual-splitter' : focusedScrollHost ? '.visual-children[data-scroll-container]' : '.visual-surface'}`;
+        const control=focus instanceof HTMLElement&&focus.isConnected&&focus.matches(selector)?focus:focusRoot.querySelector<HTMLElement>(selector);
         if (control && !control.closest('[inert]') && !(('disabled' in control)&&control.disabled)) {
           if (document.activeElement !== control) control.focus({ preventScroll: true });
           if (selection && selection[0] !== null && selection[1] !== null && inputControl(control) && control.selectionStart !== null) control.setSelectionRange(selection[0],selection[1],selection[2]??undefined);
