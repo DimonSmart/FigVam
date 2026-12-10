@@ -113,7 +113,10 @@ public static class DefaultDisclosureTemplate
                 AddRole("ClearButton", "Button", root, "×");
                 AddRole("Popup", "Frame", root);
                 AddRole("MinuteColumn", "Frame", Id("role:Popup"));
-                AddRole("TimeOption", "Button", Id("role:MinuteColumn"), "00:00");
+                AddRole("HourLabel", "Text", Id("role:HourColumn"), "Hour");
+                AddRole("MinuteLabel", "Text", Id("role:MinuteColumn"), "Minute");
+                AddRole("HourOption", "Button", Id("role:HourColumn"), "00");
+                AddRole("MinuteOption", "Button", Id("role:MinuteColumn"), "00");
                 break;
             case "ColorPicker":
                 AddRole("Trigger", "Button", root, occurrence.DisplayValue);
