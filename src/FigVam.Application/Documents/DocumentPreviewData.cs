@@ -40,6 +40,16 @@ public sealed class DocumentPreviewData
 
     internal INodeProfile Profile => profile;
 
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<FigVam.Domain.Preview.PreviewSession, OverlayLayoutProjection> surfaceLayouts = new();
+
+    internal OverlayLayoutProjection ProjectSurfaces(FigVam.Domain.Preview.PreviewSession session) =>
+        surfaceLayouts.GetValue(session, current => OverlaySurfaceProjection.Calculate(document, profile, current));
+
+    internal FigVam.Domain.Preview.PreviewSession NormalizeSurfaces(FigVam.Domain.Preview.PreviewSession session) =>
+        session.OverlayInstances.Any(o => o.Configuration?.PlacementMode == FigVam.Domain.Preview.OverlayPlacementMode.Anchor)
+            ? session.WithoutOverlayInstances(ProjectSurfaces(session).MissingAnchorInstances)
+            : session;
+
     internal PreviewRuntimeProjection ProjectRuntime(FigVam.Domain.Preview.PreviewSession session,
         IReadOnlyList<ControlPartStateOverride>? partStates = null)
         => PreviewRuntimeProjection.Create(document, profile, session, partStates);

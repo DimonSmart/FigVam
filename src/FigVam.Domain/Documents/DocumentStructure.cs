@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using FigVam.Domain.Tokens;
 using FigVam.Domain.Components;
+using FigVam.Domain.Preview;
 
 namespace FigVam.Domain.Documents;
 
@@ -511,8 +512,14 @@ public static class DocumentStructureValidator
         var contentButtons = document.Nodes.Where(n => n.Kind is "Button" or "TextInput" && n.ChildIds.Count > 0).ToArray();
         if (contentButtons.Length != 0)
         {
-            var interactiveKinds = profile.Kinds.Where(k => k.PreviewEvents.Count != 0)
+            // Hover, Leave, ContextMenu and Focus describe available event sources,
+            // not independently interactive controls. Only action-bearing events
+            // make a node kind interactive; decorative nodes become interactive
+            // only when the document actually assigns them a scenario.
+            var interactiveKinds = profile.Kinds
+                .Where(k => k.PreviewEvents.Any(e => e is PreviewEvent.Click or PreviewEvent.Change or PreviewEvent.Submit))
                 .Select(k => k.Kind).ToHashSet(StringComparer.Ordinal);
+            var scenarioNodes = document.Scenarios.Select(s => s.NodeId).ToHashSet();
             var definitions = (document.ComponentDefinitions ?? []).Where(d => d is not null)
                 .DistinctBy(d => d.Id).ToDictionary(d => d.Id);
             var instances = (document.ComponentInstances ?? []).Where(i => i is not null)
@@ -535,7 +542,8 @@ public static class DocumentStructureValidator
                 while (pending.TryPop(out var id))
                 {
                     if (!visited.Add(id) || !nodeIndex.TryGetValue(id, out var child)) continue;
-                    if (interactiveKinds.Contains(child.Kind) || child.Properties?.GetValueOrDefault("layout") is NodeEnumValue { Value: "Split" })
+                    if (interactiveKinds.Contains(child.Kind) || scenarioNodes.Contains(child.Id) ||
+                        child.Properties?.GetValueOrDefault("layout") is NodeEnumValue { Value: "Split" })
                     {
                         errors.Add(new(contentCode, button.Id, id,
                             $"{button.Kind} content must be decorative; '{child.Kind}' is independently interactive.", "childIds"));

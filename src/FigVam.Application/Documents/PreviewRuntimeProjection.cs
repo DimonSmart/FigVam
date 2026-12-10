@@ -17,6 +17,7 @@ public sealed class PreviewRuntimeProjection
     private readonly Dictionary<Guid, NodeStructure> nodes;
     private DocumentStructure? projectedDocument;
     private Guid projectedScreen;
+    private Dictionary<Guid, PreviewRuntimeProjection>? surfacesByNode;
     private readonly PreviewSession? session;
     private readonly IReadOnlyDictionary<(Guid ControlId, Guid SourceTabId), Guid>? tabAliases;
 
@@ -29,8 +30,21 @@ public sealed class PreviewRuntimeProjection
     public static PreviewRuntimeProjection Create(DocumentStructure document, INodeProfile profile, PreviewSession session,
         IReadOnlyList<ControlPartStateOverride>? partStates = null)
     {
+        var all = new Dictionary<Guid, NodeStructure>();
+        var owners = new Dictionary<Guid, PreviewRuntimeProjection>();
+        foreach (var screenId in session.InteractiveScreenIds)
+        {
+            var surface = ProjectScreen(document, profile, session, screenId, partStates);
+            foreach (var node in surface.Nodes)
+                if (all.TryAdd(node.Id, node)) owners.Add(node.Id, surface);
+        }
+        return new(all, session, null) { surfacesByNode = owners };
+    }
+
+    private static PreviewRuntimeProjection ProjectScreen(DocumentStructure document, INodeProfile profile,
+        PreviewSession session, Guid screenId, IReadOnlyList<ControlPartStateOverride>? partStates)
+    {
         var selection = session.Selection;
-        var screenId = session.Overlays.Count > 0 ? session.Overlays[^1] : selection.ScreenId;
         var screen = document.Screens.Single(s => s.Id == screenId);
         var variant = screenId == selection.ScreenId ? screen.Variants.FirstOrDefault(v => v.Id == selection.VariantId) : null;
         var diagnostics = new List<LayoutDiagnostic>();
@@ -59,11 +73,13 @@ public sealed class PreviewRuntimeProjection
 
     public double ResolveSplitRatio(Guid id, double proposed, INodeProfile profile)
     {
+        if (surfacesByNode is not null && surfacesByNode.TryGetValue(id, out var surface))
+            return surface.ResolveSplitRatio(id, proposed, profile);
         var owner = RequireControl(id);
         if (owner.Kind != "Frame" || owner.Properties.GetValueOrDefault("layout") is not NodeEnumValue { Value: "Split" } ||
             !double.IsFinite(proposed) || proposed is < 0 or > 1 || projectedDocument is null || session is null)
             throw new PreviewInteractionException("INVALID_SPLIT_RATIO", "Split requires an active split Frame and a ratio between zero and one.");
-        var variant = projectedScreen == session.Selection.ScreenId && session.Overlays.Count == 0 ? session.Selection.VariantId : null;
+        var variant = projectedScreen == session.Selection.ScreenId ? session.Selection.VariantId : null;
         var ratios = session.SplitRatiosFor(projectedScreen, variant).ToDictionary(p => p.Key, p => p.Value);
         ratios[id] = proposed;
         var document = projectedDocument with

@@ -65,6 +65,16 @@ public static class DocumentScenarioValidator
                         break;
                     case OpenOverlay a:
                         if (!Screen(a.ScreenId)) Error(a.ScreenId, "Overlay target must be a screen.");
+                        if (a.Configuration is { } config)
+                        {
+                            if (config.ValidationError() is { } error) Error(null, error);
+                            if (config.BackdropTokenId is Guid token && !document.Tokens.Any(t => t.Id == token && t.Type == FigVam.Domain.Tokens.TokenType.Color))
+                                Error(token, "Backdrop token must be an existing color token.");
+                            if (config.UseEventPoint && scenario.Event != PreviewEvent.ContextMenu)
+                                Error(null, "Event point requires ContextMenu.");
+                            if (config.AnchorNodeId is Guid anchor && !Members(scenario.ScreenId).Contains(anchor))
+                                Error(anchor, "Overlay anchor must belong to the scenario screen.");
+                        }
                         break;
                     case ShowVariant { VariantId: Guid id }:
                         if (!document.Screens.Any(s => (context.NavigationScreen is null || s.Id == context.NavigationScreen) && s.Variants.Any(v => v.Id == id))) Error(id, "Variant must belong to the navigation screen at this action.");

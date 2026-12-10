@@ -2,7 +2,7 @@ import { inheritedLock } from './visual-geometry';
 import { anchor } from './parent-constraints';
 import { DocumentFontRegistry } from './document-font-registry';
 import { loadPreviewFonts } from './preview-fonts';
-import { previewSurface } from './preview-surface';
+import { previewSurface, readSurfacePresentation, type SurfacePresentation } from './preview-surface';
 import { createDesignScreenTemplate, initializeScrollContainers, reconcileScreen, renderScreen, type DemoValue, type RenderModel, type RenderOptions } from './screen-renderer.js';
 import { resolvePropertyToken } from '../core/tokens/token-resolution';
 import { number, kind, token, nodeProperty } from './render-model';
@@ -19,7 +19,7 @@ import type { CanvasNode, CanvasKind, LayoutBox, NodeProperties } from './canvas
 type Schema=components['schemas'];
 type PreviewAction={type:'setDemoValue';nodeId:string}|{type:'resetPreview'}|{type:'other'};
 interface Scenario {nodeId:string;event:number;actions:PreviewAction[]}
-interface Playback {redactedValueIds:string[];selection:{screenId:string;datasetId:string|null;variantId:string|null};overlays:string[];values:Record<string,string|null>;splitRatios:Record<string,number>;canGoBack:boolean}
+interface Playback {surfaces:SurfacePresentation[];overlayInstances:{id:string;triggerNodeId:string;anchorNodeId:string|null;parentId:string|null;configuration:Record<string,unknown>|null}[];redactedValueIds:string[];selection:{screenId:string;datasetId:string|null;variantId:string|null};overlays:string[];values:Record<string,string|null>;splitRatios:Record<string,number>;canGoBack:boolean}
 interface Asset {id:string;width:number;height:number;contentType?:string}
 interface Style {id:string;name:string;type:number|string}
 interface Resources {fontFamilies?: ReadonlyMap<string,string>;kinds:Map<string,CanvasKind & {kind:string}>;assets:Map<string,Asset>;tokens:Map<string,DesignToken>;styles:Map<string,Style>}
@@ -38,7 +38,7 @@ type Context=Omit<InputContext,'documentId'|'revision'|'screen'|'sourceNodes'>&{
 interface Options {chrome:PreviewChrome;publishMode(next:boolean):void;element(id:string):HTMLElement;request:ApiClient;getContext():InputContext;closeInaccessibleDocument(status:number):void;onDesignChange():void}
 type Query=Record<string,string|number>;
 function scenario(value:unknown):Scenario{const v=requiredRecord(value);return{nodeId:text(v.nodeId),event:number(v.event),actions:array(v.actions,a=>{const x=requiredRecord(a);return x.type==='setDemoValue'?{type:'setDemoValue',nodeId:text(x.nodeId)}:x.type==='resetPreview'?{type:'resetPreview'}:{type:'other'};})};}
-function playbackValue(value:unknown):Playback{const p=requiredRecord(value),selection=requiredRecord(p.selection);return{redactedValueIds:array(p.redactedValueIds??[],text),selection:{screenId:text(selection.screenId),datasetId:selection.datasetId==null?null:text(selection.datasetId),variantId:selection.variantId==null?null:text(selection.variantId)},overlays:array(p.overlays,text),values:Object.fromEntries(Object.entries(requiredRecord(p.values)).map(([id,v])=>[id,v==null?null:text(v)])),splitRatios:Object.fromEntries(Object.entries(requiredRecord(p.splitRatios??{})).map(([id,v])=>[id,Number(v)])),canGoBack:p.canGoBack===true};}
+function playbackValue(value:unknown,surfaces:unknown):Playback{const p=requiredRecord(value),selection=requiredRecord(p.selection);return{surfaces:array(surfaces??[],readSurfacePresentation),overlayInstances:array(p.overlayInstances??[],item=>{const i=requiredRecord(item);return{id:text(i.id),triggerNodeId:text(i.triggerNodeId),anchorNodeId:i.anchorNodeId==null?null:text(i.anchorNodeId),parentId:i.parentId==null?null:text(i.parentId),configuration:i.configuration==null?null:requiredRecord(i.configuration)};}),redactedValueIds:array(p.redactedValueIds??[],text),selection:{screenId:text(selection.screenId),datasetId:selection.datasetId==null?null:text(selection.datasetId),variantId:selection.variantId==null?null:text(selection.variantId)},overlays:array(p.overlays,text),values:Object.fromEntries(Object.entries(requiredRecord(p.values)).map(([id,v])=>[id,v==null?null:text(v)])),splitRatios:Object.fromEntries(Object.entries(requiredRecord(p.splitRatios??{})).map(([id,v])=>[id,Number(v)])),canGoBack:p.canGoBack===true};}
 function asset(value:unknown):Asset{const a=requiredRecord(value);return{id:text(a.id),width:number(a.width),height:number(a.height),contentType:typeof a.contentType==='string'?a.contentType:undefined};}
 function style(value:unknown):Style{const a=requiredRecord(value);return{id:text(a.id),name:text(a.name),type:typeof a.type==='number'?a.type:text(a.type)};}
 function scalar(value:ResolvableValue|null|undefined):unknown{return value&&'value' in value?value.value:undefined;}
@@ -70,6 +70,14 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   let lastRevealedSelection:string|null=null;
   const headerStates=new Map<string,number>();
   let activePreviewNodes:CanvasNode[]=[];
+  let activeScenarioEvents=new Set<string>();
+  // A hover scenario can replace the DOM under the pointer. Browsers then
+  // report pointerover again for the replacement node even though the pointer
+  // never left the logical anchor. Keep the hover active by node and surface.
+  const activeScenarioHovers=new Set<string>();
+  let pendingFocusRestore:{nodeId:string;parentId:string|null}|null=null;
+  let pendingModalFocus=false;
+  let suppressScenarioFocus=false;
   const pendingVisual=new Map<string,number>();
   const visualKey=(id:string,role:string,tabId?:string|null)=>`${id}:${role}:${tabId??''}`;
   const controlPartStates=new Map<string,number>(),numericDrafts=new Map<string,string>();
@@ -567,14 +575,17 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const selection = playback?.selection;
       const parameters:LayoutParameters = { previewWidth: size.width, previewHeight: size.height, theme: activeTheme };
       if (selection?.datasetId) parameters.datasetId = selection.datasetId;
-      loadView(preview, [selection?.screenId ?? context.screen.id, ...(playback?.overlays ?? [])], parameters, selection ? selection.variantId : context.variantId);
+      loadView(preview, playback?.surfaces.length ? playback.surfaces.map(s=>s.screenId) : [selection?.screenId ?? context.screen.id, ...(playback?.overlays ?? [])], parameters, selection ? selection.variantId : context.variantId);
     } else loadView(design, [context.screen.id], { theme: activeTheme }, context.variantId);
   }
 
   async function loadView(view:View, screens:string[], parameters:LayoutParameters|null, variantId:string|null) {
     const previewMode = view === preview;
     const theme = activeTheme;
-    const key = JSON.stringify([screens, parameters, variantId, theme, playback?.values, tabParameters(previewMode), numericParameters(previewMode), previewMode?screens.map((screen,index)=>splitParameters(screen,index===0?variantId:null)):null]);
+    const presentations = previewMode ? playback?.surfaces ?? [] : [];
+    const interactive = (index:number) => presentations[index]?.interactive ?? index===screens.length-1;
+    const stackKey = JSON.stringify(presentations.map(s=>s.instanceId));
+    const key = JSON.stringify([screens, presentations, parameters, variantId, theme, playback?.values, tabParameters(previewMode), numericParameters(previewMode), previewMode?screens.map((screen,index)=>splitParameters(screen,index===0?variantId:null)):null]);
     if (view.key === key) return;
     cancelView(view);
     view.key = key;
@@ -584,7 +595,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const drawingPreviewLifetime = previewLifetime;
     const current = () => !signal.aborted && context === drawingContext && isPreview === previewMode;
     const acceptsInteraction = () => isPreview === previewMode && (previewMode
-      ? previewLifetime === drawingPreviewLifetime && screens.at(-1) === (playback?.overlays.at(-1) ?? playback?.selection.screenId ?? context?.screen.id)
+      ? previewLifetime === drawingPreviewLifetime && (presentations.length ? stackKey===JSON.stringify(playback?.surfaces.map(s=>s.instanceId)??[]) : screens.at(-1) === (playback?.overlays.at(-1) ?? playback?.selection.screenId ?? context?.screen.id))
       : context === drawingContext);
     view.feedback.patch({ ...(!view.host.hasChildNodes() ? {status:'Загрузка экрана…'} : {}),canRetry:false });
     try {
@@ -592,7 +603,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const models = await Promise.all(screens.map((screen, index) => {
         const variant = index === 0 ? variantId : null;
         const ratioParameters = previewMode ? splitParameters(screen, variant) : {};
-        const query = { ...parameters, ...(variant ? { variantId: variant } : {}), ...ratioParameters,
+        const presentation = presentations[index];
+        const query = { ...parameters, ...(presentation&&index>0?{previewWidth:presentation.bounds.width,previewHeight:presentation.bounds.height}:{}), ...(variant ? { variantId: variant } : {}), ...ratioParameters,
           ...tabParameters(previewMode), ...numericParameters(previewMode) };
         const cacheKey = JSON.stringify([previewMode, query]);
         const key = JSON.stringify([screen, cacheKey]);
@@ -600,12 +612,15 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         const read=reads.get(key);if(!read)throw new Error('Missing screen read');return read;
       }));
       if (!current()) return;
-      if(previewMode)activePreviewNodes=models.at(-1)?.orderedNodes??[];
+      if(previewMode){
+        const interactiveModels=models.filter((_,index)=>interactive(index));
+        activePreviewNodes=interactiveModels.flatMap(model=>model.orderedNodes);
+        activeScenarioEvents=new Set(interactiveModels.flatMap(model=>model.scenarios.map(s=>s.nodeId+':'+s.event)));
+      }
       if (previewMode && (controlPartStates.size || headerStates.size)) {
-        const active = models.at(-1);
         const parts = new Set<string>(), headers = new Set<string>();
-        for (const node of active?.orderedNodes ?? []) {
-          if (!active?.boxes.has(node.id)) continue;
+        for (const active of models.filter((_,index)=>interactive(index))) for (const node of active.orderedNodes) {
+          if (!active.boxes.has(node.id)) continue;
           if (node.numericPart?.enabled) parts.add(node.numericPart.stateKey);
           if (node.togglePart?.enabled) parts.add(node.togglePart.stateKey);
           if (node.textInputPart?.enabled) parts.add(node.textInputPart.stateKey);
@@ -619,6 +634,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const diagnostics = new Set<string>(), content = document.createDocumentFragment();
       let shown = false;
       for (const [index, model] of models.entries()) {
+        const presentation=presentations[index];
         const { screen, boxes } = model;
         for (const item of model.diagnostics) {
           const name = model.nodes.get(item.objectId)?.name || item.objectId;
@@ -631,8 +647,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           numericDrafts.size === 0 && model.nodes.size <= 1000;
         const renderDiagnostics: string[] = [];
         const options: RenderOptions = {
-          preview: previewMode, trigger: (id, event) => { if(acceptsInteraction()) trigger(id,event); },
-          triggerNumeric:(id,event,role,value)=>{if(acceptsInteraction())trigger(id,event,role,value);},
+          preview: previewMode, trigger: (id, event) => { if(acceptsInteraction()) trigger(id,event,undefined,undefined,presentation?.instanceId??emptyOverlayTarget); },
+          triggerNumeric:(id,event,role,value)=>{if(acceptsInteraction())trigger(id,event,role,value,presentation?.instanceId??emptyOverlayTarget);},
           getDemo: previewMode ? displayDemo : undefined,
           setDemo: (id, value) => { if (acceptsInteraction()) setDraft(id, value); },
           getEditorDemo:(id,fallback,password)=>{
@@ -668,7 +684,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
             // Document nodes can replay a typed selection through the existing session.
             // Derived component occurrences have their own transient identity and state.
             if(previewMode){
-              void executePreview(0,{nodeId:id,event:'Click',role:'Header',tabId:tab,hasValue:false});
+              void executePreview(0,{nodeId:id,event:'Click',role:'Header',tabId:tab,targetSurfaceId:presentation?.instanceId??emptyOverlayTarget,hasValue:false});
               return;
             }
             const values=designTabs;
@@ -680,7 +696,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
             if(header)setVisualState(header.controlId,'Header',state,header.tabId);
             renderActive();},
           setSplit: previewMode?(id,ratio)=>{if(acceptsInteraction())changePreviewSplit(screen,index===0?variantId:null,id,ratio);}:undefined,
-          commitSplit:previewMode?(id,ratio)=>{if(acceptsInteraction())void executePreview(0,{nodeId:id,event:'Split',value:String(ratio),hasValue:true},splitPrefix(screen,index===0?variantId:null)+id);}:undefined,
+          commitSplit:previewMode?(id,ratio)=>{if(acceptsInteraction())void executePreview(0,{nodeId:id,event:'Split',value:String(ratio),targetSurfaceId:presentation?.instanceId??emptyOverlayTarget,hasValue:true},splitPrefix(screen,index===0?variantId:null)+id);}:undefined,
           report: (node, property, message) => renderDiagnostics.push(`${node.name || node.id} · ${property}: ${message}`)
         };
         const cached = canReuseDrawing ? designDrawings.get(model) : undefined;
@@ -700,7 +716,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         }
         for (const item of cached?.diagnostics ?? renderDiagnostics) diagnostics.add(item);
         if (previewMode) {
-          const surface = previewSurface(model, root, index === models.length - 1);
+          const surface = previewSurface(model, root, interactive(index), presentations[index]);
           surface.dataset.revision = String(model.revision);
           content.append(surface);
         } else content.append(root);
@@ -719,13 +735,13 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         const next = [...content.children];
         const sameStack = previous.length === next.length && previous.every((root, index) =>
           root instanceof HTMLElement && next[index] instanceof HTMLElement &&
-          root.dataset.previewScreen === next[index].dataset.previewScreen);
+          root.dataset.previewScreen === next[index].dataset.previewScreen && root.dataset.previewInstance === next[index].dataset.previewInstance);
         if (sameStack) {
           for (let index = 0; index < previous.length; index++) {
             const root = previous[index], fresh = next[index];
             if (!(root instanceof HTMLElement) || !(fresh instanceof HTMLElement)) continue;
-            root.style.width = fresh.style.width;
-            root.style.height = fresh.style.height;
+            root.style.cssText = fresh.style.cssText;
+            root.dataset.overlayModal = fresh.dataset.overlayModal ?? 'false';
             root.inert = fresh.inert;
             root.setAttribute('data-revision', fresh.getAttribute('data-revision') ?? '');
             reconcileScreen(root, fresh);
@@ -742,12 +758,24 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         syncSelection();
       }
       if (focusedNode && !(focus instanceof HTMLElement && (focus.getAttribute('role')==='tab'||focus.hasAttribute('data-control-part')) && focus.isConnected)) {
-        const control = (previewMode ? view.host.lastElementChild : view.host)
-          ?.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(focusedNode)}"] > ${focusedSplitter ? '.visual-splitter' : focusedScrollHost ? '.visual-children[data-scroll-container]' : '.visual-surface'}`);
-        if (control && !control.inert && !(('disabled' in control)&&control.disabled)) {
+        const control = view.host.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(focusedNode)}"] > ${focusedSplitter ? '.visual-splitter' : focusedScrollHost ? '.visual-children[data-scroll-container]' : '.visual-surface'}`);
+        if (control && !control.closest('[inert]') && !(('disabled' in control)&&control.disabled)) {
           if (document.activeElement !== control) control.focus({ preventScroll: true });
           if (selection && selection[0] !== null && selection[1] !== null && inputControl(control) && control.selectionStart !== null) control.setSelectionRange(selection[0],selection[1],selection[2]??undefined);
         } else if (previewMode) document.getElementById('close-preview')?.focus({ preventScroll: true });
+      }
+      if(previewMode&&(pendingFocusRestore||pendingModalFocus)){
+        suppressScenarioFocus=true;
+        try{
+          const restoreSurface=pendingFocusRestore?.parentId
+            ? '.preview-screen[data-preview-instance="'+CSS.escape(pendingFocusRestore.parentId)+'"]:not([inert])'
+            : '.preview-screen[data-preview-instance=""]:not([inert])';
+          const source=pendingFocusRestore?view.host.querySelector<HTMLElement>(restoreSurface+' [data-visual-node="'+CSS.escape(pendingFocusRestore.nodeId)+'"]'):null;
+          const restored=source?.matches('button,input,select,textarea,[tabindex]')?source:source?.querySelector<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]');
+          const first=view.host.querySelector<HTMLElement>('.preview-screen:not([inert]) button:not(:disabled),.preview-screen:not([inert]) input:not(:disabled),.preview-screen:not([inert]) select:not(:disabled),.preview-screen:not([inert]) textarea:not(:disabled),.preview-screen:not([inert]) [tabindex="0"]');
+          const modalRoot=view.host.querySelector<HTMLElement>('.preview-screen[data-overlay-modal="true"]:not([inert])');
+          (restored??(pendingModalFocus?first??modalRoot:null))?.focus({preventScroll:true});
+        }finally{suppressScenarioFocus=false;pendingFocusRestore=null;pendingModalFocus=false;}
       }
       // Existing image nodes retain their loaded asset and do not fetch it again.
       for (const surface of view.host.querySelectorAll<HTMLImageElement>('img[data-asset-id]')) {
@@ -780,16 +808,25 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
 
   function clearPreviewDrafts() {
     clearSplitPreviewTimer();
-    inputValues.clear();localPasswordValues.clear();draftEpochs.clear();pendingVisual.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
+    inputValues.clear();localPasswordValues.clear();draftEpochs.clear();pendingVisual.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();activeScenarioHovers.clear();
   }
 
   function applyPlayback(result:ConfirmedPreviewSession, interaction?:ControlInteraction, submittedEpoch?:number) {
     if(!isPreview||!context||!sessionController.isCurrent(result))return;
-    const nextPlayback=playbackValue(result.preview.session);
+    const nextPlayback=playbackValue(result.preview.session,result.preview.overlaySurfaces);
     const previousSelection=playback?.selection;
+    const previousModal=playback?.surfaces.filter(s=>s.modal).at(-1)?.instanceId;
+    const nextModal=nextPlayback.surfaces.filter(s=>s.modal).at(-1)?.instanceId;
+    const removed=playback?.overlayInstances.filter(o=>!nextPlayback.overlayInstances.some(n=>n.id===o.id))??[];
+    const focusedSurface=document.activeElement instanceof Element
+      ? document.activeElement.closest<HTMLElement>('.preview-screen') : null;
+    const focusWasInsideRemoved=!!focusedSurface&&removed.some(o=>o.id===focusedSurface.dataset.previewInstance);
+    if(removed.length&&(previousModal!==nextModal||focusWasInsideRemoved))
+      pendingFocusRestore=removed[0]?{nodeId:removed[0].triggerNodeId,parentId:removed[0].parentId}:null;
+    if(previousModal!==nextModal&&nextModal)pendingModalFocus=true;
     if((previousSelection?.screenId??context.screen.id)!==nextPlayback.selection.screenId||
        (previousSelection?previousSelection.variantId:context.variantId)!==nextPlayback.selection.variantId||
-       JSON.stringify(playback?.overlays??[])!==JSON.stringify(nextPlayback.overlays)){
+       JSON.stringify(playback?.overlayInstances.map(o=>o.id)??playback?.overlays??[])!==JSON.stringify(nextPlayback.overlayInstances.length?nextPlayback.overlayInstances.map(o=>o.id):nextPlayback.overlays)){
       headerStates.clear();controlPartStates.clear();
     }
     for(const id of localPasswordValues.keys())if(nextPlayback.values[id]!==playback?.values[id])localPasswordValues.delete(id);
@@ -903,12 +940,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     });
   }
 
-  function trigger(nodeId:string,event:number,role?:string,value?:number) {
-    const name=({0:'Click',1:'Change',2:'ScenarioHover',3:'Leave',4:'Submit'} as Record<number,string>)[event];
+  function trigger(nodeId:string,event:number,role?:string,value?:number,surfaceId?:string|null) {
+    const name=({0:'Click',1:'Change',2:'ScenarioHover',3:'Leave',4:'Submit',5:'Focus',6:'ContextMenu'} as Record<number,string>)[event];
     if(!name)return;
     const hasValue=(event===1||event===4)&&(value!==undefined||inputValues.has(nodeId));
     const raw=value??inputValues.get(nodeId);
-    void executePreview(0,{nodeId,event:name,role,hasValue,...(hasValue?{value:raw==null?null:String(raw)}:{})});
+    void executePreview(0,{nodeId,event:name,role,targetSurfaceId:surfaceId??emptyOverlayTarget,hasValue,...(hasValue?{value:raw==null?null:String(raw)}:{})});
   }
 
   function openPreview() {
@@ -945,6 +982,108 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     void executePreview(4,undefined,undefined,{theme:activeTheme==='Dark'?1:0,
       viewport:{width:Math.max(1,size.width),height:Math.max(1,size.height)}});
   }
+
+  const emptyOverlayTarget='00000000-0000-0000-0000-000000000000';
+  function overlayKeydown(event:KeyboardEvent){
+    if(!isPreview||!playback?.overlayInstances.length)return;
+    const hasInteractiveConfiguredOverlay=playback.overlayInstances.some(o=>o.configuration!==null&&o.configuration.interactive!==false);
+    if(!hasInteractiveConfiguredOverlay)return;
+    if(event.key==='Escape'){
+      event.preventDefault();event.stopPropagation();
+      void executePreview(0,{nodeId:emptyOverlayTarget,event:'Escape',hasValue:false});
+      return;
+    }
+    if(event.key==='Tab'&&playback.surfaces.some(s=>s.modal)){
+      const focusable=[...viewport.querySelectorAll<HTMLElement>('.preview-screen:not([inert]) button,.preview-screen:not([inert]) input,.preview-screen:not([inert]) select,.preview-screen:not([inert]) textarea,.preview-screen:not([inert]) [tabindex],.preview-screen:not([inert]) a[href]')]
+        .filter(el=>el.tabIndex>=0&&!el.matches(':disabled')&&!el.closest('[inert]')&&el.getClientRects().length>0);
+      if(!focusable.length){event.preventDefault();viewport.querySelector<HTMLElement>('.preview-screen[data-overlay-modal="true"]:not([inert])')?.focus({preventScroll:true});return;}
+      const index=focusable.indexOf(document.activeElement as HTMLElement);
+      if(index<0||(!event.shiftKey&&index===focusable.length-1)||(event.shiftKey&&index===0)){
+        event.preventDefault();const destination=focusable[event.shiftKey?focusable.length-1:0]??focusable[0];destination?.focus({preventScroll:true});
+      }
+    }
+  }
+  function overlayOutsideClick(event:MouseEvent){
+    if(!isPreview||!playback?.overlayInstances.length)return;
+    const top=[...playback.overlayInstances].reverse().find(o=>o.configuration?.interactive!==false);
+    if(!top?.configuration||Number(top.configuration.outsideClickPolicy??0)===0)return;
+    const target=event.target instanceof Element?event.target:null;
+    const surface=target?.closest<HTMLElement>('.preview-screen');
+    // Only a click inside the top interactive surface is an inside click.
+    // Clicks on lower surfaces must reach the outside-click policy, including pass-through.
+    if(surface?.dataset.previewInstance===top.id)return;
+    const owner=target?.closest<HTMLElement>('[data-control-owner]')?.dataset.controlOwner;
+    const visual=target?.closest<HTMLElement>('[data-visual-node]')?.dataset.visualNode;
+    const candidate=owner??visual;
+    const targetNodeId=candidate&&activePreviewNodes.some(node=>node.id===candidate)?candidate:emptyOverlayTarget;
+    const targetSurfaceId=surface?(surface.dataset.previewInstance||emptyOverlayTarget):undefined;
+    const outsideEvent=surface?'OutsideClick':'BackdropClick';
+    event.preventDefault();event.stopPropagation();
+    void executePreview(0,{nodeId:outsideEvent==='BackdropClick'?emptyOverlayTarget:targetNodeId,targetSurfaceId,event:outsideEvent,hasValue:false});
+  }
+  function scenarioNode(target:EventTarget|null,event:number):string|null{
+    if(!(target instanceof Element)||!viewport.contains(target)||target.closest('[inert]'))return null;
+    const visited=new Set<string>();
+    for(let element:Element|null=target;element&&element!==viewport;element=element.parentElement){
+      if(!(element instanceof HTMLElement))continue;
+      const id=element.dataset.controlOwner??element.dataset.visualNode;
+      if(!id||visited.has(id))continue;
+      visited.add(id);
+      if(activeScenarioEvents.has(id+':'+event)||event===3&&playback?.overlayInstances.some(o=>o.anchorNodeId===id&&o.configuration?.dismissOnAnchorLeave===true))
+        return id;
+    }
+    return null;
+  }
+  function scenarioSurfaceId(target:EventTarget|null):string{
+    const surface=target instanceof Element?target.closest<HTMLElement>('.preview-screen'):null;
+    return surface?.dataset.previewInstance||emptyOverlayTarget;
+  }
+  function scenarioPointerOver(event:PointerEvent){
+    if(!isPreview)return;
+    const id=scenarioNode(event.target,2);
+    if(!id||id===scenarioNode(event.relatedTarget,2))return;
+    const surfaceId=scenarioSurfaceId(event.target);
+    const key=surfaceId+':'+id;
+    if(activeScenarioHovers.has(key))return;
+    activeScenarioHovers.add(key);
+    trigger(id,2,undefined,undefined,surfaceId);
+  }
+  function scenarioPointerOut(event:PointerEvent){
+    if(!isPreview)return;
+    // Ignore pointerout from a node removed during a Preview rerender. It is
+    // not a real leave: the pointer may still be over the replacement anchor.
+    const hoverId=scenarioNode(event.target,2);
+    const leaveId=scenarioNode(event.target,3);
+    if(!hoverId&&!leaveId)return;
+    const related=event.relatedTarget;
+    if(hoverId&&!(related instanceof Element&&related.closest('[data-visual-node="'+CSS.escape(hoverId)+'"],[data-control-owner="'+CSS.escape(hoverId)+'"]')))
+      activeScenarioHovers.delete(scenarioSurfaceId(event.target)+':'+hoverId);
+    if(leaveId&&!(related instanceof Element&&related.closest('[data-visual-node="'+CSS.escape(leaveId)+'"],[data-control-owner="'+CSS.escape(leaveId)+'"]')))
+      trigger(leaveId,3,undefined,undefined,scenarioSurfaceId(event.target));
+  }
+  function scenarioFocus(event:FocusEvent){
+    if(!isPreview||suppressScenarioFocus)return;
+    const id=scenarioNode(event.target,5);
+    if(id&&id!==scenarioNode(event.relatedTarget,5))trigger(id,5,undefined,undefined,scenarioSurfaceId(event.target));
+  }
+  function scenarioContextMenu(event:MouseEvent){
+    if(!isPreview)return;
+    const id=scenarioNode(event.target,6);
+    if(!id)return;
+    event.preventDefault();
+    const rect=viewport.getBoundingClientRect();
+    const logical=playback?.surfaces[0]?.bounds;
+    const x=(event.clientX-rect.left)*(logical&&rect.width>0?logical.width/rect.width:1);
+    const y=(event.clientY-rect.top)*(logical&&rect.height>0?logical.height/rect.height:1);
+    void executePreview(0,{nodeId:id,event:'ContextMenu',pointX:x,pointY:y,targetSurfaceId:scenarioSurfaceId(event.target),hasValue:false});
+  }
+  viewport.addEventListener('pointerover',scenarioPointerOver);
+  viewport.addEventListener('pointerout',scenarioPointerOut);
+  viewport.addEventListener('focusin',scenarioFocus);
+  viewport.addEventListener('contextmenu',scenarioContextMenu);
+  document.addEventListener('keydown',overlayKeydown,true);
+  viewport.addEventListener('click',overlayOutsideClick,true);
+
   const observer = new ResizeObserver(() => {
     clearTimeout(resizeTimer);
     if (isPreview) resizeTimer = setTimeout(() => {
@@ -970,6 +1109,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     previewLifetime++;
     previewTransition=null;
     fonts.dispose();
+    viewport.removeEventListener('pointerover',scenarioPointerOver);
+    viewport.removeEventListener('pointerout',scenarioPointerOut);
+    viewport.removeEventListener('focusin',scenarioFocus);
+    viewport.removeEventListener('contextmenu',scenarioContextMenu);
+    document.removeEventListener('keydown',overlayKeydown,true);
+    viewport.removeEventListener('click',overlayOutsideClick,true);
     observer.disconnect(); clearTimeout(resizeTimer); cancelAnimationFrame(previewFrame);
     controller?.abort(); controller=null; sessionController.close();
     resetView(design); resetView(preview); context=null;contextKey=null;playback=null;draftEpochs.clear();

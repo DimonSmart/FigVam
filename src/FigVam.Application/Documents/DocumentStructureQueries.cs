@@ -126,14 +126,14 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         cancellationToken.ThrowIfCancellationRequested();
 
         var result = await layoutCache.GetOrCalculate(documentId, state.Revision, query,
-            () => CalculateScreenLayout(state.Document, read.Model!.ScreensById.GetValueOrDefault(query.ScreenId), query),
+            () => CalculateScreenLayout(state.Document, read.Model!.ScreensById.GetValueOrDefault(query.ScreenId), query, profile),
             id => read.Model!.NodesById.TryGetValue(id, out var owner)
                 ? ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == owner.Kind)?.PrimaryVisualRole : null)
             .WaitAsync(cancellationToken);
         return new(result.Code, result.Layout?.Page(documentId, state.Revision, query), result.StateDiagnostic);
     }
 
-    private ScreenLayoutCalculation CalculateScreenLayout(DocumentStructure document, ScreenStructure? screen, ScreenLayoutQuery query)
+    internal static ScreenLayoutCalculation CalculateScreenLayout(DocumentStructure document, ScreenStructure? screen, ScreenLayoutQuery query, INodeProfile profile)
     {
         var diagnostics = new List<LayoutDiagnostic>();
         var overrides = new Dictionary<Guid, Dictionary<string, NodePropertyValue>>();
@@ -150,6 +150,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         }
         IReadOnlyDictionary<Guid, NodeStructure>? renderNodes = null;
         Dictionary<Guid, Guid>? renderParents = null;
+        var needsControlProjection = true;
         if (query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind)) || query.SemanticPartStates is { Count: > 0 })
         {
             var semantic = query.SemanticPartStates;
@@ -185,10 +186,11 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             if (!ReferenceEquals(projected, document))
             {
                 document = projected;
-                renderNodes = document.Nodes.ToDictionary(n => n.Id);
-                renderParents = document.Screens.SelectMany(s => s.ChildIds.Select(id => (Child: id, Parent: s.Id)))
-                    .Concat(document.Nodes.SelectMany(n => n.ChildIds.Select(id => (Child: id, Parent: n.Id))))
+                renderNodes = projected.Nodes.ToDictionary(n => n.Id);
+                renderParents = projected.Screens.SelectMany(s => s.ChildIds.Select(id => (Child: id, Parent: s.Id)))
+                    .Concat(projected.Nodes.SelectMany(n => n.ChildIds.Select(id => (Child: id, Parent: n.Id))))
                     .ToDictionary(pair => pair.Child, pair => pair.Parent);
+                needsControlProjection = false;
                 // Preserve the public override contract for surviving nodes, but use the
                 // projected values rather than overwriting them with pre-projection values.
                 foreach (var id in overrides.Keys.ToArray())
@@ -203,6 +205,15 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                     if (effective.Count == 0) overrides.Remove(id);
                     else overrides[id] = effective;
                 }
+            }
+            else if (query.Viewport is not null)
+            {
+                // A live overlay can point at an ordinary screen with no components.
+                // Return its render nodes even when expansion itself is a no-op.
+                renderNodes = projected.Nodes.ToDictionary(n => n.Id);
+                renderParents = projected.Screens.SelectMany(s => s.ChildIds.Select(id => (Child: id, Parent: s.Id)))
+                    .Concat(projected.Nodes.SelectMany(n => n.ChildIds.Select(id => (Child: id, Parent: n.Id))))
+                    .ToDictionary(pair => pair.Child, pair => pair.Parent);
             }
         }
         // Apply occurrence-local, transient values after variant, data and component expansion.
@@ -232,7 +243,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             }
             if (renderNodes is not null) renderNodes = document.Nodes.ToDictionary(n => n.Id);
         }
-        var layout = DocumentScreenLayout.Calculate(document, query.ScreenId, profile, query.Viewport, query.Theme, projectControls: renderNodes is null);
+        var layout = DocumentScreenLayout.Calculate(document, query.ScreenId, profile, query.Viewport, query.Theme, projectControls: needsControlProjection);
         if (layout.Diagnostics is [{ Code: "SCREEN_NOT_FOUND" }]) return new("SCREEN_NOT_FOUND");
         var rows = layout.Boxes.Select(box =>
         {

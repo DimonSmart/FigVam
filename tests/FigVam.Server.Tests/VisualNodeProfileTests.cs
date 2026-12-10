@@ -39,8 +39,13 @@ public sealed class VisualNodeProfileTests : IDisposable
         var definition = Assert.Single(profile.Kinds, item => item.Kind == kind);
         Assert.Equal(role, definition.SemanticRole);
         Assert.Equal(children, profile.CanContainChildren(kind));
-        Assert.Equal(kind is "TextInput" or "ComboBox" or "NumericInput" ? [PreviewEvent.Change, PreviewEvent.Submit] :
-            previewEvent is { } enabled ? [enabled] : Array.Empty<PreviewEvent>(), definition.PreviewEvents);
+        var expected = kind is "TextInput" or "ComboBox" or "NumericInput" ? new[] { PreviewEvent.Change, PreviewEvent.Submit } :
+            previewEvent is { } enabled ? new[] { enabled } : Array.Empty<PreviewEvent>();
+        if (kind != "ProgressBar")
+            expected = expected.Concat(new[] { PreviewEvent.Hover, PreviewEvent.Leave, PreviewEvent.ContextMenu })
+                .Concat(role is NodeSemanticRole.Button or NodeSemanticRole.TextInput || kind == "TabControl"
+                    ? new[] { PreviewEvent.Focus } : Array.Empty<PreviewEvent>()).Distinct().ToArray();
+        Assert.Equal(expected, definition.PreviewEvents);
         Assert.Equal(kind is "TextInput" or "Checkbox" or "RadioButton" or "Switch" or "Select" or "ComboBox" or
             "Slider" or "NumericInput" or "ProgressBar" or "DatePicker" or "TimePicker" or "ColorPicker",
             profile.SupportsDemoValue(kind));

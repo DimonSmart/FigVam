@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using FigVam.Domain.Documents;
 using FigVam.Domain.Layout;
+using FigVam.Domain.Preview;
 using FigVam.Domain.Tokens;
 
 namespace FigVam.Server.Tests;
@@ -377,6 +378,22 @@ public sealed class DocumentScreenLayoutTests
         Assert.Empty(cleared.Diagnostics);
         Assert.Equal(Box(Calculate(Document([legacy.Id], legacy)), legacy).Bounds, Box(cleared, empty).Bounds);
         Assert.Equal(new NodeStringValue("Fallback"), empty.Properties["text"]);
+    }
+
+    [Fact]
+    public void ButtonRejectsDecorativeDescendantWithItsOwnScenario()
+    {
+        var label = Node("Text");
+        var button = Node("Button", [label.Id]);
+        var document = Document([button.Id], button, label);
+        document = document with
+        {
+            Scenarios = [new(Guid.NewGuid(), document.Screens[0].Id,
+                label.Id, PreviewEvent.ContextMenu, [new ResetPreview()])]
+        };
+
+        Assert.Contains(DocumentStructureValidator.Validate(document, Profile),
+            e => e.Code == "INVALID_BUTTON_CONTENT" && e.ObjectId == button.Id && e.ReferenceId == label.Id);
     }
 
     [Theory]

@@ -426,7 +426,13 @@ public sealed class VisualNodeProfile : INodeProfile
             .. properties
         ];
         return new(name, role, children, all.ToFrozenDictionary(pair => pair.Name, pair => pair.Definition, StringComparer.Ordinal),
-            Array.AsReadOnly(events ?? []), demoValue);
+            Array.AsReadOnly(name switch
+            {
+                "ProgressBar" => events ?? [],
+                _ => (events ?? []).Concat(new[] { PreviewEvent.Hover, PreviewEvent.Leave, PreviewEvent.ContextMenu })
+                    .Concat(role is NodeSemanticRole.Button or NodeSemanticRole.TextInput || name == "TabControl"
+                        ? new[] { PreviewEvent.Focus } : Array.Empty<PreviewEvent>()).Distinct().ToArray()
+            }), demoValue);
     }
 
     private static (string, NodePropertyDefinition)[] ContainerLayout(bool button) =>

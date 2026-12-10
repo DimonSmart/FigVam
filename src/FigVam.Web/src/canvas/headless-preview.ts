@@ -1,7 +1,7 @@
 import { DocumentFontRegistry } from './document-font-registry';
 import { loadPreviewFonts } from './preview-fonts';
 import { initializeScrollContainers, renderScreen } from './screen-renderer';
-import { previewSurface } from './preview-surface';
+import { previewSurface, readSurfacePresentation } from './preview-surface';
 import { readRenderModel } from './render-model';
 import { requiredRecord, text, array } from '../api/decode';
 
@@ -28,7 +28,8 @@ try {
       preview: true, report() {},
       getDemo: (id, fallback) => Object.hasOwn(values, id) ? (values[id] == null ? null : text(values[id])) : fallback
     });
-    host.append(previewSurface(model, drawing.root, index === surfaces.length - 1));
+    const presentation = surface.surfaceLayout == null ? undefined : readSurfacePresentation(surface.surfaceLayout);
+    host.append(previewSurface(model, drawing.root, presentation?.interactive ?? index === surfaces.length - 1, presentation));
     for (const { assetId, surface } of drawing.images) {
       const asset = requiredRecord(model.assets.get(assetId));
       const encoded = text(data[assetId]), type = text(asset.contentType);

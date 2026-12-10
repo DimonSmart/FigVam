@@ -13838,9 +13838,15 @@ export interface components {
             hasValue: boolean;
             /** Format: uuid */
             nodeId: string;
+            /** Format: double */
+            pointX?: null | number | string;
+            /** Format: double */
+            pointY?: null | number | string;
             role?: null | string;
             /** Format: uuid */
             tabId?: null | string;
+            /** Format: uuid */
+            targetSurfaceId?: null | string;
             value?: null | string;
         };
         ControlPartDefinition: {
@@ -14569,6 +14575,7 @@ export interface components {
         DocumentPreview: {
             /** Format: uuid */
             documentId: string;
+            overlaySurfaces?: null | components["schemas"]["OverlaySurfaceLayout"][];
             /** Format: int64 */
             revision: number | string;
             session: components["schemas"]["PreviewSession"];
@@ -14897,6 +14904,7 @@ export interface components {
             /** Format: double */
             y?: number | string;
         };
+        LayoutSizeMode: number;
         MoveNodeRequest: {
             /** Format: uuid */
             commandId: string;
@@ -15124,6 +15132,61 @@ export interface components {
             /** Format: double */
             value: number | string;
         };
+        OverlayConfiguration: {
+            /** Format: uuid */
+            anchorNodeId?: null | string;
+            backdropColor?: null | string;
+            /** Format: uuid */
+            backdropTokenId?: null | string;
+            dismissOnAnchorLeave?: boolean;
+            dismissOnEscape?: boolean;
+            /** Format: double */
+            height?: null | number | string;
+            heightMode?: components["schemas"]["LayoutSizeMode"];
+            interactive?: boolean;
+            matchAnchorWidth?: boolean;
+            /** Format: double */
+            maxHeight?: null | number | string;
+            /** Format: double */
+            maxWidth?: null | number | string;
+            /** Format: double */
+            minHeight?: number | string;
+            /** Format: double */
+            minWidth?: number | string;
+            modal?: boolean;
+            /** Format: double */
+            offsetX?: number | string;
+            /** Format: double */
+            offsetY?: number | string;
+            outsideClickPolicy?: components["schemas"]["OverlayOutsideClickPolicy"];
+            overflowStrategy?: components["schemas"]["OverlayOverflowStrategy"];
+            placement?: components["schemas"]["OverlayPlacement"];
+            placementMode?: components["schemas"]["OverlayPlacementMode"];
+            /** Format: double */
+            pointX?: null | number | string;
+            /** Format: double */
+            pointY?: null | number | string;
+            useEventPoint?: boolean;
+            /** Format: double */
+            width?: null | number | string;
+            widthMode?: components["schemas"]["LayoutSizeMode"];
+        };
+        OverlayOutsideClickPolicy: number;
+        OverlayOverflowStrategy: number;
+        OverlayPlacement: number;
+        OverlayPlacementMode: number;
+        OverlaySurfaceLayout: {
+            actualPlacement?: null | components["schemas"]["OverlayPlacement"];
+            backdropColor?: null | string;
+            bounds: components["schemas"]["LayoutRect"];
+            /** Format: uuid */
+            instanceId: null | string;
+            interactive: boolean;
+            modal: boolean;
+            requestedPlacement?: null | components["schemas"]["OverlayPlacement"];
+            /** Format: uuid */
+            screenId: string;
+        };
         PageStructure: {
             /** Format: uuid */
             id: string;
@@ -15219,6 +15282,7 @@ export interface components {
             type?: "navigate";
         };
         PreviewActionOpenOverlay: {
+            configuration?: null | components["schemas"]["OverlayConfiguration"];
             /** Format: uuid */
             screenId: string;
             /** @enum {string} */
@@ -15248,6 +15312,19 @@ export interface components {
             variantId: null | string;
         };
         PreviewEvent: number;
+        PreviewOverlayInstance: {
+            /** Format: uuid */
+            anchorNodeId: null | string;
+            configuration: null | components["schemas"]["OverlayConfiguration"];
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            parentId: null | string;
+            /** Format: uuid */
+            screenId: string;
+            /** Format: uuid */
+            triggerNodeId: string;
+        };
         PreviewPlaybackRequest: {
             /** Format: int64 */
             revision: number | string;
@@ -15280,6 +15357,8 @@ export interface components {
         };
         PreviewSession: {
             canGoBack?: boolean;
+            interactiveScreenIds?: null | string[];
+            overlayInstances?: null | components["schemas"]["PreviewOverlayInstance"][];
             overlays?: null | string[];
             redactedValueIds?: null | string[];
             selection?: components["schemas"]["PreviewSelection"];
@@ -15321,8 +15400,14 @@ export interface components {
             nodeId: string;
             /** Format: double */
             numericValue?: null | number | string;
+            /** Format: double */
+            pointX?: null | number | string;
+            /** Format: double */
+            pointY?: null | number | string;
             /** Format: uuid */
             tabId?: null | string;
+            /** Format: uuid */
+            targetSurfaceId?: null | string;
         };
         PreviewViewport: {
             /** Format: double */

@@ -1,7 +1,8 @@
+import type { components } from '../../api/schema.generated';
 export type ActionKind='navigate'|'openOverlay'|'closeOverlay'|'showVariant'|'setDemoValue'|'selectDataset'|'resetPreview';
-export interface ActionDraft {type:ActionKind|'';screenId?:string;variantId?:string|null;datasetId?:string|null;nodeId?:string;value?:string|null}
+export interface ActionDraft {type:ActionKind|'';screenId?:string;configuration?:components['schemas']['OverlayConfiguration']|null;variantId?:string|null;datasetId?:string|null;nodeId?:string;value?:string|null}
 export interface ScenarioDraft {id:string;screenId:string;nodeId:string;event:number|null;actions:ActionDraft[]}
-export const eventLabels = ['По нажатию', 'При изменении', 'При наведении', 'При уходе указателя', 'При отправке'];
+export const eventLabels = ['По нажатию', 'При изменении', 'При наведении', 'При уходе указателя', 'При отправке', 'При фокусе', 'Контекстное меню'];
 export const actionLabels:Record<ActionKind,string> = {
   navigate: 'Перейти на экран', openOverlay: 'Открыть оверлей', closeOverlay: 'Закрыть оверлей',
   showVariant: 'Переключить вариант', setDemoValue: 'Установить значение',
@@ -13,7 +14,8 @@ export const clone = <T,>(value:T):T => structuredClone(value);
 export const isActionKind=(value:string):value is ActionKind=>Object.hasOwn(actionLabels,value);
 export function actionComplete(a:ActionDraft) {
   switch (a.type) {
-    case 'navigate': case 'openOverlay': return id(a.screenId);
+    case 'navigate': return id(a.screenId);
+    case 'openOverlay': return id(a.screenId) && validOverlayConfiguration(a.configuration);
     case 'showVariant': return a.variantId === null || id(a.variantId);
     case 'selectDataset': return a.datasetId === null || id(a.datasetId);
     case 'setDemoValue': return id(a.nodeId) && (a.value === null || typeof a.value === 'string' && a.value.length <= 4096);
@@ -34,3 +36,24 @@ export function parameter(action:ActionDraft):string|null|undefined {
   return '';
 }
 
+
+export function validOverlayConfiguration(c:ActionDraft['configuration']):boolean {
+  if(c==null)return true;
+  const mode=c.placementMode??0;
+  const finite=(v:unknown)=>typeof v==='number'&&Number.isFinite(v);
+  const optional=(v:unknown)=>v==null||finite(v);
+  const size=(v:unknown,min:unknown,max:unknown)=>optional(v)&&optional(min)&&optional(max)&&
+    (v==null||Number(v)>=0)&&(min==null||Number(min)>=0)&&(max==null||Number(max)>=Number(min??0));
+  return [0,1,2,3].includes(mode)&&
+    [0,1,2,3,4,5,6,7,8,9,10,11,12].includes(c.placement??0)&&
+    [0,1,2,3].includes(c.overflowStrategy??3)&&[0,1,2].includes(c.outsideClickPolicy??0)&&
+    [0,1,2].includes(c.widthMode??0)&&[0,1,2].includes(c.heightMode??0)&&
+    size(c.width,c.minWidth,c.maxWidth)&&size(c.height,c.minHeight,c.maxHeight)&&
+    optional(c.offsetX)&&optional(c.offsetY)&&
+    (mode===3&&!c.useEventPoint?finite(c.pointX)&&finite(c.pointY):c.pointX==null&&c.pointY==null)&&(!c.useEventPoint||mode===3)&&
+    (c.anchorNodeId==null||mode===2&&id(c.anchorNodeId))&&
+    (!(c.matchAnchorWidth||c.dismissOnAnchorLeave)||mode===2)&&
+    (!(c.modal??true)||((c.interactive??true)&&c.outsideClickPolicy!==2))&&
+    (c.backdropColor==null||/^#[0-9a-f]{8}$/i.test(c.backdropColor))&&
+    (c.backdropTokenId==null||id(c.backdropTokenId)&&c.backdropColor==null);
+}

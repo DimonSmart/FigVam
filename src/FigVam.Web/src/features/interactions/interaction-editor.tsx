@@ -8,6 +8,7 @@ import { Button } from '../../ui/Button';
 import { Checkbox, TextInput } from '../../ui/Inputs';
 import type { ApiClient } from '../../api/api-client';
 import { requiredRecord, array, text } from '../../api/decode';
+import { OverlayConfigurationEditor } from './overlay-configuration-editor';
 import type { Catalog } from './interaction-catalog';
 
 export interface EditorContext {doc:string|null;screen:string|null;node:string|null;revision:number|null;token:string|null;epoch:number;editable:boolean}
@@ -36,11 +37,11 @@ function pickerLabel(type:ActionKind|''){
 }
 interface RowState {types:Choice[];options:Choice[];error:string;search:string;valueDraft:string}
 interface InteractionRowsProps {
-  actions:ActionDraft[];rows:RowState[];catalog:Catalog|null;
+  actions:ActionDraft[];rows:RowState[];catalog:Catalog|null;sourceScreenId:string;
   moveAction(index:number,direction:number):void;removeAction(index:number):void;changeType(index:number,type:string):void;
   setAction<K extends keyof ActionDraft>(index:number,key:K,value:ActionDraft[K]):void;search(index:number,value:string):void;setValue(index:number,value:string):void;
 }
-function InteractionRows({actions,rows,catalog,moveAction,removeAction,changeType,setAction,search,setValue}:InteractionRowsProps){
+function InteractionRows({actions,rows,catalog,sourceScreenId,moveAction,removeAction,changeType,setAction,search,setValue}:InteractionRowsProps){
   return <>{actions.map((action,index)=>{
       const row=rows[index];if(!row)return null;
       const label=pickerLabel(action.type);
@@ -76,6 +77,7 @@ function InteractionRows({actions,rows,catalog,moveAction,removeAction,changeTyp
               <ChoiceOptions items={options} value={value}/>
             </select></label>
           </>}
+          {action.type==='openOverlay'&&<OverlayConfigurationEditor value={action.configuration} onChange={next=>set('configuration',next)} anchors={catalog?.nodes.filter(n=>n.screenId===sourceScreenId)??[]} colorTokens={catalog?.colorTokens??[]} />}
           {action.type==='setDemoValue'&&<>
             <label className="ui-checkbox-row"><span>Значение null</span><Checkbox aria-label="Значение null" checked={action.value===null}
               onChange={event=>set('value',event.currentTarget.checked?null:row.valueDraft)}/></label>
@@ -168,7 +170,7 @@ export function createInteractionEditor({ model, element, request, current, cata
     const actions=draft.scenario.actions;
     if(reset)rows=actions.map(action=>({types:[],options:[],error:'',search:'',valueDraft:action.value??''}));
     const props:InteractionRowsProps={
-      actions:actions.map(action=>({...action})),rows:rows.map(row=>({...row})),catalog:catalog(),
+      actions:actions.map(action=>({...action})),rows:rows.map(row=>({...row})),catalog:catalog(),sourceScreenId:draft.scenario.screenId,
       moveAction:(index,direction)=>{const destination=index+direction,from=actions[index],dest=actions[destination];if(!dest||!from)return;actions[index]=dest;actions[destination]=from;renderRows(destination);changed(true);},
       removeAction:index=>{actions.splice(index,1);renderRows(Math.min(index,actions.length-1));changed(true);},
       changeType:(index,type)=>{actions[index]=emptyAction(type);renderRows(index);changed(true);},
@@ -264,6 +266,8 @@ export function createInteractionEditor({ model, element, request, current, cata
         if (!prefixValid) error = 'Сначала исправьте предыдущее действие.';
         else if (!ctx.potentialActions.includes(action.type)) error = action.type ? 'Действие не поддерживается профилем.' : 'Выберите действие.';
         else if (!actionComplete(action)) error = 'Заполните параметры действия.';
+        else if (action.type==='openOverlay' && action.configuration?.useEventPoint && d.scenario.event!==6) error='Координаты события доступны только для ContextMenu.';
+        else if (action.type==='openOverlay' && action.configuration?.backdropTokenId && !objects.colorTokens?.some(t=>t.id===action.configuration?.backdropTokenId)) error='Цветовой токен недоступен.';
         else if (pickerLabel(action.type) && !options.some(o => o.id === parameter(action))) error = 'Цель недоступна в текущем контексте.';
         else {
           const checked = await capabilities(d, d.scenario.actions.slice(0, i), exact(action, ctx, objects, d));

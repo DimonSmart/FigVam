@@ -13,7 +13,8 @@ namespace FigVam.Server.Mcp;
 
 [McpServerToolType]
 public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructureQueries queries,
-    IDocumentTokenQueries tokens, IDocumentScenarioQueries scenarios, IDocumentComponentQueries components)
+    IDocumentTokenQueries tokens, IDocumentScenarioQueries scenarios, IDocumentComponentQueries components,
+    PreviewSessionStore sessions)
 {
     private McpDocumentGrant Grant => (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
     private DocumentActor Actor => new(Grant.UserId);
@@ -201,14 +202,69 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         return Result(r.Code, r.Response);
     }
 
-    [McpServerTool(Name = "get_screen_layout"), Description("Read computed bounds, projected functional parts and diagnostics for Light (default) or Dark. preview=true or runtime overrides use the full Preview projection. partStates addresses transient states by nodeId, optional role for Button (ClickSurface), and tabId for Header; raw state-key maps remain supported.")]
+    [McpServerTool(Name = "get_screen_layout"), Description("Read computed bounds, projected functional parts and diagnostics for Light (default) or Dark. preview=true or runtime overrides use the full Preview projection. To read a live Preview stack, pass previewSessionId and previewSessionVersion from simulate_preview; omit previewSurfaceId for the base screen or pass an overlay instance ID for that surface. The session theme and viewport are authoritative. The response includes all overlaySurfaces and overlayInstances. partStates addresses transient states by nodeId, optional role for Button (ClickSurface), and tabId for Header; raw state-key maps remain supported.")]
     public async Task<CallToolResult> GetScreenLayout(Guid screenId, int offset = 0, int limit = 50, long? revision = null, string theme = "Light", Dictionary<Guid, double>? numericValues = null,
         Dictionary<Guid, ControlVisualState>? controlPartStates = null, CancellationToken ct = default,
         Dictionary<Guid, Guid?>? tabSelections = null, Dictionary<Guid, ControlVisualState>? tabHeaderStates = null,
-        IReadOnlyList<ControlPartStateOverride>? partStates = null, bool preview = false)
+        IReadOnlyList<ControlPartStateOverride>? partStates = null, bool preview = false,
+        Guid? previewSessionId = null, long? previewSessionVersion = null, Guid? previewSurfaceId = null)
     {
         if (theme is not ("Light" or "Dark")) return Result("INVALID_THEME", null, "Theme must be Light or Dark.");
         if (ValidatePartStates(partStates) is { } invalid) return invalid;
+        var hasSession = previewSessionId is not null;
+        if (hasSession != (previewSessionVersion is not null) ||
+            !hasSession && previewSurfaceId is not null ||
+            previewSessionId == Guid.Empty || previewSessionVersion is < 0 || previewSurfaceId == Guid.Empty)
+            return Result("INVALID_PREVIEW_SESSION", null);
+        if (hasSession)
+        {
+            if (preview || numericValues is not null || controlPartStates is not null ||
+                tabSelections is not null || tabHeaderStates is not null || partStates is not null)
+                return Result("PREVIEW_SESSION_OVERRIDE_CONFLICT", null,
+                    "A live Preview session already contains its runtime values and part states.");
+            var stored = await sessions.GetAsync(Grant.DocumentId, previewSessionId!.Value,
+                new(Actor, Grant.PreviewScope), ct);
+            if (stored.State is not { } snapshot) return Result(stored.Code, null);
+            if (snapshot.Version != previewSessionVersion)
+                return Result("PREVIEW_SESSION_VERSION_CONFLICT", null, $"The current Preview session version is {snapshot.Version}.");
+            var previewState = snapshot.Preview;
+            if (revision is long requestedRevision && requestedRevision != previewState.Revision)
+                return Result("PREVIEW_SESSION_REVISION_CONFLICT", null, $"The Preview session is pinned to revision {previewState.Revision}.");
+            var surfaces = previewState.OverlaySurfaces;
+            var surface = surfaces.FirstOrDefault(s => s.ScreenId == screenId && s.InstanceId == previewSurfaceId);
+            if (surface is null) return Result("PREVIEW_SURFACE_NOT_FOUND", null);
+            var session = previewState.Session;
+            var variantId = surface.InstanceId is null ? session.Selection.VariantId : null;
+            var sessionTabSelections = session.TabSelections().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
+            var sessionNumericValues = session.NumericValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
+            var sessionToggleValues = session.ToggleValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
+            var sessionTextValues = session.TextInputValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
+            var partStatesForSurface = snapshot.PartStates.Where(p => session.IsNodeOnScreen(screenId, p.NodeId)).ToArray();
+            var layout = await queries.ReadScreenLayoutAsync(Grant.DocumentId,
+                new(screenId, previewState.Revision, offset, limit,
+                    Viewport: new(surface.Bounds.Width, surface.Bounds.Height),
+                    VariantId: variantId, DatasetId: session.Selection.DatasetId, Theme: session.Selection.Theme)
+                {
+                    SplitRatios = session.SplitRatiosFor(screenId, variantId),
+                    TabSelections = sessionTabSelections,
+                    NumericValues = sessionNumericValues,
+                    ToggleValues = sessionToggleValues,
+                    TextValues = sessionTextValues,
+                    SemanticPartStates = partStatesForSurface
+                }, Actor, ct);
+            if (layout.StateDiagnostic is { } stateDiagnostic) return StateError(stateDiagnostic);
+            if (layout.Response is null) return Result(layout.Code, null);
+            var runtimeResponse = JsonSerializer.SerializeToNode(layout.Response, ResponseOptions)!.AsObject();
+            runtimeResponse["theme"] = session.Selection.Theme.ToString();
+            runtimeResponse["previewSessionId"] = JsonValue.Create(snapshot.SessionId);
+            runtimeResponse["previewSessionVersion"] = JsonValue.Create(snapshot.Version);
+            runtimeResponse["previewSurfaceId"] = previewSurfaceId is Guid id ? JsonValue.Create(id) : null;
+            runtimeResponse["previewSurfaceBounds"] = JsonSerializer.SerializeToNode(surface.Bounds, ResponseOptions);
+            runtimeResponse["overlaySurfaces"] = JsonSerializer.SerializeToNode(surfaces, ResponseOptions);
+            runtimeResponse["overlayInstances"] = JsonSerializer.SerializeToNode(session.OverlayInstances, ResponseOptions);
+            runtimeResponse["interactiveScreenIds"] = JsonSerializer.SerializeToNode(session.InteractiveScreenIds, ResponseOptions);
+            return Result(layout.Code, runtimeResponse);
+        }
         ScreenDimensions? viewport = null;
         if (preview || numericValues is not null || controlPartStates is not null || tabSelections is not null || tabHeaderStates is not null || partStates is not null)
         {

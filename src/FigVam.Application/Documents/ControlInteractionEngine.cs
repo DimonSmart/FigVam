@@ -4,7 +4,7 @@ using FigVam.Domain.Preview;
 
 namespace FigVam.Application.Documents;
 
-public sealed record ControlInteraction(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null, bool HasValue = false);
+public sealed record ControlInteraction(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null, bool HasValue = false, double? PointX = null, double? PointY = null, Guid? TargetSurfaceId = null);
 
 public sealed record ControlInteractionResult(PreviewSession Session, IReadOnlyList<ControlPartStateOverride> PartStates,
     string? Role, Guid? TabId, IReadOnlyList<PreviewScenario> Scenarios);
@@ -13,7 +13,7 @@ public sealed record ControlInteractionResult(PreviewSession Session, IReadOnlyL
 // Transient overrides are copied before execution so rejected actions cannot publish partial state.
 public static class ControlInteractionEngine
 {
-    public static IReadOnlyList<string> SupportedEvents { get; } = Array.AsReadOnly(new[] { "Click", "Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState", "ScenarioHover", "Leave", "Split" });
+    public static IReadOnlyList<string> SupportedEvents { get; } = Array.AsReadOnly(new[] { "Click", "Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState", "ScenarioHover", "Leave", "Focus", "ContextMenu", "Split", "Escape", "OutsideClick", "BackdropClick", "CloseOverlay" });
     public static ControlInteractionResult Execute(DocumentPreview preview, ControlInteraction interaction,
         IReadOnlyList<ControlPartStateOverride>? states = null)
         => ExecuteCore(preview, interaction, states, null);
@@ -21,17 +21,64 @@ public static class ControlInteractionEngine
     // The historical Replay wire contract distinguishes scenario Hover from visual Hover.
     public static ControlInteractionResult ExecuteReplay(DocumentPreview preview, PreviewTrigger trigger,
         IReadOnlyList<ControlPartStateOverride>? states = null)
-        => ExecuteCore(preview, new(trigger.NodeId, trigger.Event.ToString(), TabId: trigger.TabId), states, trigger);
+        => ExecuteCore(preview, new(trigger.NodeId, trigger.Event.ToString(), TabId: trigger.TabId, PointX: trigger.PointX, PointY: trigger.PointY), states, trigger);
 
     private static ControlInteractionResult ExecuteCore(DocumentPreview preview, ControlInteraction interaction,
-        IReadOnlyList<ControlPartStateOverride>? states, PreviewTrigger? legacy)
+        IReadOnlyList<ControlPartStateOverride>? states, PreviewTrigger? legacy, bool routeOutsideClick = true)
     {
         if (legacy is null && !SupportedEvents.Contains(interaction.Event))
             throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "The requested event is not supported.");
+        if ((interaction.PointX is not null || interaction.PointY is not null) &&
+            (interaction.Event != "ContextMenu" || interaction.PointX is not double x || !double.IsFinite(x) || interaction.PointY is not double y || !double.IsFinite(y)))
+            throw new PreviewInteractionException("INVALID_PREVIEW_POINT", "ContextMenu requires a finite coordinate pair.");
         var session = preview.Session;
+        if (interaction.TargetSurfaceId is not null &&
+            interaction.Event is ("Escape" or "BackdropClick" or "CloseOverlay"))
+            throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "TargetSurfaceId is not valid for global overlay events.");
+        if (interaction.TargetSurfaceId is Guid targetSurfaceId)
+        {
+            if (!session.IsKnownSurface(targetSurfaceId))
+                throw new PreviewInteractionException("INVALID_OVERLAY_INSTANCE", "The target surface is not part of this Preview session.");
+            if (interaction.NodeId != Guid.Empty && !session.IsNodeOnSurface(targetSurfaceId, interaction.NodeId))
+                throw new PreviewInteractionException("INVALID_PREVIEW_TARGET", "The target node does not belong to the supplied surface.");
+            if (interaction.Event is not ("OutsideClick" or "Leave") && !session.IsInteractiveSurface(targetSurfaceId))
+                throw new PreviewInteractionException("INACTIVE_PREVIEW_SURFACE", "The target surface is not interactive.");
+        }
         var before = session.Selection;
         var hasValue = interaction.HasValue || interaction.Value is not null;
         var partStates = (states ?? []).ToDictionary(s => (s.NodeId, s.Role, s.TabId));
+        if (legacy is null && interaction.Event is "Escape" or "OutsideClick" or "BackdropClick" or "CloseOverlay")
+        {
+            if (interaction.Role is not null || interaction.TabId is not null || hasValue)
+                throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Overlay events do not accept a role, tab or value.");
+            if (interaction.Event is "Escape" or "BackdropClick" && interaction.NodeId != Guid.Empty)
+                throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Escape and BackdropClick require an empty node ID.");
+            PreviewSession updated;
+            if (interaction.Event == "Escape")
+                updated = session.DismissOverlayOnEscape();
+            else if (interaction.Event == "CloseOverlay")
+                updated = interaction.NodeId == Guid.Empty
+                    ? session.OverlayInstances.LastOrDefault() is { } top ? session.CloseOverlayInstance(top.Id) : session
+                    : session.CloseOverlayInstance(interaction.NodeId);
+            else
+            {
+                var target = interaction.NodeId == Guid.Empty ? (Guid?)null : interaction.NodeId;
+                var result = session.DismissOverlayOnOutsideClick(target, interaction.TargetSurfaceId);
+                updated = result.Session;
+                if (result.PassThrough && target is Guid nodeId)
+                    return ExecuteCore(preview with { Session = updated }, new(nodeId, "Click", TargetSurfaceId: interaction.TargetSurfaceId), [], null, false);
+            }
+            return new(updated, ReferenceEquals(updated, session) ? partStates.Values.ToArray() : [], null, null, []);
+        }
+        if (legacy is null && routeOutsideClick && interaction.Event == "Click" &&
+            session.IsInteractiveNode(interaction.NodeId))
+        {
+            var dismissed = session.DismissOverlayOnOutsideClick(interaction.NodeId, interaction.TargetSurfaceId);
+            if (!ReferenceEquals(dismissed.Session, session))
+                return dismissed.PassThrough
+                    ? ExecuteCore(preview with { Session = dismissed.Session }, interaction, [], null, false)
+                    : new(dismissed.Session, [], null, null, []);
+        }
         var projection = preview.Data.ProjectRuntime(session, partStates.Values.ToArray());
         var next = session;
         IReadOnlyList<PreviewScenario> scenarios = [];
@@ -43,7 +90,7 @@ public static class ControlInteractionEngine
             if (trigger.NumericValue is { } number)
                 next = next.WithNumericInput(trigger.NodeId, number);
             scenarios = next.MatchingScenarios(trigger.NodeId, trigger.Event);
-            next = trigger.TabId is Guid tabId ? next.SelectTab(trigger.NodeId, tabId) : next.Trigger(trigger.NodeId, trigger.Event);
+            next = trigger.TabId is Guid tabId ? next.SelectTab(trigger.NodeId, tabId, trigger.TargetSurfaceId) : next.Trigger(trigger.NodeId, trigger.Event, trigger.PointX, trigger.PointY, trigger.TargetSurfaceId);
             if (trigger.TabId is not null && ReferenceEquals(next, session)) scenarios = [];
         }
         else if (interaction.Event == "Split")
@@ -70,12 +117,19 @@ public static class ControlInteractionEngine
         {
             var owner = projection.RequireControl(interaction.NodeId);
             var kind = owner.RangeOwner?.Kind ?? (owner.TextInputOwner is not null ? "TextInput" : owner.ToggleOwner?.Kind ?? (owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind));
-            if (interaction.Event is not ("Click" or "Change" or "Submit" or "ScenarioHover" or "Leave"))
+            if (interaction.Event is not ("Click" or "Change" or "Submit" or "ScenarioHover" or "Leave" or "Focus" or "ContextMenu"))
                 throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "The requested event is not supported.");
             var @event = interaction.Event == "ScenarioHover" ? PreviewEvent.Hover : Enum.Parse<PreviewEvent>(interaction.Event);
             if (kind == "ProgressBar")
                 throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "ProgressBar has no user interaction.");
-            if (kind == "Slider" && (interaction.Role is not null || @event == PreviewEvent.Change && hasValue))
+            if (@event is PreviewEvent.Hover or PreviewEvent.Leave or PreviewEvent.Focus or PreviewEvent.ContextMenu)
+            {
+                if (interaction.Role is not null || interaction.TabId is not null || hasValue || !preview.Data.Profile.SupportsPreviewEvent(kind, @event))
+                    throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Scenario event requires an available node and no role or value.");
+                scenarios = session.MatchingScenarios(interaction.NodeId, @event);
+                next = session.Trigger(interaction.NodeId, @event, interaction.PointX, interaction.PointY, interaction.TargetSurfaceId);
+            }
+            else if (kind == "Slider" && (interaction.Role is not null || @event == PreviewEvent.Change && hasValue))
             {
                 if (interaction.Role is not (null or "SliderSurface") || @event != PreviewEvent.Change || !hasValue || interaction.Value is null)
                     throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "SliderSurface accepts Change with a value.");
@@ -88,7 +142,7 @@ public static class ControlInteractionEngine
                 {
                     next = session.WithNumericInput(interaction.NodeId, proposed.Value);
                     scenarios = next.MatchingScenarios(interaction.NodeId, PreviewEvent.Change);
-                    next = next.Trigger(interaction.NodeId, PreviewEvent.Change);
+                    next = next.Trigger(interaction.NodeId, PreviewEvent.Change, sourceSurfaceId: interaction.TargetSurfaceId);
                 }
             }
             else if (kind == "TextInput" && (interaction.Role is not null || @event is PreviewEvent.Change or PreviewEvent.Submit))
@@ -114,7 +168,7 @@ public static class ControlInteractionEngine
                 if (@event == PreviewEvent.Submit || !hasValue || value != current)
                 {
                     scenarios = next.MatchingScenarios(interaction.NodeId, @event);
-                    next = next.Trigger(interaction.NodeId, @event);
+                    next = next.Trigger(interaction.NodeId, @event, sourceSurfaceId: interaction.TargetSurfaceId);
                 }
             }
             else if (kind is "Checkbox" or "RadioButton" or "Switch" &&
@@ -137,7 +191,7 @@ public static class ControlInteractionEngine
                 {
                     next = session.WithInput(interaction.NodeId, value);
                     scenarios = next.MatchingScenarios(interaction.NodeId, PreviewEvent.Change);
-                    next = next.Trigger(interaction.NodeId, PreviewEvent.Change);
+                    next = next.Trigger(interaction.NodeId, PreviewEvent.Change, sourceSurfaceId: interaction.TargetSurfaceId);
                 }
             }
             else if (interaction.Role is { } role)
@@ -148,7 +202,7 @@ public static class ControlInteractionEngine
                     if (@event != PreviewEvent.Click || hasValue)
                         throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "ClickSurface accepts Click without a value.");
                     scenarios = next.MatchingScenarios(interaction.NodeId, @event);
-                    next = next.Trigger(interaction.NodeId, @event);
+                    next = next.Trigger(interaction.NodeId, @event, sourceSurfaceId: interaction.TargetSurfaceId);
                 }
                 else if (part.NumericPart is { } numeric)
                 {
@@ -170,14 +224,14 @@ public static class ControlInteractionEngine
                             next = SetNumericInput(next, interaction.NodeId, value);
                     }
                     scenarios = next.MatchingScenarios(interaction.NodeId, @event);
-                    next = next.Trigger(interaction.NodeId, @event);
+                    next = next.Trigger(interaction.NodeId, @event, sourceSurfaceId: interaction.TargetSurfaceId);
                 }
                 else if (part.TabHeader is { } header)
                 {
                     if (@event != PreviewEvent.Click || hasValue)
                         throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Header accepts Click without a value.");
                     scenarios = session.MatchingScenarios(interaction.NodeId, PreviewEvent.Change);
-                    next = session.SelectTab(interaction.NodeId, header.TabId);
+                    next = session.SelectTab(interaction.NodeId, header.TabId, interaction.TargetSurfaceId);
                     if (ReferenceEquals(next, session)) scenarios = [];
                 }
             }
@@ -191,7 +245,7 @@ public static class ControlInteractionEngine
                         throw new PreviewInteractionException("TAB_ID_REQUIRED", "Tab Change requires a tab ID.");
                     projection.RequireLegacyAction(interaction.NodeId, @event, tabId);
                     scenarios = session.MatchingScenarios(interaction.NodeId, @event);
-                    next = session.SelectTab(interaction.NodeId, tabId);
+                    next = session.SelectTab(interaction.NodeId, tabId, interaction.TargetSurfaceId);
                     if (ReferenceEquals(next, session)) scenarios = [];
                 }
                 else
@@ -205,12 +259,13 @@ public static class ControlInteractionEngine
                             : next.WithInput(interaction.NodeId, interaction.Value);
                     }
                     scenarios = next.MatchingScenarios(interaction.NodeId, @event);
-                    next = next.Trigger(interaction.NodeId, @event);
+                    next = next.Trigger(interaction.NodeId, @event, sourceSurfaceId: interaction.TargetSurfaceId);
                 }
             }
         }
+        next = preview.Data.NormalizeSurfaces(next);
         if (next.Overlays.Count > 32) throw new PreviewInteractionException("PREVIEW_OVERLAY_LIMIT", "Preview overlay limit exceeded.");
-        if (next.Selection != before || !next.Overlays.SequenceEqual(session.Overlays) ||
+        if (next.Selection != before || !next.OverlayInstances.SequenceEqual(session.OverlayInstances) ||
             scenarios.SelectMany(s => s.Actions).Any(a => a is ResetPreview))
             partStates.Clear();
         if (!ReferenceEquals(next, session) && partStates.Count > 0)
