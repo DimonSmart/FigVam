@@ -257,6 +257,7 @@ public static class ControlTemplateContracts
             "Change" when role is "InputEditor" or "HexEditor" => new(action, "required-text"),
             "Click" when role is "OptionItem" => new(action, "required-option-id"),
             "Click" when role is "CalendarDay" => new(action, "required-iso-date"),
+            "Click" when role == "TimeOption" => new(action, "required-local-time"),
             "Click" when role == "HourOption" => new(action, "required-hour"),
             "Click" when role == "MinuteOption" => new(action, "required-minute"),
             "Click" when role is "PresetSwatch" => new(action, "required-color"),
