@@ -682,6 +682,11 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
           ' rgba(' + [rgba.red, rgba.green, rgba.blue, rgba.alpha / 255].join(', ') + ')';
       }
     }
+    if (node.disclosureVisualPart?.role === 'PreviewSwatch') {
+      const owner = wrapper.closest('[data-disclosure-owner="true"]') as HTMLElement | null;
+      const color = owner?.dataset.draftColor;
+      if (color && /^#[0-9a-f]{6,8}$/i.test(color)) surface.style.backgroundColor = color.slice(0, 7);
+    }
     if (node.kind !== 'Group') { wrapper.append(surface); for (const item of support) wrapper.append(item); }
     else {
       wrapper.dataset.group = '';
