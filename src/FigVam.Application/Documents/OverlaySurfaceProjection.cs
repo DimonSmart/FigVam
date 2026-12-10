@@ -13,6 +13,7 @@ public sealed record OverlaySurfaceLayout(Guid? InstanceId, Guid ScreenId, Layou
     public Guid? OwnerNodeId { get; init; }
     public string? PopupRole { get; init; }
     public string? DynamicRole { get; init; }
+    public Guid? ContentRootNodeId { get; init; }
     public IReadOnlyList<PreviewDynamicPart> DynamicParts { get; init; } = [];
 }
 
@@ -127,6 +128,7 @@ internal static class OverlaySurfaceProjection
                 OwnerNodeId = instance.ControlPopup?.OwnerNodeId,
                 PopupRole = instance.ControlPopup?.PopupRole,
                 DynamicRole = instance.ControlPopup?.DynamicRole,
+                ContentRootNodeId = instance.ControlPopup?.ContentRootNodeId,
                 DynamicParts = instance.ControlPopup?.DynamicParts ?? []
             });
         }
