@@ -846,10 +846,10 @@ public static class ControlInteractionEngine
             if (enabled.Length == 0) return new(session, [], role);
             if (role == "TimeOption")
             {
-                var index = Array.FindIndex(enabled, item => item.Key == state.ActiveKey);
+                var optionIndex = Array.FindIndex(enabled, item => item.Key == state.ActiveKey);
                 if (key is "ArrowDown" or "ArrowUp")
                 {
-                    var targetIndex = Math.Clamp(index + (key == "ArrowDown" ? 1 : -1), 0, enabled.Length - 1);
+                    var targetIndex = Math.Clamp(optionIndex + (key == "ArrowDown" ? 1 : -1), 0, enabled.Length - 1);
                     return new(open(session, state with { ActiveKey = enabled[targetIndex].Key }), [], role);
                 }
                 if (key == "Enter" && state.ActiveKey is { } active)
