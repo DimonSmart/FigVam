@@ -7,7 +7,14 @@ namespace FigVam.Application.Documents;
 
 public sealed record OverlaySurfaceLayout(Guid? InstanceId, Guid ScreenId, LayoutRect Bounds, bool Interactive,
     bool Modal, OverlayPlacement? RequestedPlacement = null, OverlayPlacement? ActualPlacement = null,
-    string? BackdropColor = null);
+    string? BackdropColor = null)
+{
+    public string ContentSource { get; init; } = "Screen";
+    public Guid? OwnerNodeId { get; init; }
+    public string? PopupRole { get; init; }
+    public string? DynamicRole { get; init; }
+    public IReadOnlyList<PreviewDynamicPart> DynamicParts { get; init; } = [];
+}
 
 internal sealed record OverlayLayoutProjection(IReadOnlyList<OverlaySurfaceLayout> Surfaces,
     IReadOnlyList<Guid> MissingAnchorInstances);
@@ -114,7 +121,14 @@ internal static class OverlaySurfaceProjection
             var position = OverlayPlacementEngine.Calculate(viewport, new(width, height), configuration.PlacementMode,
                 configuration.Placement, configuration.OverflowStrategy, anchor, configuration.OffsetX, configuration.OffsetY);
             surfaces.Add(new(instance.Id, instance.ScreenId, position.Bounds, interactive, configuration.Modal,
-                position.RequestedPlacement, position.ActualPlacement, ResolveBackdrop(configuration)));
+                position.RequestedPlacement, position.ActualPlacement, ResolveBackdrop(configuration))
+            {
+                ContentSource = instance.ControlPopup is null ? "Screen" : "ControlTemplatePart",
+                OwnerNodeId = instance.ControlPopup?.OwnerNodeId,
+                PopupRole = instance.ControlPopup?.PopupRole,
+                DynamicRole = instance.ControlPopup?.DynamicRole,
+                DynamicParts = instance.ControlPopup?.DynamicParts ?? []
+            });
         }
         string? ResolveBackdrop(OverlayConfiguration configuration)
         {
