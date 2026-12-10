@@ -440,7 +440,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
               event.preventDefault();
               if(part.kind==='ComboBox'||part.kind==='DatePicker'||part.kind==='TimePicker')send(4,input.value);
               else send(7,event.key);
-            } else if(['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End','PageUp','PageDown','Escape','Tab','Space'].includes(event.key))send(7,event.key);
+            } else if(['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End','PageUp','PageDown','Escape','Tab'].includes(event.key))send(7,event.key);
           });
         } else input.readOnly=true;
         surface=input;
