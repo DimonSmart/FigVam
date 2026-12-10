@@ -100,8 +100,8 @@ public static class ControlTemplateContracts
             Visual("SupportingText"), new("ClearButton", 0, 1, [])],
         new Dictionary<string, ComponentParameterType>(StringComparer.Ordinal)
         {
-            ["Value"] = ComponentParameterType.Text, ["Placeholder"] = ComponentParameterType.Text,
-            ["HasValue"] = ComponentParameterType.Bool, ["Enabled"] = ComponentParameterType.Bool,
+            ["Value"] = ComponentParameterType.Text, ["DisplayValue"] = ComponentParameterType.Text,
+            ["Placeholder"] = ComponentParameterType.Text, ["HasValue"] = ComponentParameterType.Bool, ["Enabled"] = ComponentParameterType.Bool,
             ["Invalid"] = ComponentParameterType.Bool, ["Multiline"] = ComponentParameterType.Bool,
             ["IsPassword"] = ComponentParameterType.Bool
         }, CommonStates | ControlVisualState.Invalid | ControlVisualState.HasValue)
