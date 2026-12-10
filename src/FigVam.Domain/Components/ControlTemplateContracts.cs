@@ -8,6 +8,7 @@ public sealed record ControlPartDefinition(string Name, int MinimumCount, int Ma
 {
     public bool IsFunctional { get; init; } = true;
     public bool SupportsPartTemplate { get; init; } = true;
+    public bool IsDynamic { get; init; }
 }
 
 public sealed record ControlContentSlotDefinition(string Name, int MinimumCount, int MaximumCount);
@@ -147,8 +148,88 @@ public static class ControlTemplateContracts
     };
     public static bool IsRange(string kind) => kind is "Slider" or "ProgressBar";
 
-    public static IReadOnlyList<ControlTemplateContract> FullControls { get; } = [NumericInput, Button, Checkbox, RadioButton, Switch, TextInput, Slider, ProgressBar];
-    public static IReadOnlyList<ControlTemplateContract> All { get; } = [NumericInput, TabHeader, Button, Checkbox, RadioButton, Switch, TextInput, Slider, ProgressBar];
+    private static ControlPartDefinition Dynamic(string role) => new(role, 0, 1, []) { IsDynamic = true };
+    private static ControlPartDefinition DynamicVisual(string role) => new(role, 0, 1, [])
+        { IsFunctional = false, IsDynamic = true };
+
+    private static ControlTemplateContract Disclosure(string kind, IReadOnlyList<ControlPartDefinition> parts,
+        IReadOnlyDictionary<string, ComponentParameterType> context, string primaryRole) =>
+        new(kind, parts, context, CommonStates | ControlVisualState.Selected | ControlVisualState.Invalid |
+            ControlVisualState.HasValue | ControlVisualState.Expanded | ControlVisualState.Active |
+            ControlVisualState.Today | ControlVisualState.AdjacentMonth)
+        { PrimaryVisualRole = primaryRole };
+
+    private static Dictionary<string, ComponentParameterType> DisclosureContext() =>
+        new(StringComparer.Ordinal)
+        {
+            ["Value"] = ComponentParameterType.Text, ["Placeholder"] = ComponentParameterType.Text,
+            ["HasValue"] = ComponentParameterType.Bool, ["Enabled"] = ComponentParameterType.Bool,
+            ["Invalid"] = ComponentParameterType.Bool, ["Expanded"] = ComponentParameterType.Bool,
+            ["ActiveKey"] = ComponentParameterType.Text
+        };
+
+    public static ControlTemplateContract Select { get; } = Disclosure("Select",
+        [new("Trigger", 1, 1, []), Dynamic("OptionItem"), new("ClearButton", 0, 1, []),
+         Visual("Value"), Visual("Placeholder"), Visual("Chevron"), Visual("Popup"),
+         Visual("SelectedIndicator"), Visual("EmptyState")],
+        new Dictionary<string, ComponentParameterType>(DisclosureContext(), StringComparer.Ordinal)
+        {
+            ["AllowEmpty"] = ComponentParameterType.Bool, ["OptionCount"] = ComponentParameterType.Number,
+            ["SelectedLabel"] = ComponentParameterType.Text
+        }, "Trigger");
+
+    public static ControlTemplateContract ComboBox { get; } = Disclosure("ComboBox",
+        [new("InputEditor", 1, 1, ["TextInput"]), Dynamic("OptionItem"), new("ClearButton", 0, 1, []),
+         Visual("Popup"), Visual("NoResults"), Visual("SelectedIndicator"), Visual("Value"), Visual("Placeholder")],
+        new Dictionary<string, ComponentParameterType>(DisclosureContext(), StringComparer.Ordinal)
+        {
+            ["Query"] = ComponentParameterType.Text, ["AllowCustom"] = ComponentParameterType.Bool,
+            ["HasResults"] = ComponentParameterType.Bool, ["ResultCount"] = ComponentParameterType.Number
+        }, "InputEditor");
+
+    public static ControlTemplateContract DatePicker { get; } = Disclosure("DatePicker",
+        [new("InputEditor", 1, 1, ["TextInput"]), new("PreviousMonth", 1, 1, []),
+         new("NextMonth", 1, 1, []), Dynamic("CalendarDay"), new("TodayAction", 1, 1, []),
+         new("ClearButton", 0, 1, []), Visual("CalendarPopup"), Visual("MonthLabel"),
+         DynamicVisual("WeekdayHeader"), Visual("SelectedIndicator")],
+        new Dictionary<string, ComponentParameterType>(DisclosureContext(), StringComparer.Ordinal)
+        {
+            ["MinimumDate"] = ComponentParameterType.Text, ["MaximumDate"] = ComponentParameterType.Text,
+            ["WeekStartsOn"] = ComponentParameterType.Enum, ["Month"] = ComponentParameterType.Number,
+            ["Year"] = ComponentParameterType.Number, ["Today"] = ComponentParameterType.Text,
+            ["SelectedDate"] = ComponentParameterType.Text, ["ActiveDate"] = ComponentParameterType.Text
+        }, "InputEditor");
+
+    public static ControlTemplateContract TimePicker { get; } = Disclosure("TimePicker",
+        [new("InputEditor", 1, 1, ["TextInput"]), Dynamic("TimeOption"), new("ClearButton", 0, 1, []),
+         Visual("Popup"), Visual("HourColumn"), Visual("MinuteColumn"), Visual("SelectedIndicator")],
+        new Dictionary<string, ComponentParameterType>(DisclosureContext(), StringComparer.Ordinal)
+        {
+            ["MinimumTime"] = ComponentParameterType.Text, ["MaximumTime"] = ComponentParameterType.Text,
+            ["MinuteStep"] = ComponentParameterType.Number, ["HourCycle"] = ComponentParameterType.Enum,
+            ["Hour"] = ComponentParameterType.Number, ["Minute"] = ComponentParameterType.Number,
+            ["DraftTime"] = ComponentParameterType.Text
+        }, "InputEditor");
+
+    public static ControlTemplateContract ColorPicker { get; } = Disclosure("ColorPicker",
+        [new("Trigger", 1, 1, []), new("ColorField", 1, 1, []), new("HueSlider", 1, 1, []),
+         new("AlphaSlider", 0, 1, []), new("HexEditor", 1, 1, ["TextInput"]),
+         Dynamic("PresetSwatch"), new("Apply", 1, 1, []), new("Cancel", 1, 1, []),
+         Visual("Popup"), Visual("PreviewSwatch"), Visual("HueTrack"), Visual("AlphaTrack"),
+         Visual("SelectedIndicator")],
+        new Dictionary<string, ComponentParameterType>(DisclosureContext(), StringComparer.Ordinal)
+        {
+            ["ShowAlpha"] = ComponentParameterType.Bool, ["DraftColor"] = ComponentParameterType.Text,
+            ["Hue"] = ComponentParameterType.Number, ["Alpha"] = ComponentParameterType.Number,
+            ["SwatchCount"] = ComponentParameterType.Number
+        }, "Trigger");
+
+    public static bool IsDisclosure(string kind) =>
+        kind is "Select" or "ComboBox" or "DatePicker" or "TimePicker" or "ColorPicker";
+
+
+    public static IReadOnlyList<ControlTemplateContract> FullControls { get; } = [NumericInput, Button, Checkbox, RadioButton, Switch, TextInput, Slider, ProgressBar, Select, ComboBox, DatePicker, TimePicker, ColorPicker];
+    public static IReadOnlyList<ControlTemplateContract> All { get; } = [NumericInput, TabHeader, Button, Checkbox, RadioButton, Switch, TextInput, Slider, ProgressBar, Select, ComboBox, DatePicker, TimePicker, ColorPicker];
 
     public static string[] ActionsForRole(ControlTemplateContract contract, string role)
     {
@@ -165,8 +246,12 @@ public static class ControlTemplateContracts
             "Change" when contract.ControlKind == "Checkbox" =>
                 new(action, "required-checkbox-value", false, ["true", "false", "indeterminate (when AllowIndeterminate)"]),
             "Change" when IsToggle(contract.ControlKind) => new(action, "required-boolean", false, ["true", "false"]),
-            "Change" when role is "ValueEditor" or "SliderSurface" => new(action, "required-number"),
-            "Change" when role == "InputEditor" => new(action, "required-text"),
+            "Change" when role is "ValueEditor" or "SliderSurface" or "ColorField" or "HueSlider" or "AlphaSlider" => new(action, "required-number"),
+            "Change" when role is "InputEditor" or "HexEditor" => new(action, "required-text"),
+            "Click" when role is "OptionItem" => new(action, "required-option-id"),
+            "Click" when role is "CalendarDay" => new(action, "required-iso-date"),
+            "Click" when role is "TimeOption" => new(action, "required-local-time"),
+            "Click" when role is "PresetSwatch" => new(action, "required-color"),
             "Submit" when role == "InputEditor" => new(action, "optional-text"),
             "Submit" when role == "ValueEditor" => new(action, "optional-number"),
             _ => new(action, "none", role == "Header")
@@ -175,7 +260,8 @@ public static class ControlTemplateContracts
     public static string[] ActionsForRole(string role)
     {
         if (!All.Any(contract => contract.Parts.Any(part => part.Name == role && part.IsFunctional))) return [];
-        if (role == "SliderSurface") return ["Change", "Hover", "Pressed", "Focused", "Default", "SetState"];
+        if (role is "SliderSurface" or "ColorField" or "HueSlider" or "AlphaSlider") return ["Change", "Hover", "Pressed", "Focused", "Default", "SetState"];
+        if (role is "HexEditor" or "InputEditor" or "ValueEditor") return ["Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState"];
         return role is "ValueEditor" or "InputEditor"
             ? ["Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState"]
             : ["Click", "Hover", "Pressed", "Focused", "Default", "SetState"];
