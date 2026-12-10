@@ -204,8 +204,8 @@ public static class ControlTemplateContracts
         [new("InputEditor", 1, 1, ["TextInput"]), Dynamic("TimeOption"),
          new("HourOption", 0, 512, ["Button"]) { IsDynamic = true },
          new("MinuteOption", 0, 512, ["Button"]) { IsDynamic = true }, new("ClearButton", 0, 1, []),
-         Visual("Popup"), Visual("HourColumn"), Visual("MinuteColumn"), Visual("HourLabel"), Visual("MinuteLabel"),
-         Visual("SelectedIndicator")],
+         Visual("Popup"), Visual("TimeColumns"), Visual("HourColumn"), Visual("MinuteColumn"),
+         Visual("HourLabel"), Visual("MinuteLabel"), Visual("SelectedIndicator")],
         new Dictionary<string, ComponentParameterType>(DisclosureContext(), StringComparer.Ordinal)
         {
             ["MinimumTime"] = ComponentParameterType.Text, ["MaximumTime"] = ComponentParameterType.Text,
