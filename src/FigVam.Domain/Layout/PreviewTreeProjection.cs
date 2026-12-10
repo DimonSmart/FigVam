@@ -976,7 +976,7 @@ public static class PreviewTreeProjection
                     result[roleId] = roleNode with
                     {
                         DisclosurePart = new(id, source.Kind, part.Role, null, partValue, label,
-                            partEnabled, false, false, occurrence.Invalid, state, PartId(part.Role)),
+                            partEnabled, false, false, occurrence.Invalid, state.ToString(), PartId(part.Role)),
                         Properties = part.Role == "AlphaSlider" && !occurrence.ShowAlpha
                             ? roleNode.Properties.SetItem("visible", new NodeBooleanValue(false))
                             : roleNode.Properties
