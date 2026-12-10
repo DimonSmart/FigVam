@@ -493,6 +493,9 @@ public static class ControlInteractionEngine
             {
                 if (hasValue) throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Month navigation accepts Click without a value.");
                 var visible = SafeMonth(state, current, session.PreviewToday);
+                if (role == "PreviousMonth" && visible.Year == 1 && visible.Month == 1 ||
+                    role == "NextMonth" && visible.Year == 9999 && visible.Month == 12)
+                    return new(session, [], role);
                 var moved = visible.AddMonths(role == "PreviousMonth" ? -1 : 1);
                 next = Open(session, state with { Month = moved.Month, Year = moved.Year, ActiveKey = moved.ToString("yyyy-MM-01", System.Globalization.CultureInfo.InvariantCulture) });
                 return new(next, [], role);
@@ -717,13 +720,22 @@ public static class ControlInteractionEngine
             var active = DateOnly.TryParseExact(state.ActiveKey ?? current, "yyyy-MM-dd",
                 System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date)
                 ? date : session.PreviewToday;
+            static DateOnly ShiftDays(DateOnly date, int days) =>
+                DateOnly.FromDayNumber((int)Math.Clamp((long)date.DayNumber + days,
+                    DateOnly.MinValue.DayNumber, DateOnly.MaxValue.DayNumber));
+            static DateOnly ShiftMonths(DateOnly date, int months)
+            {
+                try { return date.AddMonths(months); }
+                catch (ArgumentOutOfRangeException) { return months < 0 ? DateOnly.MinValue : DateOnly.MaxValue; }
+            }
+            var weekOffset = occurrence.WeekStartsOn == "Sunday" ? (int)active.DayOfWeek : ((int)active.DayOfWeek + 6) % 7;
             DateOnly moved = key switch
             {
-                "ArrowLeft" => active.AddDays(-1), "ArrowRight" => active.AddDays(1),
-                "ArrowUp" => active.AddDays(-7), "ArrowDown" => active.AddDays(7),
-                "PageUp" => active.AddMonths(-1), "PageDown" => active.AddMonths(1),
-                "Home" => active.AddDays(-(occurrence.WeekStartsOn == "Sunday" ? (int)active.DayOfWeek : ((int)active.DayOfWeek + 6) % 7)),
-                "End" => active.AddDays(6 - (occurrence.WeekStartsOn == "Sunday" ? (int)active.DayOfWeek : ((int)active.DayOfWeek + 6) % 7)),
+                "ArrowLeft" => ShiftDays(active, -1), "ArrowRight" => ShiftDays(active, 1),
+                "ArrowUp" => ShiftDays(active, -7), "ArrowDown" => ShiftDays(active, 7),
+                "PageUp" => ShiftMonths(active, -1), "PageDown" => ShiftMonths(active, 1),
+                "Home" => ShiftDays(active, -weekOffset),
+                "End" => ShiftDays(active, 6 - weekOffset),
                 _ => active
             };
             if (key == "Enter")
