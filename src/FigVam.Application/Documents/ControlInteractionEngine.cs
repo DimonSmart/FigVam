@@ -403,7 +403,7 @@ public static class ControlInteractionEngine
                 return new(next, [], role);
             }
 
-            if (role is "OptionItem" or "CalendarDay" or "TimeOption" or "PresetSwatch")
+            if (role is "OptionItem" or "CalendarDay" or "TimeOption" or "HourOption" or "MinuteOption" or "PresetSwatch")
             {
                 var key = Key();
                 if (string.IsNullOrWhiteSpace(key))
@@ -420,6 +420,38 @@ public static class ControlInteractionEngine
                         interaction.Value != item.Value)
                         throw new PreviewInteractionException("INVALID_DYNAMIC_PART_VALUE", "The supplied value does not match the addressed dynamic item.");
                     var result = Commit(item.Value);
+                    return new(result.Session, result.Scenarios, role);
+                }
+                if (kind == "TimePicker" && role == "HourOption")
+                {
+                    if (!int.TryParse(item.Key, out var hour) || hour is < 0 or > 23)
+                        throw new PreviewInteractionException("INVALID_TIME", "Hour option must be between 00 and 23.");
+                    var draftTime = TimeOnly.TryParse(state.DraftValue, System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.None, out var draft) ? draft :
+                        TimeOnly.TryParse(current, System.Globalization.CultureInfo.InvariantCulture,
+                            System.Globalization.DateTimeStyles.None, out var existing) ? existing : new TimeOnly(12, 0);
+                    var candidate = new TimeOnly(hour, draftTime.Minute);
+                    if (!TimeAllowed(occurrence, candidate))
+                        throw new PreviewInteractionException("INVALID_TIME", "The selected hour is outside the allowed time range.");
+                    next = Open(session, state with
+                    {
+                        DraftValue = candidate.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+                        IsDirty = true, ActiveKey = "hour:" + item.Key
+                    });
+                    return new(next, [], role);
+                }
+                if (kind == "TimePicker" && role == "MinuteOption")
+                {
+                    if (!int.TryParse(item.Key, out var minute) || minute is < 0 or > 59)
+                        throw new PreviewInteractionException("INVALID_TIME", "Minute option must be between 00 and 59.");
+                    var draftTime = TimeOnly.TryParse(state.DraftValue, System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.None, out var draft) ? draft :
+                        TimeOnly.TryParse(current, System.Globalization.CultureInfo.InvariantCulture,
+                            System.Globalization.DateTimeStyles.None, out var existing) ? existing : new TimeOnly(12, 0);
+                    var candidate = new TimeOnly(draftTime.Hour, minute);
+                    if (!TimeAllowed(occurrence, candidate))
+                        throw new PreviewInteractionException("INVALID_TIME", "The selected time is outside the allowed range.");
+                    var result = Commit(candidate.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture));
                     return new(result.Session, result.Scenarios, role);
                 }
                 if (kind == "ColorPicker" && role == "PresetSwatch")
