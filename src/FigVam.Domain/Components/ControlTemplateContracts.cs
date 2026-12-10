@@ -240,7 +240,11 @@ public static class ControlTemplateContracts
         var actions = IsToggle(contract.ControlKind) && role == "ClickSurface"
             ? new[] { "Click", "Change", "Hover", "Pressed", "Focused", "Default", "SetState" }
             : ActionsForRole(role);
-        return IsDisclosure(contract.ControlKind) ? [.. actions, "KeyDown"] : actions;
+        if (!IsDisclosure(contract.ControlKind)) return actions;
+        if (role == "InputEditor") return [.. actions, "Click", "KeyDown"];
+        if (role is "Trigger" or "OptionItem" or "CalendarDay" or "TimeOption" or "HourOption" or "MinuteOption" or "HexEditor")
+            return [.. actions.Where(action => role != "HexEditor" || action != "Submit"), "KeyDown"];
+        return actions;
     }
 
     public static IReadOnlyList<ControlActionContract> ActionContractsForRole(ControlTemplateContract contract, string role) =>
