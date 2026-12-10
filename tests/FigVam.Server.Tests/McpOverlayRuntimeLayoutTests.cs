@@ -151,5 +151,15 @@ public sealed class McpOverlayRuntimeLayoutTests
             previewSurfaceId = Guid.NewGuid()
         }, rejected: true);
         Assert.Equal("PREVIEW_SURFACE_NOT_FOUND", missing.GetProperty("code").GetString());
+
+        var backdropDismissed = await Call("simulate_preview", new
+        {
+            screenId = main,
+            sessionId,
+            sessionVersion,
+            operationId = Guid.NewGuid(),
+            events = new[] { new { nodeId = Guid.Empty, @event = "BackdropClick" } }
+        });
+        Assert.Empty(backdropDismissed.GetProperty("overlayInstances").EnumerateArray());
     }
 }

@@ -1007,8 +1007,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const visual=target?.closest<HTMLElement>('[data-visual-node]')?.dataset.visualNode;
     const candidate=owner??visual;
     const targetNodeId=candidate&&activePreviewNodes.some(node=>node.id===candidate)?candidate:emptyOverlayTarget;
+    const outsideEvent=surface?'OutsideClick':'BackdropClick';
     event.preventDefault();event.stopPropagation();
-    void executePreview(0,{nodeId:targetNodeId,event:'OutsideClick',hasValue:false});
+    void executePreview(0,{nodeId:outsideEvent==='BackdropClick'?emptyOverlayTarget:targetNodeId,event:outsideEvent,hasValue:false});
   }
   function scenarioNode(target:EventTarget|null,event:number):string|null{
     if(!(target instanceof Element)||!viewport.contains(target)||target.closest('[inert]'))return null;
