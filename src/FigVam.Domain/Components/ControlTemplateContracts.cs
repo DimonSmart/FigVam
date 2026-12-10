@@ -162,7 +162,7 @@ public static class ControlTemplateContracts
     private static Dictionary<string, ComponentParameterType> DisclosureContext() =>
         new(StringComparer.Ordinal)
         {
-            ["Value"] = ComponentParameterType.Text, ["Placeholder"] = ComponentParameterType.Text,
+            ["Value"] = ComponentParameterType.Text, ["DisplayValue"] = ComponentParameterType.Text, ["Placeholder"] = ComponentParameterType.Text,
             ["HasValue"] = ComponentParameterType.Bool, ["Enabled"] = ComponentParameterType.Bool,
             ["Invalid"] = ComponentParameterType.Bool, ["Expanded"] = ComponentParameterType.Bool,
             ["ActiveKey"] = ComponentParameterType.Text
@@ -190,8 +190,8 @@ public static class ControlTemplateContracts
     public static ControlTemplateContract DatePicker { get; } = Disclosure("DatePicker",
         [new("InputEditor", 1, 1, ["TextInput"]), new("PreviousMonth", 1, 1, []),
          new("NextMonth", 1, 1, []), Dynamic("CalendarDay"), new("TodayAction", 1, 1, []),
-         new("ClearButton", 0, 1, []), Visual("CalendarPopup"), Visual("MonthLabel"),
-         DynamicVisual("WeekdayHeader"), Visual("SelectedIndicator")],
+         new("ClearButton", 0, 1, []), Visual("CalendarPopup"), Visual("CalendarHeader"), Visual("CalendarWeekdays"), Visual("CalendarGrid"), Visual("CalendarFooter"),
+         Visual("MonthLabel"), DynamicVisual("WeekdayHeader"), Visual("SelectedIndicator")],
         new Dictionary<string, ComponentParameterType>(DisclosureContext(), StringComparer.Ordinal)
         {
             ["MinimumDate"] = ComponentParameterType.Text, ["MaximumDate"] = ComponentParameterType.Text,
@@ -215,7 +215,7 @@ public static class ControlTemplateContracts
         [new("Trigger", 1, 1, []), new("ColorField", 1, 1, []), new("HueSlider", 1, 1, []),
          new("AlphaSlider", 0, 1, []), new("HexEditor", 1, 1, ["TextInput"]),
          Dynamic("PresetSwatch"), new("Apply", 1, 1, []), new("Cancel", 1, 1, []),
-         Visual("Popup"), Visual("PreviewSwatch"), Visual("HueTrack"), Visual("AlphaTrack"),
+         Visual("Popup"), Visual("ColorSwatches"), Visual("PreviewSwatch"), Visual("HueTrack"), Visual("AlphaTrack"),
          Visual("SelectedIndicator")],
         new Dictionary<string, ComponentParameterType>(DisclosureContext(), StringComparer.Ordinal)
         {
