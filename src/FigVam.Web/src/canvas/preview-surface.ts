@@ -14,6 +14,8 @@ export interface SurfacePresentation {
   dynamicRole: string | null;
   contentRootNodeId: string | null;
   dynamicParts: { id: string; key: string; value: string; label: string; enabled: boolean; selected: boolean; active: boolean; state: string | null }[];
+  secondaryDynamicRole: string | null;
+  secondaryDynamicParts: { id: string; key: string; value: string; label: string; enabled: boolean; selected: boolean; active: boolean; state: string | null }[];
 }
 export function readSurfacePresentation(value: unknown): SurfacePresentation {
   const item = requiredRecord(value), bounds = requiredRecord(item.bounds);
@@ -28,6 +30,11 @@ export function readSurfacePresentation(value: unknown): SurfacePresentation {
     dynamicRole:item.dynamicRole==null?null:text(item.dynamicRole),
     contentRootNodeId:item.contentRootNodeId==null?null:text(item.contentRootNodeId),
     dynamicParts:Array.isArray(item.dynamicParts)?item.dynamicParts.map(raw=>{const part=requiredRecord(raw);return{
+      id:text(part.id),key:text(part.key),value:text(part.value),label:text(part.label),
+      enabled:part.enabled===true,selected:part.selected===true,active:part.active===true,
+      state:part.state==null?null:text(part.state)};}):[],
+    secondaryDynamicRole:item.secondaryDynamicRole==null?null:text(item.secondaryDynamicRole),
+    secondaryDynamicParts:Array.isArray(item.secondaryDynamicParts)?item.secondaryDynamicParts.map(raw=>{const part=requiredRecord(raw);return{
       id:text(part.id),key:text(part.key),value:text(part.value),label:text(part.label),
       enabled:part.enabled===true,selected:part.selected===true,active:part.active===true,
       state:part.state==null?null:text(part.state)};}):[] };
