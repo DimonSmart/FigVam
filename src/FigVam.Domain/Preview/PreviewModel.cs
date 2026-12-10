@@ -536,8 +536,9 @@ public sealed class PreviewSession
 
     public PreviewSession WithDisclosureState(Guid nodeId, PreviewDisclosureState state)
     {
-        if (nodeId == Guid.Empty || AvailableScreenFor(current, nodeId) is null || state is null)
-            throw new InvalidOperationException("Disclosure state requires an available control.");
+        if (nodeId == Guid.Empty || AvailableScreenFor(current, nodeId) is null || state is null ||
+            current.DisclosureStates.Count >= 128 && !current.DisclosureStates.ContainsKey(nodeId))
+            throw new InvalidOperationException("Disclosure state requires an available control within the Preview state budget.");
         var states = new Dictionary<Guid, PreviewDisclosureState>(current.DisclosureStates) { [nodeId] = state };
         return new(definition, initial, current with
         {
@@ -551,7 +552,10 @@ public sealed class PreviewSession
         if (nodeId == Guid.Empty || string.IsNullOrWhiteSpace(kind) || string.IsNullOrWhiteSpace(popupRole) ||
             string.IsNullOrWhiteSpace(dynamicRole) || contentRootNodeId == Guid.Empty || dynamicParts is null ||
             dynamicParts.Count > 512 || dynamicParts.Any(part => part is null || part.Id == Guid.Empty ||
-                string.IsNullOrWhiteSpace(part.Key) || part.Key.Length > 256 || part.Value is null || part.Label is null))
+                string.IsNullOrWhiteSpace(part.Key) || part.Key.Length > 256 || part.Value is null || part.Value.Length > 1024 ||
+                part.Label is null || part.Label.Length > 1024) ||
+            dynamicParts.Select(part => part.Id).Distinct().Count() != dynamicParts.Count ||
+            dynamicParts.Select(part => part.Key).Distinct(StringComparer.Ordinal).Count() != dynamicParts.Count)
             throw new InvalidOperationException("Invalid control popup content.");
         if (configuration.ValidationError() is { } error) throw new InvalidOperationException(error);
         var screenId = AvailableScreenFor(current, nodeId)
