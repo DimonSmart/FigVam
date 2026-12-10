@@ -895,7 +895,8 @@ public static class PreviewTreeProjection
             var effective = Effective(source) with { Id = id };
             var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == source.Kind);
             var runtime = disclosureStates?.GetValueOrDefault(id) ?? new PreviewDisclosureState();
-            var value = disclosureValues?.GetValueOrDefault(id);
+            var value = disclosureValues is not null && disclosureValues.TryGetValue(id, out var storedValue)
+                ? storedValue ?? "" : null;
             var today = previewToday ?? DateOnly.FromDateTime(DateTime.UtcNow);
             var occurrence = DisclosureControlPartOccurrence.Create(effective, profile, value,
                 runtime.Query, runtime.ActiveKey, runtime.Expanded, runtime.DraftValue, today,
