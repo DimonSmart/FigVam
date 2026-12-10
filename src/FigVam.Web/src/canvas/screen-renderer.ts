@@ -428,7 +428,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       const send=(event:number,value?:string|number,partKey?:string)=>options.trigger?.(part.controlId,event,part.role,value,partKey);
       if(part.role==='InputEditor'||part.role==='HexEditor'){
         const input=document.createElement('input');input.type='text';
-        input.value=string(value('value'))||part.value;
+        input.value=part.role==='HexEditor' ? part.value : node.disclosureOwner?.displayValue??string(value('value'));
         input.placeholder=string(value('placeholder'));
         input.disabled=!part.enabled;input.setAttribute('aria-label',node.name||input.placeholder||part.kind);
         input.setAttribute('aria-invalid',String(part.invalid));
@@ -442,13 +442,21 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         if(options.preview){
           if(part.role==='InputEditor')input.addEventListener('click',()=>send(0));
           input.addEventListener('input',()=>send(1,input.value));
-          input.addEventListener('change',()=>{if(part.kind==='DatePicker'||part.kind==='TimePicker')send(4,input.value);});
           input.addEventListener('keydown',event=>{
-            if(event.key==='Enter'&&!event.isComposing){
+            if(event.isComposing)return;
+            const owner=node.disclosureOwner;
+            if(event.key==='Enter'){
               event.preventDefault();
-              if(part.kind==='ComboBox'||part.kind==='DatePicker'||part.kind==='TimePicker')send(4,input.value);
-              else if(part.role==='InputEditor')send(7,event.key);
-            } else if(['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End','PageUp','PageDown','Escape','Tab'].includes(event.key))send(7,event.key);
+              const typed=(part.kind==='DatePicker'||part.kind==='TimePicker')&&
+                (input.value!==owner?.displayValue||owner?.draftTime!==owner?.value);
+              if(part.role==='HexEditor')send(7,'Enter');
+              else if(typed)send(4,input.value);
+              else send(7,'Enter');
+            } else if(['ArrowDown','ArrowUp','Escape','Tab'].includes(event.key)||
+              part.kind==='DatePicker'&&['ArrowLeft','ArrowRight','Home','End','PageUp','PageDown'].includes(event.key)){
+              if(event.key!=='Tab')event.preventDefault();
+              send(7,event.key);
+            }
           });
         } else input.readOnly=true;
         surface=input;
@@ -556,11 +564,11 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         if(options.preview&&['Trigger','OptionItem','CalendarDay','TimeOption','HourOption','MinuteOption'].includes(part.role))
           button.addEventListener('keydown',event=>{
             const keys=part.role==='Trigger'
-              ? ['ArrowDown','ArrowUp','Enter',' ','Escape','Tab']
+              ? ['ArrowDown','ArrowUp','Home','End','Enter',' ','Escape','Tab']
               : part.role==='CalendarDay'
                 ? ['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End','PageUp','PageDown','Enter',' ','Escape','Tab']
                 : ['ArrowDown','ArrowUp','Home','End','Enter',' ','Escape','Tab'];
-            if(!keys.includes(event.key))return;
+            if(!keys.includes(event.key)&&!(part.kind==='Select'&&event.key.length===1&&!event.ctrlKey&&!event.altKey&&!event.metaKey))return;
             if(event.key!=='Tab')event.preventDefault();
             send(7,event.key===' '?'Space':event.key,part.key??undefined);
           });
