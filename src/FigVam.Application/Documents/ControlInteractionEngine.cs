@@ -335,26 +335,32 @@ public static class ControlInteractionEngine
                 DraftTime = proposed.DraftValue ?? occurrence.Value,
                 Month = proposed.Month, Year = proposed.Year
             };
-            var parts = BuildDynamicParts(effective, proposed, today);
-            if (proposed.ActiveKey is null && parts.FirstOrDefault(part => part.Enabled) is { } first)
-            {
-                proposed = proposed with { ActiveKey = first.Key };
-                effective = effective with { ActiveKey = first.Key };
-                parts = BuildDynamicParts(effective, proposed, today);
-            }
-            value = value.WithDisclosureState(id, proposed);
-            var popupRole = kind == "DatePicker" ? "CalendarPopup" : "Popup";
             var dynamicRole = kind switch
             {
                 "Select" or "ComboBox" => "OptionItem",
                 "DatePicker" => "CalendarDay",
-                "TimePicker" => "TimeOption",
+                "TimePicker" => "HourOption",
                 "ColorPicker" => "PresetSwatch",
                 _ => throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Unknown disclosure control.")
             };
+            var parts = kind == "TimePicker" ? BuildHourParts(effective, proposed) : BuildDynamicParts(effective, proposed, today);
+            if (proposed.ActiveKey is null && parts.FirstOrDefault(part => part.Enabled) is { } first)
+            {
+                var activeKey = kind == "TimePicker" ? "hour:" + first.Key : first.Key;
+                proposed = proposed with { ActiveKey = activeKey };
+                effective = effective with { ActiveKey = activeKey };
+                parts = kind == "TimePicker" ? BuildHourParts(effective, proposed) : BuildDynamicParts(effective, proposed, today);
+            }
+            value = value.WithDisclosureState(id, proposed);
+            var popupRole = kind == "DatePicker" ? "CalendarPopup" : "Popup";
             var contentRoot = projection.RequireVisualPart(id, popupRole).Id;
-            var secondaryRole = kind == "DatePicker" ? "WeekdayHeader" : null;
-            var secondaryParts = kind == "DatePicker" ? BuildWeekdayParts(occurrence) : [];
+            var secondaryRole = kind switch { "DatePicker" => "WeekdayHeader", "TimePicker" => "MinuteOption", _ => null };
+            var secondaryParts = kind switch
+            {
+                "DatePicker" => BuildWeekdayParts(occurrence),
+                "TimePicker" => BuildMinuteParts(effective, proposed),
+                _ => []
+            };
             return value.OpenControlPopup(id, kind, popupRole, dynamicRole, contentRoot, parts,
                 PopupConfiguration(kind), interaction.TargetSurfaceId, secondaryRole, secondaryParts);
         }
