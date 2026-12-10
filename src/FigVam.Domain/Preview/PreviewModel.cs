@@ -560,7 +560,11 @@ public sealed class PreviewSession
                 string.IsNullOrWhiteSpace(part.Key) || part.Key.Length > 256 || part.Value is null || part.Value.Length > 1024 ||
                 part.Label is null || part.Label.Length > 1024) ||
             dynamicParts.Select(part => part.Id).Distinct().Count() != dynamicParts.Count ||
-            dynamicParts.Select(part => part.Key).Distinct(StringComparer.Ordinal).Count() != dynamicParts.Count)
+            dynamicParts.Select(part => part.Key).Distinct(StringComparer.Ordinal).Count() != dynamicParts.Count ||
+            secondaryDynamicParts?.Count > 128 ||
+            secondaryDynamicParts?.Any(part => part is null || part.Id == Guid.Empty || string.IsNullOrWhiteSpace(part.Key) ||
+                part.Key.Length > 256 || part.Value is null || part.Value.Length > 1024 || part.Label is null || part.Label.Length > 1024) == true ||
+            secondaryDynamicParts is not null && secondaryDynamicParts.Select(part => part.Id).Distinct().Count() != secondaryDynamicParts.Count)
             throw new InvalidOperationException("Invalid control popup content.");
         if (configuration.ValidationError() is { } error) throw new InvalidOperationException(error);
         var screenId = AvailableScreenFor(current, nodeId)
@@ -576,7 +580,11 @@ public sealed class PreviewSession
         if (existing is not null) next = RemoveSurface(next, existing.Id);
         if (next.OverlayInstances.Count >= MaxOpenOverlays)
             throw new InvalidOperationException("Preview overlay limit exceeded.");
-        var content = new PreviewControlPopupContent(nodeId, kind, popupRole, dynamicRole, contentRootNodeId, Array.AsReadOnly(dynamicParts.ToArray()));
+        var content = new PreviewControlPopupContent(nodeId, kind, popupRole, dynamicRole, contentRootNodeId, Array.AsReadOnly(dynamicParts.ToArray()))
+        {
+            SecondaryDynamicRole = secondaryDynamicRole,
+            SecondaryDynamicParts = Array.AsReadOnly((secondaryDynamicParts ?? []).ToArray())
+        };
         var instance = new PreviewOverlayInstance(Guid.NewGuid(), screenId, parent, nodeId, nodeId, configuration)
         {
             ControlPopup = content
