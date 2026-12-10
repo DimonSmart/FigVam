@@ -301,7 +301,8 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
                     NumericValues = sessionNumericValues,
                     ToggleValues = sessionToggleValues,
                     TextValues = sessionTextValues,
-                    SemanticPartStates = partStatesForSurface
+                    SemanticPartStates = partStatesForSurface,
+                    PreviewSession = session
                 }, Actor, ct);
             if (layout.StateDiagnostic is { } stateDiagnostic) return StateError(stateDiagnostic);
             if (layout.Response is null) return Result(layout.Code, null);
