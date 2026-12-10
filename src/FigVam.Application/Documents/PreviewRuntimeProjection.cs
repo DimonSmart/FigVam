@@ -94,6 +94,9 @@ public sealed class PreviewRuntimeProjection
                             .SetItem("gridColumn", new NodeNumberValue(index % 8 + 1));
                     var state = item.State is not null && Enum.TryParse<ControlVisualState>(item.State, out var parsed)
                         ? parsed : ControlVisualState.Default;
+                    if (item.Enabled)
+                        state |= partStates?.LastOrDefault(s => s.NodeId == popup.OwnerNodeId && s.Role == roleName && s.PartKey == item.Key)?.Flags ?? ControlVisualState.Default;
+                    if (functionalRole?.Invalid == true) state |= ControlVisualState.Invalid;
                     if (item.Selected) state |= ControlVisualState.Selected;
                     if (item.Active) state |= ControlVisualState.Active;
                     if (!item.Enabled) state |= ControlVisualState.Disabled;
@@ -270,9 +273,9 @@ public sealed class PreviewRuntimeProjection
             var roles = contract is null ? "none" : string.Join(", ", contract.Parts.Where(p => p.IsFunctional).Select(p => p.Name));
             throw new PreviewInteractionException("CONTROL_ROLE_REQUIRED", $"Specify a functional role. Available roles: {roles}.");
         }
-        if (contract?.Parts.Any(p => p.Name == role && p.IsFunctional) != true)
+        if (contract?.Parts.Any(p => p.Name == role && p.IsFunctional && (address.PartKey is null || p.IsDynamic)) != true)
             throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", $"The control does not support role '{role}'.");
-        var part = RequirePart(address.NodeId, role, address.TabId, requireAvailability && flags != ControlVisualState.Default);
+        var part = RequirePart(address.NodeId, role, address.TabId, requireAvailability && flags != ControlVisualState.Default, address.PartKey);
         return address with { Role = role, State = flags.ToString(), TabId = part.TabHeader?.TabId };
     }
 
