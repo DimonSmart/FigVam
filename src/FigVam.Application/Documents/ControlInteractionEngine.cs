@@ -353,8 +353,10 @@ public static class ControlInteractionEngine
                 _ => throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Unknown disclosure control.")
             };
             var contentRoot = projection.RequireVisualPart(id, popupRole).Id;
+            var secondaryRole = kind == "DatePicker" ? "WeekdayHeader" : null;
+            var secondaryParts = kind == "DatePicker" ? BuildWeekdayParts(occurrence) : [];
             return value.OpenControlPopup(id, kind, popupRole, dynamicRole, contentRoot, parts,
-                PopupConfiguration(kind), interaction.TargetSurfaceId);
+                PopupConfiguration(kind), interaction.TargetSurfaceId, secondaryRole, secondaryParts);
         }
 
         (PreviewSession Session, IReadOnlyList<PreviewScenario> Scenarios) Commit(string value)
@@ -682,6 +684,16 @@ public static class ControlInteractionEngine
             }
         }
         return new(session, [], role);
+    }
+
+    private static PreviewDynamicPart[] BuildWeekdayParts(DisclosureControlPartOccurrence occurrence)
+    {
+        var labels = occurrence.WeekStartsOn == "Sunday"
+            ? new[] { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }
+            : new[] { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
+        return labels.Select(label => new PreviewDynamicPart(
+            DisclosureControlPartOccurrence.StablePartId(occurrence.ControlId, "WeekdayHeader", label),
+            label, label, label, true, false, false)).ToArray();
     }
 
     private static PreviewDynamicPart[] BuildDynamicParts(DisclosureControlPartOccurrence occurrence,
