@@ -295,7 +295,7 @@ public sealed class PreviewRuntimeProjection
             part = nodes.Values.FirstOrDefault(n => n.RangePart is { } p && p.ControlId == id);
             if (part is null) throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "SliderSurface is not present.");
         }
-        else if (role is "InputEditor" or "ClearButton")
+        else if (owner.DisclosureOwner is null && role is ("InputEditor" or "ClearButton"))
         {
             if (tabId is not null) throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Only Header accepts tabId.");
             part = nodes.Values.FirstOrDefault(n => n.TextInputPart is { } p && p.ControlId == id && p.Role == role);
