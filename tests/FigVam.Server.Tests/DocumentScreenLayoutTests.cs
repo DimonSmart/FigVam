@@ -385,9 +385,10 @@ public sealed class DocumentScreenLayoutTests
     {
         var label = Node("Text");
         var button = Node("Button", [label.Id]);
-        var document = Document([button.Id], button, label) with
+        var document = Document([button.Id], button, label);
+        document = document with
         {
-            Scenarios = [new(Guid.NewGuid(), Document([button.Id], button, label).Screens[0].Id,
+            Scenarios = [new(Guid.NewGuid(), document.Screens[0].Id,
                 label.Id, PreviewEvent.ContextMenu, [new ResetPreview()])]
         };
 
