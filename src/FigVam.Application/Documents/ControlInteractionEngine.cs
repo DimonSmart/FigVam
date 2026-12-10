@@ -707,21 +707,64 @@ public static class ControlInteractionEngine
 
         if (kind == "TimePicker")
         {
-            var index = Array.FindIndex(enabled, item => item.Key == state.ActiveKey);
-            if (key is "ArrowDown" or "ArrowUp")
+            if (role == "InputEditor" && key == "Enter")
             {
-                var targetIndex = Math.Clamp(index + (key == "ArrowDown" ? 1 : -1), 0, enabled.Length - 1);
-                return new(open(session, state with { ActiveKey = enabled[targetIndex].Key }), [], role);
-            }
-            if (key == "Enter" && state.ActiveKey is { } active)
-            {
-                var item = enabled.FirstOrDefault(part => part.Key == active);
-                if (item is null) return new(session, [], role);
-                var changed = !string.Equals(current, item.Value, StringComparison.Ordinal);
-                var next = changed ? session.WithInput(id, item.Value) : session;
+                var draftText = state.DraftValue ?? current;
+                if (!TimeOnly.TryParse(draftText, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var draft) || !TimeAllowed(occurrence, draft))
+                    throw new PreviewInteractionException("INVALID_TIME", "Enter requires a valid time within the configured range.");
+                var changed = !string.Equals(current, draft.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+                var next = changed ? session.WithInput(id, draft.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)) : session;
                 var scenarios = changed ? next.MatchingScenarios(id, PreviewEvent.Change) : [];
                 if (changed) next = next.Trigger(id, PreviewEvent.Change, sourceSurfaceId: interaction.TargetSurfaceId);
                 return new(next.CloseControlPopup(id), scenarios, role);
+            }
+
+            var prefix = role == "MinuteOption" ? "minute:" : "hour:";
+            var activeKey = state.ActiveKey?.StartsWith(prefix, StringComparison.Ordinal) == true
+                ? state.ActiveKey[prefix.Length..] : enabled.FirstOrDefault(item => item.Selected)?.Key ?? enabled[0].Key;
+            var index = Array.FindIndex(enabled, item => item.Key == activeKey);
+            if (key is "ArrowDown" or "ArrowUp" or "Home" or "End")
+            {
+                var targetIndex = key switch
+                {
+                    "Home" => 0, "End" => enabled.Length - 1,
+                    "ArrowDown" => Math.Clamp(index + 1, 0, enabled.Length - 1),
+                    _ => Math.Clamp(index - 1, 0, enabled.Length - 1)
+                };
+                return new(open(session, state with { ActiveKey = prefix + enabled[targetIndex].Key }), [], role);
+            }
+            if (key == "Enter")
+            {
+                var item = enabled.FirstOrDefault(part => part.Key == activeKey);
+                if (item is null) return new(session, [], role);
+                var draftTime = TimeOnly.TryParse(state.DraftValue, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var draft) ? draft :
+                    TimeOnly.TryParse(current, System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.None, out var existing) ? existing : new TimeOnly(12, 0);
+                if (role == "HourOption")
+                {
+                    var candidate = new TimeOnly(int.Parse(item.Key, System.Globalization.CultureInfo.InvariantCulture), draftTime.Minute);
+                    if (!TimeAllowed(occurrence, candidate))
+                        throw new PreviewInteractionException("INVALID_TIME", "The selected hour is outside the allowed time range.");
+                    return new(open(session, state with
+                    {
+                        DraftValue = candidate.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+                        IsDirty = true, ActiveKey = "minute:" + candidate.Minute.ToString("00", System.Globalization.CultureInfo.InvariantCulture)
+                    }), [], role);
+                }
+                if (role == "MinuteOption")
+                {
+                    var candidate = new TimeOnly(draftTime.Hour, int.Parse(item.Key, System.Globalization.CultureInfo.InvariantCulture));
+                    if (!TimeAllowed(occurrence, candidate))
+                        throw new PreviewInteractionException("INVALID_TIME", "The selected time is outside the allowed range.");
+                    var value = candidate.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+                    var changed = !string.Equals(current, value, StringComparison.Ordinal);
+                    var next = changed ? session.WithInput(id, value) : session;
+                    var scenarios = changed ? next.MatchingScenarios(id, PreviewEvent.Change) : [];
+                    if (changed) next = next.Trigger(id, PreviewEvent.Change, sourceSurfaceId: interaction.TargetSurfaceId);
+                    return new(next.CloseControlPopup(id), scenarios, role);
+                }
             }
         }
         return new(session, [], role);
