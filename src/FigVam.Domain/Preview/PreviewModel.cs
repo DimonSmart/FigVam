@@ -544,10 +544,10 @@ public sealed class PreviewSession
         }, history);
     }
 
-    public PreviewSession OpenControlPopup(Guid nodeId, string popupRole, IReadOnlyList<PreviewDynamicPart> dynamicParts,
-        OverlayConfiguration configuration, Guid? sourceSurfaceId = null)
+    public PreviewSession OpenControlPopup(Guid nodeId, string kind, string popupRole,
+        IReadOnlyList<PreviewDynamicPart> dynamicParts, OverlayConfiguration configuration, Guid? sourceSurfaceId = null)
     {
-        if (nodeId == Guid.Empty || string.IsNullOrWhiteSpace(popupRole) || dynamicParts is null ||
+        if (nodeId == Guid.Empty || string.IsNullOrWhiteSpace(kind) || string.IsNullOrWhiteSpace(popupRole) || dynamicParts is null ||
             dynamicParts.Count > 512 || dynamicParts.Any(part => part is null || part.Id == Guid.Empty ||
                 string.IsNullOrWhiteSpace(part.Key) || part.Key.Length > 256 || part.Value is null || part.Label is null))
             throw new InvalidOperationException("Invalid control popup content.");
@@ -561,8 +561,7 @@ public sealed class PreviewSession
             withoutSibling = withoutSibling.Where(o => o.ControlPopup?.OwnerNodeId != nodeId).ToArray();
         if (withoutSibling.Length >= MaxOpenOverlays)
             throw new InvalidOperationException("Preview overlay limit exceeded.");
-        var content = new PreviewControlPopupContent(nodeId, definition.Screens.Single(s => s.Id == screenId).NodeIds.Contains(nodeId)
-            ? "DisclosureControl" : "DisclosureControl", popupRole, Array.AsReadOnly(dynamicParts.ToArray()));
+        var content = new PreviewControlPopupContent(nodeId, kind, popupRole, Array.AsReadOnly(dynamicParts.ToArray()));
         var instance = new PreviewOverlayInstance(Guid.NewGuid(), screenId, parent, nodeId, nodeId, configuration)
         {
             ControlPopup = content
