@@ -69,7 +69,7 @@ public sealed class PreviewRuntimeProjection
             if (parent is not null)
                 all[parent.Id] = parent with
                 {
-                    ChildIds = parent.ChildIds.SelectMany(child => child == template.Id ? dynamicIds : [child]).ToArray()
+                    ChildIds = parent.ChildIds.SelectMany(child => child == template.Id ? dynamicIds : new[] { child }).ToArray()
                 };
             all.Remove(template.Id);
         }
