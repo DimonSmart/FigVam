@@ -106,6 +106,8 @@ public sealed record DisclosureControlPartOccurrence(
                 values["WeekStartsOn"] = new ComponentEnum(WeekStartsOn);
                 values["Month"] = new ComponentNumber(Month);
                 values["Year"] = new ComponentNumber(Year);
+                values["MonthLabel"] = new ComponentText(new DateOnly(Year, Month, 1)
+                    .ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture));
                 values["Today"] = new ComponentText(Today);
                 values["SelectedDate"] = new ComponentText(SelectedDate);
                 values["ActiveDate"] = new ComponentText(ActiveDate);
