@@ -385,6 +385,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     if(node.disclosureOwner){
       wrapper.dataset.controlOwner=node.disclosureOwner.controlId;wrapper.dataset.disclosureKind=node.disclosureOwner.kind;
       wrapper.dataset.disclosureOwner='true';wrapper.dataset.draftColor=node.disclosureOwner.draftColor;
+      wrapper.dataset.hue=String(node.disclosureOwner.hue);wrapper.dataset.alpha=String(node.disclosureOwner.alpha);
     }
     if(node.disclosurePart){wrapper.dataset.controlOwner=node.disclosurePart.controlId;wrapper.dataset.controlRole=node.disclosurePart.role;if(node.disclosurePart.key)wrapper.dataset.controlPartKey=node.disclosurePart.key;}
     if(node.disclosureVisualPart){wrapper.dataset.controlOwner=node.disclosureVisualPart.controlId;wrapper.dataset.controlRole=node.disclosureVisualPart.role;}
@@ -726,6 +727,13 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       }
     }
     appearance(surface, property, tokens, theme, box.bounds, report, kind.properties, model.fontFamilies);
+    if(node.disclosurePart?.role==='ColorField'){
+      const popup=wrapper.closest('[data-disclosure-owner="true"]') as HTMLElement|null;
+      const hue=Number(popup?.dataset.hue??0);
+      surface.style.borderRadius='4px';surface.style.backgroundColor='transparent';
+      surface.style.backgroundImage='linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,hsl('+hue+',100%,50%))';
+      surface.style.touchAction='none';
+    }
     if (role === 'Ellipse' || role === 'Image' && value('imageClip') === 'Ellipse') surface.style.borderRadius = '50%';
     else if (role === 'Image' && value('imageClip') !== 'RoundedRectangle') surface.style.borderRadius = '0';
     if (role === 'Icon' || role === 'Line') {
