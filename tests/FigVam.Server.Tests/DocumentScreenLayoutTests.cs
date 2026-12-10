@@ -380,6 +380,21 @@ public sealed class DocumentScreenLayoutTests
         Assert.Equal(new NodeStringValue("Fallback"), empty.Properties["text"]);
     }
 
+    [Fact]
+    public void ButtonRejectsDecorativeDescendantWithItsOwnScenario()
+    {
+        var label = Node("Text");
+        var button = Node("Button", [label.Id]);
+        var document = Document([button.Id], button, label) with
+        {
+            Scenarios = [new(Guid.NewGuid(), Document([button.Id], button, label).Screens[0].Id,
+                label.Id, PreviewEvent.ContextMenu, [new ResetPreview()])]
+        };
+
+        Assert.Contains(DocumentStructureValidator.Validate(document, Profile),
+            e => e.Code == "INVALID_BUTTON_CONTENT" && e.ObjectId == button.Id && e.ReferenceId == label.Id);
+    }
+
     [Theory]
     [InlineData("Button")]
     [InlineData("TextInput")]
