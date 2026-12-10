@@ -557,7 +557,7 @@ public sealed class PreviewSession
             ?? throw new InvalidOperationException("Popup owner is not on an interactive surface.");
         var requestedState = current.DisclosureStates.GetValueOrDefault(nodeId) ?? new PreviewDisclosureState();
         var existing = current.OverlayInstances.LastOrDefault(o => o.ControlPopup?.OwnerNodeId == nodeId);
-        var parent = existing?.ParentId ?? OwnerFor(current, nodeId, sourceSurfaceId);
+        var parent = existing is not null ? existing.ParentId : OwnerFor(current, nodeId, sourceSurfaceId);
         var next = current;
         var siblings = next.OverlayInstances.Where(o => o.ControlPopup is not null &&
             o.ParentId == parent && o.ControlPopup.OwnerNodeId != nodeId).Select(o => o.Id).ToArray();
