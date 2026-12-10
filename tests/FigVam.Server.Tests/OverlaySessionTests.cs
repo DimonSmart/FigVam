@@ -131,6 +131,28 @@ public class OverlaySessionTests
     }
 
     [Fact]
+    public void ScenarioParentUsesSourceSurfaceIdentityWhenScreenIsRepeated()
+    {
+        var screen = Guid.NewGuid(); var trigger = Guid.NewGuid();
+        var definition = new PreviewDefinition(
+            [new(screen, [trigger])], [], [],
+            [new(Guid.NewGuid(), screen, trigger, PreviewEvent.Click,
+                [new OpenOverlay(screen) { Configuration = new()
+                {
+                    Modal = false, PlacementMode = OverlayPlacementMode.Anchor
+                }}])],
+            new(screen, null, null, TokenTheme.Light, new(400, 300)));
+        var opened = PreviewSession.Start(definition).Trigger(trigger, PreviewEvent.Click, sourceSurfaceId: Guid.Empty);
+        var parent = Assert.Single(opened.OverlayInstances);
+
+        var sibling = opened.Trigger(trigger, PreviewEvent.Click, sourceSurfaceId: Guid.Empty);
+        Assert.Null(sibling.OverlayInstances[1].ParentId);
+
+        var nested = opened.Trigger(trigger, PreviewEvent.Click, sourceSurfaceId: parent.Id);
+        Assert.Equal(parent.Id, nested.OverlayInstances[1].ParentId);
+    }
+
+    [Fact]
     public void ConfigurationRejectsInvalidCombinations()
     {
         Assert.NotNull(new OverlayConfiguration { Modal = true, Interactive = false }.ValidationError());

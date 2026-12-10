@@ -32,11 +32,18 @@ public static class ControlInteractionEngine
             (interaction.Event != "ContextMenu" || interaction.PointX is not double x || !double.IsFinite(x) || interaction.PointY is not double y || !double.IsFinite(y)))
             throw new PreviewInteractionException("INVALID_PREVIEW_POINT", "ContextMenu requires a finite coordinate pair.");
         var session = preview.Session;
-        if (interaction.TargetSurfaceId is not null && interaction.Event is not ("Click" or "OutsideClick"))
-            throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "TargetSurfaceId is only valid for click routing.");
-        if (interaction.TargetSurfaceId is Guid targetSurfaceId && targetSurfaceId != Guid.Empty &&
-            !session.OverlayInstances.Any(o => o.Id == targetSurfaceId))
-            throw new PreviewInteractionException("INVALID_OVERLAY_INSTANCE", "The target surface is not part of this Preview session.");
+        if (interaction.TargetSurfaceId is not null &&
+            interaction.Event is ("Escape" or "BackdropClick" or "CloseOverlay"))
+            throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "TargetSurfaceId is not valid for global overlay events.");
+        if (interaction.TargetSurfaceId is Guid targetSurfaceId)
+        {
+            if (!session.IsKnownSurface(targetSurfaceId))
+                throw new PreviewInteractionException("INVALID_OVERLAY_INSTANCE", "The target surface is not part of this Preview session.");
+            if (interaction.NodeId != Guid.Empty && !session.IsNodeOnSurface(targetSurfaceId, interaction.NodeId))
+                throw new PreviewInteractionException("INVALID_PREVIEW_TARGET", "The target node does not belong to the supplied surface.");
+            if (interaction.Event is not ("OutsideClick" or "Leave") && !session.IsInteractiveSurface(targetSurfaceId))
+                throw new PreviewInteractionException("INACTIVE_PREVIEW_SURFACE", "The target surface is not interactive.");
+        }
         var before = session.Selection;
         var hasValue = interaction.HasValue || interaction.Value is not null;
         var partStates = (states ?? []).ToDictionary(s => (s.NodeId, s.Role, s.TabId));
@@ -59,7 +66,7 @@ public static class ControlInteractionEngine
                 var result = session.DismissOverlayOnOutsideClick(target, interaction.TargetSurfaceId);
                 updated = result.Session;
                 if (result.PassThrough && target is Guid nodeId)
-                    return ExecuteCore(preview with { Session = updated }, new(nodeId, "Click"), [], null, false);
+                    return ExecuteCore(preview with { Session = updated }, new(nodeId, "Click", TargetSurfaceId: interaction.TargetSurfaceId), [], null, false);
             }
             return new(updated, ReferenceEquals(updated, session) ? partStates.Values.ToArray() : [], null, null, []);
         }
@@ -120,7 +127,7 @@ public static class ControlInteractionEngine
                 if (interaction.Role is not null || interaction.TabId is not null || hasValue || !preview.Data.Profile.SupportsPreviewEvent(kind, @event))
                     throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Scenario event requires an available node and no role or value.");
                 scenarios = session.MatchingScenarios(interaction.NodeId, @event);
-                next = session.Trigger(interaction.NodeId, @event, interaction.PointX, interaction.PointY);
+                next = session.Trigger(interaction.NodeId, @event, interaction.PointX, interaction.PointY, interaction.TargetSurfaceId);
             }
             else if (kind == "Slider" && (interaction.Role is not null || @event == PreviewEvent.Change && hasValue))
             {
@@ -135,7 +142,7 @@ public static class ControlInteractionEngine
                 {
                     next = session.WithNumericInput(interaction.NodeId, proposed.Value);
                     scenarios = next.MatchingScenarios(interaction.NodeId, PreviewEvent.Change);
-                    next = next.Trigger(interaction.NodeId, PreviewEvent.Change);
+                    next = next.Trigger(interaction.NodeId, PreviewEvent.Change, sourceSurfaceId: interaction.TargetSurfaceId);
                 }
             }
             else if (kind == "TextInput" && (interaction.Role is not null || @event is PreviewEvent.Change or PreviewEvent.Submit))
@@ -161,7 +168,7 @@ public static class ControlInteractionEngine
                 if (@event == PreviewEvent.Submit || !hasValue || value != current)
                 {
                     scenarios = next.MatchingScenarios(interaction.NodeId, @event);
-                    next = next.Trigger(interaction.NodeId, @event);
+                    next = next.Trigger(interaction.NodeId, @event, sourceSurfaceId: interaction.TargetSurfaceId);
                 }
             }
             else if (kind is "Checkbox" or "RadioButton" or "Switch" &&
@@ -184,7 +191,7 @@ public static class ControlInteractionEngine
                 {
                     next = session.WithInput(interaction.NodeId, value);
                     scenarios = next.MatchingScenarios(interaction.NodeId, PreviewEvent.Change);
-                    next = next.Trigger(interaction.NodeId, PreviewEvent.Change);
+                    next = next.Trigger(interaction.NodeId, PreviewEvent.Change, sourceSurfaceId: interaction.TargetSurfaceId);
                 }
             }
             else if (interaction.Role is { } role)
@@ -195,7 +202,7 @@ public static class ControlInteractionEngine
                     if (@event != PreviewEvent.Click || hasValue)
                         throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "ClickSurface accepts Click without a value.");
                     scenarios = next.MatchingScenarios(interaction.NodeId, @event);
-                    next = next.Trigger(interaction.NodeId, @event);
+                    next = next.Trigger(interaction.NodeId, @event, sourceSurfaceId: interaction.TargetSurfaceId);
                 }
                 else if (part.NumericPart is { } numeric)
                 {
@@ -217,14 +224,14 @@ public static class ControlInteractionEngine
                             next = SetNumericInput(next, interaction.NodeId, value);
                     }
                     scenarios = next.MatchingScenarios(interaction.NodeId, @event);
-                    next = next.Trigger(interaction.NodeId, @event);
+                    next = next.Trigger(interaction.NodeId, @event, sourceSurfaceId: interaction.TargetSurfaceId);
                 }
                 else if (part.TabHeader is { } header)
                 {
                     if (@event != PreviewEvent.Click || hasValue)
                         throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Header accepts Click without a value.");
                     scenarios = session.MatchingScenarios(interaction.NodeId, PreviewEvent.Change);
-                    next = session.SelectTab(interaction.NodeId, header.TabId);
+                    next = session.SelectTab(interaction.NodeId, header.TabId, interaction.TargetSurfaceId);
                     if (ReferenceEquals(next, session)) scenarios = [];
                 }
             }
@@ -238,7 +245,7 @@ public static class ControlInteractionEngine
                         throw new PreviewInteractionException("TAB_ID_REQUIRED", "Tab Change requires a tab ID.");
                     projection.RequireLegacyAction(interaction.NodeId, @event, tabId);
                     scenarios = session.MatchingScenarios(interaction.NodeId, @event);
-                    next = session.SelectTab(interaction.NodeId, tabId);
+                    next = session.SelectTab(interaction.NodeId, tabId, interaction.TargetSurfaceId);
                     if (ReferenceEquals(next, session)) scenarios = [];
                 }
                 else
@@ -252,7 +259,7 @@ public static class ControlInteractionEngine
                             : next.WithInput(interaction.NodeId, interaction.Value);
                     }
                     scenarios = next.MatchingScenarios(interaction.NodeId, @event);
-                    next = next.Trigger(interaction.NodeId, @event);
+                    next = next.Trigger(interaction.NodeId, @event, sourceSurfaceId: interaction.TargetSurfaceId);
                 }
             }
         }

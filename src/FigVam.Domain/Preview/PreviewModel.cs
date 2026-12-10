@@ -301,8 +301,36 @@ public sealed class PreviewSession
     public bool IsNodeOnScreen(Guid screenId, Guid nodeId) =>
         definition.Screens.FirstOrDefault(s => s.Id == screenId)?.NodeIds.Contains(nodeId) == true;
 
-    private Guid? OwnerFor(Snapshot state, Guid nodeId)
+    public bool IsKnownSurface(Guid surfaceId) => surfaceId == Guid.Empty || current.OverlayInstances.Any(o => o.Id == surfaceId);
+    public bool IsNodeOnSurface(Guid surfaceId, Guid nodeId) => IsNodeOnSurface(current, surfaceId, nodeId);
+    public bool IsInteractiveSurface(Guid surfaceId) => IsInteractiveSurface(current, surfaceId);
+
+    private bool IsNodeOnSurface(Snapshot state, Guid surfaceId, Guid nodeId)
     {
+        var screenId = surfaceId == Guid.Empty
+            ? state.Selection.ScreenId
+            : state.OverlayInstances.FirstOrDefault(o => o.Id == surfaceId)?.ScreenId;
+        return screenId is Guid id && IsNodeOnScreen(id, nodeId);
+    }
+
+    private static bool IsInteractiveSurface(Snapshot state, Guid surfaceId)
+    {
+        if (surfaceId == Guid.Empty) return !state.OverlayInstances.Any(o => o.EffectiveConfiguration.Modal);
+        var stack = state.OverlayInstances.ToArray();
+        var index = Array.FindIndex(stack, o => o.Id == surfaceId);
+        if (index < 0 || !stack[index].EffectiveConfiguration.Interactive) return false;
+        var modalIndex = Array.FindLastIndex(stack, o => o.EffectiveConfiguration.Modal);
+        return index >= modalIndex;
+    }
+
+    private Guid? OwnerFor(Snapshot state, Guid nodeId, Guid? sourceSurfaceId = null)
+    {
+        if (sourceSurfaceId is Guid surfaceId)
+        {
+            if (!IsInteractiveSurface(state, surfaceId) || !IsNodeOnSurface(state, surfaceId, nodeId))
+                throw new InvalidOperationException("The event source is not an interactive surface containing the node.");
+            return surfaceId == Guid.Empty ? null : surfaceId;
+        }
         foreach (var overlay in state.OverlayInstances.Reverse())
         {
             if (overlay.EffectiveConfiguration.Interactive &&
@@ -477,7 +505,7 @@ public sealed class PreviewSession
 
     // A real tab selection is one typed session event. Re-selecting the active tab
     // must not run Change again. Programmatic SetDemoValue does not recursively dispatch events.
-    public PreviewSession SelectTab(Guid nodeId, Guid tabId)
+    public PreviewSession SelectTab(Guid nodeId, Guid tabId, Guid? sourceSurfaceId = null)
     {
         if (!definition.TabDefaults.TryGetValue(nodeId, out var initialTab))
             throw new InvalidOperationException("The selection target is not a TabControl.");
@@ -489,12 +517,12 @@ public sealed class PreviewSession
         foreach (var action in MatchingScenarios(nodeId, PreviewEvent.Change).SelectMany(s => s.Actions))
         {
             ValidateAction(next, action);
-            next = Apply(next, action, nodeId, OwnerFor(current, nodeId));
+            next = Apply(next, action, nodeId, OwnerFor(current, nodeId, sourceSurfaceId));
         }
         return Commit(next);
     }
 
-    public PreviewSession Trigger(Guid nodeId, PreviewEvent @event, double? pointX = null, double? pointY = null)
+    public PreviewSession Trigger(Guid nodeId, PreviewEvent @event, double? pointX = null, double? pointY = null, Guid? sourceSurfaceId = null)
     {
         if ((pointX is not null || pointY is not null) &&
             (@event != PreviewEvent.ContextMenu || pointX is not double x || !double.IsFinite(x) || pointY is not double y || !double.IsFinite(y)))
@@ -503,14 +531,15 @@ public sealed class PreviewSession
             throw new InvalidOperationException("Tab Change requires an enabled tab ID.");
         var scenarios = MatchingScenarios(nodeId, @event);
         var dismiss = @event == PreviewEvent.Leave ? current.OverlayInstances
-            .Where(o => o.AnchorNodeId == nodeId && o.EffectiveConfiguration.DismissOnAnchorLeave)
+            .Where(o => o.AnchorNodeId == nodeId && o.EffectiveConfiguration.DismissOnAnchorLeave &&
+                (sourceSurfaceId is null || o.ParentId == (sourceSurfaceId == Guid.Empty ? null : sourceSurfaceId)))
             .Select(o => o.Id).ToArray() : [];
         if (scenarios.Count == 0 && dismiss.Length == 0) return this;
         var next = current;
         foreach (var action in scenarios.SelectMany(s => s.Actions))
         {
             ValidateAction(next, action);
-            next = Apply(next, action, nodeId, OwnerFor(current, nodeId), pointX, pointY);
+            next = Apply(next, action, nodeId, OwnerFor(current, nodeId, sourceSurfaceId), pointX, pointY);
         }
         foreach (var id in dismiss)
             if (next.OverlayInstances.Any(o => o.Id == id)) next = RemoveSurface(next, id);
@@ -580,10 +609,12 @@ public sealed class PreviewSession
                     ? surfaceId == overlay.Id
                     : definition.Screens.Single(s => s.Id == overlay.ScreenId).NodeIds.Contains(target)))
                 return (this, false);
+            var canPassThrough = targetNodeId is Guid target &&
+                (targetSurfaceId is Guid surfaceId ? IsInteractiveSurface(current, surfaceId) : IsInteractiveNode(target));
             return configuration.OutsideClickPolicy switch
             {
                 OverlayOutsideClickPolicy.DismissAndConsume => (CloseOverlayInstance(overlay.Id), false),
-                OverlayOutsideClickPolicy.DismissAndPassThrough => (CloseOverlayInstance(overlay.Id), true),
+                OverlayOutsideClickPolicy.DismissAndPassThrough => (CloseOverlayInstance(overlay.Id), canPassThrough),
                 _ => (this, false)
             };
         }

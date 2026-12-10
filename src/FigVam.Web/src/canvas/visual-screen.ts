@@ -642,8 +642,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           numericDrafts.size === 0 && model.nodes.size <= 1000;
         const renderDiagnostics: string[] = [];
         const options: RenderOptions = {
-          preview: previewMode, trigger: (id, event) => { if(acceptsInteraction()) trigger(id,event); },
-          triggerNumeric:(id,event,role,value)=>{if(acceptsInteraction())trigger(id,event,role,value);},
+          preview: previewMode, trigger: (id, event) => { if(acceptsInteraction()) trigger(id,event,undefined,undefined,presentation?.instanceId??emptyOverlayTarget); },
+          triggerNumeric:(id,event,role,value)=>{if(acceptsInteraction())trigger(id,event,role,value,presentation?.instanceId??emptyOverlayTarget);},
           getDemo: previewMode ? displayDemo : undefined,
           setDemo: (id, value) => { if (acceptsInteraction()) setDraft(id, value); },
           getEditorDemo:(id,fallback,password)=>{
@@ -679,7 +679,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
             // Document nodes can replay a typed selection through the existing session.
             // Derived component occurrences have their own transient identity and state.
             if(previewMode){
-              void executePreview(0,{nodeId:id,event:'Click',role:'Header',tabId:tab,hasValue:false});
+              void executePreview(0,{nodeId:id,event:'Click',role:'Header',tabId:tab,targetSurfaceId:presentation?.instanceId??emptyOverlayTarget,hasValue:false});
               return;
             }
             const values=designTabs;
@@ -691,7 +691,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
             if(header)setVisualState(header.controlId,'Header',state,header.tabId);
             renderActive();},
           setSplit: previewMode?(id,ratio)=>{if(acceptsInteraction())changePreviewSplit(screen,index===0?variantId:null,id,ratio);}:undefined,
-          commitSplit:previewMode?(id,ratio)=>{if(acceptsInteraction())void executePreview(0,{nodeId:id,event:'Split',value:String(ratio),hasValue:true},splitPrefix(screen,index===0?variantId:null)+id);}:undefined,
+          commitSplit:previewMode?(id,ratio)=>{if(acceptsInteraction())void executePreview(0,{nodeId:id,event:'Split',value:String(ratio),targetSurfaceId:presentation?.instanceId??emptyOverlayTarget,hasValue:true},splitPrefix(screen,index===0?variantId:null)+id);}:undefined,
           report: (node, property, message) => renderDiagnostics.push(`${node.name || node.id} · ${property}: ${message}`)
         };
         const cached = canReuseDrawing ? designDrawings.get(model) : undefined;
@@ -935,12 +935,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     });
   }
 
-  function trigger(nodeId:string,event:number,role?:string,value?:number) {
+  function trigger(nodeId:string,event:number,role?:string,value?:number,surfaceId?:string|null) {
     const name=({0:'Click',1:'Change',2:'ScenarioHover',3:'Leave',4:'Submit',5:'Focus',6:'ContextMenu'} as Record<number,string>)[event];
     if(!name)return;
     const hasValue=(event===1||event===4)&&(value!==undefined||inputValues.has(nodeId));
     const raw=value??inputValues.get(nodeId);
-    void executePreview(0,{nodeId,event:name,role,hasValue,...(hasValue?{value:raw==null?null:String(raw)}:{})});
+    void executePreview(0,{nodeId,event:name,role,targetSurfaceId:surfaceId??emptyOverlayTarget,hasValue,...(hasValue?{value:raw==null?null:String(raw)}:{})});
   }
 
   function openPreview() {
@@ -1029,10 +1029,14 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }
     return null;
   }
+  function scenarioSurfaceId(target:EventTarget|null):string{
+    const surface=target instanceof Element?target.closest<HTMLElement>('.preview-screen'):null;
+    return surface?.dataset.previewInstance||emptyOverlayTarget;
+  }
   function scenarioPointerOver(event:PointerEvent){
     if(!isPreview)return;
     const id=scenarioNode(event.target,2);
-    if(id&&id!==scenarioNode(event.relatedTarget,2))trigger(id,2);
+    if(id&&id!==scenarioNode(event.relatedTarget,2))trigger(id,2,undefined,undefined,scenarioSurfaceId(event.target));
   }
   function scenarioPointerOut(event:PointerEvent){
     if(!isPreview)return;
@@ -1040,12 +1044,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(!id)return;
     const related=event.relatedTarget;
     if(related instanceof Element&&related.closest('[data-visual-node="'+CSS.escape(id)+'"],[data-control-owner="'+CSS.escape(id)+'"]'))return;
-    trigger(id,3);
+    trigger(id,3,undefined,undefined,scenarioSurfaceId(event.target));
   }
   function scenarioFocus(event:FocusEvent){
     if(!isPreview||suppressScenarioFocus)return;
     const id=scenarioNode(event.target,5);
-    if(id&&id!==scenarioNode(event.relatedTarget,5))trigger(id,5);
+    if(id&&id!==scenarioNode(event.relatedTarget,5))trigger(id,5,undefined,undefined,scenarioSurfaceId(event.target));
   }
   function scenarioContextMenu(event:MouseEvent){
     if(!isPreview)return;
@@ -1056,7 +1060,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const logical=playback?.surfaces[0]?.bounds;
     const x=(event.clientX-rect.left)*(logical&&rect.width>0?logical.width/rect.width:1);
     const y=(event.clientY-rect.top)*(logical&&rect.height>0?logical.height/rect.height:1);
-    void executePreview(0,{nodeId:id,event:'ContextMenu',pointX:x,pointY:y,hasValue:false});
+    void executePreview(0,{nodeId:id,event:'ContextMenu',pointX:x,pointY:y,targetSurfaceId:scenarioSurfaceId(event.target),hasValue:false});
   }
   viewport.addEventListener('pointerover',scenarioPointerOver);
   viewport.addEventListener('pointerout',scenarioPointerOut);
