@@ -276,6 +276,9 @@ public sealed class PreviewSessionStore : IDisposable
             (pair.Value.ActiveKey?.Length ?? 0) + (pair.Value.DraftValue?.Length ?? 0))) +
         session.OverlayInstances.Where(instance => instance.ControlPopup is not null)
             .SelectMany(instance => instance.ControlPopup!.DynamicParts)
+            .Sum(part => 96L + 2L * (part.Key.Length + part.Value.Length + part.Label.Length)) +
+        session.OverlayInstances.Where(instance => instance.ControlPopup is not null)
+            .SelectMany(instance => instance.ControlPopup!.SecondaryDynamicParts)
             .Sum(part => 96L + 2L * (part.Key.Length + part.Value.Length + part.Label.Length));
 
     private void Sweep()
