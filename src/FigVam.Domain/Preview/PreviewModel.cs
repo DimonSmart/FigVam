@@ -555,25 +555,28 @@ public sealed class PreviewSession
         if (configuration.ValidationError() is { } error) throw new InvalidOperationException(error);
         var screenId = AvailableScreenFor(current, nodeId)
             ?? throw new InvalidOperationException("Popup owner is not on an interactive surface.");
+        var requestedState = current.DisclosureStates.GetValueOrDefault(nodeId) ?? new PreviewDisclosureState();
         var existing = current.OverlayInstances.LastOrDefault(o => o.ControlPopup?.OwnerNodeId == nodeId);
         var parent = existing?.ParentId ?? OwnerFor(current, nodeId, sourceSurfaceId);
-        var withoutSibling = current.OverlayInstances.Where(o =>
-            o.ControlPopup is not { } popup || popup.OwnerNodeId == nodeId || o.ParentId != parent).ToArray();
-        if (withoutSibling.Any(o => o.ControlPopup?.OwnerNodeId == nodeId))
-            withoutSibling = withoutSibling.Where(o => o.ControlPopup?.OwnerNodeId != nodeId).ToArray();
-        if (withoutSibling.Length >= MaxOpenOverlays)
+        var next = current;
+        var siblings = next.OverlayInstances.Where(o => o.ControlPopup is not null &&
+            o.ParentId == parent && o.ControlPopup.OwnerNodeId != nodeId).Select(o => o.Id).ToArray();
+        foreach (var sibling in siblings) next = RemoveSurface(next, sibling);
+        existing = next.OverlayInstances.LastOrDefault(o => o.ControlPopup?.OwnerNodeId == nodeId);
+        if (existing is not null) next = RemoveSurface(next, existing.Id);
+        if (next.OverlayInstances.Count >= MaxOpenOverlays)
             throw new InvalidOperationException("Preview overlay limit exceeded.");
         var content = new PreviewControlPopupContent(nodeId, kind, popupRole, dynamicRole, Array.AsReadOnly(dynamicParts.ToArray()));
         var instance = new PreviewOverlayInstance(Guid.NewGuid(), screenId, parent, nodeId, nodeId, configuration)
         {
             ControlPopup = content
         };
-        var overlays = Array.AsReadOnly(withoutSibling.Append(instance).ToArray());
-        var states = new Dictionary<Guid, PreviewDisclosureState>(current.DisclosureStates)
+        var overlays = Array.AsReadOnly(next.OverlayInstances.Append(instance).ToArray());
+        var states = new Dictionary<Guid, PreviewDisclosureState>(next.DisclosureStates)
         {
-            [nodeId] = DisclosureState(nodeId) with { Expanded = true }
+            [nodeId] = requestedState with { Expanded = true }
         };
-        return new(definition, initial, current with
+        return new(definition, initial, next with
         {
             OverlayInstances = overlays,
             DisclosureStates = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewDisclosureState>(states)
@@ -682,7 +685,7 @@ public sealed class PreviewSession
         foreach (var overlay in state.OverlayInstances.Where(o => removed.Contains(o.Id) && o.ControlPopup is not null))
             if (overlay.ControlPopup is { } popup)
                 states[popup.OwnerNodeId] = states.GetValueOrDefault(popup.OwnerNodeId) is { } current
-                    ? current with { Expanded = false, ActiveKey = null, DraftValue = null, IsDirty = false }
+                    ? current with { Expanded = false, Query = null, ActiveKey = null, DraftValue = null, IsDirty = false }
                     : new PreviewDisclosureState();
         return state with
         {
