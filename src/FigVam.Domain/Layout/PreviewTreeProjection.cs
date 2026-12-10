@@ -969,7 +969,9 @@ public static class PreviewTreeProjection
                         "PresetSwatch" => "#2F57BFFF",
                         _ => part.Role
                     };
-                    var partEnabled = occurrence.Enabled && !state.HasFlag(ControlVisualState.Disabled);
+                    var usesTimeColumns = source.Kind == "TimePicker" && projected.Roles.ContainsKey("HourOption") && projected.Roles.ContainsKey("MinuteOption");
+                    var partEnabled = occurrence.Enabled && !state.HasFlag(ControlVisualState.Disabled) &&
+                        !(part.Role == "TimeOption" && usesTimeColumns);
                     if (part.Role == "ClearButton" && (!occurrence.HasValue ||
                         source.Kind == "Select" && !occurrence.AllowEmpty)) partEnabled = false;
                     if (part.Role == "AlphaSlider" && !occurrence.ShowAlpha) partEnabled = false;
@@ -979,7 +981,10 @@ public static class PreviewTreeProjection
                             partEnabled, false, false, occurrence.Invalid, state.ToString(), PartId(part.Role)),
                         Properties = part.Role == "AlphaSlider" && !occurrence.ShowAlpha
                             ? roleNode.Properties.SetItem("visible", new NodeBooleanValue(false))
-                            : roleNode.Properties
+                            : part.Role == "TimeOption" && usesTimeColumns
+                                ? roleNode.Properties.SetItem("visible", new NodeBooleanValue(false))
+                                    .SetItem("width", new NodeNumberValue(0)).SetItem("height", new NodeNumberValue(0))
+                                : roleNode.Properties
                     };
                 }
 
