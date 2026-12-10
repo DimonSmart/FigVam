@@ -82,6 +82,11 @@ internal sealed class PreviewTabRuntimeIndex
                         }
                         else if (action is ShowVariant { VariantId: not null } && actionContext.NavigationScreen == scenario.ScreenId)
                         { valid = false; break; }
+                        else if (action is OpenOverlay { Configuration: { AnchorNodeId: Guid anchor } config } overlay)
+                        {
+                            if (!map.TryGetValue(anchor, out var mappedAnchor)) { valid = false; break; }
+                            actions.Add(overlay with { Configuration = config with { AnchorNodeId = mappedAnchor } });
+                        }
                         else actions.Add(action);
                         actionContext.Advance(action);
                     }

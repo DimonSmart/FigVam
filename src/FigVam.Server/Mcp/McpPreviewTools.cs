@@ -16,7 +16,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
     PreviewSessionStore sessions, IDocumentStateReader reader, INodeProfile profile, HeadlessPreviewCapture capture)
 {
     [McpServerTool(Name = "simulate_preview", ReadOnly = true),
-     Description("Apply up to 128 events per request on an isolated Preview session. The response includes sessionId and sessionVersion. On a new session, optionally select variantId and datasetId. Continue with sessionId, sessionVersion and a fresh operationId; reuse the same operationId and version for retries. Split sets the temporary ratio of a split Frame (value from 0 to 1). Click, Change and Submit target controls; optional role ClickSurface, Increment, Decrement, ValueEditor or Header addresses functional parts (Header requires tabId). Hover, Pressed, Focused, Default or SetState set transient part states without actions. Omit role for Button (equivalent to ClickSurface). SetState takes a comma-separated flag list in value. Empty events discovers functional parts. Returns trace, values, availability and diagnostics. includeImage renders the final state. Does not modify the document; password values are not returned.")]
+     Description("Apply up to 128 events per request on an isolated Preview session. The response includes sessionId and sessionVersion. On a new session, optionally select variantId and datasetId. Continue with sessionId, sessionVersion and a fresh operationId; reuse the same operationId and version for retries. Split sets the temporary ratio of a split Frame (value from 0 to 1). Click, Change and Submit target controls; optional role ClickSurface, Increment, Decrement, ValueEditor or Header addresses functional parts (Header requires tabId). Hover, Pressed, Focused, Default or SetState set transient part states without actions. Omit role for Button (equivalent to ClickSurface). SetState takes a comma-separated flag list in value. Escape and BackdropClick use the empty UUID as nodeId; OutsideClick accepts an optional background target (empty UUID for no target); CloseOverlay accepts a runtime overlay ID (empty UUID for the top overlay). Returns overlayInstances and interactiveScreenIds. Empty events discovers functional parts. Returns trace, values, availability and diagnostics. includeImage renders the final state. Does not modify the document; password values are not returned.")]
     public async Task<CallToolResult> SimulatePreview(Guid screenId, IReadOnlyList<McpPreviewEvent> events,
         string theme = "Light", bool includeImage = false, long? revision = null, CancellationToken ct = default,
         Guid? sessionId = null, long? sessionVersion = null, Guid? operationId = null,
@@ -24,7 +24,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
     {
         if (theme is not ("Light" or "Dark")) return McpReadTools.Result("INVALID_THEME", null);
         if (events is null || events.Count > 128 ||
-            events.Any(e => e is null || e.NodeId == Guid.Empty || string.IsNullOrEmpty(e.Event) || e.Event.Length > 32 || e.Role?.Length > 32 || e.TabId == Guid.Empty || e.Value?.Length > 4096))
+            events.Any(e => e is null || e.NodeId == Guid.Empty && e.Event is not ("Escape" or "OutsideClick" or "BackdropClick" or "CloseOverlay") || string.IsNullOrEmpty(e.Event) || e.Event.Length > 32 || e.Role?.Length > 32 || e.TabId == Guid.Empty || e.Value?.Length > 4096))
             return McpReadTools.Result("INVALID_PREVIEW_REQUEST", null);
 
         var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
@@ -142,7 +142,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         var response = new { status = failed ? "Rejected" : "Completed", simulationStatus, render, revision = pinned,
             sessionId = snapshot.SessionId, sessionVersion = snapshot.Version, splitRatios = session.SplitRatios,
             initialScreenId = screenId, activeScreenId = session.Selection.ScreenId, theme = session.Selection.Theme,
-            session.Selection.VariantId, session.Selection.DatasetId, session.Overlays, steps, diagnostics,
+            session.Selection.VariantId, session.Selection.DatasetId, session.Overlays, session.OverlayInstances, session.InteractiveScreenIds, steps, diagnostics,
             partStates = partStates.Values.ToArray(), functionalParts, functionalPartsTotal,
             demoValues = session.Values.Where(pair => !Password(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value) };
         var result = McpReadTools.Result("OK", response);
@@ -221,7 +221,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         ShowVariant a => new { type = "showVariant", a.VariantId },
         SetDemoValue a => new { type = "setDemoValue", a.NodeId },
         SelectDataset a => new { type = "selectDataset", a.DatasetId },
-        OpenOverlay a => new { type = "openOverlay", a.ScreenId },
+        OpenOverlay a => new { type = "openOverlay", a.ScreenId, a.Configuration },
         CloseOverlay => new { type = "closeOverlay" },
         ResetPreview => new { type = "resetPreview" },
         _ => new { type = "unknown" }

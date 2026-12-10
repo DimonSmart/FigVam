@@ -15124,6 +15124,26 @@ export interface components {
             /** Format: double */
             value: number | string;
         };
+        OverlayConfiguration: {
+            /** Format: uuid */
+            anchorNodeId?: null | string;
+            dismissOnAnchorLeave?: boolean;
+            dismissOnEscape?: boolean;
+            interactive?: boolean;
+            modal?: boolean;
+            /** Format: double */
+            offsetX?: number | string;
+            /** Format: double */
+            offsetY?: number | string;
+            outsideClickPolicy?: components["schemas"]["OverlayOutsideClickPolicy"];
+            overflowStrategy?: components["schemas"]["OverlayOverflowStrategy"];
+            placement?: components["schemas"]["OverlayPlacement"];
+            placementMode?: components["schemas"]["OverlayPlacementMode"];
+        };
+        OverlayOutsideClickPolicy: number;
+        OverlayOverflowStrategy: number;
+        OverlayPlacement: number;
+        OverlayPlacementMode: number;
         PageStructure: {
             /** Format: uuid */
             id: string;
@@ -15219,6 +15239,7 @@ export interface components {
             type?: "navigate";
         };
         PreviewActionOpenOverlay: {
+            configuration?: null | components["schemas"]["OverlayConfiguration"];
             /** Format: uuid */
             screenId: string;
             /** @enum {string} */
@@ -15248,6 +15269,19 @@ export interface components {
             variantId: null | string;
         };
         PreviewEvent: number;
+        PreviewOverlayInstance: {
+            /** Format: uuid */
+            anchorNodeId: null | string;
+            configuration: null | components["schemas"]["OverlayConfiguration"];
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            parentId: null | string;
+            /** Format: uuid */
+            screenId: string;
+            /** Format: uuid */
+            triggerNodeId: string;
+        };
         PreviewPlaybackRequest: {
             /** Format: int64 */
             revision: number | string;
@@ -15280,6 +15314,8 @@ export interface components {
         };
         PreviewSession: {
             canGoBack?: boolean;
+            interactiveScreenIds?: null | string[];
+            overlayInstances?: null | components["schemas"]["PreviewOverlayInstance"][];
             overlays?: null | string[];
             redactedValueIds?: null | string[];
             selection?: components["schemas"]["PreviewSelection"];

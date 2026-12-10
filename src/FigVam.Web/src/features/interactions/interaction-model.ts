@@ -1,5 +1,6 @@
+import type { components } from '../../api/schema.generated';
 export type ActionKind='navigate'|'openOverlay'|'closeOverlay'|'showVariant'|'setDemoValue'|'selectDataset'|'resetPreview';
-export interface ActionDraft {type:ActionKind|'';screenId?:string;variantId?:string|null;datasetId?:string|null;nodeId?:string;value?:string|null}
+export interface ActionDraft {type:ActionKind|'';screenId?:string;configuration?:components['schemas']['OverlayConfiguration']|null;variantId?:string|null;datasetId?:string|null;nodeId?:string;value?:string|null}
 export interface ScenarioDraft {id:string;screenId:string;nodeId:string;event:number|null;actions:ActionDraft[]}
 export const eventLabels = ['По нажатию', 'При изменении', 'При наведении', 'При уходе указателя', 'При отправке'];
 export const actionLabels:Record<ActionKind,string> = {

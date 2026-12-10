@@ -30,7 +30,11 @@ public sealed record SetDemoValue([property: System.Text.Json.Serialization.Json
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record SelectDataset([property: System.Text.Json.Serialization.JsonRequired] Guid? DatasetId) : PreviewAction;
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
-public sealed record OpenOverlay([property: System.Text.Json.Serialization.JsonRequired] Guid ScreenId) : PreviewAction;
+public sealed record OpenOverlay([property: System.Text.Json.Serialization.JsonRequired] Guid ScreenId) : PreviewAction
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public OverlayConfiguration? Configuration { get; init; }
+}
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record CloseOverlay : PreviewAction;
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
@@ -224,7 +228,17 @@ public static class PreviewValidator
                     case ShowVariant { VariantId: Guid id }: Reference(scenario.Id, id, "variant"); break;
                     case SetDemoValue a: Reference(scenario.Id, a.NodeId, "node"); break;
                     case SelectDataset { DatasetId: Guid id }: Reference(scenario.Id, id, "dataset"); break;
-                    case OpenOverlay a: Reference(scenario.Id, a.ScreenId, "screen"); break;
+                    case OpenOverlay a:
+                        Reference(scenario.Id, a.ScreenId, "screen");
+                        if (a.Configuration is { } config)
+                        {
+                            if (config.ValidationError() is { } error)
+                                errors.Add(new("invalid-overlay", scenario.Id, null, error));
+                            if (config.AnchorNodeId is Guid anchor &&
+                                definition.Screens.FirstOrDefault(s => s.Id == scenario.ScreenId)?.NodeIds.Contains(anchor) != true)
+                                errors.Add(new("invalid-overlay-anchor", scenario.Id, anchor, "Overlay anchor must belong to the scenario screen."));
+                        }
+                        break;
                     case ShowVariant or SelectDataset or CloseOverlay or ResetPreview: break;
                     default: errors.Add(new("invalid-action", scenario.Id, null, "Action is not supported.")); break;
                 }
@@ -235,7 +249,7 @@ public static class PreviewValidator
 
 public sealed class PreviewSession
 {
-    private sealed record Snapshot(PreviewSelection Selection, IReadOnlyDictionary<Guid, PreviewDemoValue?> Values, IReadOnlyList<Guid> Overlays)
+    private sealed record Snapshot(PreviewSelection Selection, IReadOnlyDictionary<Guid, PreviewDemoValue?> Values, IReadOnlyList<PreviewOverlayInstance> OverlayInstances)
     {
         public IReadOnlyDictionary<string, double> SplitRatios { get; init; } =
             new System.Collections.ObjectModel.ReadOnlyDictionary<string, double>(new Dictionary<string, double>());
@@ -259,7 +273,39 @@ public sealed class PreviewSession
         p => IsSensitiveTextInput(p.Key) && p.Value is not null ? new string('•', p.Value.Length) : p.Value);
     public IReadOnlyList<Guid> RedactedValueIds => current.Values.Keys.Where(IsSensitiveTextInput).ToArray();
     public bool IsSensitiveTextInput(Guid id) => definition.SensitiveTextInputs.Contains(id);
-    public IReadOnlyList<Guid> Overlays => current.Overlays;
+    // Keep the historical screen-ID stack on the wire until all clients migrate.
+    public IReadOnlyList<Guid> Overlays => Array.AsReadOnly(current.OverlayInstances.Select(o => o.ScreenId).ToArray());
+    public IReadOnlyList<PreviewOverlayInstance> OverlayInstances => current.OverlayInstances;
+    public IReadOnlyList<Guid> InteractiveScreenIds => AvailableScreens(current).Distinct().ToArray();
+
+    private static IEnumerable<Guid> AvailableScreens(Snapshot state)
+    {
+        foreach (var overlay in state.OverlayInstances.Reverse())
+        {
+            if (overlay.EffectiveConfiguration.Interactive) yield return overlay.ScreenId;
+            if (overlay.EffectiveConfiguration.Modal) yield break;
+        }
+        yield return state.Selection.ScreenId;
+    }
+
+    private Guid? AvailableScreenFor(Snapshot state, Guid nodeId)
+    {
+        foreach (var screenId in AvailableScreens(state))
+            if (definition.Screens.Single(s => s.Id == screenId).NodeIds.Contains(nodeId)) return screenId;
+        return null;
+    }
+
+    private Guid? OwnerFor(Snapshot state, Guid nodeId)
+    {
+        foreach (var overlay in state.OverlayInstances.Reverse())
+        {
+            if (overlay.EffectiveConfiguration.Interactive &&
+                definition.Screens.Single(s => s.Id == overlay.ScreenId).NodeIds.Contains(nodeId))
+                return overlay.Id;
+            if (overlay.EffectiveConfiguration.Modal) break;
+        }
+        return null;
+    }
     public bool CanGoBack => history.Count > 0;
     public IReadOnlyDictionary<string, double> SplitRatios => current.SplitRatios;
     public PreviewSelection InitialSelection() => initial.Selection;
@@ -271,7 +317,7 @@ public sealed class PreviewSession
         foreach (var snapshot in history.Append(initial).Append(current))
         {
             screens.Add(snapshot.Selection.ScreenId);
-            screens.UnionWith(snapshot.Overlays);
+            screens.UnionWith(snapshot.OverlayInstances.Select(o => o.ScreenId));
             nodes.UnionWith(snapshot.Values.Keys);
             foreach (var key in snapshot.SplitRatios.Keys)
                 screens.Add(Guid.Parse(key.Split(':', 3)[1]));
@@ -312,8 +358,8 @@ public sealed class PreviewSession
     {
         if (id == Guid.Empty || !double.IsFinite(ratio) || ratio is < 0 or > 1)
             throw new InvalidOperationException("Split ratio must be finite and between zero and one.");
-        var screen = current.Overlays.Count > 0 ? current.Overlays[^1] : current.Selection.ScreenId;
-        var variant = current.Overlays.Count > 0 ? null : current.Selection.VariantId;
+        var screen = AvailableScreenFor(current, id) ?? throw new InvalidOperationException("Split node is not on an interactive surface.");
+        var variant = screen == current.Selection.ScreenId ? current.Selection.VariantId : null;
         var ratios = new Dictionary<string, double>(current.SplitRatios)
         {
             [SplitPrefix(screen, variant) + id.ToString("D")] = ratio
@@ -357,7 +403,7 @@ public sealed class PreviewSession
                         new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, string>(
                             new Dictionary<Guid, string>(pair.Value))))
         };
-        var start = new Snapshot(copy.InitialSelection, EmptyValues(), Array.AsReadOnly(Array.Empty<Guid>()));
+        var start = new Snapshot(copy.InitialSelection, EmptyValues(), Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()));
         return new(copy, start, start, []);
     }
     // Presentation axes are not navigation events. Apply them to all retained
@@ -375,7 +421,7 @@ public sealed class PreviewSession
     {
         var errors = PreviewValidator.Validate(definition with { InitialSelection = selection });
         if (errors.Count > 0) throw new InvalidOperationException(string.Join("; ", errors.Select(e => $"{e.Code}: {e.Message}")));
-        return Commit(current with { Selection = selection, Overlays = selection.ScreenId == current.Selection.ScreenId ? current.Overlays : Array.AsReadOnly(Array.Empty<Guid>()) });
+        return Commit(current with { Selection = selection, OverlayInstances = selection.ScreenId == current.Selection.ScreenId ? current.OverlayInstances : Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()) });
     }
     public bool IsTabControl(Guid nodeId) => definition.TabDefaults.ContainsKey(nodeId);
     public Guid ResolveTabId(Guid nodeId, Guid tabId) => definition.TabAliases.GetValueOrDefault(nodeId)?.GetValueOrDefault(tabId, tabId) ?? tabId;
@@ -400,17 +446,16 @@ public sealed class PreviewSession
     public IReadOnlyList<PreviewScenario> MatchingScenarios(Guid nodeId, PreviewEvent @event)
     {
         if (!Enum.IsDefined(@event)) throw new ArgumentOutOfRangeException(nameof(@event));
-        var screenId = current.Overlays.Count > 0 ? current.Overlays[^1] : current.Selection.ScreenId;
+        var screenId = AvailableScreenFor(current, nodeId);
+        if (screenId is null || !VisibleInTabs(nodeId)) throw new InvalidOperationException("Event node is not in active tab content on an interactive surface.");
         var screen = definition.Screens.Single(s => s.Id == screenId);
-        if (!screen.NodeIds.Contains(nodeId) || !VisibleInTabs(nodeId)) throw new InvalidOperationException("Event node is not in active tab content on the active screen.");
         return definition.Scenarios.Where(s => s.ScreenId == screen.Id && s.NodeId == nodeId && s.Event == @event).ToArray();
     }
 
     // Demonstration input is ephemeral and does not add a navigation-history entry.
     public PreviewSession WithInput(Guid nodeId, string? value)
     {
-        var screenId = current.Overlays.Count > 0 ? current.Overlays[^1] : current.Selection.ScreenId;
-        if (!definition.Screens.Single(s => s.Id == screenId).NodeIds.Contains(nodeId) || !VisibleInTabs(nodeId))
+        if (AvailableScreenFor(current, nodeId) is null || !VisibleInTabs(nodeId))
             throw new InvalidOperationException("Input node is not on the active screen.");
         if (value?.Length > 4096) throw new InvalidOperationException("Demo values are limited to 4096 characters.");
         var next = SetDemoValue(current, nodeId, ParseDemoValue(current, nodeId, value));
@@ -438,7 +483,7 @@ public sealed class PreviewSession
         foreach (var action in MatchingScenarios(nodeId, PreviewEvent.Change).SelectMany(s => s.Actions))
         {
             ValidateAction(next, action);
-            next = Apply(next, action);
+            next = Apply(next, action, nodeId, OwnerFor(current, nodeId));
         }
         return Commit(next);
     }
@@ -448,13 +493,18 @@ public sealed class PreviewSession
         if (@event == PreviewEvent.Change && IsTabControl(nodeId))
             throw new InvalidOperationException("Tab Change requires an enabled tab ID.");
         var scenarios = MatchingScenarios(nodeId, @event);
-        if (scenarios.Count == 0) return this;
+        var dismiss = @event == PreviewEvent.Leave ? current.OverlayInstances
+            .Where(o => o.AnchorNodeId == nodeId && o.EffectiveConfiguration.DismissOnAnchorLeave)
+            .Select(o => o.Id).ToArray() : [];
+        if (scenarios.Count == 0 && dismiss.Length == 0) return this;
         var next = current;
         foreach (var action in scenarios.SelectMany(s => s.Actions))
         {
             ValidateAction(next, action);
-            next = Apply(next, action);
+            next = Apply(next, action, nodeId, OwnerFor(current, nodeId));
         }
+        foreach (var id in dismiss)
+            if (next.OverlayInstances.Any(o => o.Id == id)) next = RemoveSurface(next, id);
         return Commit(next);
     }
     public PreviewSession Back() => history.Count == 0 ? this : new(definition, initial, history[^1], history.Take(history.Count - 1).ToArray());
@@ -465,26 +515,80 @@ public sealed class PreviewSession
     public const int MaxOpenOverlays = 32;
     private PreviewSession Commit(Snapshot next) => new(definition, initial, next,
         [.. history.Skip(Math.Max(0, history.Count - MaxBackEntries + 1)), current]);
-    private Snapshot Apply(Snapshot state, PreviewAction action) => action switch
+    private Snapshot Apply(Snapshot state, PreviewAction action, Guid triggerNodeId, Guid? ownerId) => action switch
     {
-        Navigate a => state with { Selection = state.Selection with { ScreenId = a.ScreenId, VariantId = a.ScreenId == state.Selection.ScreenId ? state.Selection.VariantId : null }, Overlays = Array.AsReadOnly(Array.Empty<Guid>()) },
+        Navigate a => state with { Selection = state.Selection with { ScreenId = a.ScreenId, VariantId = a.ScreenId == state.Selection.ScreenId ? state.Selection.VariantId : null }, OverlayInstances = Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()) },
         ShowVariant a => state with { Selection = state.Selection with { VariantId = a.VariantId } },
         SetDemoValue a => SetDemoValue(state, a.NodeId, ParseDemoValue(state, a.NodeId, a.Value)),
         SelectDataset a => state with { Selection = state.Selection with { DatasetId = a.DatasetId } },
-        OpenOverlay a when state.Overlays.Count >= MaxOpenOverlays => throw new InvalidOperationException("Preview overlay limit exceeded."),
-        OpenOverlay a => state with { Overlays = Array.AsReadOnly(state.Overlays.Append(a.ScreenId).ToArray()) },
-        CloseOverlay => state with { Overlays = Array.AsReadOnly(state.Overlays.SkipLast(1).ToArray()) },
+        OpenOverlay a => OpenSurface(state, a, triggerNodeId, ownerId),
+        CloseOverlay => state.OverlayInstances.Count == 0 ? state : RemoveSurface(state, state.OverlayInstances[^1].Id),
         ResetPreview => initial,
         _ => throw new InvalidOperationException("Unsupported action.")
     };
+    private Snapshot OpenSurface(Snapshot state, OpenOverlay action, Guid triggerNodeId, Guid? ownerId)
+    {
+        if (state.OverlayInstances.Count >= MaxOpenOverlays)
+            throw new InvalidOperationException("Preview overlay limit exceeded.");
+        if (action.Configuration?.ValidationError() is { } error)
+            throw new InvalidOperationException(error);
+        var parent = action.Configuration is null ? state.OverlayInstances.LastOrDefault()?.Id : ownerId;
+        if (parent is Guid id && !state.OverlayInstances.Any(o => o.Id == id)) parent = null;
+        var anchor = action.Configuration?.PlacementMode == OverlayPlacementMode.Anchor
+            ? action.Configuration.AnchorNodeId ?? triggerNodeId : (Guid?)null;
+        if (anchor is Guid anchorId && AvailableScreenFor(state, anchorId) is null)
+            throw new InvalidOperationException("Overlay anchor is not on an interactive surface.");
+        var instance = new PreviewOverlayInstance(Guid.NewGuid(), action.ScreenId, parent, triggerNodeId, anchor, action.Configuration);
+        return state with { OverlayInstances = Array.AsReadOnly(state.OverlayInstances.Append(instance).ToArray()) };
+    }
+
+    private static Snapshot RemoveSurface(Snapshot state, Guid id)
+    {
+        var removed = new HashSet<Guid> { id };
+        foreach (var overlay in state.OverlayInstances)
+            if (overlay.ParentId is Guid parent && removed.Contains(parent)) removed.Add(overlay.Id);
+        return state with { OverlayInstances = Array.AsReadOnly(state.OverlayInstances.Where(o => !removed.Contains(o.Id)).ToArray()) };
+    }
+
+    public PreviewSession CloseOverlayInstance(Guid id) =>
+        current.OverlayInstances.Any(o => o.Id == id) ? Commit(RemoveSurface(current, id)) : this;
+
+    public (PreviewSession Session, bool PassThrough) DismissOverlayOnOutsideClick(Guid? targetNodeId)
+    {
+        foreach (var overlay in current.OverlayInstances.Reverse())
+        {
+            var configuration = overlay.EffectiveConfiguration;
+            if (!configuration.Interactive) continue;
+            if (targetNodeId is Guid target &&
+                definition.Screens.Single(s => s.Id == overlay.ScreenId).NodeIds.Contains(target))
+                return (this, false);
+            return configuration.OutsideClickPolicy switch
+            {
+                OverlayOutsideClickPolicy.DismissAndConsume => (CloseOverlayInstance(overlay.Id), false),
+                OverlayOutsideClickPolicy.DismissAndPassThrough => (CloseOverlayInstance(overlay.Id), true),
+                _ => (this, false)
+            };
+        }
+        return (this, false);
+    }
+
+    public PreviewSession DismissOverlayOnEscape()
+    {
+        foreach (var overlay in current.OverlayInstances.Reverse())
+        {
+            if (overlay.EffectiveConfiguration.DismissOnEscape) return CloseOverlayInstance(overlay.Id);
+            if (overlay.EffectiveConfiguration.Modal) break;
+        }
+        return this;
+    }
+
     private void ValidateAction(Snapshot state, PreviewAction action)
     {
         if (action is ShowVariant { VariantId: Guid id } && !definition.Variants.Any(v => v.Id == id && v.ScreenId == state.Selection.ScreenId))
             throw new InvalidOperationException("Variant must belong to the navigation screen at this action.");
         if (action is SetDemoValue value)
         {
-            var active = state.Overlays.Count > 0 ? state.Overlays[^1] : state.Selection.ScreenId;
-            if (!definition.Screens.Single(s => s.Id == active).NodeIds.Contains(value.NodeId))
+            if (AvailableScreenFor(state, value.NodeId) is null)
                 throw new InvalidOperationException("Demo value target must belong to the active screen at this action.");
             if (value.Value?.Length > 4096) throw new InvalidOperationException("Demo values are limited to 4096 characters.");
             _ = ParseDemoValue(state, value.NodeId, value.Value);
@@ -499,7 +603,8 @@ public sealed class PreviewSession
             definition.VariantRadioGroups.TryGetValue(variantId, out variantGroups);
         string? Group(Guid id) => variantGroups?.GetValueOrDefault(id) ?? definition.RadioGroups.GetValueOrDefault(id);
         if (Group(nodeId) is not { } group) return state with { Values = values };
-        var active = state.Overlays.Count > 0 ? state.Overlays[^1] : state.Selection.ScreenId;
+        var active = AvailableScreenFor(state, nodeId);
+        if (active is null) return state with { Values = values };
         var members = definition.Screens.Single(screen => screen.Id == active).NodeIds;
         foreach (var other in members)
             if (other != nodeId && Group(other) is { } otherGroup &&

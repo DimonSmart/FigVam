@@ -121,7 +121,7 @@ public class OverlayPlacementTests
         var before = session.Overlays;
         var values = session.Values;
         Assert.Throws<InvalidOperationException>(() => session.Trigger(node, PreviewEvent.Hover));
-        Assert.Same(before, session.Overlays);
+        Assert.Equal(before, session.Overlays);
         Assert.Equal(values[node], session.Values[node]);
         Assert.Empty(session.Reset().Overlays);
     }

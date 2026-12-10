@@ -13,7 +13,7 @@ public sealed record ControlInteractionResult(PreviewSession Session, IReadOnlyL
 // Transient overrides are copied before execution so rejected actions cannot publish partial state.
 public static class ControlInteractionEngine
 {
-    public static IReadOnlyList<string> SupportedEvents { get; } = Array.AsReadOnly(new[] { "Click", "Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState", "ScenarioHover", "Leave", "Split" });
+    public static IReadOnlyList<string> SupportedEvents { get; } = Array.AsReadOnly(new[] { "Click", "Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState", "ScenarioHover", "Leave", "Split", "Escape", "OutsideClick", "BackdropClick", "CloseOverlay" });
     public static ControlInteractionResult Execute(DocumentPreview preview, ControlInteraction interaction,
         IReadOnlyList<ControlPartStateOverride>? states = null)
         => ExecuteCore(preview, interaction, states, null);
@@ -32,6 +32,29 @@ public static class ControlInteractionEngine
         var before = session.Selection;
         var hasValue = interaction.HasValue || interaction.Value is not null;
         var partStates = (states ?? []).ToDictionary(s => (s.NodeId, s.Role, s.TabId));
+        if (legacy is null && interaction.Event is "Escape" or "OutsideClick" or "BackdropClick" or "CloseOverlay")
+        {
+            if (interaction.Role is not null || interaction.TabId is not null || hasValue)
+                throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Overlay events do not accept a role, tab or value.");
+            if (interaction.Event is "Escape" or "BackdropClick" && interaction.NodeId != Guid.Empty)
+                throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Escape and BackdropClick require an empty node ID.");
+            PreviewSession updated;
+            if (interaction.Event == "Escape")
+                updated = session.DismissOverlayOnEscape();
+            else if (interaction.Event == "CloseOverlay")
+                updated = interaction.NodeId == Guid.Empty
+                    ? session.OverlayInstances.LastOrDefault() is { } top ? session.CloseOverlayInstance(top.Id) : session
+                    : session.CloseOverlayInstance(interaction.NodeId);
+            else
+            {
+                var target = interaction.NodeId == Guid.Empty ? (Guid?)null : interaction.NodeId;
+                var result = session.DismissOverlayOnOutsideClick(target);
+                updated = result.Session;
+                if (result.PassThrough && target is Guid nodeId)
+                    return ExecuteCore(preview with { Session = updated }, new(nodeId, "Click"), [], null);
+            }
+            return new(updated, ReferenceEquals(updated, session) ? partStates.Values.ToArray() : [], null, null, []);
+        }
         var projection = preview.Data.ProjectRuntime(session, partStates.Values.ToArray());
         var next = session;
         IReadOnlyList<PreviewScenario> scenarios = [];
@@ -210,7 +233,7 @@ public static class ControlInteractionEngine
             }
         }
         if (next.Overlays.Count > 32) throw new PreviewInteractionException("PREVIEW_OVERLAY_LIMIT", "Preview overlay limit exceeded.");
-        if (next.Selection != before || !next.Overlays.SequenceEqual(session.Overlays) ||
+        if (next.Selection != before || !next.OverlayInstances.SequenceEqual(session.OverlayInstances) ||
             scenarios.SelectMany(s => s.Actions).Any(a => a is ResetPreview))
             partStates.Clear();
         if (!ReferenceEquals(next, session) && partStates.Count > 0)
