@@ -145,7 +145,7 @@ public sealed class PreviewRuntimeProjection
                 if (parent is not null)
                     all[parent.Id] = parent with
                     {
-                        ChildIds = parent.ChildIds.SelectMany(child => child == template.Id ? dynamicIds : new[] { child }).ToArray()
+                        ChildIds = parent.ChildIds.SelectMany(child => child == template.Id ? (IEnumerable<Guid>)dynamicIds : new[] { child }).ToArray()
                     };
                 foreach (var sourceId in subtree.Keys) all.Remove(sourceId);
             }
