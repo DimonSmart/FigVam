@@ -161,7 +161,7 @@ public static class DefaultDisclosureTemplate
             if (role.Kind == "Button")
                 properties = properties.SetItem("text", new NodeStringValue(role.Text))
                     .SetItem("widthMode", new NodeEnumValue(role.Role is "Trigger" or "HourOption" or "MinuteOption" ? "Fill" : role.Role == "ClearButton" ? "Fixed" : "Content"))
-                    .SetItem("heightMode", new NodeEnumValue("Fixed"))
+                    .SetItem("heightMode", new NodeEnumValue(role.Role is "Trigger" or "ClearButton" ? "Fill" : "Fixed"))
                     .SetItem("height", new NodeNumberValue(32));
             if (role.Role == "ClearButton")
                 properties = properties.SetItem("width", new NodeNumberValue(28));
@@ -175,7 +175,8 @@ public static class DefaultDisclosureTemplate
             if (role.Kind == "TextInput")
                 properties = properties.SetItem("value", new NodeStringValue(occurrence.DisplayValue))
                     .SetItem("placeholder", new NodeStringValue(occurrence.Placeholder))
-                    .SetItem("widthMode", new NodeEnumValue("Fill"));
+                    .SetItem("widthMode", new NodeEnumValue("Fill"))
+                    .SetItem("heightMode", new NodeEnumValue(role.Role == "InputEditor" ? "Fill" : "Fixed"));
             if (role.Kind == "Slider")
             {
                 var hue = role.Role == "HueSlider";
@@ -205,8 +206,12 @@ public static class DefaultDisclosureTemplate
                     .SetItem("widthMode", new NodeEnumValue(popup ? "Fixed" : role.Role is "CalendarHeader" or "CalendarWeekdays" or "CalendarGrid" or "CalendarFooter" or "ColorSwatches" or "HourColumn" or "MinuteColumn" or "HueTrack" or "AlphaTrack" ? "Fill" : "Fixed"))
                     .SetItem("heightMode", new NodeEnumValue(popup ? "Fixed" : role.Role is "CalendarHeader" or "CalendarWeekdays" or "CalendarFooter" ? "Content" : role.Role is "CalendarGrid" or "ColorSwatches" or "HourColumn" or "MinuteColumn" ? "Fill" : "Fixed"));
                 if (popup)
+                {
                     properties = properties.SetItem("layout", new NodeEnumValue("Vertical"))
                         .SetItem("gap", new NodeNumberValue(6));
+                    if (owner.Kind is "Select" or "ComboBox" or "ColorPicker")
+                        properties = properties.SetItem("overflow", new NodeEnumValue("ScrollVertical"));
+                }
                 if (role.Role == "TimeColumns")
                     properties = properties.SetItem("layout", new NodeEnumValue("Horizontal"))
                         .SetItem("widthMode", new NodeEnumValue("Fill"))
