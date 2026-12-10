@@ -159,7 +159,12 @@ public static class DefaultDisclosureTemplate
                 properties = properties.SetItem("text", new NodeStringValue(role.Text))
                     .SetItem("widthMode", new NodeEnumValue("Content"));
             if (role.Kind == "Text")
+            {
                 properties = properties.SetItem("text", new NodeStringValue(role.Text));
+                if (role.Role == "WeekdayHeader")
+                    properties = properties.SetItem("widthMode", new NodeEnumValue("Fill"))
+                        .SetItem("heightMode", new NodeEnumValue("Fixed")).SetItem("height", new NodeNumberValue(24));
+            }
             if (role.Kind == "TextInput")
                 properties = properties.SetItem("value", new NodeStringValue(occurrence.DisplayValue))
                     .SetItem("placeholder", new NodeStringValue(occurrence.Placeholder))
