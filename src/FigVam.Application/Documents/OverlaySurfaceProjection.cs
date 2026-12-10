@@ -53,7 +53,8 @@ internal static class OverlaySurfaceProjection
                 TabSelections = session.TabSelections(),
                 NumericValues = session.NumericValues(),
                 ToggleValues = session.ToggleValues(),
-                TextValues = session.TextInputValues()
+                TextValues = session.TextInputValues(),
+                PreviewSession = session
             };
             var result = DocumentStructureQueries.CalculateScreenLayout(document,
                 document.Screens.FirstOrDefault(s => s.Id == screenId), query, profile).Layout;
