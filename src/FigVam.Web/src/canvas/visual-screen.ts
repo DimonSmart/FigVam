@@ -627,7 +627,6 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           if (node.textInputPart?.enabled) parts.add(node.textInputPart.stateKey);
           if (node.rangePart?.enabled && node.rangePart.kind==='Slider') parts.add(node.rangePart.stateKey);
           if (node.disclosurePart?.enabled) parts.add(node.disclosurePart.stateKey);
-          if (node.disclosureVisualPart) parts.add(node.disclosureVisualPart.stateKey);
           if (node.kind === 'Button' && node.buttonState !== undefined && !(node.buttonState & 16)) parts.add(node.id);
           if (node.tabHeader?.enabled) headers.add(node.id);
         }
@@ -683,9 +682,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
             const editor=model.orderedNodes.find(n=>n.textInputPart?.stateKey===id)?.textInputPart;
             const range=model.orderedNodes.find(n=>n.rangePart?.stateKey===id)?.rangePart;
             const disclosure=model.orderedNodes.find(n=>n.disclosurePart?.stateKey===id)?.disclosurePart;
-            const disclosureVisual=model.orderedNodes.find(n=>n.disclosureVisualPart?.stateKey===id)?.disclosureVisualPart;
-            if((previous&7)!==(state&7))setVisualState(part?.controlId??toggle?.controlId??editor?.controlId??range?.controlId??disclosure?.controlId??disclosureVisual?.controlId??id,
-              part?.role??editor?.role??disclosure?.role??disclosureVisual?.role??(range?'SliderSurface':'ClickSurface'),state);
+            if((previous&7)!==(state&7))setVisualState(part?.controlId??toggle?.controlId??editor?.controlId??range?.controlId??disclosure?.controlId??id,
+              part?.role??editor?.role??disclosure?.role??(range?'SliderSurface':'ClickSurface'),state);
             renderActive();},
           setTab:(id,tab)=>{
             if(!acceptsInteraction())return;
@@ -924,13 +922,13 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       (p.state.includes('Hover')?1:0)|(p.state.includes('Pressed')?2:0)|(p.state.includes('Focused')?4:0)]));
     for(const node of activePreviewNodes) {
       const part=node.numericPart,header=node.tabHeader,toggle=node.togglePart,editor=node.textInputPart,range=node.rangePart?.kind==='Slider'?node.rangePart:undefined,
-        disclosure=node.disclosurePart,disclosureVisual=node.disclosureVisualPart;
-      if(!part&&!header&&!toggle&&!editor&&!range&&!disclosure&&!disclosureVisual&&node.kind!=='Button')continue;
-      const owner=part?.controlId??header?.controlId??toggle?.controlId??editor?.controlId??range?.controlId??disclosure?.controlId??disclosureVisual?.controlId??node.id;
-      const key=visualKey(owner,part?.role??editor?.role??disclosure?.role??disclosureVisual?.role??(header?'Header':range?'SliderSurface':'ClickSurface'),header?.tabId);
+        disclosure=node.disclosurePart;
+      if(!part&&!header&&!toggle&&!editor&&!range&&!disclosure&&node.kind!=='Button')continue;
+      const owner=part?.controlId??header?.controlId??toggle?.controlId??editor?.controlId??range?.controlId??disclosure?.controlId??node.id;
+      const key=visualKey(owner,part?.role??editor?.role??disclosure?.role??(header?'Header':range?'SliderSurface':'ClickSurface'),header?.tabId);
       if(pendingVisual.has(key))continue;
       const target=header?headerStates:controlPartStates;
-      const id=part?.stateKey??toggle?.stateKey??editor?.stateKey??range?.stateKey??disclosure?.stateKey??disclosureVisual?.stateKey??node.id;
+      const id=part?.stateKey??toggle?.stateKey??editor?.stateKey??range?.stateKey??disclosure?.stateKey??node.id;
       const flags=(confirmed.get(key)??0)|((target.get(id)??0)&32);
       if(flags)target.set(id,flags);else target.delete(id);
     }
