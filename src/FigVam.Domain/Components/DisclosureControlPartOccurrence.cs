@@ -4,6 +4,11 @@ namespace FigVam.Domain.Components;
 
 public sealed record DisclosureOption(string Id, string Label);
 
+public sealed record DisclosurePartOccurrence(Guid ControlId, string Kind, string Role, string? Key,
+    string Value, string Label, bool Enabled, bool Selected, bool Active, bool Invalid,
+    ControlVisualState State, Guid StateKey, bool Native = false);
+
+
 public sealed record DisclosureControlPartOccurrence(
     Guid ControlId, string Kind, string Value, string DisplayValue, string Placeholder,
     bool HasValue, bool Enabled, bool Invalid, bool Expanded, string? Query, string? ActiveKey,
@@ -144,6 +149,14 @@ public sealed record DisclosureControlPartOccurrence(
     public static string NormalizeColor(string value, string fallback) =>
         System.Text.RegularExpressions.Regex.IsMatch(value, "^#[0-9A-Fa-f]{8}$")
             ? value.ToUpperInvariant() : fallback;
+
+    public static Guid StablePartId(Guid ownerId, string role, string key = "")
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(ownerId.ToString("N") + "|" + role + "|" + key);
+        var hash = System.Security.Cryptography.SHA256.HashData(bytes);
+        var id = new Guid(hash.AsSpan(0, 16));
+        return id == Guid.Empty ? new Guid(hash.AsSpan(16, 16)) : id;
+    }
 
     private static double HueFromHex(string hex)
     {
