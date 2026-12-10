@@ -773,7 +773,7 @@ public static class PreviewTreeProjection
                 "ValueEditor" => -31, "Increment" => -32, "Decrement" => -33,
                 _ => throw new InvalidOperationException("Unknown NumericInput role.")
             });
-            ControlVisualState Flags(string role) => semanticPartStates?.LastOrDefault(s => s.NodeId == id && s.Role == role && s.TabId is null)?.Flags
+            ControlVisualState Flags(string role) => semanticPartStates?.LastOrDefault(s => s.NodeId == id && s.Role == role && s.TabId is null && s.PartKey is null)?.Flags
                 ?? controlPartStates?.GetValueOrDefault(PartId(role)) ?? ControlVisualState.Default;
             var editorFlags = Flags("ValueEditor");
             invalid |= editorFlags.HasFlag(ControlVisualState.Invalid);
