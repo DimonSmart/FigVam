@@ -979,7 +979,8 @@ public static class PreviewTreeProjection
                     {
                         DisclosurePart = new(id, source.Kind, part.Role, null, partValue, label,
                             partEnabled, false, false, occurrence.Invalid, state.ToString(), PartId(part.Role)),
-                        DisclosureOwner = source.Kind == "ColorPicker" ? occurrence : roleNode.DisclosureOwner,
+                        DisclosureOwner = part.Role is "Trigger" or "InputEditor" ||
+                            source.Kind == "ColorPicker" && part.Role == "ColorField" ? occurrence : roleNode.DisclosureOwner,
                         Properties = part.Role == "AlphaSlider" && !occurrence.ShowAlpha
                             ? roleNode.Properties.SetItem("visible", new NodeBooleanValue(false))
                             : part.Role == "TimeOption" && usesTimeColumns
