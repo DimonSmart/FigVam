@@ -49,6 +49,20 @@ test('Overlay Gallery exercises authored surfaces in Browser and MCP',async({ser
   await expect(screen(g.panels.context)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(screen(g.panels.context)).toHaveCount(0);
+  // DismissAndConsume closes the dropdown without dispatching the background click.
+  await trigger('dropdown').click();
+  await expect(screen(g.panels.dropdown)).toBeVisible();
+  await trigger('delete').click();
+  await expect(screen(g.panels.dropdown)).toHaveCount(0);
+  await expect(screen(g.panels.delete)).toHaveCount(0);
+  // DismissAndPassThrough closes the popover and executes the clicked background action.
+  await trigger('popover').click();
+  await expect(screen(g.panels.popover)).toBeVisible();
+  await trigger('delete').click();
+  await expect(screen(g.panels.popover)).toHaveCount(0);
+  await expect(screen(g.panels.delete)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(screen(g.panels.delete)).toHaveCount(0);
   await trigger('tooltip').hover();
   await expect(screen(g.panels.tooltip)).toBeVisible();
   await expect(screen(g.panels.tooltip)).toHaveAttribute('inert','');

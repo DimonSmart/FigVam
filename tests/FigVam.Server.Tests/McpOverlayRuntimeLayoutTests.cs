@@ -80,6 +80,7 @@ public sealed class McpOverlayRuntimeLayoutTests
                     configuration = new
                     {
                         placementMode = 3,
+                        placement = 4,
                         useEventPoint = true,
                         width = 180,
                         height = 120,
@@ -101,8 +102,8 @@ public sealed class McpOverlayRuntimeLayoutTests
         var overlayId = simulation.GetProperty("overlayInstances")[0].GetProperty("id").GetGuid();
         var surfaces = simulation.GetProperty("overlaySurfaces");
         Assert.Equal(2, surfaces.GetArrayLength());
-        Assert.Equal(220, surfaces[1].GetProperty("bounds").GetProperty("x").GetDouble());
-        Assert.Equal(180, surfaces[1].GetProperty("bounds").GetProperty("y").GetDouble());
+        Assert.Equal(220d, surfaces[1].GetProperty("bounds").GetProperty("x").GetDouble());
+        Assert.Equal(180d, surfaces[1].GetProperty("bounds").GetProperty("y").GetDouble());
 
         var overlayLayout = await Call("get_screen_layout", new
         {
@@ -115,8 +116,8 @@ public sealed class McpOverlayRuntimeLayoutTests
         Assert.Equal(sessionId, overlayLayout.GetProperty("previewSessionId").GetGuid());
         Assert.Equal(sessionVersion, overlayLayout.GetProperty("previewSessionVersion").GetInt64());
         Assert.Equal(overlayId, overlayLayout.GetProperty("previewSurfaceId").GetGuid());
-        Assert.Equal(180, overlayLayout.GetProperty("previewSurfaceBounds").GetProperty("width").GetDouble());
-        Assert.Equal(120, overlayLayout.GetProperty("previewSurfaceBounds").GetProperty("height").GetDouble());
+        Assert.Equal(180d, overlayLayout.GetProperty("previewSurfaceBounds").GetProperty("width").GetDouble());
+        Assert.Equal(120d, overlayLayout.GetProperty("previewSurfaceBounds").GetProperty("height").GetDouble());
         Assert.Contains(overlayLayout.GetProperty("renderNodes").EnumerateArray(),
             node => node.GetProperty("id").GetGuid() == menuItem);
         Assert.Equal(2, overlayLayout.GetProperty("overlaySurfaces").GetArrayLength());
@@ -129,10 +130,10 @@ public sealed class McpOverlayRuntimeLayoutTests
             previewSessionVersion = sessionVersion,
             limit = 100
         });
-        Assert.Null(baseLayout.GetProperty("previewSurfaceId").ValueKind == JsonValueKind.Null
-            ? null : baseLayout.GetProperty("previewSurfaceId").GetGuid());
-        Assert.Equal(800, baseLayout.GetProperty("previewSurfaceBounds").GetProperty("width").GetDouble());
-        Assert.Equal(600, baseLayout.GetProperty("previewSurfaceBounds").GetProperty("height").GetDouble());
+        Assert.True(baseLayout.TryGetProperty("previewSurfaceId", out var baseSurfaceId));
+        Assert.Equal(JsonValueKind.Null, baseSurfaceId.ValueKind);
+        Assert.Equal(800d, baseLayout.GetProperty("previewSurfaceBounds").GetProperty("width").GetDouble());
+        Assert.Equal(600d, baseLayout.GetProperty("previewSurfaceBounds").GetProperty("height").GetDouble());
 
         var stale = await Call("get_screen_layout", new
         {

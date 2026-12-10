@@ -235,10 +235,10 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
             if (surface is null) return Result("PREVIEW_SURFACE_NOT_FOUND", null);
             var session = previewState.Session;
             var variantId = surface.InstanceId is null ? session.Selection.VariantId : null;
-            var tabSelections = session.TabSelections().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary();
-            var numericValues = session.NumericValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary();
-            var toggleValues = session.ToggleValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary();
-            var textValues = session.TextInputValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary();
+            var tabSelections = session.TabSelections().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
+            var numericValues = session.NumericValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
+            var toggleValues = session.ToggleValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
+            var textValues = session.TextInputValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
             var partStatesForSurface = snapshot.PartStates.Where(p => session.IsNodeOnScreen(screenId, p.NodeId)).ToArray();
             var layout = await queries.ReadScreenLayoutAsync(Grant.DocumentId,
                 new(screenId, previewState.Revision, offset, limit,
