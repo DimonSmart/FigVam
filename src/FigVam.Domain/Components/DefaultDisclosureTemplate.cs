@@ -212,6 +212,9 @@ public static class DefaultDisclosureTemplate
                 if (role.Role is "HourColumn" or "MinuteColumn")
                     properties = properties.SetItem("layout", new NodeEnumValue("Vertical"))
                         .SetItem("gap", new NodeNumberValue(2));
+                if (role.Role == "Popup" && owner.Kind is "Select" or "ComboBox" or "TimePicker" ||
+                    role.Role == "MinuteColumn")
+                    properties = properties.SetItem("overflow", new NodeEnumValue("ScrollVertical"));
             }
             nodes.Add(new(role.Id, role.Kind, childrenByParent.GetValueOrDefault(role.Id) ?? [])
             {
