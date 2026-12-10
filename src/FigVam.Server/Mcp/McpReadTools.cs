@@ -251,7 +251,8 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
                 {
                     var node = byId[box.ObjectId];
                     return new StructureItem(node.Id, "node", Kind: node.Kind, Properties: node.Properties,
-                        ChildCount: node.ChildIds.Count, Name: node.Name, ParentId: parents.GetValueOrDefault(node.Id),
+                        ChildCount: node.ChildIds.Count, Name: node.Name,
+                        ParentId: parents.TryGetValue(node.Id, out var parentId) ? parentId : null,
                         CanContainChildren: node.ChildIds.Count > 0, TemplateVisual: node.TemplateVisual ? true : null,
                         ControlTemplate: node.ControlTemplate, NumericPart: node.NumericPart,
                         NumericTemplateOwner: node.NumericTemplateOwner ? true : null, ButtonState: node.ButtonState,
