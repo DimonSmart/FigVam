@@ -4,7 +4,7 @@ using FigVam.Domain.Preview;
 
 namespace FigVam.Application.Documents;
 
-public sealed record ControlInteraction(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null, bool HasValue = false, double? PointX = null, double? PointY = null, Guid? TargetSurfaceId = null);
+public sealed record ControlInteraction(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null, bool HasValue = false, double? PointX = null, double? PointY = null, Guid? TargetSurfaceId = null, string? PartKey = null);
 
 public sealed record ControlInteractionResult(PreviewSession Session, IReadOnlyList<ControlPartStateOverride> PartStates,
     string? Role, Guid? TabId, IReadOnlyList<PreviewScenario> Scenarios);
@@ -13,7 +13,7 @@ public sealed record ControlInteractionResult(PreviewSession Session, IReadOnlyL
 // Transient overrides are copied before execution so rejected actions cannot publish partial state.
 public static class ControlInteractionEngine
 {
-    public static IReadOnlyList<string> SupportedEvents { get; } = Array.AsReadOnly(new[] { "Click", "Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState", "ScenarioHover", "Leave", "Focus", "ContextMenu", "Split", "Escape", "OutsideClick", "BackdropClick", "CloseOverlay" });
+    public static IReadOnlyList<string> SupportedEvents { get; } = Array.AsReadOnly(new[] { "Click", "Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState", "ScenarioHover", "Leave", "Focus", "ContextMenu", "Split", "Escape", "OutsideClick", "BackdropClick", "CloseOverlay", "KeyDown" });
     public static ControlInteractionResult Execute(DocumentPreview preview, ControlInteraction interaction,
         IReadOnlyList<ControlPartStateOverride>? states = null)
         => ExecuteCore(preview, interaction, states, null);
