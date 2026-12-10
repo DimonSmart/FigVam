@@ -150,19 +150,13 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         }
         IReadOnlyDictionary<Guid, NodeStructure>? renderNodes = null;
         Dictionary<Guid, Guid>? renderParents = null;
+        var needsControlProjection = true;
         if (query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind)) || query.SemanticPartStates is { Count: > 0 })
         {
             var semantic = query.SemanticPartStates;
             Dictionary<(Guid ControlId, Guid SourceTabId), Guid>? aliases = semantic is { Count: > 0 } ? new() : null;
             var projected = PreviewTreeProjection.Expand(document, query.ScreenId, profile, query.DatasetId, query.Theme, diagnostics,
                 query.TabSelections, query.TabHeaderStates, expandComponents: query.Viewport is not null, numericValues: query.NumericValues, controlPartStates: query.ControlPartStates, semanticPartStates: semantic, tabAliases: aliases, toggleValues: query.ToggleValues, textValues: query.TextValues);
-            // Preview queries expose renderNodes even when expansion is a no-op.
-            // A live overlay can point at an ordinary screen with no components,
-            // but its caller still needs the projected node data for that surface.
-            renderNodes = projected.Nodes.ToDictionary(n => n.Id);
-            renderParents = projected.Screens.SelectMany(s => s.ChildIds.Select(id => (Child: id, Parent: s.Id)))
-                .Concat(projected.Nodes.SelectMany(n => n.ChildIds.Select(id => (Child: id, Parent: n.Id))))
-                .ToDictionary(pair => pair.Child, pair => pair.Parent);
             if (semantic is { Count: > 0 })
             {
                 if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT")) return new("PREVIEW_EXPANSION_LIMIT");
@@ -192,6 +186,11 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             if (!ReferenceEquals(projected, document))
             {
                 document = projected;
+                renderNodes = projected.Nodes.ToDictionary(n => n.Id);
+                renderParents = projected.Screens.SelectMany(s => s.ChildIds.Select(id => (Child: id, Parent: s.Id)))
+                    .Concat(projected.Nodes.SelectMany(n => n.ChildIds.Select(id => (Child: id, Parent: n.Id))))
+                    .ToDictionary(pair => pair.Child, pair => pair.Parent);
+                needsControlProjection = false;
                 // Preserve the public override contract for surviving nodes, but use the
                 // projected values rather than overwriting them with pre-projection values.
                 foreach (var id in overrides.Keys.ToArray())
@@ -206,6 +205,15 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                     if (effective.Count == 0) overrides.Remove(id);
                     else overrides[id] = effective;
                 }
+            }
+            else if (query.Viewport is not null)
+            {
+                // A live overlay can point at an ordinary screen with no components.
+                // Return its render nodes even when expansion itself is a no-op.
+                renderNodes = projected.Nodes.ToDictionary(n => n.Id);
+                renderParents = projected.Screens.SelectMany(s => s.ChildIds.Select(id => (Child: id, Parent: s.Id)))
+                    .Concat(projected.Nodes.SelectMany(n => n.ChildIds.Select(id => (Child: id, Parent: n.Id))))
+                    .ToDictionary(pair => pair.Child, pair => pair.Parent);
             }
         }
         // Apply occurrence-local, transient values after variant, data and component expansion.
@@ -235,7 +243,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             }
             if (renderNodes is not null) renderNodes = document.Nodes.ToDictionary(n => n.Id);
         }
-        var layout = DocumentScreenLayout.Calculate(document, query.ScreenId, profile, query.Viewport, query.Theme, projectControls: renderNodes is null);
+        var layout = DocumentScreenLayout.Calculate(document, query.ScreenId, profile, query.Viewport, query.Theme, projectControls: needsControlProjection);
         if (layout.Diagnostics is [{ Code: "SCREEN_NOT_FOUND" }]) return new("SCREEN_NOT_FOUND");
         var rows = layout.Boxes.Select(box =>
         {
