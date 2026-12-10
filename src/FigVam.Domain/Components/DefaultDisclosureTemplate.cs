@@ -112,11 +112,15 @@ public static class DefaultDisclosureTemplate
                 AddRole("InputEditor", "TextInput", root);
                 AddRole("ClearButton", "Button", root, "×");
                 AddRole("Popup", "Frame", root);
-                AddRole("MinuteColumn", "Frame", Id("role:Popup"));
+                AddRole("TimeColumns", "Frame", Id("role:Popup"));
+                AddRole("HourColumn", "Frame", Id("role:TimeColumns"));
+                AddRole("MinuteColumn", "Frame", Id("role:TimeColumns"));
                 AddRole("HourLabel", "Text", Id("role:HourColumn"), "Hour");
                 AddRole("MinuteLabel", "Text", Id("role:MinuteColumn"), "Minute");
                 AddRole("HourOption", "Button", Id("role:HourColumn"), "00");
                 AddRole("MinuteOption", "Button", Id("role:MinuteColumn"), "00");
+                AddRole("TimeActions", "Frame", Id("role:Popup"));
+                AddRole("Apply", "Button", Id("role:TimeActions"), "Apply");
                 break;
             case "ColorPicker":
                 AddRole("Trigger", "Button", root, occurrence.DisplayValue);
@@ -160,7 +164,9 @@ public static class DefaultDisclosureTemplate
             var properties = Props(role.Kind);
             if (role.Kind == "Button")
                 properties = properties.SetItem("text", new NodeStringValue(role.Text))
-                    .SetItem("widthMode", new NodeEnumValue("Content"));
+                    .SetItem("widthMode", new NodeEnumValue(role.Role is "HourOption" or "MinuteOption" ? "Fill" : "Content"))
+                    .SetItem("heightMode", new NodeEnumValue("Fixed"))
+                    .SetItem("height", new NodeNumberValue(32));
             if (role.Kind == "Text")
             {
                 properties = properties.SetItem("text", new NodeStringValue(role.Text));
@@ -197,8 +203,18 @@ public static class DefaultDisclosureTemplate
                     .SetItem("widthMode", new NodeEnumValue(popup ? "Fixed" : role.Role is "CalendarHeader" or "CalendarWeekdays" or "CalendarGrid" or "CalendarFooter" or "ColorSwatches" or "HourColumn" or "MinuteColumn" or "HueTrack" or "AlphaTrack" ? "Fill" : "Fixed"))
                     .SetItem("heightMode", new NodeEnumValue(popup ? "Fixed" : role.Role is "CalendarHeader" or "CalendarWeekdays" or "CalendarFooter" ? "Content" : role.Role is "CalendarGrid" or "ColorSwatches" or "HourColumn" or "MinuteColumn" ? "Fill" : "Fixed"));
                 if (popup)
-                    properties = properties.SetItem("layout", new NodeEnumValue(owner.Kind == "TimePicker" ? "Horizontal" : "Vertical"))
+                    properties = properties.SetItem("layout", new NodeEnumValue("Vertical"))
                         .SetItem("gap", new NodeNumberValue(6));
+                if (role.Role == "TimeColumns")
+                    properties = properties.SetItem("layout", new NodeEnumValue("Horizontal"))
+                        .SetItem("widthMode", new NodeEnumValue("Fill"))
+                        .SetItem("heightMode", new NodeEnumValue("Fill"))
+                        .SetItem("gap", new NodeNumberValue(8));
+                if (role.Role == "TimeActions")
+                    properties = properties.SetItem("layout", new NodeEnumValue("Horizontal"))
+                        .SetItem("widthMode", new NodeEnumValue("Fill"))
+                        .SetItem("heightMode", new NodeEnumValue("Content"))
+                        .SetItem("gap", new NodeNumberValue(4));
                 if (role.Role is "CalendarHeader" or "CalendarWeekdays" or "CalendarFooter")
                     properties = properties.SetItem("layout", new NodeEnumValue("Horizontal"))
                         .SetItem("gap", new NodeNumberValue(4));
@@ -214,10 +230,10 @@ public static class DefaultDisclosureTemplate
                 }
                 if (role.Role is "HourColumn" or "MinuteColumn")
                     properties = properties.SetItem("layout", new NodeEnumValue("Vertical"))
-                        .SetItem("gap", new NodeNumberValue(2));
-                if (role.Role == "Popup" && owner.Kind is "Select" or "ComboBox" or "TimePicker" ||
-                    role.Role == "MinuteColumn")
-                    properties = properties.SetItem("overflow", new NodeEnumValue("ScrollVertical"));
+                        .SetItem("widthMode", new NodeEnumValue("Fill"))
+                        .SetItem("heightMode", new NodeEnumValue("Fill"))
+                        .SetItem("gap", new NodeNumberValue(2))
+                        .SetItem("overflow", new NodeEnumValue("ScrollVertical"));
             }
             nodes.Add(new(role.Id, role.Kind, childrenByParent.GetValueOrDefault(role.Id) ?? [])
             {
