@@ -74,11 +74,11 @@ public static class DefaultDisclosureTemplate
         switch (owner.Kind)
         {
             case "Select":
-                AddRole("Trigger", "Button", root, occurrence.DisplayValue);
+                AddRole("Trigger", "Button", root);
+                AddRole("Value", "Text", Id("role:Trigger"), occurrence.DisplayValue);
+                AddRole("Placeholder", "Text", Id("role:Trigger"), occurrence.Placeholder);
+                AddRole("Chevron", "Text", Id("role:Trigger"), "▾");
                 AddRole("ClearButton", "Button", root, "×");
-                AddRole("Value", "Text", root, occurrence.DisplayValue);
-                AddRole("Placeholder", "Text", root, occurrence.Placeholder);
-                AddRole("Chevron", "Text", root, "▾");
                 AddRole("Popup", "Frame", root);
                 AddRole("OptionItem", "Button", Id("role:Popup"), "Option");
                 AddRole("SelectedIndicator", "Text", Id("role:Popup"), "✓");
@@ -98,12 +98,17 @@ public static class DefaultDisclosureTemplate
                 AddRole("InputEditor", "TextInput", root);
                 AddRole("ClearButton", "Button", root, "×");
                 AddRole("CalendarPopup", "Frame", root);
-                AddRole("PreviousMonth", "Button", Id("role:CalendarPopup"), "‹");
-                AddRole("MonthLabel", "Text", Id("role:CalendarPopup"), "Month");
-                AddRole("NextMonth", "Button", Id("role:CalendarPopup"), "›");
-                AddRole("WeekdayHeader", "Text", Id("role:CalendarPopup"), "Mon");
-                AddRole("CalendarDay", "Button", Id("role:CalendarPopup"), "1");
-                AddRole("TodayAction", "Button", Id("role:CalendarPopup"), "Today");
+                AddRole("CalendarHeader", "Frame", Id("role:CalendarPopup"));
+                AddRole("CalendarWeekdays", "Frame", Id("role:CalendarPopup"));
+                AddRole("CalendarGrid", "Frame", Id("role:CalendarPopup"));
+                AddRole("CalendarFooter", "Frame", Id("role:CalendarPopup"));
+                AddRole("PreviousMonth", "Button", Id("role:CalendarHeader"), "‹");
+                AddRole("MonthLabel", "Text", Id("role:CalendarHeader"), "Month");
+                AddRole("NextMonth", "Button", Id("role:CalendarHeader"), "›");
+                AddRole("WeekdayHeader", "Text", Id("role:CalendarWeekdays"), "Mon");
+                AddRole("CalendarDay", "Button", Id("role:CalendarGrid"), "1");
+                AddRole("TodayAction", "Button", Id("role:CalendarFooter"), "Today");
+                AddRole("ClearButton", "Button", Id("role:CalendarFooter"), "Clear");
                 AddRole("SelectedIndicator", "Text", Id("role:CalendarPopup"), "✓");
                 break;
             case "TimePicker":
@@ -122,7 +127,8 @@ public static class DefaultDisclosureTemplate
                 AddRole("HueSlider", "Slider", Id("role:Popup"));
                 AddRole("AlphaSlider", "Slider", Id("role:Popup"));
                 AddRole("HexEditor", "TextInput", Id("role:Popup"));
-                AddRole("PresetSwatch", "Button", Id("role:Popup"), "#2F57BFFF");
+                AddRole("ColorSwatches", "Frame", Id("role:Popup"));
+                AddRole("PresetSwatch", "Button", Id("role:ColorSwatches"), "#2F57BFFF");
                 AddRole("PreviewSwatch", "Ellipse", Id("role:Popup"));
                 AddRole("HueTrack", "Frame", Id("role:Popup"));
                 AddRole("AlphaTrack", "Frame", Id("role:Popup"));
