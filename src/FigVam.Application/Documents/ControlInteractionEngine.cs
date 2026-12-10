@@ -90,7 +90,7 @@ public static class ControlInteractionEngine
             if (trigger.NumericValue is { } number)
                 next = next.WithNumericInput(trigger.NodeId, number);
             scenarios = next.MatchingScenarios(trigger.NodeId, trigger.Event);
-            next = trigger.TabId is Guid tabId ? next.SelectTab(trigger.NodeId, tabId) : next.Trigger(trigger.NodeId, trigger.Event, trigger.PointX, trigger.PointY);
+            next = trigger.TabId is Guid tabId ? next.SelectTab(trigger.NodeId, tabId, trigger.TargetSurfaceId) : next.Trigger(trigger.NodeId, trigger.Event, trigger.PointX, trigger.PointY, trigger.TargetSurfaceId);
             if (trigger.TabId is not null && ReferenceEquals(next, session)) scenarios = [];
         }
         else if (interaction.Event == "Split")

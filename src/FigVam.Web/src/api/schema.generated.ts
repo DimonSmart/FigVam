@@ -15406,6 +15406,8 @@ export interface components {
             pointY?: null | number | string;
             /** Format: uuid */
             tabId?: null | string;
+            /** Format: uuid */
+            targetSurfaceId?: null | string;
         };
         PreviewViewport: {
             /** Format: double */

@@ -152,7 +152,7 @@ public sealed class DocumentPreviewTests
         Assert.Equal("#141E28C0", dark.OverlaySurfaces[1].BackdropColor);
         Assert.Contains(new DesignResourceDependencies(document).Usages("token", token), usage => usage.Kind == "overlayBackdrop");
         var replay = await factory.ReplayAsync(document.Id, 7, preview.Session.Selection,
-            [new(trigger, PreviewEvent.ContextMenu, PointX: 75, PointY: 40)], new("viewer"));
+            [new(trigger, PreviewEvent.ContextMenu, PointX: 75, PointY: 40, TargetSurfaceId: Guid.Empty)], new("viewer"));
         Assert.Equal(preview.OverlaySurfaces[1].Bounds, replay.Preview!.OverlaySurfaces[1].Bounds);
     }
 
