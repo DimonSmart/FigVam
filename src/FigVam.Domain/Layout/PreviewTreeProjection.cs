@@ -969,11 +969,17 @@ public static class PreviewTreeProjection
                         "PresetSwatch" => "#2F57BFFF",
                         _ => part.Role
                     };
+                    var partEnabled = occurrence.Enabled && !state.HasFlag(ControlVisualState.Disabled);
+                    if (part.Role == "ClearButton" && (!occurrence.HasValue ||
+                        source.Kind == "Select" && !occurrence.AllowEmpty)) partEnabled = false;
+                    if (part.Role == "AlphaSlider" && !occurrence.ShowAlpha) partEnabled = false;
                     result[roleId] = roleNode with
                     {
                         DisclosurePart = new(id, source.Kind, part.Role, null, partValue, label,
-                            occurrence.Enabled && !state.HasFlag(ControlVisualState.Disabled), false, false,
-                            occurrence.Invalid, state, PartId(part.Role))
+                            partEnabled, false, false, occurrence.Invalid, state, PartId(part.Role)),
+                        Properties = part.Role == "AlphaSlider" && !occurrence.ShowAlpha
+                            ? roleNode.Properties.SetItem("visible", new NodeBooleanValue(false))
+                            : roleNode.Properties
                     };
                 }
 
