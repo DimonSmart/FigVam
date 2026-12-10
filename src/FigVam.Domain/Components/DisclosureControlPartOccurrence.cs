@@ -8,6 +8,8 @@ public sealed record DisclosurePartOccurrence(Guid ControlId, string Kind, strin
     string Value, string Label, bool Enabled, bool Selected, bool Active, bool Invalid,
     ControlVisualState State, Guid StateKey, bool Native = false);
 
+public sealed record DisclosureVisualPartOccurrence(Guid ControlId, string Kind, string Role, Guid StateKey);
+
 
 public sealed record DisclosureControlPartOccurrence(
     Guid ControlId, string Kind, string Value, string DisplayValue, string Placeholder,
