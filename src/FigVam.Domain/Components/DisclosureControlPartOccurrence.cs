@@ -76,8 +76,8 @@ public sealed record DisclosureControlPartOccurrence(
     {
         var values = new Dictionary<string, ComponentValue>(StringComparer.Ordinal)
         {
-            ["Value"] = new ComponentText(Value), ["Placeholder"] = new ComponentText(Placeholder),
-            ["HasValue"] = new ComponentBool(HasValue), ["Enabled"] = new ComponentBool(Enabled),
+            ["Value"] = new ComponentText(Value), ["DisplayValue"] = new ComponentText(DisplayValue),
+            ["Placeholder"] = new ComponentText(Placeholder), ["HasValue"] = new ComponentBool(HasValue), ["Enabled"] = new ComponentBool(Enabled),
             ["Invalid"] = new ComponentBool(Invalid), ["Expanded"] = new ComponentBool(Expanded),
             ["ActiveKey"] = new ComponentText(ActiveKey ?? "")
         };
