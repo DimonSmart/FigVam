@@ -550,7 +550,8 @@ public static class ControlInteractionEngine
 
     private static DisclosureExecutionResult HandleDisclosureKey(DocumentPreview preview, PreviewRuntimeProjection projection,
         PreviewSession session, DisclosureControlPartOccurrence occurrence, ControlInteraction interaction,
-        string key, PreviewDisclosureState state, string current, string role)
+        string key, PreviewDisclosureState state, string current, string role,
+        Func<PreviewSession, PreviewDisclosureState, PreviewSession> open)
     {
         var id = interaction.NodeId;
         var kind = occurrence.Kind;
