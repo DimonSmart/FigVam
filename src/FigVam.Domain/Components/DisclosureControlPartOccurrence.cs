@@ -6,7 +6,7 @@ public sealed record DisclosureOption(string Id, string Label);
 
 public sealed record DisclosurePartOccurrence(Guid ControlId, string Kind, string Role, string? Key,
     string Value, string Label, bool Enabled, bool Selected, bool Active, bool Invalid,
-    ControlVisualState State, Guid StateKey, bool Native = false);
+    string State, Guid StateKey, bool Native = false);
 
 public sealed record DisclosureVisualPartOccurrence(Guid ControlId, string Kind, string Role, Guid StateKey);
 
