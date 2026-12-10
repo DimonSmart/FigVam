@@ -234,15 +234,18 @@ public static class ControlTemplateContracts
     public static string[] ActionsForRole(ControlTemplateContract contract, string role)
     {
         if (!contract.Parts.Any(p => p.Name == role && p.IsFunctional)) return [];
-        return IsToggle(contract.ControlKind) && role == "ClickSurface"
-            ? ["Click", "Change", "Hover", "Pressed", "Focused", "Default", "SetState"]
+        var actions = IsToggle(contract.ControlKind) && role == "ClickSurface"
+            ? new[] { "Click", "Change", "Hover", "Pressed", "Focused", "Default", "SetState" }
             : ActionsForRole(role);
+        return IsDisclosure(contract.ControlKind) ? [.. actions, "KeyDown"] : actions;
     }
 
     public static IReadOnlyList<ControlActionContract> ActionContractsForRole(ControlTemplateContract contract, string role) =>
         ActionsForRole(contract, role).Select(action => action switch
         {
             "SetState" => new ControlActionContract(action, "required-state-flags", role == "Header", ["Default", "Hover", "Pressed", "Focused"]),
+            "KeyDown" => new ControlActionContract(action, "required-key", false,
+                ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Enter", "Space", "Escape", "Tab"]),
             "Change" when contract.ControlKind == "Checkbox" =>
                 new(action, "required-checkbox-value", false, ["true", "false", "indeterminate (when AllowIndeterminate)"]),
             "Change" when IsToggle(contract.ControlKind) => new(action, "required-boolean", false, ["true", "false"]),
