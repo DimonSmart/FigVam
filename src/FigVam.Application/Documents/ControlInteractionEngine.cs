@@ -1023,16 +1023,6 @@ public static class ControlInteractionEngine
         return (min is null || date >= min.Value) && (max is null || date <= max.Value);
     }
 
-    private static bool TimeAllowed(DisclosureControlPartOccurrence occurrence, TimeOnly time)
-    {
-        var min = TimeOnly.TryParse(occurrence.MinimumTime, System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.None, out var minimum) ? minimum : (TimeOnly?)null;
-        var max = TimeOnly.TryParse(occurrence.MaximumTime, System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.None, out var maximum) ? maximum : (TimeOnly?)null;
-        return (min is null || time >= min.Value) && (max is null || time <= max.Value) &&
-            (time.Minute % Math.Clamp(occurrence.MinuteStep, 1, 60) == 0);
-    }
-
     private static string WithAlpha(string color, double alpha)
     {
         var value = (byte)Math.Round(Math.Clamp(alpha, 0, 1) * 255);
