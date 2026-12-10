@@ -949,6 +949,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         surface.inert=staticClip&&!intersects(box);surface.style.pointerEvents='auto';
         if(surface instanceof HTMLInputElement||surface instanceof HTMLButtonElement)surface.disabled=!part.enabled;
         surface.tabIndex=part.enabled?0:-1;
+        bindInteraction(surface,{id:part.controlId,events:[],options,templateButton:true,stateKey:part.stateKey,disabled:!part.enabled});
         if(!part.enabled)wrapper.setAttribute('aria-disabled','true');
         if(staticClip&&!intersects(box))wrapper.inert=true;
       }
