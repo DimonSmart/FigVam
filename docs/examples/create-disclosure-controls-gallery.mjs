@@ -70,10 +70,10 @@ export async function createDisclosureControlsGallery(url,bearer,fetcher=fetch){
     const props={...geom(x,y,width,height),widthMode:e('Fixed'),heightMode:e('Fixed'),enabled:{type:'boolean',value:true}};
     switch(card.key){
       case 'select':
-        Object.assign(props,{value:t('pro'),placeholder:t('Choose a plan'),options:t('basic=Basic\\npro=Professional\\nenterprise=Enterprise'),allowEmpty:{type:'boolean',value:true}});
+        Object.assign(props,{value:t('pro'),placeholder:t('Choose a plan'),options:t('basic=Basic\npro=Professional\nenterprise=Enterprise'),allowEmpty:{type:'boolean',value:true}});
         break;
       case 'comboBox':
-        Object.assign(props,{value:t(''),placeholder:t('Search a country'),options:t('es=Spain\\nfr=France\\nde=Germany\\npt=Portugal\\nus=United States\\nuk=United Kingdom'),allowCustom:{type:'boolean',value:true}});
+        Object.assign(props,{value:t(''),placeholder:t('Search a country'),options:t('es=Spain\nfr=France\nde=Germany\npt=Portugal\nus=United States\nuk=United Kingdom'),allowCustom:{type:'boolean',value:true}});
         break;
       case 'datePicker':
         Object.assign(props,{value:t('2026-12-10'),placeholder:t('Choose a date'),minimumDate:t('2026-01-01'),maximumDate:t('2027-12-31'),weekStartsOn:e('Monday')});
@@ -82,7 +82,7 @@ export async function createDisclosureControlsGallery(url,bearer,fetcher=fetch){
         Object.assign(props,{value:t('14:30'),placeholder:t('Choose a time'),minimumTime:t('08:00'),maximumTime:t('20:00'),minuteStep:n(15),hourCycle:e('24')});
         break;
       case 'colorPicker':
-        Object.assign(props,{value:t('#2F57BFFF'),showAlpha:{type:'boolean',value:true},swatches:t('#2F57BFFF\\n#E5A000FF\\n#C94D4DFF\\n#1F8A70FF\\n#845EC2FF\\n#2D6CDF80')});
+        Object.assign(props,{value:t('#2F57BFFF'),showAlpha:{type:'boolean',value:true},swatches:t('#2F57BFFF\n#E5A000FF\n#C94D4DFF\n#1F8A70FF\n#845EC2FF\n#2D6CDF80')});
         break;
     }
     controls[card.key]=await add(root,card.key==='comboBox'?'ComboBox':card.key==='datePicker'?'DatePicker':card.key==='timePicker'?'TimePicker':card.key==='colorPicker'?'ColorPicker':'Select',card.title,props);
