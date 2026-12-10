@@ -352,17 +352,64 @@ public sealed class VisualNodeProfile : INodeProfile
 
         if (node.Kind == "DatePicker")
         {
-            var date = Text("value");
-            if (date.Length > 0 && !DateOnly.TryParseExact(date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.None, out _))
-                return new("INVALID_PROPERTY_VALUE", "value", "Date value must be a valid calendar date in yyyy-MM-dd format.");
+            DateOnly? ParseDate(string property)
+            {
+                var value = Text(property);
+                if (value.Length == 0) return null;
+                if (!DateOnly.TryParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var parsed))
+                    throw new FormatException(property);
+                return parsed;
+            }
+            DateOnly? minimum;
+            DateOnly? maximum;
+            DateOnly? selected;
+            try
+            {
+                minimum = ParseDate("minimumDate");
+                maximum = ParseDate("maximumDate");
+                selected = ParseDate("value");
+            }
+            catch (FormatException error)
+            {
+                return new("INVALID_PROPERTY_VALUE", error.Message, "Date properties must use a valid yyyy-MM-dd calendar date.");
+            }
+            if (minimum is not null && maximum is not null && minimum > maximum)
+                return new("INVALID_PROPERTY_VALUE", "maximumDate", "Maximum date must not be earlier than minimum date.");
+            if (selected is not null && (minimum is not null && selected < minimum || maximum is not null && selected > maximum))
+                return new("INVALID_PROPERTY_VALUE", "value", "Selected date must be inside the configured inclusive range.");
         }
         if (node.Kind == "TimePicker")
         {
-            var time = Text("value");
-            if (time.Length > 0 && !TimeOnly.TryParse(time, System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.None, out _))
-                return new("INVALID_PROPERTY_VALUE", "value", "Time value must be a valid local time.");
+            TimeOnly? ParseTime(string property)
+            {
+                var value = Text(property);
+                if (value.Length == 0) return null;
+                if (!TimeOnly.TryParse(value, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var parsed))
+                    throw new FormatException(property);
+                return parsed;
+            }
+            TimeOnly? minimum;
+            TimeOnly? maximum;
+            TimeOnly? selected;
+            try
+            {
+                minimum = ParseTime("minimumTime");
+                maximum = ParseTime("maximumTime");
+                selected = ParseTime("value");
+            }
+            catch (FormatException error)
+            {
+                return new("INVALID_PROPERTY_VALUE", error.Message, "Time properties must contain a valid local time.");
+            }
+            if (minimum is not null && maximum is not null && minimum > maximum)
+                return new("INVALID_PROPERTY_VALUE", "maximumTime", "Maximum time must not be earlier than minimum time.");
+            if (selected is not null && (minimum is not null && selected < minimum || maximum is not null && selected > maximum))
+                return new("INVALID_PROPERTY_VALUE", "value", "Selected time must be inside the configured inclusive range.");
+            var step = NumberValue("minuteStep");
+            if (selected is not null && (selected.Value.Minute % step != 0 || selected.Value.Second != 0))
+                return new("INVALID_PROPERTY_VALUE", "value", "Selected time must align to minuteStep.");
         }
         return null;
     }
