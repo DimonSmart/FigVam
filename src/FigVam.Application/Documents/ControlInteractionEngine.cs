@@ -4,7 +4,7 @@ using FigVam.Domain.Preview;
 
 namespace FigVam.Application.Documents;
 
-public sealed record ControlInteraction(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null, bool HasValue = false);
+public sealed record ControlInteraction(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null, bool HasValue = false, double? PointX = null, double? PointY = null);
 
 public sealed record ControlInteractionResult(PreviewSession Session, IReadOnlyList<ControlPartStateOverride> PartStates,
     string? Role, Guid? TabId, IReadOnlyList<PreviewScenario> Scenarios);
@@ -13,7 +13,7 @@ public sealed record ControlInteractionResult(PreviewSession Session, IReadOnlyL
 // Transient overrides are copied before execution so rejected actions cannot publish partial state.
 public static class ControlInteractionEngine
 {
-    public static IReadOnlyList<string> SupportedEvents { get; } = Array.AsReadOnly(new[] { "Click", "Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState", "ScenarioHover", "Leave", "Split", "Escape", "OutsideClick", "BackdropClick", "CloseOverlay" });
+    public static IReadOnlyList<string> SupportedEvents { get; } = Array.AsReadOnly(new[] { "Click", "Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState", "ScenarioHover", "Leave", "Focus", "ContextMenu", "Split", "Escape", "OutsideClick", "BackdropClick", "CloseOverlay" });
     public static ControlInteractionResult Execute(DocumentPreview preview, ControlInteraction interaction,
         IReadOnlyList<ControlPartStateOverride>? states = null)
         => ExecuteCore(preview, interaction, states, null);
@@ -21,13 +21,16 @@ public static class ControlInteractionEngine
     // The historical Replay wire contract distinguishes scenario Hover from visual Hover.
     public static ControlInteractionResult ExecuteReplay(DocumentPreview preview, PreviewTrigger trigger,
         IReadOnlyList<ControlPartStateOverride>? states = null)
-        => ExecuteCore(preview, new(trigger.NodeId, trigger.Event.ToString(), TabId: trigger.TabId), states, trigger);
+        => ExecuteCore(preview, new(trigger.NodeId, trigger.Event.ToString(), TabId: trigger.TabId, PointX: trigger.PointX, PointY: trigger.PointY), states, trigger);
 
     private static ControlInteractionResult ExecuteCore(DocumentPreview preview, ControlInteraction interaction,
         IReadOnlyList<ControlPartStateOverride>? states, PreviewTrigger? legacy, bool routeOutsideClick = true)
     {
         if (legacy is null && !SupportedEvents.Contains(interaction.Event))
             throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "The requested event is not supported.");
+        if ((interaction.PointX is not null || interaction.PointY is not null) &&
+            (interaction.Event != "ContextMenu" || interaction.PointX is not double x || !double.IsFinite(x) || interaction.PointY is not double y || !double.IsFinite(y)))
+            throw new PreviewInteractionException("INVALID_PREVIEW_POINT", "ContextMenu requires a finite coordinate pair.");
         var session = preview.Session;
         var before = session.Selection;
         var hasValue = interaction.HasValue || interaction.Value is not null;
@@ -75,7 +78,7 @@ public static class ControlInteractionEngine
             if (trigger.NumericValue is { } number)
                 next = next.WithNumericInput(trigger.NodeId, number);
             scenarios = next.MatchingScenarios(trigger.NodeId, trigger.Event);
-            next = trigger.TabId is Guid tabId ? next.SelectTab(trigger.NodeId, tabId) : next.Trigger(trigger.NodeId, trigger.Event);
+            next = trigger.TabId is Guid tabId ? next.SelectTab(trigger.NodeId, tabId) : next.Trigger(trigger.NodeId, trigger.Event, trigger.PointX, trigger.PointY);
             if (trigger.TabId is not null && ReferenceEquals(next, session)) scenarios = [];
         }
         else if (interaction.Event == "Split")
@@ -102,12 +105,19 @@ public static class ControlInteractionEngine
         {
             var owner = projection.RequireControl(interaction.NodeId);
             var kind = owner.RangeOwner?.Kind ?? (owner.TextInputOwner is not null ? "TextInput" : owner.ToggleOwner?.Kind ?? (owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind));
-            if (interaction.Event is not ("Click" or "Change" or "Submit" or "ScenarioHover" or "Leave"))
+            if (interaction.Event is not ("Click" or "Change" or "Submit" or "ScenarioHover" or "Leave" or "Focus" or "ContextMenu"))
                 throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "The requested event is not supported.");
             var @event = interaction.Event == "ScenarioHover" ? PreviewEvent.Hover : Enum.Parse<PreviewEvent>(interaction.Event);
             if (kind == "ProgressBar")
                 throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "ProgressBar has no user interaction.");
-            if (kind == "Slider" && (interaction.Role is not null || @event == PreviewEvent.Change && hasValue))
+            if (@event is PreviewEvent.Hover or PreviewEvent.Leave or PreviewEvent.Focus or PreviewEvent.ContextMenu)
+            {
+                if (interaction.Role is not null || interaction.TabId is not null || hasValue || !preview.Data.Profile.SupportsPreviewEvent(kind, @event))
+                    throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Scenario event requires an available node and no role or value.");
+                scenarios = session.MatchingScenarios(interaction.NodeId, @event);
+                next = session.Trigger(interaction.NodeId, @event, interaction.PointX, interaction.PointY);
+            }
+            else if (kind == "Slider" && (interaction.Role is not null || @event == PreviewEvent.Change && hasValue))
             {
                 if (interaction.Role is not (null or "SliderSurface") || @event != PreviewEvent.Change || !hasValue || interaction.Value is null)
                     throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "SliderSurface accepts Change with a value.");

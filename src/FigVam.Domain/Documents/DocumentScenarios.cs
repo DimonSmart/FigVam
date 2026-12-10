@@ -68,6 +68,8 @@ public static class DocumentScenarioValidator
                         if (a.Configuration is { } config)
                         {
                             if (config.ValidationError() is { } error) Error(null, error);
+                            if (config.UseEventPoint && scenario.Event != PreviewEvent.ContextMenu)
+                                Error(null, "Event point requires ContextMenu.");
                             if (config.AnchorNodeId is Guid anchor && !Members(scenario.ScreenId).Contains(anchor))
                                 Error(anchor, "Overlay anchor must belong to the scenario screen.");
                         }

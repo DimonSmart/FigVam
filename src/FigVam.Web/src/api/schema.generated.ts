@@ -13838,6 +13838,10 @@ export interface components {
             hasValue: boolean;
             /** Format: uuid */
             nodeId: string;
+            /** Format: double */
+            pointX?: null | number | string;
+            /** Format: double */
+            pointY?: null | number | string;
             role?: null | string;
             /** Format: uuid */
             tabId?: null | string;
@@ -15161,6 +15165,7 @@ export interface components {
             /** Format: double */
             width?: null | number | string;
             widthMode?: components["schemas"]["LayoutSizeMode"];
+            useEventPoint?: boolean;
         };
         OverlayOutsideClickPolicy: number;
         OverlayOverflowStrategy: number;
@@ -15391,6 +15396,10 @@ export interface components {
             nodeId: string;
             /** Format: double */
             numericValue?: null | number | string;
+            /** Format: double */
+            pointX?: null | number | string;
+            /** Format: double */
+            pointY?: null | number | string;
             /** Format: uuid */
             tabId?: null | string;
         };

@@ -42,7 +42,8 @@ export function OverlayConfigurationEditor({value,onChange,anchors}:Props){
       </select></label>
       {select('Размещение',mode,['Центр','Край viewport','Относительно элемента','Точка viewport'],next=>patch({
         placementMode:next,anchorNodeId:next===2?c.anchorNodeId:undefined,
-        pointX:next===3?c.pointX??0:undefined,pointY:next===3?c.pointY??0:undefined,
+        useEventPoint:next===3&&c.useEventPoint===true,
+        pointX:next===3&&!c.useEventPoint?c.pointX??0:undefined,pointY:next===3&&!c.useEventPoint?c.pointY??0:undefined,
         matchAnchorWidth:next===2&&c.matchAnchorWidth===true,dismissOnAnchorLeave:next===2&&c.dismissOnAnchorLeave===true
       }))}
       {mode!==0&&select('Позиция',c.placement??0,placements,n=>patch({placement:n}))}
@@ -53,7 +54,7 @@ export function OverlayConfigurationEditor({value,onChange,anchors}:Props){
         {check('Ширина как у Anchor',c.matchAnchorWidth??false,b=>patch({matchAnchorWidth:b}))}
         {check('Закрыть при уходе с Anchor',c.dismissOnAnchorLeave??false,b=>patch({dismissOnAnchorLeave:b}))}
       </>}
-      {mode===3&&<>{number('Точка X','pointX')}{number('Точка Y','pointY')}</>}
+      {mode===3&&<>{check('Координаты события ContextMenu',c.useEventPoint??false,b=>patch({useEventPoint:b,pointX:b?undefined:0,pointY:b?undefined:0}))}{!c.useEventPoint&&<>{number('Точка X','pointX')}{number('Точка Y','pointY')}</>}</>}
       {number('Смещение X','offsetX',0)}{number('Смещение Y','offsetY',0)}
       {select('Выход за границы',c.overflowStrategy??3,['None','Shift','Flip','Flip + Shift'],n=>patch({overflowStrategy:n}))}
       {select('Режим ширины',c.widthMode??0,['Fixed','Content','Fill'],n=>patch({widthMode:n}))}

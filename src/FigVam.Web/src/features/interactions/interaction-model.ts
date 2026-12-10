@@ -2,7 +2,7 @@ import type { components } from '../../api/schema.generated';
 export type ActionKind='navigate'|'openOverlay'|'closeOverlay'|'showVariant'|'setDemoValue'|'selectDataset'|'resetPreview';
 export interface ActionDraft {type:ActionKind|'';screenId?:string;configuration?:components['schemas']['OverlayConfiguration']|null;variantId?:string|null;datasetId?:string|null;nodeId?:string;value?:string|null}
 export interface ScenarioDraft {id:string;screenId:string;nodeId:string;event:number|null;actions:ActionDraft[]}
-export const eventLabels = ['По нажатию', 'При изменении', 'При наведении', 'При уходе указателя', 'При отправке'];
+export const eventLabels = ['По нажатию', 'При изменении', 'При наведении', 'При уходе указателя', 'При отправке', 'При фокусе', 'Контекстное меню'];
 export const actionLabels:Record<ActionKind,string> = {
   navigate: 'Перейти на экран', openOverlay: 'Открыть оверлей', closeOverlay: 'Закрыть оверлей',
   showVariant: 'Переключить вариант', setDemoValue: 'Установить значение',
@@ -50,7 +50,7 @@ export function validOverlayConfiguration(c:ActionDraft['configuration']):boolea
     [0,1,2].includes(c.widthMode??0)&&[0,1,2].includes(c.heightMode??0)&&
     size(c.width,c.minWidth,c.maxWidth)&&size(c.height,c.minHeight,c.maxHeight)&&
     optional(c.offsetX)&&optional(c.offsetY)&&
-    (mode===3?finite(c.pointX)&&finite(c.pointY):c.pointX==null&&c.pointY==null)&&
+    (mode===3&&!c.useEventPoint?finite(c.pointX)&&finite(c.pointY):c.pointX==null&&c.pointY==null)&&(!c.useEventPoint||mode===3)&&
     (c.anchorNodeId==null||mode===2&&id(c.anchorNodeId))&&
     (!(c.matchAnchorWidth||c.dismissOnAnchorLeave)||mode===2)&&
     (!(c.modal??true)||((c.interactive??true)&&c.outsideClickPolicy!==2))&&

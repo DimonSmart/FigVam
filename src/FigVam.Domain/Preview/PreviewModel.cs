@@ -2,7 +2,7 @@ using FigVam.Domain.Tokens;
 
 namespace FigVam.Domain.Preview;
 
-public enum PreviewEvent { Click, Change, Hover, Leave, Submit }
+public enum PreviewEvent { Click, Change, Hover, Leave, Submit, Focus, ContextMenu }
 public sealed record PreviewVariant(Guid Id, Guid ScreenId);
 public sealed record PreviewScreen(Guid Id, IReadOnlyList<Guid> NodeIds);
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
@@ -234,6 +234,8 @@ public static class PreviewValidator
                         {
                             if (config.ValidationError() is { } error)
                                 errors.Add(new("invalid-overlay", scenario.Id, null, error));
+                            if (config.UseEventPoint && scenario.Event != PreviewEvent.ContextMenu)
+                                errors.Add(new("invalid-overlay-event-point", scenario.Id, null, "Event point requires ContextMenu."));
                             if (config.AnchorNodeId is Guid anchor &&
                                 definition.Screens.FirstOrDefault(s => s.Id == scenario.ScreenId)?.NodeIds.Contains(anchor) != true)
                                 errors.Add(new("invalid-overlay-anchor", scenario.Id, anchor, "Overlay anchor must belong to the scenario screen."));
@@ -492,8 +494,11 @@ public sealed class PreviewSession
         return Commit(next);
     }
 
-    public PreviewSession Trigger(Guid nodeId, PreviewEvent @event)
+    public PreviewSession Trigger(Guid nodeId, PreviewEvent @event, double? pointX = null, double? pointY = null)
     {
+        if ((pointX is not null || pointY is not null) &&
+            (@event != PreviewEvent.ContextMenu || pointX is not double x || !double.IsFinite(x) || pointY is not double y || !double.IsFinite(y)))
+            throw new InvalidOperationException("ContextMenu requires a finite coordinate pair.");
         if (@event == PreviewEvent.Change && IsTabControl(nodeId))
             throw new InvalidOperationException("Tab Change requires an enabled tab ID.");
         var scenarios = MatchingScenarios(nodeId, @event);
@@ -505,7 +510,7 @@ public sealed class PreviewSession
         foreach (var action in scenarios.SelectMany(s => s.Actions))
         {
             ValidateAction(next, action);
-            next = Apply(next, action, nodeId, OwnerFor(current, nodeId));
+            next = Apply(next, action, nodeId, OwnerFor(current, nodeId), pointX, pointY);
         }
         foreach (var id in dismiss)
             if (next.OverlayInstances.Any(o => o.Id == id)) next = RemoveSurface(next, id);
@@ -519,18 +524,18 @@ public sealed class PreviewSession
     public const int MaxOpenOverlays = 32;
     private PreviewSession Commit(Snapshot next) => new(definition, initial, next,
         [.. history.Skip(Math.Max(0, history.Count - MaxBackEntries + 1)), current]);
-    private Snapshot Apply(Snapshot state, PreviewAction action, Guid triggerNodeId, Guid? ownerId) => action switch
+    private Snapshot Apply(Snapshot state, PreviewAction action, Guid triggerNodeId, Guid? ownerId, double? pointX = null, double? pointY = null) => action switch
     {
         Navigate a => state with { Selection = state.Selection with { ScreenId = a.ScreenId, VariantId = a.ScreenId == state.Selection.ScreenId ? state.Selection.VariantId : null }, OverlayInstances = Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()) },
         ShowVariant a => state with { Selection = state.Selection with { VariantId = a.VariantId } },
         SetDemoValue a => SetDemoValue(state, a.NodeId, ParseDemoValue(state, a.NodeId, a.Value)),
         SelectDataset a => state with { Selection = state.Selection with { DatasetId = a.DatasetId } },
-        OpenOverlay a => OpenSurface(state, a, triggerNodeId, ownerId),
+        OpenOverlay a => OpenSurface(state, a, triggerNodeId, ownerId, pointX, pointY),
         CloseOverlay => state.OverlayInstances.Count == 0 ? state : RemoveSurface(state, state.OverlayInstances[^1].Id),
         ResetPreview => initial,
         _ => throw new InvalidOperationException("Unsupported action.")
     };
-    private Snapshot OpenSurface(Snapshot state, OpenOverlay action, Guid triggerNodeId, Guid? ownerId)
+    private Snapshot OpenSurface(Snapshot state, OpenOverlay action, Guid triggerNodeId, Guid? ownerId, double? pointX, double? pointY)
     {
         if (state.OverlayInstances.Count >= MaxOpenOverlays)
             throw new InvalidOperationException("Preview overlay limit exceeded.");
@@ -542,7 +547,14 @@ public sealed class PreviewSession
             ? action.Configuration.AnchorNodeId ?? triggerNodeId : (Guid?)null;
         if (anchor is Guid anchorId && AvailableScreenFor(state, anchorId) is null)
             throw new InvalidOperationException("Overlay anchor is not on an interactive surface.");
-        var instance = new PreviewOverlayInstance(Guid.NewGuid(), action.ScreenId, parent, triggerNodeId, anchor, action.Configuration);
+        var configuration = action.Configuration;
+        if (configuration is { UseEventPoint: true })
+        {
+            if (pointX is not double x || !double.IsFinite(x) || pointY is not double y || !double.IsFinite(y))
+                throw new InvalidOperationException("ContextMenu opening requires viewport coordinates.");
+            configuration = configuration with { UseEventPoint = false, PointX = x, PointY = y };
+        }
+        var instance = new PreviewOverlayInstance(Guid.NewGuid(), action.ScreenId, parent, triggerNodeId, anchor, configuration);
         return state with { OverlayInstances = Array.AsReadOnly(state.OverlayInstances.Append(instance).ToArray()) };
     }
 

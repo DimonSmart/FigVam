@@ -11,7 +11,7 @@ public sealed record DocumentPreview(Guid DocumentId, long Revision, PreviewSess
 }
 public sealed record DocumentPreviewResult(string Code, DocumentPreview? Preview = null,
     IReadOnlyList<StructureError>? DocumentDiagnostics = null, IReadOnlyList<PreviewDiagnostic>? PreviewDiagnostics = null);
-public sealed record PreviewTrigger(Guid NodeId, PreviewEvent Event, Guid? TabId = null, double? NumericValue = null);
+public sealed record PreviewTrigger(Guid NodeId, PreviewEvent Event, Guid? TabId = null, double? NumericValue = null, double? PointX = null, double? PointY = null);
 
 public interface IDocumentPreviewFactory
 {

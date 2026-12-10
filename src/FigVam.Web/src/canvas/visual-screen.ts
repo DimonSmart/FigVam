@@ -19,7 +19,7 @@ import type { CanvasNode, CanvasKind, LayoutBox, NodeProperties } from './canvas
 type Schema=components['schemas'];
 type PreviewAction={type:'setDemoValue';nodeId:string}|{type:'resetPreview'}|{type:'other'};
 interface Scenario {nodeId:string;event:number;actions:PreviewAction[]}
-interface Playback {surfaces:SurfacePresentation[];overlayInstances:{id:string;triggerNodeId:string;configuration:Record<string,unknown>|null}[];redactedValueIds:string[];selection:{screenId:string;datasetId:string|null;variantId:string|null};overlays:string[];values:Record<string,string|null>;splitRatios:Record<string,number>;canGoBack:boolean}
+interface Playback {surfaces:SurfacePresentation[];overlayInstances:{id:string;triggerNodeId:string;anchorNodeId:string|null;configuration:Record<string,unknown>|null}[];redactedValueIds:string[];selection:{screenId:string;datasetId:string|null;variantId:string|null};overlays:string[];values:Record<string,string|null>;splitRatios:Record<string,number>;canGoBack:boolean}
 interface Asset {id:string;width:number;height:number;contentType?:string}
 interface Style {id:string;name:string;type:number|string}
 interface Resources {fontFamilies?: ReadonlyMap<string,string>;kinds:Map<string,CanvasKind & {kind:string}>;assets:Map<string,Asset>;tokens:Map<string,DesignToken>;styles:Map<string,Style>}
@@ -38,7 +38,7 @@ type Context=Omit<InputContext,'documentId'|'revision'|'screen'|'sourceNodes'>&{
 interface Options {chrome:PreviewChrome;publishMode(next:boolean):void;element(id:string):HTMLElement;request:ApiClient;getContext():InputContext;closeInaccessibleDocument(status:number):void;onDesignChange():void}
 type Query=Record<string,string|number>;
 function scenario(value:unknown):Scenario{const v=requiredRecord(value);return{nodeId:text(v.nodeId),event:number(v.event),actions:array(v.actions,a=>{const x=requiredRecord(a);return x.type==='setDemoValue'?{type:'setDemoValue',nodeId:text(x.nodeId)}:x.type==='resetPreview'?{type:'resetPreview'}:{type:'other'};})};}
-function playbackValue(value:unknown,surfaces:unknown):Playback{const p=requiredRecord(value),selection=requiredRecord(p.selection);return{surfaces:array(surfaces??[],readSurfacePresentation),overlayInstances:array(p.overlayInstances??[],item=>{const i=requiredRecord(item);return{id:text(i.id),triggerNodeId:text(i.triggerNodeId),configuration:i.configuration==null?null:requiredRecord(i.configuration)};}),redactedValueIds:array(p.redactedValueIds??[],text),selection:{screenId:text(selection.screenId),datasetId:selection.datasetId==null?null:text(selection.datasetId),variantId:selection.variantId==null?null:text(selection.variantId)},overlays:array(p.overlays,text),values:Object.fromEntries(Object.entries(requiredRecord(p.values)).map(([id,v])=>[id,v==null?null:text(v)])),splitRatios:Object.fromEntries(Object.entries(requiredRecord(p.splitRatios??{})).map(([id,v])=>[id,Number(v)])),canGoBack:p.canGoBack===true};}
+function playbackValue(value:unknown,surfaces:unknown):Playback{const p=requiredRecord(value),selection=requiredRecord(p.selection);return{surfaces:array(surfaces??[],readSurfacePresentation),overlayInstances:array(p.overlayInstances??[],item=>{const i=requiredRecord(item);return{id:text(i.id),triggerNodeId:text(i.triggerNodeId),anchorNodeId:i.anchorNodeId==null?null:text(i.anchorNodeId),configuration:i.configuration==null?null:requiredRecord(i.configuration)};}),redactedValueIds:array(p.redactedValueIds??[],text),selection:{screenId:text(selection.screenId),datasetId:selection.datasetId==null?null:text(selection.datasetId),variantId:selection.variantId==null?null:text(selection.variantId)},overlays:array(p.overlays,text),values:Object.fromEntries(Object.entries(requiredRecord(p.values)).map(([id,v])=>[id,v==null?null:text(v)])),splitRatios:Object.fromEntries(Object.entries(requiredRecord(p.splitRatios??{})).map(([id,v])=>[id,Number(v)])),canGoBack:p.canGoBack===true};}
 function asset(value:unknown):Asset{const a=requiredRecord(value);return{id:text(a.id),width:number(a.width),height:number(a.height),contentType:typeof a.contentType==='string'?a.contentType:undefined};}
 function style(value:unknown):Style{const a=requiredRecord(value);return{id:text(a.id),name:text(a.name),type:typeof a.type==='number'?a.type:text(a.type)};}
 function scalar(value:ResolvableValue|null|undefined):unknown{return value&&'value' in value?value.value:undefined;}
@@ -70,6 +70,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   let lastRevealedSelection:string|null=null;
   const headerStates=new Map<string,number>();
   let activePreviewNodes:CanvasNode[]=[];
+  let activeScenarioEvents=new Set<string>();
+  let pendingFocusRestore:string|null=null;
+  let pendingModalFocus=false;
+  let suppressScenarioFocus=false;
   const pendingVisual=new Map<string,number>();
   const visualKey=(id:string,role:string,tabId?:string|null)=>`${id}:${role}:${tabId??''}`;
   const controlPartStates=new Map<string,number>(),numericDrafts=new Map<string,string>();
@@ -604,7 +608,11 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         const read=reads.get(key);if(!read)throw new Error('Missing screen read');return read;
       }));
       if (!current()) return;
-      if(previewMode)activePreviewNodes=models.filter((_,index)=>interactive(index)).flatMap(model=>model.orderedNodes);
+      if(previewMode){
+        const interactiveModels=models.filter((_,index)=>interactive(index));
+        activePreviewNodes=interactiveModels.flatMap(model=>model.orderedNodes);
+        activeScenarioEvents=new Set(interactiveModels.flatMap(model=>model.scenarios.map(s=>s.nodeId+':'+s.event)));
+      }
       if (previewMode && (controlPartStates.size || headerStates.size)) {
         const parts = new Set<string>(), headers = new Set<string>();
         for (const active of models.filter((_,index)=>interactive(index))) for (const node of active.orderedNodes) {
@@ -751,6 +759,15 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           if (selection && selection[0] !== null && selection[1] !== null && inputControl(control) && control.selectionStart !== null) control.setSelectionRange(selection[0],selection[1],selection[2]??undefined);
         } else if (previewMode) document.getElementById('close-preview')?.focus({ preventScroll: true });
       }
+      if(previewMode&&(pendingFocusRestore||pendingModalFocus)){
+        suppressScenarioFocus=true;
+        try{
+          const source=pendingFocusRestore?view.host.querySelector<HTMLElement>('.preview-screen:not([inert]) [data-visual-node="'+CSS.escape(pendingFocusRestore)+'"]'):null;
+          const restored=source?.matches('button,input,select,textarea,[tabindex]')?source:source?.querySelector<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]');
+          const first=view.host.querySelector<HTMLElement>('.preview-screen:not([inert]) button:not(:disabled),.preview-screen:not([inert]) input:not(:disabled),.preview-screen:not([inert]) select:not(:disabled),.preview-screen:not([inert]) textarea:not(:disabled),.preview-screen:not([inert]) [tabindex="0"]');
+          (restored??(pendingModalFocus?first:null))?.focus({preventScroll:true});
+        }finally{suppressScenarioFocus=false;pendingFocusRestore=null;pendingModalFocus=false;}
+      }
       // Existing image nodes retain their loaded asset and do not fetch it again.
       for (const surface of view.host.querySelectorAll<HTMLImageElement>('img[data-asset-id]')) {
         const assetId = surface.dataset.assetId;
@@ -789,6 +806,13 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(!isPreview||!context||!sessionController.isCurrent(result))return;
     const nextPlayback=playbackValue(result.preview.session,result.preview.overlaySurfaces);
     const previousSelection=playback?.selection;
+    const previousModal=playback?.surfaces.filter(s=>s.modal).at(-1)?.instanceId;
+    const nextModal=nextPlayback.surfaces.filter(s=>s.modal).at(-1)?.instanceId;
+    const removed=playback?.overlayInstances.filter(o=>!nextPlayback.overlayInstances.some(n=>n.id===o.id))??[];
+    if(previousModal!==nextModal){
+      if(removed.length)pendingFocusRestore=removed[0]?.triggerNodeId??null;
+      if(nextModal)pendingModalFocus=true;
+    }
     if((previousSelection?.screenId??context.screen.id)!==nextPlayback.selection.screenId||
        (previousSelection?previousSelection.variantId:context.variantId)!==nextPlayback.selection.variantId||
        JSON.stringify(playback?.overlayInstances.map(o=>o.id)??playback?.overlays??[])!==JSON.stringify(nextPlayback.overlayInstances.length?nextPlayback.overlayInstances.map(o=>o.id):nextPlayback.overlays)){
@@ -906,7 +930,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
 
   function trigger(nodeId:string,event:number,role?:string,value?:number) {
-    const name=({0:'Click',1:'Change',2:'ScenarioHover',3:'Leave',4:'Submit'} as Record<number,string>)[event];
+    const name=({0:'Click',1:'Change',2:'ScenarioHover',3:'Leave',4:'Submit',5:'Focus',6:'ContextMenu'} as Record<number,string>)[event];
     if(!name)return;
     const hasValue=(event===1||event===4)&&(value!==undefined||inputValues.has(nodeId));
     const raw=value??inputValues.get(nodeId);
@@ -978,6 +1002,52 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     event.preventDefault();event.stopPropagation();
     void executePreview(0,{nodeId:emptyOverlayTarget,event:'OutsideClick',hasValue:false});
   }
+  function scenarioNode(target:EventTarget|null,event:number):string|null{
+    if(!(target instanceof Element)||!viewport.contains(target)||target.closest('[inert]'))return null;
+    const visited=new Set<string>();
+    for(let element:Element|null=target;element&&element!==viewport;element=element.parentElement){
+      if(!(element instanceof HTMLElement))continue;
+      const id=element.dataset.controlOwner??element.dataset.visualNode;
+      if(!id||visited.has(id))continue;
+      visited.add(id);
+      if(activeScenarioEvents.has(id+':'+event)||event===3&&playback?.overlayInstances.some(o=>o.anchorNodeId===id&&o.configuration?.dismissOnAnchorLeave===true))
+        return id;
+    }
+    return null;
+  }
+  function scenarioPointerOver(event:PointerEvent){
+    if(!isPreview)return;
+    const id=scenarioNode(event.target,2);
+    if(id&&id!==scenarioNode(event.relatedTarget,2))trigger(id,2);
+  }
+  function scenarioPointerOut(event:PointerEvent){
+    if(!isPreview)return;
+    const id=scenarioNode(event.target,3);
+    if(!id)return;
+    const related=event.relatedTarget;
+    if(related instanceof Element&&related.closest('[data-visual-node="'+CSS.escape(id)+'"],[data-control-owner="'+CSS.escape(id)+'"]'))return;
+    trigger(id,3);
+  }
+  function scenarioFocus(event:FocusEvent){
+    if(!isPreview||suppressScenarioFocus)return;
+    const id=scenarioNode(event.target,5);
+    if(id&&id!==scenarioNode(event.relatedTarget,5))trigger(id,5);
+  }
+  function scenarioContextMenu(event:MouseEvent){
+    if(!isPreview)return;
+    const id=scenarioNode(event.target,6);
+    if(!id)return;
+    event.preventDefault();
+    const rect=viewport.getBoundingClientRect();
+    const logical=playback?.surfaces[0]?.bounds;
+    const x=(event.clientX-rect.left)*(logical&&rect.width>0?logical.width/rect.width:1);
+    const y=(event.clientY-rect.top)*(logical&&rect.height>0?logical.height/rect.height:1);
+    void executePreview(0,{nodeId:id,event:'ContextMenu',pointX:x,pointY:y,hasValue:false});
+  }
+  viewport.addEventListener('pointerover',scenarioPointerOver);
+  viewport.addEventListener('pointerout',scenarioPointerOut);
+  viewport.addEventListener('focusin',scenarioFocus);
+  viewport.addEventListener('contextmenu',scenarioContextMenu);
   document.addEventListener('keydown',overlayKeydown,true);
   viewport.addEventListener('click',overlayOutsideClick,true);
 
@@ -1006,6 +1076,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     previewLifetime++;
     previewTransition=null;
     fonts.dispose();
+    viewport.removeEventListener('pointerover',scenarioPointerOver);
+    viewport.removeEventListener('pointerout',scenarioPointerOut);
+    viewport.removeEventListener('focusin',scenarioFocus);
+    viewport.removeEventListener('contextmenu',scenarioContextMenu);
     document.removeEventListener('keydown',overlayKeydown,true);
     viewport.removeEventListener('click',overlayOutsideClick,true);
     observer.disconnect(); clearTimeout(resizeTimer); cancelAnimationFrame(previewFrame);

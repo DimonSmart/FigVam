@@ -12,6 +12,7 @@ public sealed record OverlayConfiguration
     public OverlayPlacement Placement { get; init; } = OverlayPlacement.Center;
     public OverlayOverflowStrategy OverflowStrategy { get; init; } = OverlayOverflowStrategy.FlipAndShift;
     public Guid? AnchorNodeId { get; init; }
+    public bool UseEventPoint { get; init; }
     public double? PointX { get; init; }
     public double? PointY { get; init; }
     public LayoutSizeMode WidthMode { get; init; }
@@ -48,10 +49,12 @@ public sealed record OverlayConfiguration
             return "Overlay sizes must be finite, nonnegative and respect their limits.";
         if (MatchAnchorWidth && PlacementMode != OverlayPlacementMode.Anchor)
             return "Matching anchor width requires Anchor placement.";
-        if (PlacementMode == OverlayPlacementMode.Point &&
+        if (UseEventPoint && PlacementMode != OverlayPlacementMode.Point)
+            return "Event point requires Point placement.";
+        if (PlacementMode == OverlayPlacementMode.Point && !UseEventPoint &&
             (PointX is not double x || !double.IsFinite(x) || PointY is not double y || !double.IsFinite(y)))
             return "Point placement requires finite viewport coordinates.";
-        if (PlacementMode != OverlayPlacementMode.Point && (PointX is not null || PointY is not null))
+        if ((PlacementMode != OverlayPlacementMode.Point || UseEventPoint) && (PointX is not null || PointY is not null))
             return "Point coordinates require Point placement.";
         if (BackdropColor is not null && !System.Text.RegularExpressions.Regex.IsMatch(BackdropColor, "^#[0-9a-fA-F]{8}$"))
             return "Backdrop color must use #RRGGBBAA.";
