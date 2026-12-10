@@ -346,7 +346,7 @@ public static class ControlInteractionEngine
             var parts = kind == "TimePicker" ? BuildHourParts(effective, proposed) : BuildDynamicParts(effective, proposed, today);
             if (proposed.ActiveKey is null && parts.FirstOrDefault(part => part.Enabled) is { } first)
             {
-                var activeKey = kind == "TimePicker" ? "hour:" + first.Key : first.Key;
+                var activeKey = kind == "TimePicker" ? "hour:" + effective.Hour.ToString("00", System.Globalization.CultureInfo.InvariantCulture) : first.Key;
                 proposed = proposed with { ActiveKey = activeKey };
                 effective = effective with { ActiveKey = activeKey };
                 parts = kind == "TimePicker" ? BuildHourParts(effective, proposed) : BuildDynamicParts(effective, proposed, today);
