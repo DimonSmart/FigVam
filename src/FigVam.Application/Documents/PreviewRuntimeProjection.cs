@@ -59,7 +59,7 @@ public sealed class PreviewRuntimeProjection
                     DisclosurePart = role with
                     {
                         Key = item.Key, Value = item.Value, Label = item.Label, Enabled = item.Enabled,
-                        Selected = item.Selected, Active = item.Active, State = state,
+                        Selected = item.Selected, Active = item.Active, State = state.ToString(),
                         StateKey = DisclosureControlPartOccurrence.StablePartId(popup.OwnerNodeId, popup.DynamicRole, item.Key)
                     }
                 };
