@@ -809,10 +809,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const previousModal=playback?.surfaces.filter(s=>s.modal).at(-1)?.instanceId;
     const nextModal=nextPlayback.surfaces.filter(s=>s.modal).at(-1)?.instanceId;
     const removed=playback?.overlayInstances.filter(o=>!nextPlayback.overlayInstances.some(n=>n.id===o.id))??[];
-    if(previousModal!==nextModal){
-      if(removed.length)pendingFocusRestore=removed[0]?.triggerNodeId??null;
-      if(nextModal)pendingModalFocus=true;
-    }
+    const focusedSurface=document.activeElement instanceof Element
+      ? document.activeElement.closest<HTMLElement>('.preview-screen') : null;
+    const focusWasInsideRemoved=!!focusedSurface&&removed.some(o=>o.id===focusedSurface.dataset.previewInstance);
+    if(removed.length&&(previousModal!==nextModal||focusWasInsideRemoved))
+      pendingFocusRestore=removed[0]?.triggerNodeId??null;
+    if(previousModal!==nextModal&&nextModal)pendingModalFocus=true;
     if((previousSelection?.screenId??context.screen.id)!==nextPlayback.selection.screenId||
        (previousSelection?previousSelection.variantId:context.variantId)!==nextPlayback.selection.variantId||
        JSON.stringify(playback?.overlayInstances.map(o=>o.id)??playback?.overlays??[])!==JSON.stringify(nextPlayback.overlayInstances.length?nextPlayback.overlayInstances.map(o=>o.id):nextPlayback.overlays)){
@@ -998,9 +1000,15 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(!top?.configuration||Number(top.configuration.outsideClickPolicy??0)===0)return;
     const target=event.target instanceof Element?event.target:null;
     const surface=target?.closest<HTMLElement>('.preview-screen');
-    if(surface?.dataset.previewInstance===top.id||target?.closest('[data-visual-node]'))return;
+    // Only a click inside the top interactive surface is an inside click.
+    // Clicks on lower surfaces must reach the outside-click policy, including pass-through.
+    if(surface?.dataset.previewInstance===top.id)return;
+    const owner=target?.closest<HTMLElement>('[data-control-owner]')?.dataset.controlOwner;
+    const visual=target?.closest<HTMLElement>('[data-visual-node]')?.dataset.visualNode;
+    const candidate=owner??visual;
+    const targetNodeId=candidate&&activePreviewNodes.some(node=>node.id===candidate)?candidate:emptyOverlayTarget;
     event.preventDefault();event.stopPropagation();
-    void executePreview(0,{nodeId:emptyOverlayTarget,event:'OutsideClick',hasValue:false});
+    void executePreview(0,{nodeId:targetNodeId,event:'OutsideClick',hasValue:false});
   }
   function scenarioNode(target:EventTarget|null,event:number):string|null{
     if(!(target instanceof Element)||!viewport.contains(target)||target.closest('[inert]'))return null;
