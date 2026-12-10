@@ -281,6 +281,8 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
                 popupResponse["popupRole"] = JsonValue.Create(surface.PopupRole);
                 popupResponse["dynamicRole"] = JsonValue.Create(surface.DynamicRole);
                 popupResponse["dynamicParts"] = JsonSerializer.SerializeToNode(surface.DynamicParts, ResponseOptions);
+                popupResponse["secondaryDynamicRole"] = JsonValue.Create(surface.SecondaryDynamicRole);
+                popupResponse["secondaryDynamicParts"] = JsonSerializer.SerializeToNode(surface.SecondaryDynamicParts, ResponseOptions);
                 return Result("OK", popupResponse);
             }
             var variantId = surface.InstanceId is null ? session.Selection.VariantId : null;
