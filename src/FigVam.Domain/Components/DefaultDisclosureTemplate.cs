@@ -81,7 +81,6 @@ public static class DefaultDisclosureTemplate
                 AddRole("ClearButton", "Button", root, "×");
                 AddRole("Popup", "Frame", root);
                 AddRole("OptionItem", "Button", Id("role:Popup"), "Option");
-                AddRole("SelectedIndicator", "Text", Id("role:Popup"), "✓");
                 AddRole("EmptyState", "Text", Id("role:Popup"), "No options");
                 break;
             case "ComboBox":
@@ -91,7 +90,6 @@ public static class DefaultDisclosureTemplate
                 AddRole("Placeholder", "Text", root, occurrence.Placeholder);
                 AddRole("Popup", "Frame", root);
                 AddRole("OptionItem", "Button", Id("role:Popup"), "Option");
-                AddRole("SelectedIndicator", "Text", Id("role:Popup"), "✓");
                 AddRole("NoResults", "Text", Id("role:Popup"), "No results");
                 break;
             case "DatePicker":
@@ -109,13 +107,11 @@ public static class DefaultDisclosureTemplate
                 AddRole("CalendarDay", "Button", Id("role:CalendarGrid"), "1");
                 AddRole("TodayAction", "Button", Id("role:CalendarFooter"), "Today");
                 AddRole("ClearButton", "Button", Id("role:CalendarFooter"), "Clear");
-                AddRole("SelectedIndicator", "Text", Id("role:CalendarPopup"), "✓");
                 break;
             case "TimePicker":
                 AddRole("InputEditor", "TextInput", root);
                 AddRole("ClearButton", "Button", root, "×");
                 AddRole("Popup", "Frame", root);
-                AddRole("HourColumn", "Frame", Id("role:Popup"));
                 AddRole("MinuteColumn", "Frame", Id("role:Popup"));
                 AddRole("TimeOption", "Button", Id("role:MinuteColumn"), "00:00");
                 AddRole("SelectedIndicator", "Text", Id("role:Popup"), "✓");
@@ -130,9 +126,6 @@ public static class DefaultDisclosureTemplate
                 AddRole("ColorSwatches", "Frame", Id("role:Popup"));
                 AddRole("PresetSwatch", "Button", Id("role:ColorSwatches"), "#2F57BFFF");
                 AddRole("PreviewSwatch", "Ellipse", Id("role:Popup"));
-                AddRole("HueTrack", "Frame", Id("role:Popup"));
-                AddRole("AlphaTrack", "Frame", Id("role:Popup"));
-                AddRole("SelectedIndicator", "Ellipse", Id("role:Popup"));
                 AddRole("Apply", "Button", Id("role:Popup"), "Apply");
                 AddRole("Cancel", "Button", Id("role:Popup"), "Cancel");
                 break;
