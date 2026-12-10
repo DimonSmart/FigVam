@@ -382,7 +382,10 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     wrapper.className = 'visual-node';
     wrapper.dataset.visualNode = id;
     wrapper.dataset.semanticRole = role;
-    if(node.disclosureOwner){wrapper.dataset.controlOwner=node.disclosureOwner.controlId;wrapper.dataset.disclosureKind=node.disclosureOwner.kind;}
+    if(node.disclosureOwner){
+      wrapper.dataset.controlOwner=node.disclosureOwner.controlId;wrapper.dataset.disclosureKind=node.disclosureOwner.kind;
+      wrapper.dataset.disclosureOwner='true';wrapper.dataset.draftColor=node.disclosureOwner.draftColor;
+    }
     if(node.disclosurePart){wrapper.dataset.controlOwner=node.disclosurePart.controlId;wrapper.dataset.controlRole=node.disclosurePart.role;if(node.disclosurePart.key)wrapper.dataset.controlPartKey=node.disclosurePart.key;}
     if(node.disclosureVisualPart){wrapper.dataset.controlOwner=node.disclosureVisualPart.controlId;wrapper.dataset.controlRole=node.disclosureVisualPart.role;}
     // Native clipping in Design follows live bounds during a local gesture.
