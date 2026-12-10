@@ -37,6 +37,15 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
         IReadOnlyDictionary<Guid, string?> values, CancellationToken ct, ScreenCaptureOverrides? runtimeOverrides = null, IReadOnlyList<OverlaySurfaceLayout>? overlaySurfaces = null)
     {
         var screen = session.Selection.ScreenId;
+        if (runtimeOverrides?.PartStates is { Count: > 0 } requestedStates)
+        {
+            foreach (var state in requestedStates)
+            {
+                if (!session.IsInteractiveNode(state.NodeId))
+                    return new("PREVIEW_NODE_UNAVAILABLE", StateDiagnostic: new("PREVIEW_NODE_UNAVAILABLE",
+                        state.NodeId, state.Role, state.TabId, "State target is not on an interactive Preview surface."));
+            }
+        }
         var actor = new DocumentActor(grant.UserId);
         var info = await queries.QueryAsync(grant.DocumentId, new("screen", screen, Fields: "dimensions", Revision: revision), actor, ct);
         if (info.Response is null) return new(info.Code);

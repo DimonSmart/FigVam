@@ -66,6 +66,34 @@ public class OverlaySessionTests
     }
 
     [Fact]
+    public void EscapeDoesNotSkipTopInteractiveDismissalOptOut()
+    {
+        var d = Definition(true);
+        var childScenario = d.Scenarios[1];
+        var child = (OpenOverlay)childScenario.Actions[0];
+        var scenarios = d.Scenarios.ToArray();
+        scenarios[1] = childScenario with
+        {
+            Actions = [child with { Configuration = child.Configuration! with { DismissOnEscape = false } }]
+        };
+        d = d with { Scenarios = scenarios };
+
+        var opened = PreviewSession.Start(d)
+            .Trigger(d.Screens[0].NodeIds[0], PreviewEvent.Click)
+            .Trigger(d.Screens[1].NodeIds[0], PreviewEvent.Click);
+        Assert.Equal(2, opened.OverlayInstances.Count);
+        Assert.Same(opened, opened.DismissOverlayOnEscape());
+    }
+
+    [Fact]
+    public void NonInteractiveOverlayDoesNotConsumeEscape()
+    {
+        var d = Definition(false, false);
+        var opened = PreviewSession.Start(d).Trigger(d.Screens[0].NodeIds[0], PreviewEvent.Click);
+        Assert.Same(opened, opened.DismissOverlayOnEscape());
+    }
+
+    [Fact]
     public void RepeatedOpenHasDistinctRuntimeIdentity()
     {
         var d = Definition(false);

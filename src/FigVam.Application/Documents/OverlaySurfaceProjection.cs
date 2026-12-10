@@ -72,26 +72,34 @@ internal static class OverlaySurfaceProjection
                 missing.Add(instance.Id);
                 continue;
             }
+            var parentSurface = surfaces.FirstOrDefault(s => s.InstanceId == instance.ParentId);
+            if (parentSurface is null)
+            {
+                missing.Add(instance.Id);
+                continue;
+            }
             LayoutRect? anchor = null;
             if (configuration.PlacementMode == OverlayPlacementMode.Anchor)
             {
-                var parent = surfaces.FirstOrDefault(s => s.InstanceId == instance.ParentId);
-                if (parent is null || instance.AnchorNodeId is not Guid anchorId ||
-                    Layout(parent.ScreenId, parent.Bounds.Width, parent.Bounds.Height, parent.InstanceId is null) is not { } parentLayout ||
+                if (instance.AnchorNodeId is not Guid anchorId ||
+                    Layout(parentSurface.ScreenId, parentSurface.Bounds.Width, parentSurface.Bounds.Height, parentSurface.InstanceId is null) is not { } parentLayout ||
                     VisibleAnchor(parentLayout, anchorId) is not { } local)
                 {
                     missing.Add(instance.Id);
                     continue;
                 }
-                anchor = local with { X = local.X + parent.Bounds.X, Y = local.Y + parent.Bounds.Y };
+                anchor = local with { X = local.X + parentSurface.Bounds.X, Y = local.Y + parentSurface.Bounds.Y };
             }
             else if (configuration.PlacementMode == OverlayPlacementMode.Point)
                 anchor = new(configuration.PointX!.Value, configuration.PointY!.Value, 0, 0);
 
             var authoredWidth = configuration.Width ?? screen.Dimensions.Width;
             var authoredHeight = configuration.Height ?? screen.Dimensions.Height;
-            var width = configuration.WidthMode == LayoutSizeMode.Fill ? viewport.Width : authoredWidth;
-            var height = configuration.HeightMode == LayoutSizeMode.Fill ? viewport.Height : authoredHeight;
+            // Fill consumes the containing surface's available area. For a
+            // top-level Overlay that is the base viewport; nested Overlays fill
+            // their parent surface instead of escaping to the full viewport.
+            var width = configuration.WidthMode == LayoutSizeMode.Fill ? parentSurface.Bounds.Width : authoredWidth;
+            var height = configuration.HeightMode == LayoutSizeMode.Fill ? parentSurface.Bounds.Height : authoredHeight;
             if (configuration.WidthMode == LayoutSizeMode.Content || configuration.HeightMode == LayoutSizeMode.Content)
             {
                 var content = Layout(screen.Id, width, height, false)?.Rows.Where(r => r.Box.ObjectId != screen.Id).ToArray() ?? [];

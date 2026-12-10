@@ -44,6 +44,13 @@ test('Overlay Gallery exercises authored surfaces in Browser and MCP',async({ser
   await expect(screen(g.panels.delete)).toHaveAttribute('aria-modal','true');
   await expect(screen(g.main)).toHaveAttribute('inert','');
   await root.screenshot({path:testInfo.outputPath('overlay-gallery-modal-browser.png')});
+  const cancelButton=screen(g.panels.delete).getByRole('button',{name:'Cancel'});
+  const deleteButton=screen(g.panels.delete).getByRole('button',{name:'Delete'});
+  await deleteButton.focus();
+  await page.keyboard.press('Tab');
+  await expect(cancelButton).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(deleteButton).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(screen(g.panels.delete)).toHaveCount(0);
   await expect(screen(g.main)).not.toHaveAttribute('inert','');
@@ -80,6 +87,8 @@ test('Overlay Gallery exercises authored surfaces in Browser and MCP',async({ser
   await trigger('tooltip').hover();
   await expect(screen(g.panels.tooltip)).toBeVisible();
   await expect(screen(g.panels.tooltip)).toHaveAttribute('inert','');
+  await page.keyboard.press('Escape');
+  await expect(screen(g.panels.tooltip)).toBeVisible();
   await page.mouse.move(1,1);
   await expect(screen(g.panels.tooltip)).toHaveCount(0);
 });

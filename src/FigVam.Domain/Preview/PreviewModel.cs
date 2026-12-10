@@ -633,8 +633,11 @@ public sealed class PreviewSession
     {
         foreach (var overlay in current.OverlayInstances.Reverse())
         {
-            if (overlay.EffectiveConfiguration.DismissOnEscape) return CloseOverlayInstance(overlay.Id);
-            if (overlay.EffectiveConfiguration.Modal) break;
+            var configuration = overlay.EffectiveConfiguration;
+            if (!configuration.Interactive) continue;
+            // Escape belongs to the top interactive surface. An opt-out must not
+            // accidentally dismiss a modal parent underneath it.
+            return configuration.DismissOnEscape ? CloseOverlayInstance(overlay.Id) : this;
         }
         return this;
     }

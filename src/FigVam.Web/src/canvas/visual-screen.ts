@@ -982,8 +982,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   const emptyOverlayTarget='00000000-0000-0000-0000-000000000000';
   function overlayKeydown(event:KeyboardEvent){
     if(!isPreview||!playback?.overlayInstances.length)return;
-    const configured=playback.overlayInstances.some(o=>o.configuration!==null);
-    if(!configured)return;
+    const hasInteractiveConfiguredOverlay=playback.overlayInstances.some(o=>o.configuration!==null&&o.configuration.interactive!==false);
+    if(!hasInteractiveConfiguredOverlay)return;
     if(event.key==='Escape'){
       event.preventDefault();event.stopPropagation();
       void executePreview(0,{nodeId:emptyOverlayTarget,event:'Escape',hasValue:false});

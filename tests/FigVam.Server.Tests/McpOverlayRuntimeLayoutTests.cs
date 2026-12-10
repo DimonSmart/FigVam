@@ -67,6 +67,12 @@ public sealed class McpOverlayRuntimeLayoutTests
             parentId = menu, kind = "Text",
             properties = new { x = 12, y = 12, width = 180, height = 28, text = "Inspect" }
         })).GetProperty("nodeId").GetGuid();
+        var child = (await Call("create_screen", new { pageId = page, name = "Nested", width = 500, height = 400 })).GetProperty("screenId").GetGuid();
+        var menuTrigger = (await Call("create_node", new
+        {
+            parentId = menu, kind = "Button",
+            properties = new { x = 12, y = 60, width = 180, height = 32, text = "Open nested" }
+        })).GetProperty("nodeId").GetGuid();
         await Call("create_scenario", new
         {
             screenId = main,
@@ -90,6 +96,23 @@ public sealed class McpOverlayRuntimeLayoutTests
                     }
                 }
             }
+        });
+
+        await Call("create_scenario", new
+        {
+            screenId = main, nodeId = trigger, @event = "Click",
+            actions = new[] { new { type = "openOverlay", screenId = menu, configuration = new
+            {
+                placementMode = 2, placement = 4, width = 180, height = 120, modal = false
+            } } }
+        });
+        await Call("create_scenario", new
+        {
+            screenId = menu, nodeId = menuTrigger, @event = "Click",
+            actions = new[] { new { type = "openOverlay", screenId = child, configuration = new
+            {
+                placementMode = 2, placement = 4, widthMode = 2, heightMode = 2, modal = false
+            } } }
         });
 
         var simulation = await Call("simulate_preview", new
@@ -162,5 +185,23 @@ public sealed class McpOverlayRuntimeLayoutTests
             events = new[] { new { nodeId = Guid.Empty, @event = "BackdropClick" } }
         });
         Assert.Empty(backdropDismissed.GetProperty("overlayInstances").EnumerateArray());
+
+        var nestedFill = await Call("simulate_preview", new
+        {
+            screenId = main,
+            events = new object[]
+            {
+                new { nodeId = trigger, @event = "Click" },
+                new { nodeId = menuTrigger, @event = "Click" }
+            }
+        });
+        var nestedSurfaces = nestedFill.GetProperty("overlaySurfaces");
+        Assert.Equal(3, nestedSurfaces.GetArrayLength());
+        Assert.Equal(180d, nestedSurfaces[1].GetProperty("bounds").GetProperty("width").GetDouble());
+        Assert.Equal(120d, nestedSurfaces[1].GetProperty("bounds").GetProperty("height").GetDouble());
+        Assert.Equal(180d, nestedSurfaces[2].GetProperty("bounds").GetProperty("width").GetDouble());
+        Assert.Equal(120d, nestedSurfaces[2].GetProperty("bounds").GetProperty("height").GetDouble());
+        Assert.Equal(nestedFill.GetProperty("overlayInstances")[0].GetProperty("id").GetGuid(),
+            nestedFill.GetProperty("overlayInstances")[1].GetProperty("parentId").GetGuid());
     }
 }

@@ -160,13 +160,17 @@ public sealed class DocumentPreviewTests
     public async Task InteractionEnginePreservesReplayAndSeparatesVisualStateFromScenarios()
     {
         var screen = Guid.NewGuid();
+        var popup = Guid.NewGuid();
         var button = Guid.NewGuid();
         var input = Guid.NewGuid();
-        var document = new DocumentStructure(Guid.NewGuid(), [], [new(screen, [], new(800, 600))], []);
+        var document = new DocumentStructure(Guid.NewGuid(), [],
+            [new(screen, [], new(800, 600)), new(popup, [], new(200, 120))], []);
         document = DocumentStructureEditor.AddNode(document, screen, button, "Button");
         document = DocumentStructureEditor.AddNode(document, screen, input, "TextInput");
         document = document with { Scenarios = [
-            new(Guid.NewGuid(), screen, button, PreviewEvent.Click, [new SetDemoValue(input, "clicked")])
+            new(Guid.NewGuid(), screen, button, PreviewEvent.Click, [new SetDemoValue(input, "clicked")]),
+            new(Guid.NewGuid(), screen, button, PreviewEvent.Focus,
+                [new OpenOverlay(popup) { Configuration = new() { Modal = false } }])
         ] };
         var factory = new DocumentPreviewFactory(new Authorization(), new Reader(document), new VisualNodeProfile(), new NoRemoteReader());
         var selection = new PreviewSelection(screen, null, null, TokenTheme.Light, new(800, 600));
@@ -175,6 +179,10 @@ public sealed class DocumentPreviewTests
         Assert.Empty(visual.Scenarios);
         Assert.Empty(visual.Session.Values);
         Assert.Equal("ClickSurface", Assert.Single(visual.PartStates).Role);
+        var focusedVisual = ControlInteractionEngine.Execute(preview, new(button, "Focused"));
+        Assert.Empty(focusedVisual.Session.OverlayInstances);
+        var focusScenario = ControlInteractionEngine.Execute(preview, new(button, "Focus"));
+        Assert.Single(focusScenario.Session.OverlayInstances);
         var clicked = ControlInteractionEngine.Execute(preview, new(button, "Click", Role: "ClickSurface"), visual.PartStates);
         Assert.Single(clicked.Scenarios);
         Assert.Equal("clicked", clicked.Session.Values[input]);
