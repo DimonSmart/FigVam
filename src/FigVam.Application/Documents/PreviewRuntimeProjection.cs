@@ -221,6 +221,10 @@ public sealed class PreviewRuntimeProjection
             ?? throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", $"Visual role '{role}' is not present.");
     }
 
+    public bool HasDisclosurePart(Guid controlId, string role) =>
+        nodes.Values.Concat(templateNodes.Values).Any(node => node.DisclosurePart is { } part &&
+            part.ControlId == controlId && part.Role == role);
+
     public ControlPartStateOverride ResolveState(ControlPartStateOverride address, bool requireAvailability = true)
     {
         if (!address.TryFlags(out var flags))
