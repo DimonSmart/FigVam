@@ -189,13 +189,13 @@ public static class DefaultDisclosureTemplate
                 {
                     "CalendarPopup" => 280d, "Popup" when owner.Kind == "TimePicker" => 200d,
                     "Popup" when owner.Kind == "ColorPicker" => 320d, "Popup" => 240d,
-                    "ColorField" => 64d, "HueTrack" or "AlphaTrack" => 280d, _ => 24d
+                    "ColorField" => 180d, "HueTrack" or "AlphaTrack" => 280d, _ => 24d
                 };
                 var height = role.Role switch
                 {
                     "CalendarPopup" => 320d, "Popup" when owner.Kind == "TimePicker" => 320d,
                     "Popup" when owner.Kind == "ColorPicker" => 360d, "Popup" => 240d,
-                    "ColorField" => 64d, "HueTrack" or "AlphaTrack" => 8d, _ => 24d
+                    "ColorField" => 160d, "HueTrack" or "AlphaTrack" => 8d, _ => 24d
                 };
                 properties = properties.SetItem("width", new NodeNumberValue(width))
                     .SetItem("height", new NodeNumberValue(height))
