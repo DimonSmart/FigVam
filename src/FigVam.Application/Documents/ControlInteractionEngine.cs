@@ -722,8 +722,8 @@ public static class ControlInteractionEngine
                 "ArrowLeft" => active.AddDays(-1), "ArrowRight" => active.AddDays(1),
                 "ArrowUp" => active.AddDays(-7), "ArrowDown" => active.AddDays(7),
                 "PageUp" => active.AddMonths(-1), "PageDown" => active.AddMonths(1),
-                "Home" => active.AddDays(-((int)active.DayOfWeek + 6) % 7),
-                "End" => active.AddDays(6 - ((int)active.DayOfWeek + 6) % 7),
+                "Home" => active.AddDays(-(occurrence.WeekStartsOn == "Sunday" ? (int)active.DayOfWeek : ((int)active.DayOfWeek + 6) % 7)),
+                "End" => active.AddDays(6 - (occurrence.WeekStartsOn == "Sunday" ? (int)active.DayOfWeek : ((int)active.DayOfWeek + 6) % 7)),
                 _ => active
             };
             if (key == "Enter")
