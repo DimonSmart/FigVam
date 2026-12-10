@@ -57,6 +57,7 @@ public static class ControlTemplateDocument
             return TogglePartOccurrence.Create(node, profile, null).Context();
         if (node.Kind == "TextInput") return TextInputPartOccurrence.Create(node, profile, null).Context();
         if (ControlTemplateContracts.IsRange(node.Kind)) return RangePartOccurrence.Create(node, profile, null).Context();
+        if (ControlTemplateContracts.IsDisclosure(node.Kind)) return DisclosureControlPartOccurrence.Create(node, profile, null).Context();
         if (node.Kind != "Button") throw new InvalidOperationException("Unsupported full control template kind.");
         NodePropertyValue? Value(string name) => node.Properties.GetValueOrDefault(name) ?? profile.GetProperty(node.Kind, name)?.DefaultValue;
         return new Dictionary<string, ComponentValue>(StringComparer.Ordinal)

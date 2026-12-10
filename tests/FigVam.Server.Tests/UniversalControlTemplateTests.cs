@@ -322,4 +322,33 @@ public sealed class UniversalControlTemplateTests
         Assert.Empty(nodes.Single(n => n.Id == up).Properties);
         Assert.Empty(model.Instances);
     }
+
+    [Theory]
+    [InlineData("Select")]
+    [InlineData("ComboBox")]
+    [InlineData("DatePicker")]
+    [InlineData("TimePicker")]
+    [InlineData("ColorPicker")]
+    public void DisclosureDefaultTemplatesAreEditableAndPassDocumentValidation(string kind)
+    {
+        var screen = Guid.NewGuid();
+        var owner = Guid.NewGuid();
+        var page = Guid.NewGuid();
+        var document = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])],
+            [new(screen, [], new(960, 720))], []);
+        document = DocumentStructureEditor.AddNode(document, screen, owner, kind);
+        var profile = new VisualNodeProfile();
+        var copy = DefaultDisclosureTemplate.CreateEditableCopy(document, owner, Guid.NewGuid(), profile);
+        var definition = Assert.Single(copy.ComponentDefinitions);
+        var contract = ControlTemplateContracts.FullControls.Single(item => item.ControlKind == kind);
+
+        Assert.Empty(ControlTemplateContracts.ValidateAssignment(contract, definition,
+            definition.ControlTemplate is null ? throw new InvalidOperationException("Missing template contract.") :
+                copy.Nodes.Single(node => node.Id == owner).ControlTemplate!.Full.Assignment));
+        Assert.Empty(ControlTemplateContracts.ValidateRoles(contract, definition,
+            copy.Nodes.Where(node => definition.RootNodeId == node.Id || definition.Id == node.Id ||
+                node.TemplateVisual).ToArray(), definition.ControlTemplate!.Roles));
+        Assert.Empty(DocumentStructureValidator.Validate(copy, profile));
+    }
+
 }

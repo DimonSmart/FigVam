@@ -8,6 +8,14 @@ export interface SurfacePresentation {
   interactive: boolean;
   modal: boolean;
   backdropColor: string | null;
+  contentSource: 'Screen' | 'ControlTemplatePart';
+  ownerNodeId: string | null;
+  popupRole: string | null;
+  dynamicRole: string | null;
+  contentRootNodeId: string | null;
+  dynamicParts: { id: string; key: string; value: string; label: string; enabled: boolean; selected: boolean; active: boolean; state: string | null }[];
+  secondaryDynamicRole: string | null;
+  secondaryDynamicParts: { id: string; key: string; value: string; label: string; enabled: boolean; selected: boolean; active: boolean; state: string | null }[];
 }
 export function readSurfacePresentation(value: unknown): SurfacePresentation {
   const item = requiredRecord(value), bounds = requiredRecord(item.bounds);
@@ -15,7 +23,21 @@ export function readSurfacePresentation(value: unknown): SurfacePresentation {
   if (![x,y,width,height].every(Number.isFinite) || width < 0 || height < 0) throw new Error('Invalid overlay geometry');
   return { instanceId:item.instanceId==null?null:text(item.instanceId), screenId:text(item.screenId),
     bounds:{x,y,width,height}, interactive:item.interactive===true, modal:item.modal===true,
-    backdropColor:item.backdropColor==null?null:text(item.backdropColor) };
+    backdropColor:item.backdropColor==null?null:text(item.backdropColor),
+    contentSource:item.contentSource==='ControlTemplatePart'?'ControlTemplatePart':'Screen',
+    ownerNodeId:item.ownerNodeId==null?null:text(item.ownerNodeId),
+    popupRole:item.popupRole==null?null:text(item.popupRole),
+    dynamicRole:item.dynamicRole==null?null:text(item.dynamicRole),
+    contentRootNodeId:item.contentRootNodeId==null?null:text(item.contentRootNodeId),
+    dynamicParts:Array.isArray(item.dynamicParts)?item.dynamicParts.map(raw=>{const part=requiredRecord(raw);return{
+      id:text(part.id),key:text(part.key),value:text(part.value),label:text(part.label),
+      enabled:part.enabled===true,selected:part.selected===true,active:part.active===true,
+      state:part.state==null?null:text(part.state)};}):[],
+    secondaryDynamicRole:item.secondaryDynamicRole==null?null:text(item.secondaryDynamicRole),
+    secondaryDynamicParts:Array.isArray(item.secondaryDynamicParts)?item.secondaryDynamicParts.map(raw=>{const part=requiredRecord(raw);return{
+      id:text(part.id),key:text(part.key),value:text(part.value),label:text(part.label),
+      enabled:part.enabled===true,selected:part.selected===true,active:part.active===true,
+      state:part.state==null?null:text(part.state)};}):[] };
 }
 
 // Preview and screenshot use the same server-calculated stacking and dimensions.
@@ -28,6 +50,9 @@ export function previewSurface(model: Pick<RenderModel, 'screen' | 'boxes'>, roo
   surface.dataset.previewScreen = model.screen;
   surface.dataset.previewInstance = presentation?.instanceId ?? '';
   surface.dataset.overlayModal = presentation?.modal ? 'true' : 'false';
+  surface.dataset.contentSource = presentation?.contentSource ?? 'Screen';
+  if(presentation?.ownerNodeId)surface.dataset.ownerNodeId=presentation.ownerNodeId;
+  if(presentation?.contentRootNodeId)surface.dataset.contentRootNodeId=presentation.contentRootNodeId;
   if(presentation?.modal){
     surface.setAttribute('role','dialog');
     surface.setAttribute('aria-modal','true');

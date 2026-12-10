@@ -15,6 +15,7 @@ public sealed class PreviewInteractionException(string code, string message) : I
 public sealed class PreviewRuntimeProjection
 {
     private readonly Dictionary<Guid, NodeStructure> nodes;
+    private readonly Dictionary<Guid, NodeStructure> templateNodes;
     private DocumentStructure? projectedDocument;
     private Guid projectedScreen;
     private Dictionary<Guid, PreviewRuntimeProjection>? surfacesByNode;
@@ -22,8 +23,10 @@ public sealed class PreviewRuntimeProjection
     private readonly IReadOnlyDictionary<(Guid ControlId, Guid SourceTabId), Guid>? tabAliases;
 
     private PreviewRuntimeProjection(Dictionary<Guid, NodeStructure> nodes, PreviewSession? session,
-        IReadOnlyDictionary<(Guid ControlId, Guid SourceTabId), Guid>? tabAliases)
-        => (this.nodes, this.session, this.tabAliases) = (nodes, session, tabAliases);
+        IReadOnlyDictionary<(Guid ControlId, Guid SourceTabId), Guid>? tabAliases,
+        Dictionary<Guid, NodeStructure>? templateNodes = null)
+        => (this.nodes, this.session, this.tabAliases, this.templateNodes) =
+            (nodes, session, tabAliases, templateNodes ?? []);
 
     public IEnumerable<NodeStructure> Nodes => nodes.Values;
 
@@ -31,14 +34,127 @@ public sealed class PreviewRuntimeProjection
         IReadOnlyList<ControlPartStateOverride>? partStates = null)
     {
         var all = new Dictionary<Guid, NodeStructure>();
+        var templates = new Dictionary<Guid, NodeStructure>();
         var owners = new Dictionary<Guid, PreviewRuntimeProjection>();
         foreach (var screenId in session.InteractiveScreenIds)
         {
             var surface = ProjectScreen(document, profile, session, screenId, partStates);
             foreach (var node in surface.Nodes)
                 if (all.TryAdd(node.Id, node)) owners.Add(node.Id, surface);
+            foreach (var node in surface.templateNodes.Values)
+                templates.TryAdd(node.Id, node);
         }
-        return new(all, session, null) { surfacesByNode = owners };
+        foreach (var popup in session.OverlayInstances.Select(o => o.ControlPopup).Where(p => p is not null).Cast<PreviewControlPopupContent>())
+        {
+            // A Control Template popup is hidden in the base screen tree. Promote
+            // only its own subtree when its Overlay instance is open.
+            var pendingTemplate = new Stack<Guid>();
+            pendingTemplate.Push(popup.ContentRootNodeId);
+            while (pendingTemplate.TryPop(out var templateId))
+            {
+                if (!templates.Remove(templateId, out var templateNode)) continue;
+                all.TryAdd(templateId, templateNode);
+                foreach (var child in templateNode.ChildIds) pendingTemplate.Push(child);
+            }
+            void ExpandRole(string roleName, IReadOnlyList<PreviewDynamicPart> items)
+            {
+                var template = all.Values.FirstOrDefault(node =>
+                    node.DisclosurePart is { } part && part.ControlId == popup.OwnerNodeId && part.Role == roleName ||
+                    node.DisclosureVisualPart is { } visual && visual.ControlId == popup.OwnerNodeId && visual.Role == roleName);
+                if (template is null) return;
+                var functionalRole = template.DisclosurePart;
+                var visualRole = template.DisclosureVisualPart;
+                var subtree = new Dictionary<Guid, NodeStructure>();
+                void Collect(Guid nodeId)
+                {
+                    if (subtree.ContainsKey(nodeId) || !all.TryGetValue(nodeId, out var node)) return;
+                    subtree.Add(nodeId, node);
+                    foreach (var child in node.ChildIds) Collect(child);
+                }
+                Collect(template.Id);
+                if ((long)subtree.Count * items.Count + all.Count > DataBindingEvaluator.MaxRepeaterWork)
+                    throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "Dynamic popup template exceeds the preview expansion budget.");
+
+                Guid CloneId(Guid rootId, Guid sourceId) => sourceId == template.Id
+                    ? rootId : DisclosureControlPartOccurrence.StablePartId(rootId, "descendant", sourceId.ToString("N"));
+                var dynamicIds = new List<Guid>();
+                for (var index = 0; index < items.Count; index++)
+                {
+                    var item = items[index];
+                    var properties = template.Properties;
+                    if (profile.GetProperty(template.Kind, "text") is not null)
+                        properties = properties.SetItem("text", new NodeStringValue(item.Label));
+                    if (profile.GetProperty(template.Kind, "value") is not null)
+                        properties = properties.SetItem("value", new NodeStringValue(item.Value));
+                    if (roleName == "CalendarDay")
+                        properties = properties.SetItem("gridRow", new NodeNumberValue(index / 7 + 1))
+                            .SetItem("gridColumn", new NodeNumberValue(index % 7 + 1));
+                    if (roleName == "PresetSwatch")
+                        properties = properties.SetItem("gridRow", new NodeNumberValue(index / 8 + 1))
+                            .SetItem("gridColumn", new NodeNumberValue(index % 8 + 1));
+                    var state = item.State is not null && Enum.TryParse<ControlVisualState>(item.State, out var parsed)
+                        ? parsed : ControlVisualState.Default;
+                    if (item.Enabled)
+                        state |= partStates?.LastOrDefault(s => s.NodeId == popup.OwnerNodeId && s.Role == roleName && s.PartKey == item.Key)?.Flags ?? ControlVisualState.Default;
+                    if (functionalRole?.Invalid == true) state |= ControlVisualState.Invalid;
+                    if (item.Selected) state |= ControlVisualState.Selected;
+                    if (item.Active) state |= ControlVisualState.Active;
+                    if (!item.Enabled) state |= ControlVisualState.Disabled;
+                    var dynamicNode = template with
+                    {
+                        Id = item.Id, Name = item.Label, Properties = properties,
+                        ChildIds = template.ChildIds.Select(child => CloneId(item.Id, child)).ToArray()
+                    };
+                    if (functionalRole is not null)
+                    {
+                        dynamicNode = dynamicNode with
+                        {
+                            DisclosurePart = functionalRole with
+                            {
+                                Key = item.Key, Value = item.Value, Label = item.Label, Enabled = item.Enabled,
+                                Selected = item.Selected, Active = item.Active, State = state.ToString(),
+                                StateKey = DisclosureControlPartOccurrence.StablePartId(popup.OwnerNodeId, roleName, item.Key)
+                            }
+                        };
+                    }
+                    else if (visualRole is not null)
+                    {
+                        dynamicNode = dynamicNode with
+                        {
+                            DisclosureVisualPart = visualRole with
+                            {
+                                StateKey = DisclosureControlPartOccurrence.StablePartId(popup.OwnerNodeId, roleName, item.Key)
+                            }
+                        };
+                    }
+                    if (!all.TryAdd(dynamicNode.Id, dynamicNode))
+                        throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "Dynamic popup node identity collision.");
+                    dynamicIds.Add(dynamicNode.Id);
+                    foreach (var descendant in subtree.Values.Where(node => node.Id != template.Id))
+                    {
+                        var clone = descendant with
+                        {
+                            Id = CloneId(item.Id, descendant.Id),
+                            ChildIds = descendant.ChildIds.Select(child => CloneId(item.Id, child)).ToArray()
+                        };
+                        if (!all.TryAdd(clone.Id, clone))
+                            throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "Dynamic popup descendant identity collision.");
+                    }
+                }
+                var parent = all.Values.FirstOrDefault(node => node.ChildIds.Contains(template.Id));
+                if (parent is not null)
+                    all[parent.Id] = parent with
+                    {
+                        ChildIds = parent.ChildIds.SelectMany(child => child == template.Id ? (IEnumerable<Guid>)dynamicIds : new[] { child }).ToArray()
+                    };
+                foreach (var sourceId in subtree.Keys) all.Remove(sourceId);
+            }
+
+            ExpandRole(popup.DynamicRole, popup.DynamicParts);
+            if (popup.SecondaryDynamicRole is { } secondaryRole)
+                ExpandRole(secondaryRole, popup.SecondaryDynamicParts);
+        }
+        return new(all, session, null, templates) { surfacesByNode = owners };
     }
 
     private static PreviewRuntimeProjection ProjectScreen(DocumentStructure document, INodeProfile profile,
@@ -50,7 +166,9 @@ public sealed class PreviewRuntimeProjection
         var diagnostics = new List<LayoutDiagnostic>();
         var effective = ScreenLayoutPreview.Project(document, screen, variant, selection.DatasetId, profile, [], diagnostics, selection.Theme);
         var projected = PreviewTreeProjection.Expand(effective, screenId, profile, selection.DatasetId, selection.Theme,
-            diagnostics, session.TabSelections(), numericValues: session.NumericValues(), semanticPartStates: partStates, toggleValues: session.ToggleValues(), textValues: session.TextInputValues());
+            diagnostics, session.TabSelections(), numericValues: session.NumericValues(), semanticPartStates: partStates,
+            toggleValues: session.ToggleValues(), textValues: session.TextInputValues(),
+            disclosureStates: session.DisclosureStates, disclosureValues: session.Values, previewToday: session.PreviewToday);
         if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
             throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "The active screen exceeds preview expansion limits.");
         return FromProjected(projected, screenId, session);
@@ -61,14 +179,31 @@ public sealed class PreviewRuntimeProjection
     {
         var byId = projected.Nodes.ToDictionary(n => n.Id);
         var nodes = new Dictionary<Guid, NodeStructure>();
-        var pending = new Stack<Guid>(projected.Screens.Single(s => s.Id == screenId).ChildIds);
-        while (pending.TryPop(out var id))
+        var templates = new Dictionary<Guid, NodeStructure>();
+        var pending = new Stack<(Guid Id, bool Template)>(
+            projected.Screens.Single(s => s.Id == screenId).ChildIds.Select(id => (id, false)));
+        while (pending.TryPop(out var item))
         {
-            if (!byId.TryGetValue(id, out var node) || node.Properties.GetValueOrDefault("visible") is NodeBooleanValue { Value: false }) continue;
-            if (!nodes.TryAdd(id, node)) continue;
-            foreach (var child in node.ChildIds) pending.Push(child);
+            if (!byId.TryGetValue(item.Id, out var node)) continue;
+            if (item.Template)
+            {
+                if (!templates.TryAdd(item.Id, node)) continue;
+                foreach (var child in node.ChildIds) pending.Push((child, true));
+                continue;
+            }
+            if (node.Properties.GetValueOrDefault("visible") is NodeBooleanValue { Value: false })
+            {
+                if (node.TemplateVisual)
+                {
+                    templates.TryAdd(item.Id, node);
+                    foreach (var child in node.ChildIds) pending.Push((child, true));
+                }
+                continue;
+            }
+            if (!nodes.TryAdd(item.Id, node)) continue;
+            foreach (var child in node.ChildIds) pending.Push((child, false));
         }
-        return new(nodes, session, tabAliases) { projectedDocument = projected, projectedScreen = screenId };
+        return new(nodes, session, tabAliases, templates) { projectedDocument = projected, projectedScreen = screenId };
     }
 
     public double ResolveSplitRatio(Guid id, double proposed, INodeProfile profile)
@@ -104,18 +239,33 @@ public sealed class PreviewRuntimeProjection
         if (requireEnabled && (node.ToggleOwner is { Enabled: false } || node.TogglePart is { Enabled: false } ||
             node.TextInputOwner is { Enabled: false } || node.TextInputPart is { Enabled: false } ||
             node.RangeOwner is { Kind: "Slider", Enabled: false } || node.RangePart is { Enabled: false } ||
+            node.DisclosureOwner is { Enabled: false } ||
             node.Properties.GetValueOrDefault("enabled") is NodeBooleanValue { Value: false } ||
             nodes.Values.Any(n => n.NumericPart is { } p && p.ControlId == id && !p.ControlEnabled)))
             throw new PreviewInteractionException("PREVIEW_CONTROL_DISABLED", "The control is disabled.");
         return node;
     }
 
+    public NodeStructure RequireVisualPart(Guid id, string role)
+    {
+        var owner = RequireControl(id, false);
+        if (owner.DisclosureOwner is null)
+            throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "The owner is not a disclosure control.");
+        return nodes.Values.Concat(templateNodes.Values).FirstOrDefault(n => n.DisclosureVisualPart is { } part &&
+            part.ControlId == id && part.Role == role)
+            ?? throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", $"Visual role '{role}' is not present.");
+    }
+
+    public bool HasDisclosurePart(Guid controlId, string role) =>
+        nodes.Values.Concat(templateNodes.Values).Any(node => node.DisclosurePart is { } part &&
+            part.ControlId == controlId && part.Role == role);
+
     public ControlPartStateOverride ResolveState(ControlPartStateOverride address, bool requireAvailability = true)
     {
         if (!address.TryFlags(out var flags))
             throw new PreviewInteractionException("INVALID_PART_STATE", "Only Default, Hover, Pressed and Focused are supported.");
         var owner = RequireControl(address.NodeId, false);
-        var kind = owner.RangeOwner?.Kind ?? (owner.TextInputOwner is not null ? "TextInput" : owner.ToggleOwner?.Kind ?? (owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind));
+        var kind = owner.DisclosureOwner?.Kind ?? owner.RangeOwner?.Kind ?? (owner.TextInputOwner is not null ? "TextInput" : owner.ToggleOwner?.Kind ?? (owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind));
         var contract = ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == kind);
         var role = address.Role ?? contract?.PrimaryVisualRole;
         if (role is null)
@@ -123,13 +273,13 @@ public sealed class PreviewRuntimeProjection
             var roles = contract is null ? "none" : string.Join(", ", contract.Parts.Where(p => p.IsFunctional).Select(p => p.Name));
             throw new PreviewInteractionException("CONTROL_ROLE_REQUIRED", $"Specify a functional role. Available roles: {roles}.");
         }
-        if (contract?.Parts.Any(p => p.Name == role && p.IsFunctional) != true)
+        if (contract?.Parts.Any(p => p.Name == role && p.IsFunctional && (address.PartKey is null || p.IsDynamic)) != true)
             throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", $"The control does not support role '{role}'.");
-        var part = RequirePart(address.NodeId, role, address.TabId, requireAvailability && flags != ControlVisualState.Default);
+        var part = RequirePart(address.NodeId, role, address.TabId, requireAvailability && flags != ControlVisualState.Default, address.PartKey);
         return address with { Role = role, State = flags.ToString(), TabId = part.TabHeader?.TabId };
     }
 
-    public NodeStructure RequirePart(Guid id, string role, Guid? tabId = null, bool requireAvailable = true)
+    public NodeStructure RequirePart(Guid id, string role, Guid? tabId = null, bool requireAvailable = true, string? partKey = null)
     {
         var owner = RequireControl(id, requireAvailable);
         NodeStructure? part;
@@ -148,11 +298,21 @@ public sealed class PreviewRuntimeProjection
             part = nodes.Values.FirstOrDefault(n => n.RangePart is { } p && p.ControlId == id);
             if (part is null) throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "SliderSurface is not present.");
         }
-        else if (role is "InputEditor" or "ClearButton")
+        else if (owner.DisclosureOwner is null && role is ("InputEditor" or "ClearButton"))
         {
             if (tabId is not null) throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Only Header accepts tabId.");
             part = nodes.Values.FirstOrDefault(n => n.TextInputPart is { } p && p.ControlId == id && p.Role == role);
             if (part is null) throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "The requested text input role is not present.");
+        }
+        else if (owner.DisclosureOwner is not null)
+        {
+            if (tabId is not null)
+                throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Disclosure controls do not accept tabId.");
+            part = nodes.Values.FirstOrDefault(n => n.DisclosurePart is { } p && p.ControlId == id &&
+                p.Role == role && (partKey is null ? p.Key is null : p.Key == partKey));
+            if (part is null)
+                throw new PreviewInteractionException(partKey is null ? "CONTROL_ROLE_NOT_FOUND" : "DYNAMIC_PART_NOT_FOUND",
+                    partKey is null ? $"The requested functional role '{role}' is not present." : $"The dynamic item '{partKey}' is not present for role '{role}'.");
         }
         else if (role == "Header")
         {
@@ -178,7 +338,8 @@ public sealed class PreviewRuntimeProjection
 
     public static void RequireAvailable(NodeStructure part)
     {
-        if (part.TogglePart is { Enabled: false } || part.TextInputPart is { Enabled: false } || part.RangePart is { Enabled: false })
+        if (part.TogglePart is { Enabled: false } || part.TextInputPart is { Enabled: false } ||
+            part.RangePart is { Enabled: false } || part.DisclosurePart is { Enabled: false })
             throw new PreviewInteractionException("PREVIEW_CONTROL_DISABLED", "The control is disabled.");
         if (part.NumericPart is { Enabled: false } p)
         {

@@ -89,7 +89,7 @@ test('interactive controls share Design rendering and native Preview behavior', 
     await expect(design.locator(visual(id))).toHaveCount(1);
   await expect(design.locator(visual(f.checkbox)).locator('[role=checkbox]')).toHaveAttribute('aria-checked', 'false');
   await expect(design.locator(visual(f.disabled)).locator('[role=switch]')).toBeDisabled();
-  await expect(design.locator(visual(f.invalid)).locator('.visual-surface')).toHaveAttribute('data-invalid', 'true');
+  await expect(design.locator(visual(f.invalid)).locator('[data-control-role="Trigger"] > button')).toHaveAttribute('aria-invalid', 'true');
 
   for (const id of [f.blankCheckbox, f.blankRadio, f.blankSwitch, f.blankButton])
     await expect(design.locator(visual(id)).locator('button')).toHaveText('');
@@ -97,20 +97,32 @@ test('interactive controls share Design rendering and native Preview behavior', 
   await expect(design.locator(visual(f.defaultRadio)).getByRole('radio')).toHaveText('Radio option');
 
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
-  const preview = page.locator(`#preview-viewport [data-preview-screen="${f.screenId}"]`);
+  const viewport = page.locator('#preview-viewport');
+  const preview = viewport.locator(`[data-preview-screen="${f.screenId}"][data-preview-instance=""]`);
+  async function confirmedInteraction(id, event, action) {
+    const response = page.waitForResponse(r => {
+      if (!r.url().endsWith('/interact') || r.request().method() !== 'POST') return false;
+      const body = r.request().postDataJSON();
+      return body.interactions?.some(i => i.nodeId === id && i.event === event);
+    }, { timeout: 5000 });
+    await action();
+    const result = await response;
+    expect(result.ok(), await result.text()).toBeTruthy();
+    return result.json();
+  }
   const checkbox = preview.locator(visual(f.checkbox)).getByRole('checkbox');
   const radioA = preview.locator(visual(f.radioA)).getByRole('radio');
   const radioB = preview.locator(visual(f.radioB)).getByRole('radio');
   const toggle = preview.locator(visual(f.toggle)).getByRole('switch');
-  const select = preview.locator(visual(f.select)).locator('select');
-  const combo = preview.locator(visual(f.combo)).locator('input');
+  const select = preview.locator(visual(f.select)).locator('[data-control-role="Trigger"] > button');
+  const optionItem = (id, key) => page.locator(`#preview-viewport [data-control-owner="${id}"][data-control-role="OptionItem"][data-control-part-key="${key}"] > button`);
+  const combo = preview.locator(visual(f.combo)).locator('[data-control-role="InputEditor"] > input');
   const slider = preview.locator(visual(f.slider)).locator('input[type=range]');
   const numeric = preview.locator(visual(f.numeric)).locator('input[type=number]');
-  const date = preview.locator(visual(f.date)).locator('input[type=date]');
-  const time = preview.locator(visual(f.time)).locator('input[type=time]');
-  const colorRoot = preview.locator(visual(f.color));
-  const rgb = colorRoot.locator('input[type=color]');
-  const alpha = colorRoot.locator('input[type=range]');
+  const date = preview.locator(visual(f.date)).locator('[data-control-role="InputEditor"] > input');
+  const time = preview.locator(visual(f.time)).locator('[data-control-role="InputEditor"] > input');
+  const colorTrigger = preview.locator(visual(f.color)).locator('[data-control-role="Trigger"] > button');
+  const colorPart = role => page.locator(`#preview-viewport .preview-screen[data-preview-instance]:not([data-preview-instance=""]) [data-control-owner="${f.color}"][data-control-role="${role}"] > .visual-surface`);
   const progress = preview.locator(visual(f.progress)).getByRole('progressbar');
   const loading = preview.locator(visual(f.indeterminate)).getByRole('progressbar');
   const disabled = preview.locator(visual(f.disabled)).getByRole('switch');
@@ -159,10 +171,11 @@ test('interactive controls share Design rendering and native Preview behavior', 
 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
-  await expect(select).toHaveValue('two');
+  await expect(select).toHaveAttribute('aria-label', 'Two');
 
-  await select.selectOption('one');
-  await expect(select).toHaveValue('one');
+  await select.click();
+  await optionItem(f.select, 'one').click();
+  await expect(select).toHaveAttribute('aria-label', 'One');
   await combo.fill('Custom value');
   await combo.press('Enter');
   await expect(combo).toHaveValue('Custom value');
@@ -173,9 +186,24 @@ test('interactive controls share Design rendering and native Preview behavior', 
   await expect(numeric).toHaveValue('');
 
   await date.fill('2026-12-01');
+  await confirmedInteraction(f.date, 'Submit', () => date.press('Enter'));
+  await expect(date).toHaveValue('2026-12-01');
   await time.fill('18:45');
-  await rgb.fill('#ff0000');
-  await alpha.fill('128');
+  const timeResult = await confirmedInteraction(f.time, 'Submit', () => time.press('Enter'));
+  await expect(time).toHaveValue('18:45');
+  await expect.poll(async () => Number(await viewport.getAttribute('data-preview-session-version'))).toBeGreaterThanOrEqual(timeResult.version);
+  const stableTrigger = await colorTrigger.elementHandle();
+  await confirmedInteraction(f.color, 'Click', () => colorTrigger.click());
+  await expect(colorTrigger).toHaveAttribute('aria-expanded', 'true');
+  expect(await stableTrigger.evaluate(el => el.isConnected)).toBe(true);
+  await stableTrigger.dispose();
+  await colorPart('HexEditor').fill('#FF0000FF');
+  await expect(colorPart('AlphaSlider')).toHaveValue('1');
+  await colorPart('AlphaSlider').fill('0.5');
+  await expect(colorPart('HexEditor')).toHaveValue('#FF000080');
+  await confirmedInteraction(f.color, 'Click', () => colorPart('Apply').click());
+  await expect(colorTrigger).toHaveText('#FF000080');
+  await expect(colorTrigger).toHaveAttribute('aria-expanded', 'false');
   await expect(disabled).toBeDisabled();
   await expect(disabled).toHaveAttribute('aria-checked', 'false');
 
@@ -189,8 +217,7 @@ test('interactive controls share Design rendering and native Preview behavior', 
   await expect(slider).toHaveValue('7.5');
   await expect(date).toHaveValue('2026-12-01');
   await expect(time).toHaveValue('18:45');
-  await expect(rgb).toHaveValue('#ff0000');
-  await expect(alpha).toHaveValue('128');
+  await expect(colorTrigger).toHaveText('#FF000080');
   await expect.poll(() => toggle.evaluate(element => getComputedStyle(element).getPropertyValue('--figvam-active-color').trim()))
     .toBe('rgba(96, 165, 250, 1)');
 
@@ -199,15 +226,14 @@ test('interactive controls share Design rendering and native Preview behavior', 
   await expect(radioA).toHaveAttribute('aria-checked', 'true');
   await expect(radioB).toHaveAttribute('aria-checked', 'false');
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
-  await expect(select).toHaveValue('one');
+  await expect(select).toHaveAttribute('aria-label', 'One');
   await expect(combo).toHaveValue('One');
   await expect(slider).toHaveValue('5');
   await expect(numeric).toHaveValue('2.5');
   await expect(progress).toHaveAttribute('aria-valuenow', '30');
   await expect(date).toHaveValue('2026-11-29');
   await expect(time).toHaveValue('17:30');
-  await expect(rgb).toHaveValue('#336699');
-  await expect(alpha).toHaveValue('128');
+  await expect(colorTrigger).toHaveText('#33669980');
 
   await page.getByRole('button', { name: 'Вернуться в Design', exact: true }).click();
   await show(page, 'layers');

@@ -17,7 +17,7 @@ export type DemoValue = string | number | boolean | null;
 export interface RenderOptions {
   preview: boolean;
   report(node: CanvasNode, name: string, message: string): void;
-  trigger?(id: string, event: number): void;
+  trigger?(id: string, event: number, role?: string, value?: string | number | null, partKey?: string): void;
   triggerNumeric?(id:string,event:number,role?:string,value?:number):void;
   getDemo?(id: string, fallback: DemoValue): DemoValue;
   getEditorDemo?(id:string,fallback:string,password:boolean):string;
@@ -87,6 +87,8 @@ function setDisabled(surface: HTMLElement, disabled: boolean) {
 // latest render's interaction context instead of retaining an obsolete closure.
 interface Interaction { id: string; events: readonly number[]; options: RenderOptions; templateButton?: boolean; toggle?: boolean; stateKey?:string; disabled?:boolean; role?:string }
 const interactions = new WeakMap<HTMLElement, Interaction | undefined>();
+interface DisclosureInteraction { part: NonNullable<CanvasNode['disclosurePart']>; owner: CanvasNode['disclosureOwner']; options: RenderOptions }
+const disclosureInteractions = new WeakMap<HTMLElement, DisclosureInteraction>();
 function bindInteraction(surface: HTMLElement, interaction: Interaction | undefined) {
   const bound = interactions.has(surface);
   interactions.set(surface, interaction);
@@ -148,7 +150,7 @@ function bindInteraction(surface: HTMLElement, interaction: Interaction | undefi
   if (isInput(surface)) {
     surface.addEventListener('input', () => {
       const current = interactions.get(surface);
-      if (current) current.options.setDemo?.(current.id, surface.value);
+      if (current && current.events.includes(1)) current.options.setDemo?.(current.id, surface.value);
     });
     surface.addEventListener('change', () => trigger(1));
     if (surface instanceof HTMLInputElement) surface.addEventListener('keydown', event => {
@@ -330,6 +332,11 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
   const activeTabHeaders = new Map<string, CanvasNode>();
   const numericVisuals = new Set<string>();
   const toggleVisuals = new Set<string>();
+  // Only hosts on a path to a functional disclosure part need native interaction.
+  // Decorative children of a trigger button remain inert.
+  const disclosureVisuals = new Set<string>();
+  for (const node of [...nodes.values()].reverse())
+    if (node.disclosurePart || disclosureVisuals.has(node.id)) disclosureVisuals.add(node.parentId);
   for (const node of [...nodes.values()].reverse()) if (node.togglePart && !node.togglePart.native || node.textInputPart && !node.textInputPart.native || node.rangePart?.kind==='Slider'&&!node.rangePart.native || toggleVisuals.has(node.id))
     toggleVisuals.add(node.parentId);
   for (const node of nodes.values()) {
@@ -382,6 +389,13 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     wrapper.className = 'visual-node';
     wrapper.dataset.visualNode = id;
     wrapper.dataset.semanticRole = role;
+    if(node.disclosureOwner){
+      wrapper.dataset.controlOwner=node.disclosureOwner.controlId;wrapper.dataset.disclosureKind=node.disclosureOwner.kind;
+      wrapper.dataset.disclosureOwner='true';wrapper.dataset.draftColor=node.disclosureOwner.draftColor;
+      wrapper.dataset.hue=String(node.disclosureOwner.hue);wrapper.dataset.alpha=String(node.disclosureOwner.alpha);
+    }
+    if(node.disclosurePart){wrapper.dataset.controlOwner=node.disclosurePart.controlId;wrapper.dataset.controlRole=node.disclosurePart.role;if(node.disclosurePart.key)wrapper.dataset.controlPartKey=node.disclosurePart.key;}
+    if(node.disclosureVisualPart){wrapper.dataset.controlOwner=node.disclosureVisualPart.controlId;wrapper.dataset.controlRole=node.disclosureVisualPart.role;}
     // Native clipping in Design follows live bounds during a local gesture.
     const parentBox = boxes.get(node.parentId);
     if (!parentBox) throw new Error('Отсутствует геометрия родительского слоя.');
@@ -416,7 +430,168 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     let surface: HTMLElement;
     const support: HTMLElement[] = [];
     const enabled = value('enabled') !== false;
-    if (node.numericPart?.role === 'ValueEditor') {
+    if (node.disclosurePart) {
+      const part=node.disclosurePart;
+      const send=(event:number,value?:string|number,partKey?:string)=>{
+        const current=disclosureInteractions.get(surface);
+        if(current?.options.preview&&current.part.enabled)
+          current.options.trigger?.(current.part.controlId,event,current.part.role,value,partKey);
+      };
+      if(part.role==='InputEditor'||part.role==='HexEditor'){
+        const input=document.createElement('input');input.type='text';
+        input.value=part.role==='HexEditor' ? part.value : node.disclosureOwner?.displayValue??string(value('value'));
+        if(part.kind==='DatePicker'||part.kind==='TimePicker'){
+          input.dataset.committedDisplay=node.disclosureOwner?.value??'';
+          input.dataset.draftValue=node.disclosureOwner?.draftTime??'';
+        }
+        input.placeholder=string(value('placeholder'));
+        input.disabled=!part.enabled;input.setAttribute('aria-label',node.name||input.placeholder||part.kind);
+        input.setAttribute('aria-invalid',String(part.invalid));
+        if(part.kind==='ComboBox'){
+          input.setAttribute('role','combobox');input.setAttribute('aria-autocomplete','list');
+          input.setAttribute('aria-expanded',String(node.disclosureOwner?.expanded??false));
+        } else if(part.kind==='DatePicker'||part.kind==='TimePicker'){
+          input.setAttribute('aria-haspopup','dialog');
+          input.setAttribute('aria-expanded',String(node.disclosureOwner?.expanded??false));
+        }
+        if(options.preview){
+          if(part.role==='InputEditor')input.addEventListener('click',()=>send(0));
+          input.addEventListener('input',()=>send(1,input.value));
+          input.addEventListener('keydown',event=>{
+            if(event.isComposing)return;
+            const owner=disclosureInteractions.get(input)?.owner;
+            if(event.key==='Enter'){
+              event.preventDefault();
+              const typed=(part.kind==='DatePicker'||part.kind==='TimePicker')&&
+                (input.value!==owner?.displayValue||input.dataset.draftValue!==input.dataset.committedDisplay);
+              if(part.role==='HexEditor')send(7,'Enter');
+              else if(typed)send(4,input.value);
+              else send(7,'Enter');
+            } else if(['ArrowDown','ArrowUp','Escape','Tab'].includes(event.key)||
+              part.kind==='DatePicker'&&['ArrowLeft','ArrowRight','Home','End','PageUp','PageDown'].includes(event.key)){
+              if(event.key!=='Tab')event.preventDefault();
+              send(7,event.key);
+            }
+          });
+        } else input.readOnly=true;
+        surface=input;
+      } else if(part.role==='HueSlider'||part.role==='AlphaSlider'){
+        const input=document.createElement('input');input.type='range';
+        input.min=String(value('minimum')??(part.role==='HueSlider'?0:0));
+        input.max=String(value('maximum')??(part.role==='HueSlider'?360:1));
+        input.step=String(value('step')??(part.role==='HueSlider'?1:0.01));
+        input.value=String(value('value')??(part.role==='HueSlider'?0:1));
+        input.disabled=!part.enabled;input.setAttribute('aria-label',part.role);
+        if(options.preview)input.addEventListener('input',()=>send(1,input.value));
+        surface=input;
+      } else if(part.role==='ColorField'){
+        const field=document.createElement('div');
+        const owner=node.disclosureOwner;
+        const initial=/^#[0-9a-f]{8}$/i.test(owner?.draftColor??part.value)?(owner?.draftColor??part.value):'#2F57BFFF';
+        const bytes=initial.slice(1,7).match(/.{2}/g)!.map(value=>parseInt(value,16)/255);
+        const max=Math.max(...bytes),min=Math.min(...bytes),delta=max-min;
+        let saturation=max===0?0:delta/max,brightness=max;
+        const hue=owner?.hue??0,alpha=owner?.alpha??parseInt(initial.slice(7,9),16)/255;
+        const clamp=(value:number)=>Math.max(0,Math.min(1,value));
+        const hsvHex=(h:number,s:number,v:number,a:number)=>{
+          const chroma=v*s,segment=((h%360)+360)%360/60;
+          const x=chroma*(1-Math.abs(segment%2-1)),m=v-chroma;
+          const rgb=segment<1?[chroma,x,0]:segment<2?[x,chroma,0]:segment<3?[0,chroma,x]:segment<4?[0,x,chroma]:segment<5?[x,0,chroma]:[chroma,0,x];
+          return '#'+[...rgb.map(value=>Math.round((value+m)*255)),Math.round(clamp(a)*255)]
+            .map(value=>value.toString(16).padStart(2,'0')).join('').toUpperCase();
+        };
+        field.setAttribute('role','group');field.setAttribute('aria-label','Saturation and brightness');
+        field.setAttribute('aria-disabled',String(!part.enabled));field.tabIndex=part.enabled?0:-1;
+        field.dataset.colorField='';field.dataset.partState=part.state;
+        field.style.position='relative';field.style.width='100%';field.style.minWidth='120px';
+        field.style.aspectRatio='1 / 1';field.style.borderRadius='6px';field.style.border='1px solid #8B929E';
+        field.style.overflow='hidden';field.style.cursor=part.enabled?'crosshair':'not-allowed';
+        field.style.opacity=part.enabled?'1':'0.55';
+        field.style.backgroundColor='hsl('+hue+' 100% 50%)';
+        field.style.backgroundImage='linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent)';
+        const marker=document.createElement('span');
+        marker.style.position='absolute';marker.style.width='12px';marker.style.height='12px';
+        marker.style.border='2px solid white';marker.style.borderRadius='50%';
+        marker.style.boxShadow='0 0 0 1px #222';marker.style.transform='translate(-50%,-50%)';
+        marker.style.pointerEvents='none';
+        const placeMarker=()=>{marker.style.left=(saturation*100)+'%';marker.style.top=((1-brightness)*100)+'%';};
+        placeMarker();field.append(marker);
+        const colorAt=(x:number,y:number,sendChange:boolean)=>{
+          const rect=field.getBoundingClientRect();
+          if(rect.width<=0||rect.height<=0)return;
+          saturation=clamp((x-rect.left)/rect.width);brightness=1-clamp((y-rect.top)/rect.height);
+          placeMarker();const color=hsvHex(hue,saturation,brightness,alpha);
+          field.setAttribute('aria-valuetext',color);
+          if(sendChange&&options.preview)send(1,color);
+        };
+        let pointerId:number|null=null;
+        if(options.preview&&part.enabled){
+          field.addEventListener('pointerdown',event=>{
+            pointerId=event.pointerId;field.setPointerCapture(event.pointerId);
+            colorAt(event.clientX,event.clientY,false);event.preventDefault();
+          });
+          field.addEventListener('pointermove',event=>{
+            if(pointerId===event.pointerId)colorAt(event.clientX,event.clientY,false);
+          });
+          field.addEventListener('pointerup',event=>{
+            if(pointerId!==event.pointerId)return;
+            colorAt(event.clientX,event.clientY,true);pointerId=null;
+            if(field.hasPointerCapture(event.pointerId))field.releasePointerCapture(event.pointerId);
+          });
+          field.addEventListener('pointercancel',()=>{pointerId=null;});
+          field.addEventListener('keydown',event=>{
+            const step=event.shiftKey?0.1:0.02;
+            if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;
+            if(event.key==='ArrowLeft')saturation=clamp(saturation-step);
+            if(event.key==='ArrowRight')saturation=clamp(saturation+step);
+            if(event.key==='ArrowUp')brightness=clamp(brightness+step);
+            if(event.key==='ArrowDown')brightness=clamp(brightness-step);
+            placeMarker();const color=hsvHex(hue,saturation,brightness,alpha);
+            field.setAttribute('aria-valuetext',color);send(1,color);event.preventDefault();
+          });
+        }
+        surface=field;
+      } else {
+        const button=document.createElement('button');button.type='button';button.disabled=!part.enabled;
+        const label=part.role==='Trigger'&&part.kind==='Select'?'':string(value('text'))||part.label;
+        button.textContent=label;
+        const accessibleLabel=part.role==='Trigger'&&part.kind==='Select'
+          ? node.disclosureOwner?.displayValue||node.disclosureOwner?.placeholder||'Select'
+          : node.name||label||part.role;
+        button.setAttribute('aria-label',accessibleLabel);
+        if(part.role==='Trigger'){
+          button.setAttribute('aria-haspopup',part.kind==='Select'?'listbox':'dialog');
+          button.setAttribute('aria-expanded',String(node.disclosureOwner?.expanded??false));
+        }
+        button.setAttribute('aria-selected',String(part.selected));
+        button.setAttribute('aria-invalid',String(part.invalid));
+        if(part.state.includes('Today'))button.setAttribute('aria-current','date');
+        button.dataset.partState=part.state;
+        if(part.active)button.dataset.active='true';
+        if(part.selected)button.dataset.selected='true';
+        if(part.role==='PresetSwatch'&&/^#[0-9a-f]{8}$/i.test(part.value)){
+          button.style.backgroundColor=part.value.slice(0,7);button.title=part.value;button.textContent='';
+        }
+        if(options.preview)button.addEventListener('click',()=>{
+          const dynamic=['OptionItem','CalendarDay','TimeOption','HourOption','MinuteOption','PresetSwatch'].includes(part.role);
+          const current=disclosureInteractions.get(button)?.part;
+          if(current)send(0,dynamic?current.value:undefined,dynamic?current.key??undefined:undefined);
+        });
+        if(options.preview&&['Trigger','OptionItem','CalendarDay','TimeOption','HourOption','MinuteOption'].includes(part.role))
+          button.addEventListener('keydown',event=>{
+            const keys=part.role==='Trigger'
+              ? ['ArrowDown','ArrowUp','Home','End','Enter',' ','Escape','Tab']
+              : part.role==='CalendarDay'
+                ? ['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End','PageUp','PageDown','Enter',' ','Escape','Tab']
+                : ['ArrowDown','ArrowUp','Home','End','Enter',' ','Escape','Tab'];
+            if(!keys.includes(event.key)&&!(part.kind==='Select'&&event.key.length===1&&!event.ctrlKey&&!event.altKey&&!event.metaKey))return;
+            if(event.key!=='Tab')event.preventDefault();
+            send(7,event.key===' '?'Space':event.key,part.key??undefined);
+          });
+        surface=button;
+      }
+      disclosureInteractions.set(surface,{part,owner:node.disclosureOwner,options});
+    } else if (node.numericPart?.role === 'ValueEditor') {
       const field=document.createElement('input');field.type='number';field.dataset.numericEditor='';
       const part=node.numericPart;
       field.min=String(part.minimum);field.max=String(part.maximum);field.step=String(part.step);
@@ -593,7 +768,14 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       }
     }
     appearance(surface, property, tokens, theme, box.bounds, report, kind.properties, model.fontFamilies);
-    if (role === 'Ellipse' || role === 'Image' && value('imageClip') === 'Ellipse') surface.style.borderRadius = '50%';
+    if(node.disclosurePart?.role==='ColorField'){
+      const popup=wrapper.closest('[data-disclosure-owner="true"]') as HTMLElement|null;
+      const hue=Number(popup?.dataset.hue??0);
+      surface.style.borderRadius='4px';surface.style.backgroundColor='transparent';
+      surface.style.backgroundImage='linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,hsl('+hue+',100%,50%))';
+      surface.style.touchAction='none';
+    }
+    if ((role === 'Ellipse' && node.disclosurePart?.role !== 'ColorField') || role === 'Image' && value('imageClip') === 'Ellipse') surface.style.borderRadius = '50%';
     else if (role === 'Image' && value('imageClip') !== 'RoundedRectangle') surface.style.borderRadius = '0';
     if (role === 'Icon' || role === 'Line') {
       const strokeColor = property('strokeColor');
@@ -620,6 +802,17 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         wrapper.style.boxShadow = [offsetX, offsetY, blurRadius, spreadRadius].map(px).join(' ') +
           ' rgba(' + [rgba.red, rgba.green, rgba.blue, rgba.alpha / 255].join(', ') + ')';
       }
+    }
+    if (node.disclosureOwner && (node.disclosureVisualPart?.role === 'Popup' || node.disclosureVisualPart?.role === 'CalendarPopup')) {
+      const kind=node.disclosureOwner.kind;
+      surface.setAttribute('role',kind==='Select'||kind==='ComboBox'?'listbox':'dialog');
+      surface.setAttribute('aria-label',kind==='Select'||kind==='ComboBox'?'Options':kind==='DatePicker'?'Choose date':kind==='TimePicker'?'Choose time':'Choose color');
+      surface.setAttribute('aria-modal','false');
+    }
+    if (node.disclosureVisualPart?.role === 'PreviewSwatch') {
+      const owner = wrapper.closest('[data-disclosure-owner="true"]') as HTMLElement | null;
+      const color = owner?.dataset.draftColor;
+      if (color && /^#[0-9a-f]{6,8}$/i.test(color)) surface.style.backgroundColor = color;
     }
     if (node.kind !== 'Group') { wrapper.append(surface); for (const item of support) wrapper.append(item); }
     else {
@@ -663,8 +856,9 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         childHost.style.pointerEvents = 'none';
       }
       if (node.templateVisual && !node.tabHeaderPanel) {
-        childHost.inert = (!numericVisuals.has(id) || !!node.numericPart) && !toggleVisuals.has(id) && (options.preview || !buttonVisuals.has(id));
-        childHost.style.pointerEvents = 'none';
+        const disclosureHost = disclosureVisuals.has(id) && node.kind !== 'Button';
+        childHost.inert = (!numericVisuals.has(id) || !!node.numericPart) && !toggleVisuals.has(id) && !disclosureHost && (options.preview || !buttonVisuals.has(id));
+        if (!disclosureHost || !childHost.hasAttribute('data-scroll-container')) childHost.style.pointerEvents = 'none';
       }
       if (node.tabHeaderPanel) {
         childHost.setAttribute('role', 'tablist');
@@ -761,6 +955,22 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
           if(staticClip&&!intersects(box))wrapper.inert=true;
           bindNumericPart(wrapper,interaction);
         }
+      }
+    }
+    if (node.disclosurePart) {
+      const part=node.disclosurePart;
+      wrapper.dataset.controlPart=part.role;wrapper.dataset.controlOwner=part.controlId;
+      wrapper.dataset.controlKind=part.kind;wrapper.setAttribute('aria-disabled',String(!part.enabled));
+      surface.dataset.partState=part.state;
+      wrapper.setAttribute('aria-invalid',String(part.invalid));wrapper.setAttribute('aria-selected',String(part.selected));
+      if(options.preview){
+        wrapper.style.pointerEvents='auto';wrapper.style.cursor=part.enabled?'pointer':'default';
+        surface.inert=staticClip&&!intersects(box);surface.style.pointerEvents='auto';
+        if(surface instanceof HTMLInputElement||surface instanceof HTMLButtonElement)surface.disabled=!part.enabled;
+        surface.tabIndex=part.enabled?0:-1;
+        bindInteraction(surface,{id:part.controlId,events:[],options,templateButton:true,stateKey:part.stateKey,disabled:!part.enabled});
+        if(!part.enabled)wrapper.setAttribute('aria-disabled','true');
+        if(staticClip&&!intersects(box))wrapper.inert=true;
       }
     }
     if (node.tabHeader) {
@@ -875,6 +1085,9 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
       else if (after) current.prepend(after);
     } else {
       if (interactions.has(after)) bindInteraction(before, interactions.get(after));
+      const disclosure=disclosureInteractions.get(after);
+      if(disclosure)disclosureInteractions.set(before,disclosure);
+      else disclosureInteractions.delete(before);
       bindNumericPart(before,numericPartInteraction(after));
       bindRangePart(before,rangeInteraction(after));
       const assetChanged = before.dataset.assetId !== after.dataset.assetId;
@@ -932,10 +1145,14 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
       // Hover/Pressed must not detach a pointer target, focused editor or captured slider.
       const stableNumericTemplate = node?.hasAttribute('data-numeric-template-owner') &&
         fresh.hasAttribute('data-numeric-template-owner');
+      const stableDisclosure = node?.dataset.controlPart === fresh.dataset.controlPart &&
+        node?.dataset.disclosureKind === fresh.dataset.disclosureKind &&
+        node?.dataset.controlOwner === fresh.dataset.controlOwner &&
+        fresh.hasAttribute('data-control-owner');
       const stableNativeControl = node?.dataset.control === fresh.dataset.control &&
         ['Checkbox','RadioButton','Switch','Slider','ProgressBar'].includes(fresh.dataset.control ?? '');
       if (node && node.dataset.semanticRole === fresh.dataset.semanticRole &&
-          (stableNumericTemplate || stableNativeControl || !customInteractiveKinds.has(fresh.dataset.control ?? ''))) update(node, fresh);
+          (stableNumericTemplate || stableDisclosure || stableNativeControl || !customInteractiveKinds.has(fresh.dataset.control ?? ''))) update(node, fresh);
       else if (node) {
         const active = document.activeElement;
         const focusables = [...node.querySelectorAll<HTMLElement>('button,input,select,textarea,[tabindex]')];

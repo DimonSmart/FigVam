@@ -4,6 +4,7 @@ using FigVam.Domain.Documents;
 using FigVam.Domain.Components;
 using FigVam.Domain.Layout;
 using FigVam.Domain.Tokens;
+using FigVam.Domain.Preview;
 
 namespace FigVam.Application.Documents;
 
@@ -59,7 +60,10 @@ public sealed record StructureItem(Guid Id, string Type,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ButtonUsesNativeState = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TogglePartOccurrence? TogglePart = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TextInputPartOccurrence? TextInputPart = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RangePartOccurrence? RangePart = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RangePartOccurrence? RangePart = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DisclosurePartOccurrence? DisclosurePart = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DisclosureVisualPartOccurrence? DisclosureVisualPart = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DisclosureControlPartOccurrence? DisclosureOwner = null);
 public sealed record StructureResponse(Guid DocumentId, long Revision, IReadOnlyList<StructureItem> Items,
     int Offset, int Limit, int Total);
 public sealed record StructureQueryResult(string Code, StructureResponse? Response = null);
@@ -78,6 +82,8 @@ public sealed record ScreenLayoutQuery(Guid ScreenId, long? Revision = null, int
     public IReadOnlyDictionary<Guid, string?>? TextValues { get; init; }
     public IReadOnlyDictionary<Guid, ControlVisualState>? ControlPartStates { get; init; }
     public IReadOnlyList<ControlPartStateOverride>? SemanticPartStates { get; init; }
+    public PreviewSession? PreviewSession { get; init; }
+    public Guid? PreviewSurfaceId { get; init; }
 }
 public sealed record ScreenLayoutOverride(Guid NodeId, IReadOnlyDictionary<string, NodePropertyValue> Properties);
 public sealed record ScreenLayoutResponse(Guid DocumentId, long Revision, Guid ScreenId,
@@ -107,6 +113,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             return new("FORBIDDEN");
         if (documentId == Guid.Empty || query.ScreenId == Guid.Empty) return new("INVALID_ID");
         if (query.Revision < 0) return new("INVALID_REVISION");
+        if (query.PreviewSurfaceId == Guid.Empty || query.PreviewSurfaceId is not null && query.PreviewSession is null)
+            return new("INVALID_QUERY");
         if (query.Offset < 0 || query.Limit is < 1 or > 100 || !Enum.IsDefined(query.Theme) ||
             (query.Viewport is null ? query.DatasetId is not null : !ScreenDimensions.IsValid(query.Viewport)))
             return new("INVALID_QUERY");
@@ -125,7 +133,50 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         if (read.State is not { } state) return new(read.Code);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var result = await layoutCache.GetOrCalculate(documentId, state.Revision, query,
+        if (query.PreviewSurfaceId is Guid popupSurfaceId)
+        {
+            var popup = ControlPopupLayoutCalculator.Calculate(state.Document, profile, query.PreviewSession!,
+                popupSurfaceId, query.SemanticPartStates);
+            if (popup is null || popup.Surface.ScreenId != query.ScreenId)
+                return new("PREVIEW_SURFACE_NOT_FOUND");
+            var nodeIds = popup.Nodes.Select(node => node.Id).ToHashSet();
+            var boxes = new List<LayoutBox>();
+            if (popup.Layout.Boxes.FirstOrDefault(box => !nodeIds.Contains(box.ObjectId)) is { } screenBox)
+                boxes.Add(screenBox with { ObjectId = query.ScreenId });
+            boxes.AddRange(popup.Layout.Boxes.Where(box => nodeIds.Contains(box.ObjectId)));
+            var page = boxes.Skip(query.Offset).Take(query.Limit).ToArray();
+            var byId = popup.Nodes.ToDictionary(node => node.Id);
+            var parents = popup.Nodes.SelectMany(parent => parent.ChildIds.Select(child => (child, parent.Id)))
+                .ToDictionary(pair => pair.child, pair => pair.Id);
+            var renderNodes = page.Where(box => byId.ContainsKey(box.ObjectId)).Select(box =>
+            {
+                var node = byId[box.ObjectId];
+                return new StructureItem(node.Id, "node", Kind: node.Kind, Properties: node.Properties,
+                    ChildCount: node.ChildIds.Count, Name: node.Name,
+                    ParentId: parents.TryGetValue(node.Id, out var parentId) ? parentId : query.ScreenId,
+                    CanContainChildren: node.ChildIds.Count > 0, TemplateVisual: node.TemplateVisual ? true : null,
+                    ControlTemplate: node.ControlTemplate, NumericPart: node.NumericPart,
+                    NumericTemplateOwner: node.NumericTemplateOwner ? true : null, ButtonState: node.ButtonState,
+                    ButtonUsesNativeState: node.ButtonUsesNativeState, TogglePart: node.TogglePart,
+                    TextInputPart: node.TextInputPart, RangePart: node.RangePart,
+                    DisclosurePart: node.DisclosurePart, DisclosureVisualPart: node.DisclosureVisualPart,
+                    DisclosureOwner: node.DisclosureOwner);
+            }).ToArray();
+            var response = new ScreenLayoutResponse(documentId, state.Revision, query.ScreenId, page,
+                query.Offset == 0 ? popup.Layout.Diagnostics : [], query.Offset, query.Limit, boxes.Count,
+                RenderNodes: renderNodes);
+            return new("OK", response);
+        }
+
+        // Disclosure drafts are session-local and deliberately excluded from the public session JSON.
+        // Never reuse a cached result across different private drafts.
+        if (query.PreviewSession is not null && state.Document.Nodes.Any(node => ControlTemplateContracts.IsDisclosure(node.Kind)))
+        {
+            var live = CalculateScreenLayout(state.Document, read.Model!.ScreensById.GetValueOrDefault(query.ScreenId), query, profile);
+            return new(live.Code, live.Layout?.Page(documentId, state.Revision, query), live.StateDiagnostic);
+        }
+
+        var result = await layoutCache.GetOrCalculate(documentId, state.Revision, query with { PreviewSession = null },
             () => CalculateScreenLayout(state.Document, read.Model!.ScreensById.GetValueOrDefault(query.ScreenId), query, profile),
             id => read.Model!.NodesById.TryGetValue(id, out var owner)
                 ? ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == owner.Kind)?.PrimaryVisualRole : null)
@@ -151,23 +202,25 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         IReadOnlyDictionary<Guid, NodeStructure>? renderNodes = null;
         Dictionary<Guid, Guid>? renderParents = null;
         var needsControlProjection = true;
-        if (query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind)) || query.SemanticPartStates is { Count: > 0 })
+        if (query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) || query.SemanticPartStates is { Count: > 0 })
         {
-            var semantic = query.SemanticPartStates;
+            var semantic = query.PreviewSession is null ? query.SemanticPartStates : query.SemanticPartStates?.Where(s => s.PartKey is null).ToArray();
             Dictionary<(Guid ControlId, Guid SourceTabId), Guid>? aliases = semantic is { Count: > 0 } ? new() : null;
             var projected = PreviewTreeProjection.Expand(document, query.ScreenId, profile, query.DatasetId, query.Theme, diagnostics,
-                query.TabSelections, query.TabHeaderStates, expandComponents: query.Viewport is not null, numericValues: query.NumericValues, controlPartStates: query.ControlPartStates, semanticPartStates: semantic, tabAliases: aliases, toggleValues: query.ToggleValues, textValues: query.TextValues);
+                query.TabSelections, query.TabHeaderStates, expandComponents: query.Viewport is not null, numericValues: query.NumericValues, controlPartStates: query.ControlPartStates, semanticPartStates: semantic, tabAliases: aliases, toggleValues: query.ToggleValues, textValues: query.TextValues,
+                disclosureStates: query.PreviewSession?.DisclosureStates, disclosureValues: query.PreviewSession?.Values,
+                previewToday: query.PreviewSession?.PreviewToday);
             if (semantic is { Count: > 0 })
             {
                 if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT")) return new("PREVIEW_EXPANSION_LIMIT");
                 var projection = PreviewRuntimeProjection.FromProjected(projected, query.ScreenId, tabAliases: aliases);
-                var canonical = new Dictionary<(Guid, string?, Guid?), ControlPartStateOverride>();
+                var canonical = new Dictionary<(Guid, string?, Guid?, string?), ControlPartStateOverride>();
                 foreach (var address in semantic)
                 {
                     try
                     {
                         var resolved = projection.ResolveState(address, requireAvailability: false);
-                        canonical[(resolved.NodeId, resolved.Role, resolved.TabId)] = resolved;
+                        canonical[(resolved.NodeId, resolved.Role, resolved.TabId, resolved.PartKey)] = resolved;
                     }
                     catch (PreviewInteractionException error)
                     {
@@ -262,7 +315,9 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                     TemplateVisual: node.TemplateVisual ? true : null, TabHeaderPanel: node.TabHeaderPanel ? true : null,
                     ControlTemplate: node.ControlTemplate, NumericPart: node.NumericPart,
                     NumericTemplateOwner: node.NumericTemplateOwner ? true : null, ButtonState: node.ButtonState, ButtonUsesNativeState: node.ButtonUsesNativeState, TogglePart: node.TogglePart, TextInputPart: node.TextInputPart,
-                    RangePart: node.RangePart ?? (node.RangeOwner is { Kind: "ProgressBar" } progress ? progress : null));
+                    RangePart: node.RangePart ?? (node.RangeOwner is { Kind: "ProgressBar" } progress ? progress : null),
+                    DisclosurePart: node.DisclosurePart, DisclosureVisualPart: node.DisclosureVisualPart,
+                    DisclosureOwner: node.DisclosureOwner);
             }
             return new ScreenLayoutRow(box with
             {

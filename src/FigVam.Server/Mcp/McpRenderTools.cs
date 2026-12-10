@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Text.Json;
 using FigVam.Application.Documents;
 using FigVam.Domain.Components;
+using FigVam.Domain.Preview;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -9,17 +10,19 @@ namespace FigVam.Server.Mcp;
 
 [McpServerToolType]
 public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStructureQueries queries,
-    IScreenCaptureService capture)
+    IScreenCaptureService capture, PreviewSessionStore sessions)
 {
     [McpServerTool(Name = "render_screen", ReadOnly = true),
-     Description("Render any screen at its design dimensions in Light or Dark theme (default Light), with optional ephemeral numeric values, tab selections and transient partStates addressed by nodeId, optional role for Button (ClickSurface), and tabId for Header. Uses the same Preview projection as get_screen_layout. Returns PNG and revision metadata without modifying the document.")]
+     Description("Render a screen at its design dimensions in Light or Dark theme (default Light). Optional previewSessionId and previewSessionVersion render the current isolated Preview state, including open disclosure popups and overlays. Without a session, optional numeric values, tab selections and transient partStates can be supplied. Returns PNG and revision metadata without modifying the document.")]
     public async Task<CallToolResult> RenderScreen(Guid screenId, long? revision = null, string? theme = null, CancellationToken ct = default,
         Dictionary<Guid, double>? numericValues = null, Dictionary<Guid, ControlVisualState>? controlPartStates = null,
         Dictionary<Guid, Guid?>? tabSelections = null, Dictionary<Guid, ControlVisualState>? tabHeaderStates = null,
-        IReadOnlyList<ControlPartStateOverride>? partStates = null)
+        IReadOnlyList<ControlPartStateOverride>? partStates = null, Guid? previewSessionId = null,
+        long? previewSessionVersion = null)
     {
         if (theme is not null && theme is not ("Light" or "Dark")) return Error("INVALID_THEME");
         if (McpReadTools.ValidatePartStates(partStates) is { } invalid) return invalid;
+        if (previewSessionId.HasValue != previewSessionVersion.HasValue) return Error("INVALID_PREVIEW_SESSION");
         var http = accessor.HttpContext!;
         var grant = (McpDocumentGrant)http.Items[McpServiceRegistration.GrantKey]!;
         var actor = new DocumentActor(grant.UserId);
@@ -34,10 +37,29 @@ public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStruc
             return Error("IMAGE_TOO_LARGE");
         var width = (int)Math.Ceiling(dimensions.Width);
         var height = (int)Math.Ceiling(dimensions.Height);
-        var result = numericValues is null && controlPartStates is null && tabSelections is null && tabHeaderStates is null && partStates is null
-            ? await capture.CaptureAsync(grant, screenId, target, ct, theme, width, height)
-            : await capture.CaptureWithOverridesAsync(grant, screenId, target,
-                new(numericValues, controlPartStates, tabSelections, tabHeaderStates, partStates), ct, theme, width, height);
+        ScreenCaptureResult result;
+        if (previewSessionId is Guid sessionId)
+        {
+            var owner = new PreviewSessionOwner(actor, grant.PreviewScope);
+            var stored = await sessions.GetAsync(grant.DocumentId, sessionId, owner, ct);
+            if (stored.State is not { } snapshot || snapshot.Version != previewSessionVersion)
+                return Error(stored.Code == "OK" ? "PREVIEW_VERSION_CONFLICT" : stored.Code);
+            if (snapshot.Preview.Revision != target || snapshot.Preview.Session.Selection.ScreenId != screenId)
+                return Error("PREVIEW_SESSION_MISMATCH");
+            var session = snapshot.Preview.Session;
+            var values = session.Values.ToDictionary(pair => pair.Key, pair =>
+                session.IsSensitiveTextInput(pair.Key) && pair.Value is not null ? new string('•', pair.Value.Length) : pair.Value);
+            var combinedParts = snapshot.PartStates.Concat(partStates ?? [])
+                .GroupBy(state => (state.NodeId, state.Role, state.TabId, state.PartKey)).Select(group => group.Last()).ToArray();
+            result = await capture.CaptureAsync(grant, target, session, values, ct,
+                new(numericValues, controlPartStates, tabSelections, tabHeaderStates, combinedParts),
+                snapshot.Preview.OverlaySurfaces);
+        }
+        else
+            result = numericValues is null && controlPartStates is null && tabSelections is null && tabHeaderStates is null && partStates is null
+                ? await capture.CaptureAsync(grant, screenId, target, ct, theme, width, height)
+                : await capture.CaptureWithOverridesAsync(grant, screenId, target,
+                    new(numericValues, controlPartStates, tabSelections, tabHeaderStates, partStates), ct, theme, width, height);
         if (grant.CaptureRevoked.IsCancellationRequested ||
             !await McpServiceRegistration.CanEditAsync(http.RequestServices, grant.DocumentId, grant.UserId, ct) ||
             grant.CaptureRevoked.IsCancellationRequested)

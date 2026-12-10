@@ -45,12 +45,13 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
         [FromQuery] Guid? variantId = null, [FromQuery] Guid? datasetId = null, [FromQuery] TokenTheme theme = TokenTheme.Light,
         [FromQuery] string? splitRatios = null, [FromQuery] string? tabSelections = null, [FromQuery] string? tabHeaderStates = null,
         [FromQuery] string? numericValues = null, [FromQuery] string? controlPartStates = null, [FromQuery] string? toggleValues = null,
-        [FromQuery] Guid? previewSessionId = null, [FromQuery] long? previewSessionVersion = null)
+        [FromQuery] Guid? previewSessionId = null, [FromQuery] long? previewSessionVersion = null,
+        [FromQuery] Guid? previewSurfaceId = null)
     {
         if (Request.Query.TryGetValue("revision", out var revisions) && (revisions.Count != 1 || revision is null))
             return BadRequest(ApiErrors.Create(400, "INVALID_REVISION"));
         if (previewWidth.HasValue != previewHeight.HasValue || Request.Query.Any(parameter =>
-                !new[] { "revision", "offset", "limit", "previewWidth", "previewHeight", "variantId", "datasetId", "theme", "splitRatios", "tabSelections", "tabHeaderStates", "numericValues", "controlPartStates", "toggleValues", "previewSessionId", "previewSessionVersion" }
+                !new[] { "revision", "offset", "limit", "previewWidth", "previewHeight", "variantId", "datasetId", "theme", "splitRatios", "tabSelections", "tabHeaderStates", "numericValues", "controlPartStates", "toggleValues", "previewSessionId", "previewSessionVersion", "previewSurfaceId" }
                     .Contains(parameter.Key, StringComparer.OrdinalIgnoreCase) ||
                 parameter.Value.Count != 1))
             return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
@@ -80,7 +81,9 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
         }
         catch (System.Text.Json.JsonException) { return BadRequest(ApiErrors.Create(400, "INVALID_QUERY")); }
         IReadOnlyDictionary<Guid, string?>? textValues = null;
-        if (previewSessionId.HasValue != previewSessionVersion.HasValue)
+        FigVam.Domain.Preview.PreviewSession? previewSession = null;
+        if (previewSessionId.HasValue != previewSessionVersion.HasValue ||
+            previewSurfaceId.HasValue && (!previewSessionId.HasValue || previewSurfaceId == Guid.Empty))
             return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
         if (previewSessionId is Guid sessionId)
         {
@@ -92,15 +95,51 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
             if (confirmed.Version != previewSessionVersion || confirmed.Preview.Revision != revision)
                 return StatusCode(409, ApiErrors.Create(409, "PREVIEW_VERSION_CONFLICT"));
             var session = confirmed.Preview.Session;
+            previewSession = session;
             if (session.Selection.ScreenId != screenId && !session.Overlays.Contains(screenId))
                 return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+            if (previewSurfaceId is Guid popupSurfaceId)
+            {
+                if (offset < 0 || limit is < 1 or > 100)
+                    return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+                var popup = confirmed.Preview.Data.ProjectControlPopup(session, popupSurfaceId, confirmed.PartStates);
+                if (popup is null || popup.Surface.ScreenId != screenId)
+                    return BadRequest(ApiErrors.Create(400, "PREVIEW_SURFACE_NOT_FOUND"));
+                var nodeIds = popup.Nodes.Select(node => node.Id).ToHashSet();
+                var screenBox = popup.Layout.Boxes.FirstOrDefault(box => !nodeIds.Contains(box.ObjectId));
+                var boxes = new List<FigVam.Domain.Layout.LayoutBox>();
+                if (screenBox is not null) boxes.Add(screenBox with { ObjectId = screenId });
+                boxes.AddRange(popup.Layout.Boxes.Where(box => nodeIds.Contains(box.ObjectId)));
+                var page = boxes.Skip(offset).Take(limit).ToArray();
+                var byId = popup.Nodes.ToDictionary(node => node.Id);
+                var parents = popup.Nodes.SelectMany(parent => parent.ChildIds.Select(child => (child, parent.Id)))
+                    .ToDictionary(pair => pair.child, pair => pair.Id);
+                var renderNodes = page.Where(box => byId.ContainsKey(box.ObjectId)).Select(box =>
+                {
+                    var node = byId[box.ObjectId];
+                    return new StructureItem(node.Id, "node", Kind: node.Kind, Properties: node.Properties,
+                        ChildCount: node.ChildIds.Count, Name: node.Name,
+                        ParentId: parents.TryGetValue(node.Id, out var parentId) ? parentId : screenId,
+                        CanContainChildren: node.ChildIds.Count > 0, TemplateVisual: node.TemplateVisual ? true : null,
+                        ControlTemplate: node.ControlTemplate, NumericPart: node.NumericPart,
+                        NumericTemplateOwner: node.NumericTemplateOwner ? true : null, ButtonState: node.ButtonState,
+                        ButtonUsesNativeState: node.ButtonUsesNativeState, TogglePart: node.TogglePart,
+                        TextInputPart: node.TextInputPart, RangePart: node.RangePart,
+                        DisclosurePart: node.DisclosurePart, DisclosureVisualPart: node.DisclosureVisualPart,
+                        DisclosureOwner: node.DisclosureOwner);
+                }).ToArray();
+                var popupResponse = new ScreenLayoutResponse(documentId, confirmed.Preview.Revision, screenId,
+                    page, offset == 0 ? popup.Layout.Diagnostics : [], offset, limit, boxes.Count,
+                    RenderNodes: renderNodes);
+                return Ok(popupResponse);
+            }
             textValues = session.TextInputValues();
             // Include scenario-driven values, including noninteractive ProgressBar.
             numbers = session.NumericValues().ToDictionary(p => p.Key, p => p.Value);
             toggles = session.ToggleValues().ToDictionary(p => p.Key, p => p.Value);
         }
         var result = await queries.ReadScreenLayoutAsync(documentId,
-            new(screenId, revision, offset, limit, viewport, variantId, datasetId, theme) { SplitRatios = ratios, TabSelections = selectedTabs, TabHeaderStates = headerStates, NumericValues = numbers, ControlPartStates = parts, ToggleValues = toggles, TextValues = textValues }, User.GetDocumentActor(), ct);
+            new(screenId, revision, offset, limit, viewport, variantId, datasetId, theme) { SplitRatios = ratios, TabSelections = selectedTabs, TabHeaderStates = headerStates, NumericValues = numbers, ControlPartStates = parts, ToggleValues = toggles, TextValues = textValues, PreviewSession = previewSession }, User.GetDocumentActor(), ct);
         if (result.Response is { } response) return Ok(response);
         var status = result.Code switch { "FORBIDDEN" => 403, "REVISION_UNAVAILABLE" or "DOCUMENT_NOT_FOUND" or
             "SCREEN_NOT_FOUND" or "SCREEN_VARIANT_NOT_FOUND" or "DATASET_NOT_FOUND" => 404, _ => 400 };

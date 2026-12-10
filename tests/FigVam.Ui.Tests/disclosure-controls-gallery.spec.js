@@ -1,0 +1,293 @@
+const {test,expect,bearer}=require('./fixtures');
+const {openMcp}=require('./synchronization-mcp');
+const {randomUUID}=require('node:crypto');
+const fs=require('node:fs/promises');
+
+test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview',async({server,page},testInfo)=>{
+  test.setTimeout(480_000);
+  const {createDisclosureControlsGallery}=await import('../../docs/examples/create-disclosure-controls-gallery.mjs');
+  const g=await createDisclosureControlsGallery(server.url,bearer);
+  expect(g.controls).toHaveProperty('select');
+  expect(g.controls).toHaveProperty('customSelect');
+  expect(g.controls).toHaveProperty('comboBox');
+  expect(g.controls).toHaveProperty('datePicker');
+  expect(g.controls).toHaveProperty('timePicker');
+  expect(g.controls).toHaveProperty('colorPicker');
+  await page.setViewportSize({width:1500,height:1000});
+  await page.goto('/documents/'+g.documentId);
+  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await page.locator('#screens .screen-select[data-screen-id="'+g.screenId+'"]').click();
+
+  const mcp=await openMcp(page,server,90_000);
+  const empty='00000000-0000-0000-0000-000000000000';
+  const simulate=async(events,session,extra={})=>mcp.call('simulate_preview',{
+    screenId:g.screenId,revision:g.revision,events,
+    ...(session?{sessionId:session.sessionId,sessionVersion:session.sessionVersion,operationId:randomUUID()}:{}),
+    ...extra
+  });
+  const click=(nodeId,role,partKey)=>({nodeId,event:'Click',...(role?{role}:{}),...(partKey?{partKey}:{})});
+  const change=(nodeId,role,value)=>({nodeId,event:'Change',role,value,hasValue:true});
+  const key=(nodeId,role,value)=>({nodeId,event:'KeyDown',role,value,hasValue:true});
+  const assertCompleted=result=>expect(result.structuredContent.simulationStatus).toBe('Completed');
+
+  // Select: stable dynamic identity, isolated popup layout, PNG and selection.
+  const opened=await simulate([click(g.controls.select)]);
+  assertCompleted(opened);
+  expect(opened.structuredContent.overlayInstances).toHaveLength(1);
+  const selectSurface=opened.structuredContent.overlaySurfaces[1];
+  expect(selectSurface.contentSource).toBe('ControlTemplatePart');
+  expect(selectSurface.dynamicRole).toBe('OptionItem');
+  expect(selectSurface.dynamicParts.map(p=>p.key)).toEqual(['basic','pro','enterprise']);
+  const popupId=opened.structuredContent.overlayInstances[0].id;
+  const layout=await mcp.call('get_screen_layout',{
+    screenId:g.screenId,revision:g.revision,
+    previewSessionId:opened.structuredContent.sessionId,
+    previewSessionVersion:opened.structuredContent.sessionVersion,previewSurfaceId:popupId
+  });
+  expect(layout.structuredContent.renderNodes.some(node=>node.disclosurePart?.role==='OptionItem')).toBeTruthy();
+
+  // HTTP sessions have a different authorization scope from MCP grants.
+  const httpBase=new URL('/api/v1/documents/'+g.documentId+'/preview/sessions',server.url);
+  const headers={Authorization:'Bearer '+bearer,'Content-Type':'application/json'};
+  const started=await fetch(httpBase,{method:'POST',headers,body:JSON.stringify({
+    revision:g.revision,selection:{screenId:g.screenId,variantId:null,datasetId:null,theme:0,viewport:{width:960,height:720}}
+  })});
+  expect(started.ok).toBeTruthy();
+  const httpSession=await started.json();
+  const httpInteracted=await fetch(httpBase+'/'+httpSession.sessionId+'/interact',{method:'POST',headers,
+    body:JSON.stringify({operationId:randomUUID(),expectedVersion:httpSession.version,operation:0,
+      interactions:[click(g.controls.select)]})});
+  expect(httpInteracted.ok).toBeTruthy();
+  const httpOpened=await httpInteracted.json();
+  const httpPopup=httpOpened.preview.overlaySurfaces.find(surface=>surface.contentSource==='ControlTemplatePart');
+  expect(httpPopup.dynamicParts.map(p=>p.id)).toEqual(selectSurface.dynamicParts.map(p=>p.id));
+  const httpUrl=new URL('/api/v1/documents/'+g.documentId+'/screens/'+g.screenId+'/layout'+
+    '?revision='+g.revision+'&previewWidth=960&previewHeight=720'+
+    '&previewSessionId='+httpOpened.sessionId+
+    '&previewSessionVersion='+httpOpened.version+'&previewSurfaceId='+httpPopup.instanceId,server.url);
+  const httpLayout=await fetch(httpUrl,{headers});
+  expect(httpLayout.ok).toBeTruthy();
+  const httpJson=await httpLayout.json();
+  expect(httpJson.renderNodes.some(node=>node.disclosurePart?.role==='OptionItem')).toBeTruthy();
+  const crossScope=new URL(httpUrl);
+  crossScope.searchParams.set('previewSessionId',opened.structuredContent.sessionId);
+  crossScope.searchParams.set('previewSessionVersion',opened.structuredContent.sessionVersion);
+  crossScope.searchParams.set('previewSurfaceId',popupId);
+  expect((await fetch(crossScope,{headers})).ok).toBeFalsy();
+  await fetch(httpBase+'/'+httpOpened.sessionId,{method:'DELETE',headers});
+
+  const rendered=await mcp.call('render_screen',{
+    screenId:g.screenId,revision:g.revision,
+    previewSessionId:opened.structuredContent.sessionId,
+    previewSessionVersion:opened.structuredContent.sessionVersion
+  });
+  const renderedImage=rendered.content.find(part=>part.type==='image');
+  expect(renderedImage?.data).toBeTruthy();
+  await fs.writeFile(testInfo.outputPath('disclosure-controls-gallery-mcp.png'),Buffer.from(renderedImage.data,'base64'));
+  const selected=await simulate([click(g.controls.select,'OptionItem','enterprise')],opened.structuredContent);
+  assertCompleted(selected);
+  expect(selected.structuredContent.demoValues[g.controls.select]).toBe('enterprise');
+  expect(selected.structuredContent.overlayInstances).toHaveLength(0);
+
+  // Typeahead, custom templates and ClearButton.
+  const typed=await simulate([key(g.controls.select,'Trigger','e')]);
+  expect(typed.structuredContent.overlayInstances).toHaveLength(1);
+  expect(typed.structuredContent.overlaySurfaces[1].dynamicParts.find(p=>p.key==='enterprise').active).toBeTruthy();
+  const typedSelected=await simulate([key(g.controls.select,'Trigger','Enter')],typed.structuredContent);
+  expect(typedSelected.structuredContent.demoValues[g.controls.select]).toBe('enterprise');
+  const cleared=await simulate([click(g.controls.select,'ClearButton')],typedSelected.structuredContent);
+  expect(cleared.structuredContent.demoValues[g.controls.select]).toBe('');
+  const secondOpen=await simulate([click(g.controls.select)]);
+  expect(secondOpen.structuredContent.overlaySurfaces[1].dynamicParts.map(p=>p.id))
+    .toEqual(opened.structuredContent.overlaySurfaces[1].dynamicParts.map(p=>p.id));
+  const customSelect=await simulate([click(g.controls.customSelect)]);
+  const customSelected=await simulate([click(g.controls.customSelect,'OptionItem','enterprise')],customSelect.structuredContent);
+  expect(customSelected.structuredContent.demoValues[g.controls.customSelect]).toBe('enterprise');
+
+  // ComboBox: filtering is separate from the selected value; custom values respect allowCustom.
+  const combo=await simulate([change(g.controls.comboBox,'InputEditor','ger')]);
+  expect(combo.structuredContent.overlaySurfaces[1].dynamicParts.map(p=>p.key)).toEqual(['de']);
+  const comboSelected=await simulate([click(g.controls.comboBox,'OptionItem','de')],combo.structuredContent);
+  expect(comboSelected.structuredContent.demoValues[g.controls.comboBox]).toBe('de');
+  const customQuery=await simulate([change(g.controls.comboBox,'InputEditor','Atlantis')],comboSelected.structuredContent);
+  const customValue=await simulate([{nodeId:g.controls.comboBox,event:'Submit',role:'InputEditor',value:'Atlantis',hasValue:true}],customQuery.structuredContent);
+  expect(customValue.structuredContent.demoValues[g.controls.comboBox]).toBe('Atlantis');
+  const fixedQuery=await simulate([change(g.controls.comboBoxNoCustom,'InputEditor','Atlantis')]);
+  const fixedValue=await simulate([{nodeId:g.controls.comboBoxNoCustom,event:'Submit',role:'InputEditor',value:'Atlantis',hasValue:true}],fixedQuery.structuredContent);
+  expect(fixedValue.structuredContent.demoValues[g.controls.comboBoxNoCustom]).toBe('');
+
+  // DatePicker: six weeks, inclusive bounds, both week starts and keyboard selection.
+  const date=await simulate([click(g.controls.datePicker,'InputEditor')]);
+  const dateSurface=date.structuredContent.overlaySurfaces[1];
+  expect(dateSurface.dynamicRole).toBe('CalendarDay');
+  expect(dateSurface.dynamicParts).toHaveLength(42);
+  expect(dateSurface.dynamicParts.find(p=>p.key==='2026-12-04').enabled).toBeFalsy();
+  expect(dateSurface.dynamicParts.find(p=>p.key==='2026-12-21').enabled).toBeFalsy();
+  expect(dateSurface.secondaryDynamicRole).toBe('WeekdayHeader');
+  expect(dateSurface.secondaryDynamicParts.map(p=>p.label)).toEqual(['Mon','Tue','Wed','Thu','Fri','Sat','Sun']);
+  const dateSelected=await simulate([click(g.controls.datePicker,'CalendarDay','2026-12-15')],date.structuredContent);
+  expect(dateSelected.structuredContent.demoValues[g.controls.datePicker]).toBe('2026-12-15');
+  // A month with no selectable dates must not trap keyboard navigation.
+  const monthNavigation=await simulate([click(g.controls.datePicker,'InputEditor')]);
+  const nextMonth=await simulate([click(g.controls.datePicker,'NextMonth')],monthNavigation.structuredContent);
+  expect(nextMonth.structuredContent.overlaySurfaces[1].dynamicParts.every(p=>!p.enabled)).toBeTruthy();
+  const backMonth=await simulate([key(g.controls.datePicker,'InputEditor','PageUp')],nextMonth.structuredContent);
+  expect(backMonth.structuredContent.overlaySurfaces[1].dynamicParts.some(p=>p.key==='2026-12-15'&&p.enabled)).toBeTruthy();
+  const sunday=await simulate([click(g.controls.datePickerSunday,'InputEditor')]);
+  expect(sunday.structuredContent.overlaySurfaces[1].secondaryDynamicParts.map(p=>p.label))
+    .toEqual(['Sun','Mon','Tue','Wed','Thu','Fri','Sat']);
+  const keyboardOpen=await simulate([click(g.controls.datePicker,'InputEditor')]);
+  const keyboardDate=await simulate([key(g.controls.datePicker,'InputEditor','ArrowRight')],keyboardOpen.structuredContent);
+  const keyboardSelected=await simulate([key(g.controls.datePicker,'InputEditor','Enter')],keyboardDate.structuredContent);
+  expect(keyboardSelected.structuredContent.demoValues[g.controls.datePicker]).not.toBe('2026-12-10');
+
+  // TimePicker: separate scrollable columns, step/range constraints and 12/24-hour labels.
+  const time=await simulate([click(g.controls.timePicker,'InputEditor')]);
+  const timeSurface=time.structuredContent.overlaySurfaces[1];
+  expect(timeSurface.dynamicRole).toBe('HourOption');
+  expect(timeSurface.dynamicParts).toHaveLength(24);
+  expect(timeSurface.dynamicParts.find(p=>p.key==='07').enabled).toBeFalsy();
+  expect(timeSurface.secondaryDynamicRole).toBe('MinuteOption');
+  expect(timeSurface.secondaryDynamicParts.map(p=>p.key)).toEqual(['00','15','30','45']);
+  const hour=await simulate([click(g.controls.timePicker,'HourOption','16')],time.structuredContent);
+  const timeSelected=await simulate([click(g.controls.timePicker,'MinuteOption','45')],hour.structuredContent);
+  expect(timeSelected.structuredContent.demoValues[g.controls.timePicker]).toBe('16:45');
+  const time12=await simulate([click(g.controls.timePicker12,'InputEditor')]);
+  expect(time12.structuredContent.overlaySurfaces[1].dynamicParts.map(p=>p.label)).toContain('02 PM');
+
+  // ColorPicker: custom field, HEX, alpha, swatches, Apply and Cancel.
+  const color=await simulate([click(g.controls.colorPicker,'Trigger')]);
+  expect(color.structuredContent.overlaySurfaces[1].dynamicRole).toBe('PresetSwatch');
+  expect(color.structuredContent.overlaySurfaces[1].dynamicParts).toHaveLength(6);
+  const fieldChanged=await simulate([change(g.controls.colorPicker,'ColorField','#FF0000FF')],color.structuredContent);
+  const canceled=await simulate([click(g.controls.colorPicker,'Cancel')],fieldChanged.structuredContent);
+  expect(canceled.structuredContent.demoValues[g.controls.colorPicker]).toBe('#2F57BFFF');
+  const colorAgain=await simulate([click(g.controls.colorPicker,'Trigger')],canceled.structuredContent);
+  const hexChanged=await simulate([change(g.controls.colorPicker,'HexEditor','#E5A00080')],colorAgain.structuredContent);
+  const colorApplied=await simulate([click(g.controls.colorPicker,'Apply')],hexChanged.structuredContent);
+  expect(colorApplied.structuredContent.demoValues[g.controls.colorPicker]).toBe('#E5A00080');
+  const noAlpha=await simulate([click(g.controls.colorPickerNoAlpha,'Trigger')]);
+  const alphaPart=noAlpha.structuredContent.functionalParts.find(p=>p.nodeId===g.controls.colorPickerNoAlpha&&p.role==='AlphaSlider');
+  expect(alphaPart?.enabled).toBeFalsy();
+  const hueChanged=await simulate([change(g.controls.colorPickerNoAlpha,'HueSlider','120')],noAlpha.structuredContent);
+  const noAlphaApplied=await simulate([click(g.controls.colorPickerNoAlpha,'Apply')],hueChanged.structuredContent);
+  expect(noAlphaApplied.structuredContent.demoValues[g.controls.colorPickerNoAlpha].slice(-2)).toBe('80');
+
+  // Disabled/Invalid, transient states, Dark theme and session isolation.
+  const disabled=await simulate([click(g.controls.disabled.select,'Trigger')]);
+  expect(disabled.structuredContent.overlayInstances).toHaveLength(0);
+  const states=await simulate([]);
+  for(const family of ['select','comboBox','datePicker','timePicker','colorPicker']){
+    const nodeId=g.controls.invalid[family];
+    expect(states.structuredContent.functionalParts.some(p=>p.nodeId===nodeId&&p.invalid)).toBeTruthy();
+  }
+  const disabledRoles={select:'Trigger',comboBox:'InputEditor',datePicker:'InputEditor',timePicker:'InputEditor',colorPicker:'Trigger'};
+  for(const family of Object.keys(disabledRoles)){
+    const result=await simulate([click(g.controls.disabled[family],disabledRoles[family])]);
+    expect(result.structuredContent.overlayInstances).toHaveLength(0);
+  }
+  const transientRoles={select:'Trigger',comboBox:'InputEditor',datePicker:'InputEditor',timePicker:'InputEditor',colorPicker:'Trigger'};
+  for(const family of Object.keys(transientRoles)){
+    const nodeId=g.controls[family];
+    const hover=await simulate([{nodeId,event:'Hover',role:transientRoles[family]}]);
+    expect(hover.structuredContent.functionalParts.some(p=>p.nodeId===nodeId&&p.role===transientRoles[family]&&p.state.includes('Hover'))).toBeTruthy();
+    const focused=await simulate([{nodeId,event:'Focused',role:transientRoles[family]}],hover.structuredContent);
+    expect(focused.structuredContent.functionalParts.some(p=>p.nodeId===nodeId&&p.role===transientRoles[family]&&p.state.includes('Focused'))).toBeTruthy();
+  }
+
+  const dark=await simulate([],undefined,{theme:'Dark',includeImage:true});
+  expect(dark.structuredContent.theme).toBe('Dark');
+  expect(dark.content.some(part=>part.type==='image')).toBeTruthy();
+
+  const isolatedA=await simulate([click(g.controls.select)]);
+  const isolatedB=await simulate([]);
+  const isolatedSelected=await simulate([click(g.controls.select,'OptionItem','basic')],isolatedA.structuredContent);
+  expect(isolatedSelected.structuredContent.demoValues[g.controls.select]).toBe('basic');
+  const isolatedRead=await simulate([],isolatedB.structuredContent);
+  expect(isolatedRead.structuredContent.demoValues[g.controls.select]).toBe('pro');
+  expect(isolatedRead.structuredContent.overlayInstances).toHaveLength(0);
+
+  const outsideOpen=await simulate([click(g.controls.select)]);
+  const outsideClosed=await simulate([{nodeId:empty,event:'OutsideClick',targetSurfaceId:empty}],outsideOpen.structuredContent);
+  expect(outsideClosed.structuredContent.overlayInstances).toHaveLength(0);
+  const escapeOpen=await simulate([click(g.controls.datePicker,'InputEditor')]);
+  const escapeClosed=await simulate([{nodeId:empty,event:'Escape'}],escapeOpen.structuredContent);
+  expect(escapeClosed.structuredContent.overlayInstances).toHaveLength(0);
+
+  const idempotentOpen=await simulate([click(g.controls.select)]);
+  const idempotencyArgs={
+    screenId:g.screenId,revision:g.revision,
+    sessionId:idempotentOpen.structuredContent.sessionId,
+    sessionVersion:idempotentOpen.structuredContent.sessionVersion,
+    operationId:randomUUID(),events:[click(g.controls.select,'OptionItem','basic')]
+  };
+  const idempotentFirst=await mcp.call('simulate_preview',idempotencyArgs);
+  const idempotentRetry=await mcp.call('simulate_preview',idempotencyArgs);
+  expect(idempotentRetry.structuredContent.sessionVersion).toBe(idempotentFirst.structuredContent.sessionVersion);
+  expect(idempotentRetry.structuredContent.demoValues[g.controls.select]).toBe('basic');
+  const document=await mcp.call('get_document');
+  expect(document.structuredContent.revision).toBe(g.revision);
+
+  // Browser preview uses the same dynamic roles and behavior as MCP.
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
+  const root=page.locator('#preview-viewport');
+  const base=root.locator('.preview-screen[data-preview-instance=""]');
+  const popup=root.locator('.preview-screen[data-preview-instance]:not([data-preview-instance=""])');
+  const owner=id=>base.locator('[data-visual-node="'+id+'"]');
+  // Every closed trigger must fit its own owner, even beside a custom template.
+  for(const id of [g.controls.select,g.controls.customSelect]){
+    const trigger=owner(id).locator('[data-control-role="Trigger"] > button');
+    await expect(trigger).toBeVisible();
+    await expect.poll(()=>trigger.evaluate(el=>{
+      const a=el.getBoundingClientRect(),b=el.closest('[data-visual-node="'+el.closest('[data-control-owner]').dataset.controlOwner+'"]').getBoundingClientRect();
+      return a.width>0&&a.left>=b.left-1&&a.right<=b.right+1&&a.top>=b.top-1&&a.bottom<=b.bottom+1;
+    })).toBe(true);
+  }
+  const selectTrigger=owner(g.controls.select).locator('[data-control-role="Trigger"] > button');
+  await expect(selectTrigger).toBeEnabled();
+  await expect.poll(()=>selectTrigger.evaluate(el=>!!el.closest('[inert]'))).toBe(false);
+  await selectTrigger.click({timeout:10_000});
+  const option=popup.locator('[data-control-owner="'+g.controls.select+'"][data-control-role="OptionItem"][data-control-part-key="basic"]');
+  await expect(option).toBeVisible();
+  const optionButton=option.locator('> button');
+  await expect.poll(()=>optionButton.evaluate(el=>!!el.closest('[inert]'))).toBe(false);
+  await optionButton.click({timeout:10_000});
+  await expect(selectTrigger).toHaveAttribute('aria-label','Basic');
+  await expect(popup.locator('[data-control-owner="'+g.controls.select+'"][data-control-role="OptionItem"]')).toHaveCount(0);
+
+  const comboInput=owner(g.controls.comboBox).locator('[data-control-role="InputEditor"] input');
+  await comboInput.fill('ger');
+  const germany=popup.locator('[data-control-owner="'+g.controls.comboBox+'"][data-control-role="OptionItem"][data-control-part-key="de"]');
+  await expect(germany).toBeVisible();
+  await germany.locator('> button').click({timeout:10_000});
+  await expect(comboInput).toHaveValue('Germany');
+
+  await owner(g.controls.datePicker).locator('[data-control-role="InputEditor"] input').click();
+  await expect(popup.locator('[data-control-owner="'+g.controls.datePicker+'"][data-control-role="CalendarDay"]')).toHaveCount(42);
+  await root.screenshot({path:testInfo.outputPath('disclosure-controls-gallery-browser.png')});
+  const dateInput=owner(g.controls.datePicker).locator('[data-control-role="InputEditor"] input');
+  await page.keyboard.press('Escape');
+  await expect(popup.locator('[data-control-owner="'+g.controls.datePicker+'"][data-control-role="CalendarDay"]')).toHaveCount(0);
+  await expect(dateInput).toBeFocused();
+
+  await owner(g.controls.timePicker).locator('[data-control-role="InputEditor"] input').click();
+  await expect(popup.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="HourOption"]')).toHaveCount(24);
+  await expect(popup.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="MinuteOption"]')).toHaveCount(4);
+  await popup.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="HourOption"][data-control-part-key="16"] > button').click({timeout:10_000});
+  await popup.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="MinuteOption"][data-control-part-key="45"] > button').click({timeout:10_000});
+  await expect(owner(g.controls.timePicker).locator('[data-control-role="InputEditor"] input')).toHaveValue('16:45');
+
+  await owner(g.controls.colorPicker).locator('[data-control-role="Trigger"] button').click();
+  await expect(popup.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="ColorField"]')).toBeVisible();
+  await expect(popup.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="PresetSwatch"]')).toHaveCount(6);
+  await expect(root.locator('input[type="color"]')).toHaveCount(0);
+  await popup.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="HexEditor"] input').fill('#E5A00080');
+  await popup.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="Apply"] button').click();
+  await expect(owner(g.controls.colorPicker).locator('[data-control-role="Trigger"] > button')).toHaveText('#E5A00080');
+
+  const disabledTrigger=owner(g.controls.disabled.select).locator('[data-control-role="Trigger"] button');
+  await expect(disabledTrigger).toBeDisabled();
+  const invalidTrigger=owner(g.controls.invalid.select).locator('[data-control-role="Trigger"] button');
+  await expect(invalidTrigger).toHaveAttribute('aria-invalid','true');
+});

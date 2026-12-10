@@ -46,7 +46,7 @@ test('switches screens and pages locally, ignoring superseded reads and reconcil
   const visual = screen => page.locator(`#screen-boundary [data-visual-node="${screen.node}"]`);
   const lastVisual = page.locator(`#screen-boundary [data-visual-node="${extraNodes.at(-1)}"]`);
   const statusNode = page.locator(`#screen-boundary [data-visual-node="${selectId}"]`);
-  const status = statusNode.locator('select');
+  const status = statusNode.locator('[data-control-role="Trigger"] > button');
   const layer = screen => page.locator(`#layers [data-id="${screen.node}"]`);
   async function ready(screen) {
     await expect(screenButton(screen)).toHaveAttribute('aria-pressed', 'true');
@@ -59,7 +59,7 @@ test('switches screens and pages locally, ignoring superseded reads and reconcil
   await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer);
   await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
   await ready(a);
-  await expect(status).toHaveValue('published');
+  await expect(status).toHaveAttribute('aria-label', 'Опубликован');
   await expect(page.locator('#connection-status')).toContainText('Подключено');
 
   const requests = [];
@@ -119,10 +119,10 @@ test('switches screens and pages locally, ignoring superseded reads and reconcil
     await pageButton(third).click();
     await ready(d);
     const color = visual(d).locator(`[data-visual-node="${colorId}"]`);
-    await expect(color.getByLabel('RGB')).toHaveValue('#2a4466');
-    await expect(color.getByLabel('Alpha')).toHaveValue('128');
-    await expect(color.getByLabel('RGB')).toHaveAttribute('tabindex', '-1');
-    await expect(color.getByLabel('Alpha')).toHaveAttribute('tabindex', '-1');
+    const trigger = color.locator('[data-control-role="Trigger"] > button');
+    await expect(trigger).toHaveText('#2A446680');
+    await expect(trigger).toHaveAttribute('tabindex', '-1');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   } finally {
     delayedScreens.resolve();
   }
@@ -165,7 +165,7 @@ test('switches screens and pages locally, ignoring superseded reads and reconcil
   const beforeReturn = requests.length;
   await screenButton(a).click();
   await ready(a);
-  await expect(status).toHaveValue('published');
+  await expect(status).toHaveAttribute('aria-label', 'Опубликован');
   await expect(statusNode).toHaveCSS('left', '27px');
   await screenButton(b).click();
   await ready(b);
@@ -189,7 +189,7 @@ test('switches screens and pages locally, ignoring superseded reads and reconcil
   expect(requests.filter(url => url.pathname === secondScreens)).toHaveLength(3);
   await pageButton(first).click();
   await ready(a);
-  await expect(status).toHaveValue('draft');
+  await expect(status).toHaveAttribute('aria-label', 'Черновик');
 
   // A real node edit on the cached, inactive screen must invalidate both models.
   const changed = await command('set-node-property', { nodeId: c.node, property: 'x', value: { type: 'number', value: 31 } });

@@ -102,7 +102,7 @@ public sealed class PreviewSessionStore : IDisposable
             !Enum.IsDefined(command.Operation) ||
             command.Operation == PreviewSessionOperation.Interact && (command.Interactions is not { Count: > 0 and <= 128 } ||
                 command.Interactions.Any(i => i is null || i.NodeId == Guid.Empty && i.Event is not ("Escape" or "OutsideClick" or "BackdropClick" or "CloseOverlay") || string.IsNullOrEmpty(i.Event) ||
-                    i.Event.Length > 32 || i.Value?.Length > 4096 || i.Role?.Length > 32 || i.TabId == Guid.Empty)) ||
+                    i.Event.Length > 32 || i.Value?.Length > 4096 || i.Role?.Length > 32 || i.PartKey?.Length > 256 || i.TabId == Guid.Empty)) ||
             command.Operation != PreviewSessionOperation.Interact && command.Interactions is { Count: > 0 } ||
             (command.Operation == PreviewSessionOperation.AdvanceRevision) != (command.Revision is not null) || command.Revision < 0 ||
             (command.Operation == PreviewSessionOperation.Presentation) != (command.Presentation is not null))
@@ -271,7 +271,15 @@ public sealed class PreviewSessionStore : IDisposable
         (first.Interactions ?? []).SequenceEqual(second.Interactions ?? []);
 
     private static long ValueBytes(PreviewSession session) =>
-        session.Values.Sum(pair => 64L + 2L * (pair.Value?.Length ?? 0));
+        session.Values.Sum(pair => 64L + 2L * (pair.Value?.Length ?? 0)) +
+        session.DisclosureStates.Sum(pair => 96L + 2L * ((pair.Value.Query?.Length ?? 0) +
+            (pair.Value.ActiveKey?.Length ?? 0) + (pair.Value.DraftValue?.Length ?? 0))) +
+        session.OverlayInstances.Where(instance => instance.ControlPopup is not null)
+            .SelectMany(instance => instance.ControlPopup!.DynamicParts)
+            .Sum(part => 96L + 2L * (part.Key.Length + part.Value.Length + part.Label.Length)) +
+        session.OverlayInstances.Where(instance => instance.ControlPopup is not null)
+            .SelectMany(instance => instance.ControlPopup!.SecondaryDynamicParts)
+            .Sum(part => 96L + 2L * (part.Key.Length + part.Value.Length + part.Label.Length));
 
     private void Sweep()
     {

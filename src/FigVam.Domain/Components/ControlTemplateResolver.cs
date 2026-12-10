@@ -6,7 +6,7 @@ namespace FigVam.Domain.Components;
 [Flags]
 public enum ControlVisualState
 {
-    Default = 0, Hover = 1, Pressed = 2, Focused = 4, Selected = 8, Disabled = 16, Invalid = 32, Indeterminate = 64, HasValue = 128
+    Default = 0, Hover = 1, Pressed = 2, Focused = 4, Selected = 8, Disabled = 16, Invalid = 32, Indeterminate = 64, HasValue = 128, Expanded = 256, Active = 512, Today = 1024, AdjacentMonth = 2048
 }
 
 public sealed record ControlTemplateVariant(ControlVisualState State, Guid VariantId);
@@ -24,7 +24,8 @@ public static class ControlTemplateResolver
 {
     private const ControlVisualState AllStates = ControlVisualState.Hover | ControlVisualState.Pressed |
         ControlVisualState.Focused | ControlVisualState.Selected | ControlVisualState.Disabled | ControlVisualState.Invalid |
-        ControlVisualState.Indeterminate | ControlVisualState.HasValue;
+        ControlVisualState.Indeterminate | ControlVisualState.HasValue | ControlVisualState.Expanded | ControlVisualState.Active |
+        ControlVisualState.Today | ControlVisualState.AdjacentMonth;
 
     public static Guid? SelectVariant(ControlTemplateAssignment assignment, ControlVisualState state)
     {

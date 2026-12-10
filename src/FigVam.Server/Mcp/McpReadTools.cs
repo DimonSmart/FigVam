@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using FigVam.Application.Documents;
 using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
+using FigVam.Domain.Layout;
 using FigVam.Domain.Tokens;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -234,6 +235,56 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
             var surface = surfaces.FirstOrDefault(s => s.ScreenId == screenId && s.InstanceId == previewSurfaceId);
             if (surface is null) return Result("PREVIEW_SURFACE_NOT_FOUND", null);
             var session = previewState.Session;
+            if (surface.ContentSource == "ControlTemplatePart" && previewSurfaceId is Guid popupSurfaceId)
+            {
+                var popup = previewState.Data.ProjectControlPopup(session, popupSurfaceId, snapshot.PartStates);
+                if (popup is null) return Result("PREVIEW_SURFACE_NOT_FOUND", null);
+                if (popup.Layout.Diagnostics.Any(d => d.Code == "INVALID_CONTROL_TEMPLATE"))
+                    return Result("INVALID_CONTROL_TEMPLATE", new { diagnostics = popup.Layout.Diagnostics });
+
+                var nodeIds = popup.Nodes.Select(node => node.Id).ToHashSet();
+                var boxes = new List<LayoutBox>();
+                if (popup.Layout.Boxes.FirstOrDefault(box => !nodeIds.Contains(box.ObjectId)) is { } screenBox)
+                    boxes.Add(screenBox with { ObjectId = screenId });
+                boxes.AddRange(popup.Layout.Boxes.Where(box => nodeIds.Contains(box.ObjectId)));
+                var page = boxes.Skip(offset).Take(limit).ToArray();
+                var byId = popup.Nodes.ToDictionary(node => node.Id);
+                var parents = popup.Nodes.SelectMany(parent => parent.ChildIds.Select(child => (child, parent.Id)))
+                    .ToDictionary(pair => pair.child, pair => pair.Id);
+                var renderNodes = page.Where(box => byId.ContainsKey(box.ObjectId)).Select(box =>
+                {
+                    var node = byId[box.ObjectId];
+                    return new StructureItem(node.Id, "node", Kind: node.Kind, Properties: node.Properties,
+                        ChildCount: node.ChildIds.Count, Name: node.Name,
+                        ParentId: parents.TryGetValue(node.Id, out var parentId) ? parentId : screenId,
+                        CanContainChildren: node.ChildIds.Count > 0, TemplateVisual: node.TemplateVisual ? true : null,
+                        ControlTemplate: node.ControlTemplate, NumericPart: node.NumericPart,
+                        NumericTemplateOwner: node.NumericTemplateOwner ? true : null, ButtonState: node.ButtonState,
+                        ButtonUsesNativeState: node.ButtonUsesNativeState, TogglePart: node.TogglePart,
+                        TextInputPart: node.TextInputPart, RangePart: node.RangePart,
+                        DisclosurePart: node.DisclosurePart, DisclosureVisualPart: node.DisclosureVisualPart,
+                        DisclosureOwner: node.DisclosureOwner);
+                }).ToArray();
+                var popupLayoutResponse = new ScreenLayoutResponse(Grant.DocumentId, previewState.Revision, screenId,
+                    page, popup.Layout.Diagnostics, offset, limit, boxes.Count, RenderNodes: renderNodes);
+                var popupResponse = JsonSerializer.SerializeToNode(popupLayoutResponse, ResponseOptions)!.AsObject();
+                popupResponse["theme"] = session.Selection.Theme.ToString();
+                popupResponse["previewSessionId"] = JsonValue.Create(snapshot.SessionId);
+                popupResponse["previewSessionVersion"] = JsonValue.Create(snapshot.Version);
+                popupResponse["previewSurfaceId"] = JsonValue.Create(popupSurfaceId);
+                popupResponse["previewSurfaceBounds"] = JsonSerializer.SerializeToNode(surface.Bounds, ResponseOptions);
+                popupResponse["overlaySurfaces"] = JsonSerializer.SerializeToNode(surfaces, ResponseOptions);
+                popupResponse["overlayInstances"] = JsonSerializer.SerializeToNode(session.OverlayInstances, ResponseOptions);
+                popupResponse["interactiveScreenIds"] = JsonSerializer.SerializeToNode(session.InteractiveScreenIds, ResponseOptions);
+                popupResponse["contentSource"] = JsonValue.Create("ControlTemplatePart");
+                popupResponse["ownerNodeId"] = JsonValue.Create(popup.OwnerNodeId);
+                popupResponse["popupRole"] = JsonValue.Create(surface.PopupRole);
+                popupResponse["dynamicRole"] = JsonValue.Create(surface.DynamicRole);
+                popupResponse["dynamicParts"] = JsonSerializer.SerializeToNode(surface.DynamicParts, ResponseOptions);
+                popupResponse["secondaryDynamicRole"] = JsonValue.Create(surface.SecondaryDynamicRole);
+                popupResponse["secondaryDynamicParts"] = JsonSerializer.SerializeToNode(surface.SecondaryDynamicParts, ResponseOptions);
+                return Result("OK", popupResponse);
+            }
             var variantId = surface.InstanceId is null ? session.Selection.VariantId : null;
             var sessionTabSelections = session.TabSelections().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
             var sessionNumericValues = session.NumericValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
@@ -250,7 +301,8 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
                     NumericValues = sessionNumericValues,
                     ToggleValues = sessionToggleValues,
                     TextValues = sessionTextValues,
-                    SemanticPartStates = partStatesForSurface
+                    SemanticPartStates = partStatesForSurface,
+                    PreviewSession = session
                 }, Actor, ct);
             if (layout.StateDiagnostic is { } stateDiagnostic) return StateError(stateDiagnostic);
             if (layout.Response is null) return Result(layout.Code, null);

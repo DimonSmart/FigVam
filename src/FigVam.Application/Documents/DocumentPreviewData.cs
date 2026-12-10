@@ -3,6 +3,8 @@ using System.Text.Json;
 using FigVam.Application.Connectors;
 using FigVam.Domain.Documents;
 using FigVam.Domain.Components;
+using FigVam.Domain.Layout;
+using FigVam.Domain.Preview;
 
 namespace FigVam.Application.Documents;
 
@@ -13,6 +15,10 @@ public sealed record PreviewDatasetState(Guid DatasetId, PreviewDataStatus Statu
 public sealed record PreviewDataResult(string Code, PreviewDatasetState? State = null);
 public sealed record PreviewBindingResult(string Code, NodeDataResult? Evaluation = null);
 public sealed record PreviewRepeaterResult(string Code, NodeRepeaterResult? Evaluation = null);
+
+
+public sealed record ControlPopupLayoutProjection(Guid SurfaceId, Guid OwnerNodeId, Guid ContentRootNodeId,
+    OverlaySurfaceLayout Surface, LayoutResult Layout, IReadOnlyList<NodeStructure> Nodes);
 
 // A server-side, ephemeral capability. Payloads never enter Preview history or document state.
 public sealed class DocumentPreviewData
@@ -49,6 +55,11 @@ public sealed class DocumentPreviewData
         session.OverlayInstances.Any(o => o.Configuration?.PlacementMode == FigVam.Domain.Preview.OverlayPlacementMode.Anchor)
             ? session.WithoutOverlayInstances(ProjectSurfaces(session).MissingAnchorInstances)
             : session;
+
+
+    public ControlPopupLayoutProjection? ProjectControlPopup(PreviewSession session, Guid surfaceId,
+        IReadOnlyList<ControlPartStateOverride>? partStates = null)
+        => ControlPopupLayoutCalculator.Calculate(document, profile, session, surfaceId, partStates);
 
     internal PreviewRuntimeProjection ProjectRuntime(FigVam.Domain.Preview.PreviewSession session,
         IReadOnlyList<ControlPartStateOverride>? partStates = null)

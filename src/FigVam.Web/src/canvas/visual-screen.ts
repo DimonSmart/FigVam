@@ -79,7 +79,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   let pendingModalFocus=false;
   let suppressScenarioFocus=false;
   const pendingVisual=new Map<string,number>();
-  const visualKey=(id:string,role:string,tabId?:string|null)=>`${id}:${role}:${tabId??''}`;
+  const visualKey=(id:string,role:string,tabId?:string|null,partKey?:string|null)=>JSON.stringify([id,role,tabId??null,partKey??null]);
   const controlPartStates=new Map<string,number>(),numericDrafts=new Map<string,string>();
   const numericOwners=new Set<string>(),numericEditorStates=new Map<string,string>();
   const guid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -236,7 +236,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   const visualProperties = new Set(['visible', 'opacity', 'text', 'textColor', 'textAlignment', 'fontSize', 'fontFamily', 'fontFallback', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wrap', 'enabled', 'placeholder', 'value', 'multiline', 'inputType', 'backgroundColor', 'borderColor', 'borderWidth', 'cornerRadius', 'shadow', 'altText', 'fit', 'overflow', 'scrollbarVisibility', 'rotation', 'transformScale', 'iconName', 'strokeColor', 'strokeWidth', 'lineDirection', 'startArrow', 'endArrow', 'borderPattern', 'imageClip', 'linearGradient', 'radiusTopLeft', 'radiusTopRight', 'radiusBottomRight', 'radiusBottomLeft',
     'checked', 'allowIndeterminate', 'indeterminate', 'group', 'options', 'allowEmpty', 'allowCustom', 'minimum', 'maximum', 'step',
     'orientation', 'trackColor', 'activeColor', 'invalid', 'designState', 'hoverBackgroundColor', 'pressedBackgroundColor',
-    'invalidBorderColor', 'showAlpha']);
+    'invalidBorderColor', 'showAlpha', 'minimumDate', 'maximumDate', 'weekStartsOn', 'minimumTime', 'maximumTime', 'minuteStep', 'hourCycle', 'swatches']);
 
   function projected(model:DrawingModel):DrawingModel {
     if (!context || !model) return model;
@@ -570,7 +570,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   function renderActive() {
     if (!context) return;
     if (isPreview) {
-      if (previewTransition) return;
+      // A queued interaction will render its confirmed session when it settles.
+      // Avoid issuing layout reads for versions already being superseded.
+      if (previewTransition || sessionController.pending && preview.host.hasChildNodes()) return;
       const size = sizePreview();
       const selection = playback?.selection;
       const parameters:LayoutParameters = { previewWidth: size.width, previewHeight: size.height, theme: activeTheme };
@@ -584,7 +586,6 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const theme = activeTheme;
     const presentations = previewMode ? playback?.surfaces ?? [] : [];
     const interactive = (index:number) => presentations[index]?.interactive ?? index===screens.length-1;
-    const stackKey = JSON.stringify(presentations.map(s=>s.instanceId));
     const key = JSON.stringify([screens, presentations, parameters, variantId, theme, playback?.values, tabParameters(previewMode), numericParameters(previewMode), previewMode?screens.map((screen,index)=>splitParameters(screen,index===0?variantId:null)):null]);
     if (view.key === key) return;
     cancelView(view);
@@ -593,9 +594,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(previewMode)previewLayoutRequest=signal;
     const drawingContext = context;
     const drawingPreviewLifetime = previewLifetime;
+    const drawingSessionVersion = sessionController.confirmed?.version;
     const current = () => !signal.aborted && context === drawingContext && isPreview === previewMode;
-    const acceptsInteraction = () => isPreview === previewMode && (previewMode
-      ? previewLifetime === drawingPreviewLifetime && (presentations.length ? stackKey===JSON.stringify(playback?.surfaces.map(s=>s.instanceId)??[]) : screens.at(-1) === (playback?.overlays.at(-1) ?? playback?.selection.screenId ?? context?.screen.id))
+    const acceptsSurfaceInteraction = (index:number) => isPreview === previewMode && (previewMode
+      ? previewLifetime === drawingPreviewLifetime && (playback?.surfaces.length
+        ? playback.surfaces.some(s=>s.instanceId===(presentations[index]?.instanceId??null) && s.screenId===screens[index] && s.interactive)
+        : index===screens.length-1 && screens[index]===(playback?.overlays.at(-1) ?? playback?.selection.screenId ?? context?.screen.id))
       : context === drawingContext);
     view.feedback.patch({ ...(!view.host.hasChildNodes() ? {status:'Загрузка экрана…'} : {}),canRetry:false });
     try {
@@ -604,7 +608,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         const variant = index === 0 ? variantId : null;
         const ratioParameters = previewMode ? splitParameters(screen, variant) : {};
         const presentation = presentations[index];
-        const query = { ...parameters, ...(presentation&&index>0?{previewWidth:presentation.bounds.width,previewHeight:presentation.bounds.height}:{}), ...(variant ? { variantId: variant } : {}), ...ratioParameters,
+        const query = { ...parameters, ...(presentation&&index>0?{previewWidth:presentation.bounds.width,previewHeight:presentation.bounds.height}:{}),
+          ...(presentation?.contentSource==='ControlTemplatePart'&&presentation.instanceId?{previewSurfaceId:presentation.instanceId}:{}), ...(variant ? { variantId: variant } : {}), ...ratioParameters,
           ...tabParameters(previewMode), ...numericParameters(previewMode) };
         const cacheKey = JSON.stringify([previewMode, query]);
         const key = JSON.stringify([screen, cacheKey]);
@@ -612,6 +617,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         const read=reads.get(key);if(!read)throw new Error('Missing screen read');return read;
       }));
       if (!current()) return;
+      // A newer command may have arrived while these layouts were being read.
+      // Never publish an older drawing over the current interactive surface.
+      if(previewMode&&view.host.hasChildNodes()&&
+        (sessionController.pending||sessionController.confirmed?.version!==drawingSessionVersion)){
+        view.key=null;return;
+      }
       if(previewMode){
         const interactiveModels=models.filter((_,index)=>interactive(index));
         activePreviewNodes=interactiveModels.flatMap(model=>model.orderedNodes);
@@ -625,6 +636,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           if (node.togglePart?.enabled) parts.add(node.togglePart.stateKey);
           if (node.textInputPart?.enabled) parts.add(node.textInputPart.stateKey);
           if (node.rangePart?.enabled && node.rangePart.kind==='Slider') parts.add(node.rangePart.stateKey);
+          if (node.disclosurePart?.enabled) parts.add(node.disclosurePart.stateKey);
           if (node.kind === 'Button' && node.buttonState !== undefined && !(node.buttonState & 16)) parts.add(node.id);
           if (node.tabHeader?.enabled) headers.add(node.id);
         }
@@ -634,6 +646,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const diagnostics = new Set<string>(), content = document.createDocumentFragment();
       let shown = false;
       for (const [index, model] of models.entries()) {
+        const acceptsInteraction=()=>acceptsSurfaceInteraction(index);
         const presentation=presentations[index];
         const { screen, boxes } = model;
         for (const item of model.diagnostics) {
@@ -647,7 +660,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           numericDrafts.size === 0 && model.nodes.size <= 1000;
         const renderDiagnostics: string[] = [];
         const options: RenderOptions = {
-          preview: previewMode, trigger: (id, event) => { if(acceptsInteraction()) trigger(id,event,undefined,undefined,presentation?.instanceId??emptyOverlayTarget); },
+          preview: previewMode, trigger: (id, event, role, value, partKey) => {
+            if(acceptsInteraction()) trigger(id,event,role,value,presentation?.instanceId??emptyOverlayTarget,partKey);
+          },
           triggerNumeric:(id,event,role,value)=>{if(acceptsInteraction())trigger(id,event,role,value,presentation?.instanceId??emptyOverlayTarget);},
           getDemo: previewMode ? displayDemo : undefined,
           setDemo: (id, value) => { if (acceptsInteraction()) setDraft(id, value); },
@@ -677,7 +692,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
             const toggle=model.orderedNodes.find(n=>n.togglePart?.stateKey===id)?.togglePart;
             const editor=model.orderedNodes.find(n=>n.textInputPart?.stateKey===id)?.textInputPart;
             const range=model.orderedNodes.find(n=>n.rangePart?.stateKey===id)?.rangePart;
-            if((previous&7)!==(state&7))setVisualState(part?.controlId??toggle?.controlId??editor?.controlId??range?.controlId??id,part?.role??editor?.role??(range?'SliderSurface':'ClickSurface'),state);
+            const disclosure=model.orderedNodes.find(n=>n.disclosurePart?.stateKey===id)?.disclosurePart;
+            if((previous&7)!==(state&7))setVisualState(part?.controlId??toggle?.controlId??editor?.controlId??range?.controlId??disclosure?.controlId??id,
+              part?.role??editor?.role??disclosure?.role??(range?'SliderSurface':'ClickSurface'),state,undefined,disclosure?.key??undefined);
             renderActive();},
           setTab:(id,tab)=>{
             if(!acceptsInteraction())return;
@@ -724,29 +741,33 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       }
       const focus = view.host.contains(document.activeElement) ? document.activeElement : null;
       const focusedNode = focus?.closest<HTMLElement>('[data-visual-node]')?.dataset.visualNode;
+      const focusedSurface=focus?.closest<HTMLElement>('.preview-screen');
       const focusedScrollHost = focus instanceof HTMLElement && focus.hasAttribute('data-scroll-container');
       const focusedSplitter = focus instanceof HTMLElement && focus.hasAttribute('data-splitter');
       const selection = inputControl(focus) ? [focus.selectionStart, focus.selectionEnd, focus.selectionDirection] as const : null;
       if (!previewMode && view.host.hasChildNodes()) reconcileScreen(view.host, content);
       else if (previewMode) {
-        // Reuse screen roots when only size, theme, or revision changes.
-        // Replacing them can detach a focused input or an in-flight screenshot.
-        const previous = [...view.host.children];
-        const next = [...content.children];
-        const sameStack = previous.length === next.length && previous.every((root, index) =>
-          root instanceof HTMLElement && next[index] instanceof HTMLElement &&
-          root.dataset.previewScreen === next[index].dataset.previewScreen && root.dataset.previewInstance === next[index].dataset.previewInstance);
-        if (sameStack) {
-          for (let index = 0; index < previous.length; index++) {
-            const root = previous[index], fresh = next[index];
-            if (!(root instanceof HTMLElement) || !(fresh instanceof HTMLElement)) continue;
-            root.style.cssText = fresh.style.cssText;
-            root.dataset.overlayModal = fresh.dataset.overlayModal ?? 'false';
-            root.inert = fresh.inert;
-            root.setAttribute('data-revision', fresh.getAttribute('data-revision') ?? '');
-            reconcileScreen(root, fresh);
+        // Reconcile surviving surfaces even when a popup opens or closes. The base
+        // surface must retain its DOM identity (including pointer and focus targets).
+        const previous=[...view.host.children].filter((el):el is HTMLElement=>el instanceof HTMLElement);
+        const next=[...content.children].filter((el):el is HTMLElement=>el instanceof HTMLElement);
+        const surfaceKey=(el:HTMLElement)=>JSON.stringify([el.dataset.previewScreen,el.dataset.previewInstance]);
+        const existing=new Map(previous.map(el=>[surfaceKey(el),el]));
+        const wanted=new Set(next.map(surfaceKey));
+        for(const root of previous)if(!wanted.has(surfaceKey(root)))root.remove();
+        for(const [index,fresh] of next.entries()){
+          const root=existing.get(surfaceKey(fresh))??fresh;
+          if(root!==fresh){
+            root.style.cssText=fresh.style.cssText;
+            root.inert=fresh.inert;
+            for(const attribute of [...root.attributes])if(attribute.name!=='style'&&!fresh.hasAttribute(attribute.name))root.removeAttribute(attribute.name);
+            for(const attribute of fresh.attributes)if(attribute.name!=='style'&&root.getAttribute(attribute.name)!==attribute.value)root.setAttribute(attribute.name,attribute.value);
+            reconcileScreen(root,fresh);
           }
-        } else view.host.replaceChildren(content);
+          const position=view.host.children[index]??null;
+          if(position!==root)view.host.insertBefore(root,position);
+        }
+        view.host.dataset.previewSessionVersion=String(drawingSessionVersion??0);
       } else view.host.replaceChildren(content);
       initializeScrollContainers(view.host);
       view.feedback.patch({diagnostics:[...diagnostics],status:shown ? '' : 'Геометрию экрана не удалось рассчитать.'});
@@ -758,7 +779,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         syncSelection();
       }
       if (focusedNode && !(focus instanceof HTMLElement && (focus.getAttribute('role')==='tab'||focus.hasAttribute('data-control-part')) && focus.isConnected)) {
-        const control = view.host.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(focusedNode)}"] > ${focusedSplitter ? '.visual-splitter' : focusedScrollHost ? '.visual-children[data-scroll-container]' : '.visual-surface'}`);
+        const focusRoot=focusedSurface&&view.host.contains(focusedSurface)?focusedSurface:view.host;
+        const selector=`[data-visual-node="${CSS.escape(focusedNode)}"] > ${focusedSplitter ? '.visual-splitter' : focusedScrollHost ? '.visual-children[data-scroll-container]' : '.visual-surface'}`;
+        const control=focus instanceof HTMLElement&&focus.isConnected&&focus.matches(selector)?focus:focusRoot.querySelector<HTMLElement>(selector);
         if (control && !control.closest('[inert]') && !(('disabled' in control)&&control.disabled)) {
           if (document.activeElement !== control) control.focus({ preventScroll: true });
           if (selection && selection[0] !== null && selection[1] !== null && inputControl(control) && control.selectionStart !== null) control.setSelectionRange(selection[0],selection[1],selection[2]??undefined);
@@ -912,27 +935,28 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
 
   function reconcileVisualStates(result:ConfirmedPreviewSession) {
-    const confirmed=new Map(result.partStates.map(p=>[visualKey(p.nodeId,p.role??'ClickSurface',p.tabId),
+    const confirmed=new Map(result.partStates.map(p=>[visualKey(p.nodeId,p.role??'ClickSurface',p.tabId,p.partKey),
       (p.state.includes('Hover')?1:0)|(p.state.includes('Pressed')?2:0)|(p.state.includes('Focused')?4:0)]));
     for(const node of activePreviewNodes) {
-      const part=node.numericPart,header=node.tabHeader,toggle=node.togglePart,editor=node.textInputPart,range=node.rangePart?.kind==='Slider'?node.rangePart:undefined;
-      if(!part&&!header&&!toggle&&!editor&&!range&&node.kind!=='Button')continue;
-      const owner=part?.controlId??header?.controlId??toggle?.controlId??editor?.controlId??range?.controlId??node.id;
-      const key=visualKey(owner,part?.role??editor?.role??(header?'Header':range?'SliderSurface':'ClickSurface'),header?.tabId);
+      const part=node.numericPart,header=node.tabHeader,toggle=node.togglePart,editor=node.textInputPart,range=node.rangePart?.kind==='Slider'?node.rangePart:undefined,
+        disclosure=node.disclosurePart;
+      if(!part&&!header&&!toggle&&!editor&&!range&&!disclosure&&node.kind!=='Button')continue;
+      const owner=part?.controlId??header?.controlId??toggle?.controlId??editor?.controlId??range?.controlId??disclosure?.controlId??node.id;
+      const key=visualKey(owner,part?.role??editor?.role??disclosure?.role??(header?'Header':range?'SliderSurface':'ClickSurface'),header?.tabId,disclosure?.key);
       if(pendingVisual.has(key))continue;
       const target=header?headerStates:controlPartStates;
-      const id=part?.stateKey??toggle?.stateKey??editor?.stateKey??range?.stateKey??node.id;
+      const id=part?.stateKey??toggle?.stateKey??editor?.stateKey??range?.stateKey??disclosure?.stateKey??node.id;
       const flags=(confirmed.get(key)??0)|((target.get(id)??0)&32);
       if(flags)target.set(id,flags);else target.delete(id);
     }
   }
 
-  function setVisualState(nodeId:string,role:string,flags:number,tabId?:string) {
+  function setVisualState(nodeId:string,role:string,flags:number,tabId?:string,partKey?:string) {
     const value=[...(flags&1?['Hover']:[]),...(flags&2?['Pressed']:[]),...(flags&4?['Focused']:[])].join(', ')||'Default';
-    const key=visualKey(nodeId,role,tabId);
+    const key=visualKey(nodeId,role,tabId,partKey);
     const sequence=++draftEpoch;
     pendingVisual.set(key,sequence);
-    void executePreview(0,{nodeId,role,tabId,event:'SetState',value,hasValue:true}).finally(()=>{
+    void executePreview(0,{nodeId,role,tabId,partKey,event:'SetState',value,hasValue:true}).finally(()=>{
       if(pendingVisual.get(key)!==sequence)return;
       pendingVisual.delete(key);
       const confirmed=sessionController.confirmed;
@@ -940,12 +964,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     });
   }
 
-  function trigger(nodeId:string,event:number,role?:string,value?:number,surfaceId?:string|null) {
-    const name=({0:'Click',1:'Change',2:'ScenarioHover',3:'Leave',4:'Submit',5:'Focus',6:'ContextMenu'} as Record<number,string>)[event];
+  function trigger(nodeId:string,event:number,role?:string,value?:string|number|null,surfaceId?:string|null,partKey?:string) {
+    const name=({0:'Click',1:'Change',2:'ScenarioHover',3:'Leave',4:'Submit',5:'Focus',6:'ContextMenu',7:'KeyDown'} as Record<number,string>)[event];
     if(!name)return;
-    const hasValue=(event===1||event===4)&&(value!==undefined||inputValues.has(nodeId));
+    const hasValue=(event===1||event===4||event===7)&&(value!==undefined||inputValues.has(nodeId));
     const raw=value??inputValues.get(nodeId);
-    void executePreview(0,{nodeId,event:name,role,targetSurfaceId:surfaceId??emptyOverlayTarget,hasValue,...(hasValue?{value:raw==null?null:String(raw)}:{})});
+    void executePreview(0,{nodeId,event:name,role,partKey,targetSurfaceId:surfaceId??emptyOverlayTarget,hasValue,...(hasValue?{value:raw==null?null:String(raw)}:{})});
   }
 
   function openPreview() {
@@ -1014,6 +1038,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(surface?.dataset.previewInstance===top.id)return;
     const owner=target?.closest<HTMLElement>('[data-control-owner]')?.dataset.controlOwner;
     const visual=target?.closest<HTMLElement>('[data-visual-node]')?.dataset.visualNode;
+    // Disclosure Click already routes dismissal and pass-through in the shared engine.
+    // Keep its functional role instead of reducing ClearButton/Trigger to an anonymous click.
+    if(target?.closest('[data-control-kind]')&&
+       playback.surfaces.find(s=>s.instanceId===top.id)?.contentSource==='ControlTemplatePart')return;
     const candidate=owner??visual;
     const targetNodeId=candidate&&activePreviewNodes.some(node=>node.id===candidate)?candidate:emptyOverlayTarget;
     const targetSurfaceId=surface?(surface.dataset.previewInstance||emptyOverlayTarget):undefined;
@@ -1063,6 +1091,11 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
   function scenarioFocus(event:FocusEvent){
     if(!isPreview||suppressScenarioFocus)return;
+    const combo=event.target instanceof Element?event.target.closest<HTMLElement>('[data-control-kind="ComboBox"][data-control-role="InputEditor"]'):null;
+    if(combo?.dataset.controlOwner&&event.target instanceof HTMLInputElement&&event.target.getAttribute('aria-expanded')!=='true'&&
+       event.relatedTarget instanceof Element&& !combo.contains(event.relatedTarget)){
+      trigger(combo.dataset.controlOwner,5,'InputEditor',undefined,scenarioSurfaceId(event.target));return;
+    }
     const id=scenarioNode(event.target,5);
     if(id&&id!==scenarioNode(event.relatedTarget,5))trigger(id,5,undefined,undefined,scenarioSurfaceId(event.target));
   }

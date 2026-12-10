@@ -11,7 +11,23 @@ export type ControlTemplateConfiguration = import('../api/schema.generated').com
 export interface TogglePart {controlId:string;kind:string;text:string;group:string;checked:boolean;indeterminate:boolean;allowIndeterminate:boolean;enabled:boolean;invalid:boolean;stateKey:string;state:number;native:boolean}
 export interface TextInputPart {controlId:string;role:string;value:string;placeholder:string;hasValue:boolean;enabled:boolean;invalid:boolean;multiline:boolean;isPassword:boolean;stateKey:string;state:number;native:boolean}
 export interface RangePart {controlId:string;kind:string;value:number;minimum:number;maximum:number;step:number;normalizedValue:number;orientation:string;enabled:boolean;invalid:boolean;indeterminate:boolean;stateKey:string;state:number;native:boolean;referenceId?:string;thumbId?:string}
-export interface CanvasNode { rangePart?:RangePart;textInputPart?:TextInputPart;togglePart?:TogglePart;buttonState?:number;buttonUsesNativeState?:boolean;numericPart?:NumericPart;numericTemplateOwner?:boolean;controlTemplate?:ControlTemplateConfiguration; tabHeader?:TabHeader;tabControl?:CanvasTabs;templateVisual?:boolean;tabHeaderPanel?:boolean; id: string; parentId: string; kind: string; name?: string; childCount?:number; canContainChildren?:boolean; properties: NodeProperties }
+export interface DisclosureOption { id: string; label: string }
+export interface DisclosureOwner {
+  controlId: string; kind: string; value: string; displayValue: string; placeholder: string;
+  hasValue: boolean; enabled: boolean; invalid: boolean; expanded: boolean; query: string | null; activeKey: string | null;
+  allowEmpty: boolean; allowCustom: boolean; minimumDate: string; maximumDate: string; weekStartsOn: string;
+  month: number; year: number; today: string; selectedDate: string; activeDate: string;
+  minimumTime: string; maximumTime: string; minuteStep: number; hourCycle: string; hour: number; minute: number;
+  draftTime: string; showAlpha: boolean; draftColor: string; hue: number; alpha: number;
+  options: DisclosureOption[]; swatches: string[];
+}
+export interface DisclosurePart {
+  controlId: string; kind: string; role: string; key: string | null; value: string; label: string;
+  enabled: boolean; selected: boolean; active: boolean; invalid: boolean; state: string; stateKey: string; native?: boolean;
+}
+export interface DisclosureVisualPart { controlId: string; kind: string; role: string; stateKey: string }
+
+export interface CanvasNode { disclosureOwner?:DisclosureOwner|null;disclosurePart?:DisclosurePart|null;disclosureVisualPart?:DisclosureVisualPart|null;rangePart?:RangePart;textInputPart?:TextInputPart;togglePart?:TogglePart;buttonState?:number;buttonUsesNativeState?:boolean;numericPart?:NumericPart;numericTemplateOwner?:boolean;controlTemplate?:ControlTemplateConfiguration; tabHeader?:TabHeader;tabControl?:CanvasTabs;templateVisual?:boolean;tabHeaderPanel?:boolean; id: string; parentId: string; kind: string; name?: string; childCount?:number; canContainChildren?:boolean; properties: NodeProperties }
 export interface CanvasKind { properties: PropertyDefinitions; semanticRole: string; canContainChildren: boolean; previewEvents: number[] }
 export interface CanvasModel {
   screen: string; revision: number; theme?: Theme; nodes: ReadonlyMap<string, CanvasNode>; orderedNodes: CanvasNode[];

@@ -1,0 +1,320 @@
+using System.Collections.Immutable;
+using FigVam.Domain.Documents;
+
+namespace FigVam.Domain.Components;
+
+// The standard templates are ordinary editable component definitions. Their
+// dynamic role nodes are authored once and expanded into runtime occurrences.
+public static class DefaultDisclosureTemplate
+{
+    public sealed record Result(ComponentDefinition Definition, IReadOnlyList<NodeStructure> Nodes,
+        ControlTemplateConfiguration Configuration);
+
+    private sealed record RoleNode(string Role, string Kind, Guid Id, Guid Parent, string Text = "");
+
+    public static Result Create(Guid componentId, NodeStructure owner, INodeProfile profile)
+    {
+        if (!ControlTemplateContracts.IsDisclosure(owner.Kind))
+            throw new InvalidOperationException("Unsupported disclosure control.");
+
+        Guid Id(string name) => DefaultNumericTemplate.StableId(componentId, "disclosure:" + name);
+        var root = Id("root");
+        var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == owner.Kind);
+        var occurrence = DisclosureControlPartOccurrence.Create(owner, profile, null);
+        var context = occurrence.Context();
+        var parameters = context.Select(p =>
+        {
+            var enumValues = p.Key switch
+            {
+                "WeekStartsOn" => new[] { "Monday", "Sunday" },
+                "HourCycle" => new[] { "24", "12" },
+                _ => null
+            };
+            return new ComponentParameter(Id("parameter:" + p.Key), p.Key,
+                contract.Context[p.Key], p.Value, EnumValues: enumValues);
+        }).ToList();
+
+        var supportedStates = new[]
+        {
+            ControlVisualState.Default, ControlVisualState.Hover, ControlVisualState.Pressed,
+            ControlVisualState.Focused, ControlVisualState.Disabled, ControlVisualState.Invalid,
+            ControlVisualState.Selected, ControlVisualState.Expanded, ControlVisualState.Active,
+            ControlVisualState.Today, ControlVisualState.AdjacentMonth
+        }.Where(state => (state & ~contract.States) == 0).Distinct().ToArray();
+        var stateParameter = Id("parameter:state");
+        parameters.Add(new(stateParameter, "Visual state", ComponentParameterType.Enum,
+            new ComponentEnum("Default"), EnumValues: supportedStates.Select(s => s.ToString()).ToArray()));
+        var variants = supportedStates.Select(state => new ComponentVariant(Id("variant:" + state), state.ToString(),
+            state switch
+            {
+                ControlVisualState.Default => ComponentVariantKind.Default,
+                ControlVisualState.Hover => ComponentVariantKind.Hover,
+                ControlVisualState.Disabled => ComponentVariantKind.Disabled,
+                _ => ComponentVariantKind.Custom
+            }, null, new Dictionary<Guid, ComponentValue>
+            {
+                [stateParameter] = new ComponentEnum(state.ToString())
+            })).ToArray();
+
+        var roles = new Dictionary<Guid, string>();
+        var nodes = new List<NodeStructure>();
+        var roleNodes = new List<RoleNode>();
+        var rootChildren = new List<Guid>();
+
+        void AddRole(string role, string kind, Guid parent, string text = "")
+        {
+            var id = Id("role:" + role);
+            roleNodes.Add(new(role, kind, id, parent, text));
+            roles.Add(id, role);
+            if (parent == root) rootChildren.Add(id);
+        }
+
+        // Every role is represented by an ordinary FigVam node. Repeated roles
+        // are runtime-expanded from this single authored node.
+        switch (owner.Kind)
+        {
+            case "Select":
+                AddRole("Trigger", "Button", root);
+                AddRole("Value", "Text", Id("role:Trigger"), occurrence.DisplayValue);
+                AddRole("Placeholder", "Text", Id("role:Trigger"), occurrence.Placeholder);
+                AddRole("Chevron", "Text", Id("role:Trigger"), "▾");
+                AddRole("ClearButton", "Button", root, "×");
+                AddRole("Popup", "Frame", root);
+                AddRole("OptionItem", "Button", Id("role:Popup"), "Option");
+                AddRole("EmptyState", "Text", Id("role:Popup"), "No options");
+                break;
+            case "ComboBox":
+                AddRole("InputEditor", "TextInput", root);
+                AddRole("ClearButton", "Button", root, "×");
+                AddRole("Popup", "Frame", root);
+                AddRole("OptionItem", "Button", Id("role:Popup"), "Option");
+                AddRole("NoResults", "Text", Id("role:Popup"), "No results");
+                break;
+            case "DatePicker":
+                AddRole("InputEditor", "TextInput", root);
+                AddRole("ClearButton", "Button", root, "×");
+                AddRole("CalendarPopup", "Frame", root);
+                AddRole("CalendarHeader", "Frame", Id("role:CalendarPopup"));
+                AddRole("CalendarWeekdays", "Frame", Id("role:CalendarPopup"));
+                AddRole("CalendarGrid", "Frame", Id("role:CalendarPopup"));
+                AddRole("CalendarFooter", "Frame", Id("role:CalendarPopup"));
+                AddRole("PreviousMonth", "Button", Id("role:CalendarHeader"), "‹");
+                AddRole("MonthLabel", "Text", Id("role:CalendarHeader"), "Month");
+                AddRole("NextMonth", "Button", Id("role:CalendarHeader"), "›");
+                AddRole("WeekdayHeader", "Text", Id("role:CalendarWeekdays"), "Mon");
+                AddRole("CalendarDay", "Button", Id("role:CalendarGrid"), "1");
+                AddRole("TodayAction", "Button", Id("role:CalendarFooter"), "Today");
+                break;
+            case "TimePicker":
+                AddRole("InputEditor", "TextInput", root);
+                AddRole("ClearButton", "Button", root, "×");
+                AddRole("Popup", "Frame", root);
+                AddRole("TimeColumns", "Frame", Id("role:Popup"));
+                AddRole("HourColumn", "Frame", Id("role:TimeColumns"));
+                AddRole("MinuteColumn", "Frame", Id("role:TimeColumns"));
+                AddRole("HourLabel", "Text", Id("role:HourColumn"), "Hour");
+                AddRole("MinuteLabel", "Text", Id("role:MinuteColumn"), "Minute");
+                AddRole("HourOption", "Button", Id("role:HourColumn"), "00");
+                AddRole("MinuteOption", "Button", Id("role:MinuteColumn"), "00");
+                AddRole("TimeOption", "Button", Id("role:MinuteColumn"), "00:00");
+                break;
+            case "ColorPicker":
+                AddRole("Trigger", "Button", root, occurrence.DisplayValue);
+                AddRole("Popup", "Frame", root);
+                AddRole("ColorField", "Ellipse", Id("role:Popup"));
+                AddRole("HueSlider", "Slider", Id("role:Popup"));
+                AddRole("AlphaSlider", "Slider", Id("role:Popup"));
+                AddRole("HexEditor", "TextInput", Id("role:Popup"));
+                AddRole("ColorSwatches", "Frame", Id("role:Popup"));
+                AddRole("PresetSwatch", "Button", Id("role:ColorSwatches"), "#2F57BFFF");
+                AddRole("PreviewSwatch", "Ellipse", Id("role:Popup"));
+                AddRole("Apply", "Button", Id("role:Popup"), "Apply");
+                AddRole("Cancel", "Button", Id("role:Popup"), "Cancel");
+                break;
+        }
+
+        ImmutableSortedDictionary<string, NodePropertyValue> Props(string kind,
+            params (string Name, NodePropertyValue Value)[] extra)
+        {
+            var values = profile.Kinds.Single(k => k.Kind == kind).Properties
+                .Where(p => p.Value.DefaultValue is not null)
+                .ToImmutableSortedDictionary(p => p.Key, p => p.Value.DefaultValue!, StringComparer.Ordinal);
+            return values.SetItems(extra.ToDictionary(item => item.Name, item => item.Value, StringComparer.Ordinal));
+        }
+
+        var childrenByParent = roleNodes.GroupBy(n => n.Parent)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<Guid>)g.Select(n => n.Id).ToArray());
+        var rootProps = Props("Frame",
+            ("layout", new NodeEnumValue("Horizontal")),
+            ("widthMode", new NodeEnumValue("Fill")),
+            ("heightMode", new NodeEnumValue("Fill")),
+            ("gap", new NodeNumberValue(4)));
+        nodes.Add(new(root, "Frame", childrenByParent.GetValueOrDefault(root) ?? [])
+        {
+            Name = owner.Kind + " template",
+            Properties = rootProps
+        });
+
+        foreach (var role in roleNodes)
+        {
+            var properties = Props(role.Kind);
+            if (role.Kind == "Button")
+                properties = properties.SetItem("text", new NodeStringValue(role.Text))
+                    .SetItem("widthMode", new NodeEnumValue(role.Role is "Trigger" or "HourOption" or "MinuteOption" ? "Fill" : role.Role == "ClearButton" ? "Fixed" : "Content"))
+                    .SetItem("heightMode", new NodeEnumValue(role.Role is "Trigger" or "ClearButton" ? "Fill" : "Fixed"))
+                    .SetItem("height", new NodeNumberValue(32));
+            if (role.Role == "ClearButton")
+                properties = properties.SetItem("width", new NodeNumberValue(28));
+            if (role.Kind == "Text")
+            {
+                properties = properties.SetItem("text", new NodeStringValue(role.Text));
+                if (role.Role == "WeekdayHeader")
+                    properties = properties.SetItem("widthMode", new NodeEnumValue("Fill"))
+                        .SetItem("heightMode", new NodeEnumValue("Fixed")).SetItem("height", new NodeNumberValue(24));
+            }
+            if (role.Kind == "TextInput")
+                properties = properties.SetItem("value", new NodeStringValue(occurrence.DisplayValue))
+                    .SetItem("placeholder", new NodeStringValue(occurrence.Placeholder))
+                    .SetItem("widthMode", new NodeEnumValue("Fill"))
+                    .SetItem("heightMode", new NodeEnumValue(role.Role == "InputEditor" ? "Fill" : "Fixed"));
+            if (role.Kind == "Slider")
+            {
+                var hue = role.Role == "HueSlider";
+                properties = properties.SetItem("minimum", new NodeNumberValue(0))
+                    .SetItem("maximum", new NodeNumberValue(hue ? 360 : 1))
+                    .SetItem("step", new NodeNumberValue(hue ? 1 : 0.01))
+                    .SetItem("value", new NodeNumberValue(hue ? occurrence.Hue : occurrence.Alpha))
+                    .SetItem("widthMode", new NodeEnumValue("Fill"));
+            }
+            if (role.Kind is "Frame" or "Ellipse")
+            {
+                var popup = role.Role is "Popup" or "CalendarPopup";
+                var width = role.Role switch
+                {
+                    "CalendarPopup" => 280d, "Popup" when owner.Kind == "TimePicker" => 200d,
+                    "Popup" when owner.Kind == "ColorPicker" => 320d, "Popup" => 240d,
+                    "ColorField" => 180d, "HueTrack" or "AlphaTrack" => 280d, _ => 24d
+                };
+                var height = role.Role switch
+                {
+                    "CalendarPopup" => 320d, "Popup" when owner.Kind == "TimePicker" => 320d,
+                    "Popup" when owner.Kind == "ColorPicker" => 360d, "Popup" => 240d,
+                    "ColorField" => 160d, "HueTrack" or "AlphaTrack" => 8d, _ => 24d
+                };
+                properties = properties.SetItem("width", new NodeNumberValue(width))
+                    .SetItem("height", new NodeNumberValue(height))
+                    .SetItem("widthMode", new NodeEnumValue(popup ? "Fixed" : role.Role is "CalendarHeader" or "CalendarWeekdays" or "CalendarGrid" or "CalendarFooter" or "ColorSwatches" or "HourColumn" or "MinuteColumn" or "HueTrack" or "AlphaTrack" ? "Fill" : "Fixed"))
+                    .SetItem("heightMode", new NodeEnumValue(popup ? "Fixed" : role.Role is "CalendarHeader" or "CalendarWeekdays" or "CalendarFooter" ? "Content" : role.Role is "CalendarGrid" or "ColorSwatches" or "HourColumn" or "MinuteColumn" ? "Fill" : "Fixed"));
+                if (popup)
+                {
+                    properties = properties.SetItem("layout", new NodeEnumValue("Vertical"))
+                        .SetItem("gap", new NodeNumberValue(6));
+                    if (owner.Kind is "Select" or "ComboBox" or "ColorPicker")
+                        properties = properties.SetItem("overflow", new NodeEnumValue("ScrollVertical"));
+                }
+                if (role.Role == "TimeColumns")
+                    properties = properties.SetItem("layout", new NodeEnumValue("Horizontal"))
+                        .SetItem("widthMode", new NodeEnumValue("Fill"))
+                        .SetItem("heightMode", new NodeEnumValue("Fill"))
+                        .SetItem("gap", new NodeNumberValue(8));
+                if (role.Role == "TimeActions")
+                    properties = properties.SetItem("layout", new NodeEnumValue("Horizontal"))
+                        .SetItem("widthMode", new NodeEnumValue("Fill"))
+                        .SetItem("heightMode", new NodeEnumValue("Content"))
+                        .SetItem("gap", new NodeNumberValue(4));
+                if (role.Role is "CalendarHeader" or "CalendarWeekdays" or "CalendarFooter")
+                    properties = properties.SetItem("layout", new NodeEnumValue("Horizontal"))
+                        .SetItem("gap", new NodeNumberValue(4));
+                if (role.Role is "CalendarGrid" or "ColorSwatches")
+                {
+                    var columns = role.Role == "CalendarGrid" ? 7 : 8;
+                    var rows = role.Role == "CalendarGrid" ? 6 : 8;
+                    properties = properties.SetItem("layout", new NodeEnumValue("Grid"))
+                        .SetItem("gridColumns", new NodeStringValue(string.Join(", ", Enumerable.Repeat("Fill:1", columns))))
+                        .SetItem("gridRows", new NodeStringValue(string.Join(", ", Enumerable.Repeat("Content", rows))))
+                        .SetItem("gridColumnGap", new NodeNumberValue(2))
+                        .SetItem("gridRowGap", new NodeNumberValue(2));
+                }
+                if (role.Role is "HourColumn" or "MinuteColumn")
+                    properties = properties.SetItem("layout", new NodeEnumValue("Vertical"))
+                        .SetItem("widthMode", new NodeEnumValue("Fill"))
+                        .SetItem("heightMode", new NodeEnumValue("Fill"))
+                        .SetItem("gap", new NodeNumberValue(2))
+                        .SetItem("overflow", new NodeEnumValue("ScrollVertical"));
+            }
+            nodes.Add(new(role.Id, role.Kind, childrenByParent.GetValueOrDefault(role.Id) ?? [])
+            {
+                Name = role.Role,
+                Properties = properties,
+                TemplateVisual = true
+            });
+        }
+
+        var bindings = new List<ComponentParameterBinding>();
+        void Bind(string field, Guid nodeId, string property)
+        {
+            var parameter = parameters.Single(p => p.Name == field);
+            if (profile.GetProperty(roleNodes.Single(n => n.Id == nodeId).Kind, property) is not null)
+                bindings.Add(new(parameter.Id, nodeId, property));
+        }
+
+        if (owner.Kind == "Select")
+        {
+            Bind("SelectedLabel", roleNodes.Single(n => n.Role == "Value").Id, "text");
+            Bind("Placeholder", roleNodes.Single(n => n.Role == "Placeholder").Id, "text");
+        }
+        if (owner.Kind == "ColorPicker")
+        {
+            Bind("Value", roleNodes.Single(n => n.Role == "Trigger").Id, "text");
+            Bind("DraftColor", roleNodes.Single(n => n.Role == "HexEditor").Id, "value");
+            Bind("Hue", roleNodes.Single(n => n.Role == "HueSlider").Id, "value");
+            Bind("Alpha", roleNodes.Single(n => n.Role == "AlphaSlider").Id, "value");
+        }
+        if (owner.Kind is "ComboBox" or "DatePicker" or "TimePicker")
+        {
+            var editor = roleNodes.Single(n => n.Role == "InputEditor").Id;
+            Bind("DisplayValue", editor, "value");
+            Bind("Placeholder", editor, "placeholder");
+        }
+        if (owner.Kind == "DatePicker")
+            Bind("MonthLabel", roleNodes.Single(n => n.Role == "MonthLabel").Id, "text");
+        foreach (var role in roleNodes.Where(n => n.Kind == "Button" || n.Kind == "TextInput" || n.Kind == "Slider"))
+        {
+            if (profile.GetProperty(role.Kind, "enabled") is not null)
+                Bind("Enabled", role.Id, "enabled");
+        }
+        if (profile.GetProperty("Frame", "designState") is not null)
+            bindings.Add(new(stateParameter, root, "designState"));
+
+        var definition = new ComponentDefinition(componentId, owner.Kind + " template",
+            "Editable standard disclosure control template", root, parameters, [], variants)
+        {
+            Bindings = bindings,
+            ControlTemplate = new(owner.Kind, roles)
+        };
+        var assignment = new ControlTemplateAssignment(definition.Id,
+            context.Keys.ToDictionary(key => Id("parameter:" + key), key => key),
+            supportedStates.Select(state => new ControlTemplateVariant(state, Id("variant:" + state))).ToArray());
+        var configuration = new ControlTemplateConfiguration(
+            new ControlTemplateUse(assignment, new Dictionary<Guid, ComponentValue>()),
+            new Dictionary<string, ControlTemplateUse>(StringComparer.Ordinal));
+        return new(definition, nodes, configuration);
+    }
+
+    public static DocumentStructure CreateEditableCopy(DocumentStructure document, Guid nodeId, Guid componentId,
+        INodeProfile profile)
+    {
+        var owner = document.Nodes.Single(n => n.Id == nodeId && ControlTemplateContracts.IsDisclosure(n.Kind));
+        var copy = Create(componentId, owner, profile);
+        var pageId = DefaultNumericTemplate.StableId(componentId, "disclosure:page");
+        var screenId = DefaultNumericTemplate.StableId(componentId, "disclosure:screen");
+        return document with
+        {
+            Pages = [.. document.Pages, new PageStructure(pageId, [screenId]) { Name = "Control Templates" }],
+            Screens = [.. document.Screens, new ScreenStructure(screenId, [copy.Definition.RootNodeId], new(420, 260))
+                { Name = owner.Kind + " template" }],
+            Nodes = [.. document.Nodes.Select(n => n.Id == nodeId ? n with { ControlTemplate = copy.Configuration } : n), .. copy.Nodes],
+            ComponentDefinitions = [.. document.ComponentDefinitions, copy.Definition]
+        };
+    }
+}
