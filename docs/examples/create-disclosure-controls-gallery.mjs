@@ -68,8 +68,8 @@ export async function createDisclosureControlsGallery(url,bearer,fetcher=fetch){
   await label(screenId,'Subtitle','Editable templates · runtime popups · keyboard support · Light and Dark themes',28,64,904,28);
   form=await add(screenId,'Frame','Complex form',{
     ...geom(28,112,904,596),layout:e('Free'),backgroundColor:tok(surface),
-    borderColor:tok(border),borderWidth:n(1),cornerRadius:n(12),paddingTop:n(12),paddingRight:n(12),
-    paddingBottom:n(12),paddingLeft:n(12)
+    borderColor:tok(border),borderWidth:n(1),cornerRadius:n(12),paddingTop:n(0),paddingRight:n(0),
+    paddingBottom:n(0),paddingLeft:n(0)
   });
 
   const cards={
