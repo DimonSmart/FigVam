@@ -226,10 +226,10 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
                 new(Actor, Grant.PreviewScope), ct);
             if (stored.State is not { } snapshot) return Result(stored.Code, null);
             if (snapshot.Version != previewSessionVersion)
-                return Result("PREVIEW_SESSION_VERSION_CONFLICT", new { sessionVersion = snapshot.Version });
+                return Result("PREVIEW_SESSION_VERSION_CONFLICT", null, $"The current Preview session version is {snapshot.Version}.");
             var previewState = snapshot.Preview;
             if (revision is long requestedRevision && requestedRevision != previewState.Revision)
-                return Result("PREVIEW_SESSION_REVISION_CONFLICT", new { revision = previewState.Revision });
+                return Result("PREVIEW_SESSION_REVISION_CONFLICT", null, $"The Preview session is pinned to revision {previewState.Revision}.");
             var surfaces = previewState.OverlaySurfaces;
             var surface = surfaces.FirstOrDefault(s => s.ScreenId == screenId && s.InstanceId == previewSurfaceId);
             if (surface is null) return Result("PREVIEW_SURFACE_NOT_FOUND", null);
