@@ -331,7 +331,8 @@ public sealed class PreviewSession
         {
             var overlay = state.OverlayInstances.FirstOrDefault(o => o.Id == surfaceId);
             if (overlay?.ControlPopup is { } popup)
-                return popup.OwnerNodeId == nodeId || popup.DynamicParts.Any(part => part.Id == nodeId);
+                return popup.OwnerNodeId == nodeId || popup.DynamicParts.Any(part => part.Id == nodeId) ||
+                    popup.SecondaryDynamicParts.Any(part => part.Id == nodeId);
         }
         var screenId = surfaceId == Guid.Empty
             ? state.Selection.ScreenId
@@ -361,7 +362,8 @@ public sealed class PreviewSession
         {
             if (overlay.EffectiveConfiguration.Interactive &&
                 (overlay.ControlPopup is { } popup
-                    ? popup.OwnerNodeId == nodeId || popup.DynamicParts.Any(part => part.Id == nodeId)
+                    ? popup.OwnerNodeId == nodeId || popup.DynamicParts.Any(part => part.Id == nodeId) ||
+                        popup.SecondaryDynamicParts.Any(part => part.Id == nodeId)
                     : definition.Screens.Single(s => s.Id == overlay.ScreenId).NodeIds.Contains(nodeId)))
                 return overlay.Id;
             if (overlay.EffectiveConfiguration.Modal) break;
@@ -731,7 +733,8 @@ public sealed class PreviewSession
                     ? insideSurfaceId == overlay.Id && IsNodeOnSurface(current, insideSurfaceId, target) ||
                         overlay.ControlPopup?.OwnerNodeId == target
                     : overlay.ControlPopup is { } popup
-                        ? popup.OwnerNodeId == target || popup.DynamicParts.Any(part => part.Id == target)
+                        ? popup.OwnerNodeId == target || popup.DynamicParts.Any(part => part.Id == target) ||
+                            popup.SecondaryDynamicParts.Any(part => part.Id == target)
                         : definition.Screens.Single(s => s.Id == overlay.ScreenId).NodeIds.Contains(target)))
                 return (this, false);
             var canPassThrough = targetNodeId is Guid passThroughNode &&
