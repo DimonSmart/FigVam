@@ -257,7 +257,11 @@ public sealed record PreviewDynamicPart(Guid Id, string Key, string Value, strin
     bool Enabled = true, bool Selected = false, bool Active = false, string? State = null);
 
 public sealed record PreviewControlPopupContent(Guid OwnerNodeId, string Kind, string PopupRole, string DynamicRole,
-    Guid ContentRootNodeId, IReadOnlyList<PreviewDynamicPart> DynamicParts);
+    Guid ContentRootNodeId, IReadOnlyList<PreviewDynamicPart> DynamicParts)
+{
+    public string? SecondaryDynamicRole { get; init; }
+    public IReadOnlyList<PreviewDynamicPart> SecondaryDynamicParts { get; init; } = [];
+}
 
 public sealed class PreviewSession
 {
@@ -547,7 +551,8 @@ public sealed class PreviewSession
     }
 
     public PreviewSession OpenControlPopup(Guid nodeId, string kind, string popupRole, string dynamicRole,
-        Guid contentRootNodeId, IReadOnlyList<PreviewDynamicPart> dynamicParts, OverlayConfiguration configuration, Guid? sourceSurfaceId = null)
+        Guid contentRootNodeId, IReadOnlyList<PreviewDynamicPart> dynamicParts, OverlayConfiguration configuration, Guid? sourceSurfaceId = null,
+        string? secondaryDynamicRole = null, IReadOnlyList<PreviewDynamicPart>? secondaryDynamicParts = null)
     {
         if (nodeId == Guid.Empty || string.IsNullOrWhiteSpace(kind) || string.IsNullOrWhiteSpace(popupRole) ||
             string.IsNullOrWhiteSpace(dynamicRole) || contentRootNodeId == Guid.Empty || dynamicParts is null ||
