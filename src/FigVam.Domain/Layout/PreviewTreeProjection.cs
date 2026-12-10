@@ -1002,6 +1002,9 @@ public static class PreviewTreeProjection
                             visualProperties = visualProperties.SetItem("visible", new NodeBooleanValue(false));
                         if (part.Role == "NoResults" && occurrence.FilteredOptions().Count > 0)
                             visualProperties = visualProperties.SetItem("visible", new NodeBooleanValue(false));
+                        if (part.Role == "MonthLabel")
+                            visualProperties = visualProperties.SetItem("text", new NodeStringValue(
+                                new DateOnly(occurrence.Year, occurrence.Month, 1).ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)));
                         result[visualId] = visualNode with
                         {
                             Properties = visualProperties,
