@@ -28,6 +28,12 @@ export function previewSurface(model: Pick<RenderModel, 'screen' | 'boxes'>, roo
   surface.dataset.previewScreen = model.screen;
   surface.dataset.previewInstance = presentation?.instanceId ?? '';
   surface.dataset.overlayModal = presentation?.modal ? 'true' : 'false';
+  if(presentation?.modal){
+    surface.setAttribute('role','dialog');
+    surface.setAttribute('aria-modal','true');
+    surface.setAttribute('aria-label','Preview dialog');
+    surface.tabIndex=-1;
+  }
   surface.style.width = `${bounds.width}px`;
   surface.style.height = `${bounds.height}px`;
   if(presentation){

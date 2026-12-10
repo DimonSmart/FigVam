@@ -40,11 +40,14 @@ test('Overlay Gallery exercises authored surfaces in Browser and MCP',async({ser
   const trigger=key=>screen(g.main).locator('[data-visual-node="'+g.triggers[key]+'"]').getByRole('button');
   await trigger('delete').click();
   await expect(screen(g.panels.delete)).toBeVisible();
+  await expect(screen(g.panels.delete)).toHaveAttribute('role','dialog');
+  await expect(screen(g.panels.delete)).toHaveAttribute('aria-modal','true');
   await expect(screen(g.main)).toHaveAttribute('inert','');
   await root.screenshot({path:testInfo.outputPath('overlay-gallery-modal-browser.png')});
   await page.keyboard.press('Escape');
   await expect(screen(g.panels.delete)).toHaveCount(0);
   await expect(screen(g.main)).not.toHaveAttribute('inert','');
+  await expect(trigger('delete')).toBeFocused();
   await trigger('context').click({button:'right'});
   await expect(screen(g.panels.context)).toBeVisible();
   await page.keyboard.press('Escape');

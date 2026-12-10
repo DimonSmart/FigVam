@@ -765,7 +765,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           const source=pendingFocusRestore?view.host.querySelector<HTMLElement>('.preview-screen:not([inert]) [data-visual-node="'+CSS.escape(pendingFocusRestore)+'"]'):null;
           const restored=source?.matches('button,input,select,textarea,[tabindex]')?source:source?.querySelector<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]');
           const first=view.host.querySelector<HTMLElement>('.preview-screen:not([inert]) button:not(:disabled),.preview-screen:not([inert]) input:not(:disabled),.preview-screen:not([inert]) select:not(:disabled),.preview-screen:not([inert]) textarea:not(:disabled),.preview-screen:not([inert]) [tabindex="0"]');
-          (restored??(pendingModalFocus?first:null))?.focus({preventScroll:true});
+          const modalRoot=view.host.querySelector<HTMLElement>('.preview-screen[data-overlay-modal="true"]:not([inert])');
+          (restored??(pendingModalFocus?first??modalRoot:null))?.focus({preventScroll:true});
         }finally{suppressScenarioFocus=false;pendingFocusRestore=null;pendingModalFocus=false;}
       }
       // Existing image nodes retain their loaded asset and do not fetch it again.
@@ -987,10 +988,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(event.key==='Tab'&&playback.surfaces.some(s=>s.modal)){
       const focusable=[...viewport.querySelectorAll<HTMLElement>('.preview-screen:not([inert]) button,.preview-screen:not([inert]) input,.preview-screen:not([inert]) select,.preview-screen:not([inert]) textarea,.preview-screen:not([inert]) [tabindex],.preview-screen:not([inert]) a[href]')]
         .filter(el=>el.tabIndex>=0&&!el.matches(':disabled')&&!el.closest('[inert]')&&el.getClientRects().length>0);
-      if(!focusable.length){event.preventDefault();return;}
+      if(!focusable.length){event.preventDefault();viewport.querySelector<HTMLElement>('.preview-screen[data-overlay-modal="true"]:not([inert])')?.focus({preventScroll:true});return;}
       const index=focusable.indexOf(document.activeElement as HTMLElement);
       if(index<0||(!event.shiftKey&&index===focusable.length-1)||(event.shiftKey&&index===0)){
-        event.preventDefault();focusable[event.shiftKey?focusable.length-1:0].focus({preventScroll:true});
+        event.preventDefault();const destination=focusable[event.shiftKey?focusable.length-1:0]??focusable[0];destination?.focus({preventScroll:true});
       }
     }
   }
