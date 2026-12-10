@@ -113,9 +113,9 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         try
         {
             var projection = PreviewRuntimeProjection.Create(state.Document, selected, session, partStates.Values.ToArray());
-            foreach (var owner in projection.Nodes.Where(node => !node.TemplateVisual && node.DisclosureOwner is not null))
-                if (owner.DisclosureOwner is { } disclosure && !session.IsSensitiveTextInput(owner.Id))
-                    disclosureValues[owner.Id] = disclosure.Value;
+            foreach (var control in projection.Nodes.Where(node => !node.TemplateVisual && node.DisclosureOwner is not null))
+                if (control.DisclosureOwner is { } disclosure && !session.IsSensitiveTextInput(control.Id))
+                    disclosureValues[control.Id] = disclosure.Value;
             var parts = projection.Nodes.Where(n => n.NumericPart is not null || n.TabHeader is not null || n.TogglePart is not null || n.TextInputPart is not null || n.RangePart is { Kind: "Slider" } || n.DisclosurePart is not null || n.Kind == "Button" && !n.TemplateVisual).ToArray();
             functionalPartsTotal = parts.Length;
             functionalParts = parts.Skip(functionalPartOffset).Take(functionalPartLimit).Select(n => DescribePart(n, partStates.Values)).ToArray();
