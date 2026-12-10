@@ -999,7 +999,9 @@ public static class PreviewTreeProjection
                         result[visualId] = visualNode with
                         {
                             Properties = visualProperties,
-                            DisclosureVisualPart = new(id, source.Kind, part.Role, PartId(part.Role))
+                            DisclosureVisualPart = new(id, source.Kind, part.Role, PartId(part.Role)),
+                            DisclosureOwner = part.Role == (source.Kind == "DatePicker" ? "CalendarPopup" : "Popup")
+                                ? occurrence : visualNode.DisclosureOwner
                         };
                     }
                 }
