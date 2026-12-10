@@ -242,7 +242,10 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
                     return Result("INVALID_CONTROL_TEMPLATE", new { diagnostics = popup.Layout.Diagnostics });
 
                 var nodeIds = popup.Nodes.Select(node => node.Id).ToHashSet();
-                var boxes = popup.Layout.Boxes.Where(box => nodeIds.Contains(box.ObjectId)).ToArray();
+                var boxes = new List<LayoutBox>();
+                if (popup.Layout.Boxes.FirstOrDefault(box => !nodeIds.Contains(box.ObjectId)) is { } screenBox)
+                    boxes.Add(screenBox with { ObjectId = screenId });
+                boxes.AddRange(popup.Layout.Boxes.Where(box => nodeIds.Contains(box.ObjectId)));
                 var page = boxes.Skip(offset).Take(limit).ToArray();
                 var byId = popup.Nodes.ToDictionary(node => node.Id);
                 var parents = popup.Nodes.SelectMany(parent => parent.ChildIds.Select(child => (child, parent.Id)))
@@ -252,7 +255,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
                     var node = byId[box.ObjectId];
                     return new StructureItem(node.Id, "node", Kind: node.Kind, Properties: node.Properties,
                         ChildCount: node.ChildIds.Count, Name: node.Name,
-                        ParentId: parents.TryGetValue(node.Id, out var parentId) ? parentId : null,
+                        ParentId: parents.TryGetValue(node.Id, out var parentId) ? parentId : screenId,
                         CanContainChildren: node.ChildIds.Count > 0, TemplateVisual: node.TemplateVisual ? true : null,
                         ControlTemplate: node.ControlTemplate, NumericPart: node.NumericPart,
                         NumericTemplateOwner: node.NumericTemplateOwner ? true : null, ButtonState: node.ButtonState,
