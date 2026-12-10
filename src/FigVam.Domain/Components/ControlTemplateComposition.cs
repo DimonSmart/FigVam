@@ -29,7 +29,7 @@ public static class ControlTemplateCompositionResolver
         INodeProfile profile, ComponentNodeIndex sourceNodes)
     {
         if ((controlState & ~contract.States) != 0 ||
-            partStates.Any(p => !contract.Parts.Any(role => role.Name == p.Key) || (p.Value & ~contract.States) != 0))
+            partStates.Any(p => !contract.Parts.Any(role => role.Name == p.Key && role.IsFunctional) || (p.Value & ~contract.States) != 0))
             throw new InvalidOperationException("Unsupported control or part state.");
 
         var full = composition.Full;
@@ -40,16 +40,38 @@ public static class ControlTemplateCompositionResolver
         var parts = new List<ResolvedControlPart>();
         var byState = new Dictionary<ControlVisualState, ResolvedControlTemplate> { [controlState] = resolved };
 
+        var membersByRole = full.Roles.Keys.ToDictionary(id => id,
+            id => ComponentValidator.Descendants(effectiveNodes, id));
+        bool Functional(string role) => contract.Parts.Single(p => p.Name == role).IsFunctional;
         foreach (var role in composition.PartTemplates.Keys)
-            if (!full.Roles.Values.Contains(role))
+        {
+            var placement = full.Roles.SingleOrDefault(p => p.Value == role);
+            if (placement.Key == Guid.Empty)
                 throw new InvalidOperationException($"Cannot replace absent role '{role}'.");
+            var descriptor = contract.Parts.Single(p => p.Name == role);
+            var members = membersByRole[placement.Key];
+            if (!descriptor.SupportsPartTemplate || full.Roles.Keys.Any(id => id != placement.Key && members.Contains(id)) ||
+                definition.ControlTemplate?.GeometryBindings.Any(b => b.ReferenceNodeId != placement.Key && members.Contains(b.ReferenceNodeId) || b.TargetNodeId != placement.Key && members.Contains(b.TargetNodeId)) == true ||
+                definition.ControlTemplate?.TextBindings.Any(b => members.Contains(b.TargetNodeId)) == true ||
+                definition.Slots.Any(slot => contract.ContentSlots.Any(s => s.Name == slot.Name) && members.Contains(slot.ContainerNodeId)))
+                throw new InvalidOperationException($"Role '{role}' cannot be replaced without losing nested roles or slots.");
+        }
 
         foreach (var (nodeId, role) in full.Roles)
         {
-            var state = partStates.GetValueOrDefault(role, controlState);
+            var state = controlState;
+            if (Functional(role))
+                state = partStates.GetValueOrDefault(role, controlState);
+            else
+            {
+                var parent = full.Roles.FirstOrDefault(p => Functional(p.Value) && membersByRole[p.Key].Contains(nodeId));
+                if (parent.Key != Guid.Empty) state = partStates.GetValueOrDefault(parent.Value, controlState);
+            }
             if (composition.PartTemplates.TryGetValue(role, out var replacement))
             {
                 var replacementDefinition = Validate(replacement, role);
+                if (replacementDefinition.Slots.Any(slot => contract.ContentSlots.Any(s => s.Name == slot.Name)))
+                    throw new InvalidOperationException($"Part template for '{role}' must not introduce slots.");
                 var part = Resolve(replacement, state);
                 RequireValid(ControlTemplateContracts.ValidateRoles(contract, replacementDefinition, part.Nodes, replacement.Roles, role));
                 parts.Add(new(role, nodeId, replacement.Roles.Single().Key, state, part));
@@ -61,12 +83,24 @@ public static class ControlTemplateCompositionResolver
             if (!byState.TryGetValue(state, out var variant))
                 byState[state] = variant = Resolve(full, state);
             var variantNodes = variant.Nodes.ToDictionary(n => n.Id);
-            var members = ComponentValidator.Descendants(variantNodes, nodeId);
-            foreach (var id in members) effectiveNodes[id] = variantNodes[id];
+            var members = membersByRole[nodeId];
+            var nestedRoles = full.Roles.Keys.Where(id => id != nodeId && members.Contains(id)).ToArray();
+            foreach (var id in members)
+                if (!nestedRoles.Any(nested => membersByRole[nested].Contains(id)))
+                    effectiveNodes[id] = variantNodes[id];
             parts.Add(new(role, nodeId, nodeId, state, null));
         }
         var result = resolved with { Nodes = resolved.Nodes.Select(n => effectiveNodes[n.Id]).ToArray() };
         RequireValid(ControlTemplateContracts.ValidateRoles(contract, definition, result.Nodes, full.Roles));
+        RequireValid(NormalizedGeometry.Validate(contract, definition, result.Nodes.ToDictionary(n => n.Id)));
+        if (definition.ControlTemplate?.OmitEmptyLabel == true && context.GetValueOrDefault("Text") is ComponentText { Value: "" } &&
+            full.Roles.FirstOrDefault(p => p.Value == "Label").Key is var label && label != Guid.Empty)
+        {
+            var removed = ComponentValidator.Descendants(effectiveNodes, label);
+            result = result with { Nodes = result.Nodes.Where(n => !removed.Contains(n.Id)).Select(n =>
+                n with { ChildIds = n.ChildIds.Where(id => !removed.Contains(id)).ToArray() }).ToArray() };
+            parts.RemoveAll(p => p.Role == "Label");
+        }
         return new(result, parts);
 
         ComponentDefinition Validate(ControlTemplateSource source, string? role)

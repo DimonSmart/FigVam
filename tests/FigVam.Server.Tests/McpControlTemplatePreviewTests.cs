@@ -17,7 +17,7 @@ public sealed class McpControlTemplatePreviewTests
         using var key = RSA.Create(2048);
         var config = ServerTestIdentity.Production(key);
         config["Storage__Directory"] = Path.Combine(Path.GetTempPath(), "figvam-template-mcp-" + Guid.NewGuid().ToString("N"));
-        config["RateLimiting__McpPermitLimit"] = "300";
+        config["RateLimiting__McpPermitLimit"] = "500";
         await using var server = new ServerProcess(config);
         await server.WaitUntilReadyAsync();
         using var user = server.CreateClient();
@@ -438,6 +438,109 @@ public sealed class McpControlTemplatePreviewTests
             var rendered = Png(await Raw("render_screen", new { screenId = authoredScreen, revision = pinned, partStates }));
             Assert.Equal(rendered, Png(await Raw("simulate_preview", new { screenId = authoredScreen, revision = pinned, includeImage = true, events = new[] { Visual(authored, "SetState", state) } })));
         }
+        Assert.Equal(pinned, await Revision());
+
+        // All three toggle kinds use the same ordinary component template mechanism.
+        var toggleScreen = await Screen(page, "Basic toggle templates", 440, 300);
+        foreach (var (kind, decorative, y) in new[] { ("Checkbox", "CheckMark", 20), ("RadioButton", "SelectionMark", 100), ("Switch", "Thumb", 180) })
+        {
+            var owner = await Create(toggleScreen, kind, new { x = 20, y, width = 180, height = 60, text = "Toggle" });
+            var other = await Create(toggleScreen, kind, new { x = 220, y, width = 180, height = 60, text = "Independent" });
+            var toggleRoot = await Create(library, "Frame", new { width = 180, height = 60, layout = "Horizontal", backgroundColor = "#EEEEEE" });
+            var mark = await Create(toggleRoot, "Ellipse", new { width = 20, height = 20, backgroundColor = "#2255AA" });
+            var partRoot = await Create(library, "Frame", new { width = 20, height = 20, backgroundColor = "#AA5522" });
+            var def = Guid.NewGuid(); var replacement = Guid.NewGuid(); var size = Guid.NewGuid(); var selectedVariant = Guid.NewGuid();
+            var assigned = new
+            {
+                full = new { assignment = new { definitionId = def, contextBindings = new { },
+                    stateVariants = new[] { new { state = "Selected", variantId = selectedVariant } } }, parameterOverrides = new { } },
+                partTemplates = new { }
+            };
+            await Batch(
+                Operation("copy", "create_default_control_template", new { nodeId = other, componentId = Guid.NewGuid() }),
+                Operation("full", "create_component", new { componentId = def, rootNodeId = toggleRoot, name = kind + " custom", description = "" }),
+                Operation("markSize", "add_component_parameter", new { definitionId = def, parameterId = size, name = "Mark width", type = "Number", defaultValue = Width(20), nodeId = mark, property = "width" }),
+                Operation("selectedVariant", "add_component_variant", new { definitionId = def, variantId = selectedVariant, name = "Selected", kind = "Selected", baseVariantId = (Guid?)null, parameterChanges = new Dictionary<Guid, object> { [size] = Width(40) } }),
+                Operation("roles", "set_control_template_roles", new { componentId = def, controlTemplateRoles = new
+                    { controlKind = kind, roles = new Dictionary<Guid, string> { [toggleRoot] = "ClickSurface", [mark] = decorative } } }),
+                Operation("replacement", "create_component", new { componentId = replacement, rootNodeId = partRoot, name = kind + " mark", description = "" }),
+                Operation("replacementRoles", "set_control_template_roles", new { componentId = replacement, controlTemplateRoles = new
+                    { controlKind = kind, roles = new Dictionary<Guid, string> { [partRoot] = decorative } } }),
+                Operation("assign", "set_control_template", new { nodeId = owner, controlTemplate = assigned }));
+            pinned = await Revision();
+            var defaultImage = Png(await Raw("render_screen", new { screenId = toggleScreen, revision = pinned }));
+            var hovered = await Sim(toggleScreen, new { nodeId = owner, @event = "Hover" });
+            Assert.Equal("Hover", Part(hovered, owner, "ClickSurface").GetProperty("state").GetString());
+            var changed = await Sim(toggleScreen, Role(owner, "ClickSurface"));
+            Assert.True(Part(changed, owner, "ClickSurface").GetProperty("checked").GetBoolean());
+            Assert.False(Part(changed, other, "ClickSurface").GetProperty("checked").GetBoolean());
+            Assert.Equal("true", Value(changed, owner));
+            var selectedImage = Png(await Raw("simulate_preview", new { screenId = toggleScreen, revision = pinned,
+                includeImage = true, events = new[] { Role(owner, "ClickSurface") } }));
+            Assert.False(defaultImage.SequenceEqual(selectedImage));
+            await Reject(toggleScreen, "CONTROL_ROLE_NOT_FOUND", Role(owner, decorative, "Hover"));
+            Assert.Equal(pinned, await Revision());
+            await Batch(Operation("replace", "set_control_template", new { nodeId = owner, controlTemplate = new
+            {
+                assigned.full,
+                partTemplates = new Dictionary<string, object> { [decorative] = Use(replacement) }
+            } }));
+            var replacementLayout = await Call("get_screen_layout", new { screenId = toggleScreen, revision = await Revision(), limit = 100 });
+            Assert.Contains(replacementLayout.GetProperty("renderNodes").EnumerateArray(),
+                n => n.GetProperty("kind").GetString() == "Frame");
+            Assert.True(Part(await Sim(toggleScreen, Role(owner, "ClickSurface")), owner, "ClickSurface").GetProperty("checked").GetBoolean());
+        }
+
+        // TextInput keeps the secret on the functional owner. The visual
+        // editor is a leaf of an ordinary component; ClearButton is independent.
+        var textScreen = await Screen(page, "TextInput templates", 440, 220);
+        var passwordOwner = await Create(textScreen, "TextInput", new { x = 20, y = 20, width = 300, height = 50, inputType = "Password" });
+        var inputRoot = await Create(library, "Frame", new { width = 300, height = 50, layout = "Horizontal", gap = 4 });
+        var inputEditor = await Create(inputRoot, "TextInput", new { widthMode = "Fill", heightMode = "Fill" });
+        var clearButton = await Create(inputRoot, "Ellipse", new { width = 40, height = 40 });
+        var inputDefinition = Guid.NewGuid();
+        await Batch(
+            Operation("input", "create_component", new { componentId = inputDefinition, rootNodeId = inputRoot, name = "Custom password editor", description = "" }),
+            Operation("inputRoles", "set_control_template_roles", new { componentId = inputDefinition, controlTemplateRoles = new
+                { controlKind = "TextInput", roles = new Dictionary<Guid, string> { [inputEditor] = "InputEditor", [clearButton] = "ClearButton" } } }),
+            Operation("assignInput", "set_control_template", new { nodeId = passwordOwner, controlTemplate = new { full = Use(inputDefinition), partTemplates = new { } } }));
+        const string privateValue = "mcp-temporary-password-721";
+        var typedPassword = await Sim(textScreen, Role(passwordOwner, "InputEditor", "Change", privateValue));
+        Assert.Equal("Completed", typedPassword.GetProperty("simulationStatus").GetString());
+        Assert.True(Part(typedPassword, passwordOwner, "InputEditor").GetProperty("hasValue").GetBoolean());
+        Assert.DoesNotContain(privateValue, typedPassword.GetRawText());
+        var cleared = await Sim(textScreen, Role(passwordOwner, "InputEditor", "Change", privateValue), Role(passwordOwner, "ClearButton"));
+        Assert.False(Part(cleared, passwordOwner, "InputEditor").GetProperty("hasValue").GetBoolean());
+
+        var rangeScreen = await Screen(page, "Range templates", 440, 220);
+        var sliderOwner = await Create(rangeScreen, "Slider", new { x = 20, y = 20, width = 240, height = 50, minimum = 0, maximum = 10, step = 0.5, value = 0 });
+        var progressOwner = await Create(rangeScreen, "ProgressBar", new { x = 20, y = 90, width = 240, height = 16, minimum = 0, maximum = 100, value = 0 });
+        var sliderRoot = await Create(library, "Frame", new { width = 240, height = 50, layout = "Free" });
+        var rangeTrack = await Create(sliderRoot, "Frame", new { x = 20, y = 20, width = 200, height = 8, backgroundColor = "#B8C2D0" });
+        var rangeFill = await Create(sliderRoot, "Frame", new { x = 20, y = 20, width = 10, height = 8, backgroundColor = "#2255AA" });
+        var rangeThumb = await Create(sliderRoot, "Ellipse", new { x = 20, y = 14, width = 20, height = 20, backgroundColor = "#2255AA" });
+        var sliderDefinition = Guid.NewGuid();
+        await Batch(
+            Operation("slider", "create_component", new { componentId = sliderDefinition, rootNodeId = sliderRoot, name = "Custom slider", description = "" }),
+            Operation("rangeRoles", "set_control_template_roles", new { componentId = sliderDefinition, controlTemplateRoles = new
+            {
+                controlKind = "Slider", roles = new Dictionary<Guid, string> { [sliderRoot] = "SliderSurface", [rangeTrack] = "Track", [rangeFill] = "FilledTrack", [rangeThumb] = "Thumb" },
+                geometryBindings = new[] {
+                    new { contextField = "NormalizedValue", targetNodeId = rangeFill, referenceNodeId = rangeTrack, operation = "Fill", axis = "Horizontal" },
+                    new { contextField = "NormalizedValue", targetNodeId = rangeThumb, referenceNodeId = rangeTrack, operation = "Position", axis = "Horizontal" }
+                }
+            } }),
+            Operation("rangeAssign", "set_control_template", new { nodeId = sliderOwner, controlTemplate = new { full = Use(sliderDefinition), partTemplates = new { } } }));
+        pinned = await Revision();
+        var rangeBefore = Png(await Raw("render_screen", new { screenId = rangeScreen, revision = pinned }));
+        var rangeChanged = await Sim(rangeScreen, Role(sliderOwner, "SliderSurface", "Change", "7.5"));
+        Assert.Equal("7.5", Value(rangeChanged, sliderOwner));
+        Assert.Equal(0.75, Part(rangeChanged, sliderOwner, "SliderSurface").GetProperty("normalizedValue").GetDouble(), 6);
+        Assert.DoesNotContain(rangeChanged.GetProperty("functionalParts").EnumerateArray(), p => p.GetProperty("nodeId").GetGuid() == progressOwner);
+        var rangeAfter = Png(await Raw("simulate_preview", new { screenId = rangeScreen, revision = pinned, includeImage = true,
+            events = new[] { Role(sliderOwner, "SliderSurface", "Change", "7.5") } }));
+        Assert.False(rangeBefore.SequenceEqual(rangeAfter));
+        await Reject(rangeScreen, "UNSUPPORTED_PREVIEW_ACTION", new { nodeId = progressOwner, @event = "Click" });
         Assert.Equal(pinned, await Revision());
 
         // The MCP catalog has no insert-component-instance operation. Use the existing

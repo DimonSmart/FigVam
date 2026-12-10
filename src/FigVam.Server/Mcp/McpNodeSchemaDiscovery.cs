@@ -35,13 +35,16 @@ internal static class McpNodeSchemaDiscovery
             var metadata = JsonSerializer.SerializeToNode(template, Options)!.AsObject();
             metadata["primaryVisualRole"] = template.PrimaryVisualRole;
             metadata["roleOptional"] = template.PrimaryVisualRole is not null;
-            metadata["transientStates"] = JsonSerializer.SerializeToNode(new[] { "Default", "Hover", "Pressed", "Focused" });
+            metadata["transientStates"] = JsonSerializer.SerializeToNode(template.Parts.Any(p => p.IsFunctional)
+                ? new[] { "Default", "Hover", "Pressed", "Focused" } : Array.Empty<string>());
+            metadata["actionContracts"] = JsonSerializer.SerializeToNode(template.Parts.Where(p => p.IsFunctional).ToDictionary(
+                p => p.Name, p => ControlTemplateContracts.ActionContractsForRole(template, p.Name)), Options);
             if (template.Parts.Any(p => p.Name == "Header")) metadata["headerRequiresTabId"] = true;
             result["controlTemplate"] = metadata;
         }
         if (actionField)
-            result["functionalActions"] = JsonSerializer.SerializeToNode(template.Parts.ToDictionary(
-                part => part.Name, part => McpPreviewTools.ActionsForRole(part.Name)), Options);
+            result["functionalActions"] = JsonSerializer.SerializeToNode(template.Parts.Where(p => p.IsFunctional).ToDictionary(
+                part => part.Name, part => ControlTemplateContracts.ActionsForRole(template, part.Name)), Options);
         return result;
     }
 

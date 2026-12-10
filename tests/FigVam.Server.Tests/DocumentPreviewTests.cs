@@ -107,6 +107,163 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ToggleActionsUseOneTransitionAndDispatchChangeOnlyWhenValueChanges()
+    {
+        var screen = Guid.NewGuid(); var checkbox = Guid.NewGuid(); var radioA = Guid.NewGuid();
+        var radioB = Guid.NewGuid(); var toggle = Guid.NewGuid(); var disabled = Guid.NewGuid();
+        var observer = Guid.NewGuid();
+        var document = new DocumentStructure(Guid.NewGuid(), [], [new(screen, [], new(800, 600))], []);
+        document = DocumentStructureEditor.AddNode(document, screen, checkbox, "Checkbox");
+        document = DocumentStructureEditor.AddNode(document, screen, radioA, "RadioButton");
+        document = DocumentStructureEditor.AddNode(document, screen, radioB, "RadioButton");
+        document = DocumentStructureEditor.AddNode(document, screen, toggle, "Switch");
+        document = DocumentStructureEditor.AddNode(document, screen, disabled, "Switch");
+        document = DocumentStructureEditor.AddNode(document, screen, observer, "TextInput");
+        document = document with
+        {
+            Nodes = document.Nodes.Select(n => n.Id == checkbox
+                ? n with { Properties = n.Properties.SetItem("allowIndeterminate", new NodeBooleanValue(true)) }
+                : n.Id == radioA
+                    ? n with { Properties = n.Properties.SetItem("checked", new NodeBooleanValue(true)) }
+                    : n.Id == disabled
+                        ? n with { Properties = n.Properties.SetItem("enabled", new NodeBooleanValue(false)) } : n).ToArray(),
+            Scenarios = [
+                new(Guid.NewGuid(), screen, checkbox, PreviewEvent.Change, [new SetDemoValue(observer, "checkbox")]),
+                new(Guid.NewGuid(), screen, radioA, PreviewEvent.Change, [new SetDemoValue(observer, "radioA")]),
+                new(Guid.NewGuid(), screen, radioB, PreviewEvent.Change, [new SetDemoValue(observer, "radioB")]),
+                new(Guid.NewGuid(), screen, toggle, PreviewEvent.Change, [new SetDemoValue(observer, "switch")])
+            ]
+        };
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(document), new VisualNodeProfile(), new NoRemoteReader());
+        var selection = new PreviewSelection(screen, null, null, TokenTheme.Light, new(800, 600));
+        var preview = (await factory.CreateAsync(document.Id, 7, selection, new("viewer"))).Preview!;
+        ControlInteractionResult Execute(ControlInteraction interaction)
+        {
+            var result = ControlInteractionEngine.Execute(preview, interaction);
+            preview = preview with { Session = result.Session };
+            return result;
+        }
+
+        foreach (var value in new[] { "true", "indeterminate", "false" })
+        {
+            var changed = Execute(new(checkbox, "Click", Role: "ClickSurface"));
+            Assert.Single(changed.Scenarios);
+            Assert.Equal(value, changed.Session.Values[checkbox]);
+        }
+        Assert.Empty(Execute(new(checkbox, "Change", "false")).Scenarios);
+        Assert.Empty(Execute(new(radioA, "Click")).Scenarios);
+        var selected = Execute(new(radioB, "Click", Role: "ClickSurface"));
+        Assert.Single(selected.Scenarios);
+        Assert.Equal("true", selected.Session.Values[radioB]);
+        Assert.Equal("false", selected.Session.Values[radioA]);
+        Assert.Equal("radioB", selected.Session.Values[observer]);
+        Assert.Empty(Execute(new(radioB, "Click")).Scenarios);
+        Assert.Single(Execute(new(toggle, "Click")).Scenarios);
+        Assert.Equal("true", preview.Session.Values[toggle]);
+        Assert.Empty(Execute(new(toggle, "Change", "true", "ClickSurface")).Scenarios);
+        Assert.Single(Execute(new(toggle, "Change", "false")).Scenarios);
+        Assert.Throws<PreviewInteractionException>(() => Execute(new(disabled, "Click")));
+        Assert.Throws<InvalidOperationException>(() => Execute(new(toggle, "Change", "indeterminate")));
+        Assert.Equal("false", preview.Session.Values[toggle]);
+        Assert.False(preview.Session.Values.ContainsKey(disabled));
+    }
+
+    [Fact]
+    public async Task PasswordValuesAreInternalEvenAfterVariantChangeAndReplaySerialization()
+    {
+        var screen = Guid.NewGuid(); var input = Guid.NewGuid(); var variant = Guid.NewGuid();
+        var plain = Guid.NewGuid(); var trigger = Guid.NewGuid();
+        var document = new DocumentStructure(Guid.NewGuid(), [], [new(screen, [], new(800, 600))], []);
+        document = DocumentStructureEditor.AddNode(document, screen, input, "TextInput");
+        document = DocumentStructureEditor.AddNode(document, screen, plain, "TextInput");
+        document = DocumentStructureEditor.AddNode(document, screen, trigger, "Button");
+        const string secret = "Distinct-preview-secret-61209";
+        document = document with
+        {
+            Screens = document.Screens.Select(s => s with
+            {
+                Variants = [new(variant, "Password", [new(input, "inputType", new NodeEnumValue("Password"))])]
+            }).ToArray(),
+            Scenarios = [new(Guid.NewGuid(), screen, trigger, PreviewEvent.Click, [new SetDemoValue(input, secret)])]
+        };
+        var selection = new PreviewSelection(screen, variant, null, TokenTheme.Light, new(800, 600));
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(document), new VisualNodeProfile(), new NoRemoteReader());
+        var preview = (await factory.CreateAsync(document.Id, 7, selection, new("viewer"))).Preview!;
+        var session = preview.Session.WithInput(input, secret).WithInput(plain, "public");
+        Assert.Equal(secret, session.Values[input]);
+        Assert.Equal(new string('•', secret.Length), session.PublicValues[input]);
+        Assert.Equal("public", session.PublicValues[plain]);
+        Assert.Contains(input, session.RedactedValueIds);
+        var switched = session.Select(selection with { VariantId = null });
+        Assert.DoesNotContain(secret, JsonSerializer.Serialize(switched));
+        Assert.DoesNotContain(secret, JsonSerializer.Serialize(preview with { Session = switched }));
+        var replay = await factory.ReplayAsync(document.Id, 7, selection, [new(trigger, PreviewEvent.Click)], new("viewer"));
+        Assert.Equal(secret, replay.Preview!.Session.Values[input]);
+        Assert.DoesNotContain(secret, JsonSerializer.Serialize(replay.Preview));
+    }
+
+    [Fact]
+    public async Task TemplateTextInputAndSliderKeepValuesOnTheOwnerAndRejectProgressInteraction()
+    {
+        var screen = Guid.NewGuid(); var library = Guid.NewGuid(); var input = Guid.NewGuid(); var plain = Guid.NewGuid();
+        var root = Guid.NewGuid(); var editor = Guid.NewGuid(); var clear = Guid.NewGuid();
+        var slider = Guid.NewGuid(); var progress = Guid.NewGuid(); var definition = Guid.NewGuid();
+        var doc = new DocumentStructure(Guid.NewGuid(), [], [new(screen, [], new(800, 600)), new(library, [], new(400, 200))], []);
+        foreach (var (id, kind) in new[] { (input, "TextInput"), (plain, "TextInput"), (slider, "Slider"), (progress, "ProgressBar") })
+            doc = DocumentStructureEditor.AddNode(doc, screen, id, kind);
+        doc = DocumentStructureEditor.AddNode(doc, library, root, "Frame");
+        doc = DocumentStructureEditor.AddNode(doc, root, editor, "TextInput");
+        doc = DocumentStructureEditor.AddNode(doc, root, clear, "Ellipse");
+        var template = new ComponentDefinition(definition, "Input", "", root, [], [], [])
+        {
+            ControlTemplate = new("TextInput", new Dictionary<Guid, string> { [editor] = "InputEditor", [clear] = "ClearButton" })
+        };
+        doc = doc with
+        {
+            ComponentDefinitions = [template],
+            Nodes = doc.Nodes.Select(n => n.Id == input ? n with
+            {
+                Properties = n.Properties.SetItem("inputType", new NodeEnumValue("Password")),
+                ControlTemplate = new(new(new(definition, new Dictionary<Guid, string>(), []), new Dictionary<Guid, ComponentValue>()),
+                    new Dictionary<string, ControlTemplateUse>())
+            } : n).ToArray(),
+            Scenarios = [
+                new(Guid.NewGuid(), screen, input, PreviewEvent.Change, [new SetDemoValue(plain, "changed")]),
+                new(Guid.NewGuid(), screen, slider, PreviewEvent.Change, [new SetDemoValue(progress, "75")])
+            ]
+        };
+        var profile = new VisualNodeProfile();
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(doc), profile, new NoRemoteReader());
+        var selection = new PreviewSelection(screen, null, null, TokenTheme.Light, new(800, 600));
+        var created = await factory.CreateAsync(doc.Id, 7, selection, new("viewer"));
+        Assert.Equal("OK", created.Code);
+        var preview = created.Preview!;
+        ControlInteractionResult Execute(ControlInteraction interaction)
+        {
+            var result = ControlInteractionEngine.Execute(preview, interaction);
+            preview = preview with { Session = result.Session };
+            return result;
+        }
+        const string secret = "typed-private-123";
+        var typed = Execute(new(input, "Change", secret, "InputEditor"));
+        Assert.Single(typed.Scenarios);
+        Assert.Equal(secret, typed.Session.Values[input]);
+        Assert.DoesNotContain(secret, JsonSerializer.Serialize(typed.Session));
+        var projected = PreviewRuntimeProjection.Create(doc, profile, typed.Session);
+        var part = projected.Nodes.Single(n => n.TextInputPart?.ControlId == input && n.TextInputPart.Role == "InputEditor");
+        Assert.Equal(new string('•', secret.Length), part.TextInputPart!.Value);
+        Assert.Empty(Execute(new(input, "Change", secret)).Scenarios);
+        Assert.Single(Execute(new(input, "Click", Role: "ClearButton")).Scenarios);
+        Assert.Equal("", preview.Session.Values[input]);
+        Assert.Empty(Execute(new(input, "Click", Role: "ClearButton")).Scenarios);
+        Assert.Single(Execute(new(slider, "Change", "70", "SliderSurface")).Scenarios);
+        Assert.Equal("75", preview.Session.Values[progress]);
+        Assert.Empty(Execute(new(slider, "Change", "70")).Scenarios);
+        Assert.Throws<PreviewInteractionException>(() => Execute(new(progress, "Change", "30")));
+        Assert.Equal("75", preview.Session.Values[progress]);
+    }
+
+    [Fact]
     public async Task IncrementalStoreRejectsStaleAndForeignOperationsAndReplaysConfirmedRetry()
     {
         var f = new Fixture();

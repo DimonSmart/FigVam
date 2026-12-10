@@ -94,6 +94,19 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
                             radioGroups.GetValueOrDefault(node.Id, "group")));
             }
         }
+        // A value entered in Password mode must remain private even when a later
+        // variant, dataset or component parameter changes the visual editor mode.
+        var sensitiveSources = document.Nodes.Where(n => n.Kind == "TextInput" &&
+                (n.Properties.GetValueOrDefault("inputType") is NodeEnumValue { Value: "Password" } ||
+                 n.DataBindings.ContainsKey("inputType"))).Select(n => n.Id).ToHashSet();
+        sensitiveSources.UnionWith(document.Screens.SelectMany(s => s.Variants).SelectMany(v => v.Overrides)
+            .Where(o => o.Property == "inputType" && o.Value is NodeEnumValue { Value: "Password" }).Select(o => o.NodeId));
+        sensitiveSources.UnionWith(document.ComponentDefinitions.SelectMany(d => d.Bindings)
+            .Where(b => b.Property == "inputType").Select(b => b.NodeId));
+        var sensitiveInputs = runtime.Nodes.Values.Where(n => n.Kind == "TextInput" &&
+                (sensitiveSources.Contains(n.Id) || sensitiveSources.Contains(runtime.SourceIds.GetValueOrDefault(n.Id, n.Id)) ||
+                 n.Properties.GetValueOrDefault("inputType") is NodeEnumValue { Value: "Password" } ||
+                 n.DataBindings.ContainsKey("inputType"))).Select(n => n.Id).ToHashSet();
         var definition = new PreviewDefinition(document.Screens.Select(Screen).ToArray(),
             document.Screens.SelectMany(s => s.Variants.Select(v => new PreviewVariant(v.Id, s.Id))).ToArray(),
             document.Datasets.Select(d => d.Id).ToArray(), runtime.Scenarios, selection)
@@ -101,6 +114,8 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             TabAncestors = runtime.Ancestors,
             TabAliases = runtime.TabAliases,
             SourceNodeIds = runtime.SourceIds,
+            SensitiveTextInputs = sensitiveInputs,
+            TextInputIds = runtime.Nodes.Values.Where(n => n.Kind == "TextInput").Select(n => n.Id).ToHashSet(),
             TabDefaults = runtime.Nodes.Values.Where(n => n.TabControl is not null)
                 .ToDictionary(n => n.Id, n => TabControlSelection.Initial(n.TabControl!)),
             ValueKinds = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueKind>(

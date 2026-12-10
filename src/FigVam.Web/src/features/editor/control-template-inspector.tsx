@@ -13,7 +13,7 @@ export interface ControlTemplateInspectorProps {
   nodeId:string;kind:string;config?:Config;contentSlots?:readonly string[];documentId:string;revision:number;request:ApiClient;blocked:boolean;
   apply(operations:NodeEdit[]):boolean;openTemplate?(rootId:string):void;
 }
-const stateOptions=[['Default',0],['Hover',1],['Pressed',2],['Focused',4],['Selected',8],['Disabled',16],['Invalid',32]] as const;
+const stateOptions=[['Default',0],['Hover',1],['Pressed',2],['Focused',4],['Selected',8],['Disabled',16],['Invalid',32],['Indeterminate',64],['HasValue',128]] as const;
 function assignment(definition:Definition,contract:S['ControlTemplateContract']):Use {
   const contextBindings=Object.fromEntries(definition.parameters.filter(p=>contract.context[p.name]===p.type).map(p=>[p.id,p.name]));
   const stateVariants=stateOptions.flatMap(([label,state])=>{
@@ -53,12 +53,13 @@ export function ControlTemplateInspector(p:ControlTemplateInspectorProps){
   return <fieldset disabled={p.blocked}><legend>Control Template</legend>
     <label>Template <select aria-label="Control Template" value={p.config?.full.assignment.definitionId??''} onChange={e=>{
       const d=fulls.find(d=>d.id===e.target.value);save(d?{full:assignment(d,contract),partTemplates:{}}:null);
-    }}><option value="">Standard template</option>{fulls.map(d=>{const missing=(p.contentSlots??[]).filter(name=>!d.slots.some(s=>s.name===name));return <option key={d.id} value={d.id} disabled={missing.length>0}>{d.name}{missing.length>0?' — missing '+missing.join(', '):''}</option>;})}</select></label>
+    }}><option value="">Standard template</option>{fulls.map(d=>{const missing=(p.contentSlots??[]).filter(name=>!d.slots.some(s=>s.name===name));return <option key={d.id} value={d.id} disabled={p.kind==='Button'&&missing.length>0}>{d.name}{missing.length>0?' — missing '+missing.join(', '):''}</option>;})}</select></label>
     <Button type="button" onClick={()=>p.apply([{action:'create-default-control-template',nodeId:p.nodeId,nodeIds:[crypto.randomUUID()]}])}>Create editable standard template</Button>
     {p.config&&<><Button type="button" onClick={()=>save(null)}>Restore default template</Button>
       <details><summary>Template parameters and states</summary>{edit(p.config.full,use=>save({...p.config!,full:use}),fulls)}</details>
+      {p.kind==='TextInput'&&<p>Preview passwords are temporary demonstration values. Do not enter real passwords.</p>}
       {p.kind!=='Button'&&<strong>Control Parts</strong>}
-      {contract.parts.filter(part=>p.kind!=='Button'&&Object.values(full?.controlTemplate?.roles??{}).includes(part.name)).map(part=>{
+      {contract.parts.filter(part=>p.kind!=='Button'&&part.supportsPartTemplate!==false&&Object.values(full?.controlTemplate?.roles??{}).includes(part.name)).map(part=>{
         const parts=compatible.filter(d=>{const roles=Object.values(d.controlTemplate?.roles??{});return roles.length===1&&roles[0]===part.name;});
         const current=p.config?.partTemplates[part.name];
         return <details key={part.name}><summary>{part.name}</summary><label>Part Template <select aria-label={part.name+' template'} value={current?.assignment.definitionId??''} onChange={e=>{

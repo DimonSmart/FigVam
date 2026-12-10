@@ -10,7 +10,7 @@ namespace FigVam.Server.Documents;
 [Produces("application/json")]
 [ProducesResponseType<StructureResponse>(200)]
 [ProducesResponseType<ApiError>(400), ProducesResponseType<ApiError>(401), ProducesResponseType<ApiError>(403), ProducesResponseType<ApiError>(404), ProducesResponseType<ApiError>(429), ProducesResponseType<ApiError>(500)]
-public sealed class DocumentQueryController(IDocumentStructureQueries queries) : ControllerBase
+public sealed class DocumentQueryController(IDocumentStructureQueries queries, PreviewSessionStore? sessions = null) : ControllerBase
 {
     [HttpGet, EndpointSummary("Read a document at the requested or current revision")]
     public Task<IActionResult> Document(Guid documentId, [FromQuery] QueryOptions options, CancellationToken ct) => Read(documentId, "document", null, options, ct);
@@ -44,12 +44,13 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries) :
         [FromQuery] double? previewWidth = null, [FromQuery] double? previewHeight = null,
         [FromQuery] Guid? variantId = null, [FromQuery] Guid? datasetId = null, [FromQuery] TokenTheme theme = TokenTheme.Light,
         [FromQuery] string? splitRatios = null, [FromQuery] string? tabSelections = null, [FromQuery] string? tabHeaderStates = null,
-        [FromQuery] string? numericValues = null, [FromQuery] string? controlPartStates = null)
+        [FromQuery] string? numericValues = null, [FromQuery] string? controlPartStates = null, [FromQuery] string? toggleValues = null,
+        [FromQuery] Guid? previewSessionId = null, [FromQuery] long? previewSessionVersion = null)
     {
         if (Request.Query.TryGetValue("revision", out var revisions) && (revisions.Count != 1 || revision is null))
             return BadRequest(ApiErrors.Create(400, "INVALID_REVISION"));
         if (previewWidth.HasValue != previewHeight.HasValue || Request.Query.Any(parameter =>
-                !new[] { "revision", "offset", "limit", "previewWidth", "previewHeight", "variantId", "datasetId", "theme", "splitRatios", "tabSelections", "tabHeaderStates", "numericValues", "controlPartStates" }
+                !new[] { "revision", "offset", "limit", "previewWidth", "previewHeight", "variantId", "datasetId", "theme", "splitRatios", "tabSelections", "tabHeaderStates", "numericValues", "controlPartStates", "toggleValues", "previewSessionId", "previewSessionVersion" }
                     .Contains(parameter.Key, StringComparer.OrdinalIgnoreCase) ||
                 parameter.Value.Count != 1))
             return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
@@ -67,17 +68,39 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries) :
         Dictionary<Guid, FigVam.Domain.Components.ControlVisualState>? headerStates = null;
         Dictionary<Guid, double>? numbers = null;
         Dictionary<Guid, FigVam.Domain.Components.ControlVisualState>? parts = null;
-        if (tabSelections?.Length > 8192 || tabHeaderStates?.Length > 8192 || numericValues?.Length > 8192 || controlPartStates?.Length > 8192) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+        Dictionary<Guid, string?>? toggles = null;
+        if (toggleValues?.Length > 8192 || tabSelections?.Length > 8192 || tabHeaderStates?.Length > 8192 || numericValues?.Length > 8192 || controlPartStates?.Length > 8192) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
         try
         {
+            if (toggleValues is not null) toggles = System.Text.Json.JsonSerializer.Deserialize<Dictionary<Guid, string?>>(toggleValues);
             if (numericValues is not null) numbers = System.Text.Json.JsonSerializer.Deserialize<Dictionary<Guid, double>>(numericValues);
             if (controlPartStates is not null) parts = System.Text.Json.JsonSerializer.Deserialize<Dictionary<Guid, FigVam.Domain.Components.ControlVisualState>>(controlPartStates);
             if (tabSelections is not null) selectedTabs = System.Text.Json.JsonSerializer.Deserialize<Dictionary<Guid, Guid?>>(tabSelections);
             if (tabHeaderStates is not null) headerStates = System.Text.Json.JsonSerializer.Deserialize<Dictionary<Guid, FigVam.Domain.Components.ControlVisualState>>(tabHeaderStates);
         }
         catch (System.Text.Json.JsonException) { return BadRequest(ApiErrors.Create(400, "INVALID_QUERY")); }
+        IReadOnlyDictionary<Guid, string?>? textValues = null;
+        if (previewSessionId.HasValue != previewSessionVersion.HasValue)
+            return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+        if (previewSessionId is Guid sessionId)
+        {
+            if (sessions is null || viewport is null || revision is null)
+                return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+            var stored = await sessions.GetAsync(documentId, sessionId, new(User.GetDocumentActor()), ct);
+            if (stored.State is not { } confirmed)
+                return StatusCode(stored.Code == "FORBIDDEN" ? 403 : 404, ApiErrors.Create(stored.Code == "FORBIDDEN" ? 403 : 404, stored.Code));
+            if (confirmed.Version != previewSessionVersion || confirmed.Preview.Revision != revision)
+                return StatusCode(409, ApiErrors.Create(409, "PREVIEW_VERSION_CONFLICT"));
+            var session = confirmed.Preview.Session;
+            if (session.Selection.ScreenId != screenId && !session.Overlays.Contains(screenId))
+                return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+            textValues = session.TextInputValues();
+            // Include scenario-driven values, including noninteractive ProgressBar.
+            numbers = session.NumericValues().ToDictionary(p => p.Key, p => p.Value);
+            toggles = session.ToggleValues().ToDictionary(p => p.Key, p => p.Value);
+        }
         var result = await queries.ReadScreenLayoutAsync(documentId,
-            new(screenId, revision, offset, limit, viewport, variantId, datasetId, theme) { SplitRatios = ratios, TabSelections = selectedTabs, TabHeaderStates = headerStates, NumericValues = numbers, ControlPartStates = parts }, User.GetDocumentActor(), ct);
+            new(screenId, revision, offset, limit, viewport, variantId, datasetId, theme) { SplitRatios = ratios, TabSelections = selectedTabs, TabHeaderStates = headerStates, NumericValues = numbers, ControlPartStates = parts, ToggleValues = toggles, TextValues = textValues }, User.GetDocumentActor(), ct);
         if (result.Response is { } response) return Ok(response);
         var status = result.Code switch { "FORBIDDEN" => 403, "REVISION_UNAVAILABLE" or "DOCUMENT_NOT_FOUND" or
             "SCREEN_NOT_FOUND" or "SCREEN_VARIANT_NOT_FOUND" or "DATASET_NOT_FOUND" => 404, _ => 400 };

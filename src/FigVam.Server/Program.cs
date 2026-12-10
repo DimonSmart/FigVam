@@ -101,13 +101,24 @@ var mcpPermitLimit = builder.Environment.IsEnvironment("Testing") && builder.Con
     : 120;
 builder.Services.AddRateLimiter(options =>
 {
-    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, (string Identity, bool Authenticated, bool Read, bool Mcp)>(context =>
+    // Preview interactions update ephemeral session state, not the document journal.
+    // Keep an independent bounded budget for pointer, focus and keyboard activity.
+    const int previewPermitLimit = 600;
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, (string Identity, bool Authenticated, bool Read, bool Mcp, bool Preview)>(context =>
     {
         var actor = context.User.FindFirst("sub")?.Value;
         var read = actor is not null && (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method));
         var identity = actor ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-        return RateLimitPartition.GetFixedWindowLimiter((Identity: identity, Authenticated: actor is not null, Read: read, Mcp: context.Request.Path.StartsWithSegments("/mcp")),
-            key => new FixedWindowRateLimiterOptions { PermitLimit = key.Read ? readPermitLimit : key.Mcp && key.Authenticated ? mcpPermitLimit : 120, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
+        var action = context.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>();
+        var preview = actor is not null && !read &&
+            action?.ControllerTypeInfo.AsType() == typeof(FigVam.Server.Documents.PreviewSessionsController);
+        return RateLimitPartition.GetFixedWindowLimiter((Identity: identity, Authenticated: actor is not null, Read: read,
+                Mcp: context.Request.Path.StartsWithSegments("/mcp"), Preview: preview),
+            key => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = key.Read ? readPermitLimit : key.Mcp && key.Authenticated ? mcpPermitLimit : key.Preview ? previewPermitLimit : 120,
+                Window = TimeSpan.FromMinutes(1), QueueLimit = 0
+            });
     });
     options.RejectionStatusCode = 429;
 });

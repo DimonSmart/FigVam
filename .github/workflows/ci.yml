@@ -2,6 +2,24 @@ name: CI
 
 on:
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Verification suite (use all before merging)
+        type: choice
+        required: true
+        default: all
+        options:
+          - all
+          - frontend
+          - server
+          - playwright
+          - aspire-tunnel
+          - benchmark
+  # Intermediate working-branch pushes do not trigger CI.
+  # Draft PRs consume no runners; marking ready triggers the full suite.
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
   push:
     tags:
       - 'v*'
@@ -10,11 +28,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: figvam-ci-${{ github.ref }}
+  group: figvam-ci-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.suite || 'all' }}
   cancel-in-progress: true
 
 jobs:
   frontend:
+    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'frontend')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,6 +55,7 @@ jobs:
         run: npm test
 
   server:
+    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'server')
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -93,6 +113,7 @@ jobs:
           retention-days: 7
 
   playwright:
+    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'playwright')
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -160,6 +181,7 @@ jobs:
           retention-days: 7
 
   aspire-tunnel:
+    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'aspire-tunnel')
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -188,3 +210,9 @@ jobs:
           & $aspire --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./tests/FigVam.Ui.Tests/aspire-tunnel-smoke.ps1 -AspireExecutable $aspire
+
+  # CI already exists on the default branch, so this explicit dispatch path
+  # also supports the new benchmark before its standalone workflow is merged.
+  wave2-benchmark:
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'benchmark'
+    uses: ./.github/workflows/wave2-benchmark.yml

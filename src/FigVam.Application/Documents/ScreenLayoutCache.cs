@@ -32,7 +32,7 @@ internal sealed class ScreenLayoutCache
 
     private sealed record Key(Guid DocumentId, long Revision, string Parameters)
     {
-        public static Key Create(Guid documentId, long revision, ScreenLayoutQuery query) =>
+        public static Key Create(Guid documentId, long revision, ScreenLayoutQuery query, Func<Guid, string?>? primaryRole) =>
             new(documentId, revision, JsonSerializer.Serialize(query with
             {
                 Revision = null,
@@ -42,8 +42,10 @@ internal sealed class ScreenLayoutCache
                 TabSelections = Ordered(query.TabSelections),
                 TabHeaderStates = Ordered(query.TabHeaderStates),
                 NumericValues = Ordered(query.NumericValues),
+                ToggleValues = Ordered(query.ToggleValues),
+                TextValues = Ordered(query.TextValues),
                 ControlPartStates = Ordered(query.ControlPartStates),
-                SemanticPartStates = FigVam.Domain.Components.ControlPartStateOverride.CacheStates(query.SemanticPartStates)
+                SemanticPartStates = FigVam.Domain.Components.ControlPartStateOverride.CacheStates(query.SemanticPartStates, primaryRole)
             }));
 
         private static IReadOnlyDictionary<Guid, T>? Ordered<T>(IReadOnlyDictionary<Guid, T>? values) =>
@@ -59,9 +61,9 @@ internal sealed class ScreenLayoutCache
     private long serializedBytes;
 
     public Task<ScreenLayoutCalculation> GetOrCalculate(Guid documentId, long revision, ScreenLayoutQuery query,
-        Func<ScreenLayoutCalculation> calculate)
+        Func<ScreenLayoutCalculation> calculate, Func<Guid, string?>? primaryRole = null)
     {
-        var key = Key.Create(documentId, revision, query);
+        var key = Key.Create(documentId, revision, query, primaryRole);
         TaskCompletionSource<ScreenLayoutCalculation>? completion = null;
         lock (gate)
         {

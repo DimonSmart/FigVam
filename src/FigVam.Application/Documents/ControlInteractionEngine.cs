@@ -69,11 +69,78 @@ public static class ControlInteractionEngine
         else
         {
             var owner = projection.RequireControl(interaction.NodeId);
-            var kind = owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind;
+            var kind = owner.RangeOwner?.Kind ?? (owner.TextInputOwner is not null ? "TextInput" : owner.ToggleOwner?.Kind ?? (owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind));
             if (interaction.Event is not ("Click" or "Change" or "Submit" or "ScenarioHover" or "Leave"))
                 throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "The requested event is not supported.");
             var @event = interaction.Event == "ScenarioHover" ? PreviewEvent.Hover : Enum.Parse<PreviewEvent>(interaction.Event);
-            if (interaction.Role is { } role)
+            if (kind == "ProgressBar")
+                throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "ProgressBar has no user interaction.");
+            if (kind == "Slider" && (interaction.Role is not null || @event == PreviewEvent.Change && hasValue))
+            {
+                if (interaction.Role is not (null or "SliderSurface") || @event != PreviewEvent.Change || !hasValue || interaction.Value is null)
+                    throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "SliderSurface accepts Change with a value.");
+                var part = projection.RequirePart(interaction.NodeId, "SliderSurface", interaction.TabId);
+                var range = part.RangePart!;
+                resolvedRole = "SliderSurface";
+                var proposed = PreviewDemoValues.Parse(PreviewValueKind.Number, interaction.Value,
+                    new PreviewValueConstraint(false, Minimum: range.Minimum, Maximum: range.Maximum, Step: range.Step)) as PreviewNumberValue;
+                if (proposed is not null && proposed.Value != range.Value)
+                {
+                    next = session.WithNumericInput(interaction.NodeId, proposed.Value);
+                    scenarios = next.MatchingScenarios(interaction.NodeId, PreviewEvent.Change);
+                    next = next.Trigger(interaction.NodeId, PreviewEvent.Change);
+                }
+            }
+            else if (kind == "TextInput" && (interaction.Role is not null || @event is PreviewEvent.Change or PreviewEvent.Submit))
+            {
+                var inputRole = interaction.Role ?? "InputEditor";
+                var part = projection.RequirePart(interaction.NodeId, inputRole, interaction.TabId);
+                var input = part.TextInputPart ?? throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "Text editor part is missing.");
+                resolvedRole = inputRole;
+                if (inputRole == "ClearButton")
+                {
+                    if (@event != PreviewEvent.Click || hasValue)
+                        throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "ClearButton accepts Click without a value.");
+                    @event = PreviewEvent.Change;
+                    hasValue = true;
+                }
+                else if (inputRole != "InputEditor" || @event is not (PreviewEvent.Change or PreviewEvent.Submit))
+                    throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "InputEditor accepts Change or Submit.");
+                var current = session.TypedValues.TryGetValue(interaction.NodeId, out var stored)
+                    ? PreviewDemoValues.Serialize(stored) ?? "" : input.AuthorValue;
+                var value = inputRole == "ClearButton" ? "" : interaction.Value ?? "";
+                if (hasValue && value != current)
+                    next = session.WithInput(interaction.NodeId, value);
+                if (@event == PreviewEvent.Submit || !hasValue || value != current)
+                {
+                    scenarios = next.MatchingScenarios(interaction.NodeId, @event);
+                    next = next.Trigger(interaction.NodeId, @event);
+                }
+            }
+            else if (kind is "Checkbox" or "RadioButton" or "Switch" &&
+                (interaction.Role is null or "ClickSurface") &&
+                (@event == PreviewEvent.Click || @event == PreviewEvent.Change && (hasValue || interaction.Role is not null)))
+            {
+                if (interaction.TabId is not null || @event == PreviewEvent.Click && hasValue ||
+                    @event == PreviewEvent.Change && !hasValue)
+                    throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "ClickSurface accepts Click without a value or Change with a value.");
+                resolvedRole = "ClickSurface";
+                var part = projection.RequirePart(interaction.NodeId, "ClickSurface");
+                var toggle = part.TogglePart ?? throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "Toggle surface is missing.");
+                var current = toggle.CurrentValue();
+                var value = @event == PreviewEvent.Click ? ToggleValue(toggle, current) : interaction.Value;
+                var proposed = PreviewDemoValues.Parse(PreviewDemoValues.KindForNode(kind)!.Value, value,
+                    new PreviewValueConstraint(false, toggle.AllowIndeterminate
+                        ? new HashSet<string>(["true", "false", "indeterminate"], StringComparer.Ordinal)
+                        : new HashSet<string>(["true", "false"], StringComparer.Ordinal)));
+                if (!Equals(current, proposed))
+                {
+                    next = session.WithInput(interaction.NodeId, value);
+                    scenarios = next.MatchingScenarios(interaction.NodeId, PreviewEvent.Change);
+                    next = next.Trigger(interaction.NodeId, PreviewEvent.Change);
+                }
+            }
+            else if (interaction.Role is { } role)
             {
                 var part = projection.RequirePart(interaction.NodeId, role, interaction.TabId);
                 if (role == "ClickSurface" && part.Kind == "Button")
@@ -158,6 +225,20 @@ public static class ControlInteractionEngine
 
         return new(next, partStates.Values.ToArray(), resolvedRole, resolvedTabId, scenarios);
     }
+
+    private static string ToggleValue(TogglePartOccurrence toggle, PreviewDemoValue current) =>
+        toggle.Kind switch
+        {
+            "RadioButton" => "true",
+            "Switch" => current is PreviewBooleanValue { Value: true } ? "false" : "true",
+            "Checkbox" => current switch
+            {
+                PreviewCheckboxValue { Value: false } => "true",
+                PreviewCheckboxValue { Value: true } when toggle.AllowIndeterminate => "indeterminate",
+                _ => "false"
+            },
+            _ => throw new InvalidOperationException("Unsupported toggle kind.")
+        };
 
     private static PreviewSession SetNumericInput(PreviewSession session, Guid nodeId, string value)
     {

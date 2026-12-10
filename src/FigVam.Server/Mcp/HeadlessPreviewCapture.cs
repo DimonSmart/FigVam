@@ -95,6 +95,8 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                         SplitRatios = session.SplitRatiosFor(id, index == 0 ? session.Selection.VariantId : null),
                         TabSelections = runtimeOverrides?.TabSelections ?? session.TabSelections(),
                         NumericValues = runtimeOverrides?.NumericValues ?? session.NumericValues(),
+                        ToggleValues = session.ToggleValues(),
+                        TextValues = session.TextInputValues(),
                         TabHeaderStates = runtimeOverrides?.TabHeaderStates,
                         ControlPartStates = runtimeOverrides?.ControlPartStates,
                         SemanticPartStates = index == session.Overlays.Count ? runtimeOverrides?.PartStates : null

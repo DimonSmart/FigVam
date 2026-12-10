@@ -119,8 +119,31 @@ public sealed class McpNodeSchemaDiscoveryTests
         var summaryBytes = Bytes(Describe(kinds, "summary"));
         var compactBytes = Bytes(Describe(kinds, "compact"));
         var sizes = $"summary={summaryBytes} compact={compactBytes} legacy={legacyBytes} UTF-8 bytes";
-        Assert.True(summaryBytes <= 9000 && summaryBytes <= legacyBytes * .30, sizes);
-        Assert.True(compactBytes <= 16000 && compactBytes <= legacyBytes * .50, sizes);
+        // Wave 2 adds full control contracts (roles, context and action payloads).
+        // Keep the original absolute property-discovery budget independently;
+        // the additional metadata has its own measured bounded allowance.
+        Assert.True(Bytes(Describe(kinds, "summary", ["properties"])) <= 9000, sizes);
+        Assert.True(Bytes(Describe(kinds, "compact", ["properties"])) <= 16000, sizes);
+        Assert.True(summaryBytes <= 14000 && summaryBytes <= legacyBytes * .30, sizes);
+        Assert.True(compactBytes <= 20000 && compactBytes <= legacyBytes * .50, sizes);
+    }
+
+    [Fact]
+    public void BasicControlsDiscoverOnlyTheirFunctionalActionsAndGeometryCapabilities()
+    {
+        var kinds = new[] { "Checkbox", "RadioButton", "Switch", "TextInput", "Slider", "ProgressBar" };
+        foreach (var kind in kinds)
+        {
+            var schema = McpNodeSchemaDiscovery.Legacy(Profile.Kinds.Single(k => k.Kind == kind), ControlTemplateContracts.All, compact: true);
+            var contract = schema["controlTemplate"]!.AsObject();
+            var actions = schema["functionalActions"]!.AsObject();
+            var expected = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == kind);
+            Assert.Equal(expected.Parts.Where(p => p.IsFunctional).Select(p => p.Name).Order(),
+                actions.Select(p => p.Key).Order());
+            Assert.Equal(kind is "Slider" or "ProgressBar", contract["normalizedGeometry"] is JsonObject);
+            Assert.Equal(kind != "ProgressBar", contract["roleOptional"]!.GetValue<bool>());
+            if (kind == "ProgressBar") Assert.Empty(contract["transientStates"]!.AsArray());
+        }
     }
 
     [Fact]

@@ -92,6 +92,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
 
         bool Password(Guid id)
         {
+            if (session.IsSensitiveTextInput(id)) return true;
             if (session.IsTabControl(id) || session.TypedValues.GetValueOrDefault(id) is PreviewNumberValue) return false;
             // Derived input types may be overridden by component parameters.
             if (session.SourceNodeId(id) != id || !nodes.TryGetValue(id, out var node)) return true;
@@ -111,7 +112,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         try
         {
             var projection = PreviewRuntimeProjection.Create(state.Document, selected, session, partStates.Values.ToArray());
-            var parts = projection.Nodes.Where(n => n.NumericPart is not null || n.TabHeader is not null || n.Kind == "Button" && !n.TemplateVisual).ToArray();
+            var parts = projection.Nodes.Where(n => n.NumericPart is not null || n.TabHeader is not null || n.TogglePart is not null || n.TextInputPart is not null || n.RangePart is { Kind: "Slider" } || n.Kind == "Button" && !n.TemplateVisual).ToArray();
             functionalPartsTotal = parts.Length;
             functionalParts = parts.Take(128).Select(n => DescribePart(n, partStates.Values)).ToArray();
         }
@@ -154,6 +155,29 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
 
     private static object DescribePart(NodeStructure node, IEnumerable<ControlPartStateOverride> states)
     {
+        if (node.RangePart is { Kind: "Slider" } range)
+        {
+            var actions = ControlTemplateContracts.ActionsForRole(ControlTemplateContracts.Slider, "SliderSurface");
+            return new { nodeId = range.ControlId, role = "SliderSurface", roleOptional = true,
+                range.Enabled, range.Value, range.Minimum, range.Maximum, range.Step, range.NormalizedValue,
+                range.Orientation, range.Invalid, state = range.State.ToString(),
+                actions, availableActions = range.Enabled ? actions : ["Default"] };
+        }
+        if (node.TextInputPart is { } input)
+        {
+            var actions = ControlTemplateContracts.ActionsForRole(ControlTemplateContracts.TextInput, input.Role);
+            return new { nodeId = input.ControlId, role = input.Role, roleOptional = input.Role == "InputEditor",
+                input.Enabled, input.HasValue, input.Invalid, input.Multiline, input.IsPassword, state = input.State.ToString(),
+                actions, availableActions = input.Enabled ? actions : ["Default"] };
+        }
+        if (node.TogglePart is { } toggle)
+        {
+            var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == toggle.Kind);
+            var actions = ControlTemplateContracts.ActionsForRole(contract, "ClickSurface");
+            return new { nodeId = toggle.ControlId, role = "ClickSurface", roleOptional = true, toggle.Enabled, toggle.Checked,
+                toggle.Indeterminate, toggle.AllowIndeterminate, toggle.Invalid, state = toggle.State.ToString(),
+                actions, availableActions = toggle.Enabled ? actions : ["Default"] };
+        }
         if (node.NumericPart is { } numeric)
         {
             var state = states.LastOrDefault(s => s.NodeId == numeric.ControlId && s.Role == numeric.Role)?.Flags ?? ControlVisualState.Default;

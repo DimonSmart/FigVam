@@ -102,7 +102,7 @@ public sealed class VisualNodeProfile : INodeProfile
             .. Decoration(new(47, 87, 191), 0, Transparent, 6),
             .. ControlState(new(47, 87, 191), new(40, 76, 168), new(33, 64, 143))
         ]),
-        Kind("TextInput", NodeSemanticRole.TextInput, 220, 40, events: [PreviewEvent.Change, PreviewEvent.Submit], demoValue: true, properties:
+        Kind("TextInput", NodeSemanticRole.TextInput, 220, 40, children: true, events: [PreviewEvent.Change, PreviewEvent.Submit], demoValue: true, properties:
         [
             ("placeholder", String("")),
             ("value", String("")),

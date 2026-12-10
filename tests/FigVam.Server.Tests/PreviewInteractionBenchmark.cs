@@ -64,6 +64,12 @@ public sealed class PreviewInteractionBenchmark(ITestOutputHelper output)
         document = document with { Scenarios = [
             new(Guid.NewGuid(), screens[0], button, PreviewEvent.Click, [new SetDemoValue(input, "value")])
         ] };
+        var many = Environment.GetEnvironmentVariable("FIGVAM_PREVIEW_BENCHMARK_MANY") == "1";
+        if (many)
+            foreach (var screen in screens)
+                foreach (var kind in new[] { "Checkbox", "RadioButton", "Switch", "TextInput", "Slider", "ProgressBar" })
+                    for (var index = 0; index < 12; index++)
+                        document = DocumentStructureEditor.AddNode(document, screen, Guid.NewGuid(), kind);
         var profile = new VisualNodeProfile();
         Assert.Empty(DocumentStructureValidator.Validate(document, profile));
         var selection = new PreviewSelection(screens[0], null, null, TokenTheme.Light, new(1000, 800));
@@ -77,7 +83,7 @@ public sealed class PreviewInteractionBenchmark(ITestOutputHelper output)
         var limit = 128;
 #else
         const string mode = "incremental";
-        var limit = 10000;
+        var limit = many ? 1000 : 10000;
 #endif
         // Warm both execution paths with identical work before measuring.
         Assert.Equal("OK", (await factory.ReplayAsync(document.Id, 7, selection, [new(button, PreviewEvent.Click)], actor)).Code);
@@ -128,7 +134,7 @@ public sealed class PreviewInteractionBenchmark(ITestOutputHelper output)
         state = null!;
         started = null!;
 #endif
-        var json = JsonSerializer.Serialize(new { mode, authoredNodes = document.Nodes.Count, report,
+        var json = JsonSerializer.Serialize(new { mode, workload = many ? "many-controls" : "original", authoredNodes = document.Nodes.Count, report,
             memoryAfterCloseBytes = GC.GetTotalMemory(true) - memoryBefore }, new JsonSerializerOptions { WriteIndented = true });
         output.WriteLine(json);
         var path = Environment.GetEnvironmentVariable("FIGVAM_PREVIEW_BENCHMARK_OUTPUT");

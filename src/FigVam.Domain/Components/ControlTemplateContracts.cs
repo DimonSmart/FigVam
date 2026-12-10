@@ -4,9 +4,22 @@ namespace FigVam.Domain.Components;
 
 // A role identifies behavior, never a renderer or a particular visual shape.
 public sealed record ControlPartDefinition(string Name, int MinimumCount, int MaximumCount,
-    IReadOnlyList<string> AllowedKinds);
+    IReadOnlyList<string> AllowedKinds)
+{
+    public bool IsFunctional { get; init; } = true;
+    public bool SupportsPartTemplate { get; init; } = true;
+}
 
 public sealed record ControlContentSlotDefinition(string Name, int MinimumCount, int MaximumCount);
+public sealed record ControlGeometryContract(IReadOnlyDictionary<string, NormalizedGeometryOperation> Targets,
+    IReadOnlyList<NormalizedGeometryAxis> Axes, IReadOnlyList<string> ReferenceRoles,
+    bool AllowRootReference, IReadOnlyList<RangeTextFormat> TextFormats)
+{
+    public string ContextField => "NormalizedValue";
+}
+
+public sealed record ControlActionContract(string Event, string Value, bool RequiresTabId = false,
+    IReadOnlyList<string>? AllowedValues = null);
 
 public sealed record ControlTemplateContract(string ControlKind,
     IReadOnlyList<ControlPartDefinition> Parts,
@@ -14,6 +27,8 @@ public sealed record ControlTemplateContract(string ControlKind,
     ControlVisualState States)
 {
     public IReadOnlyList<ControlContentSlotDefinition> ContentSlots { get; init; } = [];
+    public ControlGeometryContract? NormalizedGeometry { get; init; }
+    public bool SupportsOmitEmptyLabel => Context.ContainsKey("Text") && Parts.Any(p => p.Name == "Label" && !p.IsFunctional);
     [System.Text.Json.Serialization.JsonIgnore]
     public string? PrimaryVisualRole { get; init; }
 }
@@ -44,7 +59,7 @@ public static class ControlTemplateContracts
         }, CommonStates | ControlVisualState.Selected);
 
     public static ControlTemplateContract Button { get; } = new("Button",
-        [new("ClickSurface", 1, 1, [])],
+        [new("ClickSurface", 1, 1, []) { SupportsPartTemplate = false }],
         new Dictionary<string, ComponentParameterType>(StringComparer.Ordinal)
         {
             ["Text"] = ComponentParameterType.Text, ["Enabled"] = ComponentParameterType.Bool
@@ -54,13 +69,114 @@ public static class ControlTemplateContracts
         PrimaryVisualRole = "ClickSurface"
     };
 
-    public static IReadOnlyList<ControlTemplateContract> FullControls { get; } = [NumericInput, Button];
-    public static IReadOnlyList<ControlTemplateContract> All { get; } = [NumericInput, TabHeader, Button];
+
+    private static ControlPartDefinition Visual(string role) => new(role, 0, 1, []) { IsFunctional = false };
+    private static ControlTemplateContract Toggle(string kind, params string[] visuals)
+    {
+        var context = new Dictionary<string, ComponentParameterType>(StringComparer.Ordinal)
+        {
+            ["Text"] = ComponentParameterType.Text, ["Checked"] = ComponentParameterType.Bool,
+            ["Enabled"] = ComponentParameterType.Bool, ["Invalid"] = ComponentParameterType.Bool
+        };
+        if (kind == "Checkbox")
+        {
+            context["Indeterminate"] = ComponentParameterType.Bool;
+            context["AllowIndeterminate"] = ComponentParameterType.Bool;
+        }
+        if (kind == "RadioButton") context["Group"] = ComponentParameterType.Text;
+        return new(kind, [new("ClickSurface", 1, 1, []), .. visuals.Select(Visual)], context,
+            CommonStates | ControlVisualState.Selected | ControlVisualState.Invalid |
+            (kind == "Checkbox" ? ControlVisualState.Indeterminate : ControlVisualState.Default))
+        { PrimaryVisualRole = "ClickSurface" };
+    }
+    public static ControlTemplateContract Checkbox { get; } = Toggle("Checkbox", "Indicator", "CheckMark", "IndeterminateMark", "Label");
+    public static ControlTemplateContract RadioButton { get; } = Toggle("RadioButton", "Indicator", "SelectionMark", "Label");
+    public static ControlTemplateContract Switch { get; } = Toggle("Switch", "Track", "Thumb", "Label");
+    public static bool IsToggle(string kind) => kind is "Checkbox" or "RadioButton" or "Switch";
+
+    public static ControlTemplateContract TextInput { get; } = new("TextInput",
+        [new("InputEditor", 1, 1, ["TextInput"]), Visual("FieldContainer"), Visual("Label"),
+            Visual("SupportingText"), new("ClearButton", 0, 1, [])],
+        new Dictionary<string, ComponentParameterType>(StringComparer.Ordinal)
+        {
+            ["Value"] = ComponentParameterType.Text, ["Placeholder"] = ComponentParameterType.Text,
+            ["HasValue"] = ComponentParameterType.Bool, ["Enabled"] = ComponentParameterType.Bool,
+            ["Invalid"] = ComponentParameterType.Bool, ["Multiline"] = ComponentParameterType.Bool,
+            ["IsPassword"] = ComponentParameterType.Bool
+        }, CommonStates | ControlVisualState.Invalid | ControlVisualState.HasValue)
+    {
+        PrimaryVisualRole = "InputEditor",
+        ContentSlots = [new("Prefix", 0, 1), new("Suffix", 0, 1)]
+    };
+
+    private static Dictionary<string, ComponentParameterType> RangeContext(bool slider)
+    {
+        var fields = new Dictionary<string, ComponentParameterType>(StringComparer.Ordinal)
+        {
+            ["Value"] = ComponentParameterType.Number, ["Minimum"] = ComponentParameterType.Number,
+            ["Maximum"] = ComponentParameterType.Number, ["NormalizedValue"] = ComponentParameterType.Number,
+            ["Invalid"] = ComponentParameterType.Bool
+        };
+        if (slider)
+        {
+            fields["Step"] = ComponentParameterType.Number;
+            fields["Orientation"] = ComponentParameterType.Text;
+            fields["Enabled"] = ComponentParameterType.Bool;
+        }
+        else fields["Indeterminate"] = ComponentParameterType.Bool;
+        return fields;
+    }
+
+    public static ControlTemplateContract Slider { get; } = new("Slider",
+        [new("SliderSurface", 1, 1, []), Visual("Track"), Visual("FilledTrack"), Visual("Thumb"), Visual("ValueLabel")],
+        RangeContext(true), CommonStates | ControlVisualState.Invalid)
+    {
+        PrimaryVisualRole = "SliderSurface",
+        NormalizedGeometry = new(new Dictionary<string, NormalizedGeometryOperation> {
+            ["Thumb"] = NormalizedGeometryOperation.Position, ["FilledTrack"] = NormalizedGeometryOperation.Fill },
+            [NormalizedGeometryAxis.Horizontal, NormalizedGeometryAxis.Vertical, NormalizedGeometryAxis.Orientation],
+            ["SliderSurface", "Track"], false, [RangeTextFormat.Number, RangeTextFormat.Percent])
+    };
+    public static ControlTemplateContract ProgressBar { get; } = new("ProgressBar",
+        [Visual("Track"), new("Indicator", 1, 1, []) { IsFunctional = false }, Visual("ValueLabel")],
+        RangeContext(false), ControlVisualState.Invalid | ControlVisualState.Indeterminate)
+    {
+        NormalizedGeometry = new(new Dictionary<string, NormalizedGeometryOperation> { ["Indicator"] = NormalizedGeometryOperation.Fill },
+            [NormalizedGeometryAxis.Horizontal, NormalizedGeometryAxis.Vertical], ["Track"], true,
+            [RangeTextFormat.Number, RangeTextFormat.Percent])
+    };
+    public static bool IsRange(string kind) => kind is "Slider" or "ProgressBar";
+
+    public static IReadOnlyList<ControlTemplateContract> FullControls { get; } = [NumericInput, Button, Checkbox, RadioButton, Switch, TextInput, Slider, ProgressBar];
+    public static IReadOnlyList<ControlTemplateContract> All { get; } = [NumericInput, TabHeader, Button, Checkbox, RadioButton, Switch, TextInput, Slider, ProgressBar];
+
+    public static string[] ActionsForRole(ControlTemplateContract contract, string role)
+    {
+        if (!contract.Parts.Any(p => p.Name == role && p.IsFunctional)) return [];
+        return IsToggle(contract.ControlKind) && role == "ClickSurface"
+            ? ["Click", "Change", "Hover", "Pressed", "Focused", "Default", "SetState"]
+            : ActionsForRole(role);
+    }
+
+    public static IReadOnlyList<ControlActionContract> ActionContractsForRole(ControlTemplateContract contract, string role) =>
+        ActionsForRole(contract, role).Select(action => action switch
+        {
+            "SetState" => new ControlActionContract(action, "required-state-flags", role == "Header", ["Default", "Hover", "Pressed", "Focused"]),
+            "Change" when contract.ControlKind == "Checkbox" =>
+                new(action, "required-checkbox-value", false, ["true", "false", "indeterminate (when AllowIndeterminate)"]),
+            "Change" when IsToggle(contract.ControlKind) => new(action, "required-boolean", false, ["true", "false"]),
+            "Change" when role is "ValueEditor" or "SliderSurface" => new(action, "required-number"),
+            "Change" when role == "InputEditor" => new(action, "required-text"),
+            "Submit" when role == "InputEditor" => new(action, "optional-text"),
+            "Submit" when role == "ValueEditor" => new(action, "optional-number"),
+            _ => new(action, "none", role == "Header")
+        }).ToArray();
 
     public static string[] ActionsForRole(string role)
     {
-        if (!All.Any(contract => contract.Parts.Any(part => part.Name == role))) return [];
-        return role == "ValueEditor"
+        if (!All.Any(contract => contract.Parts.Any(part => part.Name == role && part.IsFunctional))) return [];
+        if (role == "SliderSurface") return ["Change", "Hover", "Pressed", "Focused", "Default", "SetState"];
+        return role is "ValueEditor" or "InputEditor"
             ? ["Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState"]
             : ["Click", "Hover", "Pressed", "Focused", "Default", "SetState"];
     }
@@ -78,8 +194,14 @@ public static class ControlTemplateContracts
     {
         var errors = new List<ComponentDiagnostic>();
         var members = ComponentValidator.Descendants(nodes, definition.RootNodeId);
-        if (part is not null && !contract.Parts.Any(p => p.Name == part))
-            errors.Add(new("UNKNOWN_CONTROL_PART", definition.Id, null, $"Unknown part '{part}'."));
+        if (part is not null)
+        {
+            var descriptor = contract.Parts.FirstOrDefault(p => p.Name == part);
+            if (descriptor is null)
+                errors.Add(new("UNKNOWN_CONTROL_PART", definition.Id, null, $"Unknown part '{part}'."));
+            else if (!descriptor.SupportsPartTemplate)
+                errors.Add(new("CONTROL_PART_NOT_REPLACEABLE", definition.Id, null, $"Role '{part}' cannot be replaced independently."));
+        }
 
         foreach (var (id, role) in roles)
         {
@@ -98,12 +220,16 @@ public static class ControlTemplateContracts
                 errors.Add(new("INVALID_CONTROL_PART_NODE", definition.Id, id, "ClickSurface must cover the entire Button template root."));
             if (descriptor.AllowedKinds.Count > 0 && !descriptor.AllowedKinds.Contains(node.Kind))
                 errors.Add(new("INVALID_CONTROL_PART_KIND", definition.Id, id, $"Role '{role}' does not accept '{node.Kind}'."));
+            if (contract.ControlKind == "TextInput" && role == "InputEditor" &&
+                (node.ControlTemplate is not null || node.ChildIds.Count != 0))
+                errors.Add(new("INVALID_CONTROL_PART_KIND", definition.Id, id, "InputEditor must be a native leaf without a control template."));
             if (node.Kind == "TextInput" && role == "ValueEditor" &&
                 (node.Properties.GetValueOrDefault("multiline") is NodeBooleanValue { Value: true } ||
                  node.Properties.GetValueOrDefault("inputType") is NodeEnumValue { Value: "Password" }))
                 errors.Add(new("INVALID_CONTROL_PART_KIND", definition.Id, id, "ValueEditor requires a single-line non-password input."));
             // A functional part owns its interaction; nested roles would create ambiguous ownership.
-            if (ComponentValidator.Descendants(nodes, id).Any(child => child != id && roles.ContainsKey(child)))
+            if (descriptor.IsFunctional && ComponentValidator.Descendants(nodes, id).Any(child => child != id &&
+                roles.TryGetValue(child, out var nestedRole) && contract.Parts.Any(p => p.Name == nestedRole && p.IsFunctional)))
                 errors.Add(new("NESTED_CONTROL_PART", definition.Id, id, "Functional roles must not contain other functional roles."));
         }
 

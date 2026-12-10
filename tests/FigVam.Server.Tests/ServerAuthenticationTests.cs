@@ -78,6 +78,32 @@ public sealed class ServerAuthenticationTests
         Assert.Equal("{\"id\":\"local-developer\"}", await valid.Content.ReadAsStringAsync());
     }
 
+    [Fact]
+    public async Task AuthenticatedPreviewSessionsHaveSeparateBoundedMutationBudget()
+    {
+        await using var server = new ServerProcess(Local());
+        await server.WaitUntilReadyAsync();
+        using var client = server.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", LocalToken);
+        var documentId = Guid.NewGuid();
+        var ordinaryPath = $"/api/v1/documents/{documentId}/commands/add-page";
+        var previewPath = $"/api/v1/documents/{documentId}/preview/sessions/{Guid.NewGuid()}/interact";
+        async Task<HttpStatusCode> Post(string path)
+        {
+            using var body = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+            using var response = await client.PostAsync(path, body);
+            return response.StatusCode;
+        }
+        // Invalid requests are sufficient to exercise the actual middleware
+        // without creating documents or retaining Preview sessions.
+        for (var index = 0; index < 120; index++)
+            Assert.NotEqual(HttpStatusCode.TooManyRequests, await Post(ordinaryPath));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await Post(ordinaryPath));
+        for (var index = 0; index < 121; index++)
+            Assert.NotEqual(HttpStatusCode.TooManyRequests, await Post(previewPath));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await Post(ordinaryPath));
+    }
+
     [Theory]
     [InlineData("Production", "http://127.0.0.1:5211", null)]
     [InlineData("Development", "http://0.0.0.0:5211", null)]

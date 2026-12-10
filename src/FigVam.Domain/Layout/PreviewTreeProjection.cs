@@ -18,9 +18,11 @@ public static class PreviewTreeProjection
         IReadOnlyDictionary<Guid, double>? numericValues = null,
         IReadOnlyDictionary<Guid, ControlVisualState>? controlPartStates = null,
         IReadOnlyList<ControlPartStateOverride>? semanticPartStates = null,
-        IDictionary<(Guid ControlId, Guid SourceTabId), Guid>? tabAliases = null)
+        IDictionary<(Guid ControlId, Guid SourceTabId), Guid>? tabAliases = null,
+        IReadOnlyDictionary<Guid, string?>? toggleValues = null,
+        IReadOnlyDictionary<Guid, string?>? textValues = null)
     {
-        if (!document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button") &&
+        if (!document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind)) &&
             semanticPartStates?.Count is not > 0 && controlPartStates?.Count is not > 0 &&
             (!expandComponents || (document.ComponentInstances.Count == 0 && !document.Nodes.Any(n => n.Repeater is not null))))
             return document;
@@ -39,6 +41,7 @@ public static class PreviewTreeProjection
         var addedIds = new List<Guid>();
         var alreadyProjectedContent = new HashSet<Guid>();
         var styles = new DesignStyleResolver(document, profile);
+        var selectedRadioGroups = new HashSet<string>(StringComparer.Ordinal);
         var changed = false;
         var work = 0;
 
@@ -140,6 +143,12 @@ public static class PreviewTreeProjection
                 return ProjectNumeric(source, source.ControlTemplate, id, context, depth);
             if (source.Kind == "Button" && runtimeOccurrence is null && !source.TemplateVisual)
                 return ProjectButton(source, id, context, map, depth, forceExpand, scope);
+            if (ControlTemplateContracts.IsToggle(source.Kind) && runtimeOccurrence is null && !source.TemplateVisual)
+                return ProjectToggle(source, id, context, depth);
+            if (source.Kind == "TextInput" && runtimeOccurrence is null && !source.TemplateVisual)
+                return ProjectTextInput(source, id, context, map, depth);
+            if (ControlTemplateContracts.IsRange(source.Kind) && runtimeOccurrence is null && !source.TemplateVisual)
+                return ProjectRange(source, id, context, depth);
 
             IReadOnlyList<Guid> children;
             if (runtimeOccurrence is null && (expandComponents || forceExpand) && source.Repeater is { } config)
@@ -291,7 +300,8 @@ public static class PreviewTreeProjection
                     var visual = result[child];
                     foreach (var descendant in visual.ChildIds) pending.Push(descendant);
                     result[child] = visual with { TemplateVisual = true, NumericPart = null, NumericTemplateOwner = false,
-                        TabHeader = null, TabHeaderPanel = false, ButtonState = null, ButtonUsesNativeState = null };
+                        TabHeader = null, TabHeaderPanel = false, ButtonState = null, ButtonUsesNativeState = null,
+                        TogglePart = null, ToggleOwner = null, TextInputPart = null, TextInputOwner = null, RangePart = null, RangeOwner = null, RangeGeometry = null };
                 }
             }
 
@@ -301,6 +311,420 @@ public static class PreviewTreeProjection
                 var children = source.ChildIds.Select(child => Visit(child, context, map, depth + 1, forceExpand, scope)).ToArray();
                 Add(effective with { Id = id, ChildIds = children, ControlTemplate = null, ButtonState = publishState ? state : null });
                 return id;
+            }
+        }
+
+
+        Guid ProjectToggle(NodeStructure source, Guid id, ImmutableDictionary<Guid, NodeStructure> context, int depth)
+        {
+            changed = true;
+            var effective = Effective(source) with { Id = id };
+            var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == source.Kind);
+            var occurrence = TogglePartOccurrence.Create(effective, profile, toggleValues?.GetValueOrDefault(id));
+            if (source.Kind == "RadioButton" && occurrence.Checked && !selectedRadioGroups.Add(occurrence.Group) && toggleValues?.GetValueOrDefault(id) != "true")
+                occurrence = occurrence with { Checked = false };
+            var stateKey = DefaultNumericTemplate.StableId(id, "toggle:surface");
+            var requested = semanticPartStates?.LastOrDefault(s => s.NodeId == id &&
+                s.MatchesRole(contract, "ClickSurface") && s.TabId is null)?.Flags
+                ?? (controlPartStates?.TryGetValue(id, out var nativeFlags) == true ? nativeFlags : (ControlVisualState?)null)
+                ?? controlPartStates?.GetValueOrDefault(stateKey) ?? ControlVisualState.Default;
+            if (!expandComponents && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
+                Enum.TryParse<ControlVisualState>(design.Value, out var authored))
+                requested |= authored;
+            var state = occurrence.ResolveState(requested);
+            occurrence = occurrence with { State = state };
+            var previousCount = addedIds.Count;
+            try
+            {
+                var configuration = source.ControlTemplate;
+                var templateModel = model;
+                var templateNodes = sourceNodes;
+                if (configuration is null)
+                {
+                    var seed = DefaultNumericTemplate.StableId(id, "implicit-toggle");
+                    while (definitions.ContainsKey(seed)) seed = DefaultNumericTemplate.StableId(seed, "implicit-toggle");
+                    var standard = DefaultToggleTemplate.Create(seed, effective, profile);
+                    configuration = standard.Configuration;
+                    templateModel = model with { Definitions = [standard.Definition], Structure = document with { Nodes = standard.Nodes } };
+                    templateNodes = new ComponentNodeIndex(standard.Nodes);
+                }
+                var composition = ControlTemplateDocument.Composition(templateModel, configuration, source.Kind);
+                var template = ControlTemplateCompositionResolver.Resolve(templateModel, contract, composition, occurrence.Context(),
+                    state, new Dictionary<string, ControlVisualState>(), profile, templateNodes);
+                var definition = templateModel.Definitions.Single(d => d.Id == template.Full.DefinitionId);
+                var root = template.Full.Nodes.Single(n => n.Id == definition.RootNodeId);
+                var click = template.Parts.Single(p => p.Role == "ClickSurface");
+                if (root.Kind == source.Kind && click.PlacementNodeId == root.Id && click.Replacement is null &&
+                    root.ChildIds.Count == 0 && !instances.ContainsKey(root.Id) && template.Parts.Count == 1)
+                {
+                    var props = root.Properties.RemoveRange(PlacementProperties)
+                        .SetItems(profile.Kinds.Single(k => k.Kind == source.Kind).Properties
+                            .Where(p => PlacementProperties.Contains(p.Key) && p.Value.DefaultValue is not null)
+                            .Select(p => KeyValuePair.Create(p.Key, p.Value.DefaultValue!)))
+                        .SetItems(effective.Properties.Where(p => PlacementProperties.Contains(p.Key)));
+                    foreach (var (key, value) in occurrence.Context().Where(p => p.Key != "Text"))
+                        props = props.SetItem(char.ToLowerInvariant(key[0]) + key[1..], ComponentPropertyBindings.Convert(value)!);
+                    if (source.ControlTemplate is null && !expandComponents &&
+                        effective.Properties.GetValueOrDefault("designState") is NodeEnumValue legacy)
+                        props = props.SetItem("designState", legacy);
+                    var transient = state & (ControlVisualState.Hover | ControlVisualState.Pressed | ControlVisualState.Focused | ControlVisualState.Disabled);
+                    Add(effective with { Properties = props, ControlTemplate = null,
+                        TogglePart = occurrence with { Native = true, StateKey = id },
+                        ButtonState = transient != ControlVisualState.Default ? transient : null });
+                    return id;
+                }
+
+                if (stateKey == Guid.Empty || original.ContainsKey(stateKey)) throw new ProjectionLimit();
+                var roleNodes = template.Parts.ToDictionary(p => p.PlacementNodeId);
+                bool RoleAtRoot(ResolvedControlPart part) => part.Replacement is null ||
+                    templateModel.Definitions.Single(d => d.Id == part.Replacement.DefinitionId).RootNodeId == part.RoleNodeId;
+                Guid Map(Guid sourceId) => roleNodes.TryGetValue(sourceId, out var part) &&
+                    part.Role == "ClickSurface" && RoleAtRoot(part) ? stateKey : Derived(id, sourceId, 44);
+                var templateContext = context.SetItems(template.Full.Nodes.Select(n =>
+                    KeyValuePair.Create(n.Id, n with { TemplateVisual = true })));
+                var visualRootId = Visit(root.Id, templateContext, Map, depth + 1, true, id);
+                foreach (var part in template.Parts)
+                {
+                    if (part.Replacement is not { } replacement) continue;
+                    var placement = Map(part.PlacementNodeId);
+                    var old = result[placement];
+                    var pending = new Stack<Guid>();
+                    pending.Push(placement);
+                    while (pending.TryPop(out var previous))
+                    {
+                        foreach (var child in result[previous].ChildIds) pending.Push(child);
+                        result.Remove(previous);
+                    }
+                    var replacementRoot = templateModel.Definitions.Single(d => d.Id == replacement.DefinitionId).RootNodeId;
+                    Guid ReplacementMap(Guid sourceId) => sourceId == replacementRoot ? placement :
+                        part.Role == "ClickSurface" && sourceId == part.RoleNodeId ? stateKey : Derived(placement, sourceId, 45);
+                    var replacementContext = context.SetItems(replacement.Nodes.Select(n =>
+                        KeyValuePair.Create(n.Id, n with { TemplateVisual = true })));
+                    var replacementId = Visit(replacementRoot, replacementContext, ReplacementMap, depth + 1, true, id);
+                    var visual = result[replacementId];
+                    var geometry = old.Properties.Where(p => PlacementProperties.Contains(p.Key) && p.Key is not ("opacity" or "visible" or "editorLocked") &&
+                        profile.GetProperty(visual.Kind, p.Key) is not null);
+                    result[replacementId] = visual with { Properties = visual.Properties.SetItems(geometry) };
+                }
+                var pendingVisual = new Stack<Guid>();
+                pendingVisual.Push(visualRootId);
+                while (pendingVisual.TryPop(out var child))
+                {
+                    var visual = result[child];
+                    foreach (var nested in visual.ChildIds) pendingVisual.Push(nested);
+                    result[child] = visual with { TemplateVisual = true, NumericPart = null, NumericTemplateOwner = false,
+                        TogglePart = null, ToggleOwner = null, TextInputPart = null, TextInputOwner = null, RangePart = null, RangeOwner = null, RangeGeometry = null, TabHeader = null, TabHeaderPanel = false, ButtonState = null, ButtonUsesNativeState = null };
+                }
+                occurrence = occurrence with { StateKey = stateKey };
+                result[stateKey] = result[stateKey] with { TogglePart = occurrence };
+                var visualRoot = result[visualRootId];
+                var rootProps = visualRoot.Properties.SetItem("x", new NodeNumberValue(0)).SetItem("y", new NodeNumberValue(0))
+                    .SetItem("positionMode", new NodeEnumValue("Auto"));
+                foreach (var axis in new[] { "width", "height" })
+                    if (profile.GetProperty(visualRoot.Kind, axis + "Mode") is not null &&
+                        effective.Properties.GetValueOrDefault(axis + "Mode") is not NodeEnumValue { Value: "Content" })
+                        rootProps = rootProps.SetItem(axis + "Mode", new NodeEnumValue("Fill"));
+                result[visualRootId] = visualRoot with { Properties = rootProps };
+                var properties = profile.Kinds.Single(k => k.Kind == source.Kind).Properties
+                    .Where(p => PlacementProperties.Contains(p.Key) && p.Value.DefaultValue is not null && profile.GetProperty("Frame", p.Key) is not null)
+                    .ToImmutableSortedDictionary(p => p.Key, p => p.Value.DefaultValue!, StringComparer.Ordinal)
+                    .SetItems(effective.Properties.Where(p => PlacementProperties.Contains(p.Key) && profile.GetProperty("Frame", p.Key) is not null))
+                    .SetItem("layout", new NodeEnumValue("Horizontal"))
+                    .SetItem("backgroundColor", new NodeColorValue(0, 0, 0, 0))
+                    .SetItem("borderWidth", new NodeNumberValue(0));
+                Add(effective with { Kind = "Frame", ChildIds = [visualRootId], Properties = properties,
+                    ToggleOwner = occurrence, ControlTemplate = null });
+                return id;
+            }
+            catch (InvalidOperationException error)
+            {
+                diagnostics.Add(new("INVALID_CONTROL_TEMPLATE", id, "controlTemplate", error.Message));
+                for (var index = previousCount; index < addedIds.Count; index++) result.Remove(addedIds[index]);
+                addedIds.RemoveRange(previousCount, addedIds.Count - previousCount);
+                Add(effective with { ControlTemplate = null, TogglePart = occurrence with { Native = true } });
+                return id;
+            }
+        }
+
+        // Project a composition using stable functional IDs and preserve the identity of supplied content.
+        (Guid Root, IReadOnlyDictionary<string, Guid> Roles, Func<Guid, Guid> Map) ProjectVisualTree(ResolvedControlComposition template,
+            ComponentModel templateModel, Guid id, ImmutableDictionary<Guid, NodeStructure> context, int depth,
+            Func<string, Guid> partId, Func<Guid, Guid> mapContent, IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> content, int salt)
+        {
+            Guid RootOf(Guid definition) => templateModel.Definitions.Single(d => d.Id == definition).RootNodeId;
+            var root = RootOf(template.Full.DefinitionId);
+            var members = template.Full.Nodes.Select(n => n.Id).ToHashSet();
+            var parts = template.Parts.ToDictionary(p => p.PlacementNodeId);
+            bool RoleAtRoot(ResolvedControlPart p) => p.Replacement is null || RootOf(p.Replacement.DefinitionId) == p.RoleNodeId;
+            Guid Map(Guid sourceId) => !members.Contains(sourceId) ? mapContent(sourceId) :
+                parts.TryGetValue(sourceId, out var p) && RoleAtRoot(p) ? partId(p.Role) : Derived(id, sourceId, salt);
+            var replacements = context.SetItems(template.Full.Nodes.Select(n => KeyValuePair.Create(n.Id, n with { TemplateVisual = true })));
+            foreach (var (container, children) in content)
+                replacements = replacements.SetItem(container, replacements[container] with { ChildIds = children });
+            var visualRoot = Visit(root, replacements, Map, depth + 1, true, id);
+            foreach (var part in template.Parts)
+            {
+                if (part.Replacement is not { } replacement) continue;
+                var placement = Map(part.PlacementNodeId);
+                var before = result[placement];
+                var pending = new Stack<Guid>();
+                pending.Push(placement);
+                while (pending.TryPop(out var previous))
+                {
+                    foreach (var child in result[previous].ChildIds) pending.Push(child);
+                    result.Remove(previous);
+                }
+                var replacementRoot = RootOf(replacement.DefinitionId);
+                Guid ReplacementMap(Guid sourceId) => sourceId == replacementRoot ? placement :
+                    sourceId == part.RoleNodeId ? partId(part.Role) : Derived(placement, sourceId, salt + 1);
+                var replacementContext = context.SetItems(replacement.Nodes.Select(n => KeyValuePair.Create(n.Id, n with { TemplateVisual = true })));
+                var replacementId = Visit(replacementRoot, replacementContext, ReplacementMap, depth + 1, true, id);
+                var visual = result[replacementId];
+                result[replacementId] = visual with { Properties = visual.Properties.SetItems(before.Properties.Where(p =>
+                    PlacementProperties.Contains(p.Key) && p.Key is not ("opacity" or "visible" or "editorLocked") &&
+                    profile.GetProperty(visual.Kind, p.Key) is not null)) };
+            }
+            var supplied = content.Values.SelectMany(c => c).Select(mapContent).ToHashSet();
+            var visuals = new Stack<Guid>();
+            visuals.Push(visualRoot);
+            while (visuals.TryPop(out var child))
+            {
+                if (supplied.Contains(child)) continue;
+                var visual = result[child];
+                foreach (var nested in visual.ChildIds) visuals.Push(nested);
+                result[child] = visual with { TemplateVisual = true, NumericPart = null, NumericTemplateOwner = false,
+                    TogglePart = null, ToggleOwner = null, TextInputPart = null, TextInputOwner = null, RangePart = null, RangeOwner = null, RangeGeometry = null,
+                    TabHeader = null, TabHeaderPanel = false, ButtonState = null, ButtonUsesNativeState = null };
+            }
+            return (visualRoot, template.Parts.ToDictionary(p => p.Role, p => partId(p.Role)), Map);
+        }
+
+        void FitVisualRoot(Guid rootId, NodeStructure owner)
+        {
+            var root = result[rootId];
+            var props = root.Properties.SetItem("x", new NodeNumberValue(0)).SetItem("y", new NodeNumberValue(0))
+                .SetItem("positionMode", new NodeEnumValue("Auto"));
+            foreach (var axis in new[] { "width", "height" })
+                if (profile.GetProperty(root.Kind, axis + "Mode") is not null &&
+                    owner.Properties.GetValueOrDefault(axis + "Mode") is not NodeEnumValue { Value: "Content" })
+                    props = props.SetItem(axis + "Mode", new NodeEnumValue("Fill"));
+            result[rootId] = root with { Properties = props };
+        }
+
+        ImmutableSortedDictionary<string, NodePropertyValue> OwnerFrameProperties(NodeStructure owner) =>
+            profile.Kinds.Single(k => k.Kind == owner.Kind).Properties
+                .Where(p => PlacementProperties.Contains(p.Key) && p.Value.DefaultValue is not null && profile.GetProperty("Frame", p.Key) is not null)
+                .ToImmutableSortedDictionary(p => p.Key, p => p.Value.DefaultValue!, StringComparer.Ordinal)
+                .SetItems(owner.Properties.Where(p => PlacementProperties.Contains(p.Key) && profile.GetProperty("Frame", p.Key) is not null))
+                .SetItem("layout", new NodeEnumValue("Horizontal"))
+                .SetItem("backgroundColor", new NodeColorValue(0, 0, 0, 0))
+                .SetItem("borderWidth", new NodeNumberValue(0));
+
+        Guid ProjectTextInput(NodeStructure source, Guid id, ImmutableDictionary<Guid, NodeStructure> context, Func<Guid, Guid> map, int depth)
+        {
+            changed = true;
+            var effective = Effective(source) with { Id = id };
+            var contract = ControlTemplateContracts.TextInput;
+            var occurrence = TextInputPartOccurrence.Create(effective, profile,
+                textValues?.TryGetValue(id, out var suppliedValue) == true ? suppliedValue ?? "" : null);
+            Guid PartId(string role) => DefaultNumericTemplate.StableId(id, "text-input:" + role);
+            ControlVisualState Flags(string role) => semanticPartStates?.LastOrDefault(s => s.NodeId == id &&
+                s.MatchesRole(contract, role) && s.TabId is null)?.Flags
+                ?? (role == "InputEditor" && controlPartStates?.TryGetValue(id, out var f) == true ? f : (ControlVisualState?)null)
+                ?? controlPartStates?.GetValueOrDefault(PartId(role)) ?? ControlVisualState.Default;
+            var requested = Flags("InputEditor");
+            if (!expandComponents && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
+                Enum.TryParse<ControlVisualState>(design.Value, out var authored))
+                requested |= authored;
+            var state = occurrence.ResolveState(requested);
+            occurrence = occurrence with { State = state };
+            var partStates = contract.Parts.Where(p => p.IsFunctional).ToDictionary(p => p.Name,
+                p => p.Name == "InputEditor" ? state : occurrence.ResolveState(Flags(p.Name)));
+            var fullState = partStates.Values.Aggregate(state, (a, b) => a | b);
+            var previousCount = addedIds.Count;
+            ImmutableSortedDictionary<string, NodePropertyValue> EditorProperties(ImmutableSortedDictionary<string, NodePropertyValue> props) =>
+                props.SetItem("value", new NodeStringValue(occurrence.Value))
+                    .SetItem("placeholder", new NodeStringValue(occurrence.Placeholder))
+                    .SetItem("enabled", new NodeBooleanValue(occurrence.Enabled))
+                    .SetItem("invalid", new NodeBooleanValue(occurrence.Invalid))
+                    .SetItem("multiline", new NodeBooleanValue(occurrence.Multiline))
+                    .SetItem("inputType", new NodeEnumValue(occurrence.IsPassword ? "Password" : "Text"));
+            Guid Native(ImmutableSortedDictionary<string, NodePropertyValue> props)
+            {
+                var transient = state & (ControlVisualState.Hover | ControlVisualState.Pressed | ControlVisualState.Focused | ControlVisualState.Disabled);
+                Add(effective with { ChildIds = [], Properties = EditorProperties(props), ControlTemplate = null,
+                    TextInputPart = occurrence with { Native = true, StateKey = id },
+                    ButtonState = transient != ControlVisualState.Default ? transient : null });
+                return id;
+            }
+            try
+            {
+                var configuration = source.ControlTemplate;
+                var templateModel = model;
+                var templateNodes = sourceNodes;
+                if (configuration is null)
+                {
+                    var seed = DefaultNumericTemplate.StableId(id, "implicit-text-input");
+                    while (definitions.ContainsKey(seed)) seed = DefaultNumericTemplate.StableId(seed, "implicit-text-input");
+                    var standard = DefaultTextInputTemplate.Create(seed, effective, profile);
+                    configuration = standard.Configuration;
+                    templateModel = model with { Definitions = [standard.Definition], Structure = document with { Nodes = standard.Nodes } };
+                    templateNodes = new ComponentNodeIndex(standard.Nodes);
+                }
+                var composition = ControlTemplateDocument.Composition(templateModel, configuration, source.Kind);
+                var template = ControlTemplateCompositionResolver.Resolve(templateModel, contract, composition, occurrence.Context(),
+                    fullState, partStates, profile, templateNodes);
+                var definition = templateModel.Definitions.Single(d => d.Id == template.Full.DefinitionId);
+                var root = template.Full.Nodes.Single(n => n.Id == definition.RootNodeId);
+                var content = ControlTemplateDocument.ResolveContent(contract, definition, source,
+                    child => alreadyProjectedContent.Contains(child) ? result[child] : Source(child, context),
+                    slot => diagnostics.Add(new("MISSING_CONTROL_SLOT", id, "controlSlot", $"TextInput template does not declare '{slot}'.")));
+                var editor = template.Parts.Single(p => p.Role == "InputEditor");
+                if (root.Kind == "TextInput" && editor.PlacementNodeId == root.Id && editor.Replacement is null &&
+                    root.ChildIds.Count == 0 && !instances.ContainsKey(root.Id) && template.Parts.Count == 1)
+                {
+                    var props = root.Properties.RemoveRange(PlacementProperties)
+                        .SetItems(profile.Kinds.Single(k => k.Kind == source.Kind).Properties
+                            .Where(p => PlacementProperties.Contains(p.Key) && p.Value.DefaultValue is not null)
+                            .Select(p => KeyValuePair.Create(p.Key, p.Value.DefaultValue!)))
+                        .SetItems(effective.Properties.Where(p => PlacementProperties.Contains(p.Key)));
+                    if (source.ControlTemplate is null && !expandComponents &&
+                        effective.Properties.GetValueOrDefault("designState") is NodeEnumValue legacy)
+                        props = props.SetItem("designState", legacy);
+                    return Native(props);
+                }
+                var projected = ProjectVisualTree(template, templateModel, id, context, depth, PartId, map, content, 47);
+                foreach (var part in template.Parts.Where(p => contract.Parts.Any(c => c.Name == p.Role && c.IsFunctional)))
+                {
+                    var roleId = projected.Roles[part.Role];
+                    var node = result[roleId];
+                    var info = occurrence with { Role = part.Role, StateKey = roleId, State = part.State };
+                    result[roleId] = node with { TextInputPart = info,
+                        Properties = part.Role == "InputEditor" ? EditorProperties(node.Properties) : node.Properties };
+                }
+                FitVisualRoot(projected.Root, effective);
+                Add(effective with { Kind = "Frame", ChildIds = [projected.Root], Properties = OwnerFrameProperties(effective),
+                    TextInputOwner = occurrence, ControlTemplate = null });
+                return id;
+            }
+            catch (InvalidOperationException error)
+            {
+                diagnostics.Add(new("INVALID_CONTROL_TEMPLATE", id, "controlTemplate", error.Message));
+                for (var index = previousCount; index < addedIds.Count; index++) result.Remove(addedIds[index]);
+                addedIds.RemoveRange(previousCount, addedIds.Count - previousCount);
+                return Native(effective.Properties);
+            }
+        }
+
+        Guid ProjectRange(NodeStructure source, Guid id, ImmutableDictionary<Guid, NodeStructure> context, int depth)
+        {
+            changed = true;
+            var effective = Effective(source) with { Id = id };
+            var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == source.Kind);
+            var slider = source.Kind == "Slider";
+            var role = slider ? "SliderSurface" : "Indicator";
+            var occurrence = RangePartOccurrence.Create(effective, profile,
+                numericValues?.TryGetValue(id, out var suppliedValue) == true ? suppliedValue : null);
+            Guid PartId(string name) => DefaultNumericTemplate.StableId(id, "range:" + name);
+            var requested = slider ? semanticPartStates?.LastOrDefault(s => s.NodeId == id &&
+                s.MatchesRole(contract, role) && s.TabId is null)?.Flags
+                ?? (controlPartStates?.TryGetValue(id, out var flags) == true ? flags : (ControlVisualState?)null)
+                ?? controlPartStates?.GetValueOrDefault(PartId(role)) ?? ControlVisualState.Default : ControlVisualState.Default;
+            if (!expandComponents && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
+                Enum.TryParse<ControlVisualState>(design.Value, out var authored))
+                requested |= authored;
+            var state = occurrence.ResolveState(requested);
+            occurrence = occurrence with { State = state };
+            var previousCount = addedIds.Count;
+            Guid Native(ImmutableSortedDictionary<string, NodePropertyValue> props)
+            {
+                foreach (var (key, value) in occurrence.Context().Where(p => p.Key is not ("Orientation" or "NormalizedValue")))
+                    props = props.SetItem(char.ToLowerInvariant(key[0]) + key[1..], ComponentPropertyBindings.Convert(value)!);
+                if (slider) props = props.SetItem("orientation", new NodeEnumValue(occurrence.Orientation));
+                var transient = state & (ControlVisualState.Hover | ControlVisualState.Pressed | ControlVisualState.Focused | ControlVisualState.Disabled);
+                Add(effective with { Properties = props, ControlTemplate = null,
+                    RangePart = slider ? occurrence with { Native = true, StateKey = id } : null,
+                    ButtonState = transient != ControlVisualState.Default ? transient : null });
+                return id;
+            }
+            try
+            {
+                var configuration = source.ControlTemplate;
+                var templateModel = model;
+                var templateNodes = sourceNodes;
+                if (configuration is null)
+                {
+                    var seed = DefaultNumericTemplate.StableId(id, "implicit-range");
+                    while (definitions.ContainsKey(seed)) seed = DefaultNumericTemplate.StableId(seed, "implicit-range");
+                    var standard = DefaultRangeTemplate.Create(seed, effective, profile);
+                    configuration = standard.Configuration;
+                    templateModel = model with { Definitions = [standard.Definition], Structure = document with { Nodes = standard.Nodes } };
+                    templateNodes = new ComponentNodeIndex(standard.Nodes);
+                }
+                var composition = ControlTemplateDocument.Composition(templateModel, configuration, source.Kind);
+                var template = ControlTemplateCompositionResolver.Resolve(templateModel, contract, composition, occurrence.Context(),
+                    state, new Dictionary<string, ControlVisualState>(), profile, templateNodes);
+                var definition = templateModel.Definitions.Single(d => d.Id == template.Full.DefinitionId);
+                var metadata = definition.ControlTemplate!;
+                var root = template.Full.Nodes.Single(n => n.Id == definition.RootNodeId);
+                var primary = template.Parts.Single(p => p.Role == role);
+                if (root.Kind == source.Kind && primary.PlacementNodeId == root.Id && primary.Replacement is null &&
+                    root.ChildIds.Count == 0 && !instances.ContainsKey(root.Id) && template.Parts.Count == 1 &&
+                    metadata.GeometryBindings.Count == 0 && metadata.TextBindings.Count == 0)
+                {
+                    var props = root.Properties.RemoveRange(PlacementProperties)
+                        .SetItems(profile.Kinds.Single(k => k.Kind == source.Kind).Properties
+                            .Where(p => PlacementProperties.Contains(p.Key) && p.Value.DefaultValue is not null)
+                            .Select(p => KeyValuePair.Create(p.Key, p.Value.DefaultValue!)))
+                        .SetItems(effective.Properties.Where(p => PlacementProperties.Contains(p.Key)));
+                    if (source.ControlTemplate is null && !expandComponents &&
+                        effective.Properties.GetValueOrDefault("designState") is NodeEnumValue legacy)
+                        props = props.SetItem("designState", legacy);
+                    return Native(props);
+                }
+                var projected = ProjectVisualTree(template, templateModel, id, context, depth, PartId, static x => x,
+                    new Dictionary<Guid, IReadOnlyList<Guid>>(), 51);
+                var thumbSource = template.Parts.FirstOrDefault(p => p.Role == "Thumb")?.PlacementNodeId;
+                Guid? thumb = slider && thumbSource is Guid t ? projected.Map(t) : null;
+                var reference = metadata.GeometryBindings.FirstOrDefault()?.ReferenceNodeId ??
+                    template.Parts.FirstOrDefault(p => p.Role == "Track")?.PlacementNodeId ?? primary.PlacementNodeId;
+                var refId = projected.Map(reference);
+                var vertical = metadata.GeometryBindings.FirstOrDefault()?.Axis switch
+                {
+                    NormalizedGeometryAxis.Vertical => true,
+                    NormalizedGeometryAxis.Horizontal => false,
+                    _ => occurrence.Orientation == "Vertical"
+                };
+                if (slider && vertical != (occurrence.Orientation == "Vertical"))
+                    throw new InvalidOperationException("The geometry axis does not match Slider orientation.");
+                foreach (var binding in metadata.GeometryBindings)
+                {
+                    var target = projected.Map(binding.TargetNodeId);
+                    result[target] = result[target] with { RangeGeometry = new(projected.Map(binding.ReferenceNodeId), thumb,
+                        occurrence.NormalizedValue, binding.Operation, vertical) };
+                }
+                foreach (var binding in metadata.TextBindings)
+                {
+                    var target = projected.Map(binding.TargetNodeId);
+                    result[target] = result[target] with { Properties = result[target].Properties.SetItem("text",
+                        new NodeStringValue(NormalizedGeometry.Format(binding.ContextField == "Value" ? occurrence.Value : occurrence.NormalizedValue, binding.Format))) };
+                }
+                if (slider)
+                {
+                    var part = projected.Roles[role];
+                    result[part] = result[part] with { RangePart = occurrence with { StateKey = part, ReferenceId = refId, ThumbId = thumb } };
+                }
+                FitVisualRoot(projected.Root, effective);
+                Add(effective with { Kind = "Frame", ChildIds = [projected.Root], Properties = OwnerFrameProperties(effective),
+                    RangeOwner = occurrence, ControlTemplate = null });
+                return id;
+            }
+            catch (InvalidOperationException error)
+            {
+                diagnostics.Add(new("INVALID_CONTROL_TEMPLATE", id, "controlTemplate", error.Message));
+                for (var index = previousCount; index < addedIds.Count; index++) result.Remove(addedIds[index]);
+                addedIds.RemoveRange(previousCount, addedIds.Count - previousCount);
+                return Native(effective.Properties);
             }
         }
 
@@ -417,7 +841,8 @@ public static class PreviewTreeProjection
                 {
                     var visual = result[child];
                     foreach (var descendant in visual.ChildIds) pendingVisual.Push(descendant);
-                    result[child] = visual with { TemplateVisual = true, TabHeader = null, TabHeaderPanel = false, NumericPart = null, NumericTemplateOwner = false };
+                    result[child] = visual with { TemplateVisual = true, TabHeader = null, TabHeaderPanel = false, NumericPart = null, NumericTemplateOwner = false,
+                        TogglePart = null, ToggleOwner = null, TextInputPart = null, TextInputOwner = null, RangePart = null, RangeOwner = null, RangeGeometry = null };
                 }
                 foreach (var part in template.Parts)
                 {
@@ -505,7 +930,8 @@ public static class PreviewTreeProjection
                     {
                         var visual = result[child];
                         foreach (var descendant in visual.ChildIds) pending.Push(descendant);
-                        result[child] = visual with { TemplateVisual = true, TabHeader = null, NumericPart = null, NumericTemplateOwner = false };
+                        result[child] = visual with { TemplateVisual = true, TabHeader = null, NumericPart = null, NumericTemplateOwner = false,
+                            TogglePart = null, ToggleOwner = null, TextInputPart = null, TextInputOwner = null, RangePart = null, RangeOwner = null, RangeGeometry = null };
                     }
                     var header = result[headerId];
                     result[headerId] = header with
@@ -598,14 +1024,19 @@ public static class PreviewTreeProjection
                 if (overrides.TryGetValue(occurrence, out var values))
                     node = node with { Properties = node.Properties.SetItems(values.Select(v =>
                         new KeyValuePair<string, NodePropertyValue>(v.Property, v.Value))) };
+                if (ControlTemplateContracts.IsToggle(node.Kind))
+                    return ProjectToggle(node with { DataBindings = node.DataBindings.Clear() }, node.Id, noReplacements, level);
+                if (ControlTemplateContracts.IsRange(node.Kind))
+                    return ProjectRange(node with { DataBindings = node.DataBindings.Clear() }, node.Id, noReplacements, level);
                 if (node.Kind == "NumericInput")
                     return ProjectNumeric(node with { DataBindings = node.DataBindings.Clear() }, node.ControlTemplate, node.Id, noReplacements, level);
-                if (node.Kind == "Button")
+                if (node.Kind is "Button" or "TextInput")
                 {
                     foreach (var child in children) alreadyProjectedContent.Add(child);
                     try
                     {
-                        return ProjectButton(node with { DataBindings = node.DataBindings.Clear() }, node.Id, noReplacements,
+                        return node.Kind == "TextInput" ? ProjectTextInput(node with { DataBindings = node.DataBindings.Clear() }, node.Id, noReplacements, static child => child, level) :
+                            ProjectButton(node with { DataBindings = node.DataBindings.Clear() }, node.Id, noReplacements,
                             static child => child, level, true, scope);
                     }
                     finally

@@ -32,18 +32,18 @@ public sealed record ControlPartStateOverride(Guid NodeId, string? Role = null, 
     public bool MatchesRole(ControlTemplateContract contract, string role) =>
         (Role ?? contract.PrimaryVisualRole) == role;
 
-    // The current contracts have a single possible implicit role. Preserve
-    // Default, since it shadows a legacy state for the same surface.
-    public static IReadOnlyList<ControlPartStateOverride>? CacheStates(IReadOnlyList<ControlPartStateOverride>? states)
+    // Resolve only known authored owners. Derived occurrences may alias another
+    // address, so preserve the order of unresolved requests. Default shadows legacy state.
+    public static IReadOnlyList<ControlPartStateOverride>? CacheStates(IReadOnlyList<ControlPartStateOverride>? states,
+        Func<Guid, string?>? primaryRole = null)
     {
         if (states is not { Count: > 0 }) return null;
-        var primaryRoles = ControlTemplateContracts.All.Select(c => c.PrimaryVisualRole)
-            .OfType<string>().Distinct().ToArray();
-        var primary = primaryRoles.Length == 1 ? primaryRoles[0] : null;
-        return states.Select(s => s with { Role = s.Role ?? primary, State = s.Flags.ToString() })
-            .Reverse().DistinctBy(s => (s.NodeId, s.Role, s.TabId)).Reverse()
-            // Header source and occurrence IDs may alias. Keep their relative order.
-            .OrderBy(s => s.NodeId).ThenBy(s => s.Role, StringComparer.Ordinal).ToArray();
+        var normalized = states.Select(s => s with { Role = s.Role ?? primaryRole?.Invoke(s.NodeId), State = s.Flags.ToString() }).ToArray();
+        // Keep unresolved aliases in order, even when an address occurs twice.
+        return normalized.Any(s => s.Role is null || s.TabId is not null || s.Role == "Header")
+            ? normalized
+            : normalized.Reverse().DistinctBy(s => (s.NodeId, s.Role, s.TabId)).Reverse()
+                .OrderBy(s => s.NodeId).ThenBy(s => s.Role, StringComparer.Ordinal).ToArray();
     }
 
     public static bool ValidList(IReadOnlyList<ControlPartStateOverride>? states) =>

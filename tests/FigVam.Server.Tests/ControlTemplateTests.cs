@@ -22,6 +22,25 @@ public sealed class ControlTemplateTests
     }
 
     [Fact]
+    public void NewFunctionalFlagsSurviveTransientStatesAndDisabledFiltering()
+    {
+        var normal = Guid.NewGuid(); var hover = Guid.NewGuid(); var mixed = Guid.NewGuid();
+        var hasValue = Guid.NewGuid(); var disabled = Guid.NewGuid(); var disabledValue = Guid.NewGuid();
+        var invalid = Guid.NewGuid(); var invalidValue = Guid.NewGuid();
+        var assignment = new ControlTemplateAssignment(Guid.NewGuid(), new Dictionary<Guid, string>(),
+            [new(ControlVisualState.Default, normal), new(ControlVisualState.Hover, hover),
+             new(ControlVisualState.Indeterminate, mixed), new(ControlVisualState.HasValue, hasValue),
+             new(ControlVisualState.Disabled, disabled), new(ControlVisualState.Disabled | ControlVisualState.HasValue, disabledValue),
+             new(ControlVisualState.Invalid, invalid), new(ControlVisualState.Invalid | ControlVisualState.HasValue, invalidValue)]);
+        Assert.Equal(mixed, ControlTemplateResolver.SelectVariant(assignment, ControlVisualState.Indeterminate | ControlVisualState.Hover));
+        Assert.Equal(hasValue, ControlTemplateResolver.SelectVariant(assignment, ControlVisualState.HasValue | ControlVisualState.Focused));
+        Assert.Equal(disabledValue, ControlTemplateResolver.SelectVariant(assignment, ControlVisualState.HasValue | ControlVisualState.Disabled | ControlVisualState.Hover));
+        Assert.Equal(invalidValue, ControlTemplateResolver.SelectVariant(assignment, ControlVisualState.HasValue | ControlVisualState.Invalid | ControlVisualState.Focused));
+        Assert.False(new ControlPartStateOverride(Guid.NewGuid(), State: "HasValue").TryFlags(out _));
+        Assert.False(new ControlPartStateOverride(Guid.NewGuid(), State: "Indeterminate").TryFlags(out _));
+    }
+
+    [Fact]
     public void ResolvesOrdinaryComponentBindingsWithoutMutatingSource()
     {
         var root = Guid.NewGuid(); var parameter = Guid.NewGuid(); var variant = Guid.NewGuid();
