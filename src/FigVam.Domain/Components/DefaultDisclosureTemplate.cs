@@ -197,6 +197,8 @@ public static class DefaultDisclosureTemplate
         {
             Bind("Value", roleNodes.Single(n => n.Role == "Trigger").Id, "text");
             Bind("DraftColor", roleNodes.Single(n => n.Role == "HexEditor").Id, "value");
+            Bind("Hue", roleNodes.Single(n => n.Role == "HueSlider").Id, "value");
+            Bind("Alpha", roleNodes.Single(n => n.Role == "AlphaSlider").Id, "value");
         }
         if (owner.Kind is "ComboBox" or "DatePicker" or "TimePicker")
         {
