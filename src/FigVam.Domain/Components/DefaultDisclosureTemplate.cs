@@ -86,8 +86,6 @@ public static class DefaultDisclosureTemplate
             case "ComboBox":
                 AddRole("InputEditor", "TextInput", root);
                 AddRole("ClearButton", "Button", root, "×");
-                AddRole("Value", "Text", root, occurrence.DisplayValue);
-                AddRole("Placeholder", "Text", root, occurrence.Placeholder);
                 AddRole("Popup", "Frame", root);
                 AddRole("OptionItem", "Button", Id("role:Popup"), "Option");
                 AddRole("NoResults", "Text", Id("role:Popup"), "No results");
@@ -106,7 +104,6 @@ public static class DefaultDisclosureTemplate
                 AddRole("WeekdayHeader", "Text", Id("role:CalendarWeekdays"), "Mon");
                 AddRole("CalendarDay", "Button", Id("role:CalendarGrid"), "1");
                 AddRole("TodayAction", "Button", Id("role:CalendarFooter"), "Today");
-                AddRole("ClearButton", "Button", Id("role:CalendarFooter"), "Clear");
                 break;
             case "TimePicker":
                 AddRole("InputEditor", "TextInput", root);
