@@ -555,7 +555,8 @@ public sealed class PreviewSession
         if (configuration.ValidationError() is { } error) throw new InvalidOperationException(error);
         var screenId = AvailableScreenFor(current, nodeId)
             ?? throw new InvalidOperationException("Popup owner is not on an interactive surface.");
-        var parent = OwnerFor(current, nodeId, sourceSurfaceId);
+        var existing = current.OverlayInstances.LastOrDefault(o => o.ControlPopup?.OwnerNodeId == nodeId);
+        var parent = existing?.ParentId ?? OwnerFor(current, nodeId, sourceSurfaceId);
         var withoutSibling = current.OverlayInstances.Where(o =>
             o.ControlPopup is not { } popup || popup.OwnerNodeId == nodeId || o.ParentId != parent).ToArray();
         if (withoutSibling.Any(o => o.ControlPopup?.OwnerNodeId == nodeId))
