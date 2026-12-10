@@ -634,6 +634,13 @@ public static class ControlInteractionEngine
                 var proposed = state with { Query = key, Expanded = true, ActiveKey = null };
                 return new(open(session, proposed), [], role);
             }
+            if (kind == "Select" && key.Length == 1 && !char.IsControl(key[0]))
+            {
+                var query = key;
+                var match = occurrence.Options.FirstOrDefault(option =>
+                    option.Label.StartsWith(query, StringComparison.OrdinalIgnoreCase));
+                return new(open(session, state with { Query = query, ActiveKey = match?.Id }), [], role);
+            }
             return new(session, [], role);
         }
 
@@ -657,6 +664,19 @@ public static class ControlInteractionEngine
                 var match = (occurrence with { Query = proposed.Query }).FilteredOptions().FirstOrDefault();
                 proposed = proposed with { ActiveKey = match?.Id };
                 return new(open(session, proposed), [], role);
+            }
+            if (key.Length == 1 && !char.IsControl(key[0]) && kind == "Select")
+            {
+                var query = (state.Query ?? "") + key;
+                var match = occurrence.Options.FirstOrDefault(option =>
+                    option.Label.StartsWith(query, StringComparison.OrdinalIgnoreCase));
+                if (match is null && query.Length > 1)
+                {
+                    query = key;
+                    match = occurrence.Options.FirstOrDefault(option =>
+                        option.Label.StartsWith(query, StringComparison.OrdinalIgnoreCase));
+                }
+                return new(open(session, state with { Query = query, ActiveKey = match?.Id }), [], role);
             }
             var index = Array.FindIndex(enabled, item => item.Key == state.ActiveKey);
             var target = key switch
