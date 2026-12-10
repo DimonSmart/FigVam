@@ -79,7 +79,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   let pendingModalFocus=false;
   let suppressScenarioFocus=false;
   const pendingVisual=new Map<string,number>();
-  const visualKey=(id:string,role:string,tabId?:string|null)=>`${id}:${role}:${tabId??''}`;
+  const visualKey=(id:string,role:string,tabId?:string|null,partKey?:string|null)=>JSON.stringify([id,role,tabId??null,partKey??null]);
   const controlPartStates=new Map<string,number>(),numericDrafts=new Map<string,string>();
   const numericOwners=new Set<string>(),numericEditorStates=new Map<string,string>();
   const guid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -683,7 +683,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
             const range=model.orderedNodes.find(n=>n.rangePart?.stateKey===id)?.rangePart;
             const disclosure=model.orderedNodes.find(n=>n.disclosurePart?.stateKey===id)?.disclosurePart;
             if((previous&7)!==(state&7))setVisualState(part?.controlId??toggle?.controlId??editor?.controlId??range?.controlId??disclosure?.controlId??id,
-              part?.role??editor?.role??disclosure?.role??(range?'SliderSurface':'ClickSurface'),state);
+              part?.role??editor?.role??disclosure?.role??(range?'SliderSurface':'ClickSurface'),state,undefined,disclosure?.key??undefined);
             renderActive();},
           setTab:(id,tab)=>{
             if(!acceptsInteraction())return;
@@ -918,14 +918,14 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
 
   function reconcileVisualStates(result:ConfirmedPreviewSession) {
-    const confirmed=new Map(result.partStates.map(p=>[visualKey(p.nodeId,p.role??'ClickSurface',p.tabId),
+    const confirmed=new Map(result.partStates.map(p=>[visualKey(p.nodeId,p.role??'ClickSurface',p.tabId,p.partKey),
       (p.state.includes('Hover')?1:0)|(p.state.includes('Pressed')?2:0)|(p.state.includes('Focused')?4:0)]));
     for(const node of activePreviewNodes) {
       const part=node.numericPart,header=node.tabHeader,toggle=node.togglePart,editor=node.textInputPart,range=node.rangePart?.kind==='Slider'?node.rangePart:undefined,
         disclosure=node.disclosurePart;
       if(!part&&!header&&!toggle&&!editor&&!range&&!disclosure&&node.kind!=='Button')continue;
       const owner=part?.controlId??header?.controlId??toggle?.controlId??editor?.controlId??range?.controlId??disclosure?.controlId??node.id;
-      const key=visualKey(owner,part?.role??editor?.role??disclosure?.role??(header?'Header':range?'SliderSurface':'ClickSurface'),header?.tabId);
+      const key=visualKey(owner,part?.role??editor?.role??disclosure?.role??(header?'Header':range?'SliderSurface':'ClickSurface'),header?.tabId,disclosure?.key);
       if(pendingVisual.has(key))continue;
       const target=header?headerStates:controlPartStates;
       const id=part?.stateKey??toggle?.stateKey??editor?.stateKey??range?.stateKey??disclosure?.stateKey??node.id;
@@ -934,12 +934,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }
   }
 
-  function setVisualState(nodeId:string,role:string,flags:number,tabId?:string) {
+  function setVisualState(nodeId:string,role:string,flags:number,tabId?:string,partKey?:string) {
     const value=[...(flags&1?['Hover']:[]),...(flags&2?['Pressed']:[]),...(flags&4?['Focused']:[])].join(', ')||'Default';
-    const key=visualKey(nodeId,role,tabId);
+    const key=visualKey(nodeId,role,tabId,partKey);
     const sequence=++draftEpoch;
     pendingVisual.set(key,sequence);
-    void executePreview(0,{nodeId,role,tabId,event:'SetState',value,hasValue:true}).finally(()=>{
+    void executePreview(0,{nodeId,role,tabId,partKey,event:'SetState',value,hasValue:true}).finally(()=>{
       if(pendingVisual.get(key)!==sequence)return;
       pendingVisual.delete(key);
       const confirmed=sessionController.confirmed;
