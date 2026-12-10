@@ -77,30 +77,38 @@ test('real ACK synchronizes reorder and reparent; retry does not apply a lost AC
   const { base, screenId, frameId, firstId, secondId } = await setup(page, request);
   const bodies = [], acknowledgements = [];
   await page.route(`**${base}/commands/move-node`, async route => {
-    bodies.push(route.request().postDataJSON());
+    const attempt = bodies.push(route.request().postDataJSON()) - 1;
     const response = await route.fetch();
     expect(response.ok(), await response.text()).toBeTruthy();
-    acknowledgements.push(await response.json());
-    if (bodies.length === 1) await route.abort();
+    acknowledgements[attempt] = await response.json();
+    if (attempt === 0) await route.abort();
     else await route.fulfill({ response });
   });
   await page.locator(`[role=treeitem][data-id="${firstId}"]`).press('Enter');
   await dragLayer(page, firstId, secondId, 'after');
   await expect(page.locator('#node-order-retry')).toBeVisible();
+  // Live journal updates can synchronize the UI before the retried HTTP ACK.
+  const retryResponse = page.waitForResponse(response => response.url().endsWith('/commands/move-node') && response.request().method() === 'POST');
   await page.locator('#node-order-retry').click();
+  expect((await retryResponse).ok()).toBeTruthy();
   await expect(page.locator('#node-order-retry')).toBeHidden();
   await expect.poll(() => children(request, base, screenId)).toEqual([frameId, secondId, firstId]);
   await expect.poll(() => page.locator('#layers > [role=treeitem]').evaluateAll(rows => rows.map(row => row.dataset.id))).toEqual([frameId, secondId, firstId]);
+  expect(bodies).toHaveLength(2);
+  expect(acknowledgements).toHaveLength(2);
   expect(bodies[1]).toEqual(bodies[0]);
   expect(acknowledgements[1].revision).toBe(acknowledgements[0].revision);
   expect(acknowledgements[1].status).toBe('ACCEPTED');
+  const reparentResponse = page.waitForResponse(response => response.url().endsWith('/commands/move-node') && response.request().method() === 'POST');
   await dragLayer(page, firstId, frameId);
+  expect((await reparentResponse).ok()).toBeTruthy();
   await expect(page.locator('#node-order-status')).toContainText('Слой перемещён к новому родителю');
   await expect(page.locator('#node-order-retry')).toBeHidden();
   await expect(page.locator(`[role=treeitem][data-id="${frameId}"] [role=treeitem][data-id="${firstId}"]`)).toBeVisible();
   expect(await children(request, base, screenId)).toEqual([frameId, secondId]);
   expect(await children(request, base, frameId)).toEqual([firstId]);
   expect(bodies).toHaveLength(3);
+  expect(acknowledgements).toHaveLength(3);
   expect(acknowledgements[2].revision).toBe(acknowledgements[1].revision + 1);
 });
 
