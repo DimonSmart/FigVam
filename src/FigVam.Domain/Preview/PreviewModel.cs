@@ -462,6 +462,7 @@ public sealed class PreviewSession
     public PreviewSession RestartFlow() => Reset();
     // Bound the retained demonstration Back history independently of interaction count.
     private const int MaxBackEntries = 256;
+    public const int MaxOpenOverlays = 32;
     private PreviewSession Commit(Snapshot next) => new(definition, initial, next,
         [.. history.Skip(Math.Max(0, history.Count - MaxBackEntries + 1)), current]);
     private Snapshot Apply(Snapshot state, PreviewAction action) => action switch
@@ -470,6 +471,7 @@ public sealed class PreviewSession
         ShowVariant a => state with { Selection = state.Selection with { VariantId = a.VariantId } },
         SetDemoValue a => SetDemoValue(state, a.NodeId, ParseDemoValue(state, a.NodeId, a.Value)),
         SelectDataset a => state with { Selection = state.Selection with { DatasetId = a.DatasetId } },
+        OpenOverlay a when state.Overlays.Count >= MaxOpenOverlays => throw new InvalidOperationException("Preview overlay limit exceeded."),
         OpenOverlay a => state with { Overlays = Array.AsReadOnly(state.Overlays.Append(a.ScreenId).ToArray()) },
         CloseOverlay => state with { Overlays = Array.AsReadOnly(state.Overlays.SkipLast(1).ToArray()) },
         ResetPreview => initial,
