@@ -15249,6 +15249,8 @@ export interface components {
             contentRootNodeId?: null | string;
             dynamicRole?: null | string;
             dynamicParts?: components["schemas"]["PreviewDynamicPart"][];
+            secondaryDynamicRole?: null | string;
+            secondaryDynamicParts?: components["schemas"]["PreviewDynamicPart"][];
             ownerNodeId?: null | string;
             popupRole?: null | string;
             bounds: components["schemas"]["LayoutRect"];
@@ -15389,6 +15391,8 @@ export interface components {
             /** Format: uuid */
             contentRootNodeId: string;
             dynamicParts: components["schemas"]["PreviewDynamicPart"][];
+            secondaryDynamicRole?: null | string;
+            secondaryDynamicParts?: components["schemas"]["PreviewDynamicPart"][];
             dynamicRole: string;
             kind: string;
             /** Format: uuid */
