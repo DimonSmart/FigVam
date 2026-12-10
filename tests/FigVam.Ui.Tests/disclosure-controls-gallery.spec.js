@@ -66,7 +66,7 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   await fs.writeFile(testInfo.outputPath('disclosure-controls-gallery-mcp.png'),Buffer.from(renderedImage.data,'base64'));
   const selected=await simulate([click(g.controls.select,'OptionItem','enterprise')],opened.structuredContent);
   assertCompleted(selected);
-  expect(selected.structuredContent.values[g.controls.select]).toBe('enterprise');
+  expect(selected.structuredContent.demoValues[g.controls.select]).toBe('enterprise');
   expect(selected.structuredContent.overlayInstances).toHaveLength(0);
 
   // Typeahead, custom templates and ClearButton.
@@ -74,24 +74,24 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   expect(typed.structuredContent.overlayInstances).toHaveLength(1);
   expect(typed.structuredContent.overlaySurfaces[1].dynamicParts.find(p=>p.key==='enterprise').active).toBeTruthy();
   const typedSelected=await simulate([key(g.controls.select,'Trigger','Enter')],typed.structuredContent);
-  expect(typedSelected.structuredContent.values[g.controls.select]).toBe('enterprise');
+  expect(typedSelected.structuredContent.demoValues[g.controls.select]).toBe('enterprise');
   const cleared=await simulate([click(g.controls.select,'ClearButton')],typedSelected.structuredContent);
-  expect(cleared.structuredContent.values[g.controls.select]).toBe('');
+  expect(cleared.structuredContent.demoValues[g.controls.select]).toBe('');
   const customSelect=await simulate([click(g.controls.customSelect)]);
   const customSelected=await simulate([click(g.controls.customSelect,'OptionItem','enterprise')],customSelect.structuredContent);
-  expect(customSelected.structuredContent.values[g.controls.customSelect]).toBe('enterprise');
+  expect(customSelected.structuredContent.demoValues[g.controls.customSelect]).toBe('enterprise');
 
   // ComboBox: filtering is separate from the selected value; custom values respect allowCustom.
   const combo=await simulate([change(g.controls.comboBox,'InputEditor','ger')]);
   expect(combo.structuredContent.overlaySurfaces[1].dynamicParts.map(p=>p.key)).toEqual(['de']);
   const comboSelected=await simulate([click(g.controls.comboBox,'OptionItem','de')],combo.structuredContent);
-  expect(comboSelected.structuredContent.values[g.controls.comboBox]).toBe('de');
+  expect(comboSelected.structuredContent.demoValues[g.controls.comboBox]).toBe('de');
   const customQuery=await simulate([change(g.controls.comboBox,'InputEditor','Atlantis')],comboSelected.structuredContent);
   const customValue=await simulate([{nodeId:g.controls.comboBox,event:'Submit',role:'InputEditor',value:'Atlantis',hasValue:true}],customQuery.structuredContent);
-  expect(customValue.structuredContent.values[g.controls.comboBox]).toBe('Atlantis');
+  expect(customValue.structuredContent.demoValues[g.controls.comboBox]).toBe('Atlantis');
   const fixedQuery=await simulate([change(g.controls.comboBoxNoCustom,'InputEditor','Atlantis')]);
   const fixedValue=await simulate([{nodeId:g.controls.comboBoxNoCustom,event:'Submit',role:'InputEditor',value:'Atlantis',hasValue:true}],fixedQuery.structuredContent);
-  expect(fixedValue.structuredContent.values[g.controls.comboBoxNoCustom]).toBe('');
+  expect(fixedValue.structuredContent.demoValues[g.controls.comboBoxNoCustom]).toBe('');
 
   // DatePicker: six weeks, inclusive bounds, both week starts and keyboard selection.
   const date=await simulate([click(g.controls.datePicker,'InputEditor')]);
@@ -103,13 +103,13 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   expect(dateSurface.secondaryDynamicRole).toBe('WeekdayHeader');
   expect(dateSurface.secondaryDynamicParts.map(p=>p.label)).toEqual(['Mon','Tue','Wed','Thu','Fri','Sat','Sun']);
   const dateSelected=await simulate([click(g.controls.datePicker,'CalendarDay','2026-12-15')],date.structuredContent);
-  expect(dateSelected.structuredContent.values[g.controls.datePicker]).toBe('2026-12-15');
+  expect(dateSelected.structuredContent.demoValues[g.controls.datePicker]).toBe('2026-12-15');
   const sunday=await simulate([click(g.controls.datePickerSunday,'InputEditor')]);
   expect(sunday.structuredContent.overlaySurfaces[1].secondaryDynamicParts.map(p=>p.label))
     .toEqual(['Sun','Mon','Tue','Wed','Thu','Fri','Sat']);
   const keyboardDate=await simulate([key(g.controls.datePicker,'InputEditor','ArrowRight')],date.structuredContent);
   const keyboardSelected=await simulate([key(g.controls.datePicker,'InputEditor','Enter')],keyboardDate.structuredContent);
-  expect(keyboardSelected.structuredContent.values[g.controls.datePicker]).not.toBe('2026-12-10');
+  expect(keyboardSelected.structuredContent.demoValues[g.controls.datePicker]).not.toBe('2026-12-10');
 
   // TimePicker: separate scrollable columns, step/range constraints and 12/24-hour labels.
   const time=await simulate([click(g.controls.timePicker,'InputEditor')]);
@@ -121,7 +121,7 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   expect(timeSurface.secondaryDynamicParts.map(p=>p.key)).toEqual(['00','15','30','45']);
   const hour=await simulate([click(g.controls.timePicker,'HourOption','16')],time.structuredContent);
   const timeSelected=await simulate([click(g.controls.timePicker,'MinuteOption','45')],hour.structuredContent);
-  expect(timeSelected.structuredContent.values[g.controls.timePicker]).toBe('16:45');
+  expect(timeSelected.structuredContent.demoValues[g.controls.timePicker]).toBe('16:45');
   const time12=await simulate([click(g.controls.timePicker12,'InputEditor')]);
   expect(time12.structuredContent.overlaySurfaces[1].dynamicParts.map(p=>p.label)).toContain('02 PM');
 
@@ -131,17 +131,17 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   expect(color.structuredContent.overlaySurfaces[1].dynamicParts).toHaveLength(6);
   const fieldChanged=await simulate([change(g.controls.colorPicker,'ColorField','#FF0000FF')],color.structuredContent);
   const canceled=await simulate([click(g.controls.colorPicker,'Cancel')],fieldChanged.structuredContent);
-  expect(canceled.structuredContent.values[g.controls.colorPicker]).toBe('#2F57BFFF');
+  expect(canceled.structuredContent.demoValues[g.controls.colorPicker]).toBe('#2F57BFFF');
   const colorAgain=await simulate([click(g.controls.colorPicker,'Trigger')],canceled.structuredContent);
   const hexChanged=await simulate([change(g.controls.colorPicker,'HexEditor','#E5A00080')],colorAgain.structuredContent);
   const colorApplied=await simulate([click(g.controls.colorPicker,'Apply')],hexChanged.structuredContent);
-  expect(colorApplied.structuredContent.values[g.controls.colorPicker]).toBe('#E5A00080');
+  expect(colorApplied.structuredContent.demoValues[g.controls.colorPicker]).toBe('#E5A00080');
   const noAlpha=await simulate([click(g.controls.colorPickerNoAlpha,'Trigger')]);
   const alphaPart=noAlpha.structuredContent.functionalParts.find(p=>p.nodeId===g.controls.colorPickerNoAlpha&&p.role==='AlphaSlider');
   expect(alphaPart?.enabled).toBeFalsy();
   const hueChanged=await simulate([change(g.controls.colorPickerNoAlpha,'HueSlider','120')],noAlpha.structuredContent);
   const noAlphaApplied=await simulate([click(g.controls.colorPickerNoAlpha,'Apply')],hueChanged.structuredContent);
-  expect(noAlphaApplied.structuredContent.values[g.controls.colorPickerNoAlpha].slice(-2)).toBe('80');
+  expect(noAlphaApplied.structuredContent.demoValues[g.controls.colorPickerNoAlpha].slice(-2)).toBe('80');
 
   // Disabled/Invalid, transient states, Dark theme and session isolation.
   const disabled=await simulate([click(g.controls.disabled.select,'Trigger')]);
@@ -161,9 +161,9 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   const isolatedA=await simulate([click(g.controls.select)]);
   const isolatedB=await simulate([]);
   const isolatedSelected=await simulate([click(g.controls.select,'OptionItem','basic')],isolatedA.structuredContent);
-  expect(isolatedSelected.structuredContent.values[g.controls.select]).toBe('basic');
+  expect(isolatedSelected.structuredContent.demoValues[g.controls.select]).toBe('basic');
   const isolatedRead=await simulate([],isolatedB.structuredContent);
-  expect(isolatedRead.structuredContent.values[g.controls.select]).toBe('pro');
+  expect(isolatedRead.structuredContent.demoValues[g.controls.select]).toBe('pro');
   expect(isolatedRead.structuredContent.overlayInstances).toHaveLength(0);
 
   const outsideOpen=await simulate([click(g.controls.select)]);
@@ -183,7 +183,7 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   const idempotentFirst=await mcp.call('simulate_preview',idempotencyArgs);
   const idempotentRetry=await mcp.call('simulate_preview',idempotencyArgs);
   expect(idempotentRetry.structuredContent.sessionVersion).toBe(idempotentFirst.structuredContent.sessionVersion);
-  expect(idempotentRetry.structuredContent.values[g.controls.select]).toBe('basic');
+  expect(idempotentRetry.structuredContent.demoValues[g.controls.select]).toBe('basic');
   const document=await mcp.call('get_document');
   expect(document.structuredContent.revision).toBe(g.revision);
 
