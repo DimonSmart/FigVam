@@ -472,9 +472,13 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
           button.style.backgroundColor=part.value.slice(0,7);button.title=part.value;button.textContent='';
         }
         if(options.preview)button.addEventListener('click',()=>{
-          const dynamic=['OptionItem','CalendarDay','TimeOption','PresetSwatch'].includes(part.role);
+          const dynamic=['OptionItem','CalendarDay','TimeOption','HourOption','MinuteOption','PresetSwatch'].includes(part.role);
           send(0,dynamic?part.value:undefined,dynamic?part.key??undefined:undefined);
         });
+        if(options.preview&&['HourOption','MinuteOption'].includes(part.role))
+          button.addEventListener('keydown',event=>{
+            if(['ArrowDown','ArrowUp','Home','End','Enter'].includes(event.key)){event.preventDefault();send(7,event.key,part.key??undefined);}
+          });
         surface=button;
       }
     } else if (node.numericPart?.role === 'ValueEditor') {
