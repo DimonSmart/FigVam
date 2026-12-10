@@ -269,6 +269,8 @@ public static class DefaultDisclosureTemplate
             Bind("DisplayValue", editor, "value");
             Bind("Placeholder", editor, "placeholder");
         }
+        if (owner.Kind == "DatePicker")
+            Bind("MonthLabel", roleNodes.Single(n => n.Role == "MonthLabel").Id, "text");
         foreach (var role in roleNodes.Where(n => n.Kind == "Button" || n.Kind == "TextInput" || n.Kind == "Slider"))
         {
             if (profile.GetProperty(role.Kind, "enabled") is not null)
