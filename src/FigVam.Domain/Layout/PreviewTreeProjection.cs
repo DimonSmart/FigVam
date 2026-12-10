@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
 using FigVam.Domain.Tokens;
+using FigVam.Domain.Preview;
 
 namespace FigVam.Domain.Layout;
 
@@ -20,9 +21,12 @@ public static class PreviewTreeProjection
         IReadOnlyList<ControlPartStateOverride>? semanticPartStates = null,
         IDictionary<(Guid ControlId, Guid SourceTabId), Guid>? tabAliases = null,
         IReadOnlyDictionary<Guid, string?>? toggleValues = null,
-        IReadOnlyDictionary<Guid, string?>? textValues = null)
+        IReadOnlyDictionary<Guid, string?>? textValues = null,
+        IReadOnlyDictionary<Guid, PreviewDisclosureState>? disclosureStates = null,
+        IReadOnlyDictionary<Guid, string?>? disclosureValues = null,
+        DateOnly? previewToday = null)
     {
-        if (!document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind)) &&
+        if (!document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) &&
             semanticPartStates?.Count is not > 0 && controlPartStates?.Count is not > 0 &&
             (!expandComponents || (document.ComponentInstances.Count == 0 && !document.Nodes.Any(n => n.Repeater is not null))))
             return document;
@@ -149,6 +153,8 @@ public static class PreviewTreeProjection
                 return ProjectTextInput(source, id, context, map, depth);
             if (ControlTemplateContracts.IsRange(source.Kind) && runtimeOccurrence is null && !source.TemplateVisual)
                 return ProjectRange(source, id, context, depth);
+            if (ControlTemplateContracts.IsDisclosure(source.Kind) && runtimeOccurrence is null && !source.TemplateVisual)
+                return ProjectDisclosure(source, id, context, depth);
 
             IReadOnlyList<Guid> children;
             if (runtimeOccurrence is null && (expandComponents || forceExpand) && source.Repeater is { } config)
@@ -494,6 +500,7 @@ public static class PreviewTreeProjection
                 foreach (var nested in visual.ChildIds) visuals.Push(nested);
                 result[child] = visual with { TemplateVisual = true, NumericPart = null, NumericTemplateOwner = false,
                     TogglePart = null, ToggleOwner = null, TextInputPart = null, TextInputOwner = null, RangePart = null, RangeOwner = null, RangeGeometry = null,
+                    DisclosurePart = null, DisclosureOwner = null,
                     TabHeader = null, TabHeaderPanel = false, ButtonState = null, ButtonUsesNativeState = null };
             }
             return (visualRoot, template.Parts.ToDictionary(p => p.Role, p => partId(p.Role)), Map);
@@ -877,6 +884,121 @@ public static class PreviewTreeProjection
                 for (var index = previousCount; index < addedIds.Count; index++) result.Remove(addedIds[index]);
                 addedIds.RemoveRange(previousCount, addedIds.Count - previousCount);
                 Add(effective with { Id = id, ControlTemplate = null });
+                return id;
+            }
+        }
+
+
+        Guid ProjectDisclosure(NodeStructure source, Guid id, ImmutableDictionary<Guid, NodeStructure> context, int depth)
+        {
+            changed = true;
+            var effective = Effective(source) with { Id = id };
+            var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == source.Kind);
+            var runtime = disclosureStates?.GetValueOrDefault(id) ?? new PreviewDisclosureState();
+            var value = disclosureValues?.GetValueOrDefault(id);
+            var today = previewToday ?? DateOnly.FromDateTime(DateTime.UtcNow);
+            var occurrence = DisclosureControlPartOccurrence.Create(effective, profile, value,
+                runtime.Query, runtime.ActiveKey, runtime.Expanded, runtime.DraftValue, today,
+                runtime.Month == 0 ? null : runtime.Month, runtime.Year == 0 ? null : runtime.Year);
+            Guid PartId(string role) => DisclosureControlPartOccurrence.StablePartId(id, role);
+            ControlVisualState Flags(string role) => semanticPartStates?.LastOrDefault(s =>
+                s.NodeId == id && s.Role == role && s.TabId is null)?.Flags
+                ?? controlPartStates?.GetValueOrDefault(PartId(role)) ?? ControlVisualState.Default;
+
+            var ownerState = occurrence.Enabled ? ControlVisualState.Default : ControlVisualState.Disabled;
+            if (occurrence.Invalid) ownerState |= ControlVisualState.Invalid;
+            if (occurrence.HasValue) ownerState |= ControlVisualState.HasValue;
+            if (occurrence.Expanded) ownerState |= ControlVisualState.Expanded;
+            var partStates = contract.Parts.Where(p => p.IsFunctional).ToDictionary(p => p.Name,
+                p => occurrence.Enabled ? ownerState | Flags(p.Name) : ControlVisualState.Disabled |
+                    (occurrence.Invalid ? ControlVisualState.Invalid : ControlVisualState.Default));
+            var fullState = ownerState;
+            foreach (var state in partStates.Values)
+                fullState |= state & (ControlVisualState.Hover | ControlVisualState.Pressed | ControlVisualState.Focused);
+            var previousCount = addedIds.Count;
+            try
+            {
+                var configuration = source.ControlTemplate;
+                var templateModel = model;
+                ComponentNodeIndex templateNodes;
+                if (configuration is null)
+                {
+                    var seed = DefaultNumericTemplate.StableId(source.Id, "implicit-disclosure");
+                    while (model.Definitions.Any(d => d.Id == seed))
+                        seed = DefaultNumericTemplate.StableId(seed, "implicit-disclosure");
+                    var standard = DefaultDisclosureTemplate.Create(seed, effective, profile);
+                    configuration = standard.Configuration;
+                    definitions[standard.Definition.Id] = standard.Definition;
+                    templateModel = model with
+                    {
+                        Definitions = [standard.Definition],
+                        Structure = document with { Nodes = standard.Nodes }
+                    };
+                    templateNodes = new(standard.Nodes);
+                }
+                else templateNodes = sourceNodes;
+
+                var composition = ControlTemplateDocument.Composition(templateModel, configuration, source.Kind);
+                var template = ControlTemplateCompositionResolver.Resolve(templateModel, contract, composition,
+                    occurrence.Context(), fullState, partStates, profile, templateNodes);
+                var definition = templateModel.Definitions.Single(d => d.Id == template.Full.DefinitionId);
+                var content = ControlTemplateDocument.ResolveContent(contract, definition, effective,
+                    child => alreadyProjectedContent.Contains(child) ? result[child] : Source(child, context));
+                var projected = ProjectVisualTree(template, templateModel, id, context, depth, PartId,
+                    static child => child, content, 57);
+
+                foreach (var part in template.Parts.Where(p => p.IsFunctional))
+                {
+                    if (!projected.Roles.TryGetValue(part.Role, out var roleId) || !result.TryGetValue(roleId, out var roleNode))
+                        throw new InvalidOperationException($"Functional role '{part.Role}' was not projected.");
+                    var state = partStates[part.Role];
+                    var partValue = part.Role switch
+                    {
+                        "InputEditor" when source.Kind == "ComboBox" => occurrence.Query ?? "",
+                        "HexEditor" => occurrence.DraftColor,
+                        "Trigger" => occurrence.Value,
+                        _ => occurrence.Value
+                    };
+                    var label = part.Role switch
+                    {
+                        "Trigger" => occurrence.DisplayValue,
+                        "InputEditor" => occurrence.DisplayValue,
+                        "OptionItem" => "Option",
+                        "CalendarDay" => "1",
+                        "TimeOption" => "00:00",
+                        "PresetSwatch" => "#2F57BFFF",
+                        _ => part.Role
+                    };
+                    result[roleId] = roleNode with
+                    {
+                        DisclosurePart = new(id, source.Kind, part.Role, null, partValue, label,
+                            occurrence.Enabled && !state.HasFlag(ControlVisualState.Disabled), false, false,
+                            occurrence.Invalid, state, PartId(part.Role))
+                    };
+                }
+
+                var popupRole = source.Kind == "DatePicker" ? "CalendarPopup" : "Popup";
+                if (projected.Roles.TryGetValue(popupRole, out var popupId) && result.TryGetValue(popupId, out var popup))
+                    result[popupId] = popup with
+                    {
+                        Properties = popup.Properties.SetItem("visible", new NodeBooleanValue(occurrence.Expanded))
+                    };
+
+                FitVisualRoot(projected.Root, effective);
+                Add(effective with
+                {
+                    Id = id, Kind = "Frame", ChildIds = [projected.Root],
+                    Properties = OwnerFrameProperties(effective), ControlTemplate = null,
+                    DisclosureOwner = occurrence
+                });
+                return id;
+            }
+            catch (InvalidOperationException error)
+            {
+                diagnostics.Add(new("INVALID_CONTROL_TEMPLATE", id, "controlTemplate", error.Message));
+                for (var index = previousCount; index < addedIds.Count; index++) result.Remove(addedIds[index]);
+                addedIds.RemoveRange(previousCount, addedIds.Count - previousCount);
+                Add(effective with { ControlTemplate = null });
                 return id;
             }
         }
