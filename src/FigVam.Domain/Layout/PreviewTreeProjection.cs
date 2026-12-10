@@ -947,7 +947,7 @@ public static class PreviewTreeProjection
                 var projected = ProjectVisualTree(template, templateModel, id, context, depth, PartId,
                     static child => child, content, 57);
 
-                foreach (var part in template.Parts.Where(p => p.IsFunctional))
+                foreach (var part in template.Parts.Where(p => contract.Parts.Single(role => role.Name == p.Role).IsFunctional))
                 {
                     if (!projected.Roles.TryGetValue(part.Role, out var roleId) || !result.TryGetValue(roleId, out var roleNode))
                         throw new InvalidOperationException($"Functional role '{part.Role}' was not projected.");
