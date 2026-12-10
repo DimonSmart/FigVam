@@ -570,7 +570,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   function renderActive() {
     if (!context) return;
     if (isPreview) {
-      if (previewTransition) return;
+      // A queued interaction will render its confirmed session when it settles.
+      // Avoid issuing layout reads for versions already being superseded.
+      if (previewTransition || sessionController.pending && preview.host.hasChildNodes()) return;
       const size = sizePreview();
       const selection = playback?.selection;
       const parameters:LayoutParameters = { previewWidth: size.width, previewHeight: size.height, theme: activeTheme };
@@ -584,7 +586,6 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const theme = activeTheme;
     const presentations = previewMode ? playback?.surfaces ?? [] : [];
     const interactive = (index:number) => presentations[index]?.interactive ?? index===screens.length-1;
-    const stackKey = JSON.stringify(presentations.map(s=>s.instanceId));
     const key = JSON.stringify([screens, presentations, parameters, variantId, theme, playback?.values, tabParameters(previewMode), numericParameters(previewMode), previewMode?screens.map((screen,index)=>splitParameters(screen,index===0?variantId:null)):null]);
     if (view.key === key) return;
     cancelView(view);
@@ -594,8 +595,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const drawingContext = context;
     const drawingPreviewLifetime = previewLifetime;
     const current = () => !signal.aborted && context === drawingContext && isPreview === previewMode;
-    const acceptsInteraction = () => isPreview === previewMode && (previewMode
-      ? previewLifetime === drawingPreviewLifetime && (presentations.length ? stackKey===JSON.stringify(playback?.surfaces.map(s=>s.instanceId)??[]) : screens.at(-1) === (playback?.overlays.at(-1) ?? playback?.selection.screenId ?? context?.screen.id))
+    const acceptsSurfaceInteraction = (index:number) => isPreview === previewMode && (previewMode
+      ? previewLifetime === drawingPreviewLifetime && (playback?.surfaces.length
+        ? playback.surfaces.some(s=>s.instanceId===(presentations[index]?.instanceId??null) && s.screenId===screens[index] && s.interactive)
+        : index===screens.length-1 && screens[index]===(playback?.overlays.at(-1) ?? playback?.selection.screenId ?? context?.screen.id))
       : context === drawingContext);
     view.feedback.patch({ ...(!view.host.hasChildNodes() ? {status:'Загрузка экрана…'} : {}),canRetry:false });
     try {
@@ -636,6 +639,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const diagnostics = new Set<string>(), content = document.createDocumentFragment();
       let shown = false;
       for (const [index, model] of models.entries()) {
+        const acceptsInteraction=()=>acceptsSurfaceInteraction(index);
         const presentation=presentations[index];
         const { screen, boxes } = model;
         for (const item of model.diagnostics) {
@@ -735,24 +739,27 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const selection = inputControl(focus) ? [focus.selectionStart, focus.selectionEnd, focus.selectionDirection] as const : null;
       if (!previewMode && view.host.hasChildNodes()) reconcileScreen(view.host, content);
       else if (previewMode) {
-        // Reuse screen roots when only size, theme, or revision changes.
-        // Replacing them can detach a focused input or an in-flight screenshot.
-        const previous = [...view.host.children];
-        const next = [...content.children];
-        const sameStack = previous.length === next.length && previous.every((root, index) =>
-          root instanceof HTMLElement && next[index] instanceof HTMLElement &&
-          root.dataset.previewScreen === next[index].dataset.previewScreen && root.dataset.previewInstance === next[index].dataset.previewInstance);
-        if (sameStack) {
-          for (let index = 0; index < previous.length; index++) {
-            const root = previous[index], fresh = next[index];
-            if (!(root instanceof HTMLElement) || !(fresh instanceof HTMLElement)) continue;
-            root.style.cssText = fresh.style.cssText;
-            root.dataset.overlayModal = fresh.dataset.overlayModal ?? 'false';
-            root.inert = fresh.inert;
-            root.setAttribute('data-revision', fresh.getAttribute('data-revision') ?? '');
-            reconcileScreen(root, fresh);
+        // Reconcile surviving surfaces even when a popup opens or closes. The base
+        // surface must retain its DOM identity (including pointer and focus targets).
+        const previous=[...view.host.children].filter((el):el is HTMLElement=>el instanceof HTMLElement);
+        const next=[...content.children].filter((el):el is HTMLElement=>el instanceof HTMLElement);
+        const surfaceKey=(el:HTMLElement)=>JSON.stringify([el.dataset.previewScreen,el.dataset.previewInstance]);
+        const existing=new Map(previous.map(el=>[surfaceKey(el),el]));
+        const wanted=new Set(next.map(surfaceKey));
+        for(const root of previous)if(!wanted.has(surfaceKey(root)))root.remove();
+        for(const [index,fresh] of next.entries()){
+          const root=existing.get(surfaceKey(fresh))??fresh;
+          if(root!==fresh){
+            root.style.cssText=fresh.style.cssText;
+            root.inert=fresh.inert;
+            for(const attribute of [...root.attributes])if(attribute.name!=='style'&&!fresh.hasAttribute(attribute.name))root.removeAttribute(attribute.name);
+            for(const attribute of fresh.attributes)if(attribute.name!=='style'&&root.getAttribute(attribute.name)!==attribute.value)root.setAttribute(attribute.name,attribute.value);
+            reconcileScreen(root,fresh);
           }
-        } else view.host.replaceChildren(content);
+          const position=view.host.children[index]??null;
+          if(position!==root)view.host.insertBefore(root,position);
+        }
+        view.host.dataset.previewSessionVersion=String(sessionController.confirmed?.version??0);
       } else view.host.replaceChildren(content);
       initializeScrollContainers(view.host);
       view.feedback.patch({diagnostics:[...diagnostics],status:shown ? '' : 'Геометрию экрана не удалось рассчитать.'});

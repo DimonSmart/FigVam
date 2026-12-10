@@ -87,6 +87,8 @@ function setDisabled(surface: HTMLElement, disabled: boolean) {
 // latest render's interaction context instead of retaining an obsolete closure.
 interface Interaction { id: string; events: readonly number[]; options: RenderOptions; templateButton?: boolean; toggle?: boolean; stateKey?:string; disabled?:boolean; role?:string }
 const interactions = new WeakMap<HTMLElement, Interaction | undefined>();
+interface DisclosureInteraction { part: NonNullable<CanvasNode['disclosurePart']>; owner: CanvasNode['disclosureOwner']; options: RenderOptions }
+const disclosureInteractions = new WeakMap<HTMLElement, DisclosureInteraction>();
 function bindInteraction(surface: HTMLElement, interaction: Interaction | undefined) {
   const bound = interactions.has(surface);
   interactions.set(surface, interaction);
@@ -430,7 +432,11 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     const enabled = value('enabled') !== false;
     if (node.disclosurePart) {
       const part=node.disclosurePart;
-      const send=(event:number,value?:string|number,partKey?:string)=>options.trigger?.(part.controlId,event,part.role,value,partKey);
+      const send=(event:number,value?:string|number,partKey?:string)=>{
+        const current=disclosureInteractions.get(surface);
+        if(current?.options.preview&&current.part.enabled)
+          current.options.trigger?.(current.part.controlId,event,current.part.role,value,partKey);
+      };
       if(part.role==='InputEditor'||part.role==='HexEditor'){
         const input=document.createElement('input');input.type='text';
         input.value=part.role==='HexEditor' ? part.value : node.disclosureOwner?.displayValue??string(value('value'));
@@ -453,7 +459,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
           input.addEventListener('input',()=>send(1,input.value));
           input.addEventListener('keydown',event=>{
             if(event.isComposing)return;
-            const owner=node.disclosureOwner;
+            const owner=disclosureInteractions.get(input)?.owner;
             if(event.key==='Enter'){
               event.preventDefault();
               const typed=(part.kind==='DatePicker'||part.kind==='TimePicker')&&
@@ -568,7 +574,8 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         }
         if(options.preview)button.addEventListener('click',()=>{
           const dynamic=['OptionItem','CalendarDay','TimeOption','HourOption','MinuteOption','PresetSwatch'].includes(part.role);
-          send(0,dynamic?part.value:undefined,dynamic?part.key??undefined:undefined);
+          const current=disclosureInteractions.get(button)?.part;
+          if(current)send(0,dynamic?current.value:undefined,dynamic?current.key??undefined:undefined);
         });
         if(options.preview&&['Trigger','OptionItem','CalendarDay','TimeOption','HourOption','MinuteOption'].includes(part.role))
           button.addEventListener('keydown',event=>{
@@ -583,6 +590,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
           });
         surface=button;
       }
+      disclosureInteractions.set(surface,{part,owner:node.disclosureOwner,options});
     } else if (node.numericPart?.role === 'ValueEditor') {
       const field=document.createElement('input');field.type='number';field.dataset.numericEditor='';
       const part=node.numericPart;
@@ -1077,6 +1085,9 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
       else if (after) current.prepend(after);
     } else {
       if (interactions.has(after)) bindInteraction(before, interactions.get(after));
+      const disclosure=disclosureInteractions.get(after);
+      if(disclosure)disclosureInteractions.set(before,disclosure);
+      else disclosureInteractions.delete(before);
       bindNumericPart(before,numericPartInteraction(after));
       bindRangePart(before,rangeInteraction(after));
       const assetChanged = before.dataset.assetId !== after.dataset.assetId;
@@ -1134,10 +1145,14 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
       // Hover/Pressed must not detach a pointer target, focused editor or captured slider.
       const stableNumericTemplate = node?.hasAttribute('data-numeric-template-owner') &&
         fresh.hasAttribute('data-numeric-template-owner');
+      const stableDisclosure = node?.dataset.controlPart === fresh.dataset.controlPart &&
+        node?.dataset.disclosureKind === fresh.dataset.disclosureKind &&
+        node?.dataset.controlOwner === fresh.dataset.controlOwner &&
+        fresh.hasAttribute('data-control-owner');
       const stableNativeControl = node?.dataset.control === fresh.dataset.control &&
         ['Checkbox','RadioButton','Switch','Slider','ProgressBar'].includes(fresh.dataset.control ?? '');
       if (node && node.dataset.semanticRole === fresh.dataset.semanticRole &&
-          (stableNumericTemplate || stableNativeControl || !customInteractiveKinds.has(fresh.dataset.control ?? ''))) update(node, fresh);
+          (stableNumericTemplate || stableDisclosure || stableNativeControl || !customInteractiveKinds.has(fresh.dataset.control ?? ''))) update(node, fresh);
       else if (node) {
         const active = document.activeElement;
         const focusables = [...node.querySelectorAll<HTMLElement>('button,input,select,textarea,[tabindex]')];

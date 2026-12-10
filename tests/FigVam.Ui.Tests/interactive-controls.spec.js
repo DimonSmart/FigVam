@@ -97,7 +97,19 @@ test('interactive controls share Design rendering and native Preview behavior', 
   await expect(design.locator(visual(f.defaultRadio)).getByRole('radio')).toHaveText('Radio option');
 
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
-  const preview = page.locator(`#preview-viewport [data-preview-screen="${f.screenId}"]`);
+  const viewport = page.locator('#preview-viewport');
+  const preview = viewport.locator(`[data-preview-screen="${f.screenId}"][data-preview-instance=""]`);
+  async function confirmedInteraction(id, event, action) {
+    const response = page.waitForResponse(r => {
+      if (!r.url().endsWith('/interact') || r.request().method() !== 'POST') return false;
+      const body = r.request().postDataJSON();
+      return body.interactions?.some(i => i.nodeId === id && i.event === event);
+    }, { timeout: 5000 });
+    await action();
+    const result = await response;
+    expect(result.ok(), await result.text()).toBeTruthy();
+    return result.json();
+  }
   const checkbox = preview.locator(visual(f.checkbox)).getByRole('checkbox');
   const radioA = preview.locator(visual(f.radioA)).getByRole('radio');
   const radioB = preview.locator(visual(f.radioB)).getByRole('radio');
@@ -174,18 +186,24 @@ test('interactive controls share Design rendering and native Preview behavior', 
   await expect(numeric).toHaveValue('');
 
   await date.fill('2026-12-01');
-  await date.press('Enter');
+  await confirmedInteraction(f.date, 'Submit', () => date.press('Enter'));
   await expect(date).toHaveValue('2026-12-01');
   await time.fill('18:45');
-  await time.press('Enter');
+  const timeResult = await confirmedInteraction(f.time, 'Submit', () => time.press('Enter'));
   await expect(time).toHaveValue('18:45');
-  await colorTrigger.click();
+  await expect.poll(async () => Number(await viewport.getAttribute('data-preview-session-version'))).toBeGreaterThanOrEqual(timeResult.version);
+  const stableTrigger = await colorTrigger.elementHandle();
+  await confirmedInteraction(f.color, 'Click', () => colorTrigger.click());
+  await expect(colorTrigger).toHaveAttribute('aria-expanded', 'true');
+  expect(await stableTrigger.evaluate(el => el.isConnected)).toBe(true);
+  await stableTrigger.dispose();
   await colorPart('HexEditor').fill('#FF0000FF');
   await expect(colorPart('AlphaSlider')).toHaveValue('1');
   await colorPart('AlphaSlider').fill('0.5');
   await expect(colorPart('HexEditor')).toHaveValue('#FF000080');
-  await colorPart('Apply').click();
+  await confirmedInteraction(f.color, 'Click', () => colorPart('Apply').click());
   await expect(colorTrigger).toHaveText('#FF000080');
+  await expect(colorTrigger).toHaveAttribute('aria-expanded', 'false');
   await expect(disabled).toBeDisabled();
   await expect(disabled).toHaveAttribute('aria-checked', 'false');
 
