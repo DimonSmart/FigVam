@@ -778,6 +778,12 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
           ' rgba(' + [rgba.red, rgba.green, rgba.blue, rgba.alpha / 255].join(', ') + ')';
       }
     }
+    if (node.disclosureOwner && (node.disclosureVisualPart?.role === 'Popup' || node.disclosureVisualPart?.role === 'CalendarPopup')) {
+      const kind=node.disclosureOwner.kind;
+      surface.setAttribute('role',kind==='Select'||kind==='ComboBox'?'listbox':'dialog');
+      surface.setAttribute('aria-label',kind==='Select'||kind==='ComboBox'?'Options':kind==='DatePicker'?'Choose date':kind==='TimePicker'?'Choose time':'Choose color');
+      surface.setAttribute('aria-modal','false');
+    }
     if (node.disclosureVisualPart?.role === 'PreviewSwatch') {
       const owner = wrapper.closest('[data-disclosure-owner="true"]') as HTMLElement | null;
       const color = owner?.dataset.draftColor;
