@@ -22,8 +22,17 @@ public static class DefaultDisclosureTemplate
         var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == owner.Kind);
         var occurrence = DisclosureControlPartOccurrence.Create(owner, profile, null);
         var context = occurrence.Context();
-        var parameters = context.Select(p => new ComponentParameter(Id("parameter:" + p.Key), p.Key,
-            contract.Context[p.Key], p.Value)).ToList();
+        var parameters = context.Select(p =>
+        {
+            var enumValues = p.Key switch
+            {
+                "WeekStartsOn" => (IReadOnlyList<string>)["Monday", "Sunday"],
+                "HourCycle" => ["24", "12"],
+                _ => null
+            };
+            return new ComponentParameter(Id("parameter:" + p.Key), p.Key,
+                contract.Context[p.Key], p.Value, EnumValues: enumValues);
+        }).ToList();
 
         var supportedStates = new[]
         {
