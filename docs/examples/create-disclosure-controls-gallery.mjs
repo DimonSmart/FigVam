@@ -95,22 +95,22 @@ export async function createDisclosureControlsGallery(url,bearer,fetcher=fetch){
   const props=(x,y,width,height,extra={})=>({...geom(x,y,width,height),widthMode:e('Fixed'),heightMode:e('Fixed'),enabled:b(true),...extra});
   const controls={disabled:{},invalid:{},variants:{}};
   controls.select=await add(cards.select,'Select','Select standard',props(16,78,190,36,{
-    value:t('pro'),placeholder:t('Choose a plan'),options:t('basic=Basic\\npro=Professional\\nenterprise=Enterprise'),allowEmpty:b(true)
+    value:t('pro'),placeholder:t('Choose a plan'),options:t('basic=Basic\npro=Professional\nenterprise=Enterprise'),allowEmpty:b(true)
   }));
   controls.customSelect=await add(cards.select,'Select','Select custom',props(228,78,190,36,{
-    value:t('basic'),placeholder:t('Choose a plan'),options:t('basic=Basic\\npro=Professional\\nenterprise=Enterprise'),allowEmpty:b(true)
+    value:t('basic'),placeholder:t('Choose a plan'),options:t('basic=Basic\npro=Professional\nenterprise=Enterprise'),allowEmpty:b(true)
   }));
   controls.comboBox=await add(cards.comboBox,'ComboBox','ComboBox custom values',props(16,78,190,36,{
-    value:t('de'),placeholder:t('Search a country'),options:t('es=Spain\\nfr=France\\nde=Germany\\npt=Portugal\\nus=United States\\nuk=United Kingdom'),allowCustom:b(true)
+    value:t('de'),placeholder:t('Search a country'),options:t('es=Spain\nfr=France\nde=Germany\npt=Portugal\nus=United States\nuk=United Kingdom'),allowCustom:b(true)
   }));
   controls.comboBoxNoCustom=await add(cards.comboBox,'ComboBox','ComboBox fixed options',props(228,78,190,36,{
-    value:t(''),placeholder:t('Choose a country'),options:t('es=Spain\\nfr=France\\nde=Germany\\npt=Portugal'),allowCustom:b(false)
+    value:t(''),placeholder:t('Choose a country'),options:t('es=Spain\nfr=France\nde=Germany\npt=Portugal'),allowCustom:b(false)
   }));
   controls.datePicker=await add(cards.datePicker,'DatePicker','DatePicker Monday',props(16,78,190,36,{
-    value:t('2026-12-10'),placeholder:t('Choose a date'),minimumDate:t('2026-01-01'),maximumDate:t('2027-12-31'),weekStartsOn:e('Monday')
+    value:t('2026-12-10'),placeholder:t('Choose a date'),minimumDate:t('2026-12-05'),maximumDate:t('2026-12-20'),weekStartsOn:e('Monday')
   }));
   controls.datePickerSunday=await add(cards.datePicker,'DatePicker','DatePicker Sunday',props(228,78,190,36,{
-    value:t('2026-12-10'),placeholder:t('Choose a date'),minimumDate:t('2026-01-01'),maximumDate:t('2027-12-31'),weekStartsOn:e('Sunday')
+    value:t('2026-12-10'),placeholder:t('Choose a date'),minimumDate:t('2026-12-05'),maximumDate:t('2026-12-20'),weekStartsOn:e('Sunday')
   }));
   controls.timePicker=await add(cards.timePicker,'TimePicker','TimePicker 24-hour',props(16,78,190,36,{
     value:t('14:30'),placeholder:t('Choose a time'),minimumTime:t('08:00'),maximumTime:t('20:00'),minuteStep:n(15),hourCycle:e('24')
@@ -119,10 +119,10 @@ export async function createDisclosureControlsGallery(url,bearer,fetcher=fetch){
     value:t('14:30'),placeholder:t('Choose a time'),minimumTime:t('08:00'),maximumTime:t('20:00'),minuteStep:n(5),hourCycle:e('12')
   }));
   controls.colorPicker=await add(cards.colorPicker,'ColorPicker','ColorPicker alpha',props(16,78,220,36,{
-    value:t('#2F57BFFF'),showAlpha:b(true),swatches:t('#2F57BFFF\\n#E5A000FF\\n#C94D4DFF\\n#1F8A70FF\\n#845EC2FF\\n#2D6CDF80')
+    value:t('#2F57BFFF'),showAlpha:b(true),swatches:t('#2F57BFFF\n#E5A000FF\n#C94D4DFF\n#1F8A70FF\n#845EC2FF\n#2D6CDF80')
   }));
   controls.colorPickerNoAlpha=await add(cards.colorPicker,'ColorPicker','ColorPicker alpha hidden',props(256,78,220,36,{
-    value:t('#2F57BF80'),showAlpha:b(false),swatches:t('#2F57BFFF\\n#E5A000FF\\n#C94D4DFF\\n#1F8A70FF')
+    value:t('#2F57BF80'),showAlpha:b(false),swatches:t('#2F57BFFF\n#E5A000FF\n#C94D4DFF\n#1F8A70FF')
   }));
 
   const kinds={select:'Select',comboBox:'ComboBox',datePicker:'DatePicker',timePicker:'TimePicker',colorPicker:'ColorPicker'};
@@ -167,16 +167,16 @@ export async function createDisclosureControlsGallery(url,bearer,fetcher=fetch){
     const xDisabled=16,xInvalid=family==='colorPicker'?256:228;
     controls.disabled[family]=await add(root,kind,kind+' disabled',props(xDisabled,y,width,32,{
       enabled:b(false),value:family==='select'?t('pro'):family==='comboBox'?t('de'):family==='datePicker'?t('2026-12-10'):family==='timePicker'?t('14:30'):t('#2F57BFFF'),
-      ...(family==='select'?{options:t('basic=Basic\\npro=Professional\\nenterprise=Enterprise'),placeholder:t('Choose a plan'),allowEmpty:b(true)}:{}),
-      ...(family==='comboBox'?{options:t('es=Spain\\nde=Germany'),placeholder:t('Search'),allowCustom:b(true)}:{}),
-      ...(family==='datePicker'?{minimumDate:t('2026-01-01'),maximumDate:t('2027-12-31'),weekStartsOn:e('Monday')}:{}),
+      ...(family==='select'?{options:t('basic=Basic\npro=Professional\nenterprise=Enterprise'),placeholder:t('Choose a plan'),allowEmpty:b(true)}:{}),
+      ...(family==='comboBox'?{options:t('es=Spain\nde=Germany'),placeholder:t('Search'),allowCustom:b(true)}:{}),
+      ...(family==='datePicker'?{minimumDate:t('2026-12-05'),maximumDate:t('2026-12-20'),weekStartsOn:e('Monday')}:{}),
       ...(family==='timePicker'?{minimumTime:t('08:00'),maximumTime:t('20:00'),minuteStep:n(15),hourCycle:e('24')}:{})
     }));
     controls.invalid[family]=await add(root,kind,kind+' invalid',props(xInvalid,y,width,32,{
       invalid:b(true),value:family==='select'?t('pro'):family==='comboBox'?t('de'):family==='datePicker'?t('2026-12-10'):family==='timePicker'?t('14:30'):t('#2F57BFFF'),
-      ...(family==='select'?{options:t('basic=Basic\\npro=Professional\\nenterprise=Enterprise'),placeholder:t('Choose a plan'),allowEmpty:b(true)}:{}),
-      ...(family==='comboBox'?{options:t('es=Spain\\nde=Germany'),placeholder:t('Search'),allowCustom:b(true)}:{}),
-      ...(family==='datePicker'?{minimumDate:t('2026-01-01'),maximumDate:t('2027-12-31'),weekStartsOn:e('Monday')}:{}),
+      ...(family==='select'?{options:t('basic=Basic\npro=Professional\nenterprise=Enterprise'),placeholder:t('Choose a plan'),allowEmpty:b(true)}:{}),
+      ...(family==='comboBox'?{options:t('es=Spain\nde=Germany'),placeholder:t('Search'),allowCustom:b(true)}:{}),
+      ...(family==='datePicker'?{minimumDate:t('2026-12-05'),maximumDate:t('2026-12-20'),weekStartsOn:e('Monday')}:{}),
       ...(family==='timePicker'?{minimumTime:t('08:00'),maximumTime:t('20:00'),minuteStep:n(15),hourCycle:e('24')}:{})
     }));
   }
