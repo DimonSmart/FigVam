@@ -707,7 +707,7 @@ public sealed class PreviewSession
                 (targetSurfaceId is Guid insideSurfaceId
                     ? insideSurfaceId == overlay.Id && IsNodeOnSurface(current, insideSurfaceId, target)
                     : overlay.ControlPopup is { } popup
-                        ? popup.DynamicParts.Any(part => part.Id == target)
+                        ? popup.OwnerNodeId == target || popup.DynamicParts.Any(part => part.Id == target)
                         : definition.Screens.Single(s => s.Id == overlay.ScreenId).NodeIds.Contains(target)))
                 return (this, false);
             var canPassThrough = targetNodeId is Guid passThroughNode &&
