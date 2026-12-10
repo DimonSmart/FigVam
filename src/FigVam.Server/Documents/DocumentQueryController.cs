@@ -81,6 +81,7 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
         }
         catch (System.Text.Json.JsonException) { return BadRequest(ApiErrors.Create(400, "INVALID_QUERY")); }
         IReadOnlyDictionary<Guid, string?>? textValues = null;
+        FigVam.Domain.Preview.PreviewSession? previewSession = null;
         if (previewSessionId.HasValue != previewSessionVersion.HasValue ||
             previewSurfaceId.HasValue && (!previewSessionId.HasValue || previewSurfaceId == Guid.Empty))
             return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
@@ -94,6 +95,7 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
             if (confirmed.Version != previewSessionVersion || confirmed.Preview.Revision != revision)
                 return StatusCode(409, ApiErrors.Create(409, "PREVIEW_VERSION_CONFLICT"));
             var session = confirmed.Preview.Session;
+            previewSession = session;
             if (session.Selection.ScreenId != screenId && !session.Overlays.Contains(screenId))
                 return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
             if (previewSurfaceId is Guid popupSurfaceId)
@@ -137,7 +139,7 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
             toggles = session.ToggleValues().ToDictionary(p => p.Key, p => p.Value);
         }
         var result = await queries.ReadScreenLayoutAsync(documentId,
-            new(screenId, revision, offset, limit, viewport, variantId, datasetId, theme) { SplitRatios = ratios, TabSelections = selectedTabs, TabHeaderStates = headerStates, NumericValues = numbers, ControlPartStates = parts, ToggleValues = toggles, TextValues = textValues }, User.GetDocumentActor(), ct);
+            new(screenId, revision, offset, limit, viewport, variantId, datasetId, theme) { SplitRatios = ratios, TabSelections = selectedTabs, TabHeaderStates = headerStates, NumericValues = numbers, ControlPartStates = parts, ToggleValues = toggles, TextValues = textValues, PreviewSession = previewSession }, User.GetDocumentActor(), ct);
         if (result.Response is { } response) return Ok(response);
         var status = result.Code switch { "FORBIDDEN" => 403, "REVISION_UNAVAILABLE" or "DOCUMENT_NOT_FOUND" or
             "SCREEN_NOT_FOUND" or "SCREEN_VARIANT_NOT_FOUND" or "DATASET_NOT_FOUND" => 404, _ => 400 };
