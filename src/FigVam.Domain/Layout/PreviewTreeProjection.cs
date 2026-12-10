@@ -986,10 +986,22 @@ public static class PreviewTreeProjection
                 foreach (var part in template.Parts.Where(p => !contract.Parts.Single(role => role.Name == p.Role).IsFunctional))
                 {
                     if (projected.Roles.TryGetValue(part.Role, out var visualId) && result.TryGetValue(visualId, out var visualNode))
+                    {
+                        var visualProperties = visualNode.Properties;
+                        if (part.Role == "Value" && !occurrence.HasValue)
+                            visualProperties = visualProperties.SetItem("visible", new NodeBooleanValue(false));
+                        if (part.Role == "Placeholder" && occurrence.HasValue)
+                            visualProperties = visualProperties.SetItem("visible", new NodeBooleanValue(false));
+                        if (part.Role == "EmptyState" && occurrence.Options.Count > 0)
+                            visualProperties = visualProperties.SetItem("visible", new NodeBooleanValue(false));
+                        if (part.Role == "NoResults" && occurrence.FilteredOptions().Count > 0)
+                            visualProperties = visualProperties.SetItem("visible", new NodeBooleanValue(false));
                         result[visualId] = visualNode with
                         {
+                            Properties = visualProperties,
                             DisclosureVisualPart = new(id, source.Kind, part.Role, PartId(part.Role))
                         };
+                    }
                 }
 
                 var popupRole = source.Kind == "DatePicker" ? "CalendarPopup" : "Popup";
@@ -997,6 +1009,8 @@ public static class PreviewTreeProjection
                     result[popupId] = popup with
                     {
                         Properties = popup.Properties.SetItem("visible", new NodeBooleanValue(false))
+                            .SetItem("width", new NodeNumberValue(0)).SetItem("height", new NodeNumberValue(0))
+                            .SetItem("widthMode", new NodeEnumValue("Fixed")).SetItem("heightMode", new NodeEnumValue("Fixed"))
                     };
 
                 FitVisualRoot(projected.Root, effective);
