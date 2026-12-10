@@ -376,7 +376,7 @@ public sealed class VisualNodeProfile : INodeProfile
             }
             if (minimum is not null && maximum is not null && minimum > maximum)
                 return new("INVALID_PROPERTY_VALUE", "maximumDate", "Maximum date must not be earlier than minimum date.");
-            if (selected is not null && (minimum is not null && selected < minimum || maximum is not null && selected > maximum))
+            if (selected is not null && (minimum is not null && selected.Value < minimum.Value || maximum is not null && selected.Value > maximum.Value))
                 return new("INVALID_PROPERTY_VALUE", "value", "Selected date must be inside the configured inclusive range.");
         }
         if (node.Kind == "TimePicker")
@@ -405,7 +405,7 @@ public sealed class VisualNodeProfile : INodeProfile
             }
             if (minimum is not null && maximum is not null && minimum > maximum)
                 return new("INVALID_PROPERTY_VALUE", "maximumTime", "Maximum time must not be earlier than minimum time.");
-            if (selected is not null && (minimum is not null && selected < minimum || maximum is not null && selected > maximum))
+            if (selected is not null && (minimum is not null && selected.Value < minimum.Value || maximum is not null && selected.Value > maximum.Value))
                 return new("INVALID_PROPERTY_VALUE", "value", "Selected time must be inside the configured inclusive range.");
             var step = NumberValue("minuteStep");
             if (selected is not null && (selected.Value.Minute % step != 0 || selected.Value.Second != 0))
