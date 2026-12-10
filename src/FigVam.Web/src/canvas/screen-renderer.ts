@@ -433,14 +433,14 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         input.disabled=!part.enabled;input.setAttribute('aria-label',node.name||input.placeholder||part.kind);
         input.setAttribute('aria-invalid',String(part.invalid));
         if(options.preview){
-          input.addEventListener('click',()=>send(0));
+          if(part.role==='InputEditor')input.addEventListener('click',()=>send(0));
           input.addEventListener('input',()=>send(1,input.value));
           input.addEventListener('change',()=>{if(part.kind==='DatePicker'||part.kind==='TimePicker')send(4,input.value);});
           input.addEventListener('keydown',event=>{
             if(event.key==='Enter'&&!event.isComposing){
               event.preventDefault();
               if(part.kind==='ComboBox'||part.kind==='DatePicker'||part.kind==='TimePicker')send(4,input.value);
-              else send(7,event.key);
+              else if(part.role==='InputEditor')send(7,event.key);
             } else if(['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End','PageUp','PageDown','Escape','Tab'].includes(event.key))send(7,event.key);
           });
         } else input.readOnly=true;
