@@ -196,7 +196,7 @@ public static class ControlTemplateContracts
         {
             ["MinimumDate"] = ComponentParameterType.Text, ["MaximumDate"] = ComponentParameterType.Text,
             ["WeekStartsOn"] = ComponentParameterType.Enum, ["Month"] = ComponentParameterType.Number,
-            ["Year"] = ComponentParameterType.Number, ["Today"] = ComponentParameterType.Text,
+            ["Year"] = ComponentParameterType.Number, ["MonthLabel"] = ComponentParameterType.Text, ["Today"] = ComponentParameterType.Text,
             ["SelectedDate"] = ComponentParameterType.Text, ["ActiveDate"] = ComponentParameterType.Text
         }, "InputEditor");
 
