@@ -500,7 +500,7 @@ public static class PreviewTreeProjection
                 foreach (var nested in visual.ChildIds) visuals.Push(nested);
                 result[child] = visual with { TemplateVisual = true, NumericPart = null, NumericTemplateOwner = false,
                     TogglePart = null, ToggleOwner = null, TextInputPart = null, TextInputOwner = null, RangePart = null, RangeOwner = null, RangeGeometry = null,
-                    DisclosurePart = null, DisclosureOwner = null,
+                    DisclosurePart = null, DisclosureVisualPart = null, DisclosureOwner = null,
                     TabHeader = null, TabHeaderPanel = false, ButtonState = null, ButtonUsesNativeState = null };
             }
             return (visualRoot, template.Parts.ToDictionary(p => p.Role, p => partId(p.Role)), Map);
@@ -983,11 +983,20 @@ public static class PreviewTreeProjection
                     };
                 }
 
+                foreach (var part in template.Parts.Where(p => !contract.Parts.Single(role => role.Name == p.Role).IsFunctional))
+                {
+                    if (projected.Roles.TryGetValue(part.Role, out var visualId) && result.TryGetValue(visualId, out var visualNode))
+                        result[visualId] = visualNode with
+                        {
+                            DisclosureVisualPart = new(id, source.Kind, part.Role, PartId(part.Role))
+                        };
+                }
+
                 var popupRole = source.Kind == "DatePicker" ? "CalendarPopup" : "Popup";
                 if (projected.Roles.TryGetValue(popupRole, out var popupId) && result.TryGetValue(popupId, out var popup))
                     result[popupId] = popup with
                     {
-                        Properties = popup.Properties.SetItem("visible", new NodeBooleanValue(occurrence.Expanded))
+                        Properties = popup.Properties.SetItem("visible", new NodeBooleanValue(false))
                     };
 
                 FitVisualRoot(projected.Root, effective);
