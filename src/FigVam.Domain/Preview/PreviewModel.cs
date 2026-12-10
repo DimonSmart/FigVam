@@ -615,9 +615,12 @@ public sealed class PreviewSession
     public PreviewSession CloseControlPopup(Guid nodeId)
     {
         var matching = current.OverlayInstances.Where(o => o.ControlPopup?.OwnerNodeId == nodeId).Select(o => o.Id).ToArray();
-        if (matching.Length == 0) return this;
+        if (matching.Length == 0 && !current.DisclosureStates.ContainsKey(nodeId)) return this;
         var next = current;
         foreach (var id in matching) next = RemoveSurface(next, id);
+        var states = new Dictionary<Guid, PreviewDisclosureState>(next.DisclosureStates);
+        states.Remove(nodeId);
+        next = next with { DisclosureStates = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewDisclosureState>(states) };
         return new(definition, initial, next, history);
     }
 
@@ -718,9 +721,7 @@ public sealed class PreviewSession
         var states = new Dictionary<Guid, PreviewDisclosureState>(state.DisclosureStates);
         foreach (var overlay in state.OverlayInstances.Where(o => removed.Contains(o.Id) && o.ControlPopup is not null))
             if (overlay.ControlPopup is { } popup)
-                states[popup.OwnerNodeId] = states.GetValueOrDefault(popup.OwnerNodeId) is { } current
-                    ? current with { Expanded = false, Query = null, ActiveKey = null, DraftValue = null, IsDirty = false }
-                    : new PreviewDisclosureState();
+                states.Remove(popup.OwnerNodeId);
         return state with
         {
             OverlayInstances = Array.AsReadOnly(state.OverlayInstances.Where(o => !removed.Contains(o.Id)).ToArray()),
