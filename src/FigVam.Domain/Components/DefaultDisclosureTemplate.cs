@@ -26,8 +26,8 @@ public static class DefaultDisclosureTemplate
         {
             var enumValues = p.Key switch
             {
-                "WeekStartsOn" => (IReadOnlyList<string>)["Monday", "Sunday"],
-                "HourCycle" => ["24", "12"],
+                "WeekStartsOn" => new[] { "Monday", "Sunday" },
+                "HourCycle" => new[] { "24", "12" },
                 _ => null
             };
             return new ComponentParameter(Id("parameter:" + p.Key), p.Key,
