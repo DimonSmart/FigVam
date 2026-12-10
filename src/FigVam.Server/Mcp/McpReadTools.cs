@@ -214,7 +214,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         var hasSession = previewSessionId is not null;
         if (hasSession != (previewSessionVersion is not null) ||
             !hasSession && previewSurfaceId is not null ||
-            previewSessionId == Guid.Empty || previewSessionVersion < 0 || previewSurfaceId == Guid.Empty)
+            previewSessionId == Guid.Empty || previewSessionVersion is < 0 || previewSurfaceId == Guid.Empty)
             return Result("INVALID_PREVIEW_SESSION", null);
         if (hasSession)
         {
@@ -235,25 +235,31 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
             if (surface is null) return Result("PREVIEW_SURFACE_NOT_FOUND", null);
             var session = previewState.Session;
             var variantId = surface.InstanceId is null ? session.Selection.VariantId : null;
+            var tabSelections = session.TabSelections().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary();
+            var numericValues = session.NumericValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary();
+            var toggleValues = session.ToggleValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary();
+            var textValues = session.TextInputValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary();
+            var partStatesForSurface = snapshot.PartStates.Where(p => session.IsNodeOnScreen(screenId, p.NodeId)).ToArray();
             var layout = await queries.ReadScreenLayoutAsync(Grant.DocumentId,
                 new(screenId, previewState.Revision, offset, limit,
                     Viewport: new(surface.Bounds.Width, surface.Bounds.Height),
                     VariantId: variantId, DatasetId: session.Selection.DatasetId, Theme: session.Selection.Theme)
                 {
                     SplitRatios = session.SplitRatiosFor(screenId, variantId),
-                    TabSelections = session.TabSelections(),
-                    NumericValues = session.NumericValues(),
-                    ToggleValues = session.ToggleValues(),
-                    TextValues = session.TextInputValues(),
-                    SemanticPartStates = snapshot.PartStates
+                    TabSelections = tabSelections,
+                    NumericValues = numericValues,
+                    ToggleValues = toggleValues,
+                    TextValues = textValues,
+                    SemanticPartStates = partStatesForSurface
                 }, Actor, ct);
             if (layout.StateDiagnostic is { } stateDiagnostic) return StateError(stateDiagnostic);
             if (layout.Response is null) return Result(layout.Code, null);
             var runtimeResponse = JsonSerializer.SerializeToNode(layout.Response, ResponseOptions)!.AsObject();
             runtimeResponse["theme"] = session.Selection.Theme.ToString();
-            runtimeResponse["previewSessionId"] = snapshot.SessionId;
-            runtimeResponse["previewSessionVersion"] = snapshot.Version;
+            runtimeResponse["previewSessionId"] = JsonValue.Create(snapshot.SessionId);
+            runtimeResponse["previewSessionVersion"] = JsonValue.Create(snapshot.Version);
             runtimeResponse["previewSurfaceId"] = previewSurfaceId is Guid id ? JsonValue.Create(id) : null;
+            runtimeResponse["previewSurfaceBounds"] = JsonSerializer.SerializeToNode(surface.Bounds, ResponseOptions);
             runtimeResponse["overlaySurfaces"] = JsonSerializer.SerializeToNode(surfaces, ResponseOptions);
             runtimeResponse["overlayInstances"] = JsonSerializer.SerializeToNode(session.OverlayInstances, ResponseOptions);
             runtimeResponse["interactiveScreenIds"] = JsonSerializer.SerializeToNode(session.InteractiveScreenIds, ResponseOptions);
@@ -278,4 +284,5 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         var response = JsonSerializer.SerializeToNode(r.Response, ResponseOptions)!.AsObject();
         response["theme"] = theme;
         return Result(r.Code, response);
-    }}
+    }
+}
