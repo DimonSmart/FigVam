@@ -88,7 +88,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             }
         }
         var session = snapshot.Preview.Session;
-        var partStates = snapshot.PartStates.ToDictionary(s => (s.NodeId, s.Role, s.TabId));
+        var partStates = snapshot.PartStates.ToDictionary(s => (s.NodeId, s.Role, s.TabId, s.PartKey));
 
         bool Password(Guid id)
         {
