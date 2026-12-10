@@ -627,7 +627,9 @@ public static class ControlInteractionEngine
         }
 
         var popup = session.OverlayInstances.LastOrDefault(o => o.ControlPopup?.OwnerNodeId == id)?.ControlPopup;
-        var items = popup?.DynamicParts ?? BuildDynamicParts(occurrence with
+        var items = kind == "TimePicker" && role == "MinuteOption"
+            ? popup?.SecondaryDynamicParts ?? []
+            : popup?.DynamicParts ?? BuildDynamicParts(occurrence with
         {
             Query = state.Query, ActiveKey = state.ActiveKey, Expanded = true,
             DraftColor = state.DraftValue ?? current, Month = state.Month == 0 ? session.PreviewToday.Month : state.Month,
