@@ -109,9 +109,13 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
 
         var functionalParts = Array.Empty<object>();
         var functionalPartsTotal = 0;
+        var disclosureValues = new Dictionary<Guid, string?>();
         try
         {
             var projection = PreviewRuntimeProjection.Create(state.Document, selected, session, partStates.Values.ToArray());
+            foreach (var owner in projection.Nodes.Where(node => !node.TemplateVisual && node.DisclosureOwner is not null))
+                if (owner.DisclosureOwner is { } disclosure && !session.IsSensitiveTextInput(owner.Id))
+                    disclosureValues[owner.Id] = disclosure.Value;
             var parts = projection.Nodes.Where(n => n.NumericPart is not null || n.TabHeader is not null || n.TogglePart is not null || n.TextInputPart is not null || n.RangePart is { Kind: "Slider" } || n.DisclosurePart is not null || n.Kind == "Button" && !n.TemplateVisual).ToArray();
             functionalPartsTotal = parts.Length;
             functionalParts = parts.Take(128).Select(n => DescribePart(n, partStates.Values)).ToArray();
@@ -144,7 +148,8 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             initialScreenId = screenId, activeScreenId = session.Selection.ScreenId, theme = session.Selection.Theme,
             session.Selection.VariantId, session.Selection.DatasetId, session.Overlays, session.OverlayInstances, session.InteractiveScreenIds, snapshot.Preview.OverlaySurfaces, steps, diagnostics,
             partStates = partStates.Values.ToArray(), functionalParts, functionalPartsTotal,
-            demoValues = session.Values.Where(pair => !Password(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value) };
+            demoValues = session.Values.Where(pair => !Password(pair.Key)).Concat(disclosureValues)
+                .GroupBy(pair => pair.Key).ToDictionary(group => group.Key, group => group.Last().Value) };
         var result = McpReadTools.Result("OK", response);
         if (image?.Png is { } png && !failed && result.IsError != true)
             return new CallToolResult { StructuredContent = result.StructuredContent,
