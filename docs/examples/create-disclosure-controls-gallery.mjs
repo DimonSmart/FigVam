@@ -54,11 +54,7 @@ export async function createDisclosureControlsGallery(url,bearer,fetcher=fetch){
   const ink=await token('Ink',[23,34,52],[241,245,249]);
   const border=await token('Border',[210,219,231],[71,85,105]);
   const accent=await token('Accent',[39,86,178],[62,111,205]);
-  const form=await add(screenId,'Frame','Complex form',{
-    ...geom(28,112,904,596),layout:e('Free'),backgroundColor:tok(surface),
-    borderColor:tok(border),borderWidth:n(1),cornerRadius:n(12),paddingTop:n(12),paddingRight:n(12),
-    paddingBottom:n(12),paddingLeft:n(12)
-  });
+  let form;
   const frame=(parent,name,x,y,w,h,extra={})=>add(parent,'Frame',name,{
     ...geom(x,y,w,h),layout:e('Free'),backgroundColor:tok(surface),borderColor:tok(border),
     borderWidth:n(1),cornerRadius:n(10),...extra
@@ -70,6 +66,11 @@ export async function createDisclosureControlsGallery(url,bearer,fetcher=fetch){
   // Keep the title above the form; the form itself contains all five control families.
   await label(screenId,'Title','Disclosure Controls Gallery',28,18,904,42,{fontSize:n(30),fontWeight:e('Bold')});
   await label(screenId,'Subtitle','Editable templates · runtime popups · keyboard support · Light and Dark themes',28,64,904,28);
+  form=await add(screenId,'Frame','Complex form',{
+    ...geom(28,112,904,596),layout:e('Free'),backgroundColor:tok(surface),
+    borderColor:tok(border),borderWidth:n(1),cornerRadius:n(12),paddingTop:n(12),paddingRight:n(12),
+    paddingBottom:n(12),paddingLeft:n(12)
+  });
 
   const cards={
     select:await frame(form,'Select card',0,0,440,188),
