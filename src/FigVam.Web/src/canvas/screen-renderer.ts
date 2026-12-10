@@ -148,7 +148,7 @@ function bindInteraction(surface: HTMLElement, interaction: Interaction | undefi
   if (isInput(surface)) {
     surface.addEventListener('input', () => {
       const current = interactions.get(surface);
-      if (current) current.options.setDemo?.(current.id, surface.value);
+      if (current && current.events.includes(1)) current.options.setDemo?.(current.id, surface.value);
     });
     surface.addEventListener('change', () => trigger(1));
     if (surface instanceof HTMLInputElement) surface.addEventListener('keydown', event => {
@@ -330,6 +330,11 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
   const activeTabHeaders = new Map<string, CanvasNode>();
   const numericVisuals = new Set<string>();
   const toggleVisuals = new Set<string>();
+  // Only hosts on a path to a functional disclosure part need native interaction.
+  // Decorative children of a trigger button remain inert.
+  const disclosureVisuals = new Set<string>();
+  for (const node of [...nodes.values()].reverse())
+    if (node.disclosurePart || disclosureVisuals.has(node.id)) disclosureVisuals.add(node.parentId);
   for (const node of [...nodes.values()].reverse()) if (node.togglePart && !node.togglePart.native || node.textInputPart && !node.textInputPart.native || node.rangePart?.kind==='Slider'&&!node.rangePart.native || toggleVisuals.has(node.id))
     toggleVisuals.add(node.parentId);
   for (const node of nodes.values()) {
@@ -429,6 +434,10 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       if(part.role==='InputEditor'||part.role==='HexEditor'){
         const input=document.createElement('input');input.type='text';
         input.value=part.role==='HexEditor' ? part.value : node.disclosureOwner?.displayValue??string(value('value'));
+        if(part.kind==='DatePicker'||part.kind==='TimePicker'){
+          input.dataset.committedDisplay=node.disclosureOwner?.value??'';
+          input.dataset.draftValue=node.disclosureOwner?.draftTime??'';
+        }
         input.placeholder=string(value('placeholder'));
         input.disabled=!part.enabled;input.setAttribute('aria-label',node.name||input.placeholder||part.kind);
         input.setAttribute('aria-invalid',String(part.invalid));
@@ -448,7 +457,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
             if(event.key==='Enter'){
               event.preventDefault();
               const typed=(part.kind==='DatePicker'||part.kind==='TimePicker')&&
-                (input.value!==owner?.displayValue||owner?.draftTime!==owner?.value);
+                (input.value!==owner?.displayValue||input.dataset.draftValue!==input.dataset.committedDisplay);
               if(part.role==='HexEditor')send(7,'Enter');
               else if(typed)send(4,input.value);
               else send(7,'Enter');
@@ -839,8 +848,9 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         childHost.style.pointerEvents = 'none';
       }
       if (node.templateVisual && !node.tabHeaderPanel) {
-        childHost.inert = (!numericVisuals.has(id) || !!node.numericPart) && !toggleVisuals.has(id) && (options.preview || !buttonVisuals.has(id));
-        childHost.style.pointerEvents = 'none';
+        const disclosureHost = disclosureVisuals.has(id) && node.kind !== 'Button';
+        childHost.inert = (!numericVisuals.has(id) || !!node.numericPart) && !toggleVisuals.has(id) && !disclosureHost && (options.preview || !buttonVisuals.has(id));
+        if (!disclosureHost || !childHost.hasAttribute('data-scroll-container')) childHost.style.pointerEvents = 'none';
       }
       if (node.tabHeaderPanel) {
         childHost.setAttribute('role', 'tablist');
@@ -943,6 +953,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       const part=node.disclosurePart;
       wrapper.dataset.controlPart=part.role;wrapper.dataset.controlOwner=part.controlId;
       wrapper.dataset.controlKind=part.kind;wrapper.setAttribute('aria-disabled',String(!part.enabled));
+      surface.dataset.partState=part.state;
       wrapper.setAttribute('aria-invalid',String(part.invalid));wrapper.setAttribute('aria-selected',String(part.selected));
       if(options.preview){
         wrapper.style.pointerEvents='auto';wrapper.style.cursor=part.enabled?'pointer':'default';

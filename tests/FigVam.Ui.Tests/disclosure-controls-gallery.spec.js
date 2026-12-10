@@ -233,17 +233,24 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   await page.getByRole('button',{name:'Preview',exact:true}).click();
   const root=page.locator('#preview-viewport');
   const owner=id=>root.locator('[data-visual-node="'+id+'"]');
-  await owner(g.controls.select).locator('[data-control-role="Trigger"]').click();
+  const selectTrigger=owner(g.controls.select).locator('[data-control-role="Trigger"] > button');
+  await expect(selectTrigger).toBeEnabled();
+  await expect.poll(()=>selectTrigger.evaluate(el=>!!el.closest('[inert]'))).toBe(false);
+  await selectTrigger.click({timeout:10_000});
   const option=root.locator('[data-control-owner="'+g.controls.select+'"][data-control-role="OptionItem"][data-control-part-key="basic"]');
   await expect(option).toBeVisible();
-  await option.click();
+  const optionButton=option.locator('> button');
+  await expect.poll(()=>optionButton.evaluate(el=>!!el.closest('[inert]'))).toBe(false);
+  await optionButton.click({timeout:10_000});
+  await expect(selectTrigger).toHaveAttribute('aria-label','Basic');
   await expect(root.locator('[data-control-owner="'+g.controls.select+'"][data-control-role="OptionItem"]')).toHaveCount(0);
 
   const comboInput=owner(g.controls.comboBox).locator('[data-control-role="InputEditor"] input');
   await comboInput.fill('ger');
   const germany=root.locator('[data-control-owner="'+g.controls.comboBox+'"][data-control-role="OptionItem"][data-control-part-key="de"]');
   await expect(germany).toBeVisible();
-  await germany.click();
+  await germany.locator('> button').click({timeout:10_000});
+  await expect(comboInput).toHaveValue('Germany');
 
   await owner(g.controls.datePicker).locator('[data-control-role="InputEditor"] input').click();
   await expect(root.locator('[data-control-owner="'+g.controls.datePicker+'"][data-control-role="CalendarDay"]')).toHaveCount(42);
@@ -256,8 +263,9 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   await owner(g.controls.timePicker).locator('[data-control-role="InputEditor"] input').click();
   await expect(root.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="HourOption"]')).toHaveCount(24);
   await expect(root.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="MinuteOption"]')).toHaveCount(4);
-  await root.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="HourOption"][data-control-part-key="16"]').click();
-  await root.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="MinuteOption"][data-control-part-key="45"]').click();
+  await root.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="HourOption"][data-control-part-key="16"] > button').click({timeout:10_000});
+  await root.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="MinuteOption"][data-control-part-key="45"] > button').click({timeout:10_000});
+  await expect(owner(g.controls.timePicker).locator('[data-control-role="InputEditor"] input')).toHaveValue('16:45');
 
   await owner(g.controls.colorPicker).locator('[data-control-role="Trigger"] button').click();
   await expect(root.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="ColorField"]')).toBeVisible();
