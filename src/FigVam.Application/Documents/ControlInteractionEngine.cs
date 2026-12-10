@@ -335,30 +335,41 @@ public static class ControlInteractionEngine
                 DraftTime = proposed.DraftValue ?? occurrence.Value,
                 Month = proposed.Month, Year = proposed.Year
             };
+            var useTimeColumns = kind == "TimePicker" && projection.HasDisclosurePart(id, "HourOption") &&
+                projection.HasDisclosurePart(id, "MinuteOption");
             var dynamicRole = kind switch
             {
                 "Select" or "ComboBox" => "OptionItem",
                 "DatePicker" => "CalendarDay",
-                "TimePicker" => "HourOption",
+                "TimePicker" => useTimeColumns ? "HourOption" : "TimeOption",
                 "ColorPicker" => "PresetSwatch",
                 _ => throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Unknown disclosure control.")
             };
-            var parts = kind == "TimePicker" ? BuildHourParts(effective, proposed) : BuildDynamicParts(effective, proposed, today);
+            var parts = kind == "TimePicker"
+                ? useTimeColumns ? BuildHourParts(effective, proposed) : BuildDynamicParts(effective, proposed, today)
+                : BuildDynamicParts(effective, proposed, today);
             if (proposed.ActiveKey is null && parts.FirstOrDefault(part => part.Enabled) is { } first)
             {
-                var activeKey = kind == "TimePicker" ? "hour:" + effective.Hour.ToString("00", System.Globalization.CultureInfo.InvariantCulture) : first.Key;
+                var activeKey = useTimeColumns ? "hour:" + effective.Hour.ToString("00", System.Globalization.CultureInfo.InvariantCulture) : first.Key;
                 proposed = proposed with { ActiveKey = activeKey };
                 effective = effective with { ActiveKey = activeKey };
-                parts = kind == "TimePicker" ? BuildHourParts(effective, proposed) : BuildDynamicParts(effective, proposed, today);
+                parts = kind == "TimePicker"
+                    ? useTimeColumns ? BuildHourParts(effective, proposed) : BuildDynamicParts(effective, proposed, today)
+                    : BuildDynamicParts(effective, proposed, today);
             }
             value = value.WithDisclosureState(id, proposed);
             var popupRole = kind == "DatePicker" ? "CalendarPopup" : "Popup";
             var contentRoot = projection.RequireVisualPart(id, popupRole).Id;
-            var secondaryRole = kind switch { "DatePicker" => "WeekdayHeader", "TimePicker" => "MinuteOption", _ => null };
+            var secondaryRole = kind switch
+            {
+                "DatePicker" => "WeekdayHeader",
+                "TimePicker" when useTimeColumns => "MinuteOption",
+                _ => null
+            };
             var secondaryParts = kind switch
             {
                 "DatePicker" => BuildWeekdayParts(occurrence),
-                "TimePicker" => BuildMinuteParts(effective, proposed),
+                "TimePicker" when useTimeColumns => BuildMinuteParts(effective, proposed),
                 _ => []
             };
             return value.OpenControlPopup(id, kind, popupRole, dynamicRole, contentRoot, parts,
