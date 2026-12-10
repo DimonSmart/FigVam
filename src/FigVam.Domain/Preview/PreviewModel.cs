@@ -146,6 +146,7 @@ public sealed record TabContentAncestor(Guid ControlId, Guid TabId);
 public sealed record PreviewDefinition(IReadOnlyList<PreviewScreen> Screens, IReadOnlyList<PreviewVariant> Variants,
     IReadOnlyList<Guid> DatasetIds, IReadOnlyList<PreviewScenario> Scenarios, PreviewSelection InitialSelection)
 {
+    public DateOnly PreviewToday { get; init; } = DateOnly.FromDateTime(DateTime.UtcNow);
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, IReadOnlyList<TabContentAncestor>> TabAncestors { get; init; } = new Dictionary<Guid, IReadOnlyList<TabContentAncestor>>();
     [System.Text.Json.Serialization.JsonIgnore]
@@ -249,12 +250,23 @@ public static class PreviewValidator
     }
 }
 
+public sealed record PreviewDisclosureState(bool Expanded = false, string? Query = null, string? ActiveKey = null,
+    string? DraftValue = null, int Month = 0, int Year = 0, bool IsDirty = false);
+
+public sealed record PreviewDynamicPart(Guid Id, string Key, string Value, string Label,
+    bool Enabled = true, bool Selected = false, bool Active = false, string? State = null);
+
+public sealed record PreviewControlPopupContent(Guid OwnerNodeId, string Kind, string PopupRole,
+    IReadOnlyList<PreviewDynamicPart> DynamicParts);
+
 public sealed class PreviewSession
 {
     private sealed record Snapshot(PreviewSelection Selection, IReadOnlyDictionary<Guid, PreviewDemoValue?> Values, IReadOnlyList<PreviewOverlayInstance> OverlayInstances)
     {
         public IReadOnlyDictionary<string, double> SplitRatios { get; init; } =
             new System.Collections.ObjectModel.ReadOnlyDictionary<string, double>(new Dictionary<string, double>());
+        public IReadOnlyDictionary<Guid, PreviewDisclosureState> DisclosureStates { get; init; } =
+            new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewDisclosureState>(new Dictionary<Guid, PreviewDisclosureState>());
     }
     private readonly PreviewDefinition definition;
     private readonly Snapshot initial;
@@ -278,6 +290,10 @@ public sealed class PreviewSession
     // Keep the historical screen-ID stack on the wire until all clients migrate.
     public IReadOnlyList<Guid> Overlays => Array.AsReadOnly(current.OverlayInstances.Select(o => o.ScreenId).ToArray());
     public IReadOnlyList<PreviewOverlayInstance> OverlayInstances => current.OverlayInstances;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, PreviewDisclosureState> DisclosureStates => current.DisclosureStates;
+    public DateOnly PreviewToday => definition.PreviewToday;
+    public PreviewDisclosureState DisclosureState(Guid nodeId) => current.DisclosureStates.GetValueOrDefault(nodeId) ?? new();
     public IReadOnlyList<Guid> InteractiveScreenIds => AvailableScreens(current).Distinct().ToArray();
 
     private static IEnumerable<Guid> AvailableScreens(Snapshot state)
@@ -307,6 +323,12 @@ public sealed class PreviewSession
 
     private bool IsNodeOnSurface(Snapshot state, Guid surfaceId, Guid nodeId)
     {
+        if (surfaceId != Guid.Empty)
+        {
+            var overlay = state.OverlayInstances.FirstOrDefault(o => o.Id == surfaceId);
+            if (overlay?.ControlPopup is { } popup)
+                return popup.OwnerNodeId == nodeId || popup.DynamicParts.Any(part => part.Id == nodeId);
+        }
         var screenId = surfaceId == Guid.Empty
             ? state.Selection.ScreenId
             : state.OverlayInstances.FirstOrDefault(o => o.Id == surfaceId)?.ScreenId;
@@ -334,7 +356,9 @@ public sealed class PreviewSession
         foreach (var overlay in state.OverlayInstances.Reverse())
         {
             if (overlay.EffectiveConfiguration.Interactive &&
-                definition.Screens.Single(s => s.Id == overlay.ScreenId).NodeIds.Contains(nodeId))
+                (overlay.ControlPopup is { } popup
+                    ? popup.OwnerNodeId == nodeId || popup.DynamicParts.Any(part => part.Id == nodeId)
+                    : definition.Screens.Single(s => s.Id == overlay.ScreenId).NodeIds.Contains(nodeId)))
                 return overlay.Id;
             if (overlay.EffectiveConfiguration.Modal) break;
         }
@@ -455,7 +479,13 @@ public sealed class PreviewSession
     {
         var errors = PreviewValidator.Validate(definition with { InitialSelection = selection });
         if (errors.Count > 0) throw new InvalidOperationException(string.Join("; ", errors.Select(e => $"{e.Code}: {e.Message}")));
-        return Commit(current with { Selection = selection, OverlayInstances = selection.ScreenId == current.Selection.ScreenId ? current.OverlayInstances : Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()) });
+        var changedScreen = selection.ScreenId != current.Selection.ScreenId;
+        return Commit(current with
+        {
+            Selection = selection,
+            OverlayInstances = changedScreen ? Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()) : current.OverlayInstances,
+            DisclosureStates = changedScreen ? EmptyDisclosureStates() : current.DisclosureStates
+        });
     }
     public bool IsTabControl(Guid nodeId) => definition.TabDefaults.ContainsKey(nodeId);
     public Guid ResolveTabId(Guid nodeId, Guid tabId) => definition.TabAliases.GetValueOrDefault(nodeId)?.GetValueOrDefault(tabId, tabId) ?? tabId;
@@ -501,6 +531,61 @@ public sealed class PreviewSession
         if (definition.ValueKinds.GetValueOrDefault(nodeId) != PreviewValueKind.Number || !double.IsFinite(value))
             throw new InvalidOperationException("The input target must accept a finite number.");
         return WithInput(nodeId, PreviewDemoValues.Serialize(new PreviewNumberValue(value)));
+    }
+
+    public PreviewSession WithDisclosureState(Guid nodeId, PreviewDisclosureState state)
+    {
+        if (nodeId == Guid.Empty || AvailableScreenFor(current, nodeId) is null || state is null)
+            throw new InvalidOperationException("Disclosure state requires an available control.");
+        var states = new Dictionary<Guid, PreviewDisclosureState>(current.DisclosureStates) { [nodeId] = state };
+        return new(definition, initial, current with
+        {
+            DisclosureStates = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewDisclosureState>(states)
+        }, history);
+    }
+
+    public PreviewSession OpenControlPopup(Guid nodeId, string popupRole, IReadOnlyList<PreviewDynamicPart> dynamicParts,
+        OverlayConfiguration configuration, Guid? sourceSurfaceId = null)
+    {
+        if (nodeId == Guid.Empty || string.IsNullOrWhiteSpace(popupRole) || dynamicParts is null ||
+            dynamicParts.Count > 512 || dynamicParts.Any(part => part is null || part.Id == Guid.Empty ||
+                string.IsNullOrWhiteSpace(part.Key) || part.Key.Length > 256 || part.Value is null || part.Label is null))
+            throw new InvalidOperationException("Invalid control popup content.");
+        if (configuration.ValidationError() is { } error) throw new InvalidOperationException(error);
+        var screenId = AvailableScreenFor(current, nodeId)
+            ?? throw new InvalidOperationException("Popup owner is not on an interactive surface.");
+        var parent = OwnerFor(current, nodeId, sourceSurfaceId);
+        var withoutSibling = current.OverlayInstances.Where(o =>
+            o.ControlPopup is not { } popup || popup.OwnerNodeId == nodeId || o.ParentId != parent).ToArray();
+        if (withoutSibling.Any(o => o.ControlPopup?.OwnerNodeId == nodeId))
+            withoutSibling = withoutSibling.Where(o => o.ControlPopup?.OwnerNodeId != nodeId).ToArray();
+        if (withoutSibling.Length >= MaxOpenOverlays)
+            throw new InvalidOperationException("Preview overlay limit exceeded.");
+        var content = new PreviewControlPopupContent(nodeId, definition.Screens.Single(s => s.Id == screenId).NodeIds.Contains(nodeId)
+            ? "DisclosureControl" : "DisclosureControl", popupRole, Array.AsReadOnly(dynamicParts.ToArray()));
+        var instance = new PreviewOverlayInstance(Guid.NewGuid(), screenId, parent, nodeId, nodeId, configuration)
+        {
+            ControlPopup = content
+        };
+        var overlays = Array.AsReadOnly(withoutSibling.Append(instance).ToArray());
+        var states = new Dictionary<Guid, PreviewDisclosureState>(current.DisclosureStates)
+        {
+            [nodeId] = DisclosureState(nodeId) with { Expanded = true }
+        };
+        return new(definition, initial, current with
+        {
+            OverlayInstances = overlays,
+            DisclosureStates = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewDisclosureState>(states)
+        }, history);
+    }
+
+    public PreviewSession CloseControlPopup(Guid nodeId)
+    {
+        var matching = current.OverlayInstances.Where(o => o.ControlPopup?.OwnerNodeId == nodeId).Select(o => o.Id).ToArray();
+        if (matching.Length == 0) return this;
+        var next = current;
+        foreach (var id in matching) next = RemoveSurface(next, id);
+        return new(definition, initial, next, history);
     }
 
     // A real tab selection is one typed session event. Re-selecting the active tab
@@ -592,7 +677,17 @@ public sealed class PreviewSession
         var removed = new HashSet<Guid> { id };
         foreach (var overlay in state.OverlayInstances)
             if (overlay.ParentId is Guid parent && removed.Contains(parent)) removed.Add(overlay.Id);
-        return state with { OverlayInstances = Array.AsReadOnly(state.OverlayInstances.Where(o => !removed.Contains(o.Id)).ToArray()) };
+        var states = new Dictionary<Guid, PreviewDisclosureState>(state.DisclosureStates);
+        foreach (var overlay in state.OverlayInstances.Where(o => removed.Contains(o.Id) && o.ControlPopup is not null))
+            if (overlay.ControlPopup is { } popup)
+                states[popup.OwnerNodeId] = states.GetValueOrDefault(popup.OwnerNodeId) is { } current
+                    ? current with { Expanded = false, ActiveKey = null, DraftValue = null, IsDirty = false }
+                    : new PreviewDisclosureState();
+        return state with
+        {
+            OverlayInstances = Array.AsReadOnly(state.OverlayInstances.Where(o => !removed.Contains(o.Id)).ToArray()),
+            DisclosureStates = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewDisclosureState>(states)
+        };
     }
 
     public PreviewSession CloseOverlayInstance(Guid id) =>
@@ -606,8 +701,10 @@ public sealed class PreviewSession
             if (!configuration.Interactive) continue;
             if (targetNodeId is Guid target &&
                 (targetSurfaceId is Guid insideSurfaceId
-                    ? insideSurfaceId == overlay.Id
-                    : definition.Screens.Single(s => s.Id == overlay.ScreenId).NodeIds.Contains(target)))
+                    ? insideSurfaceId == overlay.Id && IsNodeOnSurface(current, insideSurfaceId, target)
+                    : overlay.ControlPopup is { } popup
+                        ? popup.DynamicParts.Any(part => part.Id == target)
+                        : definition.Screens.Single(s => s.Id == overlay.ScreenId).NodeIds.Contains(target)))
                 return (this, false);
             var canPassThrough = targetNodeId is Guid passThroughNode &&
                 (targetSurfaceId is Guid passThroughSurfaceId ? IsInteractiveSurface(current, passThroughSurfaceId) : IsInteractiveNode(passThroughNode));
@@ -686,6 +783,8 @@ public sealed class PreviewSession
     }
     private static IReadOnlyDictionary<Guid, PreviewDemoValue?> EmptyValues() =>
         new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewDemoValue?>(new Dictionary<Guid, PreviewDemoValue?>());
+    private static IReadOnlyDictionary<Guid, PreviewDisclosureState> EmptyDisclosureStates() =>
+        new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewDisclosureState>(new Dictionary<Guid, PreviewDisclosureState>());
     private static IReadOnlyDictionary<Guid, PreviewDemoValue?> SetValue(IReadOnlyDictionary<Guid, PreviewDemoValue?> source, Guid id, PreviewDemoValue? value)
     {
         var values = new Dictionary<Guid, PreviewDemoValue?>(source) { [id] = value };
