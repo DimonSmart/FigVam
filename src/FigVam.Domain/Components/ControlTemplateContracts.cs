@@ -340,7 +340,7 @@ public static class ControlTemplateContracts
                 errors.Add(new("INVALID_CONTROL_PART_COUNT", definition.Id, null,
                     $"Role '{descriptor.Name}' requires {minimum} to {descriptor.MaximumCount} nodes."));
         }
-        if (part is null && IsDisclosure(contract.ControlKind) && !roles.Values.Contains("Popup"))
+        if (part is null && IsDisclosure(contract.ControlKind) && !roles.Values.Contains(contract.ControlKind == "DatePicker" ? "CalendarPopup" : "Popup"))
             errors.Add(new("INVALID_CONTROL_PART_COUNT", definition.Id, null, "Disclosure templates require a Popup role."));
         if (part is null && contract.ControlKind == "TimePicker" && !roles.Values.Contains("TimeOption") &&
             !(roles.Values.Contains("HourOption") && roles.Values.Contains("MinuteOption")))
