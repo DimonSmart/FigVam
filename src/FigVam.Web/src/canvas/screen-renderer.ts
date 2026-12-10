@@ -536,9 +536,16 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
           const dynamic=['OptionItem','CalendarDay','TimeOption','HourOption','MinuteOption','PresetSwatch'].includes(part.role);
           send(0,dynamic?part.value:undefined,dynamic?part.key??undefined:undefined);
         });
-        if(options.preview&&['HourOption','MinuteOption'].includes(part.role))
+        if(options.preview&&['Trigger','OptionItem','CalendarDay','TimeOption','HourOption','MinuteOption'].includes(part.role))
           button.addEventListener('keydown',event=>{
-            if(['ArrowDown','ArrowUp','Home','End','Enter'].includes(event.key)){event.preventDefault();send(7,event.key,part.key??undefined);}
+            const keys=part.role==='Trigger'
+              ? ['ArrowDown','ArrowUp','Enter',' ','Escape','Tab']
+              : part.role==='CalendarDay'
+                ? ['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End','PageUp','PageDown','Enter',' ','Escape','Tab']
+                : ['ArrowDown','ArrowUp','Home','End','Enter',' ','Escape','Tab'];
+            if(!keys.includes(event.key))return;
+            if(event.key!=='Tab')event.preventDefault();
+            send(7,event.key===' '?'Space':event.key,part.key??undefined);
           });
         surface=button;
       }
