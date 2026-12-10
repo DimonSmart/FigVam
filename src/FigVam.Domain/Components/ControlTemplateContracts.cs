@@ -252,7 +252,8 @@ public static class ControlTemplateContracts
             "Change" when contract.ControlKind == "Checkbox" =>
                 new(action, "required-checkbox-value", false, ["true", "false", "indeterminate (when AllowIndeterminate)"]),
             "Change" when IsToggle(contract.ControlKind) => new(action, "required-boolean", false, ["true", "false"]),
-            "Change" when role is "ValueEditor" or "SliderSurface" or "ColorField" or "HueSlider" or "AlphaSlider" => new(action, "required-number"),
+            "Change" when role == "ColorField" => new(action, "required-color"),
+            "Change" when role is "ValueEditor" or "SliderSurface" or "HueSlider" or "AlphaSlider" => new(action, "required-number"),
             "Change" when role is "InputEditor" or "HexEditor" => new(action, "required-text"),
             "Click" when role is "OptionItem" => new(action, "required-option-id"),
             "Click" when role is "CalendarDay" => new(action, "required-iso-date"),
