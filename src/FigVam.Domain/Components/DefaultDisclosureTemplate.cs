@@ -139,7 +139,7 @@ public static class DefaultDisclosureTemplate
             var values = profile.Kinds.Single(k => k.Kind == kind).Properties
                 .Where(p => p.Value.DefaultValue is not null)
                 .ToImmutableSortedDictionary(p => p.Key, p => p.Value.DefaultValue!, StringComparer.Ordinal);
-            return values.SetItems(extra);
+            return values.SetItems(extra.ToDictionary(item => item.Name, item => item.Value, StringComparer.Ordinal));
         }
 
         var childrenByParent = roleNodes.GroupBy(n => n.Parent)
@@ -286,7 +286,7 @@ public static class DefaultDisclosureTemplate
             ControlTemplate = new(owner.Kind, roles)
         };
         var assignment = new ControlTemplateAssignment(definition.Id,
-            context.Keys.ToDictionary(key => Id("parameter:" + key), key => key, StringComparer.Ordinal),
+            context.Keys.ToDictionary(key => Id("parameter:" + key), key => key),
             supportedStates.Select(state => new ControlTemplateVariant(state, Id("variant:" + state))).ToArray());
         var configuration = new ControlTemplateConfiguration(
             new ControlTemplateUse(assignment, new Dictionary<Guid, ComponentValue>()),
