@@ -74,6 +74,7 @@ public sealed record NodeStructure(Guid Id, string Kind, IReadOnlyList<Guid> Chi
     [System.Text.Json.Serialization.JsonIgnore] public RangePartOccurrence? RangePart { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public RangePartOccurrence? RangeOwner { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public DisclosurePartOccurrence? DisclosurePart { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public DisclosureVisualPartOccurrence? DisclosureVisualPart { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public DisclosureControlPartOccurrence? DisclosureOwner { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public NormalizedGeometryOccurrence? RangeGeometry { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public bool NumericTemplateOwner { get; init; }
