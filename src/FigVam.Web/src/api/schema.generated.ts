@@ -13842,11 +13842,11 @@ export interface components {
             pointX?: null | number | string;
             /** Format: double */
             pointY?: null | number | string;
-            /** Format: uuid */
-            targetSurfaceId?: null | string;
             role?: null | string;
             /** Format: uuid */
             tabId?: null | string;
+            /** Format: uuid */
+            targetSurfaceId?: null | string;
             value?: null | string;
         };
         ControlPartDefinition: {
@@ -15166,10 +15166,10 @@ export interface components {
             pointX?: null | number | string;
             /** Format: double */
             pointY?: null | number | string;
+            useEventPoint?: boolean;
             /** Format: double */
             width?: null | number | string;
             widthMode?: components["schemas"]["LayoutSizeMode"];
-            useEventPoint?: boolean;
         };
         OverlayOutsideClickPolicy: number;
         OverlayOverflowStrategy: number;
