@@ -454,10 +454,71 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         if(options.preview)input.addEventListener('input',()=>send(1,input.value));
         surface=input;
       } else if(part.role==='ColorField'){
-        const field=document.createElement('input');field.type='color';
-        field.value=/^#[0-9a-f]{8}$/i.test(part.value)?part.value.slice(0,7):'#2F57BF';
-        field.disabled=!part.enabled;field.setAttribute('aria-label','Color');
-        if(options.preview)field.addEventListener('input',()=>send(1,field.value.toUpperCase()+(part.value.slice(7,9)||'FF')));
+        const field=document.createElement('div');
+        const owner=node.disclosureOwner;
+        const initial=/^#[0-9a-f]{8}$/i.test(owner?.draftColor??part.value)?(owner?.draftColor??part.value):'#2F57BFFF';
+        const bytes=initial.slice(1,7).match(/.{2}/g)!.map(value=>parseInt(value,16)/255);
+        const max=Math.max(...bytes),min=Math.min(...bytes),delta=max-min;
+        let saturation=max===0?0:delta/max,brightness=max;
+        const hue=owner?.hue??0,alpha=owner?.alpha??parseInt(initial.slice(7,9),16)/255;
+        const clamp=(value:number)=>Math.max(0,Math.min(1,value));
+        const hsvHex=(h:number,s:number,v:number,a:number)=>{
+          const chroma=v*s,segment=((h%360)+360)%360/60;
+          const x=chroma*(1-Math.abs(segment%2-1)),m=v-chroma;
+          const rgb=segment<1?[chroma,x,0]:segment<2?[x,chroma,0]:segment<3?[0,chroma,x]:segment<4?[0,x,chroma]:segment<5?[x,0,chroma]:[chroma,0,x];
+          return '#'+[...rgb.map(value=>Math.round((value+m)*255)),Math.round(clamp(a)*255)]
+            .map(value=>value.toString(16).padStart(2,'0')).join('').toUpperCase();
+        };
+        field.setAttribute('role','group');field.setAttribute('aria-label','Saturation and brightness');
+        field.setAttribute('aria-disabled',String(!part.enabled));field.tabIndex=part.enabled?0:-1;
+        field.dataset.colorField='';field.dataset.partState=part.state;
+        field.style.position='relative';field.style.width='100%';field.style.minWidth='120px';
+        field.style.aspectRatio='1 / 1';field.style.borderRadius='6px';field.style.border='1px solid #8B929E';
+        field.style.overflow='hidden';field.style.cursor=part.enabled?'crosshair':'not-allowed';
+        field.style.opacity=part.enabled?'1':'0.55';
+        field.style.backgroundColor='hsl('+hue+' 100% 50%)';
+        field.style.backgroundImage='linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent)';
+        const marker=document.createElement('span');
+        marker.style.position='absolute';marker.style.width='12px';marker.style.height='12px';
+        marker.style.border='2px solid white';marker.style.borderRadius='50%';
+        marker.style.boxShadow='0 0 0 1px #222';marker.style.transform='translate(-50%,-50%)';
+        marker.style.pointerEvents='none';
+        const placeMarker=()=>{marker.style.left=(saturation*100)+'%';marker.style.top=((1-brightness)*100)+'%';};
+        placeMarker();field.append(marker);
+        const colorAt=(x:number,y:number,sendChange:boolean)=>{
+          const rect=field.getBoundingClientRect();
+          if(rect.width<=0||rect.height<=0)return;
+          saturation=clamp((x-rect.left)/rect.width);brightness=1-clamp((y-rect.top)/rect.height);
+          placeMarker();const color=hsvHex(hue,saturation,brightness,alpha);
+          field.setAttribute('aria-valuetext',color);
+          if(sendChange&&options.preview)send(1,color);
+        };
+        let pointerId:number|null=null;
+        if(options.preview&&part.enabled){
+          field.addEventListener('pointerdown',event=>{
+            pointerId=event.pointerId;field.setPointerCapture(event.pointerId);
+            colorAt(event.clientX,event.clientY,false);event.preventDefault();
+          });
+          field.addEventListener('pointermove',event=>{
+            if(pointerId===event.pointerId)colorAt(event.clientX,event.clientY,false);
+          });
+          field.addEventListener('pointerup',event=>{
+            if(pointerId!==event.pointerId)return;
+            colorAt(event.clientX,event.clientY,true);pointerId=null;
+            if(field.hasPointerCapture(event.pointerId))field.releasePointerCapture(event.pointerId);
+          });
+          field.addEventListener('pointercancel',()=>{pointerId=null;});
+          field.addEventListener('keydown',event=>{
+            const step=event.shiftKey?0.1:0.02;
+            if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;
+            if(event.key==='ArrowLeft')saturation=clamp(saturation-step);
+            if(event.key==='ArrowRight')saturation=clamp(saturation+step);
+            if(event.key==='ArrowUp')brightness=clamp(brightness+step);
+            if(event.key==='ArrowDown')brightness=clamp(brightness-step);
+            placeMarker();const color=hsvHex(hue,saturation,brightness,alpha);
+            field.setAttribute('aria-valuetext',color);send(1,color);event.preventDefault();
+          });
+        }
         surface=field;
       } else {
         const button=document.createElement('button');button.type='button';button.disabled=!part.enabled;
