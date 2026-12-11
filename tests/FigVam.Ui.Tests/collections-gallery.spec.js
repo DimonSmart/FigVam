@@ -1,0 +1,83 @@
+const {test,expect,bearer}=require('./fixtures');
+const {randomUUID}=require('node:crypto');
+const EMPTY='00000000-0000-0000-0000-000000000000';
+
+test('Collection gallery is authored through MCP and preserves keyed state across transports',async({server,page},testInfo)=>{
+  test.setTimeout(360_000);
+  const {createCollectionsGallery}=await import('../../docs/examples/create-collections-gallery.mjs');
+  const g=await createCollectionsGallery(server.url,bearer);
+  const mcp=g.mcp,c=g.controls;
+  const simulate=async(screenId,events=[],previous=null,extra={})=>{
+    const result=(await mcp.call('simulate_preview',{screenId,revision:g.revision,events,
+      ...(previous?{sessionId:previous.sessionId,sessionVersion:previous.sessionVersion,operationId:randomUUID()}:{}),...extra})).structuredContent;
+    expect(result.simulationStatus,JSON.stringify(result.diagnostics)).toBe('Completed');
+    return result;
+  };
+  const discover=(key,extra={})=>simulate(g.screens[key],[],null,{collectionRepeaterId:g.owners[key],...extra});
+  const occurrence=(result,key,nodeId)=>result.collection.items.find(x=>x.itemKey===key&&x.nodeId===nodeId).occurrenceId;
+  const address=(repeaterId,itemKey,nodeId)=>({repeaterId,itemKey,nodeId});
+  const interact=(address,event,value)=>({nodeId:EMPTY,collectionAddress:address,event,...(value===undefined?{}:{value,hasValue:true})});
+  const grid=await discover('grid');
+  expect(grid.collection.sourceCount).toBe(4);
+  expect(grid.collection.filteredCount).toBe(4);
+  expect(grid.collection.visibleCount).toBe(3);
+  const bob=address(g.owners.grid,'n:102',c.grid.edit);
+  const edit=await simulate(g.screens.grid,[interact(bob,'Click')],grid);
+  expect(edit.variables[g.variables.chosen].string).toBe('Bob Martin');
+  expect(edit.overlayInstances).toHaveLength(1);
+  const closed=await simulate(g.screens.grid,[{nodeId:edit.overlayInstances[0].id,event:'CloseOverlay'}],edit);
+  expect(closed.overlayInstances).toHaveLength(0);
+  const selected=await simulate(g.screens.grid,[{nodeId:g.owners.grid,event:'SelectAllCollectionItems'}],closed,{collectionRepeaterId:g.owners.grid});
+  expect(selected.collection.selectedCount).toBe(4);
+  // The other gallery screens are real collection projections, not static row copies.
+  for(const key of ['catalog','explorer','kanban','settings','forms','scroll']){
+    const result=await discover(key);
+    expect(result.collection.sourceCount).toBeGreaterThan(0);
+    expect(result.collection.visibleCount).toBeGreaterThan(0);
+  }
+  const forms=await discover('forms'),a=address(g.owners.forms,'s:a',c.forms.input),b=address(g.owners.forms,'s:b',c.forms.input);
+  const aId=occurrence(forms,'s:a',c.forms.input),bId=occurrence(forms,'s:b',c.forms.input);
+  expect(aId).not.toBe(bId);
+  const edited=await simulate(g.screens.forms,[interact(a,'Change','first draft'),interact(b,'Change','second draft')],forms,{collectionRepeaterId:g.owners.forms});
+  expect(edited.functionalParts.find(p=>p.nodeId===aId&&p.role==='InputEditor').hasValue).toBe(true);
+  expect(edited.functionalParts.find(p=>p.nodeId===bId&&p.role==='InputEditor').hasValue).toBe(true);
+  const second=await simulate(g.screens.forms,[{nodeId:g.owners.forms,event:'SetCollectionView',value:JSON.stringify({pageIndex:1,pageSize:2,selection:2})}],edited,{collectionRepeaterId:g.owners.forms});
+  expect(second.collection.items.every(x=>x.itemKey==='s:c')).toBe(true);
+  const returned=await simulate(g.screens.forms,[{nodeId:g.owners.forms,event:'SetCollectionView',hasValue:true}],second,{collectionRepeaterId:g.owners.forms});
+  expect(occurrence(returned,'s:a',c.forms.input)).toBe(aId);
+  expect(returned.functionalParts.find(p=>p.nodeId===aId&&p.role==='InputEditor').hasValue).toBe(true);
+
+  // The HTTP session accepts the same semantic address and retains operation idempotency.
+  const base=new URL('/api/v1/documents/'+g.documentId+'/preview/sessions',server.url);
+  const headers={Authorization:'Bearer '+bearer,'Content-Type':'application/json'};
+  const start=await fetch(base,{method:'POST',headers,body:JSON.stringify({revision:g.revision,selection:{
+    screenId:g.screens.forms,variantId:null,datasetId:null,theme:0,viewport:{width:960,height:640}}})});
+  expect(start.ok,await start.clone().text()).toBe(true);
+  const session=await start.json();
+  const operation={operationId:randomUUID(),expectedVersion:session.version,operation:0,interactions:[interact(a,'Change','first draft'),interact(b,'Change','second draft')]};
+  const post=()=>fetch(base+'/'+session.sessionId+'/interact',{method:'POST',headers,body:JSON.stringify(operation)});
+  const first=await post();expect(first.ok,await first.clone().text()).toBe(true);
+  const http=await first.json();
+  expect(http.preview.session.values[aId]).toBe('first draft');
+  expect(http.preview.session.values[bId]).toBe('second draft');
+  const retry=await post();expect(retry.ok,await retry.clone().text()).toBe(true);
+  expect((await retry.json()).version).toBe(http.version);
+  await fetch(base+'/'+session.sessionId,{method:'DELETE',headers});
+
+  // Browser preview renders the same deterministic occurrence IDs and keeps local values separate.
+  await page.setViewportSize({width:1500,height:1000});
+  await page.goto('/documents/'+g.documentId);
+  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await page.locator('#screens .screen-select[data-screen-id="'+g.screens.forms+'"]').click();
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
+  const root=page.locator('#preview-viewport');
+  const firstInput=root.locator('[data-visual-node="'+aId+'"] input');
+  const secondInput=root.locator('[data-visual-node="'+bId+'"] input');
+  await firstInput.fill('first draft');await firstInput.press('Tab');
+  await secondInput.fill('second draft');await secondInput.press('Tab');
+  await expect(firstInput).toHaveValue('first draft');
+  await expect(secondInput).toHaveValue('second draft');
+  await root.screenshot({path:testInfo.outputPath('collections-gallery.png')});
+  expect((await mcp.call('get_document')).structuredContent.revision).toBe(g.revision);
+});
