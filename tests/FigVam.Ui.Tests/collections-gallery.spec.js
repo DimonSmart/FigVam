@@ -48,6 +48,36 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   const restored=await simulate(g.screens.grid,[{nodeId:g.owners.grid,event:'SetCollectionView',hasValue:true}],
     changed,{collectionRepeaterId:g.owners.grid});
   expect(await readGridView(restored)).toEqual(authoredView);
+  // FV-705 acceptance: only authored Click/Change events are used below.
+  const gridEvents=async(events,previous)=>simulate(g.screens.grid,events,previous,{collectionRepeaterId:g.owners.grid});
+  const authored=await discover('grid');
+  const rowCheck=address(g.owners.grid,'n:102',c.grid.check);
+  const one=await gridEvents([interact(rowCheck,'Click')],authored);
+  expect(one.collection.selectedCount).toBe(1);
+  const headerPart=one.functionalParts.find(p=>p.nodeId===c.grid.all&&p.role==='ClickSurface');
+  expect(headerPart).toBeTruthy();
+  const pageSelected=await gridEvents([{nodeId:c.grid.all,event:'Click'}],one);
+  expect(pageSelected.collection.selectedCount).toBe(3);
+  const page2=await gridEvents([{nodeId:c.grid.next,event:'Click'}],pageSelected);
+  expect(page2.collection.pageIndex).toBe(1);
+  expect(page2.collection.items.every(x=>x.itemKey==='n:104')).toBe(true);
+  const back=await gridEvents([{nodeId:c.grid.previous,event:'Click'}],page2);
+  expect(back.collection.pageIndex).toBe(0);
+  const sorted=await gridEvents([{nodeId:c.grid.sortName,event:'Click'}],back);
+  expect(sorted.collection.items[0].itemKey).toBe('n:104');
+  expect(sorted.collection.selectedCount).toBe(3);
+  const searched=await gridEvents([{nodeId:c.grid.search,event:'Change',value:'Bob',hasValue:true}],sorted);
+  expect(searched.collection.filteredCount).toBe(1);
+  expect(searched.collection.selectedCount).toBe(3);
+  const emptyGrid=await gridEvents([{nodeId:c.grid.search,event:'Change',value:'not found',hasValue:true}],searched);
+  expect(emptyGrid.collection.visibleCount).toBe(0);
+  const resetSearch=await gridEvents([{nodeId:c.grid.search,event:'Change',value:'',hasValue:true}],emptyGrid);
+  expect(resetSearch.collection.filteredCount).toBe(4);
+  const resized=await gridEvents([{nodeId:c.grid.pageSize,event:'Change',value:'2',hasValue:true}],resetSearch);
+  expect(resized.collection.visibleCount).toBe(2);
+  const cleared=await gridEvents([{nodeId:c.grid.clear,event:'Click'}],resized);
+  expect(cleared.collection.selectedCount).toBe(0);
+  expect((await mcp.call('get_document')).structuredContent.revision).toBe(g.revision);
   // The other gallery screens are real collection projections, not static row copies.
   for(const key of ['catalog','explorer','kanban','settings','forms','scroll']){
     const result=await discover(key);

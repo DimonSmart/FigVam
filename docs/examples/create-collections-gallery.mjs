@@ -7,6 +7,9 @@ const field=(name,expectedType='String')=>({path:[prop(name)],operation:'Value',
 const item=(name,expectedType='String')=>({type:'itemValue',binding:field(name,expectedType),parent:false});
 const variable=id=>({type:'variable',variableId:id});
 const control=nodeId=>({type:'controlValue',nodeId});
+const literal=(type,value)=>({type:'literal',value:{type,[type.toLowerCase()]:value}});
+const collectionState=(repeaterId,field,extra={})=>({type:'collectionState',repeaterId,field,...extra});
+const collectionAction=(repeaterId,operation,extra={})=>({type:'collectionAction',repeaterId,operation,...extra});
 const geom=(x,y,width,height)=>({x,y,width,height,widthMode:'Fixed',heightMode:'Fixed'});
 const panel={backgroundColor:'#F7F9FC',borderColor:'#CBD5E1',borderWidth:1,cornerRadius:6};
 const titleProps={fontSize:24,fontWeight:'Bold',textColor:'#172033'};
@@ -89,7 +92,7 @@ export async function authorCollectionsGallery(mcp){
       itemKey:'id',bindings:bindings.map(([nodeId,property,name,expectedType])=>({nodeId,property,binding:field(name,expectedType)})),view,useParentItem}});
   }
   function binding(nodeId,property,expression){op('set_property_binding',{nodeId,property,expression});}
-  function scenario(screenId,nodeId,actions){op('create_scenario',{screenId,nodeId,event:'Click',actions});}
+  function scenario(screenId,nodeId,actions,event='Click'){op('create_scenario',{screenId,nodeId,event,actions});}
   function collection(key,parent,x,y,w,h,layout='Vertical',extra={}){
     const owner=frame(parent,key+' collection',x,y,w,h,{layout,gap:8,...extra});owners[key]=owner;return owner;
   }
@@ -106,16 +109,52 @@ export async function authorCollectionsGallery(mcp){
     {id:103,name:'Carla Vega',email:'carla@example.test',role:'Viewer',active:false},
     {id:104,name:'Daniel Soto',email:'daniel@example.test',role:'Editor',active:true}
   ]);
-  const header=frame(grid,'Column headers',24,64,900,40,{...commonRow,backgroundColor:'#E2E8F0'});
-  for(const [name,w] of [['Name',170],['Email',240],['Role',120],['Active',96],['Action',110]])text(header,name,name,w,28,{fontWeight:'Bold'});
-  const gridOwner=collection('grid',grid,24,112,900,460);
+  const search=node(grid,'TextInput','Search users',{...geom(24,62,360,38),placeholder:'Search users'});
+  const activeOnly=node(grid,'Switch','Active only',{...geom(400,62,180,38),text:'Active only'});
+  const activeFilter=randomUUID();
+  op('create_variable',{variable:{id:activeFilter,name:'activeUsersOnly',type:'Boolean',initialValue:{type:'Boolean',boolean:false}}});
+  const header=frame(grid,'Column headers',24,110,900,40,{...commonRow,backgroundColor:'#E2E8F0'});
+  const all=node(header,'Checkbox','Select page',{width:36,height:32,allowIndeterminate:true});
+  const sortName=node(header,'Button','Sort by name',{width:150,height:32,text:'Name'});
+  for(const [name,w] of [['Email',220],['Role',108],['Active',88],['Action',100]])text(header,name,name,w,28,{fontWeight:'Bold'});
+  const gridOwner=collection('grid',grid,24,158,900,340);
   const gridRow=row('grid',gridOwner,900,64,commonRow);
-  const name=text(gridRow,'User name','Name',170),email=text(gridRow,'Email','Email',240),role=text(gridRow,'Role','Role',120);
-  const active=node(gridRow,'Checkbox','Active',{width:96,height:32,text:'Active'});
-  const edit=node(gridRow,'Button','Edit user',{width:110,height:34,text:'Edit'});
-  controls.grid={name,email,role,active,edit};
+  const check=node(gridRow,'Checkbox','Select record',{width:36,height:32});
+  const name=text(gridRow,'User name','Name',150),email=text(gridRow,'Email','Email',220),role=text(gridRow,'Role','Role',108);
+  const active=node(gridRow,'Checkbox','Active',{width:88,height:32,text:'Active'});
+  const edit=node(gridRow,'Button','Edit user',{width:100,height:34,text:'Edit'});
+  const previous=node(grid,'Button','Previous page',{...geom(700,520,100,36),text:'Previous'});
+  const next=node(grid,'Button','Next page',{...geom(812,520,100,36),text:'Next'});
+  const pageSize=node(grid,'NumericInput','Rows per page',{...geom(500,520,120,36),minimum:1,maximum:10,value:3});
+  const pageLabel=text(grid,'Page number','',150,36,{x:630,y:568});
+  const counter=text(grid,'Selection count','',350,36,{x:24,y:520});
+  const clear=node(grid,'Button','Clear selection',{...geom(24,568,160,36),text:'Clear selection'});
+  controls.grid={name,email,role,active,edit,search,activeOnly,all,check,sortName,previous,next,pageSize,counter,clear,pageLabel};
   repeater(gridOwner,gridData,gridRow,empty(gridOwner,900),[[name,'text','name'],[email,'text','email'],[role,'text','role'],[active,'checked','active','Boolean']],
-    {searchFields:[field('name'),field('email')],sort:[{binding:field('name')}],pageSize:3,selection:'Multiple'});
+    {searchFields:[field('name'),field('email')],sort:[{binding:field('name')}],pageSize:3,selection:'Multiple',
+      filter:{type:'binary',operation:'Or',left:{type:'unary',operation:'Not',operand:variable(activeFilter)},right:item('active','Boolean')}});
+  const state=(field,extra={})=>collectionState(gridOwner,field,extra);
+  const act=(operation,extra={})=>collectionAction(gridOwner,operation,extra);
+  const eventValue={type:'eventValue'};
+  scenario(grid,search,[act('SetSearch',{expression:eventValue})],'Change');
+  scenario(grid,activeOnly,[{type:'setVariable',variableId:activeFilter,expression:eventValue},act('SetPage',{expression:literal('Number',0)})],'Change');
+  scenario(grid,previous,[act('PreviousPage')]);scenario(grid,next,[act('NextPage')]);
+  scenario(grid,pageSize,[act('SetPageSize',{expression:eventValue})],'Change');
+  scenario(grid,check,[act('ToggleItem')],'Change');
+  scenario(grid,clear,[act('ClearSelection',{scope:'All'})]);
+  scenario(grid,all,[{type:'if',condition:state('IsAllSelected',{scope:'VisiblePage'}),
+    thenActions:[act('ClearSelection',{scope:'VisiblePage'})],elseActions:[act('SelectAll',{scope:'VisiblePage'})]}],'Change');
+  const direction=state('SortDirection',{sortField:field('name')});
+  scenario(grid,sortName,[{type:'if',condition:{type:'binary',operation:'Equal',left:direction,right:literal('String','Ascending')},
+    thenActions:[act('SetSort',{sort:[{binding:field('name'),descending:true}]})],elseActions:[act('SetSort',{sort:[{binding:field('name')} ]})]}]);
+  binding(check,'checked',state('IsItemSelected'));
+  binding(all,'checked',state('IsAllSelected',{scope:'VisiblePage'}));binding(all,'indeterminate',state('IsPartiallySelected',{scope:'VisiblePage'}));
+  binding(next,'enabled',state('HasNextPage'));binding(previous,'enabled',state('HasPreviousPage'));
+  binding(sortName,'text',{type:'binary',operation:'Concat',left:literal('String','Name · '),right:direction});
+  const format=operand=>({type:'unary',operation:'FormatNumber',operand});
+  const concat=(left,right)=>({type:'binary',operation:'Concat',left,right});
+  binding(counter,'text',concat(concat(format(state('SelectedCount',{scope:'All'})),literal('String',' selected · ')),concat(format(state('FilteredCount')),literal('String',' records'))));
+  binding(pageLabel,'text',concat(concat(format({type:'binary',operation:'Add',left:state('PageIndex'),right:literal('Number',1)}),literal('String',' / ')),format(state('PageCount'))));
   const chosen=randomUUID();
   op('create_variable',{variable:{id:chosen,name:'editedUser',type:'String',initialValue:{type:'String',string:''}}});
   const overlay=screen('editOverlay','Edit selected user',380,240);
