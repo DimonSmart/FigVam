@@ -37,12 +37,18 @@ public sealed record PrototypeValue(PrototypeValueType Type, bool? Boolean = nul
         ? value : throw new BehaviorEvaluationException("BEHAVIOR_TYPE_MISMATCH", "Expected a non-null Number.");
 }
 
+public enum PrototypeVariableScope { Global, Item }
+
 public sealed record PrototypeVariable(Guid Id, string Name, PrototypeValueType Type,
     PrototypeValue InitialValue, bool AllowNull = false, string? Description = null)
 {
+    public PrototypeVariableScope Scope { get; init; }
     public const int MaxVariables = 128;
     public const int MaxNameLength = 128;
     public const int MaxDescriptionLength = 1024;
+
+    public PrototypeValueType TypeForContext(bool hasItem) => Scope == PrototypeVariableScope.Item && !hasItem
+        ? throw new BehaviorEvaluationException("BEHAVIOR_ITEM_CONTEXT", "Item-scoped variables require a collection record.") : Type;
 
     public PrototypeValue ValidateValue(PrototypeValue value)
     {
@@ -61,7 +67,7 @@ public sealed record PrototypeVariable(Guid Id, string Name, PrototypeValueType 
         {
             if (variable is null || variable.Id == Guid.Empty || !ids.Add(variable.Id) ||
                 string.IsNullOrWhiteSpace(variable.Name) || variable.Name.Length > MaxNameLength ||
-                !names.Add(variable.Name) || variable.Description?.Length > MaxDescriptionLength || !Enum.IsDefined(variable.Type))
+                !names.Add(variable.Name) || variable.Description?.Length > MaxDescriptionLength || !Enum.IsDefined(variable.Type) || !Enum.IsDefined(variable.Scope))
                 throw new BehaviorEvaluationException("INVALID_BEHAVIOR_VARIABLE", "Invalid or duplicate prototype variable definition.");
             variable.ValidateValue(variable.InitialValue);
         }

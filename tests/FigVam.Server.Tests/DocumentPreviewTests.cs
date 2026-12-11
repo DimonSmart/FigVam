@@ -75,7 +75,7 @@ public sealed class DocumentPreviewTests
     {
         var main = Guid.NewGuid(); var owner = Guid.NewGuid(); var row = Guid.NewGuid();
         var input = Guid.NewGuid(); var edit = Guid.NewGuid(); var empty = Guid.NewGuid(); var dataset = Guid.NewGuid();
-        var selected = Guid.NewGuid();
+        var selected = Guid.NewGuid(); var local = Guid.NewGuid();
         var document = new DocumentStructure(Guid.NewGuid(), [], [new(main, [], new(800, 600))], []);
         document = DocumentStructureEditor.AddNode(document, main, owner, "Frame");
         document = DocumentStructureEditor.AddNode(document, owner, row, "Frame");
@@ -88,14 +88,16 @@ public sealed class DocumentPreviewTests
         document = document with
         {
             Datasets = [new(dataset, "Users", """{"rows":[{"id":"a","name":"Alice"},{"id":"b","name":"Bob"}]}""")],
-            PrototypeVariables = [new(selected, "selected", PrototypeValueType.String, PrototypeValue.From(""))],
+            PrototypeVariables = [new(selected, "selected", PrototypeValueType.String, PrototypeValue.From("")),
+                new(local, "local", PrototypeValueType.String, PrototypeValue.From("unset")) { Scope = PrototypeVariableScope.Item }],
             Nodes = document.Nodes.Select(n => n.Id == owner ? n with
             {
                 Repeater = config, Properties = n.Properties.SetItem("layout", new NodeEnumValue("Vertical"))
                     .SetItem("width", new NodeNumberValue(600)).SetItem("height", new NodeNumberValue(500))
             } : n).ToArray(),
             Scenarios = [new(Guid.NewGuid(), main, edit, PreviewEvent.Click,
-                [new SetVariable(selected, new BehaviorItemReference(new([new DataProperty("name")], ExpectedType: DataExpectedType.String)))])]
+                [new SetVariable(selected, new BehaviorItemReference(new([new DataProperty("name")], ExpectedType: DataExpectedType.String))),
+                 new SetVariable(local, new BehaviorVariableReference(selected))])]
         };
         var factory = new DocumentPreviewFactory(new Authorization(), new Reader(document), new VisualNodeProfile(), new NoRemoteReader());
         var created = await factory.CreateAsync(document.Id, 7, new(main, null, null, TokenTheme.Light, new(800, 600)), new("viewer"));
@@ -111,6 +113,8 @@ public sealed class DocumentPreviewTests
         Interact(new(Guid.Empty, "Change", "Bob draft") { CollectionAddress = b });
         Interact(new(Guid.Empty, "Click") { CollectionAddress = new(owner, "s:b", edit) });
         Assert.Equal(PrototypeValue.From("Bob"), preview.Session.VariableValues[selected]);
+        Assert.Equal(PrototypeValue.From("Bob"), preview.Session.CollectionVariableValues(Guid.Empty, owner, "s:b")[local]);
+        Assert.Equal(PrototypeValue.From("unset"), preview.Session.CollectionVariableValues(Guid.Empty, owner, "s:a")[local]);
         Interact(new(owner, "SelectCollectionItem", "s:b"));
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         Interact(new(owner, "SetCollectionView", JsonSerializer.Serialize(config.View! with { PageSize = 1 }, json)));
@@ -125,6 +129,7 @@ public sealed class DocumentPreviewTests
         Interact(new(owner, "SetCollectionView", JsonSerializer.Serialize(config.View! with { PageSize = 1, PageIndex = 1 }, json)));
         Assert.Equal(bId, preview.Session.ResolveCollectionNode(b, Guid.Empty));
         Assert.Equal("Bob draft", preview.Session.PublicValues[bId]);
+        Assert.Equal(PrototypeValue.From("Bob"), preview.Session.CollectionVariableValues(Guid.Empty, owner, "s:b")[local]);
         Assert.Contains("s:b", preview.Session.SelectedCollectionKeys(Guid.Empty, owner));
         Interact(new(owner, "SetCollectionView", JsonSerializer.Serialize(config.View! with { Sort = [new(name) { Descending = true }] }, json)));
         Assert.Equal(new[] { "s:b", "s:a" }, preview.Session.CollectionOccurrences(Guid.Empty, owner).Select(o => o.ItemKey).Distinct());
@@ -132,6 +137,14 @@ public sealed class DocumentPreviewTests
         Assert.Equal("Bob draft", preview.Session.PublicValues[bId]);
         Assert.Equal(7, preview.Revision);
         Assert.Equal(5, document.Nodes.Count);
+        var revisedDocument = document with { Datasets = [new(dataset, "Users", """{"rows":[{"id":"a","name":"Alice"}]}""")] };
+        var revisedFactory = new DocumentPreviewFactory(new Authorization(), new Reader(revisedDocument), new VisualNodeProfile(), new NoRemoteReader());
+        var revised = (await revisedFactory.CreateAsync(document.Id, 7, new(main, null, null, TokenTheme.Light, new(800, 600)), new("viewer"))).Preview!;
+        var refreshed = preview.Session.WithRevisionDefinition(revised.Session);
+        Assert.False(refreshed.PublicValues.ContainsKey(bId));
+        Assert.Equal("Alice draft", refreshed.PublicValues[aId]);
+        Assert.DoesNotContain("s:b", refreshed.SelectedCollectionKeys(Guid.Empty, owner));
+        Assert.Empty(refreshed.CollectionVariableValues(Guid.Empty, owner, "s:b"));
     }
 
     [Theory]

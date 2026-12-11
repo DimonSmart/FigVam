@@ -21,6 +21,7 @@ function VariableFields({draft,onChange}:{draft:Variable;onChange(v:Variable):vo
   return <>
     <label>Name <input aria-label="Variable name" maxLength={128} value={draft.name} onChange={e=>onChange({...draft,name:e.target.value})}/></label>
     <label>Type <select aria-label="Variable type" value={draft.type} onChange={e=>{const type=Number(e.target.value);onChange({...draft,type,initialValue:emptyValue(type)});}}>{valueTypes.map((name,i)=><option key={i} value={i}>{name}</option>)}</select></label>
+    <label>Scope <select aria-label="Variable scope" value={draft.scope??0} onChange={e=>onChange({...draft,scope:Number(e.target.value)})}><option value={0}>Global</option><option value={1}>Per collection item</option></select></label>
     <label>Allow null <input type="checkbox" checked={draft.allowNull} onChange={e=>onChange({...draft,allowNull:e.target.checked,initialValue:e.target.checked?draft.initialValue:draft.initialValue.boolean==null&&draft.initialValue.string==null&&draft.initialValue.number==null?emptyValue(draft.type):draft.initialValue})}/></label>
     <label>Initial value</label><ValueEditor value={draft.initialValue} fixedType={draft.type} allowNull={draft.allowNull} onChange={initialValue=>onChange({...draft,initialValue})}/>
     <label>Description <input aria-label="Variable description" maxLength={1024} value={draft.description??''} onChange={e=>onChange({...draft,description:e.target.value||null})}/></label>
@@ -77,8 +78,8 @@ function BehaviorInspectorBody({documentId,screenId,nodeId,revision,editable,cat
   const disabled=busy||retry||!editable;
   const saveVariable=()=>{
     if(!variable)return;
-    const {id,name,type,initialValue,allowNull,description}=variable.value;
-    const payload={...commandBase(),variable:{id,name,type,initialValue,allowNull,description}};
+    const {id,name,type,initialValue,allowNull,description,scope}=variable.value;
+    const payload={...commandBase(),variable:{id,name,type,initialValue,allowNull,description,scope:scope??0}};
     void commit(variable.creating?prepareDocumentCommand(documentId,'create-variable',payload):prepareDocumentCommand(documentId,'update-variable',payload));
   };
   const expected=binding?.supportedProperties[property];
@@ -86,7 +87,7 @@ function BehaviorInspectorBody({documentId,screenId,nodeId,revision,editable,cat
     <details open={variablesOpen} onToggle={e=>setVariablesOpen(e.currentTarget.open)}>
       <summary>Variables ({catalog.variables?.length??0})</summary>
       {(catalog.variables??[]).map(v=><div key={v.id} className="behavior-variable-row">
-        <span><strong>{v.name}</strong> · {valueTypes[v.type]} = {displayValue(v.initialValue)}</span>
+        <span><strong>{v.name}</strong> · {v.scope===1?'Item · ':''}{valueTypes[v.type]} = {displayValue(v.initialValue)}</span>
         <div><Button type="button" disabled={disabled} onClick={()=>setVariable({creating:false,value:structuredClone(v)})}>Edit</Button>
         <Button type="button" disabled={busy} onClick={()=>void loadUsages(v)}>Usages</Button>
         <Button type="button" disabled={disabled} onClick={()=>{if(confirm('Delete variable '+v.name+'?'))void commit(prepareDocumentCommand(documentId,'delete-variable',{...commandBase(),variableId:v.id}));}}>Delete</Button></div>

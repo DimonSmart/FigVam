@@ -16690,8 +16690,10 @@ export interface components {
             id: string;
             initialValue: components["schemas"]["PrototypeValue"];
             name: string;
+            scope?: components["schemas"]["PrototypeVariableScope"];
             type: components["schemas"]["PrototypeValueType"];
         };
+        PrototypeVariableScope: number;
         RangePartOccurrence: {
             /** Format: uuid */
             controlId: string;

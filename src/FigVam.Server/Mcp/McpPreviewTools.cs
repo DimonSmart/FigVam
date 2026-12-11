@@ -182,7 +182,8 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             var occurrences = session.CollectionOccurrences(surface, repeater, collectionItemKey);
             var selectedKeys = session.SelectedCollectionKeys(surface, repeater);
             collection = new { repeaterId = repeater, info.SourceNodeId, info.Keyed, info.SelectionMode, info.SourceCount, info.FilteredCount,
-                info.VisibleCount, info.PageIndex, info.PageSize, info.Diagnostic, selectedCount = selectedKeys.Count, total = occurrences.Count, offset = collectionOffset, limit = collectionLimit,
+                info.VisibleCount, info.PageIndex, info.PageSize, info.Diagnostic, selectedCount = selectedKeys.Count,
+                itemVariables = collectionItemKey is null ? null : session.CollectionVariableValues(surface, repeater, collectionItemKey), total = occurrences.Count, offset = collectionOffset, limit = collectionLimit,
                 items = occurrences.Skip(collectionOffset).Take(collectionLimit).Select(item => new
                 {
                     item.RepeaterId, item.ItemKey, item.NodeId, item.OccurrenceId, item.Index, item.Count, item.GroupKey, selected = selectedKeys.Contains(item.ItemKey),

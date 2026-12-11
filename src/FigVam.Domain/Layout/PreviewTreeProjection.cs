@@ -50,7 +50,7 @@ public static class PreviewTreeProjection
         var addedIds = new List<Guid>();
         var alreadyProjectedContent = new HashSet<Guid>();
         var styles = new DesignStyleResolver(document, profile);
-        var selectedRadioGroups = new HashSet<string>(StringComparer.Ordinal);
+        var selectedRadioGroups = new HashSet<(Guid ItemScope, string Group)>();
         var changed = false;
         var work = 0;
         long collectionWork = 0;
@@ -355,13 +355,13 @@ public static class PreviewTreeProjection
         }
 
 
-        Guid ProjectToggle(NodeStructure source, Guid id, ImmutableDictionary<Guid, NodeStructure> context, int depth)
+        Guid ProjectToggle(NodeStructure source, Guid id, ImmutableDictionary<Guid, NodeStructure> context, int depth, Guid itemScope = default)
         {
             changed = true;
             var effective = Effective(source, id) with { Id = id };
             var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == source.Kind);
             var occurrence = TogglePartOccurrence.Create(effective, profile, toggleValues?.GetValueOrDefault(id));
-            if (source.Kind == "RadioButton" && occurrence.Checked && !selectedRadioGroups.Add(occurrence.Group) && toggleValues?.GetValueOrDefault(id) != "true")
+            if (source.Kind == "RadioButton" && occurrence.Checked && !selectedRadioGroups.Add((itemScope, occurrence.Group)) && toggleValues?.GetValueOrDefault(id) != "true")
                 occurrence = occurrence with { Checked = false };
             var stateKey = DefaultNumericTemplate.StableId(id, "toggle:surface");
             var requested = semanticPartStates?.LastOrDefault(s => s.NodeId == id &&
@@ -1303,7 +1303,7 @@ public static class PreviewTreeProjection
                 if (ControlTemplateContracts.IsDisclosure(node.Kind) && !node.TemplateVisual)
                     return ProjectDisclosure(node with { DataBindings = node.DataBindings.Clear() }, id, noReplacements, level);
                 if (ControlTemplateContracts.IsToggle(node.Kind))
-                    return ProjectToggle(node with { DataBindings = node.DataBindings.Clear() }, node.Id, noReplacements, level);
+                    return ProjectToggle(node with { DataBindings = node.DataBindings.Clear() }, node.Id, noReplacements, level, scope);
                 if (ControlTemplateContracts.IsRange(node.Kind))
                     return ProjectRange(node with { DataBindings = node.DataBindings.Clear() }, node.Id, noReplacements, level);
                 if (node.Kind == "NumericInput")

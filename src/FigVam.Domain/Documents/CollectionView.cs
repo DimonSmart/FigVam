@@ -59,7 +59,7 @@ internal static class CollectionViewEvaluator
                 return Invalid("Nonempty search requires at least one field.");
             if (view.Filter is { } filter)
             {
-                var types = variables.ToDictionary(v => v.Id, v => v.Type);
+                var types = variables.Where(v => v.Scope == PrototypeVariableScope.Global).ToDictionary(v => v.Id, v => v.Type);
                 PrototypeValueType Variable(Guid id) => types.TryGetValue(id, out var type) ? type : throw InvalidSource();
                 PrototypeBehavior.RequireType(BehaviorExpressions.Infer(filter, new(Variable, _ => throw InvalidSource(),
                     (_, _) => throw InvalidSource(), HasItemContext: true)), PrototypeValueType.Boolean);
@@ -77,7 +77,7 @@ internal static class CollectionViewEvaluator
     {
         if (view is null) return new(source, source.Count, 0) { FilteredKeys = source.Select(item => item.Key).ToArray() };
         if (Validate(view, variables) is { } invalid) return new([], 0, 0, invalid);
-        var defaults = variables.ToDictionary(v => v.Id, v => v.InitialValue);
+        var defaults = variables.Where(v => v.Scope == PrototypeVariableScope.Global).ToDictionary(v => v.Id, v => v.InitialValue);
         long work = 0;
         var filterWork = view.Filter is null ? 0 : BehaviorExpressions.Descendants(view.Filter)
             .Sum(expression => expression is BehaviorItemReference item ? 1 + item.Binding.Path.Count : 1);

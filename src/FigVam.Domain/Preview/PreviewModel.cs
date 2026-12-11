@@ -271,7 +271,8 @@ public static class PreviewValidator
             IEnumerable<PreviewAction> actions;
             try { actions = PrototypeBehavior.AllActions(scenario.Actions); }
             catch (BehaviorEvaluationException error) { errors.Add(new(error.Code, scenario.Id, null, error.Message)); continue; }
-            PrototypeValueType VariableType(Guid id) => variables.TryGetValue(id, out var variable) ? variable.Type
+            var hasItem = definition.ItemContexts.ContainsKey(scenario.NodeId) || definition.ItemSourceNodeIds.Contains(scenario.NodeId);
+            PrototypeValueType VariableType(Guid id) => variables.TryGetValue(id, out var variable) ? variable.TypeForContext(hasItem)
                 : throw new BehaviorEvaluationException("BEHAVIOR_VARIABLE_NOT_FOUND", "Variable does not exist.");
             PrototypeValueType ControlType(Guid id) => !definition.SensitiveTextInputs.Contains(id) && definition.ValueKinds.TryGetValue(id, out var kind)
                 ? PrototypeBehavior.ControlType(kind) : throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_UNAVAILABLE", "Control value is unavailable or protected.");
@@ -280,7 +281,7 @@ public static class PreviewValidator
             PrototypeValueType? eventType = PrototypeBehavior.EventHasValue(scenario.Event) && !definition.SensitiveTextInputs.Contains(scenario.NodeId) &&
                 definition.ValueKinds.TryGetValue(scenario.NodeId, out var eventKind) ? PrototypeBehavior.ControlType(eventKind) : null;
             var context = new BehaviorTypeContext(VariableType, ControlType, DatasetType, eventType,
-                definition.ItemContexts.ContainsKey(scenario.NodeId) || definition.ItemSourceNodeIds.Contains(scenario.NodeId));
+                hasItem);
             void CheckExpression(BehaviorExpression expression, PrototypeValueType type)
             {
                 try { PrototypeBehavior.RequireType(BehaviorExpressions.Infer(expression, context), type); }
@@ -308,9 +309,18 @@ public static class PreviewValidator
                         break;
                     case SetVariable set:
                         Reference(scenario.Id, set.VariableId, "variable");
-                        if (variables.TryGetValue(set.VariableId, out var variable)) CheckExpression(set.Expression, variable.Type);
+                        if (variables.TryGetValue(set.VariableId, out var variable))
+                        {
+                            try { CheckExpression(set.Expression, variable.TypeForContext(hasItem)); }
+                            catch (BehaviorEvaluationException error) { errors.Add(new(error.Code, scenario.Id, null, error.Message)); }
+                        }
                         break;
-                    case ResetVariable reset: Reference(scenario.Id, reset.VariableId, "variable"); break;
+                    case ResetVariable reset:
+                        Reference(scenario.Id, reset.VariableId, "variable");
+                        if (variables.TryGetValue(reset.VariableId, out var resetVariable))
+                            try { _ = resetVariable.TypeForContext(hasItem); }
+                            catch (BehaviorEvaluationException error) { errors.Add(new(error.Code, scenario.Id, null, error.Message)); }
+                        break;
                     case ConditionalAction conditional: CheckExpression(conditional.Condition, PrototypeValueType.Boolean); break;
                     case ShowVariant or SelectDataset or CloseOverlay or ResetPreview: break;
                     default: errors.Add(new("invalid-action", scenario.Id, null, "Action is not supported.")); break;
@@ -346,11 +356,15 @@ public sealed record PreviewCollectionOccurrence(Guid RepeaterId, string ItemKey
 
 public sealed class PreviewSession
 {
+    private readonly record struct ItemVariableAddress(Guid SurfaceId, Guid RepeaterId, string ItemKey, Guid VariableId);
+    private sealed record ItemVariableEntry(PrototypeValue Value, IReadOnlyList<(Guid RepeaterId, string Key)> Path);
     private sealed record Snapshot(PreviewSelection Selection, IReadOnlyDictionary<PreviewControlAddress, PreviewDemoValue?> Values, IReadOnlyList<PreviewOverlayInstance> OverlayInstances)
     {
         public IReadOnlyList<PreviewBehaviorActionTrace> ActionTrace { get; init; } = [];
         public IReadOnlyDictionary<Guid, PrototypeValue> Variables { get; init; } =
             new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PrototypeValue>(new Dictionary<Guid, PrototypeValue>());
+        public IReadOnlyDictionary<PreviewControlAddress, IReadOnlyList<(Guid RepeaterId, string Key)>> ItemStatePaths { get; init; } = new Dictionary<PreviewControlAddress, IReadOnlyList<(Guid RepeaterId, string Key)>>();
+        public IReadOnlyDictionary<ItemVariableAddress, ItemVariableEntry> ItemVariables { get; init; } = new Dictionary<ItemVariableAddress, ItemVariableEntry>();
         public IReadOnlyDictionary<PreviewControlAddress, CollectionView> CollectionViews { get; init; } = new Dictionary<PreviewControlAddress, CollectionView>();
         public IReadOnlyDictionary<PreviewControlAddress, IReadOnlySet<string>> CollectionSelections { get; init; } = new Dictionary<PreviewControlAddress, IReadOnlySet<string>>();
         public IReadOnlyDictionary<PreviewControlAddress, FigVam.Domain.Layout.PreviewScrollOffset> ScrollOffsets { get; init; } =
@@ -426,10 +440,96 @@ public sealed class PreviewSession
             !ReferenceEquals(stamp.Views, current.CollectionViews) || liveFilters && !ReferenceEquals(stamp.Variables, current.Variables) ||
             HasCollectionViewOverrides && !stamp.Surfaces.SequenceEqual(ProjectionStamp().Surfaces);
     }
-    public PreviewSession WithCollectionProjection(PreviewDefinition replacement) =>
-        new(replacement with { CollectionStamp = ProjectionStamp(), PreviewToday = definition.PreviewToday,
+    private static IReadOnlyList<(Guid RepeaterId, string Key)> ItemPath(RepeaterItemContext item)
+    {
+        var path = new Stack<(Guid, string)>();
+        for (var context = item; context is not null; context = context.Parent)
+            path.Push((context.RepeaterId, context.Key));
+        return path.ToArray();
+    }
+    private static bool RetainsRecord(PreviewDefinition replacement, Guid surfaceId, IReadOnlyList<(Guid RepeaterId, string Key)> path)
+    {
+        var first = true;
+        foreach (var (repeater, key) in path)
+        {
+            var info = replacement.CollectionContexts.GetValueOrDefault(new(surfaceId, repeater)) ??
+                (!replacement.SurfaceMembers.ContainsKey(surfaceId) ? replacement.CollectionContexts.GetValueOrDefault(new(Guid.Empty, repeater)) : null);
+            // A missing root means the authored collection is gone. A filtered or paged
+            // parent can hide a nested collection without deleting any of its records.
+            if (first && info is null) return false;
+            first = false;
+            if (info is not null && info.Diagnostic is null && !info.SourceKeys.Contains(key, StringComparer.Ordinal)) return false;
+        }
+        return true;
+    }
+    private static PreviewControlAddress? SplitAddress(string key)
+    {
+        var parts = key.Split(':');
+        if (parts.Length is not (4 or 5) || !Guid.TryParse(parts[^1], out var node)) return null;
+        return new(parts.Length == 5 && Guid.TryParse(parts[3], out var surface) ? surface : Guid.Empty, node);
+    }
+
+    private Snapshot TrackItemPaths(Snapshot snapshot)
+    {
+        var addresses = snapshot.Values.Keys.Concat(snapshot.DisclosureStates.Keys).Concat(snapshot.ScrollOffsets.Keys)
+            .Concat(snapshot.CollectionViews.Keys).Concat(snapshot.CollectionSelections.Keys)
+            .Concat(snapshot.SplitRatios.Keys.Select(SplitAddress).OfType<PreviewControlAddress>()).Distinct();
+        var paths = new Dictionary<PreviewControlAddress, IReadOnlyList<(Guid RepeaterId, string Key)>>();
+        foreach (var address in addresses)
+            if (SurfaceItems(address.SurfaceId).TryGetValue(address.NodeId, out var item))
+                paths[address] = ItemPath(item);
+            else if (snapshot.ItemStatePaths.TryGetValue(address, out var retained))
+                paths[address] = retained;
+        return snapshot with { ItemStatePaths = paths };
+    }
+
+    private Snapshot PruneRecords(Snapshot snapshot, PreviewDefinition replacement)
+    {
+        snapshot = TrackItemPaths(snapshot);
+        var removed = snapshot.ItemStatePaths.Where(p => !RetainsRecord(replacement, p.Key.SurfaceId, p.Value))
+            .Select(p => p.Key).ToHashSet();
+        IReadOnlyDictionary<PreviewControlAddress, T> Keep<T>(IReadOnlyDictionary<PreviewControlAddress, T> source) =>
+            removed.Count == 0 ? source : source.Where(p => !removed.Contains(p.Key)).ToDictionary();
+        var selections = new Dictionary<PreviewControlAddress, IReadOnlySet<string>>();
+        foreach (var (address, keys) in Keep(snapshot.CollectionSelections))
+        {
+            var info = replacement.CollectionContexts.GetValueOrDefault(address) ??
+                (!replacement.SurfaceMembers.ContainsKey(address.SurfaceId) ? replacement.CollectionContexts.GetValueOrDefault(new(Guid.Empty, address.NodeId)) : null);
+            if (info is null || info.Diagnostic is not null)
+            {
+                selections[address] = keys;
+                continue;
+            }
+            if (info.SelectionMode == CollectionSelectionMode.None) continue;
+            var retained = info.SourceKeys.Where(keys.Contains);
+            if (info.SelectionMode == CollectionSelectionMode.Single) retained = retained.Take(1);
+            var set = retained.ToHashSet(StringComparer.Ordinal);
+            if (set.Count > 0) selections[address] = set;
+        }
+        var variableIds = replacement.Variables.Where(v => v.Scope == PrototypeVariableScope.Item).Select(v => v.Id).ToHashSet();
+        return snapshot with
+        {
+            ItemStatePaths = Keep(snapshot.ItemStatePaths),
+            Values = Keep(snapshot.Values),
+            DisclosureStates = Keep(snapshot.DisclosureStates),
+            ScrollOffsets = Keep(snapshot.ScrollOffsets),
+            CollectionViews = Keep(snapshot.CollectionViews),
+            CollectionSelections = selections,
+            SplitRatios = removed.Count == 0 ? snapshot.SplitRatios : snapshot.SplitRatios.Where(p =>
+                SplitAddress(p.Key) is not { } address || !removed.Contains(address)).ToDictionary(),
+            ItemVariables = snapshot.ItemVariables.Where(p => variableIds.Contains(p.Key.VariableId) &&
+                RetainsRecord(replacement, p.Key.SurfaceId, p.Value.Path)).ToDictionary()
+        };
+    }
+
+    public PreviewSession WithCollectionProjection(PreviewDefinition replacement)
+    {
+        var next = PruneRecords(current, replacement);
+        return new(replacement with { CollectionStamp = ProjectionStamp() with { Views = next.CollectionViews },
+            PreviewToday = definition.PreviewToday,
             SensitiveTextInputs = definition.SensitiveTextInputs.Concat(replacement.SensitiveTextInputs).ToHashSet() },
-            initial, current, history, runtimeSurfaceId);
+            initial, next, history, runtimeSurfaceId);
+    }
     public CollectionView? ResolveCollectionView(Guid surfaceId, Guid repeaterId, CollectionView? authored) =>
         current.CollectionViews.GetValueOrDefault(new(surfaceId, repeaterId)) ?? authored;
     public PreviewSession WithCollectionView(Guid repeaterId, CollectionView? view)
@@ -505,6 +605,8 @@ public sealed class PreviewSession
     }
 
     public long RuntimeControlStateBytes() =>
+        current.ItemStatePaths.Sum(p => 64L + p.Value.Sum(part => 32L + 2L * part.Key.Length)) +
+        current.ItemVariables.Sum(p => 112L + 2L * p.Key.ItemKey.Length + 2L * (p.Value.Value.String?.Length ?? 0) + p.Value.Path.Sum(part => 32L + 2L * part.Key.Length)) +
         current.CollectionViews.Sum(p => 64L + System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(p.Value).Length) +
         current.CollectionSelections.Sum(p => 64L + p.Value.Sum(k => 32L + 2L * k.Length)) +
         current.ScrollOffsets.Count * 64L + current.Variables.Sum(p => 64L + 2L * (p.Value.String?.Length ?? 0)) +
@@ -526,6 +628,21 @@ public sealed class PreviewSession
     public bool HasBehaviorBindings => definition.BoundValues.Count > 0 || definition.HasBehaviorBindings;
     public IReadOnlyDictionary<Guid, PrototypeValue> InitialVariableValues() => initial.Variables;
 
+    public IReadOnlyDictionary<Guid, PrototypeValue> CollectionVariableValues(Guid surfaceId, Guid repeaterId, string itemKey)
+    {
+        if (CollectionInfo(surfaceId, repeaterId)?.VisibleKeys.Contains(itemKey, StringComparer.Ordinal) != true)
+            return new Dictionary<Guid, PrototypeValue>();
+        return definition.Variables.Where(v => v.Scope == PrototypeVariableScope.Item).ToDictionary(v => v.Id,
+            v => current.ItemVariables.GetValueOrDefault(new(surfaceId, repeaterId, itemKey, v.Id))?.Value ?? v.InitialValue);
+    }
+    public IReadOnlyList<Guid> ChangedVariableIdsFrom(PreviewSession before)
+    {
+        var globals = current.Variables.Keys.Concat(before.current.Variables.Keys).Distinct().Where(id =>
+            current.Variables.GetValueOrDefault(id) != before.current.Variables.GetValueOrDefault(id));
+        var locals = current.ItemVariables.Keys.Concat(before.current.ItemVariables.Keys).Distinct().Where(key =>
+            current.ItemVariables.GetValueOrDefault(key)?.Value != before.current.ItemVariables.GetValueOrDefault(key)?.Value).Select(key => key.VariableId);
+        return globals.Concat(locals).Distinct().ToArray();
+    }
     private PrototypeVariable Variable(Guid id) => definition.Variables.FirstOrDefault(v => v.Id == id)
         ?? throw new BehaviorEvaluationException("BEHAVIOR_VARIABLE_NOT_FOUND", "Variable does not exist.");
 
@@ -565,10 +682,20 @@ public sealed class PreviewSession
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PreviewDefinition, BehaviorEvaluationCache> bindingCaches = new();
 
+    private PrototypeValue ReadVariable(Snapshot state, Guid id, Guid? owner, Guid? origin)
+    {
+        var variable = Variable(id);
+        if (variable.Scope == PrototypeVariableScope.Global) return state.Variables.GetValueOrDefault(id) ?? variable.InitialValue;
+        var surface = owner ?? runtimeSurfaceId ?? Guid.Empty;
+        var item = origin is Guid node ? SurfaceItems(surface).GetValueOrDefault(node) : null;
+        _ = variable.TypeForContext(item is not null);
+        return state.ItemVariables.GetValueOrDefault(new(surface, item!.RepeaterId, item.Key, id))?.Value ?? variable.InitialValue;
+    }
+
     private BehaviorValueContext EvaluationContext(Snapshot state, Guid? owner, PrototypeValue? eventValue,
         Guid? originNodeId = null, HashSet<PreviewControlAddress>? evaluating = null)
         => new(
-            id => state.Variables.TryGetValue(id, out var value) ? value : Variable(id).InitialValue,
+            id => ReadVariable(state, id, owner, originNodeId),
             id => ControlValue(state, originNodeId is Guid origin &&
                 definition.ControlReferenceScopes.TryGetValue(origin, out var scope) ? scope.GetValueOrDefault(id, id) : id,
                 owner, evaluating),
@@ -611,9 +738,21 @@ public sealed class PreviewSession
         PrototypeBehavior.EventHasValue(@event) && definition.ValueKinds.ContainsKey(nodeId) && !definition.SensitiveTextInputs.Contains(nodeId)
             ? ControlValue(state, nodeId, owner) : null;
 
-    private Snapshot AssignVariable(Snapshot state, Guid id, PrototypeValue value)
+    private Snapshot AssignVariable(Snapshot state, Guid id, PrototypeValue value, Guid? owner, Guid origin)
     {
-        var validated = Variable(id).ValidateValue(value);
+        var variable = Variable(id);
+        var validated = variable.ValidateValue(value);
+        if (variable.Scope == PrototypeVariableScope.Item)
+        {
+            var surface = owner ?? runtimeSurfaceId ?? Guid.Empty;
+            var item = SurfaceItems(surface).GetValueOrDefault(origin);
+            _ = variable.TypeForContext(item is not null);
+            var key = new ItemVariableAddress(surface, item!.RepeaterId, item.Key, id);
+            var locals = new Dictionary<ItemVariableAddress, ItemVariableEntry>(state.ItemVariables);
+            if (validated == variable.InitialValue) locals.Remove(key);
+            else locals[key] = new(validated, ItemPath(item));
+            return state with { ItemVariables = locals };
+        }
         var values = new Dictionary<Guid, PrototypeValue>(state.Variables) { [id] = validated };
         return state with { Variables = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PrototypeValue>(values) };
     }
@@ -767,7 +906,9 @@ public sealed class PreviewSession
         new(replacement.definition with
         {
             SensitiveTextInputs = definition.SensitiveTextInputs.Concat(replacement.definition.SensitiveTextInputs).ToHashSet()
-        }, initial, current, history, runtimeSurfaceId);
+        }, PruneRecords(initial, replacement.definition), PruneRecords(current, replacement.definition),
+            history.Select(snapshot => snapshot.Selection.DatasetId == current.Selection.DatasetId
+                ? PruneRecords(snapshot, replacement.definition) : TrackItemPaths(snapshot)).ToArray(), runtimeSurfaceId);
 
     private static string SplitPrefix(Guid screen, Guid? variant, Guid surfaceId) =>
         $"split:{screen:D}:{(variant?.ToString("D") ?? "base")}:" + (surfaceId == Guid.Empty ? "" : $"{surfaceId:D}:");
@@ -842,7 +983,7 @@ public sealed class PreviewSession
         var start = new Snapshot(copy.InitialSelection, EmptyValues(), Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()))
         {
             Variables = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PrototypeValue>(
-                copy.Variables.ToDictionary(v => v.Id, v => v.InitialValue))
+                copy.Variables.Where(v => v.Scope == PrototypeVariableScope.Global).ToDictionary(v => v.Id, v => v.InitialValue))
         };
         copy = copy with { CollectionStamp = new(start.Selection.DatasetId, start.Selection.Theme, start.CollectionViews, start.Variables, []) };
         return new(copy, start, start, []);
@@ -868,6 +1009,8 @@ public sealed class PreviewSession
             Selection = selection,
             OverlayInstances = changedScreen ? Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()) : current.OverlayInstances,
             Values = changedScreen ? BaseValues(current.Values) : current.Values,
+            ItemStatePaths = changedScreen ? current.ItemStatePaths.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary() : current.ItemStatePaths,
+            ItemVariables = changedScreen ? current.ItemVariables.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary() : current.ItemVariables,
             CollectionViews = changedScreen ? current.CollectionViews.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary() : current.CollectionViews,
             CollectionSelections = changedScreen ? current.CollectionSelections.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary() : current.CollectionSelections,
             ScrollOffsets = changedScreen ? current.ScrollOffsets.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary() : current.ScrollOffsets,
@@ -1094,8 +1237,8 @@ public sealed class PreviewSession
                 });
                 state = action switch
                 {
-                    SetVariable set => AssignVariable(state, set.VariableId, Evaluate(state, set.Expression, ownerId, eventValue, triggerNodeId)),
-                    ResetVariable reset => AssignVariable(state, reset.VariableId, Variable(reset.VariableId).InitialValue),
+                    SetVariable set => AssignVariable(state, set.VariableId, Evaluate(state, set.Expression, ownerId, eventValue, triggerNodeId), ownerId, triggerNodeId),
+                    ResetVariable reset => AssignVariable(state, reset.VariableId, Variable(reset.VariableId).InitialValue, ownerId, triggerNodeId),
                     _ => Apply(state, action, triggerNodeId, ownerId, pointX, pointY)
                 };
             }
@@ -1110,6 +1253,8 @@ public sealed class PreviewSession
             Selection = state.Selection with { ScreenId = a.ScreenId, VariantId = a.ScreenId == state.Selection.ScreenId ? state.Selection.VariantId : null },
             OverlayInstances = Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()),
             Values = BaseValues(state.Values),
+            ItemStatePaths = state.ItemStatePaths.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary(),
+            ItemVariables = state.ItemVariables.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary(),
             CollectionViews = state.CollectionViews.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary(),
             CollectionSelections = state.CollectionSelections.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary(),
             ScrollOffsets = state.ScrollOffsets.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary(),
@@ -1162,6 +1307,8 @@ public sealed class PreviewSession
         {
             OverlayInstances = Array.AsReadOnly(state.OverlayInstances.Where(o => !removed.Contains(o.Id)).ToArray()),
             Values = state.Values.Where(p => !removed.Contains(p.Key.SurfaceId)).ToDictionary(p => p.Key, p => p.Value),
+            ItemStatePaths = state.ItemStatePaths.Where(p => !removed.Contains(p.Key.SurfaceId)).ToDictionary(),
+            ItemVariables = state.ItemVariables.Where(p => !removed.Contains(p.Key.SurfaceId)).ToDictionary(),
             CollectionViews = state.CollectionViews.Where(p => !removed.Contains(p.Key.SurfaceId)).ToDictionary(),
             CollectionSelections = state.CollectionSelections.Where(p => !removed.Contains(p.Key.SurfaceId)).ToDictionary(),
             ScrollOffsets = state.ScrollOffsets.Where(p => !removed.Contains(p.Key.SurfaceId)).ToDictionary(),

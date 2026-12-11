@@ -161,8 +161,7 @@ public sealed class PreviewSessionStore : IDisposable
                         {
                             BehaviorTrace = next.Scenarios.Count > 0 && !ReferenceEquals(beforeSession.ActionTrace, next.Session.ActionTrace)
                                 ? next.Session.ActionTrace : [],
-                            ChangedVariableIds = next.Session.VariableValues.Where(p => !beforeSession.VariableValues.TryGetValue(p.Key, out var value) || value != p.Value)
-                                .Select(p => p.Key).ToArray()
+                            ChangedVariableIds = next.Session.ChangedVariableIdsFrom(beforeSession)
                         });
                     }
                     catch (InvalidOperationException error)
