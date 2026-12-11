@@ -55,6 +55,7 @@ public sealed class McpTunnelProtocolTests
         async Task Denied(McpClient client)
         {
             Assert.Equal("MCP_TUNNEL_ACCESS_REQUIRED", (await Call(client, "get_document", error: true)).GetProperty("code").GetString());
+            Assert.Equal("MCP_TUNNEL_ACCESS_REQUIRED", (await Call(client, "get_server_info", error: true)).GetProperty("code").GetString());
             Assert.Equal("MCP_TUNNEL_ACCESS_REQUIRED", (await Call(client, "create_page", error: true)).GetProperty("code").GetString());
         }
 
@@ -88,6 +89,7 @@ public sealed class McpTunnelProtocolTests
             Assert.Contains(discoveredTools, t => t.Name == "set_screen_variant_properties");
             Assert.Contains(discoveredTools, t => t.Name == "remove_screen_variant_override");
             Assert.Contains(discoveredTools, t => t.Name == "get_document");
+            Assert.Contains(discoveredTools, t => t.Name == "get_server_info");
             Assert.Contains(discoveredTools, t => t.Name == "create_page");
             Assert.Contains(discoveredTools, t => t.Name == "list_guides");
             var uploadTypes = discoveredTools.Single(t => t.Name == "upload_asset").JsonSchema
@@ -112,6 +114,8 @@ public sealed class McpTunnelProtocolTests
             (await bob.DeleteAsync(TunnelFor(a))).EnsureSuccessStatusCode();
             (await alice.DeleteAsync(TunnelFor(b))).EnsureSuccessStatusCode();
             Assert.Equal(a, (await Call(mcp, "get_document")).GetProperty("documentId").GetGuid());
+            var serverInfo = await Call(mcp, "get_server_info");
+            Assert.NotEqual(Guid.Empty, serverInfo.GetProperty("buildId").GetGuid());
             var advertisedTypes = (await Call(mcp, "list_assets")).GetProperty("supportedContentTypes").EnumerateArray()
                 .Select(t => t.GetString()!).Order(StringComparer.Ordinal).ToArray();
             Assert.Equal(uploadTypes, advertisedTypes);
@@ -125,6 +129,7 @@ public sealed class McpTunnelProtocolTests
             var directToken = (await directGrant.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
             await using var direct = await Connect(server, "Authorization", "Bearer " + directToken);
             Assert.Equal(b, (await Call(direct, "get_document")).GetProperty("documentId").GetGuid());
+            Assert.Equal(serverInfo.GetRawText(), (await Call(direct, "get_server_info")).GetRawText());
             var pageB = (await Call(direct, "create_page")).GetProperty("pageId").GetGuid();
             await Call(mcp, "create_screen", new { pageId = pageB, width = 800, height = 600 }, error: true);
             (await alice.DeleteAsync(TunnelFor(a))).EnsureSuccessStatusCode();

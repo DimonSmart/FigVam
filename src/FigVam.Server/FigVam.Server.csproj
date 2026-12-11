@@ -60,4 +60,12 @@
     </ItemGroup>
   </Target>
 
+  <Target Name="AddFigVamBuildIdentity" BeforeTargets="GetAssemblyAttributes"
+          DependsOnTargets="InitializeSourceControlInformation">
+    <ItemGroup>
+      <AssemblyMetadata Include="FigVamGitCommit" Value="$(SourceRevisionId)" Condition="'$(SourceRevisionId)' != ''" />
+      <AssemblyMetadata Include="FigVamBuildTimestamp" Value="$(FigVamBuildTimestamp)" Condition="'$(FigVamBuildTimestamp)' != ''" />
+    </ItemGroup>
+  </Target>
+
 </Project>
