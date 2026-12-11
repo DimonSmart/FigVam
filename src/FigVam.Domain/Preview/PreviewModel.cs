@@ -396,6 +396,8 @@ public sealed class PreviewSession
     public IReadOnlyDictionary<Guid, string?> PublicValuesForSurface(Guid surfaceId) => ForSurface(surfaceId).PublicValues;
 
     public IReadOnlyDictionary<Guid, PrototypeValue> VariableValues => current.Variables;
+    public IReadOnlyDictionary<Guid, PrototypeValue> InitialVariables => initial.Variables;
+    public IReadOnlyList<PrototypeVariable> VariableDefinitions => definition.Variables;
     [System.Text.Json.Serialization.JsonIgnore]
     public bool HasBehaviorBindings => definition.BoundValues.Count > 0 || definition.HasBehaviorBindings;
     public IReadOnlyDictionary<Guid, PrototypeValue> InitialVariableValues() => initial.Variables;

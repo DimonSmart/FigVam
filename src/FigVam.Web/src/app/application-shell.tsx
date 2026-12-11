@@ -132,6 +132,13 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
             </div>
           </header>
           <RenderFeedback model={shell.previewChrome.preview} mode="preview" retry={shell.retryRender}/>
+          <details className="preview-behavior-inspector" id="preview-state-inspector">
+            <summary>Preview State Inspector</summary>
+            {preview.behavior?.length?<table><thead><tr><th>Variable</th><th>Initial</th><th>Current</th></tr></thead><tbody>
+              {preview.behavior.map(v=><tr key={v.id}><td>{v.name}</td><td>{v.initial}</td><td><strong style={{fontWeight:v.changed?600:400}}>{v.current}</strong></td></tr>)}
+            </tbody></table>:<p>No prototype variables</p>}
+            {preview.lastAction&&<small>Last event: {preview.lastAction}</small>}
+          </details>
           <div id="preview-viewport" role="region" aria-label="Экран Preview"/>
         </section>
       </div>

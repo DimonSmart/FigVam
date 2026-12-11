@@ -1,3 +1,5 @@
+import { BehaviorInspector } from './behavior-inspector';
+import { describeExpression } from './behavior-expression-editor';
 import { toApiScenario, readScenario } from './scenario-codec';
 import { prepareDocumentCommand, type DocumentCommandOperation } from '../../api/document-commands';
 import { useLayoutEffect,useRef,type ComponentType } from 'react';
@@ -79,7 +81,7 @@ function ScenarioList({items,c,catalog,collapsedGroups,blocked,name,sourceName,d
 
   return <>{items.map(item=>Array.isArray(item)?renderGroup(item[0],item[1],c):renderScenario(item,c))}</>;
 }
-interface PanelProps {title:string;context:string;count:number|null;status:string;error:string;createHidden:boolean;blocked:boolean;commandStatus:string;commandError:string;retryHidden:boolean;retryTitle:string;pagination:boolean;pageNumber:string;previousDisabled:boolean;nextDisabled:boolean;List:ComponentType;Form:ComponentType;Dialog:ComponentType;load():void;create(opener:HTMLElement):void;retry():void;previous():void;next():void}
+interface PanelProps {title:string;context:string;count:number|null;status:string;error:string;createHidden:boolean;blocked:boolean;commandStatus:string;commandError:string;retryHidden:boolean;retryTitle:string;pagination:boolean;pageNumber:string;previousDisabled:boolean;nextDisabled:boolean;List:ComponentType;Form:ComponentType;Dialog:ComponentType;Behavior:ComponentType;load():void;create(opener:HTMLElement):void;retry():void;previous():void;next():void}
 function ScenarioPanel(p:PanelProps){return (              <section aria-labelledby="scenarios-title">
                 <div className="scenarios-heading">
                   <h2 id="scenarios-title">{p.title}</h2>
@@ -95,6 +97,7 @@ function ScenarioPanel(p:PanelProps){return (              <section aria-labelle
                 <Button id="scenario-command-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{p.retryTitle}</Button>
                 <ul id="scenarios-list" aria-label="Взаимодействия"><p.List/></ul>
                 <p.Form/>
+                <p.Behavior/>
                 <div id="scenarios-pagination" role="group" aria-label="Страницы взаимодействий" hidden={!p.pagination}>
                   <Button id="scenarios-previous" type="button" aria-label="Предыдущие сценарии" title="Предыдущая страница" disabled={p.previousDisabled} onClick={p.previous}><ChevronLeft size={14} strokeWidth={1.8} aria-hidden="true"/></Button>
                   <span id="scenarios-number" aria-live="polite">{p.pageNumber}</span>
@@ -110,7 +113,7 @@ function LeaveDialog(p:LeaveProps){const ref=useRef<HTMLDialogElement>(null);use
                   <Button type="button" id="scenario-leave-discard" onClick={p.discard}>{"Отбросить изменения"}</Button>
                   <Button type="button" id="scenario-leave-stay" onClick={p.stay}>{"Продолжить редактирование"}</Button>
                 </dialog>);}
-export function createScenarioModels(){return {list:createViewModel(ScenarioList),actions:createInteractionModel(),panel:createViewModel(ScenarioPanel),dialog:createViewModel(LeaveDialog)};}
+export function createScenarioModels(){return {list:createViewModel(ScenarioList),actions:createInteractionModel(),panel:createViewModel(ScenarioPanel),behavior:createViewModel(BehaviorInspector),dialog:createViewModel(LeaveDialog)};}
 
 export function createScenarios({
   models, element, request, pageSize, workspace, findLayer, setInteractiveNodes, selectSource,
@@ -146,6 +149,9 @@ export function createScenarios({
       case 'navigate': case 'openOverlay': return label + ' · ' + name('screens', action.screenId);
       case 'showVariant': return label + ' · ' + (action.variantId === null ? 'Базовое состояние' : name('variants', action.variantId));
       case 'selectDataset': return label + ' · ' + (action.datasetId === null ? 'Без датасета' : name('datasets', action.datasetId));
+      case 'setVariable': return label+' · '+name('variables',action.variableId)+' = '+(action.expression?describeExpression(action.expression,catalog):'?');
+      case 'resetVariable':return label+' · '+name('variables',action.variableId);
+      case 'if':return 'If '+(action.condition?describeExpression(action.condition,catalog):'?')+' · Then '+(action.thenActions?.length??0)+' / Else '+(action.elseActions?.length??0);
       case 'setDemoValue': return label + ' · ' + name('nodes', action.nodeId) + ' · ' + (action.value === null ? 'null' : action.value === '' ? 'Пустая строка' : 'Значение задано');
       default: return label;
     }
@@ -176,9 +182,14 @@ export function createScenarios({
       error:loadState==='error'?'Не удалось загрузить взаимодействия. Повторите запрос.':'',createHidden:!c.editable||!c.node||loadState!=='ready'||!!editor.draft,blocked:opPending(),
       commandStatus:op?.state==='pending'?'Сохранение изменений…':notice,commandError:op?.state==='sync'?'Команда подтверждена. Повторите обновление.':op?.state==='uncertain'?'Результат команды неизвестен. Повторите ту же команду.':errorNotice,
       retryHidden:!c.editable||!retryable(op),retryTitle:op?.kind==='delete'?'Повторить удаление сценария':'Повторить сохранение взаимодействия',
-      pagination:false,pageNumber:'',previousDisabled:true,nextDisabled:true,List:models.list.Component,Form:models.actions.form.Component,Dialog:models.dialog.Component,
+      pagination:false,pageNumber:'',previousDisabled:true,nextDisabled:true,List:models.list.Component,Form:models.actions.form.Component,Dialog:models.dialog.Component,Behavior:models.behavior.Component,
       load:()=>{void load();},create:createDraft,retry:retryCommand,previous:()=>{offset=Math.max(0,offset-pageSize);render();},next:()=>{offset+=pageSize;render();}};
     publishDialog();
+    if(catalog&&c.doc&&c.screen&&c.revision!==null&&prototypeVisible()&&loadState==='ready')
+      models.behavior.publish({documentId:c.doc,screenId:c.screen,nodeId:c.node,revision:c.revision,editable:c.editable&&!opPending()&&!editor.draft,
+        catalog,request,isCurrent:()=>sameScreen(c)&&workspace.revision===c.revision&&workspace.layerSelection?.id===(c.node??undefined),
+        synchronize:async(revision,active)=>{await reloadPages(revision,active);}});
+    else models.behavior.clear();
     if(loadState!=='ready'){models.list.clear();models.panel.publish(base);editor.refreshControls();return;}
     const visible = c.node ? (scenarios??[]).filter(s=>s.nodeId===c.node) : scenarios??[];
     const groups = new Map<string,ScenarioDraft[]>();

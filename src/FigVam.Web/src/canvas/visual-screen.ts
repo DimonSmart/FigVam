@@ -867,7 +867,15 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }
     playback=nextPlayback;
     reconcileVisualStates(result);
-    chrome.patch({canGoBack:playback.canGoBack});
+    const sessionState=requiredRecord(result.preview.session);
+    const values=requiredRecord(sessionState.variableValues??{});
+    const definitions=Array.isArray(sessionState.variableDefinitions)?sessionState.variableDefinitions:[];
+    const initials=requiredRecord(sessionState.initialVariables??{});
+    const format=(value:unknown)=>{const v=requiredRecord(value??{});return v.boolean!=null?String(v.boolean):v.string!=null?JSON.stringify(v.string):v.number!=null?String(v.number):'null';};
+    const names=new Map(definitions.map(raw=>{const v=requiredRecord(raw);return [text(v.id),text(v.name)];}));
+    chrome.patch({canGoBack:playback.canGoBack,behavior:Object.entries(values).map(([id,value])=>({
+      id,name:names.get(id)??id,initial:format(initials[id]),current:format(value),changed:format(initials[id])!==format(value)})),
+      lastAction:interaction?interaction.event:undefined});
     renderActive();
   }
 
