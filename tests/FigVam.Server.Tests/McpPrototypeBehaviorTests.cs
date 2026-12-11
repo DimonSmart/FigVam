@@ -1,0 +1,101 @@
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+
+namespace FigVam.Server.Tests;
+
+[Collection(ProcessTestCollection.Name)]
+public sealed class McpPrototypeBehaviorTests
+{
+    [Fact]
+    public async Task DiscoveryAndBatchAuthoringUseTheSameTypedContractsAndPreserveRevision()
+    {
+        using var key = RSA.Create(2048);
+        var config = ServerTestIdentity.Production(key);
+        config["Storage__Directory"] = Path.Combine(Path.GetTempPath(), "figvam-behavior-" + Guid.NewGuid().ToString("N"));
+        config["RateLimiting__McpPermitLimit"] = "300";
+        await using var server = new ServerProcess(config);
+        await server.WaitUntilReadyAsync();
+        using var user = server.CreateClient();
+        user.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key, subject: "owner"));
+        var documentId = Guid.NewGuid();
+        (await user.PostAsJsonAsync("/api/v1/documents", new { documentId, name = "MCP behavior" })).EnsureSuccessStatusCode();
+        using var grant = await user.PostAsync($"/api/v1/documents/{documentId}/mcp-access", null);
+        grant.EnsureSuccessStatusCode();
+        var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
+        await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
+        {
+            Endpoint = new Uri(access.GetProperty("endpoint").GetString()!),
+            TransportMode = HttpTransportMode.StreamableHttp,
+            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + access.GetProperty("token").GetString() }
+        }));
+        async Task<JsonElement> Call(string name, object? args = null, bool rejected = false)
+        {
+            var values = JsonSerializer.SerializeToElement(args ?? new { }).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
+            var result = await mcp.CallToolAsync(name, values);
+            Assert.True((result.IsError == true) == rejected, name + ": " + result.StructuredContent?.GetRawText());
+            return result.StructuredContent!.Value;
+        }
+        async Task<long> Revision() => (await Call("get_document")).GetProperty("revision").GetInt64();
+        static object Op(string id, string command, object arguments) => new { id, command, arguments };
+        var discovery = await Call("get_behavior_schema");
+        Assert.True(discovery.TryGetProperty("expressionSchema", out _));
+        Assert.True(discovery.TryGetProperty("actionSchema", out _));
+        foreach (var command in new[] { "create_variable", "update_variable", "delete_variable", "set_property_binding", "remove_property_binding" })
+        {
+            var schema = await Call("get_command_schema", new { command });
+            Assert.True(schema.GetProperty("supportsBatch").GetBoolean());
+            Assert.True(schema.GetProperty("supportsStandalone").GetBoolean());
+        }
+        var pageId = (await Call("create_page", new { name = "Behavior" })).GetProperty("pageId").GetGuid();
+        var screenId = (await Call("create_screen", new { pageId, name = "Counter", width = 400, height = 300 })).GetProperty("screenId").GetGuid();
+        var button = (await Call("create_node", new { parentId = screenId, kind = "Button", properties = new { text = "Increment" } })).GetProperty("nodeId").GetGuid();
+        var label = (await Call("create_node", new { parentId = screenId, kind = "Text", properties = new { text = "0", y = 60 } })).GetProperty("nodeId").GetGuid();
+        var variableId = Guid.NewGuid();
+        object Variable(string name) => new { id = variableId, name, type = "Number", initialValue = new { type = "Number", number = 0 } };
+        var reference = new { type = "variable", variableId };
+        var expression = new { type = "unary", operation = "FormatNumber", operand = reference };
+        var initial = await Revision();
+        var created = await Call("execute_batch", new { expectedRevision = initial, operations = new[]
+        {
+            Op("variable", "create_variable", new { variable = Variable("counter") }),
+            Op("binding", "set_property_binding", new { nodeId = label, property = "text", expression }),
+            Op("scenario", "create_scenario", new { screenId, nodeId = button, @event = "Click", actions = new[]
+            {
+                new { type = "setVariable", variableId, expression = new { type = "binary", operation = "Add", left = reference,
+                    right = new { type = "literal", value = new { type = "Number", number = 1 } } } }
+            } })
+        } });
+        var revision = created.GetProperty("revision").GetInt64();
+        Assert.Equal(initial + 1, revision);
+        var scenarioId = created.GetProperty("results")[2].GetProperty("scenarioId").GetGuid();
+        Assert.True((await Call("get_variable_usages", new { variableId })).GetProperty("total").GetInt32() >= 2);
+        Assert.True((await Call("get_property_binding", new { nodeId = label })).GetProperty("bindings").TryGetProperty("text", out _));
+        var result = await Call("simulate_preview", new { screenId, revision, effectiveNodeIds = new[] { label }, includeBehaviorTrace = true,
+            events = new[] { new { nodeId = button, @event = "Click" } } });
+        Assert.Equal("Completed", result.GetProperty("simulationStatus").GetString());
+        Assert.Equal(1d, result.GetProperty("variables").GetProperty(variableId.ToString()).GetProperty("number").GetDouble());
+        Assert.Equal("1", result.GetProperty("effectiveProperties")[0].GetProperty("properties").GetProperty("text").GetProperty("value").GetString());
+        Assert.Equal(revision, await Revision());
+        var rejected = await Call("execute_batch", new { expectedRevision = revision, operations = new[]
+        {
+            Op("rename", "update_variable", new { variable = Variable("renamed") }),
+            Op("delete", "delete_variable", new { variableId })
+        } }, rejected: true);
+        Assert.Equal("BEHAVIOR_VARIABLE_IN_USE", rejected.GetProperty("code").GetString());
+        Assert.True(rejected.GetProperty("rolledBack").GetBoolean());
+        Assert.Equal(revision, await Revision());
+        Assert.Equal("counter", (await Call("get_variable", new { variableId })).GetProperty("variable").GetProperty("name").GetString());
+        await Call("execute_batch", new { expectedRevision = revision, operations = new[]
+        {
+            Op("rename", "update_variable", new { variable = Variable("renamed") }),
+            Op("binding", "remove_property_binding", new { nodeId = label, property = "text" }),
+            Op("scenario", "delete_scenario", new { scenarioId }),
+            Op("delete", "delete_variable", new { variableId })
+        } });
+        Assert.Empty((await Call("list_variables")).GetProperty("items").EnumerateArray());
+        Assert.Equal("counter", (await Call("get_variable", new { variableId, revision })).GetProperty("variable").GetProperty("name").GetString());
+    }
+}

@@ -77,7 +77,7 @@ public class PrototypeBehaviorSessionTests
         var open = Guid.NewGuid(); var close = Guid.NewGuid(); var input = Guid.NewGuid();
         var definition = new PreviewDefinition([new(main, [open]), new(overlay, [close, input])], [], [],
             [new(Guid.NewGuid(), main, open, PreviewEvent.Click,
-                [new OpenOverlay(overlay, new OverlayConfiguration { Modal = false })]),
+                [new OpenOverlay(overlay) { Configuration = new OverlayConfiguration { Modal = false } }]),
              new(Guid.NewGuid(), overlay, close, PreviewEvent.Click, [new CloseOverlay()])],
             new(main, null, null, TokenTheme.Light, new(800, 600)))
             { ValueKinds = new Dictionary<Guid, PreviewValueKind> { [input] = PreviewValueKind.String } };
@@ -101,6 +101,29 @@ public class PrototypeBehaviorSessionTests
         Assert.Equal(PrototypeValue.From(3d), PrototypeBehavior.ReadDataset("{\"items\":[1,2,3]}", binding));
         Assert.Throws<BehaviorEvaluationException>(() => PrototypeBehavior.ReadDataset("{}", binding));
     }
+    [Fact]
+    public void RepeatedVariableChangesDoNotReevaluateIndependentDatasetExpressions()
+    {
+        const int bindingCount = 128;
+        const int interactions = 1000;
+        var variable = Guid.NewGuid(); var dataset = Guid.NewGuid();
+        var keys = Enumerable.Range(0, bindingCount).Select(_ => (Guid.Empty, Guid.NewGuid(), "text")).ToArray();
+        var independent = new BehaviorDatasetReference(dataset, new DataBinding([], DataOperation.Count));
+        var dependent = new BehaviorVariableReference(variable);
+        var cache = new BehaviorEvaluationCache();
+        var counter = 0d; var datasetReads = 0;
+        var context = new BehaviorValueContext(_ => PrototypeValue.From(counter), _ => throw new InvalidOperationException(),
+            (_, _) => { datasetReads++; return PrototypeValue.From(2d); });
+        for (var i = 0; i < interactions; i++)
+        {
+            counter = i;
+            Assert.Equal(PrototypeValue.From(counter), cache.Evaluate(keys[0], dependent, context));
+            foreach (var key in keys.Skip(1))
+                Assert.Equal(PrototypeValue.From(2d), cache.Evaluate(key, independent, context));
+        }
+        Assert.Equal(bindingCount - 1, datasetReads);
+    }
+
     [Fact]
     public void BindingCacheReusesIndependentResultsAndDoesNotReadInactiveBranches()
     {
