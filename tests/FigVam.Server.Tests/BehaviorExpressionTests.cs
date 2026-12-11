@@ -1,0 +1,108 @@
+using FigVam.Domain.Preview;
+using System.Text.Json;
+
+namespace FigVam.Server.Tests;
+
+public class BehaviorExpressionTests
+{
+    private static BehaviorLiteral Lit(double value) => new(PrototypeValue.From(value));
+    private static BehaviorLiteral Lit(string value) => new(PrototypeValue.From(value));
+    private static BehaviorLiteral Lit(bool value) => new(PrototypeValue.From(value));
+    private static BehaviorValueContext Values => new(_ => throw new InvalidOperationException(),
+        _ => throw new InvalidOperationException(), (_, _) => throw new InvalidOperationException());
+    private static BehaviorTypeContext Types => new(_ => throw new InvalidOperationException(),
+        _ => throw new InvalidOperationException(), (_, _) => throw new InvalidOperationException());
+
+    [Theory]
+    [InlineData(BehaviorBinaryOperation.Add, 9)]
+    [InlineData(BehaviorBinaryOperation.Subtract, 5)]
+    [InlineData(BehaviorBinaryOperation.Multiply, 14)]
+    [InlineData(BehaviorBinaryOperation.Divide, 3.5)]
+    public void ArithmeticIsTyped(BehaviorBinaryOperation operation, double expected)
+    {
+        BehaviorExpression expression = new BehaviorBinary(operation, Lit(7d), Lit(2d));
+        Assert.Equal(PrototypeValueType.Number, BehaviorExpressions.Infer(expression, Types));
+        Assert.Equal(PrototypeValue.From(expected), BehaviorExpressions.Evaluate(expression, Values));
+    }
+
+    [Theory]
+    [InlineData(BehaviorBinaryOperation.Equal, false)]
+    [InlineData(BehaviorBinaryOperation.NotEqual, true)]
+    [InlineData(BehaviorBinaryOperation.GreaterThan, true)]
+    [InlineData(BehaviorBinaryOperation.GreaterThanOrEqual, true)]
+    [InlineData(BehaviorBinaryOperation.LessThan, false)]
+    [InlineData(BehaviorBinaryOperation.LessThanOrEqual, false)]
+    public void ComparisonsAreTyped(BehaviorBinaryOperation operation, bool expected)
+    {
+        BehaviorExpression expression = new BehaviorBinary(operation, Lit(7d), Lit(2d));
+        Assert.Equal(PrototypeValueType.Boolean, BehaviorExpressions.Infer(expression, Types));
+        Assert.Equal(PrototypeValue.From(expected), BehaviorExpressions.Evaluate(expression, Values));
+    }
+
+    [Fact]
+    public void NullAndEmptyAreDifferentAndFormattingIsExplicit()
+    {
+        var empty = Lit("");
+        var missing = new BehaviorLiteral(PrototypeValue.Null(PrototypeValueType.String));
+        Assert.Equal(PrototypeValue.From(true), BehaviorExpressions.Evaluate(new BehaviorUnary(BehaviorUnaryOperation.IsEmpty, empty), Values));
+        Assert.Equal(PrototypeValue.From(false), BehaviorExpressions.Evaluate(new BehaviorUnary(BehaviorUnaryOperation.IsEmpty, missing), Values));
+        Assert.Equal(PrototypeValue.From(true), BehaviorExpressions.Evaluate(new BehaviorUnary(BehaviorUnaryOperation.IsNull, missing), Values));
+        Assert.Equal(PrototypeValue.From(false), BehaviorExpressions.Evaluate(new BehaviorUnary(BehaviorUnaryOperation.IsPresent, missing), Values));
+        var text = new BehaviorBinary(BehaviorBinaryOperation.Concat, Lit("Items: "), new BehaviorUnary(BehaviorUnaryOperation.FormatNumber, Lit(3.5)));
+        Assert.Equal(PrototypeValue.From("Items: 3.5"), BehaviorExpressions.Evaluate(text, Values));
+        Assert.Throws<BehaviorEvaluationException>(() => BehaviorExpressions.Infer(new BehaviorBinary(BehaviorBinaryOperation.Concat, Lit("Items: "), Lit(3.5)), Types));
+    }
+
+    [Fact]
+    public void LazyBranchesAreNotEvaluatedButAreTypeChecked()
+    {
+        var unavailable = new BehaviorBinary(BehaviorBinaryOperation.GreaterThan, new BehaviorBinary(BehaviorBinaryOperation.Divide, Lit(1d), Lit(0d)), Lit(0d));
+        var and = new BehaviorBinary(BehaviorBinaryOperation.And, Lit(false), unavailable);
+        var or = new BehaviorBinary(BehaviorBinaryOperation.Or, Lit(true), unavailable);
+        Assert.Equal(PrototypeValue.From(false), BehaviorExpressions.Evaluate(and, Values));
+        Assert.Equal(PrototypeValue.From(true), BehaviorExpressions.Evaluate(or, Values));
+        var conditional = new BehaviorIf(new BehaviorUnary(BehaviorUnaryOperation.Not, Lit(false)), Lit("yes"), Lit("no"));
+        Assert.Equal(PrototypeValue.From("yes"), BehaviorExpressions.Evaluate(conditional, Values));
+        Assert.Throws<BehaviorEvaluationException>(() => BehaviorExpressions.Infer(new BehaviorIf(Lit(true), Lit("yes"), Lit(1d)), Types));
+        Assert.Throws<BehaviorEvaluationException>(() => BehaviorExpressions.Infer(new BehaviorEventReference(), Types));
+    }
+
+    [Fact]
+    public void ArithmeticErrorsAndExpressionLimitsAreRejected()
+    {
+        var division = Assert.Throws<BehaviorEvaluationException>(() => BehaviorExpressions.Evaluate(new BehaviorBinary(BehaviorBinaryOperation.Divide, Lit(1d), Lit(0d)), Values));
+        Assert.Equal("BEHAVIOR_DIVISION_BY_ZERO", division.Code);
+        Assert.Throws<BehaviorEvaluationException>(() => BehaviorExpressions.Evaluate(new BehaviorBinary(BehaviorBinaryOperation.Multiply, Lit(double.MaxValue), Lit(2d)), Values));
+        BehaviorExpression deep = Lit(true);
+        for (var i = 0; i < BehaviorExpressions.MaxDepth; i++) deep = new BehaviorUnary(BehaviorUnaryOperation.Not, deep);
+        Assert.Throws<BehaviorEvaluationException>(() => BehaviorExpressions.Infer(deep, Types));
+    }
+
+    [Fact]
+    public void ReferencesUseStableIdsAndExpressionRoundTrips()
+    {
+        var variable = Guid.NewGuid();
+        var control = Guid.NewGuid();
+        var dataset = Guid.NewGuid();
+        BehaviorExpression expression = new BehaviorIf(new BehaviorControlReference(control),
+            new BehaviorVariableReference(variable), new BehaviorDatasetReference(dataset, "name"));
+        var roundTrip = JsonSerializer.Deserialize<BehaviorExpression>(JsonSerializer.Serialize(expression));
+        Assert.Equal(expression, roundTrip);
+        var values = new BehaviorValueContext(id => id == variable ? PrototypeValue.From("selected") : throw new InvalidOperationException(),
+            id => id == control ? PrototypeValue.From(true) : throw new InvalidOperationException(),
+            (id, path) => id == dataset && path == "name" ? PrototypeValue.From("fixture") : throw new InvalidOperationException());
+        Assert.Equal(PrototypeValue.From("selected"), BehaviorExpressions.Evaluate(roundTrip!, values));
+        Assert.Equal(4, BehaviorExpressions.Descendants(expression).Count);
+    }
+
+    [Fact]
+    public void VariablesRequireUniqueNamesIdsAndCompatibleInitialValues()
+    {
+        var variable = new PrototypeVariable(Guid.NewGuid(), "counter", PrototypeValueType.Number, PrototypeValue.From(0d));
+        PrototypeVariable.ValidateDefinitions([variable]);
+        Assert.Throws<BehaviorEvaluationException>(() => PrototypeVariable.ValidateDefinitions([variable, variable with { Id = Guid.NewGuid() }]));
+        Assert.Throws<BehaviorEvaluationException>(() => variable.ValidateValue(PrototypeValue.From("0")));
+        Assert.Throws<BehaviorEvaluationException>(() => variable.ValidateValue(PrototypeValue.Null(PrototypeValueType.Number)));
+        Assert.Equal(PrototypeValue.Null(PrototypeValueType.Number), (variable with { AllowNull = true }).ValidateValue(PrototypeValue.Null(PrototypeValueType.Number)));
+    }
+}
