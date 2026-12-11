@@ -865,6 +865,16 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         if(box.scrollState){
           childHost.dataset.scrollOffsetX=String(box.scrollState.x);
           childHost.dataset.scrollOffsetY=String(box.scrollState.y);
+          // Native overflow must include the same trailing padding and negative
+          // origin as the server's scroll range, even with positioned children.
+          const extent=document.createElement('span');
+          extent.dataset.scrollExtent='';
+          extent.setAttribute('aria-hidden','true');
+          Object.assign(extent.style,{position:'absolute',left:'0',top:'0',
+            width:`${box.bounds.width+box.scrollState.maximumX-box.scrollState.minimumX}px`,
+            height:`${box.bounds.height+box.scrollState.maximumY-box.scrollState.minimumY}px`,
+            visibility:'hidden',pointerEvents:'none'});
+          childHost.append(extent);
           if(options.preview)scrollInteractions.set(childHost,{id,options});
         }
         childHost.style.overflowX = horizontal ? axisOverflow : 'hidden';
@@ -1161,6 +1171,9 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
       const scrollInteraction=scrollInteractions.get(afterChildren);
       if(scrollInteraction)scrollInteractions.set(beforeChildren,scrollInteraction);else scrollInteractions.delete(beforeChildren);
       attributes(beforeChildren, afterChildren);
+      beforeChildren.querySelector(':scope > [data-scroll-extent]')?.remove();
+      const extent=afterChildren.querySelector(':scope > [data-scroll-extent]');
+      if(extent)beforeChildren.append(extent.cloneNode(true));
       children(beforeChildren, afterChildren);
       if (afterChildren.hasAttribute('data-scroll-container') && wasScrolling) {
         beforeChildren.scrollLeft = afterChildren.dataset.scrollContainer === 'ScrollVertical' ? 0 : desiredLeft + scrollOrigin(beforeChildren, 'X');

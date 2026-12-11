@@ -49,9 +49,15 @@ public static class ControlInteractionEngine
             if (interaction.Role is not null || interaction.TabId is not null || interaction.PartKey is not null ||
                 interaction.HasValue || interaction.Value is not null)
                 throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Scroll events do not accept role, tab or value.");
-            if (interaction.TargetSurfaceId is Guid surfaceId && !session.IsKnownSurface(surfaceId))
-                throw new PreviewInteractionException("INVALID_OVERLAY_INSTANCE", "The target surface is not part of this Preview session.");
-            return new(preview.Data.Scroll(session, interaction).WithoutSurfaceScope(), states ?? [], null, null, []);
+            if (interaction.TargetSurfaceId is Guid surfaceId)
+            {
+                if (!session.IsKnownSurface(surfaceId))
+                    throw new PreviewInteractionException("INVALID_OVERLAY_INSTANCE", "The target surface is not part of this Preview session.");
+                if (!session.IsInteractiveSurface(surfaceId))
+                    throw new PreviewInteractionException("INACTIVE_PREVIEW_SURFACE", "The target surface is not interactive.");
+            }
+            var scrolled = preview.Data.NormalizeSurfaces(preview.Data.Scroll(session, interaction)).WithoutSurfaceScope();
+            return new(scrolled, RetainPartStates(scrolled, states ?? []), null, null, []);
         }
         if (interaction.TargetSurfaceId is not null &&
             interaction.Event is ("Escape" or "BackdropClick" or "CloseOverlay"))

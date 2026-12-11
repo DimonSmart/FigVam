@@ -23,7 +23,8 @@ internal static class PreviewScrollGeometry
             ? (node.Properties.GetValueOrDefault(name) as NodeEnumValue)?.Value ??
               (profile.GetProperty(node.Kind, name)?.DefaultValue as NodeEnumValue)?.Value : null;
         double Number(Guid id, string name) => source.TryGetValue(id, out var node)
-            ? (node.Properties.GetValueOrDefault(name) as NodeNumberValue)?.Value ?? 0 : 0;
+            ? (node.Properties.GetValueOrDefault(name) as NodeNumberValue)?.Value ??
+              (profile.GetProperty(node.Kind, name)?.DefaultValue as NodeNumberValue)?.Value ?? 0 : 0;
         bool Hidden(Guid id) => source.TryGetValue(id, out var node) &&
             node.Properties.GetValueOrDefault("visible") is NodeBooleanValue { Value: false };
         bool Horizontal(string? value) => value is "ScrollBoth" or "ScrollHorizontal";
@@ -43,8 +44,13 @@ internal static class PreviewScrollGeometry
         foreach (var box in boxes.Reverse())
         {
             var id = box.ObjectId; var bounds = box.Bounds;
-            var content = extents.TryGetValue(id, out var extent) ? Union(bounds, extent) : bounds;
             var overflow = EnumValue(id, "overflow");
+            var content = extents.TryGetValue(id, out var extent)
+                ? Union(bounds, extent with
+                {
+                    Width = extent.Width + (Horizontal(overflow) ? Number(id, "paddingRight") : 0),
+                    Height = extent.Height + (Vertical(overflow) ? Number(id, "paddingBottom") : 0)
+                }) : bounds;
             if (Horizontal(overflow) || Vertical(overflow))
             {
                 var minX = Horizontal(overflow) ? Math.Min(0, content.X - bounds.X) : 0;

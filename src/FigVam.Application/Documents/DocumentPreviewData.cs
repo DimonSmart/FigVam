@@ -193,18 +193,39 @@ public sealed class DocumentPreviewData
             ?? throw new PreviewInteractionException("INVALID_SCROLL_TARGET", "Scroll geometry is unavailable.");
     }
 
-    public IReadOnlyList<(Guid NodeId, FigVam.Domain.Layout.PreviewScrollState State)> GetScrollStates(PreviewSession session, Guid? surfaceId = null) =>
-        ScrollLayout(session, surfaceId).Rows.Where(row => row.Box.ScrollState is not null).Take(128)
+    private static HashSet<Guid> VisibleLayoutNodes(CalculatedScreenLayout layout)
+    {
+        var hidden = new HashSet<Guid>();
+        var visible = new HashSet<Guid>();
+        // Layout rows are in parent-first order. The closed popup placeholder and
+        // all of its descendants belong to the separate popup surface, not this one.
+        foreach (var row in layout.Rows)
+        {
+            if (row.RenderNode?.Properties?.GetValueOrDefault("visible") is NodeBooleanValue { Value: false } ||
+                row.RenderNode?.ParentId is Guid parent && hidden.Contains(parent))
+                hidden.Add(row.Box.ObjectId);
+            else
+                visible.Add(row.Box.ObjectId);
+        }
+        return visible;
+    }
+
+    public IReadOnlyList<(Guid NodeId, FigVam.Domain.Layout.PreviewScrollState State)> GetScrollStates(PreviewSession session, Guid? surfaceId = null)
+    {
+        var layout = ScrollLayout(session, surfaceId);
+        var visible = VisibleLayoutNodes(layout);
+        return layout.Rows.Where(row => visible.Contains(row.Box.ObjectId) && row.Box.ScrollState is not null).Take(128)
             .Select(row => (row.Box.ObjectId, row.Box.ScrollState!)).ToArray();
+    }
 
     internal PreviewSession Scroll(PreviewSession session, ControlInteraction interaction)
     {
         var candidates = ProjectSurfaces(session).Surfaces.Where(s => s.Interactive &&
             (interaction.TargetSurfaceId is null || (s.InstanceId ?? Guid.Empty) == interaction.TargetSurfaceId))
             .Select(s => (Id: s.InstanceId ?? Guid.Empty, Layout: ScrollLayout(session, s.InstanceId ?? Guid.Empty)))
-            .Where(s => s.Layout.Rows.Any(row => row.Box.ObjectId == interaction.NodeId &&
-                row.RenderNode?.Properties?.GetValueOrDefault("visible") is not NodeBooleanValue { Value: false } &&
-                (interaction.Event == "ScrollIntoView" || row.Box.ScrollState is not null)))
+            .Where(s => VisibleLayoutNodes(s.Layout).Contains(interaction.NodeId) &&
+                s.Layout.Rows.Any(row => row.Box.ObjectId == interaction.NodeId && row.RenderNode is not null &&
+                    (interaction.Event == "ScrollIntoView" || row.Box.ScrollState is not null)))
             .Take(2).ToArray();
         if (candidates.Length != 1)
             throw new PreviewInteractionException("INVALID_SCROLL_TARGET", candidates.Length == 0
