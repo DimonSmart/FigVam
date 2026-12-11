@@ -44,7 +44,8 @@ public sealed class PreviewRuntimeProjection
         {
             var screenId = surfaceId == Guid.Empty ? session.Selection.ScreenId
                 : session.OverlayInstances.Single(o => o.Id == surfaceId).ScreenId;
-            var surface = ProjectScreen(document, profile, session.ForSurface(surfaceId), screenId, partStates);
+            var surface = ProjectScreen(document, profile, session.ForSurface(surfaceId), screenId,
+                ControlPartStateOverride.ForSurface(partStates, surfaceId));
             foreach (var node in surface.Nodes)
                 if (all.TryAdd(node.Id, node)) owners.Add(node.Id, surface);
             foreach (var node in surface.templateNodes.Values)
@@ -103,7 +104,8 @@ public sealed class PreviewRuntimeProjection
                     var state = item.State is not null && Enum.TryParse<ControlVisualState>(item.State, out var parsed)
                         ? parsed : ControlVisualState.Default;
                     if (item.Enabled)
-                        state |= partStates?.LastOrDefault(s => s.NodeId == popup.OwnerNodeId && s.Role == roleName && s.PartKey == item.Key)?.Flags ?? ControlVisualState.Default;
+                        state |= partStates?.LastOrDefault(s => s.NodeId == popup.OwnerNodeId && s.Role == roleName && s.PartKey == item.Key &&
+                            (s.SurfaceId is null || s.SurfaceId == session.RuntimeSurfaceId))?.Flags ?? ControlVisualState.Default;
                     if (functionalRole?.Invalid == true) state |= ControlVisualState.Invalid;
                     if (item.Selected) state |= ControlVisualState.Selected;
                     if (item.Active) state |= ControlVisualState.Active;

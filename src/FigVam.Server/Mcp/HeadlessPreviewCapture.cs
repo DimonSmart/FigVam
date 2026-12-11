@@ -113,7 +113,7 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                         TabHeaderStates = runtimeOverrides?.TabHeaderStates,
                         ControlPartStates = runtimeOverrides?.ControlPartStates,
                         SemanticPartStates = surfaceLayout?.Interactive == true || surfaceLayout is null && index == session.Overlays.Count
-                            ? runtimeOverrides?.PartStates?.Where(state => session.IsNodeOnScreen(id, state.NodeId)).ToArray() : null,
+                            ? ControlPartStateOverride.ForSurface(runtimeOverrides?.PartStates, surfaceId)?.Where(state => session.IsNodeOnScreen(id, state.NodeId)).ToArray() : null,
                         PreviewSession = scoped,
                         PreviewSurfaceId = surfaceLayout?.ContentSource == "ControlTemplatePart" ? surfaceLayout.InstanceId : null
                     }, actor, token);

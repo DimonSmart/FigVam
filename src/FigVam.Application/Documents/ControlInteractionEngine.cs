@@ -46,7 +46,7 @@ public static class ControlInteractionEngine
         }
         var before = session.Selection;
         var hasValue = interaction.HasValue || interaction.Value is not null;
-        var partStates = (states ?? []).ToDictionary(s => (s.NodeId, s.Role, s.TabId, s.PartKey));
+        var partStates = (states ?? []).ToDictionary(s => (s.NodeId, s.Role, s.TabId, s.PartKey, s.SurfaceId));
         if (legacy is null && interaction.Event is "Escape" or "OutsideClick" or "BackdropClick" or "CloseOverlay")
         {
             if (interaction.Role is not null || interaction.TabId is not null || hasValue)
@@ -66,9 +66,9 @@ public static class ControlInteractionEngine
                 var result = session.DismissOverlayOnOutsideClick(target, interaction.TargetSurfaceId);
                 updated = result.Session;
                 if (result.PassThrough && target is Guid nodeId)
-                    return ExecuteCore(preview with { Session = updated }, new(nodeId, "Click", TargetSurfaceId: interaction.TargetSurfaceId), [], null, false);
+                    return ExecuteCore(preview with { Session = updated }, new(nodeId, "Click", TargetSurfaceId: interaction.TargetSurfaceId), RetainPartStates(updated, partStates.Values), null, false);
             }
-            return new(updated, ReferenceEquals(updated, session) ? partStates.Values.ToArray() : [], null, null, []);
+            return new(updated, RetainPartStates(updated, partStates.Values), null, null, []);
         }
         if (legacy is null && routeOutsideClick && interaction.Event == "Click" &&
             session.IsInteractiveNode(interaction.NodeId))
@@ -76,8 +76,8 @@ public static class ControlInteractionEngine
             var dismissed = session.DismissOverlayOnOutsideClick(interaction.NodeId, interaction.TargetSurfaceId);
             if (!ReferenceEquals(dismissed.Session, session))
                 return dismissed.PassThrough
-                    ? ExecuteCore(preview with { Session = dismissed.Session }, interaction, [], null, false)
-                    : new(dismissed.Session, [], null, null, []);
+                    ? ExecuteCore(preview with { Session = dismissed.Session }, interaction, RetainPartStates(dismissed.Session, partStates.Values), null, false)
+                    : new(dismissed.Session, RetainPartStates(dismissed.Session, partStates.Values), null, null, []);
         }
         var unscopedSession = session;
         try
@@ -114,13 +114,15 @@ public static class ControlInteractionEngine
         else if (interaction.Event is "Hover" or "Pressed" or "Focused" or "Default" or "SetState")
         {
             var requested = interaction.Event == "SetState" ? interaction.Value ?? "" : interaction.Event;
-            var address = new ControlPartStateOverride(interaction.NodeId, interaction.Role, requested, interaction.TabId, interaction.PartKey);
+            var address = new ControlPartStateOverride(interaction.NodeId, interaction.Role, requested, interaction.TabId, interaction.PartKey,
+                session.RuntimeSurfaceId == Guid.Empty ? null : session.RuntimeSurfaceId);
             if (!address.TryFlags(out var flags) || interaction.Event != "SetState" && hasValue)
                 throw new PreviewInteractionException("INVALID_PART_STATE", "Only Default, Hover, Pressed and Focused are supported.");
             address = projection.ResolveState(address);
             resolvedRole = address.Role;
             resolvedTabId = address.TabId;
-            var key = (address.NodeId, address.Role, address.TabId, address.PartKey);
+            address = address with { SurfaceId = session.RuntimeSurfaceId == Guid.Empty ? null : session.RuntimeSurfaceId };
+            var key = (address.NodeId, address.Role, address.TabId, address.PartKey, address.SurfaceId);
             if (address.Flags == ControlVisualState.Default) partStates.Remove(key);
             else partStates[key] = address;
         }
@@ -288,15 +290,20 @@ public static class ControlInteractionEngine
         }
         next = preview.Data.NormalizeSurfaces(next);
         if (next.Overlays.Count > 32) throw new PreviewInteractionException("PREVIEW_OVERLAY_LIMIT", "Preview overlay limit exceeded.");
-        if (next.Selection != before || !next.OverlayInstances.Select(o => o.Id).SequenceEqual(session.OverlayInstances.Select(o => o.Id)) ||
-            scenarios.SelectMany(s => s.Actions).Any(a => a is ResetPreview))
+        if (next.Selection != before || scenarios.SelectMany(s => s.Actions).Any(a => a is ResetPreview) ||
+            scenarios.Count > 0 && next.ActionTrace.Any(a => a.Type == "resetPreview"))
             partStates.Clear();
         if (!ReferenceEquals(next, session) && partStates.Count > 0)
         {
-            var updated = preview.Data.ProjectRuntime(next.WithoutSurfaceScope(), partStates.Values.ToArray());
             foreach (var (key, address) in partStates.ToArray())
             {
-                try { updated.ResolveState(address); }
+                var surface = address.SurfaceId ?? Guid.Empty;
+                if (!next.IsKnownSurface(surface) || !next.IsInteractiveSurface(surface))
+                {
+                    partStates.Remove(key);
+                    continue;
+                }
+                try { preview.Data.ProjectRuntime(next.ForSurface(surface), partStates.Values.ToArray()).ResolveState(address); }
                 catch (PreviewInteractionException) { partStates.Remove(key); }
             }
         }
@@ -308,6 +315,10 @@ public static class ControlInteractionEngine
 
     private sealed record DisclosureExecutionResult(PreviewSession Session,
         IReadOnlyList<PreviewScenario> Scenarios, string? Role);
+
+    private static IReadOnlyList<ControlPartStateOverride> RetainPartStates(PreviewSession session, IEnumerable<ControlPartStateOverride> states)
+        => states.Where(s => session.IsKnownSurface(s.SurfaceId ?? Guid.Empty) &&
+            session.IsInteractiveSurface(s.SurfaceId ?? Guid.Empty)).ToArray();
 
     private static DisclosureExecutionResult ExecuteDisclosure(DocumentPreview preview,
         PreviewRuntimeProjection projection, PreviewSession session, NodeStructure owner,

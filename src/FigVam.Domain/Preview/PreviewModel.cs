@@ -397,6 +397,9 @@ public sealed class PreviewSession
             (p.Value.ActiveKey?.Length ?? 0) + (p.Value.DraftValue?.Length ?? 0)));
 
     public IReadOnlyDictionary<Guid, string?> PublicValuesForSurface(Guid surfaceId) => ForSurface(surfaceId).PublicValues;
+    public IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, string?>> SurfaceValues => current.OverlayInstances
+        .Where(o => o.ControlPopup is null).Select(o => o.Id).Prepend(Guid.Empty)
+        .ToDictionary(id => id, PublicValuesForSurface);
 
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<PreviewBehaviorActionTrace> ActionTrace => current.ActionTrace;
@@ -522,7 +525,7 @@ public sealed class PreviewSession
     [System.Text.Json.Serialization.JsonPropertyName("values")]
     public IReadOnlyDictionary<Guid, string?> PublicValues => Values.ToDictionary(p => p.Key,
         p => IsSensitiveTextInput(p.Key) && p.Value is not null ? new string('•', p.Value.Length) : p.Value);
-    public IReadOnlyList<Guid> RedactedValueIds => TypedValues.Keys.Where(IsSensitiveTextInput).ToArray();
+    public IReadOnlyList<Guid> RedactedValueIds => current.Values.Keys.Select(k => k.NodeId).Distinct().Where(IsSensitiveTextInput).ToArray();
     public bool IsSensitiveTextInput(Guid id) => definition.SensitiveTextInputs.Contains(id);
     // Keep the historical screen-ID stack on the wire until all clients migrate.
     public IReadOnlyList<Guid> Overlays => Array.AsReadOnly(current.OverlayInstances.Select(o => o.ScreenId).ToArray());
