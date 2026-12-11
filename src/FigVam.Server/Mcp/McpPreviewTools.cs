@@ -167,7 +167,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         object CollectionSummary(Guid id)
         {
             var info = session.CollectionInfo(collectionSurface, id)!;
-            return new { repeaterId = id, info.SourceNodeId, info.Keyed, info.SelectionMode, info.SourceCount,
+            return new { repeaterId = id, info.SourceNodeId, name = nodes.GetValueOrDefault(info.SourceNodeId)?.Name, info.Keyed, info.SelectionMode, info.SourceCount,
                 info.FilteredCount, info.VisibleCount, info.PageIndex, info.PageSize, info.Diagnostic,
                 selectedCount = session.SelectedCollectionKeys(collectionSurface, id).Count };
         }
@@ -181,13 +181,18 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             if (info is null) return McpReadTools.Result("PREVIEW_COLLECTION_NOT_FOUND", null);
             var occurrences = session.CollectionOccurrences(surface, repeater, collectionItemKey);
             var selectedKeys = session.SelectedCollectionKeys(surface, repeater);
-            collection = new { repeaterId = repeater, info.SourceNodeId, info.Keyed, info.SelectionMode, info.SourceCount, info.FilteredCount,
+            var scoped = session.ForSurface(surface);
+            var view = session.ResolveCollectionView(surface, repeater, nodes.GetValueOrDefault(info.SourceNodeId)?.Repeater?.View);
+            var values = scoped.PublicValues;
+            collection = new { repeaterId = repeater, info.SourceNodeId, name = nodes.GetValueOrDefault(info.SourceNodeId)?.Name, view, info.Keyed, info.SelectionMode, info.SourceCount, info.FilteredCount,
                 info.VisibleCount, info.PageIndex, info.PageSize, info.Diagnostic, selectedCount = selectedKeys.Count,
                 itemVariables = collectionItemKey is null ? null : session.CollectionVariableValues(surface, repeater, collectionItemKey), total = occurrences.Count, offset = collectionOffset, limit = collectionLimit,
                 items = occurrences.Skip(collectionOffset).Take(collectionLimit).Select(item => new
                 {
                     item.RepeaterId, item.ItemKey, item.NodeId, item.OccurrenceId, item.Index, item.Count, item.GroupKey, selected = selectedKeys.Contains(item.ItemKey),
-                    value = Password(item.OccurrenceId) ? null : session.PublicValuesForSurface(surface).GetValueOrDefault(item.OccurrenceId)
+                    name = nodes.GetValueOrDefault(item.NodeId)?.Name,
+                    expanded = scoped.DisclosureState(item.OccurrenceId).Expanded,
+                    value = session.IsSensitiveTextInput(item.OccurrenceId) ? null : values.GetValueOrDefault(item.OccurrenceId)
                 }).ToArray() };
         }
         var scrollStates = new List<object>();

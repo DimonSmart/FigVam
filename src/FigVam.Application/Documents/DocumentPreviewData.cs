@@ -20,6 +20,16 @@ public sealed record PreviewBehaviorInspection(long Version, Guid SurfaceId, IRe
     int Total, int Offset, int Limit, IReadOnlyList<PreviewBehaviorActionTrace> LastActions);
 
 
+public sealed record PreviewCollectionSummary(Guid RepeaterId, Guid SourceNodeId, string Name, bool Keyed,
+    CollectionSelectionMode SelectionMode, int SourceCount, int FilteredCount, int VisibleCount,
+    int PageIndex, int? PageSize, int SelectedCount, DataDiagnostic? Diagnostic);
+public sealed record PreviewCollectionRecord(string Key, bool Selected);
+public sealed record PreviewCollectionControl(Guid NodeId, Guid OccurrenceId, string Name, string? Value, bool Expanded);
+public sealed record PreviewCollectionInspection(long Version, Guid SurfaceId, IReadOnlyList<PreviewCollectionSummary> Collections,
+    PreviewCollectionSummary? Collection, CollectionView? View, IReadOnlyList<PreviewCollectionRecord> Records,
+    IReadOnlyList<PreviewCollectionControl> Controls, IReadOnlyDictionary<Guid, PrototypeValue> ItemVariables,
+    int Total, int Offset, int Limit);
+
 public sealed record ControlPopupLayoutProjection(Guid SurfaceId, Guid OwnerNodeId, Guid ContentRootNodeId,
     OverlaySurfaceLayout Surface, LayoutResult Layout, IReadOnlyList<NodeStructure> Nodes);
 
@@ -106,6 +116,50 @@ public sealed class DocumentPreviewData
         { throw new PreviewInteractionException("INVALID_COLLECTION_VIEW", "Collection view must be valid JSON matching the CollectionView contract."); }
         catch (InvalidOperationException error)
         { throw new PreviewInteractionException("INVALID_COLLECTION_OPERATION", error.Message); }
+    }
+
+    public PreviewCollectionInspection InspectCollections(PreviewSession session, long version, Guid surfaceId,
+        Guid? repeaterId, string? itemKey, int offset, int limit)
+    {
+        if (!session.IsKnownSurface(surfaceId) || offset < 0 || limit is < 1 or > 64 ||
+            itemKey?.Length > DataBindingEvaluator.MaxPropertyLength + 2 || itemKey is not null && repeaterId is null)
+            throw new PreviewInteractionException("INVALID_QUERY", "Invalid collection inspection query.");
+        var sources = document.Nodes.ToDictionary(n => n.Id);
+        string Name(Guid id) => sources.TryGetValue(id, out var node) ?
+            (string.IsNullOrWhiteSpace(node.Name) ? node.Kind : node.Name) : id.ToString();
+        PreviewCollectionSummary Summary(Guid id)
+        {
+            var info = session.CollectionInfo(surfaceId, id)!;
+            return new(id, info.SourceNodeId, Name(info.SourceNodeId), info.Keyed, info.SelectionMode,
+                info.SourceCount, info.FilteredCount, info.VisibleCount, info.PageIndex, info.PageSize,
+                session.SelectedCollectionKeys(surfaceId, id).Count, info.Diagnostic);
+        }
+        var emptyVariables = new Dictionary<Guid, PrototypeValue>();
+        if (repeaterId is not Guid repeater)
+        {
+            var ids = session.CollectionIds(surfaceId);
+            return new(version, surfaceId, ids.Skip(offset).Take(limit).Select(Summary).ToArray(),
+                null, null, [], [], emptyVariables, ids.Count, offset, limit);
+        }
+        var collection = session.CollectionInfo(surfaceId, repeater) ??
+            throw new PreviewInteractionException("PREVIEW_COLLECTION_NOT_FOUND", "Collection is unavailable.");
+        var view = session.ResolveCollectionView(surfaceId, repeater, sources.GetValueOrDefault(collection.SourceNodeId)?.Repeater?.View);
+        var selected = session.SelectedCollectionKeys(surfaceId, repeater);
+        if (itemKey is null)
+            return new(version, surfaceId, [], Summary(repeater), view,
+                collection.VisibleKeys.Skip(offset).Take(limit).Select(key => new PreviewCollectionRecord(key, selected.Contains(key))).ToArray(),
+                [], emptyVariables, collection.VisibleKeys.Count, offset, limit);
+        if (!collection.VisibleKeys.Contains(itemKey, StringComparer.Ordinal))
+            throw new PreviewInteractionException("PREVIEW_RECORD_NOT_FOUND", "Record is unavailable on the current page.");
+        var scoped = session.ForSurface(surfaceId);
+        var values = scoped.PublicValues;
+        var occurrences = session.CollectionOccurrences(surfaceId, repeater, itemKey);
+        return new(version, surfaceId, [], Summary(repeater), view, [new(itemKey, selected.Contains(itemKey))],
+            occurrences.Skip(offset).Take(limit).Select(item => new PreviewCollectionControl(
+                item.NodeId, item.OccurrenceId, Name(item.NodeId),
+                session.IsSensitiveTextInput(item.OccurrenceId) ? null : values.GetValueOrDefault(item.OccurrenceId),
+                scoped.DisclosureState(item.OccurrenceId).Expanded)).ToArray(),
+            session.CollectionVariableValues(surfaceId, repeater, itemKey), occurrences.Count, offset, limit);
     }
 
     public IReadOnlyList<PreviewBindingValue> InspectBehaviorBindings(PreviewSession session, Guid surfaceId)

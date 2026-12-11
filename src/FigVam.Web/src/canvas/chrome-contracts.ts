@@ -1,9 +1,12 @@
+import type { components } from '../api/schema.generated';
 import type { Theme } from '../core/tokens/token-model';
 
 import type { GridSettings } from './visual-geometry';
 export interface CanvasChromeState {caption:string;zoomPercent:number;available:boolean;canEditGuides?:boolean;hint:string;grid:GridSettings}
 export interface FeedbackState {status:string;diagnostics:readonly string[];canRetry:boolean}
 export interface PreviewChromeState {active:boolean;available:boolean;theme:Theme;canGoBack:boolean;
+  collectionInspection?:components['schemas']['PreviewCollectionInspection'];
+  collectionRepeater?:string;collectionItem?:string;collectionLoading?:boolean;collectionError?:string;
   behavior?:readonly {id:string;name:string;initial:string;current:string;changed:boolean}[];lastAction?:string;
   inspection?:{version:number;surfaceId:string;items:readonly {nodeId:string;name:string;property:string;value:string}[];total:number;offset:number;limit:number;lastActions:readonly string[]};
   inspectionSurfaces?:readonly {id:string;name:string}[];inspectionSurface?:string;inspectionLoading?:boolean;inspectionError?:string;behaviorError?:string}

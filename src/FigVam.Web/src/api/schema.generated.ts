@@ -12388,6 +12388,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/preview/sessions/{sessionId}/collections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect a bounded page of preview collections, records or occurrence state */
+        get: {
+            parameters: {
+                query?: {
+                    itemKey?: string;
+                    limit?: number | string;
+                    offset?: number | string;
+                    repeaterId?: string;
+                    surfaceId?: string;
+                    version?: number | string;
+                };
+                header?: never;
+                path: {
+                    documentId: string;
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PreviewCollectionInspection"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/preview/sessions/{sessionId}/interact": {
         parameters: {
             query?: never;
@@ -16514,6 +16605,61 @@ export interface components {
             nodeId: string;
             /** Format: uuid */
             repeaterId: string;
+        };
+        PreviewCollectionControl: {
+            expanded: boolean;
+            name: string;
+            /** Format: uuid */
+            nodeId: string;
+            /** Format: uuid */
+            occurrenceId: string;
+            value: null | string;
+        };
+        PreviewCollectionInspection: {
+            collection: null | components["schemas"]["PreviewCollectionSummary"];
+            collections: components["schemas"]["PreviewCollectionSummary"][];
+            controls: components["schemas"]["PreviewCollectionControl"][];
+            itemVariables: {
+                [key: string]: components["schemas"]["PrototypeValue"];
+            };
+            /** Format: int32 */
+            limit: number | string;
+            /** Format: int32 */
+            offset: number | string;
+            records: components["schemas"]["PreviewCollectionRecord"][];
+            /** Format: uuid */
+            surfaceId: string;
+            /** Format: int32 */
+            total: number | string;
+            /** Format: int64 */
+            version: number | string;
+            view: null | components["schemas"]["CollectionView"];
+        };
+        PreviewCollectionRecord: {
+            key: string;
+            selected: boolean;
+        };
+        PreviewCollectionSummary: {
+            diagnostic: null | components["schemas"]["DataDiagnostic"];
+            /** Format: int32 */
+            filteredCount: number | string;
+            keyed: boolean;
+            name: string;
+            /** Format: int32 */
+            pageIndex: number | string;
+            /** Format: int32 */
+            pageSize: null | number | string;
+            /** Format: uuid */
+            repeaterId: string;
+            /** Format: int32 */
+            selectedCount: number | string;
+            selectionMode: components["schemas"]["CollectionSelectionMode"];
+            /** Format: int32 */
+            sourceCount: number | string;
+            /** Format: uuid */
+            sourceNodeId: string;
+            /** Format: int32 */
+            visibleCount: number | string;
         };
         PreviewControlPopupContent: {
             /** Format: uuid */

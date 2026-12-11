@@ -1,12 +1,72 @@
-import { memo, useSyncExternalStore } from 'react';
+import { memo, useState, useSyncExternalStore } from 'react';
 import { Button } from '../ui/Button';
 import { RenderFeedback } from '../features/editor/render-feedback';
 import { TextInput } from '../ui/Inputs';
 import { ThemeSwitch } from '../ui/ThemeSwitch';
 import { ApplicationThemeProvider, ApplicationThemeSelect } from '../ui/ApplicationTheme';
 import type { ApplicationShellModel, ApplicationShellActions } from './application-shell-state';
+import type { components } from '../api/schema.generated';
+import type { PreviewChromeState } from '../canvas/chrome-contracts';
 import type { ApplicationViews } from './application-views';
 import { EditorShell, type EditorShellController } from '../features/editor/editor-shell';
+
+function CollectionInspector({shell,preview}:{shell:EditorShellController;preview:PreviewChromeState}){
+  const [open,setOpen]=useState(false);
+  const [search,setSearch]=useState<string|undefined>();
+  const data=preview.collectionInspection,collection=data?.collection;
+  const view:components['schemas']['CollectionView']=data?.view??{};
+  const changeView=(changes:Partial<components['schemas']['CollectionView']>)=>{
+    if(collection?.keyed)shell.changeCollection(collection.repeaterId,'SetCollectionView',JSON.stringify({...view,...changes}));
+  };
+  const page=(offset:number)=>shell.inspectCollections(true,preview.collectionRepeater,preview.collectionItem,offset);
+  const format=(value:components['schemas']['PrototypeValue'])=>value.string??value.number??(value.boolean==null?'null':String(value.boolean));
+  return <details id="preview-collection-inspector" onToggle={event=>{if(event.target!==event.currentTarget)return;const next=event.currentTarget.open;setOpen(next);shell.inspectCollections(next);}}>
+    <summary>Collections</summary>
+    {open&&<>
+      {preview.collectionLoading&&<small role="status">Updating…</small>}
+      {preview.collectionError&&<p role="alert">{preview.collectionError}</p>}
+      {preview.collectionRepeater&&<Button type="button" onClick={()=>{setSearch(undefined);shell.inspectCollections(true);}}>All collections</Button>}
+      {data&&!collection&&<>
+        {data.collections.map(c=><p key={c.repeaterId}><Button type="button" onClick={()=>{setSearch(undefined);shell.inspectCollections(true,c.repeaterId);}}>{c.name}</Button> {c.visibleCount} / {c.sourceCount}</p>)}
+        {Number(data.total)===0&&<small>No collections on this surface</small>}
+      </>}
+      {data&&collection&&<>
+        <p><strong>{collection.name}</strong> · {collection.visibleCount} visible / {collection.filteredCount} filtered / {collection.sourceCount} source · {collection.selectedCount} selected</p>
+        {collection.diagnostic&&<p role="alert">{collection.diagnostic.message}</p>}
+        {collection.keyed&&!preview.collectionItem&&<>
+          {!!view.searchFields?.length&&<div><label>Search <input aria-label="Collection search" value={search??view.searchText??''} onChange={event=>setSearch(event.target.value)}/></label>
+            <Button type="button" disabled={preview.collectionLoading} onClick={()=>{changeView({searchText:search??view.searchText??'',pageIndex:0});setSearch(undefined);}}>Apply search</Button></div>}
+          {!!view.sort?.length&&<Button type="button" disabled={preview.collectionLoading} onClick={()=>changeView({sort:view.sort?.map((s,i)=>i===0?{...s,descending:!s.descending}:s),pageIndex:0})}>Reverse sort</Button>}
+          {collection.pageSize!=null&&<div className="behavior-pagination">
+            <Button type="button" disabled={preview.collectionLoading||Number(collection.pageIndex)===0} onClick={()=>changeView({pageIndex:Number(collection.pageIndex)-1})}>Previous data page</Button>
+            <span>Page {Number(collection.pageIndex)+1}</span>
+            <Button type="button" disabled={preview.collectionLoading||(Number(collection.pageIndex)+1)*Number(collection.pageSize)>=Number(collection.filteredCount)} onClick={()=>changeView({pageIndex:Number(collection.pageIndex)+1})}>Next data page</Button>
+          </div>}
+          {collection.selectionMode===2&&<Button type="button" onClick={()=>shell.changeCollection(collection.repeaterId,'SelectAllCollectionItems',null)}>Select all filtered</Button>}
+          {collection.selectionMode!==0&&<Button type="button" onClick={()=>shell.changeCollection(collection.repeaterId,'SelectCollectionItem',null)}>Clear selection</Button>}
+          <Button type="button" onClick={()=>{setSearch(undefined);shell.changeCollection(collection.repeaterId,'SetCollectionView',null);}}>Restore authored view</Button>
+        </>}
+        {preview.collectionItem!==undefined&&<Button type="button" onClick={()=>shell.inspectCollections(true,collection.repeaterId)}>Back to records</Button>}
+        <table><thead><tr><th>Record key</th><th>Selection</th></tr></thead><tbody>
+          {data.records.map(r=><tr key={r.key}><td><Button type="button" onClick={()=>shell.inspectCollections(true,collection.repeaterId,r.key)}>{r.key}</Button></td>
+            <td>{collection.keyed&&collection.selectionMode!==0?<input type="checkbox" aria-label={'Select '+r.key} checked={r.selected} onChange={()=>shell.changeCollection(collection.repeaterId,'SelectCollectionItem',r.key)}/>:r.selected?'Selected':'—'}</td></tr>)}
+        </tbody></table>
+        {preview.collectionItem!==undefined&&<>
+          <strong>Occurrence state</strong>
+          <table><thead><tr><th>Control</th><th>Value</th><th>Expanded</th></tr></thead><tbody>
+            {data.controls.map(c=><tr key={c.occurrenceId}><td>{c.name}</td><td>{c.value??'—'}</td><td>{c.expanded?'Yes':'No'}</td></tr>)}
+          </tbody></table>
+          {Object.entries(data.itemVariables).map(([id,v])=><p key={id}>{id}: {format(v)}</p>)}
+        </>}
+      </>}
+      {data&&Number(data.total)>Number(data.limit)&&<div className="behavior-pagination">
+        <Button type="button" disabled={preview.collectionLoading||Number(data.offset)===0} onClick={()=>page(Number(data.offset)-Number(data.limit))}>Previous</Button>
+        <span>{Number(data.offset)+1}–{Math.min(Number(data.total),Number(data.offset)+Number(data.limit))} / {data.total}</span>
+        <Button type="button" disabled={preview.collectionLoading||Number(data.offset)+Number(data.limit)>=Number(data.total)} onClick={()=>page(Number(data.offset)+Number(data.limit))}>Next</Button>
+      </div>}
+    </>}
+  </details>;
+}
 
 /** The application shell is mounted once. Feature views are declared directly;
  * the shell never reparents DOM elements. */
@@ -132,7 +192,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
             </div>
           </header>
           <RenderFeedback model={shell.previewChrome.preview} mode="preview" retry={shell.retryRender}/>
-          <details className="preview-behavior-inspector" id="preview-state-inspector" onToggle={event=>shell.inspectPreview(event.currentTarget.open)}>
+          <details className="preview-behavior-inspector" id="preview-state-inspector" onToggle={event=>{if(event.target===event.currentTarget)shell.inspectPreview(event.currentTarget.open);}}>
             <summary>Preview State Inspector</summary>
             <div className="preview-inspector-body">
               {preview.behavior?.length?<table><thead><tr><th>Variable</th><th>Initial</th><th>Current</th></tr></thead><tbody>
@@ -141,6 +201,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
               <label>Surface <select aria-label="Inspect surface" value={preview.inspectionSurface??''} onChange={event=>shell.inspectPreview(true,event.currentTarget.value,0)}>
                 {(preview.inspectionSurfaces??[]).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
               </select></label>
+              <CollectionInspector shell={shell} preview={preview}/>
               <strong>Effective bindings</strong>
               {preview.inspectionLoading&&<small role="status">Updating…</small>}
               {preview.inspectionError&&<p role="alert">{preview.inspectionError}</p>}

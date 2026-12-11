@@ -874,12 +874,41 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }).catch(error=>{if(!abort.signal.aborted&&sessionController.isCurrent(result)&&inspectionOpen)
       chrome.patch({inspectionLoading:false,inspectionError:errorMessage(error)});});
   }
+  let collectionOpen=false,collectionRepeater:string|undefined,collectionItem:string|undefined,collectionOffset=0,collectionAbort:AbortController|null=null;
+  function refreshCollectionInspection(result:ConfirmedPreviewSession|null=sessionController.confirmed){
+    collectionAbort?.abort();collectionAbort=null;
+    if(!collectionOpen||!inspectionOpen||!result||!context||!isPreview)return;
+    const abort=collectionAbort=new AbortController();
+    const query=new URLSearchParams({version:String(result.version),surfaceId:inspectionSurface,offset:String(collectionOffset),limit:'32'});
+    if(collectionRepeater)query.set('repeaterId',collectionRepeater);
+    if(collectionItem!==undefined)query.set('itemKey',collectionItem);
+    chrome.patch({collectionLoading:true,collectionError:undefined});
+    void request('/api/v1/documents/'+context.documentId+'/preview/sessions/'+result.sessionId+'/collections?'+query,{},abort.signal).then(raw=>{
+      if(abort.signal.aborted||!sessionController.isCurrent(result)||!collectionOpen)return;
+      const data=requiredRecord(raw) as unknown as Schema['PreviewCollectionInspection'];
+      if(Number(data.version)!==result.version||data.surfaceId!==inspectionSurface)throw Error('Stale collection inspection');
+      chrome.patch({collectionInspection:data,collectionRepeater,collectionItem,collectionLoading:false});
+    }).catch(error=>{
+      if(abort.signal.aborted||!sessionController.isCurrent(result)||!collectionOpen)return;
+      chrome.patch({collectionLoading:false,collectionError:errorMessage(error),collectionInspection:undefined});
+    });
+  }
+  function inspectCollections(open:boolean,repeater?:string,item?:string,offset=0){
+    collectionOpen=open;collectionRepeater=repeater;collectionItem=item;collectionOffset=Math.max(0,offset);
+    chrome.patch({collectionRepeater,collectionItem,collectionInspection:undefined});
+    refreshCollectionInspection();
+  }
+  function changeCollection(repeater:string,event:'SetCollectionView'|'SelectCollectionItem'|'SelectAllCollectionItems',value:string|null){
+    if(!isPreview||!collectionOpen||sessionController.pending)return;
+    if(event==='SetCollectionView'){collectionItem=undefined;collectionOffset=0;}
+    void executePreview(0,{nodeId:repeater,event,value,targetSurfaceId:inspectionSurface,hasValue:value!==null});
+  }
   function inspectPreview(open:boolean,surface?:string,offset?:number){
     inspectionOpen=open;
-    if(surface!==undefined&&surface!==inspectionSurface){inspectionSurface=surface;inspectionOffset=0;}
+    if(surface!==undefined&&surface!==inspectionSurface){inspectionSurface=surface;inspectionOffset=0;collectionRepeater=undefined;collectionItem=undefined;collectionOffset=0;}
     if(offset!==undefined)inspectionOffset=Math.max(0,offset);
-    if(!open){inspectionAbort?.abort();inspectionAbort=null;chrome.patch({inspectionLoading:false});return;}
-    refreshBehaviorInspection();
+    if(!open){inspectionAbort?.abort();inspectionAbort=null;collectionAbort?.abort();collectionAbort=null;chrome.patch({inspectionLoading:false,collectionLoading:false});return;}
+    refreshBehaviorInspection();refreshCollectionInspection();
   }
 
   function applyPlayback(result:ConfirmedPreviewSession, interaction?:ControlInteraction, submittedEpoch?:number) {
@@ -930,7 +959,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     chrome.patch({canGoBack:playback.canGoBack,behavior:Object.entries(values).map(([id,value])=>({
       id,name:names.get(id)??id,initial:format(initials[id]),current:format(value),changed:format(initials[id])!==format(value)})),
       ...(interaction?{lastAction:interaction.event,behaviorError:undefined}: {})});
-    if(inspectionOpen&&!sessionController.pending)refreshBehaviorInspection(result);
+    if(inspectionOpen&&!sessionController.pending){refreshBehaviorInspection(result);refreshCollectionInspection(result);}
     renderActive();
   }
 
@@ -1047,7 +1076,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
   function closePreview() {
     inspectPreview(false);(document.getElementById('preview-state-inspector') as HTMLDetailsElement|null)?.removeAttribute('open');
-    chrome.patch({inspection:undefined,behavior:[],lastAction:undefined,behaviorError:undefined});
+    inspectCollections(false);(document.getElementById('preview-collection-inspector') as HTMLDetailsElement|null)?.removeAttribute('open');chrome.patch({inspection:undefined,behavior:[],lastAction:undefined,behaviorError:undefined,collectionError:undefined});
     showMode(false);
     renderActive();
     document.getElementById('open-preview')?.focus();
@@ -1222,5 +1251,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     clearResourceReads();
     screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();localPasswordValues.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
-  return { dispose, openPreview, closePreview, inspectPreview, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { dispose, openPreview, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

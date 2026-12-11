@@ -62,6 +62,11 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   expect(http.preview.session.values[bId]).toBe('second draft');
   const retry=await post();expect(retry.ok,await retry.clone().text()).toBe(true);
   expect((await retry.json()).version).toBe(http.version);
+  const inspect=await fetch(base+'/'+session.sessionId+'/collections?version='+http.version+'&repeaterId='+g.owners.forms+'&itemKey=s%3Aa',{headers});
+  expect(inspect.ok,await inspect.clone().text()).toBe(true);
+  const inspection=await inspect.json();
+  expect(inspection.controls.find(x=>x.occurrenceId===aId).value).toBe('first draft');
+  expect(inspection.collection.sourceCount).toBe(3);
   await fetch(base+'/'+session.sessionId,{method:'DELETE',headers});
 
   // Browser preview renders the same deterministic occurrence IDs and keeps local values separate.
@@ -78,6 +83,22 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   await secondInput.fill('second draft');await secondInput.press('Tab');
   await expect(firstInput).toHaveValue('first draft');
   await expect(secondInput).toHaveValue('second draft');
+  await page.locator('#preview-state-inspector > summary').click();
+  const inspector=page.locator('#preview-collection-inspector');
+  await inspector.locator('summary').click();
+  await inspector.getByRole('button',{name:'Advanced Form List',exact:false}).count().then(async count=>{
+    // Names come from the authored repeater, not the screen.
+    if(count===1)await inspector.getByRole('button',{name:'Advanced Form List',exact:false}).click();
+    else await inspector.locator('p button').first().click();
+  });
+  await inspector.getByRole('button',{name:'s:a',exact:true}).click();
+  await expect(inspector.getByText('first draft',{exact:true})).toBeVisible();
+  await inspector.getByRole('button',{name:'Back to records'}).click();
+  await inspector.getByRole('button',{name:'Next data page'}).click();
+  await expect(inspector.getByRole('button',{name:'s:c',exact:true})).toBeVisible();
+  await inspector.getByRole('button',{name:'Previous data page'}).click();
+  await expect(firstInput).toHaveValue('first draft');
+  await page.locator('#preview-state-inspector > summary').click();
   await root.screenshot({path:testInfo.outputPath('collections-gallery.png')});
   expect((await mcp.call('get_document')).structuredContent.revision).toBe(g.revision);
 });
