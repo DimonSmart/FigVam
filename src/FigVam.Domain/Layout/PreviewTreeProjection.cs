@@ -1055,6 +1055,7 @@ public static class PreviewTreeProjection
                 if (projected.Roles.TryGetValue(popupRole, out var popupId) && result.TryGetValue(popupId, out var popup))
                     result[popupId] = popup with
                     {
+                        DisclosurePopupProperties = popup.Properties,
                         Properties = popup.Properties.SetItem("visible", new NodeBooleanValue(false))
                             .SetItem("positionMode", new NodeEnumValue("Absolute"))
                             .SetItem("width", new NodeNumberValue(0)).SetItem("height", new NodeNumberValue(0))

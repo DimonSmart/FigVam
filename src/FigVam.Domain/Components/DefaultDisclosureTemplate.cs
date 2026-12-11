@@ -182,7 +182,7 @@ public static class DefaultDisclosureTemplate
             var properties = Props(role.Kind);
             if (role.Kind == "Button")
                 properties = properties.SetItem("text", new NodeStringValue(role.Text))
-                    .SetItem("widthMode", new NodeEnumValue(role.Role is "Trigger" or "HourOption" or "MinuteOption" or "OptionItem" or "CalendarDay" ? "Fill" : role.Role == "ClearButton" ? "Fixed" : "Content"))
+                    .SetItem("widthMode", new NodeEnumValue(role.Role is "Trigger" or "HourOption" or "MinuteOption" or "OptionItem" or "CalendarDay" or "PresetSwatch" ? "Fill" : role.Role == "ClearButton" ? "Fixed" : "Content"))
                     .SetItem("heightMode", new NodeEnumValue(role.Role is "Trigger" or "ClearButton" ? "Fill" : "Fixed"))
                     .SetItem("height", new NodeNumberValue(32));
             if (role.Kind == "Button")
@@ -192,6 +192,11 @@ public static class DefaultDisclosureTemplate
                     .SetItem("borderWidth", new NodeNumberValue(1))
                     .SetItem("hoverBackgroundColor", hover)
                     .SetItem("pressedBackgroundColor", pressed);
+            if (role.Role == "PresetSwatch")
+                properties = properties.SetItem("height", new NodeNumberValue(28));
+            if (role.Role is "EmptyState" or "NoResults")
+                properties = properties.SetItem("widthMode", new NodeEnumValue("Fill"))
+                    .SetItem("heightMode", new NodeEnumValue("Content"));
             if (role.Role == "ClearButton")
                 properties = properties.SetItem("width", new NodeNumberValue(28));
             if (role.Role == "Trigger")
@@ -273,7 +278,7 @@ public static class DefaultDisclosureTemplate
                 properties = properties.SetItem("width", new NodeNumberValue(width))
                     .SetItem("height", new NodeNumberValue(height))
                     .SetItem("widthMode", new NodeEnumValue(popup ? "Fixed" : role.Role is "CalendarHeader" or "CalendarWeekdays" or "CalendarGrid" or "CalendarFooter" or "ColorSwatches" or "HourColumn" or "MinuteColumn" or "HueTrack" or "AlphaTrack" ? "Fill" : "Fixed"))
-                    .SetItem("heightMode", new NodeEnumValue(popup ? "Fixed" : role.Role is "CalendarHeader" or "CalendarWeekdays" or "CalendarFooter" ? "Content" : role.Role is "CalendarGrid" or "ColorSwatches" or "HourColumn" or "MinuteColumn" ? "Fill" : "Fixed"));
+                    .SetItem("heightMode", new NodeEnumValue(popup ? owner.Kind is "Select" or "ComboBox" or "ColorPicker" ? "Content" : "Fixed" : role.Role is "CalendarHeader" or "CalendarWeekdays" or "CalendarFooter" ? "Content" : role.Role is "CalendarGrid" or "ColorSwatches" or "HourColumn" or "MinuteColumn" ? "Fill" : "Fixed"));
                 if (popup)
                 {
                     properties = properties.SetItem("layout", new NodeEnumValue("Vertical"))
@@ -313,7 +318,7 @@ public static class DefaultDisclosureTemplate
                 if (role.Role is "CalendarGrid" or "ColorSwatches")
                 {
                     var columns = role.Role == "CalendarGrid" ? 7 : 8;
-                    var rows = role.Role == "CalendarGrid" ? 6 : 8;
+                    var rows = role.Role == "CalendarGrid" ? 6 : 1;
                     properties = properties.SetItem("layout", new NodeEnumValue("Grid"))
                         .SetItem("gridColumns", new NodeStringValue(string.Join(", ", Enumerable.Repeat("Fill:1", columns))))
                         .SetItem("gridRows", new NodeStringValue(string.Join(", ", Enumerable.Repeat("Content", rows))))

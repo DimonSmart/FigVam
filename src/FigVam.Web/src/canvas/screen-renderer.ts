@@ -865,7 +865,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         if(box.scrollState){
           childHost.dataset.scrollOffsetX=String(box.scrollState.x);
           childHost.dataset.scrollOffsetY=String(box.scrollState.y);
-          if(options.preview&&!node.templateVisual)scrollInteractions.set(childHost,{id,options});
+          if(options.preview)scrollInteractions.set(childHost,{id,options});
         }
         childHost.style.overflowX = horizontal ? axisOverflow : 'hidden';
         childHost.style.overflowY = vertical ? axisOverflow : 'hidden';

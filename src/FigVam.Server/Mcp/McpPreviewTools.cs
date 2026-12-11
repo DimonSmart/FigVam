@@ -198,8 +198,13 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         var scrollStates = new List<object>();
         try
         {
-            var scoped = session.ForSurface(previewSurfaceId ?? Guid.Empty);
-            scrollStates.AddRange(snapshot.Preview.Data.GetScrollStates(scoped).Select(row => (object)new { row.NodeId, row.State }));
+            var surfaces = previewSurfaceId is Guid requested
+                ? new[] { requested }
+                : session.OverlayInstances.Where(o => session.IsInteractiveSurface(o.Id)).Select(o => o.Id)
+                    .Concat(session.IsInteractiveSurface(Guid.Empty) ? new[] { Guid.Empty } : Array.Empty<Guid>()).ToArray();
+            foreach (var surfaceId in surfaces)
+                scrollStates.AddRange(snapshot.Preview.Data.GetScrollStates(session, surfaceId)
+                    .Select(row => (object)new { row.NodeId, row.State, surfaceId }));
         }
         catch (InvalidOperationException) { }
         var simulationStatus = failed ? "Rejected" : "Completed";

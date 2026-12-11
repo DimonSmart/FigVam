@@ -169,11 +169,18 @@ public sealed class DocumentPreviewData
         IReadOnlyList<ControlPartStateOverride>? partStates = null)
         => ControlPopupLayoutCalculator.Calculate(document, profile, session, surfaceId, partStates);
 
-    internal CalculatedScreenLayout ScrollLayout(PreviewSession session)
+    internal CalculatedScreenLayout ScrollLayout(PreviewSession session, Guid? targetSurfaceId = null)
     {
-        var surfaceId = session.RuntimeSurfaceId ?? Guid.Empty;
+        var surfaceId = targetSurfaceId ?? session.RuntimeSurfaceId ?? Guid.Empty;
         var surface = ProjectSurfaces(session).Surfaces.FirstOrDefault(s => (s.InstanceId ?? Guid.Empty) == surfaceId)
             ?? throw new PreviewInteractionException("INVALID_OVERLAY_INSTANCE", "Scroll surface is unavailable.");
+        if (surface.ContentSource == "ControlTemplatePart")
+        {
+            var popup = ProjectControlPopup(session, surfaceId)
+                ?? throw new PreviewInteractionException("INVALID_SCROLL_TARGET", "Popup geometry is unavailable.");
+            return DocumentStructureQueries.CalculatePopupRows(popup);
+        }
+        session = session.ForSurface(surfaceId);
         var variant = surfaceId == Guid.Empty ? session.Selection.VariantId : null;
         var query = new ScreenLayoutQuery(surface.ScreenId, Viewport: new(surface.Bounds.Width, surface.Bounds.Height),
             VariantId: variant, DatasetId: session.Selection.DatasetId, Theme: session.Selection.Theme)
@@ -186,18 +193,29 @@ public sealed class DocumentPreviewData
             ?? throw new PreviewInteractionException("INVALID_SCROLL_TARGET", "Scroll geometry is unavailable.");
     }
 
-    public IReadOnlyList<(Guid NodeId, FigVam.Domain.Layout.PreviewScrollState State)> GetScrollStates(PreviewSession session) =>
-        ScrollLayout(session).Rows.Where(row => row.Box.ScrollState is not null).Take(128)
+    public IReadOnlyList<(Guid NodeId, FigVam.Domain.Layout.PreviewScrollState State)> GetScrollStates(PreviewSession session, Guid? surfaceId = null) =>
+        ScrollLayout(session, surfaceId).Rows.Where(row => row.Box.ScrollState is not null).Take(128)
             .Select(row => (row.Box.ObjectId, row.Box.ScrollState!)).ToArray();
 
     internal PreviewSession Scroll(PreviewSession session, ControlInteraction interaction)
     {
-        var layout = ScrollLayout(session);
+        var candidates = ProjectSurfaces(session).Surfaces.Where(s => s.Interactive &&
+            (interaction.TargetSurfaceId is null || (s.InstanceId ?? Guid.Empty) == interaction.TargetSurfaceId))
+            .Select(s => (Id: s.InstanceId ?? Guid.Empty, Layout: ScrollLayout(session, s.InstanceId ?? Guid.Empty)))
+            .Where(s => s.Layout.Rows.Any(row => row.Box.ObjectId == interaction.NodeId &&
+                row.RenderNode?.Properties?.GetValueOrDefault("visible") is not NodeBooleanValue { Value: false } &&
+                (interaction.Event == "ScrollIntoView" || row.Box.ScrollState is not null)))
+            .Take(2).ToArray();
+        if (candidates.Length != 1)
+            throw new PreviewInteractionException("INVALID_SCROLL_TARGET", candidates.Length == 0
+                ? "Scroll target is not on the requested interactive surface."
+                : "Ambiguous scroll target; specify targetSurfaceId.");
+        var (surfaceId, layout) = candidates[0];
         var rows = layout.Rows.ToDictionary(r => r.Box.ObjectId);
         if (!rows.TryGetValue(interaction.NodeId, out var row))
             throw new PreviewInteractionException("INVALID_SCROLL_TARGET", "Scroll target is not visible in this layout.");
         PreviewSession Set(Guid id, PreviewScrollState state, double x, double y) =>
-            session.WithScrollOffset(id, Math.Clamp(x, state.MinimumX, state.MaximumX), Math.Clamp(y, state.MinimumY, state.MaximumY));
+            session.WithScrollOffset(id, Math.Clamp(x, state.MinimumX, state.MaximumX), Math.Clamp(y, state.MinimumY, state.MaximumY), surfaceId);
         if (interaction.Event is "ScrollTo" or "ScrollBy")
         {
             if (row.Box.ScrollState is not { } state || interaction.PointX is not double x || interaction.PointY is not double y)
@@ -217,7 +235,7 @@ public sealed class DocumentPreviewData
                     start + size > visibleStart + visibleSize ? Math.Min(start - visibleStart, start + size - visibleStart - visibleSize) : 0;
                 session = Set(id, state, state.X + Delta(target.X, target.Width, viewport.X, viewport.Width),
                     state.Y + Delta(target.Y, target.Height, viewport.Y, viewport.Height));
-                rows = ScrollLayout(session).Rows.ToDictionary(r => r.Box.ObjectId);
+                rows = ScrollLayout(session, surfaceId).Rows.ToDictionary(r => r.Box.ObjectId);
             }
             parent = host.RenderNode?.ParentId;
         }
