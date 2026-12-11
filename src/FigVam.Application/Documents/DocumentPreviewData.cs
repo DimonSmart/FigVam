@@ -95,6 +95,12 @@ public sealed class DocumentPreviewData
     }
 
 
+    // Match the MCP discovery wire format, while retaining numeric enum input for existing clients.
+    private static readonly JsonSerializerOptions CollectionViewJsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+    };
+
     internal PreviewSession ChangeCollection(PreviewSession session, ControlInteraction interaction)
     {
         var source = document.Nodes.FirstOrDefault(n => n.Id == session.SourceNodeId(interaction.NodeId));
@@ -104,7 +110,7 @@ public sealed class DocumentPreviewData
         {
             if (interaction.Event == "SetCollectionView")
             {
-                var view = interaction.Value is null ? null : JsonSerializer.Deserialize<CollectionView>(interaction.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                var view = interaction.Value is null ? null : JsonSerializer.Deserialize<CollectionView>(interaction.Value, CollectionViewJsonOptions);
                 if (NodeRepeaterEvaluator.Validate(document, source, config with { View = view ?? config.View }, profile) is { } invalid)
                     throw new PreviewInteractionException(invalid.Code, invalid.Message);
                 return session.WithCollectionView(interaction.NodeId, view);

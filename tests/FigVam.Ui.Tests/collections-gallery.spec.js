@@ -29,6 +29,25 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   expect(closed.overlayInstances).toHaveLength(0);
   const selected=await simulate(g.screens.grid,[{nodeId:g.owners.grid,event:'SelectAllCollectionItems'}],closed,{collectionRepeaterId:g.owners.grid});
   expect(selected.collection.selectedCount).toBe(4);
+
+  // FV-707: use the exact discovered CollectionView wire representation,
+  // including string enums nested inside search fields and sort bindings.
+  const readGridView=async(session)=>(await mcp.call('discover_preview_collections',{
+    sessionId:session.sessionId,sessionVersion:session.sessionVersion,repeaterId:g.owners.grid
+  })).structuredContent.inspection.view;
+  const authoredView=await readGridView(selected);
+  expect(authoredView.selection).toBe('Multiple');
+  expect(authoredView.searchFields.length).toBeGreaterThan(0);
+  expect(authoredView.sort.length).toBeGreaterThan(0);
+  const updatedView={...authoredView,pageSize:2,pageIndex:1};
+  const changed=await simulate(g.screens.grid,[{nodeId:g.owners.grid,event:'SetCollectionView',
+    value:JSON.stringify(updatedView)}],selected,{collectionRepeaterId:g.owners.grid});
+  expect(await readGridView(changed)).toEqual(updatedView);
+  expect(changed.collection.visibleCount).toBe(2);
+  expect(changed.collection.selectedCount).toBe(4);
+  const restored=await simulate(g.screens.grid,[{nodeId:g.owners.grid,event:'SetCollectionView',hasValue:true}],
+    changed,{collectionRepeaterId:g.owners.grid});
+  expect(await readGridView(restored)).toEqual(authoredView);
   // The other gallery screens are real collection projections, not static row copies.
   for(const key of ['catalog','explorer','kanban','settings','forms','scroll']){
     const result=await discover(key);
