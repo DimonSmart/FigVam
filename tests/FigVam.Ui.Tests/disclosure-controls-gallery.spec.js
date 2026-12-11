@@ -248,7 +248,7 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   await expect(selectTrigger).toBeEnabled();
   const selectedLabel=owner(g.controls.select).locator('[data-control-role="Value"] > .visual-surface');
   const placeholderLabel=owner(g.controls.select).locator('[data-control-role="Placeholder"] > .visual-surface');
-  await expect(selectedLabel).toHaveText('Pro');
+  await expect(selectedLabel).toHaveText('Professional');
   await expect(selectedLabel).toBeVisible();
   await expect(placeholderLabel).toBeHidden();
   await expect.poll(()=>selectedLabel.evaluate(el=>{

@@ -143,8 +143,10 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   },{data:png.data,x:Math.floor(expected.x+4),y:Math.floor(expected.y+4)});
   expect(rgba).toEqual([220,231,245,255]);
   await require('node:fs/promises').writeFile(testInfo.outputPath('sticky-scrolled-mcp.png'),Buffer.from(png.data,'base64'));
-  await page.goto('/documents/'+g.documentId);
-  await page.locator('#screens .screen-select[data-screen-id="'+g.screens.scroll+'"]').click();
+  // Keep the authenticated editor session and navigate through Design mode.
+  await page.locator('#close-preview').click({timeout:10_000});
+  const scrollScreen=page.locator('#screens .screen-select[data-screen-id="'+g.screens.scroll+'"]');
+  await scrollScreen.click({timeout:10_000});
   await page.getByRole('button',{name:'Preview',exact:true}).click();
   const scrollRoot=page.locator('#preview-viewport .preview-screen[data-preview-instance=""]');
   const scrollHost=scrollRoot.locator('[data-visual-node="'+c.scroll.host+'"] > .visual-children[data-scroll-container]');
