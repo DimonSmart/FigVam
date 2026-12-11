@@ -61,3 +61,4 @@ opened.
 | IDD-0029 | Spec | Компоновка / прокрутка | Sticky Elements, закрепление в viewport и ограничения родителя |
 | IDD-0030 | Spec | Прототип / Overlay | Модальные и немодальные поверхности, позиционирование, стек и события Preview |
 | IDD-0031 | Spec | Контролы / раскрываемые | Select, ComboBox, DatePicker, TimePicker, ColorPicker; динамические части, Control Popup, MCP и Preview |
+| IDD-0032 | Spec | Прототип / Поведение | Типизированные переменные, выражения, привязки свойств, условные действия и Preview State Inspector |
