@@ -1056,6 +1056,7 @@ public static class PreviewTreeProjection
                     result[popupId] = popup with
                     {
                         Properties = popup.Properties.SetItem("visible", new NodeBooleanValue(false))
+                            .SetItem("positionMode", new NodeEnumValue("Absolute"))
                             .SetItem("width", new NodeNumberValue(0)).SetItem("height", new NodeNumberValue(0))
                             .SetItem("widthMode", new NodeEnumValue("Fixed")).SetItem("heightMode", new NodeEnumValue("Fixed"))
                     };

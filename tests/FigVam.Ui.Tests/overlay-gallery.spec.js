@@ -26,6 +26,21 @@ test('Overlay Gallery exercises authored surfaces in Browser and MCP',async({ser
   expect(nested.structuredContent.overlayInstances).toHaveLength(2);
   expect(nested.structuredContent.overlaySurfaces.map(s=>s.interactive)).toEqual([false,true,true]);
   expect(nested.structuredContent.overlayInstances[1].parentId).toBe(nested.structuredContent.overlayInstances[0].id);
+  // A disclosure popup inside a scrolled modal uses viewport coordinates exactly once.
+  const nestedDisclosure=await simulate([click(g.triggers.nested),
+    {nodeId:g.controls.nestedScroll,event:'ScrollTo',pointX:0,pointY:130},
+    click(g.controls.nestedSelect)],{includeImage:true});
+  expect(nestedDisclosure.structuredContent.simulationStatus).toBe('Completed');
+  const nestedSurfaces=nestedDisclosure.structuredContent.overlaySurfaces;
+  expect(nestedSurfaces).toHaveLength(3);
+  const modalBounds=nestedSurfaces[1].bounds,popupBounds=nestedSurfaces[2].bounds;
+  expect(nestedSurfaces[2].contentSource).toBe('ControlTemplatePart');
+  expect(popupBounds.x).toBeCloseTo(modalBounds.x+220,1);
+  expect(popupBounds.y).toBeCloseTo(modalBounds.y+106,1);
+  expect(popupBounds.width).toBe(170);
+  const nestedPng=nestedDisclosure.content.find(part=>part.type==='image');
+  expect(nestedPng?.data).toBeTruthy();
+  await require('node:fs/promises').writeFile(testInfo.outputPath('nested-disclosure-mcp.png'),Buffer.from(nestedPng.data,'base64'));
   const context=await simulate([{nodeId:g.triggers.context,event:'ContextMenu',pointX:100,pointY:120}]);
   expect(context.structuredContent.overlaySurfaces[1].bounds).toEqual({x:100,y:120,width:210,height:140});
   const tooltip=await simulate([{nodeId:g.triggers.tooltip,event:'ScenarioHover'}]);
@@ -84,6 +99,20 @@ test('Overlay Gallery exercises authored surfaces in Browser and MCP',async({ser
   await page.keyboard.press('Escape');
   await expect(screen(g.panels.child)).toHaveCount(0);
   await expect(nestedTrigger).toBeFocused();
+  const nestedScroll=screen(g.panels.nested).locator('[data-visual-node="'+g.controls.nestedScroll+'"] > .visual-children[data-scroll-container]');
+  await nestedScroll.evaluate(el=>{el.scrollTop=130;});
+  await expect.poll(()=>nestedScroll.evaluate(el=>Number(el.dataset.scrollOffsetY))).toBe(130);
+  const nestedSelect=screen(g.panels.nested).locator('[data-visual-node="'+g.controls.nestedSelect+'"] [data-control-role="Trigger"] > button');
+  await nestedSelect.click();
+  const nestedPopup=root.locator('.preview-screen[data-content-source="ControlTemplatePart"]');
+  await expect(nestedPopup).toBeVisible();
+  await expect.poll(()=>nestedPopup.evaluate(el=>{
+    const a=el.getBoundingClientRect(),b=el.parentElement.getBoundingClientRect();
+    return {x:Math.round(a.x-b.x),y:Math.round(a.y-b.y)};
+  })).toEqual({x:Math.round(popupBounds.x),y:Math.round(popupBounds.y)});
+  await root.screenshot({path:testInfo.outputPath('nested-disclosure-browser.png')});
+  await page.keyboard.press('Escape');
+  await expect(nestedPopup).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(screen(g.panels.nested)).toHaveCount(0);
   await expect(trigger('nested')).toBeFocused();
