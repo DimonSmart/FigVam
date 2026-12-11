@@ -106,9 +106,11 @@ test('Prototype Behavior Gallery uses the same state transitions in Browser, HTT
   await input(c.email).press('Tab');
   await owner(c.terms).getByRole('checkbox').click();
   await expect(button(c.submit)).toBeEnabled();
-  await expect(owner(c.advancedPanel)).toHaveCount(0);
+  await expect(owner(c.advancedPanel)).toBeHidden();
+  const collapsedFooter=await owner(c.advancedFooter).boundingBox();
   await owner(c.advanced).getByRole('switch').click();
   await expect(owner(c.advancedPanel)).toBeVisible();
+  await expect.poll(async()=> (await owner(c.advancedFooter).boundingBox())?.y??0).toBeGreaterThan(collapsedFooter.y);
   await button(c.plus).click();
   await button(c.plus).click();
   await expect(owner(c.progress).getByRole('progressbar')).toHaveAttribute('aria-valuenow','2');

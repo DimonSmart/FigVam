@@ -224,7 +224,11 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             if (semantic is { Count: > 0 })
             {
                 if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT")) return new("PREVIEW_EXPANSION_LIMIT");
-                var projection = PreviewRuntimeProjection.FromProjected(projected, query.ScreenId, tabAliases: aliases);
+                // Confirmed transient states can address functional parts in an open popup.
+                // Validate them in the complete runtime occurrence, not the base-only layout tree.
+                var projection = query.PreviewSession is { } confirmedSession
+                    ? PreviewRuntimeProjection.Create(state.Document, profile, confirmedSession, semantic)
+                    : PreviewRuntimeProjection.FromProjected(projected, query.ScreenId, tabAliases: aliases);
                 var canonical = new Dictionary<(Guid, string?, Guid?, string?), ControlPartStateOverride>();
                 foreach (var address in semantic)
                 {
