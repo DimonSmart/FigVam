@@ -5,6 +5,7 @@ namespace FigVam.Application.Documents;
 public sealed record RepeaterEvaluationResponse(Guid DocumentId, long Revision, Guid NodeId, Guid? EmptyViewNodeId,
     IReadOnlyList<IReadOnlyList<RepeaterPropertyValue>> Items, int Offset, int Limit, int Total, DataDiagnostic? Diagnostic)
 {
+    public IReadOnlyList<string> ItemKeys { get; init; } = [];
     public IReadOnlyList<ExpandedRepeaterNode> TemplateNodes { get; init; } = [];
     public IReadOnlyList<ExpandedRepeaterNode> EmptyViewNodes { get; init; } = [];
 }
@@ -31,6 +32,6 @@ public sealed class DocumentRepeaterQueries(IDocumentAuthorization authorization
         var result = NodeRepeaterEvaluator.Evaluate(state.Document, node, node.Repeater, selected!);
         return new("OK", new(documentId, state.Revision, nodeId, result.EmptyViewNodeId,
             result.Items?.Skip(offset).Take(limit).ToArray() ?? [], offset, limit, result.Items?.Count ?? 0, result.Diagnostic)
-        { TemplateNodes = result.TemplateNodes, EmptyViewNodes = result.EmptyViewNodes });
+        { ItemKeys = result.ItemKeys.Skip(offset).Take(limit).ToArray(), TemplateNodes = result.TemplateNodes, EmptyViewNodes = result.EmptyViewNodes });
     }
 }

@@ -82,6 +82,18 @@ public static class PreviewTreeProjection
             return id;
         }
 
+        Guid KeyedScope(Guid owner, string key)
+        {
+            // Domain separation from the legacy 36-byte occurrence hash.
+            var encoded = System.Text.Encoding.UTF8.GetBytes("repeater-item:" + key);
+            var bytes = new byte[16 + encoded.Length];
+            owner.TryWriteBytes(bytes);
+            encoded.CopyTo(bytes, 16);
+            var id = new Guid(SHA256.HashData(bytes).AsSpan(0, 16));
+            if (id == Guid.Empty || id == screenId || original.ContainsKey(id)) throw new ProjectionLimit();
+            return id;
+        }
+
         void Add(NodeStructure node)
         {
             if (!result.TryAdd(node.Id, node)) throw new ProjectionLimit();
@@ -179,7 +191,8 @@ public static class PreviewTreeProjection
                     children = [CopyOccurrence(id, 0, evaluation.EmptyViewNodes, [], depth + 1)];
                 else
                     children = evaluation.Items!.Select((item, index) =>
-                        CopyOccurrence(id, index, evaluation.TemplateNodes, item, depth + 1)).ToArray();
+                        CopyOccurrence(id, index, evaluation.TemplateNodes, item, depth + 1,
+                            evaluation.ItemKeys.Count == 0 ? null : evaluation.ItemKeys[index])).ToArray();
             }
             else children = source.ChildIds.Select(child => Visit(child, context, map, depth + 1, forceExpand, scope)).ToArray();
 
@@ -1168,10 +1181,10 @@ public static class PreviewTreeProjection
         }
 
         Guid CopyOccurrence(Guid owner, int index, IReadOnlyList<ExpandedRepeaterNode> nodes,
-            IReadOnlyList<RepeaterPropertyValue> bindings, int depth)
+            IReadOnlyList<RepeaterPropertyValue> bindings, int depth, string? itemKey = null)
         {
             var byId = nodes.ToDictionary(n => n.Id);
-            var scope = Derived(owner, owner, index + 1);
+            var scope = itemKey is null ? Derived(owner, owner, index + 1) : KeyedScope(owner, itemKey);
             var ids = nodes.ToDictionary(n => n.Id, n => Derived(scope, n.SourceNodeId, n.Id));
             var overrides = new Dictionary<int, List<RepeaterPropertyValue>>();
             foreach (var binding in bindings)

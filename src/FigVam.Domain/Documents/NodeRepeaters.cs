@@ -1,14 +1,20 @@
 using System.Text.Json;
+using System.Globalization;
 using FigVam.Domain.Components;
 
 namespace FigVam.Domain.Documents;
 
 public sealed record RepeaterItemBinding(Guid NodeId, string Property, DataBinding Binding);
 public sealed record NodeRepeater(Guid DatasetId, DataBinding Items, Guid TemplateNodeId, Guid EmptyViewNodeId,
-    IReadOnlyList<RepeaterItemBinding> Bindings);
+    IReadOnlyList<RepeaterItemBinding> Bindings)
+{
+    // Null retains positional identity for existing documents.
+    public string? ItemKey { get; init; }
+}
 public sealed record RepeaterPropertyValue(Guid NodeId, string Property, NodePropertyValue Value);
 public sealed record NodeRepeaterResult(Guid? EmptyViewNodeId, IReadOnlyList<IReadOnlyList<RepeaterPropertyValue>>? Items, DataDiagnostic? Diagnostic)
 {
+    public IReadOnlyList<string> ItemKeys { get; init; } = [];
     public IReadOnlyList<ExpandedRepeaterNode> TemplateNodes { get; init; } = [];
     public IReadOnlyList<ExpandedRepeaterNode> EmptyViewNodes { get; init; } = [];
 }
@@ -27,6 +33,8 @@ public static class NodeRepeaterEvaluator
         if (config.Items is null || config.Items.Operation != DataOperation.Value || config.Items.ExpectedType != DataExpectedType.Array ||
             DataBindingEvaluator.Validate(config.Items) is not null || config.Bindings is null || config.Bindings.Count > DataBindingEvaluator.MaxRepeaterBindings)
             return Invalid("A bounded array path and bounded relative bindings are required.");
+        if (config.ItemKey is { } key && (string.IsNullOrWhiteSpace(key) || key.Length > DataBindingEvaluator.MaxPropertyLength || key.Any(char.IsControl)))
+            return new("INVALID_ITEM_KEY", "An item key must name a nonempty property.");
         var nodes = document.Nodes.GroupBy(n => n.Id).ToDictionary(g => g.Key, g => g.First());
         HashSet<Guid>? Subtree(Guid root)
         {
@@ -102,12 +110,22 @@ public static class NodeRepeaterEvaluator
         var template = RepeaterComponentExpansion.Expand(document, config.TemplateNodeId).Nodes;
         var empty = RepeaterComponentExpansion.Expand(document, config.EmptyViewNodeId).Nodes;
         var work = (long)config.Items.Path.Count + 1 + (count == 0 ? empty.Count : (long)count *
-            (template.Count + config.Bindings.Sum(b => (long)b.Binding.Path.Count + 1)));
+            (template.Count + (config.ItemKey is null ? 0 : 1) + config.Bindings.Sum(b => (long)b.Binding.Path.Count + 1)));
         if (count > DataBindingEvaluator.MaxRepeaterItems || work > DataBindingEvaluator.MaxRepeaterWork)
             return Error(new("DATA_REPEATER_LIMIT", "Expanded template nodes and all relative paths exceed the shared work budget."));
         var output = new List<IReadOnlyList<RepeaterPropertyValue>>(count);
+        var keys = new List<string>(count);
+        var uniqueKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in array.Value.Value.EnumerateArray())
         {
+            if (config.ItemKey is { } field)
+            {
+                if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty(field, out var raw) || CanonicalKey(raw) is not { } key)
+                    return Error(new("INVALID_ITEM_KEY", "Each record must have a nonempty string or decimal number in its key field."));
+                if (!uniqueKeys.Add(key))
+                    return Error(new("DUPLICATE_ITEM_KEY", "Record keys must be unique within the repeater."));
+                keys.Add(key);
+            }
             var values = new List<RepeaterPropertyValue>();
             foreach (var binding in config.Bindings)
             {
@@ -122,10 +140,19 @@ public static class NodeRepeaterEvaluator
         }
         return new(count == 0 ? config.EmptyViewNodeId : null, output, null)
         {
+            ItemKeys = keys,
             TemplateNodes = count == 0 ? [] : template,
             EmptyViewNodes = count == 0 ? empty : []
         };
     }
+
+    private static string? CanonicalKey(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.String when value.GetString() is { } text && !string.IsNullOrWhiteSpace(text) &&
+            text.Length <= DataBindingEvaluator.MaxPropertyLength && !text.Any(char.IsControl) => "s:" + text,
+        JsonValueKind.Number when value.TryGetDecimal(out var number) => "n:" + number.ToString("G29", CultureInfo.InvariantCulture),
+        _ => null
+    };
 
     private static DataDiagnostic DataError(DataDiagnostic error) => new("DATA_" + error.Code.Replace('-', '_').ToUpperInvariant(), error.Message);
 

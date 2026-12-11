@@ -16173,6 +16173,7 @@ export interface components {
             datasetId: string;
             /** Format: uuid */
             emptyViewNodeId: string;
+            itemKey?: null | string;
             items: components["schemas"]["DataBinding"];
             /** Format: uuid */
             templateNodeId: string;
@@ -16760,6 +16761,7 @@ export interface components {
             /** Format: uuid */
             emptyViewNodeId: null | string;
             emptyViewNodes?: components["schemas"]["ExpandedRepeaterNode"][];
+            itemKeys?: string[];
             items: components["schemas"]["RepeaterPropertyValue"][][];
             /** Format: int32 */
             limit: number | string;

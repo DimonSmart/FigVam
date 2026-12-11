@@ -129,6 +129,50 @@ public sealed partial class NodeRepeaterTests : IDisposable
     }
 
     [Fact]
+    public void KeyedOccurrencesFollowRecordsAcrossReorder()
+    {
+        var config = Config() with { ItemKey = "id" };
+        var first = Document("""{"rows":[{"id":101,"person":{"name":"Alice"}},{"id":102,"person":{"name":"Bob"}}]}""");
+        var second = Document("""{"rows":[{"id":102,"person":{"name":"Bob"}},{"id":101,"person":{"name":"Alice"}}]}""");
+        Guid[] Project(DocumentStructure document)
+        {
+            document = document with { Nodes = document.Nodes.Select(n => n.Id == owner ? n with { Repeater = config } : n).ToArray() };
+            var diagnostics = new List<FigVam.Domain.Layout.LayoutDiagnostic>();
+            var projected = FigVam.Domain.Layout.PreviewTreeProjection.Expand(document, screen, new Profile(), null,
+                default, diagnostics);
+            Assert.Empty(diagnostics);
+            return projected.Nodes.Single(n => n.Id == owner).ChildIds.ToArray();
+        }
+        var original = Project(first);
+        Assert.Equal(original.Reverse(), Project(second));
+        Assert.NotEqual(original[0], original[1]);
+    }
+
+    [Theory]
+    [InlineData("[{\"id\":1},{\"id\":1.0}]", "DUPLICATE_ITEM_KEY")]
+    [InlineData("[{\"id\":\"a\"},{\"id\":\"a\"}]", "DUPLICATE_ITEM_KEY")]
+    [InlineData("[{\"id\":null}]", "INVALID_ITEM_KEY")]
+    [InlineData("[{\"id\":true}]", "INVALID_ITEM_KEY")]
+    [InlineData("[{\"id\":\"\"}]", "INVALID_ITEM_KEY")]
+    [InlineData("[{}]", "INVALID_ITEM_KEY")]
+    public void KeyErrorsAreExplicit(string rows, string code)
+    {
+        var document = Document("{\"rows\":" + rows + "}");
+        var config = Config() with { ItemKey = "id", Bindings = [] };
+        Assert.Equal(code, NodeRepeaterEvaluator.Evaluate(document, document.Nodes[0], config, new Profile()).Diagnostic!.Code);
+    }
+
+    [Fact]
+    public async Task KeyDiscoveryRespectsPaginationAndPreservesKeyTypes()
+    {
+        await Seed("""{"rows":[{"id":1},{"id":"1"}]}""");
+        Assert.True((await Handler().HandleAsync(Command(config: Config() with { ItemKey = "id", Bindings = [] }), actor)).Accepted);
+        var page = (await Queries().EvaluateAsync(doc, owner, 1, 1, 1, actor)).Response!;
+        Assert.Equal(2, page.Total);
+        Assert.Equal("s:1", Assert.Single(page.ItemKeys));
+    }
+
+    [Fact]
     public void SharedBudgetCoversExpansionPathsAndOwnership()
     {
         var config = Config() with { Bindings = [] };
