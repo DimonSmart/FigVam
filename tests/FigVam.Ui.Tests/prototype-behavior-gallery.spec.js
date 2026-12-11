@@ -23,16 +23,35 @@ test('Prototype Behavior Gallery uses the same state transitions in Browser, HTT
   };
   const effective=(result,id,property)=>result.effectiveProperties.find(n=>n.nodeId===id)?.properties[property]?.value;
   const completed=result=>expect(result.simulationStatus,JSON.stringify(result.diagnostics)).toBe('Completed');
+  const footerBounds=async(read)=>{
+    for(let offset=0;;offset+=100){
+      const layout=await read(offset);
+      const footer=layout.boxes.find(b=>b.objectId===c.advancedFooter);
+      if(footer)return footer.bounds;
+      if(layout.boxes.length<100)throw Error('Missing Advanced Settings footer in Preview layout');
+    }
+  };
+  const mcpFooter=session=>footerBounds(async offset=>{
+    const result=await mcp.call('get_screen_layout',{screenId:g.main,revision:g.revision,offset,limit:100,
+      previewSessionId:session.sessionId,previewSessionVersion:session.sessionVersion});
+    return result.structuredContent;
+  });
   const form=await simulate([],null,{effectiveNodeIds:[c.submit,c.total,c.minus,c.plus]});
   completed(form);
   expect(effective(form,c.submit,'enabled')).toBe(false);
   expect(effective(form,c.total,'text')).toBe('Total €29');
+  const mcpCollapsed=await mcpFooter(form);
   const filled=await simulate([change(c.name,'Ada'),change(c.email,'ada@example.test'),click(c.terms)],form,{effectiveNodeIds:[c.submit]});
   completed(filled);
   expect(effective(filled,c.submit,'enabled')).toBe(true);
   const advanced=await simulate([click(c.advanced)],filled,{effectiveNodeIds:[c.advancedPanel]});
   completed(advanced);
   expect(effective(advanced,c.advancedPanel,'visible')).toBe(true);
+  const mcpExpanded=await mcpFooter(advanced);
+  expect(mcpExpanded.y).toBeGreaterThan(mcpCollapsed.y);
+  const rendered=await mcp.call('render_screen',{screenId:g.main,revision:g.revision,
+    previewSessionId:advanced.sessionId,previewSessionVersion:advanced.sessionVersion});
+  expect(rendered.content.some(part=>part.type==='image')).toBe(true);
   const checkout=await simulate([click(c.delivery),click(c.delivery,undefined,'OptionItem','pickup')],advanced,{effectiveNodeIds:[c.total,c.address]});
   completed(checkout);
   expect(effective(checkout,c.total,'text')).toBe('Total €24');
@@ -82,6 +101,15 @@ test('Prototype Behavior Gallery uses the same state transitions in Browser, HTT
     selection:{screenId:g.main,variantId:null,datasetId:null,theme:0,viewport:{width:1000,height:800}}})});
   expect(start.ok,await start.clone().text()).toBe(true);
   const session=await start.json();
+  const httpFooter=version=>footerBounds(async offset=>{
+    const url=new URL('/api/v1/documents/'+g.documentId+'/screens/'+g.main+'/layout',server.url);
+    url.search=new URLSearchParams({revision:g.revision,offset,limit:100,previewWidth:1000,previewHeight:800,
+      previewSessionId:session.sessionId,previewSessionVersion:version}).toString();
+    const response=await fetch(url,{headers});
+    expect(response.ok,await response.clone().text()).toBe(true);
+    return response.json();
+  });
+  expect(await httpFooter(session.version)).toEqual(mcpCollapsed);
   const command={operationId:randomUUID(),expectedVersion:session.version,operation:0,interactions:[click(c.plus),click(c.plus)]};
   const interact=()=>fetch(base+'/'+session.sessionId+'/interact',{method:'POST',headers,body:JSON.stringify(command)});
   const http=await interact();
@@ -96,6 +124,11 @@ test('Prototype Behavior Gallery uses the same state transitions in Browser, HTT
   const inspection=await inspect.json();
   expect(inspection.items.find(i=>i.nodeId===c.count&&i.property==='text').value.value).toBe('2');
   expect(inspection.lastActions.some(a=>a.type==='setVariable')).toBe(true);
+  const expanded=await fetch(base+'/'+session.sessionId+'/interact',{method:'POST',headers,body:JSON.stringify({
+    operationId:randomUUID(),expectedVersion:updated.version,operation:0,interactions:[click(c.advanced)]
+  })});
+  expect(expanded.ok,await expanded.clone().text()).toBe(true);
+  expect(await httpFooter((await expanded.json()).version)).toEqual(mcpExpanded);
   await fetch(base+'/'+session.sessionId,{method:'DELETE',headers});
   const variables=await mcp.call('list_variables',{revision:g.revision});
   expect(variables.structuredContent.items.find(i=>i.id===v.counter).initialValue.number).toBe(0);
@@ -117,7 +150,10 @@ test('Prototype Behavior Gallery uses the same state transitions in Browser, HTT
   const collapsedFooter=await owner(c.advancedFooter).boundingBox();
   await owner(c.advanced).getByRole('switch').click();
   await expect(owner(c.advancedPanel)).toBeVisible();
-  await expect.poll(async()=> (await owner(c.advancedFooter).boundingBox())?.y??0).toBeGreaterThan(collapsedFooter.y);
+  // Compare the actual DOM displacement with both server transports in screen units.
+  const scale=(await screen(g.main).boundingBox()).width/1000;
+  await expect.poll(async()=>Math.abs(((await owner(c.advancedFooter).boundingBox()).y-collapsedFooter.y)/scale
+    -(mcpExpanded.y-mcpCollapsed.y))).toBeLessThan(1);
   await button(c.plus).click();
   await button(c.plus).click();
   await expect(owner(c.progress).getByRole('progressbar')).toHaveAttribute('aria-valuenow','2');
