@@ -86,7 +86,9 @@ public static class ControlInteractionEngine
         }
         catch (InvalidOperationException error)
         {
-            throw new PreviewInteractionException("INVALID_PREVIEW_TARGET", error.Message);
+            throw new PreviewInteractionException(
+                interaction.TargetSurfaceId is null && !session.IsInteractiveNode(interaction.NodeId)
+                    ? "PREVIEW_NODE_UNAVAILABLE" : "INVALID_PREVIEW_TARGET", error.Message);
         }
         var projection = preview.Data.ProjectRuntime(session, partStates.Values.ToArray());
         var next = session;
