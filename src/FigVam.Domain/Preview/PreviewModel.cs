@@ -855,12 +855,16 @@ public sealed class PreviewSession
         return owner == Guid.Empty ? null : owner;
     }
     public bool CanGoBack => history.Count > 0;
-    public IReadOnlyDictionary<Guid, FigVam.Domain.Layout.PreviewScrollOffset> ScrollOffsetsForSurface() =>
-        current.ScrollOffsets.Where(p => p.Key.SurfaceId == (runtimeSurfaceId ?? Guid.Empty)).ToDictionary(p => p.Key.NodeId, p => p.Value);
-    public PreviewSession WithScrollOffset(Guid id, double x, double y)
+    public IReadOnlyDictionary<Guid, FigVam.Domain.Layout.PreviewScrollOffset> ScrollOffsetsForSurface(Guid? surfaceId = null) =>
+        current.ScrollOffsets.Where(p => p.Key.SurfaceId == (surfaceId ?? runtimeSurfaceId ?? Guid.Empty)).ToDictionary(p => p.Key.NodeId, p => p.Value);
+    public PreviewSession WithScrollOffset(Guid id, double x, double y, Guid? layoutSurfaceId = null)
     {
         if (!double.IsFinite(x) || !double.IsFinite(y)) throw new InvalidOperationException("Scroll offsets must be finite.");
-        var address = Address(current, id);
+        // The application validates materialized membership against the actual
+        // layout; unlike disclosure values, scroll offsets belong to the popup itself.
+        if (layoutSurfaceId is Guid surface && !IsInteractiveSurface(surface))
+            throw new InvalidOperationException("The scroll surface is not interactive.");
+        var address = layoutSurfaceId is Guid resolved ? new PreviewControlAddress(resolved, id) : Address(current, id);
         var offsets = new Dictionary<PreviewControlAddress, FigVam.Domain.Layout.PreviewScrollOffset>(current.ScrollOffsets);
         if (x == 0 && y == 0) offsets.Remove(address);
         else offsets[address] = new(x, y);

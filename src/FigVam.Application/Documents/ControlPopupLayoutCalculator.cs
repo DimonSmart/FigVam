@@ -16,26 +16,55 @@ public static class ControlPopupLayoutCalculator
         if (surface is null || surface.OwnerNodeId is not Guid ownerId || surface.ContentRootNodeId is not Guid rootId)
             return null;
 
+        return CalculateCore(document, profile, session, surface, ownerId, rootId, partStates, measure: false);
+    }
+
+    // Measure the actual materialized tree before placement; do not recursively
+    // invoke OverlaySurfaceProjection while calculating its desired size.
+    internal static double MeasureHeight(DocumentStructure document, INodeProfile profile,
+        PreviewSession session, PreviewOverlayInstance instance, double width, double fallbackHeight)
+    {
+        var popup = instance.ControlPopup!;
+        var provisional = new OverlaySurfaceLayout(instance.Id, instance.ScreenId,
+            new LayoutRect(0, 0, width, fallbackHeight), true, false);
+        var measured = CalculateCore(document, profile, session, provisional, popup.OwnerNodeId,
+            popup.ContentRootNodeId, null, measure: true);
+        return measured?.Layout.Boxes.FirstOrDefault(b => b.ObjectId == popup.ContentRootNodeId)?.Bounds.Height
+            ?? fallbackHeight;
+    }
+
+    private static ControlPopupLayoutProjection? CalculateCore(DocumentStructure document, INodeProfile profile,
+        PreviewSession session, OverlaySurfaceLayout surface, Guid ownerId, Guid rootId,
+        IReadOnlyList<ControlPartStateOverride>? partStates, bool measure)
+    {
+        var surfaceId = surface.InstanceId!.Value;
         var runtime = PreviewRuntimeProjection.Create(document, profile, session.ForSurface(surfaceId), partStates);
         var nodes = runtime.Nodes.ToDictionary(node => node.Id);
         if (!nodes.TryGetValue(rootId, out var popupRoot)) return null;
         if (nodes.Values.FirstOrDefault(node => node.ChildIds.Contains(rootId)) is { } parent)
             nodes[parent.Id] = parent with { ChildIds = parent.ChildIds.Where(child => child != rootId).ToArray() };
 
-        var rootProperties = popupRoot.Properties.SetItem("visible", new NodeBooleanValue(true));
+        var rootProperties = (popupRoot.DisclosurePopupProperties ?? popupRoot.Properties)
+            .SetItem("visible", new NodeBooleanValue(true));
         if (profile.GetProperty(popupRoot.Kind, "width") is not null)
             rootProperties = rootProperties.SetItem("width", new NodeNumberValue(surface.Bounds.Width));
-        if (profile.GetProperty(popupRoot.Kind, "height") is not null)
+        if (!measure && profile.GetProperty(popupRoot.Kind, "height") is not null)
             rootProperties = rootProperties.SetItem("height", new NodeNumberValue(surface.Bounds.Height));
         if (profile.GetProperty(popupRoot.Kind, "widthMode") is not null)
             rootProperties = rootProperties.SetItem("widthMode", new NodeEnumValue("Fixed"));
-        if (profile.GetProperty(popupRoot.Kind, "heightMode") is not null)
+        if (!measure && profile.GetProperty(popupRoot.Kind, "heightMode") is not null)
             rootProperties = rootProperties.SetItem("heightMode", new NodeEnumValue("Fixed"));
         if (profile.GetProperty(popupRoot.Kind, "x") is not null)
             rootProperties = rootProperties.SetItem("x", new NodeNumberValue(0));
         if (profile.GetProperty(popupRoot.Kind, "y") is not null)
             rootProperties = rootProperties.SetItem("y", new NodeNumberValue(0));
         nodes[rootId] = popupRoot with { Properties = rootProperties };
+        // Hidden template parts must not reserve space in a live popup.
+        var hidden = nodes.Values.Where(n => n.Properties.GetValueOrDefault("visible") is NodeBooleanValue { Value: false })
+            .Select(n => n.Id).ToHashSet();
+        foreach (var node in nodes.Values.ToArray())
+            if (node.ChildIds.Any(hidden.Contains))
+                nodes[node.Id] = node with { ChildIds = node.ChildIds.Where(id => !hidden.Contains(id)).ToArray() };
 
         var screenId = Guid.NewGuid();
         var dimensions = new ScreenDimensions(surface.Bounds.Width, surface.Bounds.Height);
@@ -55,6 +84,9 @@ public static class ControlPopupLayoutCalculator
             descendants.Add(node);
             for (var index = node.ChildIds.Count - 1; index >= 0; index--) pending.Push(node.ChildIds[index]);
         }
+        if (!measure)
+            layout = layout with { Boxes = PreviewScrollGeometry.Project(layout.Boxes, descendants, screenId,
+                profile, session.ScrollOffsetsForSurface(surfaceId)) };
         return new(surfaceId, ownerId, rootId, surface, layout, descendants);
     }
 }

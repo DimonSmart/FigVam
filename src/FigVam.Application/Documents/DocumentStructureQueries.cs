@@ -139,33 +139,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 popupSurfaceId, query.SemanticPartStates);
             if (popup is null || popup.Surface.ScreenId != query.ScreenId)
                 return new("PREVIEW_SURFACE_NOT_FOUND");
-            var nodeIds = popup.Nodes.Select(node => node.Id).ToHashSet();
-            var boxes = new List<LayoutBox>();
-            if (popup.Layout.Boxes.FirstOrDefault(box => !nodeIds.Contains(box.ObjectId)) is { } screenBox)
-                boxes.Add(screenBox with { ObjectId = query.ScreenId });
-            boxes.AddRange(popup.Layout.Boxes.Where(box => nodeIds.Contains(box.ObjectId)));
-            var page = boxes.Skip(query.Offset).Take(query.Limit).ToArray();
-            var byId = popup.Nodes.ToDictionary(node => node.Id);
-            var parents = popup.Nodes.SelectMany(parent => parent.ChildIds.Select(child => (child, parent.Id)))
-                .ToDictionary(pair => pair.child, pair => pair.Id);
-            var renderNodes = page.Where(box => byId.ContainsKey(box.ObjectId)).Select(box =>
-            {
-                var node = byId[box.ObjectId];
-                return new StructureItem(node.Id, "node", Kind: node.Kind, Properties: node.Properties,
-                    ChildCount: node.ChildIds.Count, Name: node.Name,
-                    ParentId: parents.TryGetValue(node.Id, out var parentId) ? parentId : query.ScreenId,
-                    CanContainChildren: node.ChildIds.Count > 0, TemplateVisual: node.TemplateVisual ? true : null,
-                    ControlTemplate: node.ControlTemplate, NumericPart: node.NumericPart,
-                    NumericTemplateOwner: node.NumericTemplateOwner ? true : null, ButtonState: node.ButtonState,
-                    ButtonUsesNativeState: node.ButtonUsesNativeState, TogglePart: node.TogglePart,
-                    TextInputPart: node.TextInputPart, RangePart: node.RangePart,
-                    DisclosurePart: node.DisclosurePart, DisclosureVisualPart: node.DisclosureVisualPart,
-                    DisclosureOwner: node.DisclosureOwner);
-            }).ToArray();
-            var response = new ScreenLayoutResponse(documentId, state.Revision, query.ScreenId, page,
-                query.Offset == 0 ? popup.Layout.Diagnostics : [], query.Offset, query.Limit, boxes.Count,
-                RenderNodes: renderNodes);
-            return new("OK", response);
+            var layout = CalculatePopupRows(popup);
+            return new("OK", layout.Page(documentId, state.Revision, query));
         }
 
         // Disclosure drafts are session-local and deliberately excluded from the public session JSON.
@@ -183,6 +158,37 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 ? ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == owner.Kind)?.PrimaryVisualRole : null)
             .WaitAsync(cancellationToken);
         return new(result.Code, result.Layout?.Page(documentId, state.Revision, query), result.StateDiagnostic);
+    }
+
+    internal static CalculatedScreenLayout CalculatePopupRows(ControlPopupLayoutProjection popup)
+    {
+            var nodeIds = popup.Nodes.Select(node => node.Id).ToHashSet();
+            var boxes = new List<LayoutBox>();
+            if (popup.Layout.Boxes.FirstOrDefault(box => !nodeIds.Contains(box.ObjectId)) is { } screenBox)
+                boxes.Add(screenBox with { ObjectId = popup.Surface.ScreenId });
+            boxes.AddRange(popup.Layout.Boxes.Where(box => nodeIds.Contains(box.ObjectId)));
+
+            var byId = popup.Nodes.ToDictionary(node => node.Id);
+            var parents = popup.Nodes.SelectMany(parent => parent.ChildIds.Select(child => (child, parent.Id)))
+                .ToDictionary(pair => pair.child, pair => pair.Id);
+            var renderNodes = boxes.Where(box => byId.ContainsKey(box.ObjectId)).Select(box =>
+            {
+                var node = byId[box.ObjectId];
+                return new StructureItem(node.Id, "node", Kind: node.Kind, Properties: node.Properties,
+                    ChildCount: node.ChildIds.Count, Name: node.Name,
+                    ParentId: parents.TryGetValue(node.Id, out var parentId) ? parentId : popup.Surface.ScreenId,
+                    CanContainChildren: node.ChildIds.Count > 0, TemplateVisual: node.TemplateVisual ? true : null,
+                    ControlTemplate: node.ControlTemplate, NumericPart: node.NumericPart,
+                    NumericTemplateOwner: node.NumericTemplateOwner ? true : null, ButtonState: node.ButtonState,
+                    ButtonUsesNativeState: node.ButtonUsesNativeState, TogglePart: node.TogglePart,
+                    TextInputPart: node.TextInputPart, RangePart: node.RangePart,
+                    DisclosurePart: node.DisclosurePart, DisclosureVisualPart: node.DisclosureVisualPart,
+                    DisclosureOwner: node.DisclosureOwner);
+            }).ToArray();
+
+        var renderById = renderNodes.ToDictionary(node => node.Id);
+        return new(boxes.Select(box => new ScreenLayoutRow(box, null, renderById.GetValueOrDefault(box.ObjectId))).ToArray(),
+            popup.Layout.Diagnostics, true);
     }
 
     internal static ScreenLayoutCalculation CalculateScreenLayout(DocumentStructure document, ScreenStructure? screen, ScreenLayoutQuery query, INodeProfile profile)

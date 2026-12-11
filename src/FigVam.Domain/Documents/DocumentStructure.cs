@@ -78,6 +78,7 @@ public sealed record NodeStructure(Guid Id, string Kind, IReadOnlyList<Guid> Chi
     [System.Text.Json.Serialization.JsonIgnore] public DisclosurePartOccurrence? DisclosurePart { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public DisclosureVisualPartOccurrence? DisclosureVisualPart { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public DisclosureControlPartOccurrence? DisclosureOwner { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public ImmutableSortedDictionary<string, NodePropertyValue>? DisclosurePopupProperties { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public NormalizedGeometryOccurrence? RangeGeometry { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public bool NumericTemplateOwner { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public ControlVisualState? ButtonState { get; init; }

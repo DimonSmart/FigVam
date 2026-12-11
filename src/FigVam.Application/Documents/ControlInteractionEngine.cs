@@ -44,6 +44,21 @@ public static class ControlInteractionEngine
             (interaction.Event is not ("ContextMenu" or "ScrollBy" or "ScrollTo") || interaction.PointX is not double x || !double.IsFinite(x) || interaction.PointY is not double y || !double.IsFinite(y)))
             throw new PreviewInteractionException("INVALID_PREVIEW_POINT", "ContextMenu and coordinate scroll events require a finite coordinate pair.");
         var session = preview.Session;
+        if (legacy is null && interaction.Event is ("ScrollTo" or "ScrollBy" or "ScrollIntoView"))
+        {
+            if (interaction.Role is not null || interaction.TabId is not null || interaction.PartKey is not null ||
+                interaction.HasValue || interaction.Value is not null)
+                throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Scroll events do not accept role, tab or value.");
+            if (interaction.TargetSurfaceId is Guid surfaceId)
+            {
+                if (!session.IsKnownSurface(surfaceId))
+                    throw new PreviewInteractionException("INVALID_OVERLAY_INSTANCE", "The target surface is not part of this Preview session.");
+                if (!session.IsInteractiveSurface(surfaceId))
+                    throw new PreviewInteractionException("INACTIVE_PREVIEW_SURFACE", "The target surface is not interactive.");
+            }
+            var scrolled = preview.Data.NormalizeSurfaces(preview.Data.Scroll(session, interaction)).WithoutSurfaceScope();
+            return new(scrolled, RetainPartStates(scrolled, states ?? []), null, null, []);
+        }
         if (interaction.TargetSurfaceId is not null &&
             interaction.Event is ("Escape" or "BackdropClick" or "CloseOverlay"))
             throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "TargetSurfaceId is not valid for global overlay events.");
@@ -123,13 +138,6 @@ public static class ControlInteractionEngine
                 throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Collection events require only the repeater and optional value.");
             projection.RequireControl(interaction.NodeId, requireEnabled: false);
             next = preview.Data.ChangeCollection(session, interaction);
-        }
-        else if (interaction.Event is "ScrollTo" or "ScrollBy" or "ScrollIntoView")
-        {
-            if (interaction.Role is not null || interaction.TabId is not null || hasValue)
-                throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Scroll events do not accept role, tab or value.");
-            projection.RequireControl(interaction.NodeId, requireEnabled: false);
-            next = preview.Data.Scroll(session, interaction);
         }
         else if (interaction.Event == "Split")
         {
@@ -434,8 +442,18 @@ public static class ControlInteractionEngine
                 "TimePicker" when useTimeColumns => BuildMinuteParts(effective, proposed),
                 _ => []
             };
-            return value.OpenControlPopup(id, kind, popupRole, dynamicRole, contentRoot, parts,
+            var wasOpen = value.OverlayInstances.Any(o => o.ControlPopup?.OwnerNodeId == id &&
+                (o.ParentId ?? Guid.Empty) == value.RuntimeSurfaceId.GetValueOrDefault());
+            var opened = value.OpenControlPopup(id, kind, popupRole, dynamicRole, contentRoot, parts,
                 PopupConfiguration(kind), interaction.TargetSurfaceId, secondaryRole, secondaryParts);
+            if (!wasOpen && useTimeColumns)
+            {
+                var popup = opened.OverlayInstances.Last(o => o.ControlPopup?.OwnerNodeId == id &&
+                    (o.ParentId ?? Guid.Empty) == value.RuntimeSurfaceId.GetValueOrDefault());
+                foreach (var selected in parts.Concat(secondaryParts).Where(p => p.Selected))
+                    opened = preview.Data.Scroll(opened, new(selected.Id, "ScrollIntoView", TargetSurfaceId: popup.Id));
+            }
+            return opened;
         }
 
         (PreviewSession Session, IReadOnlyList<PreviewScenario> Scenarios) Commit(string value)

@@ -122,6 +122,9 @@ internal static class OverlaySurfaceProjection
             }
             if (configuration.MatchAnchorWidth && anchor is { } anchorBounds) width = anchorBounds.Width;
             width = Math.Clamp(width, configuration.MinWidth, configuration.MaxWidth ?? double.MaxValue);
+            if (instance.ControlPopup is not null)
+                height = ControlPopupLayoutCalculator.MeasureHeight(document, profile, session, instance,
+                    Math.Min(width, viewport.Width), height);
             height = Math.Clamp(height, configuration.MinHeight, configuration.MaxHeight ?? double.MaxValue);
             var position = OverlayPlacementEngine.Calculate(viewport, new(width, height), configuration.PlacementMode,
                 configuration.Placement, configuration.OverflowStrategy, anchor, configuration.OffsetX, configuration.OffsetY,

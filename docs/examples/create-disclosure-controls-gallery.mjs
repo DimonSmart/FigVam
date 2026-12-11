@@ -113,13 +113,13 @@ export async function createDisclosureControlsGallery(url,bearer,fetcher=fetch){
     value:t('2026-12-10'),placeholder:t('Choose a date'),minimumDate:t('2026-12-05'),maximumDate:t('2026-12-20'),weekStartsOn:e('Sunday')
   }));
   controls.timePicker=await add(cards.timePicker,'TimePicker','TimePicker 24-hour',props(16,78,190,36,{
-    value:t('14:30'),placeholder:t('Choose a time'),minimumTime:t('08:00'),maximumTime:t('20:00'),minuteStep:n(15),hourCycle:e('24')
+    value:t('18:45'),placeholder:t('Choose a time'),minimumTime:t('08:00'),maximumTime:t('20:00'),minuteStep:n(15),hourCycle:e('24')
   }));
   controls.timePicker12=await add(cards.timePicker,'TimePicker','TimePicker 12-hour',props(228,78,190,36,{
     value:t('14:30'),placeholder:t('Choose a time'),minimumTime:t('08:00'),maximumTime:t('20:00'),minuteStep:n(5),hourCycle:e('12')
   }));
   controls.colorPicker=await add(cards.colorPicker,'ColorPicker','ColorPicker alpha',props(16,78,220,36,{
-    value:t('#2F57BFFF'),showAlpha:b(true),swatches:t('#2F57BFFF\n#E5A000FF\n#C94D4DFF\n#1F8A70FF\n#845EC2FF\n#2D6CDF80')
+    value:t('#2F57BFFF'),showAlpha:b(true),swatches:t(Array.from({length:64},(_,i)=>'#'+i.toString(16).padStart(2,'0').toUpperCase()+'1122FF').join('\n'))
   }));
   controls.colorPickerNoAlpha=await add(cards.colorPicker,'ColorPicker','ColorPicker alpha hidden',props(256,78,220,36,{
     value:t('#2F57BF80'),showAlpha:b(false),swatches:t('#2F57BFFF\n#E5A000FF\n#C94D4DFF\n#1F8A70FF')

@@ -66,7 +66,7 @@ public static class DefaultDisclosureTemplate
         {
             var id = Id("role:" + role);
             roleNodes.Add(new(role, kind, id, parent, text));
-            if (role != "LabelContainer") roles.Add(id, role);
+            if (role is not ("LabelContainer" or "ColorContent" or "ColorActions")) roles.Add(id, role);
             if (parent == root) rootChildren.Add(id);
         }
 
@@ -124,15 +124,17 @@ public static class DefaultDisclosureTemplate
             case "ColorPicker":
                 AddRole("Trigger", "Button", root, occurrence.DisplayValue);
                 AddRole("Popup", "Frame", root);
-                AddRole("ColorField", "Ellipse", Id("role:Popup"));
-                AddRole("HueSlider", "Slider", Id("role:Popup"));
-                AddRole("AlphaSlider", "Slider", Id("role:Popup"));
-                AddRole("HexEditor", "TextInput", Id("role:Popup"));
-                AddRole("ColorSwatches", "Frame", Id("role:Popup"));
+                AddRole("ColorContent", "Frame", Id("role:Popup"));
+                AddRole("ColorActions", "Frame", Id("role:Popup"));
+                AddRole("ColorField", "Ellipse", Id("role:ColorContent"));
+                AddRole("HueSlider", "Slider", Id("role:ColorContent"));
+                AddRole("AlphaSlider", "Slider", Id("role:ColorContent"));
+                AddRole("HexEditor", "TextInput", Id("role:ColorContent"));
+                AddRole("ColorSwatches", "Frame", Id("role:ColorContent"));
                 AddRole("PresetSwatch", "Button", Id("role:ColorSwatches"), "#2F57BFFF");
-                AddRole("PreviewSwatch", "Ellipse", Id("role:Popup"));
-                AddRole("Apply", "Button", Id("role:Popup"), "Apply");
-                AddRole("Cancel", "Button", Id("role:Popup"), "Cancel");
+                AddRole("PreviewSwatch", "Ellipse", Id("role:ColorContent"));
+                AddRole("Apply", "Button", Id("role:ColorActions"), "Apply");
+                AddRole("Cancel", "Button", Id("role:ColorActions"), "Cancel");
                 break;
         }
 
@@ -182,7 +184,7 @@ public static class DefaultDisclosureTemplate
             var properties = Props(role.Kind);
             if (role.Kind == "Button")
                 properties = properties.SetItem("text", new NodeStringValue(role.Text))
-                    .SetItem("widthMode", new NodeEnumValue(role.Role is "Trigger" or "HourOption" or "MinuteOption" or "OptionItem" or "CalendarDay" ? "Fill" : role.Role == "ClearButton" ? "Fixed" : "Content"))
+                    .SetItem("widthMode", new NodeEnumValue(role.Role is "Trigger" or "HourOption" or "MinuteOption" or "OptionItem" or "CalendarDay" or "PresetSwatch" ? "Fill" : role.Role == "ClearButton" ? "Fixed" : "Content"))
                     .SetItem("heightMode", new NodeEnumValue(role.Role is "Trigger" or "ClearButton" ? "Fill" : "Fixed"))
                     .SetItem("height", new NodeNumberValue(32));
             if (role.Kind == "Button")
@@ -192,6 +194,11 @@ public static class DefaultDisclosureTemplate
                     .SetItem("borderWidth", new NodeNumberValue(1))
                     .SetItem("hoverBackgroundColor", hover)
                     .SetItem("pressedBackgroundColor", pressed);
+            if (role.Role == "PresetSwatch")
+                properties = properties.SetItem("height", new NodeNumberValue(28));
+            if (role.Role is "EmptyState" or "NoResults")
+                properties = properties.SetItem("widthMode", new NodeEnumValue("Fill"))
+                    .SetItem("heightMode", new NodeEnumValue("Content"));
             if (role.Role == "ClearButton")
                 properties = properties.SetItem("width", new NodeNumberValue(28));
             if (role.Role == "Trigger")
@@ -267,13 +274,13 @@ public static class DefaultDisclosureTemplate
                 var height = role.Role switch
                 {
                     "CalendarPopup" => 320d, "Popup" when owner.Kind == "TimePicker" => 320d,
-                    "Popup" when owner.Kind == "ColorPicker" => 360d, "Popup" => 240d,
+                    "Popup" when owner.Kind == "ColorPicker" => 420d, "Popup" => 240d,
                     "ColorField" => 160d, "HueTrack" or "AlphaTrack" => 8d, _ => 24d
                 };
                 properties = properties.SetItem("width", new NodeNumberValue(width))
                     .SetItem("height", new NodeNumberValue(height))
                     .SetItem("widthMode", new NodeEnumValue(popup ? "Fixed" : role.Role is "CalendarHeader" or "CalendarWeekdays" or "CalendarGrid" or "CalendarFooter" or "ColorSwatches" or "HourColumn" or "MinuteColumn" or "HueTrack" or "AlphaTrack" ? "Fill" : "Fixed"))
-                    .SetItem("heightMode", new NodeEnumValue(popup ? "Fixed" : role.Role is "CalendarHeader" or "CalendarWeekdays" or "CalendarFooter" ? "Content" : role.Role is "CalendarGrid" or "ColorSwatches" or "HourColumn" or "MinuteColumn" ? "Fill" : "Fixed"));
+                    .SetItem("heightMode", new NodeEnumValue(popup ? owner.Kind is "Select" or "ComboBox" ? "Content" : "Fixed" : role.Role is "CalendarHeader" or "CalendarWeekdays" or "CalendarFooter" ? "Content" : role.Role is "CalendarGrid" or "ColorSwatches" or "HourColumn" or "MinuteColumn" ? "Fill" : "Fixed"));
                 if (popup)
                 {
                     properties = properties.SetItem("layout", new NodeEnumValue("Vertical"))
@@ -295,6 +302,12 @@ public static class DefaultDisclosureTemplate
                         .SetItem("overflow", new NodeEnumValue("Clip"));
                 if (role.Role is "ColorField" or "PreviewSwatch")
                     properties = properties.SetItem("widthMode", new NodeEnumValue("Fill"));
+                if (role.Role is "ColorContent" or "ColorActions")
+                    properties = properties.SetItem("widthMode", new NodeEnumValue("Fill"))
+                        .SetItem("heightMode", new NodeEnumValue(role.Role == "ColorContent" ? "Fill" : "Content"))
+                        .SetItem("layout", new NodeEnumValue(role.Role == "ColorContent" ? "Vertical" : "Horizontal"))
+                        .SetItem("gap", new NodeNumberValue(6))
+                        .SetItem("overflow", new NodeEnumValue(role.Role == "ColorContent" ? "ScrollVertical" : "Visible"));
                 if (role.Role == "ColorSwatches")
                     properties = properties.SetItem("heightMode", new NodeEnumValue("Content"));
                 if (role.Role == "TimeColumns")
@@ -313,7 +326,7 @@ public static class DefaultDisclosureTemplate
                 if (role.Role is "CalendarGrid" or "ColorSwatches")
                 {
                     var columns = role.Role == "CalendarGrid" ? 7 : 8;
-                    var rows = role.Role == "CalendarGrid" ? 6 : 8;
+                    var rows = role.Role == "CalendarGrid" ? 6 : 1;
                     properties = properties.SetItem("layout", new NodeEnumValue("Grid"))
                         .SetItem("gridColumns", new NodeStringValue(string.Join(", ", Enumerable.Repeat("Fill:1", columns))))
                         .SetItem("gridRows", new NodeStringValue(string.Join(", ", Enumerable.Repeat("Content", rows))))

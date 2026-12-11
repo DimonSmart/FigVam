@@ -123,9 +123,7 @@ public sealed class PreviewRuntimeProjection
                     if (roleName == "CalendarDay")
                         properties = properties.SetItem("gridRow", new NodeNumberValue(index / 7 + 1))
                             .SetItem("gridColumn", new NodeNumberValue(index % 7 + 1));
-                    if (roleName == "PresetSwatch")
-                        properties = properties.SetItem("gridRow", new NodeNumberValue(index / 8 + 1))
-                            .SetItem("gridColumn", new NodeNumberValue(index % 8 + 1));
+                    // Presets use the Grid's ordinary auto-placement (including implicit rows).
                     var state = item.State is not null && Enum.TryParse<ControlVisualState>(item.State, out var parsed)
                         ? parsed : ControlVisualState.Default;
                     if (item.Enabled)
