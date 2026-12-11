@@ -13624,6 +13624,57 @@ export interface components {
             title: string;
             type: string;
         };
+        BehaviorBinaryOperation: number;
+        BehaviorExpression: components["schemas"]["BehaviorExpressionBehaviorLiteral"] | components["schemas"]["BehaviorExpressionBehaviorVariableReference"] | components["schemas"]["BehaviorExpressionBehaviorControlReference"] | components["schemas"]["BehaviorExpressionBehaviorEventReference"] | components["schemas"]["BehaviorExpressionBehaviorDatasetReference"] | components["schemas"]["BehaviorExpressionBehaviorUnary"] | components["schemas"]["BehaviorExpressionBehaviorBinary"] | components["schemas"]["BehaviorExpressionBehaviorIf"];
+        BehaviorExpressionBehaviorBinary: {
+            left: components["schemas"]["BehaviorExpression"];
+            operation: components["schemas"]["BehaviorBinaryOperation"];
+            right: components["schemas"]["BehaviorExpression"];
+            /** @enum {string} */
+            type?: "binary";
+        };
+        BehaviorExpressionBehaviorControlReference: {
+            /** Format: uuid */
+            nodeId: string;
+            /** @enum {string} */
+            type?: "controlValue";
+        };
+        BehaviorExpressionBehaviorDatasetReference: {
+            binding: components["schemas"]["DataBinding"];
+            /** Format: uuid */
+            datasetId: string;
+            /** @enum {string} */
+            type?: "datasetValue";
+        };
+        BehaviorExpressionBehaviorEventReference: {
+            /** @enum {string} */
+            type?: "eventValue";
+        };
+        BehaviorExpressionBehaviorIf: {
+            condition: components["schemas"]["BehaviorExpression"];
+            else: components["schemas"]["BehaviorExpression"];
+            then: components["schemas"]["BehaviorExpression"];
+            /** @enum {string} */
+            type?: "if";
+        };
+        BehaviorExpressionBehaviorLiteral: {
+            /** @enum {string} */
+            type?: "literal";
+            value: components["schemas"]["PrototypeValue"];
+        };
+        BehaviorExpressionBehaviorUnary: {
+            operand: components["schemas"]["BehaviorExpression"];
+            operation: components["schemas"]["BehaviorUnaryOperation"];
+            /** @enum {string} */
+            type?: "unary";
+        };
+        BehaviorExpressionBehaviorVariableReference: {
+            /** @enum {string} */
+            type?: "variable";
+            /** Format: uuid */
+            variableId: string;
+        };
+        BehaviorUnaryOperation: number;
         BindNodeDataRequest: {
             binding: components["schemas"]["NodeDataBinding"];
             /** Format: uuid */
@@ -14645,6 +14696,7 @@ export interface components {
             name: null | components["schemas"]["NameChange"];
             nodes: components["schemas"]["EntityChangeOfNodeStructure"][];
             pages: components["schemas"]["EntityChangeOfPageStructure"][];
+            prototypeVariables?: components["schemas"]["EntityChangeOfPrototypeVariable"][];
             scenarios: components["schemas"]["EntityChangeOfPreviewScenario"][];
             screens: components["schemas"]["EntityChangeOfScreenStructure"][];
             styles?: components["schemas"]["EntityChangeOfDesignStyle"][];
@@ -14695,6 +14747,7 @@ export interface components {
             nodes: components["schemas"]["NodeStructure"][];
             pages: components["schemas"]["PageStructure"][];
             profile: components["schemas"]["PortableUiProfileReference"];
+            prototypeVariables?: components["schemas"]["PrototypeVariable"][];
             scenarios: components["schemas"]["PreviewScenario"][];
             screens: components["schemas"]["ScreenStructure"][];
             styles?: components["schemas"]["DesignStyle"][];
@@ -14847,6 +14900,18 @@ export interface components {
             /** Format: int32 */
             afterIndex: number | string;
             before: null | components["schemas"]["PreviewScenario"];
+            /** Format: int32 */
+            beforeIndex: number | string;
+            /** Format: uuid */
+            id: string;
+            /** @default false */
+            reorder: boolean;
+        };
+        EntityChangeOfPrototypeVariable: {
+            after: null | components["schemas"]["PrototypeVariable"];
+            /** Format: int32 */
+            afterIndex: number | string;
+            before: null | components["schemas"]["PrototypeVariable"];
             /** Format: int32 */
             beforeIndex: number | string;
             /** Format: uuid */
@@ -15175,6 +15240,9 @@ export interface components {
             properties: {
                 [key: string]: components["schemas"]["NodePropertyValue"];
             };
+            prototypeBindings?: {
+                [key: string]: components["schemas"]["BehaviorExpression"];
+            };
             repeater: null | components["schemas"]["NodeRepeater"];
             semanticKey: null | string;
             tabControl?: null | components["schemas"]["TabControlDefinition"];
@@ -15358,10 +15426,17 @@ export interface components {
         PresenceUpdateResponse: {
             code: string;
         };
-        PreviewAction: components["schemas"]["PreviewActionNavigate"] | components["schemas"]["PreviewActionShowVariant"] | components["schemas"]["PreviewActionSetDemoValue"] | components["schemas"]["PreviewActionSelectDataset"] | components["schemas"]["PreviewActionOpenOverlay"] | components["schemas"]["PreviewActionCloseOverlay"] | components["schemas"]["PreviewActionResetPreview"];
+        PreviewAction: components["schemas"]["PreviewActionNavigate"] | components["schemas"]["PreviewActionShowVariant"] | components["schemas"]["PreviewActionSetDemoValue"] | components["schemas"]["PreviewActionSelectDataset"] | components["schemas"]["PreviewActionOpenOverlay"] | components["schemas"]["PreviewActionCloseOverlay"] | components["schemas"]["PreviewActionResetPreview"] | components["schemas"]["PreviewActionSetVariable"] | components["schemas"]["PreviewActionResetVariable"] | components["schemas"]["PreviewActionConditionalAction"];
         PreviewActionCloseOverlay: {
             /** @enum {string} */
             type?: "closeOverlay";
+        };
+        PreviewActionConditionalAction: {
+            condition: components["schemas"]["BehaviorExpression"];
+            elseActions: components["schemas"]["PreviewAction"][];
+            thenActions: components["schemas"]["PreviewAction"][];
+            /** @enum {string} */
+            type?: "if";
         };
         PreviewActionNavigate: {
             /** Format: uuid */
@@ -15380,6 +15455,12 @@ export interface components {
             /** @enum {string} */
             type?: "resetPreview";
         };
+        PreviewActionResetVariable: {
+            /** @enum {string} */
+            type?: "resetVariable";
+            /** Format: uuid */
+            variableId: string;
+        };
         PreviewActionSelectDataset: {
             /** Format: uuid */
             datasetId: null | string;
@@ -15392,6 +15473,13 @@ export interface components {
             /** @enum {string} */
             type?: "setDemoValue";
             value: null | string;
+        };
+        PreviewActionSetVariable: {
+            expression: components["schemas"]["BehaviorExpression"];
+            /** @enum {string} */
+            type?: "setVariable";
+            /** Format: uuid */
+            variableId: string;
         };
         PreviewActionShowVariant: {
             /** @enum {string} */
@@ -15485,6 +15573,9 @@ export interface components {
             values?: null | {
                 [key: string]: string;
             };
+            variableValues?: null | {
+                [key: string]: components["schemas"]["PrototypeValue"];
+            };
         };
         PreviewSessionCommand: {
             /** Format: int64 */
@@ -15531,6 +15622,24 @@ export interface components {
             height: number | string;
             /** Format: double */
             width: number | string;
+        };
+        PrototypeValue: {
+            boolean?: null | boolean;
+            /** Format: double */
+            number?: null | number | string;
+            string?: null | string;
+            type: components["schemas"]["PrototypeValueType"];
+        };
+        PrototypeValueType: number;
+        PrototypeVariable: {
+            /** @default false */
+            allowNull: boolean;
+            description?: null | string;
+            /** Format: uuid */
+            id: string;
+            initialValue: components["schemas"]["PrototypeValue"];
+            name: string;
+            type: components["schemas"]["PrototypeValueType"];
         };
         RangePartOccurrence: {
             /** Format: uuid */
