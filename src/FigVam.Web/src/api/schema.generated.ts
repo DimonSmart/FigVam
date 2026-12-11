@@ -16208,6 +16208,7 @@ export interface components {
             /** Format: uuid */
             templateNodeId: string;
             view?: null | components["schemas"]["CollectionView"];
+            useParentItem?: boolean;
         };
         /** @enum {unknown} */
         NodeSemanticRole: "Container" | "Text" | "Button" | "TextInput" | "Image" | "Ellipse" | "Line" | "Icon";

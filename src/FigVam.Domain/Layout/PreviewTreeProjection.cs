@@ -50,6 +50,12 @@ public static class PreviewTreeProjection
         var selectedRadioGroups = new HashSet<string>(StringComparer.Ordinal);
         var changed = false;
         var work = 0;
+        long collectionWork = 0;
+        void ChargeCollection(NodeRepeaterResult evaluation)
+        {
+            collectionWork += evaluation.Work;
+            if (collectionWork > DataBindingEvaluator.MaxRepeaterWork) throw new ProjectionLimit();
+        }
 
         try
         {
@@ -183,6 +189,7 @@ public static class PreviewTreeProjection
                 if (!evaluated.TryGetValue(sourceId, out var evaluation))
                     evaluated[sourceId] = evaluation = NodeRepeaterEvaluator.Evaluate(document, original[sourceId],
                         datasetId is { } selected ? config with { DatasetId = selected } : config, profile);
+                ChargeCollection(evaluation);
                 if (evaluation.Diagnostic is { } diagnostic)
                 {
                     diagnostics.Add(new(diagnostic.Code, id, "repeater", diagnostic.Message));
@@ -1231,6 +1238,35 @@ public static class PreviewTreeProjection
                         runtimeOccurrence(ComponentScope(aliasPath), alias, id);
                     }
                     runtimeOccurrence(occurrenceScope, expanded.SourceNodeId, id);
+                }
+                if (source.Repeater is { } nested)
+                {
+                    var config = datasetId is { } selected ? nested with { DatasetId = selected } : nested;
+                    NodeRepeaterResult evaluation;
+                    if (config.UseParentItem)
+                        evaluation = itemContext is null ? new(null, null, new("PARENT_ITEM_REQUIRED", "A parent record occurrence is required.")) :
+                            NodeRepeaterEvaluator.Evaluate(document, source, config, profile, itemContext.Item, itemContext,
+                                DataBindingEvaluator.MaxRepeaterWork - collectionWork);
+                    else
+                    {
+                        if (!evaluated.TryGetValue(source.Id, out var cached))
+                            evaluated[source.Id] = cached = NodeRepeaterEvaluator.Evaluate(document, source, config, profile);
+                        evaluation = cached;
+                    }
+                    ChargeCollection(evaluation);
+                    IReadOnlyList<Guid> nestedChildren;
+                    if (evaluation.Diagnostic is { } error)
+                    {
+                        diagnostics.Add(new(error.Code, id, "repeater", error.Message));
+                        nestedChildren = [];
+                    }
+                    else if (evaluation.EmptyViewNodeId is not null)
+                        nestedChildren = [CopyOccurrence(id, 0, evaluation.EmptyViewNodes, [], level + 1)];
+                    else nestedChildren = evaluation.Items!.Select((item, index) =>
+                        CopyOccurrence(id, index, evaluation.TemplateNodes, item, level + 1,
+                            evaluation.ItemKeys.Count == 0 ? null : evaluation.ItemKeys[index], evaluation.ItemContexts[index])).ToArray();
+                    Add(Effective(node with { ChildIds = nestedChildren }));
+                    return id;
                 }
                 int FindChild(Guid sourceId) => expanded.ChildIds.First(child =>
                     byId[child].SourceNodeId == sourceId || byId[child].BindingNodeId == sourceId);

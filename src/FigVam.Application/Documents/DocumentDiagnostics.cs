@@ -134,7 +134,7 @@ public sealed class DocumentDiagnostics(IDocumentAuthorization authorization, ID
                 (pair.Key, Binding: pair.Value, Result: NodeDataBindingEvaluator.Evaluate(document, node, pair.Key, pair.Value, selected!)))
                 .Where(item => item.Result.Diagnostic is not null)
                 .Select(item => new StructureError(item.Result.Diagnostic!.Code, node.Id, item.Binding.DatasetId, item.Result.Diagnostic.Message, item.Key))))
-            .Concat(document.Nodes.Where(n => selected is not null && n.Repeater is not null).Select(node =>
+            .Concat(document.Nodes.Where(n => selected is not null && n.Repeater is { UseParentItem: false }).Select(node =>
                 (Node: node, Result: NodeRepeaterEvaluator.Evaluate(document, node, node.Repeater!, selected!)))
                 .Where(item => item.Result.Diagnostic is not null)
                 .Select(item => new StructureError(item.Result.Diagnostic!.Code, item.Node.Id, item.Node.Repeater!.DatasetId, item.Result.Diagnostic.Message, "repeater")))
