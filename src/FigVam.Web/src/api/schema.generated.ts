@@ -12251,6 +12251,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/preview/sessions/{sessionId}/behavior": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect a bounded page of effective prototype bindings and the last action trace */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number | string;
+                    offset?: number | string;
+                    surfaceId?: string;
+                    version?: number | string;
+                };
+                header?: never;
+                path: {
+                    documentId: string;
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PreviewBehaviorInspection"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/preview/sessions/{sessionId}/interact": {
         parameters: {
             query?: never;
@@ -16293,6 +16382,33 @@ export interface components {
             type?: "showVariant";
             /** Format: uuid */
             variantId: null | string;
+        };
+        PreviewBehaviorActionTrace: {
+            branch?: null | string;
+            type: string;
+            /** Format: uuid */
+            variableId?: null | string;
+        };
+        PreviewBehaviorInspection: {
+            items: components["schemas"]["PreviewBindingValue"][];
+            lastActions: components["schemas"]["PreviewBehaviorActionTrace"][];
+            /** Format: int32 */
+            limit: number | string;
+            /** Format: int32 */
+            offset: number | string;
+            /** Format: uuid */
+            surfaceId: string;
+            /** Format: int32 */
+            total: number | string;
+            /** Format: int64 */
+            version: number | string;
+        };
+        PreviewBindingValue: {
+            name: string;
+            /** Format: uuid */
+            nodeId: string;
+            property: string;
+            value: components["schemas"]["NodePropertyValue"];
         };
         PreviewControlPopupContent: {
             /** Format: uuid */
