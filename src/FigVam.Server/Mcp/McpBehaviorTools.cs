@@ -44,10 +44,19 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
             return McpReadTools.Result("OK", new BehaviorUsagesResponse(state.Revision, usages.Skip(offset).Take(limit).ToArray(), usages.Count, offset, limit));
         }, ct);
 
-    [McpServerTool(Name = "get_property_binding", ReadOnly = true), Description("Read a node's saved prototype bindings and supported property types.")]
-    public Task<CallToolResult> GetPropertyBinding(Guid nodeId, long? revision = null, CancellationToken ct = default)
-        => Read(revision, state => DocumentBehaviorQueries.Binding(state, nodeId, profile) is { } binding
-            ? McpReadTools.Result("OK", binding) : McpReadTools.Result("NODE_NOT_FOUND", null), ct);
+    [McpServerTool(Name = "get_property_binding", ReadOnly = true), Description("Read a node's saved prototype bindings and supported property types. includeSources pages eligible same-screen control-value sources without exposing protected values.")]
+    public Task<CallToolResult> GetPropertyBinding(Guid nodeId, long? revision = null, bool includeSources = false,
+        int sourceOffset = 0, int sourceLimit = 50, CancellationToken ct = default)
+        => Read(revision, state =>
+        {
+            if (sourceOffset < 0 || sourceLimit is < 1 or > 100) return McpReadTools.Result("INVALID_QUERY", null);
+            if (DocumentBehaviorQueries.Binding(state, nodeId, profile) is not { } binding)
+                return McpReadTools.Result("NODE_NOT_FOUND", null);
+            if (!includeSources) return McpReadTools.Result("OK", binding);
+            var sources = DocumentBehaviorQueries.ControlSources(state.Document, nodeId);
+            return McpReadTools.Result("OK", new { binding.Revision, binding.NodeId, binding.Bindings, binding.SupportedProperties,
+                controlSources = sources.Skip(sourceOffset).Take(sourceLimit).ToArray(), sourceTotal = sources.Count, sourceOffset, sourceLimit });
+        }, ct);
 
     [McpServerTool(Name = "get_behavior_schema", ReadOnly = true), Description("Discover the typed expression AST, variable and action contracts.")]
     public CallToolResult GetBehaviorSchema()
@@ -60,7 +69,8 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
             variableSchema = options.GetJsonSchemaAsNode(typeof(PrototypeVariable)),
             actionSchema = options.GetJsonSchemaAsNode(typeof(PreviewAction)),
             limits = new { variables = PrototypeVariable.MaxVariables, bindings = DocumentBehaviorValidator.MaxBindings,
-                depth = BehaviorExpressions.MaxDepth, actions = PrototypeBehavior.MaxActions, actionDepth = PrototypeBehavior.MaxActionDepth },
+                depth = BehaviorExpressions.MaxDepth, expressionNodes = BehaviorExpressions.MaxNodes, stringLength = PrototypeValue.MaxStringLength,
+                variableNameLength = PrototypeVariable.MaxNameLength, variableDescriptionLength = PrototypeVariable.MaxDescriptionLength, actions = PrototypeBehavior.MaxActions, actionDepth = PrototypeBehavior.MaxActionDepth },
             propertyNames = new[] { "visible", "enabled", "text", "invalid", "value" },
             eventValue = "Change or Submit only; protected controls cannot be read."
         });

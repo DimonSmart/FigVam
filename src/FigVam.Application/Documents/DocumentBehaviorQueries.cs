@@ -6,6 +6,7 @@ namespace FigVam.Application.Documents;
 public sealed record BehaviorUsage(Guid ObjectId, string Kind, string? Property = null);
 public sealed record BehaviorVariablesResponse(long Revision, IReadOnlyList<PrototypeVariable> Items, int Total, int Offset, int Limit);
 public sealed record BehaviorUsagesResponse(long Revision, IReadOnlyList<BehaviorUsage> Items, int Total, int Offset, int Limit);
+public sealed record BehaviorControlSource(Guid NodeId, string Kind, PrototypeValueType ValueType);
 public sealed record BehaviorBindingResponse(long Revision, Guid NodeId, IReadOnlyDictionary<string, BehaviorExpression> Bindings,
     IReadOnlyDictionary<string, PrototypeValueType> SupportedProperties);
 
@@ -27,6 +28,19 @@ public static class DocumentBehaviorQueries
                 _ => false
             })) results.Add(new(scenario.Id, "scenario"));
         return results;
+    }
+
+    public static IReadOnlyList<BehaviorControlSource> ControlSources(DocumentStructure document, Guid nodeId)
+    {
+        var owners = DocumentBehaviorValidator.OwningScreens(document);
+        if (!owners.TryGetValue(nodeId, out var owner)) return [];
+        var protectedIds = DocumentBehaviorValidator.ProtectedSources(document);
+        var sources = new List<BehaviorControlSource>();
+        foreach (var node in document.Nodes)
+            if (owners.TryGetValue(node.Id, out var screen) && screen == owner && !protectedIds.Contains(node.Id) &&
+                DocumentBehaviorValidator.ControlValueType(node.Kind) is { } type)
+                sources.Add(new(node.Id, node.Kind, type));
+        return sources;
     }
 
     public static BehaviorBindingResponse? Binding(DocumentState state, Guid nodeId, INodeProfile profile)

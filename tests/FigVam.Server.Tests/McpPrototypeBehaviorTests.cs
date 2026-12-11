@@ -43,6 +43,7 @@ public sealed class McpPrototypeBehaviorTests
         var discovery = await Call("get_behavior_schema");
         Assert.True(discovery.TryGetProperty("expressionSchema", out _));
         Assert.True(discovery.TryGetProperty("actionSchema", out _));
+        Assert.Equal(128, discovery.GetProperty("limits").GetProperty("expressionNodes").GetInt32());
         foreach (var command in new[] { "create_variable", "update_variable", "delete_variable", "set_property_binding", "remove_property_binding" })
         {
             var schema = await Call("get_command_schema", new { command });
@@ -53,6 +54,12 @@ public sealed class McpPrototypeBehaviorTests
         var screenId = (await Call("create_screen", new { pageId, name = "Counter", width = 400, height = 300 })).GetProperty("screenId").GetGuid();
         var button = (await Call("create_node", new { parentId = screenId, kind = "Button", properties = new { text = "Increment" } })).GetProperty("nodeId").GetGuid();
         var label = (await Call("create_node", new { parentId = screenId, kind = "Text", properties = new { text = "0", y = 60 } })).GetProperty("nodeId").GetGuid();
+        var input = (await Call("create_node", new { parentId = screenId, kind = "TextInput" })).GetProperty("nodeId").GetGuid();
+        var secret = (await Call("create_node", new { parentId = screenId, kind = "TextInput", properties = new { inputType = "Password" } })).GetProperty("nodeId").GetGuid();
+        var sources = (await Call("get_property_binding", new { nodeId = label, includeSources = true })).GetProperty("controlSources")
+            .EnumerateArray().Select(x => x.GetProperty("nodeId").GetGuid()).ToArray();
+        Assert.Contains(input, sources);
+        Assert.DoesNotContain(secret, sources);
         var variableId = Guid.NewGuid();
         object Variable(string name) => new { id = variableId, name, type = "Number", initialValue = new { type = "Number", number = 0 } };
         var reference = new { type = "variable", variableId };

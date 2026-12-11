@@ -23,6 +23,23 @@ public static class DocumentBehaviorValidator
         };
     }
 
+    public static PrototypeValueType? ControlValueType(string kind)
+        => PreviewDemoValues.KindForNode(kind) is PreviewValueKind valueKind ? PrototypeBehavior.ControlType(valueKind) : null;
+
+    public static IReadOnlyDictionary<Guid, Guid> OwningScreens(DocumentStructure document)
+    {
+        var nodes = document.Nodes.ToDictionary(n => n.Id);
+        var owners = new Dictionary<Guid, Guid>();
+        foreach (var screen in document.Screens)
+        {
+            var pending = new Stack<Guid>(screen.ChildIds);
+            while (pending.TryPop(out var id))
+                if (owners.TryAdd(id, screen.Id) && nodes.TryGetValue(id, out var node))
+                    foreach (var child in node.ChildIds) pending.Push(child);
+        }
+        return owners;
+    }
+
     public static IReadOnlySet<Guid> ProtectedSources(DocumentStructure document)
     {
         var ids = document.Nodes.Where(n => n.Kind == "TextInput" &&
@@ -63,19 +80,12 @@ public static class DocumentBehaviorValidator
         var variables = document.PrototypeVariables.ToDictionary(v => v.Id);
         var protectedIds = ProtectedSources(document);
         var datasets = document.Datasets.Select(d => d.Id).ToHashSet();
-        var owners = new Dictionary<Guid, Guid>();
-        foreach (var screen in document.Screens)
-        {
-            var pending = new Stack<Guid>(screen.ChildIds);
-            while (pending.TryPop(out var id))
-                if (owners.TryAdd(id, screen.Id) && nodes.TryGetValue(id, out var node))
-                    foreach (var child in node.ChildIds) pending.Push(child);
-        }
+        var owners = OwningScreens(document);
 
         PrototypeValueType VariableType(Guid id) => variables.TryGetValue(id, out var variable) ? variable.Type
             : throw new BehaviorEvaluationException("BEHAVIOR_VARIABLE_NOT_FOUND", "Variable does not exist.");
         PrototypeValueType ControlType(Guid id) => !protectedIds.Contains(id) && nodes.TryGetValue(id, out var node) &&
-            PreviewDemoValues.KindForNode(node.Kind) is PreviewValueKind kind ? PrototypeBehavior.ControlType(kind)
+            ControlValueType(node.Kind) is { } type ? type
             : throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_UNAVAILABLE", "Control value is unavailable or protected.");
         PrototypeValueType DatasetType(Guid id, DataBinding binding) => datasets.Contains(id) ? PrototypeBehavior.DatasetType(binding)
             : throw new BehaviorEvaluationException("BEHAVIOR_DATASET_NOT_FOUND", "Dataset does not exist.");
@@ -118,8 +128,8 @@ public static class DocumentBehaviorValidator
             try
             {
                 var eventType = PrototypeBehavior.EventHasValue(scenario.Event) && !protectedIds.Contains(scenario.NodeId) &&
-                    nodes.TryGetValue(scenario.NodeId, out var source) && PreviewDemoValues.KindForNode(source.Kind) is PreviewValueKind kind
-                    ? PrototypeBehavior.ControlType(kind) : (PrototypeValueType?)null;
+                    nodes.TryGetValue(scenario.NodeId, out var source) && ControlValueType(source.Kind) is { } type
+                    ? type : (PrototypeValueType?)null;
                 var context = new BehaviorTypeContext(VariableType, ControlType, DatasetType, eventType);
                 foreach (var action in PrototypeBehavior.AllActions(scenario.Actions))
                     switch (action)
