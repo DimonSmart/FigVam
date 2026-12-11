@@ -961,7 +961,7 @@ public static class PreviewTreeProjection
                     var seed = DefaultNumericTemplate.StableId(source.Id, "implicit-disclosure");
                     while (model.Definitions.Any(d => d.Id == seed))
                         seed = DefaultNumericTemplate.StableId(seed, "implicit-disclosure");
-                    var standard = DefaultDisclosureTemplate.Create(seed, effective, profile);
+                    var standard = DefaultDisclosureTemplate.Create(seed, effective, profile, theme);
                     configuration = standard.Configuration;
                     definitions[standard.Definition.Id] = standard.Definition;
                     templateModel = model with

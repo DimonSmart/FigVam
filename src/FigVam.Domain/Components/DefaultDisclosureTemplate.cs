@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using FigVam.Domain.Documents;
+using FigVam.Domain.Tokens;
 
 namespace FigVam.Domain.Components;
 
@@ -12,7 +13,7 @@ public static class DefaultDisclosureTemplate
 
     private sealed record RoleNode(string Role, string Kind, Guid Id, Guid Parent, string Text = "");
 
-    public static Result Create(Guid componentId, NodeStructure owner, INodeProfile profile)
+    public static Result Create(Guid componentId, NodeStructure owner, INodeProfile profile, TokenTheme theme = TokenTheme.Light)
     {
         if (!ControlTemplateContracts.IsDisclosure(owner.Kind))
             throw new InvalidOperationException("Unsupported disclosure control.");
@@ -65,7 +66,7 @@ public static class DefaultDisclosureTemplate
         {
             var id = Id("role:" + role);
             roleNodes.Add(new(role, kind, id, parent, text));
-            roles.Add(id, role);
+            if (role != "LabelContainer") roles.Add(id, role);
             if (parent == root) rootChildren.Add(id);
         }
 
@@ -75,8 +76,10 @@ public static class DefaultDisclosureTemplate
         {
             case "Select":
                 AddRole("Trigger", "Button", root);
-                AddRole("Value", "Text", Id("role:Trigger"), occurrence.DisplayValue);
-                AddRole("Placeholder", "Text", Id("role:Trigger"), occurrence.Placeholder);
+                // The two alternative labels share a single allocated region.
+                AddRole("LabelContainer", "Frame", Id("role:Trigger"));
+                AddRole("Value", "Text", Id("role:LabelContainer"), occurrence.DisplayValue);
+                AddRole("Placeholder", "Text", Id("role:LabelContainer"), occurrence.Placeholder);
                 AddRole("Chevron", "Text", Id("role:Trigger"), "▾");
                 AddRole("ClearButton", "Button", root, "×");
                 AddRole("Popup", "Frame", root);
@@ -155,19 +158,79 @@ public static class DefaultDisclosureTemplate
             Properties = rootProps
         });
 
+        var dark = theme == TokenTheme.Dark;
+        var paper = dark ? new NodeColorValue(35, 40, 50) : new NodeColorValue(255, 255, 255);
+        var ink = dark ? new NodeColorValue(235, 239, 245) : new NodeColorValue(28, 32, 40);
+        var outline = dark ? new NodeColorValue(100, 110, 125) : new NodeColorValue(170, 179, 192);
+        var muted = dark ? new NodeColorValue(170, 180, 195) : new NodeColorValue(100, 110, 125);
+        var hover = dark ? new NodeColorValue(53, 65, 87) : new NodeColorValue(232, 239, 252);
+        var pressed = dark ? new NodeColorValue(65, 80, 107) : new NodeColorValue(214, 226, 249);
+
+        // Only the standard template's documented appearance is forwarded.
+        // Authored custom templates retain their own parameters and variants.
+        ImmutableSortedDictionary<string, NodePropertyValue> OwnerAppearance(
+            ImmutableSortedDictionary<string, NodePropertyValue> properties, string kind, params string[] names)
+        {
+            foreach (var name in names)
+                if (profile.GetProperty(kind, name) is not null && owner.Properties.TryGetValue(name, out var value))
+                    properties = properties.SetItem(name, value);
+            return properties;
+        }
+
         foreach (var role in roleNodes)
         {
             var properties = Props(role.Kind);
             if (role.Kind == "Button")
                 properties = properties.SetItem("text", new NodeStringValue(role.Text))
-                    .SetItem("widthMode", new NodeEnumValue(role.Role is "Trigger" or "HourOption" or "MinuteOption" ? "Fill" : role.Role == "ClearButton" ? "Fixed" : "Content"))
+                    .SetItem("widthMode", new NodeEnumValue(role.Role is "Trigger" or "HourOption" or "MinuteOption" or "OptionItem" or "CalendarDay" ? "Fill" : role.Role == "ClearButton" ? "Fixed" : "Content"))
                     .SetItem("heightMode", new NodeEnumValue(role.Role is "Trigger" or "ClearButton" ? "Fill" : "Fixed"))
                     .SetItem("height", new NodeNumberValue(32));
+            if (role.Kind == "Button")
+                properties = properties.SetItem("backgroundColor", paper)
+                    .SetItem("textColor", ink)
+                    .SetItem("borderColor", outline)
+                    .SetItem("borderWidth", new NodeNumberValue(1))
+                    .SetItem("hoverBackgroundColor", hover)
+                    .SetItem("pressedBackgroundColor", pressed);
             if (role.Role == "ClearButton")
                 properties = properties.SetItem("width", new NodeNumberValue(28));
+            if (role.Role == "Trigger")
+            {
+                properties = OwnerAppearance(properties, role.Kind, "backgroundColor", "borderColor", "borderWidth",
+                    "cornerRadius", "radiusTopLeft", "radiusTopRight", "radiusBottomLeft", "radiusBottomRight",
+                    "shadow", "linearGradient", "fontSize", "fontFamily", "fontFallback", "fontWeight", "fontStyle",
+                    "textColor", "hoverBackgroundColor", "pressedBackgroundColor", "focusBorderColor",
+                    "focusBorderWidth", "invalidBorderColor", "activeColor", "invalid");
+                if (owner.Kind == "Select")
+                    properties = properties.SetItem("layout", new NodeEnumValue("Horizontal"))
+                        .SetItem("mainAlignment", new NodeEnumValue("Start"))
+                        .SetItem("crossAlignment", new NodeEnumValue("Center"))
+                        .SetItem("paddingLeft", new NodeNumberValue(8))
+                        .SetItem("paddingRight", new NodeNumberValue(8))
+                        .SetItem("gap", new NodeNumberValue(4));
+            }
             if (role.Kind == "Text")
             {
-                properties = properties.SetItem("text", new NodeStringValue(role.Text));
+                properties = properties.SetItem("text", new NodeStringValue(role.Text))
+                    .SetItem("textColor", ink);
+                if (role.Role is "Value" or "Placeholder" or "Chevron")
+                {
+                    properties = properties.SetItem("widthMode", new NodeEnumValue(role.Role == "Chevron" ? "Fixed" : "Fill"))
+                        .SetItem("heightMode", new NodeEnumValue("Content"))
+                        .SetItem("wrap", new NodeBooleanValue(false))
+                        .SetItem("fontSize", new NodeNumberValue(14));
+                    properties = OwnerAppearance(properties, role.Kind, "textColor", "fontSize", "fontFamily", "fontFallback",
+                        "fontWeight", "fontStyle", "lineHeight", "letterSpacing");
+                    if (role.Role == "Chevron")
+                        properties = properties.SetItem("width", new NodeNumberValue(16))
+                            .SetItem("textAlignment", new NodeEnumValue("Center"));
+                    else
+                    {
+                        properties = properties.SetItem("positionMode", new NodeEnumValue("Absolute"))
+                            .SetItem("verticalConstraint", new NodeEnumValue("Center"));
+                        if (role.Role == "Placeholder") properties = properties.SetItem("textColor", muted);
+                    }
+                }
                 if (role.Role == "WeekdayHeader")
                     properties = properties.SetItem("widthMode", new NodeEnumValue("Fill"))
                         .SetItem("heightMode", new NodeEnumValue("Fixed")).SetItem("height", new NodeNumberValue(24));
@@ -177,6 +240,12 @@ public static class DefaultDisclosureTemplate
                     .SetItem("placeholder", new NodeStringValue(occurrence.Placeholder))
                     .SetItem("widthMode", new NodeEnumValue("Fill"))
                     .SetItem("heightMode", new NodeEnumValue(role.Role == "InputEditor" ? "Fill" : "Fixed"));
+            if (role.Role == "InputEditor")
+                properties = OwnerAppearance(properties.SetItem("backgroundColor", paper).SetItem("textColor", ink)
+                    .SetItem("borderColor", outline), role.Kind, "backgroundColor", "borderColor", "borderWidth",
+                    "cornerRadius", "radiusTopLeft", "radiusTopRight", "radiusBottomLeft", "radiusBottomRight",
+                    "textColor", "fontSize", "fontFamily", "fontFallback", "fontWeight", "fontStyle",
+                    "focusBorderColor", "focusBorderWidth", "invalidBorderColor", "invalid");
             if (role.Kind == "Slider")
             {
                 var hue = role.Role == "HueSlider";
@@ -208,10 +277,26 @@ public static class DefaultDisclosureTemplate
                 if (popup)
                 {
                     properties = properties.SetItem("layout", new NodeEnumValue("Vertical"))
-                        .SetItem("gap", new NodeNumberValue(6));
-                    if (owner.Kind is "Select" or "ComboBox" or "ColorPicker")
-                        properties = properties.SetItem("overflow", new NodeEnumValue("ScrollVertical"));
+                        .SetItem("gap", new NodeNumberValue(6))
+                        .SetItem("backgroundColor", paper)
+                        .SetItem("borderColor", outline)
+                        .SetItem("borderWidth", new NodeNumberValue(1))
+                        .SetItem("cornerRadius", new NodeNumberValue(8))
+                        .SetItem("paddingTop", new NodeNumberValue(8))
+                        .SetItem("paddingRight", new NodeNumberValue(8))
+                        .SetItem("paddingBottom", new NodeNumberValue(8))
+                        .SetItem("paddingLeft", new NodeNumberValue(8))
+                        .SetItem("overflow", new NodeEnumValue("ScrollVertical"));
                 }
+                if (role.Role == "LabelContainer")
+                    properties = properties.SetItem("layout", new NodeEnumValue("Free"))
+                        .SetItem("widthMode", new NodeEnumValue("Fill"))
+                        .SetItem("heightMode", new NodeEnumValue("Fill"))
+                        .SetItem("overflow", new NodeEnumValue("Clip"));
+                if (role.Role is "ColorField" or "PreviewSwatch")
+                    properties = properties.SetItem("widthMode", new NodeEnumValue("Fill"));
+                if (role.Role == "ColorSwatches")
+                    properties = properties.SetItem("heightMode", new NodeEnumValue("Content"));
                 if (role.Role == "TimeColumns")
                     properties = properties.SetItem("layout", new NodeEnumValue("Horizontal"))
                         .SetItem("widthMode", new NodeEnumValue("Fill"))
