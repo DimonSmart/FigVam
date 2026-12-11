@@ -38,6 +38,24 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   const forms=await discover('forms'),a=address(g.owners.forms,'s:a',c.forms.input),b=address(g.owners.forms,'s:b',c.forms.input);
   const aId=occurrence(forms,'s:a',c.forms.input),bId=occurrence(forms,'s:b',c.forms.input);
   expect(aId).not.toBe(bId);
+  const inspectMcp=async(extra={})=>(await mcp.call('discover_preview_collections',{
+    sessionId:forms.sessionId,sessionVersion:forms.sessionVersion,...extra})).structuredContent;
+  const overview=await inspectMcp();
+  expect(overview.inspection.collections.map(x=>x.repeaterId)).toEqual([g.owners.forms]);
+  expect(overview.functionalParts).toHaveLength(0);
+  const records=await inspectMcp({repeaterId:g.owners.forms,limit:1});
+  expect(records.inspection.total).toBe(2);
+  expect(records.inspection.records.map(x=>x.key)).toEqual(['s:a']);
+  expect(records.inspection.controls).toHaveLength(0);
+  expect(records.functionalParts).toHaveLength(0);
+  const nextRecord=await inspectMcp({repeaterId:g.owners.forms,offset:1,limit:1});
+  expect(nextRecord.inspection.records.map(x=>x.key)).toEqual(['s:b']);
+  const detail=await inspectMcp({repeaterId:g.owners.forms,itemKey:'s:b',functionalPartLimit:64});
+  expect(detail.inspection.controls.some(x=>x.occurrenceId===bId)).toBe(true);
+  expect(detail.inspection.controls.some(x=>x.occurrenceId===aId)).toBe(false);
+  expect(detail.functionalParts.some(x=>x.nodeId===bId&&x.role==='InputEditor')).toBe(true);
+  expect(detail.functionalParts.some(x=>x.nodeId===aId)).toBe(false);
+  expect(detail.sessionVersion).toBe(forms.sessionVersion);
   const edited=await simulate(g.screens.forms,[interact(a,'Change','first draft'),interact(b,'Change','second draft')],forms,{collectionRepeaterId:g.owners.forms});
   expect(edited.functionalParts.find(p=>p.nodeId===aId&&p.role==='InputEditor').hasValue).toBe(true);
   expect(edited.functionalParts.find(p=>p.nodeId===bId&&p.role==='InputEditor').hasValue).toBe(true);
