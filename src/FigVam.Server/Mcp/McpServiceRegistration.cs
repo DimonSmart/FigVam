@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using FigVam.Application.Documents;
+using FigVam.Domain.Components;
 using FigVam.Server.Authentication;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http.Features;
@@ -54,12 +55,16 @@ public static class McpServiceRegistration
                     if (tool.Name == "simulate_preview")
                     {
                         schema["properties"]!["events"] = System.Text.Json.Nodes.JsonNode.Parse(
-                            """{"type":"array","maxItems":128,"items":{"type":"object","properties":{"nodeId":{"type":"string","format":"uuid","description":"Owning control occurrence ID."},"event":{"type":"string","enum":[]},"value":{"description":"Demonstration value for Change or Submit; Split accepts a ratio; SetState accepts comma-separated transient flags.","type":["string","null"],"maxLength":4096},"role":{"description":"For transient events omit on Button; ClickSurface is its primary role.","anyOf":[{"type":"string","enum":["ClickSurface","Increment","Decrement","ValueEditor","Header"]},{"type":"null"}]},"tabId":{"type":["string","null"],"format":"uuid","description":"Required for Header."},"pointX":{"type":["number","null"],"description":"Viewport logical X coordinate for ContextMenu event-point placement."},"pointY":{"type":["number","null"],"description":"Viewport logical Y coordinate for ContextMenu event-point placement."},"targetSurfaceId":{"type":["string","null"],"format":"uuid","description":"Surface containing the event target; empty UUID identifies the base screen. Use it to disambiguate repeated screen instances."},"hasValue":{"type":"boolean","description":"True to explicitly supply a null demonstration value."}},"required":["nodeId","event"]}}""");
+                            """{"type":"array","maxItems":128,"items":{"type":"object","properties":{"nodeId":{"type":"string","format":"uuid","description":"Owning control occurrence ID."},"event":{"type":"string","enum":[]},"value":{"description":"Demonstration value for Change or Submit; Split accepts a ratio; SetState accepts comma-separated transient flags.","type":["string","null"],"maxLength":4096},"role":{"description":"For transient events omit on Button; ClickSurface is its primary role.","anyOf":[{"type":"string","enum":[]},{"type":"null"}]},"tabId":{"type":["string","null"],"format":"uuid","description":"Required for Header."},"pointX":{"type":["number","null"],"description":"Viewport logical X coordinate for ContextMenu event-point placement."},"pointY":{"type":["number","null"],"description":"Viewport logical Y coordinate for ContextMenu event-point placement."},"targetSurfaceId":{"type":["string","null"],"format":"uuid","description":"Surface containing the event target; empty UUID identifies the base screen. Use it to disambiguate repeated screen instances."},"hasValue":{"type":"boolean","description":"True to explicitly supply a null demonstration value."},"partKey":{"type":["string","null"],"maxLength":256,"description":"Dynamic functional part identity."},"collectionAddress":{"anyOf":[{"type":"object","properties":{"repeaterId":{"type":"string","format":"uuid"},"itemKey":{"type":"string","maxLength":258},"nodeId":{"type":"string","format":"uuid"}},"required":["repeaterId","itemKey","nodeId"]},{"type":"null"}],"description":"Semantic record address; use an empty nodeId on the event when supplied."}},"required":["nodeId","event"]}}""");
                         schema["properties"]!["events"]!["items"]!["properties"]!["event"]!["enum"] = JsonSerializer.SerializeToNode(ControlInteractionEngine.SupportedEvents);
+                        schema["properties"]!["events"]!["items"]!["properties"]!["role"]!["anyOf"]![0]!["enum"] = FunctionalRolesSchema();
                     }
                     if (tool.Name is "get_screen_layout" or "render_screen")
+                    {
                         schema["properties"]!["partStates"] = System.Text.Json.Nodes.JsonNode.Parse(
-                            """{"description":"Transient part states; use owning nodeId and role (optional for Button), plus tabId for Header. State is Default, Hover, Pressed, Focused or a comma-separated combination.","anyOf":[{"type":"null"},{"type":"array","maxItems":128,"items":{"type":"object","properties":{"nodeId":{"type":"string","format":"uuid"},"role":{"description":"Optional for Button; ClickSurface is its primary role.","anyOf":[{"type":"string","enum":["ClickSurface","Increment","Decrement","ValueEditor","Header"]},{"type":"null"}]},"tabId":{"type":["string","null"],"format":"uuid"},"state":{"type":"string"}},"required":["nodeId","state"]}}]}""");
+                            """{"description":"Transient part states; use owning nodeId and role (optional for Button), plus tabId for Header. State is Default, Hover, Pressed, Focused or a comma-separated combination.","anyOf":[{"type":"null"},{"type":"array","maxItems":128,"items":{"type":"object","properties":{"nodeId":{"type":"string","format":"uuid"},"role":{"description":"Optional for Button; ClickSurface is its primary role.","anyOf":[{"type":"string","enum":[]},{"type":"null"}]},"tabId":{"type":["string","null"],"format":"uuid"},"state":{"type":"string"},"partKey":{"type":["string","null"],"maxLength":256},"surfaceId":{"type":["string","null"],"format":"uuid"}},"required":["nodeId","state"]}}]}""");
+                        schema["properties"]!["partStates"]!["anyOf"]![1]!["items"]!["properties"]!["role"]!["anyOf"]![0]!["enum"] = FunctionalRolesSchema();
+                    }
                     tool.InputSchema = JsonSerializer.SerializeToElement(schema);
                 }
                 foreach (var tool in result.Tools)
@@ -67,6 +72,7 @@ public static class McpServiceRegistration
                         tool.InputSchema = JsonSerializer.SerializeToElement(commandSchema);
                 return result;
             }))
+            .WithTools<McpServerInfoTools>()
             .WithTools<McpReadTools>()
             .WithTools<McpBehaviorTools>()
             .WithTools<McpDataReadTools>()
@@ -77,6 +83,10 @@ public static class McpServiceRegistration
             .WithTools<McpGroupTools>()
             .WithTools<McpBatchTools>();
     }
+
+    private static System.Text.Json.Nodes.JsonNode FunctionalRolesSchema() => JsonSerializer.SerializeToNode(
+        ControlTemplateContracts.All.SelectMany(contract => contract.Parts).Where(part => part.IsFunctional)
+            .Select(part => part.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray())!;
 
     public static void MapDocumentMcp(this WebApplication app)
     {

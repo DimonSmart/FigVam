@@ -45,6 +45,9 @@ public sealed class McpProtocolTests
         }));
         var tools = await mcp.ListToolsAsync();
         Assert.Contains(tools, t => t.Name == "get_document");
+        Assert.Contains(tools, t => t.Name == "get_server_info");
+        Assert.Contains(tools, t => t.Name == "discover_preview_collections");
+        Assert.Contains(tools, t => t.Name == "list_commands");
         Assert.Contains(tools, t => t.Name == "execute_batch");
         Assert.Contains(tools, t => t.Name == "list_guides");
         Assert.Contains(tools, t => t.Name == "create_guide");
@@ -55,6 +58,51 @@ public sealed class McpProtocolTests
         var doc = await Call("get_document");
         Assert.Equal(documentId, doc.GetProperty("documentId").GetGuid());
         var batchRevision = doc.GetProperty("revision").GetInt64();
+        var info = await Call("get_server_info");
+        Assert.False(string.IsNullOrWhiteSpace(info.GetProperty("applicationVersion").GetString()));
+        Assert.Equal("1", info.GetProperty("mcpContractVersion").GetString());
+        Assert.NotEqual(Guid.Empty, info.GetProperty("buildId").GetGuid());
+        Assert.True(info.TryGetProperty("gitCommit", out var gitCommit));
+        if (gitCommit.ValueKind != JsonValueKind.Null)
+            Assert.Matches("^[0-9a-fA-F]{40}([0-9a-fA-F]{24})?$", gitCommit.GetString()!);
+        if (Environment.GetEnvironmentVariable("GITHUB_SHA") is { Length: 40 } ciCommit)
+            Assert.Equal(ciCommit, gitCommit.GetString(), ignoreCase: true);
+        Assert.True(info.TryGetProperty("buildTimestamp", out var buildTimestamp));
+        if (buildTimestamp.ValueKind != JsonValueKind.Null)
+            Assert.True(DateTimeOffset.TryParse(buildTimestamp.GetString(), out _));
+        Assert.True(DateTimeOffset.TryParse(info.GetProperty("processStartedAtUtc").GetString(), out _));
+        Assert.Equal(info.GetRawText(), (await Call("get_server_info")).GetRawText());
+        Assert.Equal(batchRevision, (await Call("get_document")).GetProperty("revision").GetInt64());
+
+        var expectedRoles = FigVam.Domain.Components.ControlTemplateContracts.All
+            .SelectMany(c => c.Parts).Where(p => p.IsFunctional).Select(p => p.Name)
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var preview = tools.Single(t => t.Name == "simulate_preview").JsonSchema
+            .GetProperty("properties").GetProperty("events").GetProperty("items").GetProperty("properties");
+        Assert.Equal(expectedRoles, preview.GetProperty("role").GetProperty("anyOf")[0].GetProperty("enum")
+            .EnumerateArray().Select(v => v.GetString()).ToArray());
+        Assert.Equal(FigVam.Application.Documents.ControlInteractionEngine.SupportedEvents.ToArray(),
+            preview.GetProperty("event").GetProperty("enum").EnumerateArray().Select(v => v.GetString()).ToArray());
+        Assert.True(preview.TryGetProperty("partKey", out _));
+        Assert.True(preview.TryGetProperty("collectionAddress", out _));
+        var previewValidator = JsonSchema.Build(tools.Single(t => t.Name == "simulate_preview").JsonSchema,
+            new BuildOptions { SchemaRegistry = new SchemaRegistry() });
+        var collectionEvent = new
+        {
+            screenId = Guid.NewGuid(),
+            events = new[] { new { nodeId = Guid.Empty, @event = "Click", role = "OptionItem", partKey = "ready",
+                collectionAddress = new { repeaterId = Guid.NewGuid(), itemKey = "s:row", nodeId = Guid.NewGuid() } } }
+        };
+        Assert.True(previewValidator.EvaluateNode(JsonSerializer.SerializeToNode(collectionEvent)!).IsValid);
+        foreach (var name in new[] { "render_screen", "get_screen_layout" })
+        {
+            var part = tools.Single(t => t.Name == name).JsonSchema.GetProperty("properties")
+                .GetProperty("partStates").GetProperty("anyOf")[1].GetProperty("items").GetProperty("properties");
+            Assert.Equal(expectedRoles, part.GetProperty("role").GetProperty("anyOf")[0].GetProperty("enum")
+                .EnumerateArray().Select(v => v.GetString()).ToArray());
+            Assert.True(part.TryGetProperty("partKey", out _));
+            Assert.True(part.TryGetProperty("surfaceId", out _));
+        }
         var batchId = Guid.NewGuid();
         var operations = new object[]
         {
