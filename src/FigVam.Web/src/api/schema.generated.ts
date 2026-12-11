@@ -16365,6 +16365,9 @@ export interface components {
         };
         PreviewSession: {
             canGoBack?: boolean;
+            initialVariables?: null | {
+                [key: string]: components["schemas"]["PrototypeValue"];
+            };
             interactiveScreenIds?: null | string[];
             overlayInstances?: null | components["schemas"]["PreviewOverlayInstance"][];
             overlays?: null | string[];
@@ -16378,6 +16381,7 @@ export interface components {
             values?: null | {
                 [key: string]: string;
             };
+            variableDefinitions?: null | components["schemas"]["PrototypeVariable"][];
             variableValues?: null | {
                 [key: string]: components["schemas"]["PrototypeValue"];
             };
