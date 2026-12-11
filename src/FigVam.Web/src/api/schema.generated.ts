@@ -12399,6 +12399,8 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    groupKey?: string;
+                    groupsOnly?: boolean;
                     itemKey?: string;
                     limit?: number | string;
                     offset?: number | string;
@@ -16646,10 +16648,28 @@ export interface components {
             occurrenceId: string;
             value: null | string;
         };
+        PreviewCollectionGroup: {
+            /** Format: int32 */
+            index: number | string;
+            isContinuation: boolean;
+            isExpanded: boolean;
+            /** Format: int32 */
+            itemCount: number | string;
+            key: string;
+            label: string;
+            /** Format: int32 */
+            pageItemCount: number | string;
+            /** Format: int32 */
+            selectedCount: number | string;
+            /** Format: int32 */
+            visibleItemCount: number | string;
+        };
         PreviewCollectionInspection: {
             collection: null | components["schemas"]["PreviewCollectionSummary"];
             collections: components["schemas"]["PreviewCollectionSummary"][];
             controls: components["schemas"]["PreviewCollectionControl"][];
+            group?: null | components["schemas"]["PreviewCollectionGroup"];
+            groups?: components["schemas"]["PreviewCollectionGroup"][];
             itemVariables: {
                 [key: string]: components["schemas"]["PrototypeValue"];
             };
@@ -16674,8 +16694,12 @@ export interface components {
             diagnostic: null | components["schemas"]["DataDiagnostic"];
             /** Format: int32 */
             filteredCount: number | string;
+            /** Format: int32 */
+            groupCount?: number | string;
             keyed: boolean;
             name: string;
+            /** Format: int32 */
+            pageCount?: number | string;
             /** Format: int32 */
             pageIndex: number | string;
             /** Format: int32 */
