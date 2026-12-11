@@ -1209,6 +1209,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/behavior/validate-scenario": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Validate a complete scenario draft including nested branches at a pinned document revision */
+        post: {
+            parameters: {
+                query?: {
+                    revision?: number | string;
+                };
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["PreviewScenario"];
+                    "application/json": components["schemas"]["PreviewScenario"];
+                    "text/json": components["schemas"]["PreviewScenario"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BehaviorScenarioValidationResponse"];
+                        "text/json": components["schemas"]["BehaviorScenarioValidationResponse"];
+                        "text/plain": components["schemas"]["BehaviorScenarioValidationResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/behavior/variables": {
         parameters: {
             query?: never;
@@ -14525,6 +14573,14 @@ export interface components {
             /** Format: uuid */
             variableId: string;
         };
+        BehaviorScenarioValidationResponse: {
+            diagnostics: components["schemas"]["StructureError"][];
+            /** Format: int64 */
+            revision: number | string;
+            /** Format: uuid */
+            scenarioId: string;
+            valid: boolean;
+        };
         BehaviorUnaryOperation: number;
         BehaviorUsage: {
             kind: string;
@@ -17126,6 +17182,18 @@ export interface components {
             screenId: null | string;
             /** Format: int32 */
             total: number | string;
+        };
+        StructureError: {
+            actual?: null | string;
+            code: string;
+            expected?: null | string;
+            message: string;
+            /** Format: uuid */
+            objectId: string;
+            property?: null | string;
+            /** Format: uuid */
+            referenceId: null | string;
+            tokenTheme?: null | components["schemas"]["TokenTheme"];
         };
         StructureItem: {
             buttonState?: null | components["schemas"]["ControlVisualState"];
