@@ -192,9 +192,9 @@ public static class DocumentBehaviorValidator
         if (errors.Count != 0) return errors;
         // Only bound functional values can feed another expression. Other bound
         // properties (text, visible, enabled, invalid) are not readable sources.
-        var valueBindings = document.Nodes.Where(n => n.PrototypeBindings.ContainsKey("value"))
-            .ToDictionary(n => n.Id, n => n.PrototypeBindings["value"]);
-        var dependencies = valueBindings.ToDictionary(p => p.Key, p => BehaviorExpressions.Descendants(p.Value)
+        var valueBindings = document.Nodes.Where(n => n.PrototypeBindings.Keys.Any(key => key is "value" or "checked" or "indeterminate"))
+            .ToDictionary(n => n.Id, n => n.PrototypeBindings.Where(p => p.Key is "value" or "checked" or "indeterminate").Select(p => p.Value).ToArray());
+        var dependencies = valueBindings.ToDictionary(p => p.Key, p => p.Value.SelectMany(BehaviorExpressions.Descendants)
             .OfType<BehaviorControlReference>().Select(r => r.NodeId).Where(valueBindings.ContainsKey).Distinct().ToArray());
         var visiting = new HashSet<Guid>(); var visited = new HashSet<Guid>();
         bool Cycle(Guid id)

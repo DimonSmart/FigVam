@@ -554,6 +554,7 @@ public sealed class PreviewSession
             SensitiveTextInputs = definition.SensitiveTextInputs.Concat(replacement.SensitiveTextInputs).ToHashSet() },
             initial, next, history, runtimeSurfaceId);
     }
+    public bool HasCollectionViewOverride(Guid surfaceId, Guid repeaterId) => current.CollectionViews.ContainsKey(new(surfaceId, repeaterId));
     public CollectionView? ResolveCollectionView(Guid surfaceId, Guid repeaterId, CollectionView? authored) =>
         current.CollectionViews.GetValueOrDefault(new(surfaceId, repeaterId)) ?? authored;
     public PreviewSession WithCollectionView(Guid repeaterId, CollectionView? view)
@@ -787,7 +788,7 @@ public sealed class PreviewSession
             return info.Groups.FirstOrDefault(g => g.Key == key) ??
                 throw new BehaviorEvaluationException("INVALID_GROUP_TARGET", "Group is unavailable in this collection.");
         }
-        if (action.Operation >= CollectionActionOperation.ExpandGroup && !definition.GroupHeaderRepeaters.Contains(info.SourceNodeId))
+        if ((int)action.Operation >= (int)CollectionActionOperation.ExpandGroup && !definition.GroupHeaderRepeaters.Contains(info.SourceNodeId))
             throw new BehaviorEvaluationException("INVALID_GROUP_TARGET", "Group actions require an authored group header template.");
         return action.Operation switch
         {
@@ -842,6 +843,7 @@ public sealed class PreviewSession
         current.ItemVariables.Sum(p => 112L + 2L * p.Key.ItemKey.Length + 2L * (p.Value.Value.String?.Length ?? 0) + p.Value.Path.Sum(part => 32L + 2L * part.Key.Length)) +
         current.CollectionViews.Sum(p => 64L + System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(p.Value).Length) +
         current.CollectionSelections.Sum(p => 64L + p.Value.Sum(k => 32L + 2L * k.Length)) +
+        current.CollapsedGroups.Sum(p => 64L + p.Value.Sum(k => 32L + 2L * k.Length)) +
         current.ScrollOffsets.Count * 64L + current.Variables.Sum(p => 64L + 2L * (p.Value.String?.Length ?? 0)) +
         current.Values.Sum(p => 80L + 2L * (PreviewDemoValues.Serialize(p.Value)?.Length ?? 0)) +
         current.DisclosureStates.Sum(p => 112L + 2L * ((p.Value.Query?.Length ?? 0) +
@@ -904,10 +906,17 @@ public sealed class PreviewSession
         }
         if (kind == PreviewValueKind.Checkbox && IsBoundCheckbox(nodeId))
         {
-            var mixed = definition.IndeterminateBindings.TryGetValue(nodeId, out var mixedBinding) && EvaluateBinding(state, mixedBinding, address.SurfaceId, nodeId, "indeterminate", evaluating).RequireBoolean();
-            if (mixed) return PrototypeValue.Null(PrototypeValueType.Boolean);
-            if (definition.CheckedBindings.TryGetValue(nodeId, out var checkedBinding))
-                return EvaluateBinding(state, checkedBinding, address.SurfaceId, nodeId, "checked", evaluating);
+            evaluating ??= [];
+            if (evaluating.Count >= BehaviorExpressions.MaxDepth || !evaluating.Add(address))
+                throw new BehaviorEvaluationException("BEHAVIOR_BINDING_CYCLE", "Cyclic or excessively deep functional value dependency.");
+            try
+            {
+                var mixed = definition.IndeterminateBindings.TryGetValue(nodeId, out var mixedBinding) && EvaluateBinding(state, mixedBinding, address.SurfaceId, nodeId, "indeterminate", evaluating).RequireBoolean();
+                if (mixed) return PrototypeValue.Null(PrototypeValueType.Boolean);
+                if (definition.CheckedBindings.TryGetValue(nodeId, out var checkedBinding))
+                    return EvaluateBinding(state, checkedBinding, address.SurfaceId, nodeId, "checked", evaluating);
+            }
+            finally { evaluating.Remove(address); }
         }
         if (!state.Values.TryGetValue(address, out var value))
         {

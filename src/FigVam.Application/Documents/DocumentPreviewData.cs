@@ -79,7 +79,11 @@ public sealed class DocumentPreviewData
             document.Nodes.Any(n => n.Repeater?.View?.Filter is not null) || session.HasCollectionViewOverrides))
         {
             var runtime = PreviewTabRuntimeIndex.Build(document, profile, session.Selection.Theme, session.Selection.DatasetId, session);
-            session = session.WithCollectionProjection(DocumentPreviewFactory.BuildDefinition(document, profile, session.Selection, runtime));
+            var definition = DocumentPreviewFactory.BuildDefinition(document, profile, session.Selection, runtime);
+            foreach (var (address, info) in definition.CollectionContexts)
+                if (session.HasCollectionViewOverride(address.SurfaceId, address.NodeId) && info.Diagnostic is { } diagnostic)
+                    throw new PreviewInteractionException(diagnostic.Code, diagnostic.Message);
+            session = session.WithCollectionProjection(definition);
         }
         if (session.HasBehaviorBindings || document.Nodes.Any(n => n.Repeater is not null))
         {
