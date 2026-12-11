@@ -176,7 +176,7 @@ public static class PreviewTreeProjection
                 return ProjectDisclosure(source, id, context, depth);
 
             IReadOnlyList<Guid> children;
-            if (runtimeOccurrence is null && (expandComponents || forceExpand) && source.Repeater is { } config)
+            if ((expandComponents || forceExpand) && source.Repeater is { } config)
             {
                 changed = true;
                 if (!evaluated.TryGetValue(sourceId, out var evaluation))
@@ -1067,7 +1067,8 @@ public static class PreviewTreeProjection
         }
 
         Guid ProjectTabs(NodeStructure source, TabControlDefinition tabs, Guid id,
-            ImmutableDictionary<Guid, NodeStructure> context, Func<Guid, Guid> map, int depth, bool forceExpand, Guid scope)
+            ImmutableDictionary<Guid, NodeStructure> context, Func<Guid, Guid> map, int depth, bool forceExpand, Guid scope,
+            Func<Guid, Guid>? projectContent = null)
         {
             changed = true;
             if (runtimeOccurrence is not null)
@@ -1160,7 +1161,7 @@ public static class PreviewTreeProjection
             var children = new List<Guid> { panelId };
             if (active is Guid content)
             {
-                var contentId = Visit(content, context, map, depth + 1, forceExpand, scope);
+                var contentId = projectContent?.Invoke(content) ?? Visit(content, context, map, depth + 1, forceExpand, scope);
                 var node = result[contentId];
                 result[contentId] = node with { Properties = node.Properties
                     .SetItem("widthMode", new NodeEnumValue("Fill")).SetItem("heightMode", new NodeEnumValue("Fill"))
@@ -1185,7 +1186,16 @@ public static class PreviewTreeProjection
         {
             var byId = nodes.ToDictionary(n => n.Id);
             var scope = itemKey is null ? Derived(owner, owner, index + 1) : KeyedScope(owner, itemKey);
-            var ids = nodes.ToDictionary(n => n.Id, n => Derived(scope, n.SourceNodeId, n.Id));
+            Guid ComponentScope(IEnumerable<Guid> path)
+            {
+                var current = scope;
+                foreach (var instance in path) current = Derived(current, instance, 81);
+                return current;
+            }
+            // Keyed occurrences also survive insertion or reordering of sibling template nodes.
+            var ids = nodes.ToDictionary(n => n.Id, n => itemKey is null
+                ? Derived(scope, n.SourceNodeId, n.Id)
+                : Derived(ComponentScope(n.InstancePath), n.SourceNodeId, 82));
             var overrides = new Dictionary<int, List<RepeaterPropertyValue>>();
             foreach (var binding in bindings)
             {
@@ -1200,15 +1210,50 @@ public static class PreviewTreeProjection
                 Check(level);
                 var expanded = byId[occurrence];
                 var source = original[expanded.SourceNodeId];
-                var children = expanded.ChildIds.Select(child => Copy(child, level + 1)).ToArray();
-                var node = Effective(source with
+                var id = ids[occurrence];
+                var childIds = expanded.ChildIds.Select(child => ids[child]).ToArray();
+                var node = source with
                 {
-                    Id = ids[occurrence], Kind = expanded.Kind, ChildIds = children, Repeater = null,
+                    Id = id, Kind = expanded.Kind, ChildIds = childIds, Repeater = null,
                     Properties = expanded.Properties.ToImmutableSortedDictionary(StringComparer.Ordinal)
-                });
+                };
                 if (overrides.TryGetValue(occurrence, out var values))
                     node = node with { Properties = node.Properties.SetItems(values.Select(v =>
                         new KeyValuePair<string, NodePropertyValue>(v.Property, v.Value))) };
+                var occurrenceScope = ComponentScope(expanded.InstancePath);
+                if (runtimeOccurrence is not null)
+                {
+                    if (expanded.BindingNodeId is Guid alias)
+                    {
+                        var aliasPath = expanded.InstancePath.TakeWhile(instance => instance != alias);
+                        runtimeOccurrence(ComponentScope(aliasPath), alias, id);
+                    }
+                    runtimeOccurrence(occurrenceScope, expanded.SourceNodeId, id);
+                }
+                int FindChild(Guid sourceId) => expanded.ChildIds.First(child =>
+                    byId[child].SourceNodeId == sourceId || byId[child].BindingNodeId == sourceId);
+                Guid TabMap(Guid sourceId) => ids[FindChild(sourceId)];
+                if (node.TabControl is { } tabs)
+                {
+                    if (runtimeOccurrence is not null)
+                    {
+                        var allChildren = expanded.ChildIds.Select(child => Copy(child, level + 1)).ToArray();
+                        Add(node with { ChildIds = allChildren, TabControl = TabControlDocument.Remap(tabs, TabMap) });
+                        return id;
+                    }
+                    return ProjectTabs(node, tabs, id, noReplacements, TabMap, level, true, occurrenceScope,
+                        content => Copy(FindChild(content), level + 1));
+                }
+                var children = expanded.ChildIds.Select(child => Copy(child, level + 1)).ToArray();
+                node = node with { ChildIds = children };
+                if (runtimeOccurrence is not null)
+                {
+                    Add(node);
+                    return id;
+                }
+                node = Effective(node);
+                if (ControlTemplateContracts.IsDisclosure(node.Kind) && !node.TemplateVisual)
+                    return ProjectDisclosure(node with { DataBindings = node.DataBindings.Clear() }, id, noReplacements, level);
                 if (ControlTemplateContracts.IsToggle(node.Kind))
                     return ProjectToggle(node with { DataBindings = node.DataBindings.Clear() }, node.Id, noReplacements, level);
                 if (ControlTemplateContracts.IsRange(node.Kind))

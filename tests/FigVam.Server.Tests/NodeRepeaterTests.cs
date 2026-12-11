@@ -129,6 +129,29 @@ public sealed partial class NodeRepeaterTests : IDisposable
     }
 
     [Fact]
+    public void RuntimeIndexProjectsTheSameBoundRecordOccurrencesAsLayout()
+    {
+        var config = Config() with { ItemKey = "id" };
+        var document = Document("""{"rows":[{"id":101,"person":{"name":"Alice"}},{"id":102,"person":{"name":"Bob"}}]}""");
+        document = document with { Nodes = document.Nodes.Select(n => n.Id == owner ? n with { Repeater = config } : n).ToArray() };
+        var diagnostics = new List<FigVam.Domain.Layout.LayoutDiagnostic>();
+        var runtimeSources = new Dictionary<Guid, Guid>();
+        var runtime = FigVam.Domain.Layout.PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, diagnostics,
+            runtimeOccurrence: (_, source, id) => runtimeSources[id] = source);
+        var layout = FigVam.Domain.Layout.PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, diagnostics);
+        Assert.Empty(diagnostics);
+        var ids = layout.Nodes.Single(n => n.Id == owner).ChildIds;
+        Assert.Equal(ids, runtime.Nodes.Single(n => n.Id == owner).ChildIds);
+        Assert.DoesNotContain(runtime.Nodes, n => n.Id == template || n.Id == empty);
+        Assert.All(ids, id =>
+        {
+            Assert.Equal(template, runtimeSources[id]);
+            Assert.Equal(layout.Nodes.Single(n => n.Id == id).Properties["text"], runtime.Nodes.Single(n => n.Id == id).Properties["text"]);
+        });
+        Assert.Equal(3, document.Nodes.Count);
+    }
+
+    [Fact]
     public void KeyedOccurrencesFollowRecordsAcrossReorder()
     {
         var config = Config() with { ItemKey = "id" };

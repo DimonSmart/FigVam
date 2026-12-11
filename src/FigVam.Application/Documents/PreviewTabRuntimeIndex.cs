@@ -17,13 +17,13 @@ internal sealed class PreviewTabRuntimeIndex
     public List<PreviewScreen> Screens { get; } = [];
     public List<PreviewScenario> Scenarios { get; } = [];
 
-    public static PreviewTabRuntimeIndex Build(DocumentStructure document, INodeProfile profile, TokenTheme theme)
+    public static PreviewTabRuntimeIndex Build(DocumentStructure document, INodeProfile profile, TokenTheme theme, Guid? datasetId = null)
     {
         var index = new PreviewTabRuntimeIndex();
         var original = document.Nodes.ToDictionary(n => n.Id);
         var instances = document.ComponentInstances.ToDictionary(i => i.NodeId);
         var definitions = document.ComponentDefinitions.ToDictionary(d => d.Id);
-        var needsOccurrences = document.ComponentInstances.Count > 0 || document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput");
+        var needsOccurrences = document.ComponentInstances.Count > 0 || document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Repeater is not null);
         TabControlDefinition? SourceTabs(Guid id) =>
             original[id].TabControl ?? (instances.TryGetValue(id, out var instance)
                 ? original[definitions[instance.DefinitionId].RootNodeId].TabControl : null);
@@ -33,7 +33,7 @@ internal sealed class PreviewTabRuntimeIndex
         {
             var scopes = new Dictionary<Guid, Dictionary<Guid, Guid>>();
             var diagnostics = new List<LayoutDiagnostic>();
-            var projected = needsOccurrences ? PreviewTreeProjection.Expand(document, screen.Id, profile, null, theme, diagnostics,
+            var projected = needsOccurrences ? PreviewTreeProjection.Expand(document, screen.Id, profile, datasetId, theme, diagnostics,
                 runtimeOccurrence: (scope, source, target) =>
                 {
                     index.SourceIds[target] = source;

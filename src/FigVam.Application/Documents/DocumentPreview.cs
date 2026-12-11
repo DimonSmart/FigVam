@@ -71,7 +71,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         var errors = DocumentStructureValidator.Validate(document, profile);
         if (errors.Count > 0) return new("INVALID_DOCUMENT", DocumentDiagnostics: errors);
         PreviewTabRuntimeIndex runtime;
-        try { runtime = PreviewTabRuntimeIndex.Build(document, profile, selection.Theme); }
+        try { runtime = PreviewTabRuntimeIndex.Build(document, profile, selection.Theme, selection.DatasetId); }
         catch (InvalidOperationException) { return new("INVALID_PREVIEW"); }
         PreviewScreen Screen(ScreenStructure screen) => runtime.Screens.Single(s => s.Id == screen.Id);
         var valueConstraints = runtime.Nodes.Values
