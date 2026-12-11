@@ -13,6 +13,7 @@ public sealed record NodeRepeater(Guid DatasetId, DataBinding Items, Guid Templa
     public string? ItemKey { get; init; }
     public CollectionView? View { get; init; }
     public bool UseParentItem { get; init; }
+    public Guid? GroupHeaderTemplateNodeId { get; init; }
 }
 // A read-only occurrence context, never persisted as a document node.
 public sealed record RepeaterItemContext(JsonElement Item, string Key, int Index, int Count, RepeaterItemContext? Parent = null)
@@ -20,6 +21,17 @@ public sealed record RepeaterItemContext(JsonElement Item, string Key, int Index
     public string? GroupKey { get; init; }
     public Guid RepeaterId { get; init; }
 }
+
+// Group identity uses the typed canonical key, independently of position and page.
+public sealed record RepeaterGroupInfo(string Key, string Label, int Index, int GroupCount,
+    IReadOnlyList<string> FilteredKeys, IReadOnlyList<string> PageKeys, bool IsContinuation)
+{
+    public bool IsExpanded { get; init; } = true;
+    public int ItemCount => FilteredKeys.Count;
+    public int VisibleItemCount => IsExpanded ? PageKeys.Count : 0;
+}
+
+public sealed record RepeaterGroupContext(Guid RepeaterId, RepeaterGroupInfo Group);
 
 // Compact discovery metadata. Keys are canonical and never contain entire records.
 public sealed record RepeaterCollectionInfo(Guid SourceNodeId, bool Keyed, CollectionSelectionMode SelectionMode,
@@ -29,14 +41,24 @@ public sealed record RepeaterCollectionInfo(Guid SourceNodeId, bool Keyed, Colle
     public IReadOnlyList<string> FilteredKeys { get; init; } = [];
     public IReadOnlyList<string> VisibleKeys { get; init; } = [];
 
-    public static RepeaterCollectionInfo From(Guid source, NodeRepeater config, NodeRepeaterResult evaluation) =>
-        new(source, config.ItemKey is not null, config.View?.Selection ?? CollectionSelectionMode.None,
-            evaluation.SourceCount, evaluation.FilteredCount, evaluation.ItemContexts.Count,
+    public IReadOnlyList<string> PageKeys { get; init; } = [];
+    public IReadOnlyList<RepeaterGroupInfo> Groups { get; init; } = [];
+
+    public static RepeaterCollectionInfo From(Guid source, NodeRepeater config, NodeRepeaterResult evaluation, Func<string, bool>? expanded = null)
+    {
+        var groups = evaluation.Groups.Select(group => group with
+        { IsExpanded = config.GroupHeaderTemplateNodeId is null || expanded?.Invoke(group.Key) != false }).ToArray();
+        var collapsed = groups.Where(group => !group.IsExpanded).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+        var pageKeys = evaluation.ItemContexts.Select(item => item.Key).ToArray();
+        var visible = evaluation.ItemContexts.Where(item => item.GroupKey is null || !collapsed.Contains(item.GroupKey)).Select(item => item.Key).ToArray();
+        return new(source, config.ItemKey is not null, config.View?.Selection ?? CollectionSelectionMode.None,
+            evaluation.SourceCount, evaluation.FilteredCount, visible.Length,
             evaluation.EffectivePageIndex, config.View?.PageSize, evaluation.Diagnostic)
         {
             SourceKeys = evaluation.SourceKeys, FilteredKeys = evaluation.FilteredKeys,
-            VisibleKeys = evaluation.ItemContexts.Select(item => item.Key).ToArray()
+            PageKeys = pageKeys, VisibleKeys = visible, Groups = groups
         };
+    }
 }
 
 public sealed record RepeaterPropertyValue(Guid NodeId, string Property, NodePropertyValue Value);
@@ -57,6 +79,10 @@ public sealed record NodeRepeaterResult(Guid? EmptyViewNodeId, IReadOnlyList<IRe
     public IReadOnlyList<RepeaterItemContext> ItemContexts { get; init; } = [];
     public IReadOnlyList<ExpandedRepeaterNode> TemplateNodes { get; init; } = [];
     public IReadOnlyList<ExpandedRepeaterNode> EmptyViewNodes { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<ExpandedRepeaterNode> GroupHeaderNodes { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<RepeaterGroupInfo> Groups { get; init; } = [];
 }
 
 public static class NodeRepeaterEvaluator
@@ -72,9 +98,12 @@ public static class NodeRepeaterEvaluator
         if (!profile.IsKnownKind(owner.Kind)) return new("UNSUPPORTED_NODE_KIND", "The current profile does not support the repeater container kind.");
         if (!profile.CanContainChildren(owner.Kind)) return Invalid("A repeater requires a container.");
         if (!document.Datasets.Any(d => d.Id == config.DatasetId)) return new("DATASET_NOT_FOUND", "The repeater dataset does not exist.");
-        if (config.TemplateNodeId == config.EmptyViewNodeId || owner.ChildIds.Count != 2 ||
-            !owner.ChildIds.Contains(config.TemplateNodeId) || !owner.ChildIds.Contains(config.EmptyViewNodeId))
-            return Invalid("Template and empty view must be distinct, exclusively owned direct children of the repeater.");
+        var roots = new[] { config.TemplateNodeId, config.EmptyViewNodeId }
+            .Concat(config.GroupHeaderTemplateNodeId is Guid header ? [header] : Array.Empty<Guid>()).ToArray();
+        if (roots.Distinct().Count() != roots.Length || owner.ChildIds.Count != roots.Length || !roots.All(owner.ChildIds.Contains))
+            return Invalid("Item template, empty view and optional group header must be distinct, exclusively owned direct children.");
+        if (config.GroupHeaderTemplateNodeId is not null && (config.ItemKey is null || config.View?.GroupBy is null))
+            return Invalid("A group header requires stable item keys and a GroupBy binding.");
         if (config.Items is null || config.Items.Operation != DataOperation.Value || config.Items.ExpectedType != DataExpectedType.Array ||
             DataBindingEvaluator.Validate(config.Items) is not null || config.Bindings is null || config.Bindings.Count > DataBindingEvaluator.MaxRepeaterBindings)
             return Invalid("A bounded array path and bounded relative bindings are required.");
@@ -98,6 +127,13 @@ public static class NodeRepeaterEvaluator
         if (template is null || empty is null || template.Overlaps(empty) || template.Contains(owner.Id) || empty.Contains(owner.Id))
             return Invalid("Repeater subtrees must exist without cycles or shared ownership.");
         var owned = template.Concat(empty).ToHashSet();
+        if (config.GroupHeaderTemplateNodeId is Guid groupRoot)
+        {
+            var group = Subtree(groupRoot);
+            if (group is null || group.Contains(owner.Id) || group.Overlaps(owned))
+                return Invalid("Group header subtree must exist without cycles or shared ownership.");
+            owned.UnionWith(group);
+        }
         var parents = document.Nodes.SelectMany(n => n.ChildIds).Concat(document.Screens.SelectMany(s => s.ChildIds))
             .GroupBy(id => id).ToDictionary(g => g.Key, g => g.Count());
         foreach (var id in owned)
@@ -122,7 +158,7 @@ public static class NodeRepeaterEvaluator
         // Avoid re-entering this validator through component structure validation.
         if (ComponentValidator.ValidateWithoutRepeaters(new(document, document.ComponentDefinitions, document.ComponentInstances, document.Tokens, document.Assets.Select(a => a.Id).ToArray()), profile).FirstOrDefault() is { } componentError)
             return new(componentError.Code, componentError.Message);
-        foreach (var root in new[] { config.TemplateNodeId, config.EmptyViewNodeId })
+        foreach (var root in roots)
         {
             var expanded = RepeaterComponentExpansion.Expand(document, root);
             if (expanded.Diagnostic is { } expansionError) return expansionError;
@@ -164,6 +200,7 @@ public static class NodeRepeaterEvaluator
         var count = array.Value!.Value.GetArrayLength();
         var template = RepeaterComponentExpansion.Expand(document, config.TemplateNodeId).Nodes;
         var empty = RepeaterComponentExpansion.Expand(document, config.EmptyViewNodeId).Nodes;
+        var groupHeader = config.GroupHeaderTemplateNodeId is Guid groupRoot ? RepeaterComponentExpansion.Expand(document, groupRoot).Nodes : [];
         var work = (long)config.Items.Path.Count + 1 + (config.ItemKey is null ? 0 : count);
         if (count > DataBindingEvaluator.MaxRepeaterItems || work > budget)
             return Error(new("DATA_REPEATER_LIMIT", "Repeater source exceeds the shared work budget."));
@@ -185,7 +222,8 @@ public static class NodeRepeaterEvaluator
         var view = CollectionViewEvaluator.Evaluate(contexts, config.View, document.PrototypeVariables, budget - work, variableValue);
         if (view.Diagnostic is { } viewError) return Error(viewError);
         work += view.Work + (view.Items.Count == 0 ? empty.Count : (long)view.Items.Count *
-            (template.Count + config.Bindings.Sum(b => (long)b.Binding.Path.Count + 1)));
+            (template.Count + config.Bindings.Sum(b => (long)b.Binding.Path.Count + 1))) +
+            (long)view.Groups.Count(group => group.PageKeys.Count > 0) * groupHeader.Count;
         if (work > budget)
             return Error(new("DATA_REPEATER_LIMIT", "Expanded template nodes and all relative paths exceed the shared work budget."));
         var output = new List<IReadOnlyList<RepeaterPropertyValue>>(view.Items.Count);
@@ -215,7 +253,9 @@ public static class NodeRepeaterEvaluator
             FilteredCount = view.FilteredCount,
             EffectivePageIndex = view.PageIndex,
             TemplateNodes = view.Items.Count == 0 ? [] : template,
-            EmptyViewNodes = view.Items.Count == 0 ? empty : []
+            EmptyViewNodes = view.Items.Count == 0 ? empty : [],
+            GroupHeaderNodes = groupHeader,
+            Groups = view.Groups
         };
     }
 

@@ -16315,6 +16315,8 @@ export interface components {
             datasetId: string;
             /** Format: uuid */
             emptyViewNodeId: string;
+            /** Format: uuid */
+            groupHeaderTemplateNodeId?: string | null;
             itemKey?: null | string;
             items: components["schemas"]["DataBinding"];
             /** Format: uuid */

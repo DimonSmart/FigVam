@@ -37,7 +37,7 @@ public static class DocumentStructuralEquality
                 a.NodeId == b.NodeId && a.Property == b.Property && Equal(a.Binding, b.Binding),
             (NodeRepeater a, NodeRepeater b) =>
                 a.DatasetId == b.DatasetId && a.TemplateNodeId == b.TemplateNodeId && a.EmptyViewNodeId == b.EmptyViewNodeId &&
-                Equal(a.Items, b.Items) && Seq(a.Bindings, b.Bindings) && a.ItemKey == b.ItemKey && a.UseParentItem == b.UseParentItem && Equal(a.View, b.View),
+                Equal(a.Items, b.Items) && Seq(a.Bindings, b.Bindings) && a.ItemKey == b.ItemKey && a.UseParentItem == b.UseParentItem && a.GroupHeaderTemplateNodeId == b.GroupHeaderTemplateNodeId && Equal(a.View, b.View),
             (TabControlDefinition a, TabControlDefinition b) =>
                 a.DefaultTabId == b.DefaultTabId && a.Placement == b.Placement &&
                 Seq(a.Tabs, b.Tabs) && Equal(a.HeaderTemplate, b.HeaderTemplate),
