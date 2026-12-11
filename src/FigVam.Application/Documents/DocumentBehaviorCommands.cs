@@ -56,6 +56,26 @@ internal sealed partial class DocumentCommandOperations
         if (string.IsNullOrWhiteSpace(actor.Id)) return Result("FORBIDDEN");
         if (documentId == Guid.Empty || commandId == Guid.Empty || objectId == Guid.Empty) return Result("INVALID_ID");
         if (revision < 0) return Result("INVALID_REVISION");
+        // In a batch, stage the document edit directly. The outer batch owns the
+        // single durable BatchApplied event; nested BatchApplied events are forbidden.
+        if (execution is DocumentBatchScope scope)
+        {
+            if (!await authorization.CanEditAsync(actor, documentId, ct))
+                return Result("FORBIDDEN");
+            if (scope.State.Revision != revision)
+                return Result("REVISION_CONFLICT", scope.State.Revision);
+            var staged = await ((IStagedDocumentCommandExecutionContext)scope).ExecuteStructuralAsync(
+                documentId, commandId, actor, document =>
+                {
+                    var (code, updated) = change(document);
+                    if (updated is null) return new(code);
+                    if (DocumentStructureValidator.Validate(updated, profile).FirstOrDefault() is { } error)
+                        return new(error.Code, Diagnostic: error);
+                    return new("ACCEPTED", updated);
+                }, ct);
+            return staged.Accepted ? staged with { AffectedIds = [objectId] } : staged;
+        }
+
         return await execution.ExecuteAsync(documentId, commandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
