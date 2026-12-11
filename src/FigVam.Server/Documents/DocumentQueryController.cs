@@ -82,6 +82,7 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
         catch (System.Text.Json.JsonException) { return BadRequest(ApiErrors.Create(400, "INVALID_QUERY")); }
         IReadOnlyDictionary<Guid, string?>? textValues = null;
         FigVam.Domain.Preview.PreviewSession? previewSession = null;
+        IReadOnlyList<FigVam.Domain.Components.ControlPartStateOverride>? semanticStates = null;
         if (previewSessionId.HasValue != previewSessionVersion.HasValue ||
             previewSurfaceId.HasValue && (!previewSessionId.HasValue || previewSurfaceId == Guid.Empty))
             return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
@@ -142,6 +143,7 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
             }
             session = session.ForSurface(surface.InstanceId ?? Guid.Empty);
             previewSession = session;
+            semanticStates = FigVam.Domain.Components.ControlPartStateOverride.ForSurface(confirmed.PartStates, surface.InstanceId ?? Guid.Empty);
             selectedTabs = session.TabSelections().ToDictionary(p => p.Key, p => p.Value);
             textValues = session.TextInputValues();
             // Include scenario-driven values, including noninteractive ProgressBar.
@@ -149,7 +151,7 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
             toggles = session.ToggleValues().ToDictionary(p => p.Key, p => p.Value);
         }
         var result = await queries.ReadScreenLayoutAsync(documentId,
-            new(screenId, revision, offset, limit, viewport, variantId, datasetId, theme) { SplitRatios = ratios, TabSelections = selectedTabs, TabHeaderStates = headerStates, NumericValues = numbers, ControlPartStates = parts, ToggleValues = toggles, TextValues = textValues, PreviewSession = previewSession }, User.GetDocumentActor(), ct);
+            new(screenId, revision, offset, limit, viewport, variantId, datasetId, theme) { SplitRatios = ratios, TabSelections = selectedTabs, TabHeaderStates = headerStates, NumericValues = numbers, ControlPartStates = parts, SemanticPartStates = semanticStates, ToggleValues = toggles, TextValues = textValues, PreviewSession = previewSession }, User.GetDocumentActor(), ct);
         if (result.Response is { } response) return Ok(response);
         var status = result.Code switch { "FORBIDDEN" => 403, "REVISION_UNAVAILABLE" or "DOCUMENT_NOT_FOUND" or
             "SCREEN_NOT_FOUND" or "SCREEN_VARIANT_NOT_FOUND" or "DATASET_NOT_FOUND" => 404, _ => 400 };

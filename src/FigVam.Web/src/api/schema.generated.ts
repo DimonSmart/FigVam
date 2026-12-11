@@ -14711,6 +14711,8 @@ export interface components {
             /** @default  */
             state: string;
             /** Format: uuid */
+            surfaceId?: null | string;
+            /** Format: uuid */
             tabId?: null | string;
         };
         ControlTemplateAssignment: {
@@ -16377,6 +16379,11 @@ export interface components {
             selection?: components["schemas"]["PreviewSelection"];
             splitRatios?: null | {
                 [key: string]: number | string;
+            };
+            surfaceValues?: null | {
+                [key: string]: {
+                    [key: string]: string;
+                };
             };
             values?: null | {
                 [key: string]: string;

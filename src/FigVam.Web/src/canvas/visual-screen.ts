@@ -111,17 +111,17 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   let splitPreviewTimer:ReturnType<typeof setTimeout>|undefined;
   let previewLayoutRequest:AbortSignal|null=null;
   let splitPreviewDirty=false;
-  const splitPrefix=(screen:string,variant:string|null)=>'split:'+screen+':'+(variant??'base')+':';
-  function splitParameters(screen:string,variant:string|null):LayoutParameters {
-    const prefix=splitPrefix(screen,variant);
-    const entries=[...Object.entries(playback?.splitRatios??{}),...inputValues].flatMap(([key,value])=>key.startsWith(prefix)&&typeof value==='number'
+  const splitPrefix=(screen:string,variant:string|null,surface?:string|null)=>'split:'+screen+':'+(variant??'base')+':'+(surface&&surface!==baseSurface?surface+':':'');
+  function splitParameters(screen:string,variant:string|null,surface?:string|null):LayoutParameters {
+    const prefix=splitPrefix(screen,variant,surface);
+    const entries=[...Object.entries(playback?.splitRatios??{}),...inputValues].flatMap(([key,value])=>key.startsWith(prefix)&&guid.test(key.slice(prefix.length))&&typeof value==='number'
       ?[[key.slice(prefix.length),value] as const]:[]);
     return entries.length?{splitRatios:JSON.stringify(Object.fromEntries(entries))}:{};
   }
-  function changePreviewSplit(screen:string,variant:string|null,id:string,ratio:number) {
-    const key=splitPrefix(screen,variant)+id;
+  function changePreviewSplit(screen:string,variant:string|null,id:string,ratio:number,surface?:string|null) {
+    const key=splitPrefix(screen,variant,surface)+id;
     if(inputValues.get(key)===ratio)return;
-    const prefix=splitPrefix(screen,variant);
+    const prefix=splitPrefix(screen,variant,surface);
     if(!inputValues.has(key)&&[...inputValues.keys()].filter(k=>k.startsWith(prefix)).length>=64)return;
     setDraft(key,ratio);
     splitPreviewDirty=true;
@@ -596,7 +596,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const theme = activeTheme;
     const presentations = previewMode ? playback?.surfaces ?? [] : [];
     const interactive = (index:number) => presentations[index]?.interactive ?? index===screens.length-1;
-    const key = JSON.stringify([screens, presentations, parameters, variantId, theme, playback?.scopedValues, presentations.map(p=>[tabParameters(previewMode,stateSurface(p.instanceId)),numericParameters(previewMode,stateSurface(p.instanceId))]), tabParameters(previewMode), numericParameters(previewMode), previewMode?screens.map((screen,index)=>splitParameters(screen,index===0?variantId:null)):null]);
+    const key = JSON.stringify([screens, presentations, parameters, variantId, theme, playback?.scopedValues, presentations.map(p=>[tabParameters(previewMode,stateSurface(p.instanceId)),numericParameters(previewMode,stateSurface(p.instanceId))]), tabParameters(previewMode), numericParameters(previewMode), previewMode?screens.map((screen,index)=>splitParameters(screen,index===0?variantId:null,stateSurface(presentations[index]?.instanceId))):null]);
     if (view.key === key) return;
     cancelView(view);
     view.key = key;
@@ -616,7 +616,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const reads = new Map<string,Promise<DrawingModel>>();
       const models = await Promise.all(screens.map((screen, index) => {
         const variant = index === 0 ? variantId : null;
-        const ratioParameters = previewMode ? splitParameters(screen, variant) : {};
+        const ratioParameters = previewMode ? splitParameters(screen, variant,stateSurface(presentations[index]?.instanceId)) : {};
         const presentation = presentations[index];
         const query = { ...parameters, ...(presentation&&index>0?{previewWidth:presentation.bounds.width,previewHeight:presentation.bounds.height}:{}),
           ...(presentation?.instanceId?{previewSurfaceId:presentation.instanceId}:{}), ...(variant ? { variantId: variant } : {}), ...ratioParameters,
@@ -726,8 +726,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
             const header=model.nodes.get(id)?.tabHeader;
             if(header)setVisualState(header.controlId,'Header',state,header.tabId,undefined,presentation?.instanceId);
             renderActive();},
-          setSplit: previewMode?(id,ratio)=>{if(acceptsInteraction())changePreviewSplit(screen,index===0?variantId:null,id,ratio);}:undefined,
-          commitSplit:previewMode?(id,ratio)=>{if(acceptsInteraction())void executePreview(0,{nodeId:id,event:'Split',value:String(ratio),targetSurfaceId:presentation?.instanceId??emptyOverlayTarget,hasValue:true},splitPrefix(screen,index===0?variantId:null)+id);}:undefined,
+          setSplit: previewMode?(id,ratio)=>{if(acceptsInteraction())changePreviewSplit(screen,index===0?variantId:null,id,ratio,surface);}:undefined,
+          commitSplit:previewMode?(id,ratio)=>{if(acceptsInteraction())void executePreview(0,{nodeId:id,event:'Split',value:String(ratio),targetSurfaceId:presentation?.instanceId??emptyOverlayTarget,hasValue:true},splitPrefix(screen,index===0?variantId:null,surface)+id);}:undefined,
           report: (node, property, message) => renderDiagnostics.push(`${node.name || node.id} · ${property}: ${message}`)
         };
         const cached = canReuseDrawing ? designDrawings.get(model) : undefined;
@@ -882,7 +882,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }
     for(const overlay of removed){
       for(const map of [inputValues,localPasswordValues,draftEpochs,numericDrafts,numericEditorStates,controlPartStates,headerStates])
-        for(const id of map.keys())if(id.startsWith(overlay.id+'|'))map.delete(id);
+        for(const id of map.keys())if(id.startsWith(overlay.id+'|')||id.startsWith('split:')&&id.includes(':'+overlay.id+':'))map.delete(id);
       for(const id of numericOwners)if(id.startsWith(overlay.id+'|'))numericOwners.delete(id);
     }
     playback=nextPlayback;
@@ -963,7 +963,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
 
   function reconcileVisualStates(result:ConfirmedPreviewSession) {
-    const confirmed=new Map(result.partStates.map(p=>[visualKey(p.nodeId,p.role??'ClickSurface',p.tabId,p.partKey,(p as typeof p & {surfaceId?:string|null}).surfaceId),
+    const confirmed=new Map(result.partStates.map(p=>[visualKey(p.nodeId,p.role??'ClickSurface',p.tabId,p.partKey,p.surfaceId),
       (p.state.includes('Hover')?1:0)|(p.state.includes('Pressed')?2:0)|(p.state.includes('Focused')?4:0)]));
     for(const {node,surface} of activePreviewOccurrences) {
       const part=node.numericPart,header=node.tabHeader,toggle=node.togglePart,editor=node.textInputPart,range=node.rangePart?.kind==='Slider'?node.rangePart:undefined,
