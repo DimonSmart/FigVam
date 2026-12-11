@@ -16003,6 +16003,7 @@ export interface components {
             originX?: null | number | string;
             /** Format: double */
             originY?: null | number | string;
+            scrollState?: null | components["schemas"]["PreviewScrollState"];
             /** Format: double */
             splitActualRatio?: null | number | string;
             /** Format: double */
@@ -16012,6 +16013,12 @@ export interface components {
             /** Format: double */
             splitMinimumRatio?: null | number | string;
             splitterBounds?: null | components["schemas"]["LayoutRect"];
+            /** Format: double */
+            stickyOffsetX?: null | number | string;
+            /** Format: double */
+            stickyOffsetY?: null | number | string;
+            viewportBounds?: null | components["schemas"]["LayoutRect"];
+            viewportClip?: null | components["schemas"]["LayoutRect"];
         };
         LayoutDiagnostic: {
             code: string;
@@ -16567,6 +16574,20 @@ export interface components {
             nodeId: string;
             /** Format: uuid */
             screenId: string;
+        };
+        PreviewScrollState: {
+            /** Format: double */
+            maximumX: number | string;
+            /** Format: double */
+            maximumY: number | string;
+            /** Format: double */
+            minimumX: number | string;
+            /** Format: double */
+            minimumY: number | string;
+            /** Format: double */
+            x: number | string;
+            /** Format: double */
+            y: number | string;
         };
         PreviewSelection: {
             /** Format: uuid */

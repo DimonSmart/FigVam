@@ -24,6 +24,7 @@ export interface RenderOptions {
   setDemo?(id: string, value: DemoValue): void;
   setSplit?(id: string, ratio: number): void;
   commitSplit?(id: string, ratio: number): void;
+  commitScroll?(id:string,x:number,y:number):void;
   setTab?(control:string, tab:string):void;
   setTabState?(header:string,state:number):void;
   setControlPartState?(part:string,state:number):void;
@@ -303,14 +304,17 @@ function intersects({ bounds, clip }: LayoutBox) {
 // The native scroll range starts at a nonnegative physical coordinate. Retain
 // the logical origin even when content extends above or to the left of it.
 const initializedScrollHosts = new WeakSet<HTMLElement>();
+const scrollInteractions = new WeakMap<HTMLElement,{id:string;options:RenderOptions}>();
+const scrollTimers = new WeakMap<HTMLElement,number>();
+function scrollOffset(host:HTMLElement,axis:'X'|'Y'){return Number(host.dataset[axis==='X'?'scrollOffsetX':'scrollOffsetY']??0);}
 function scrollOrigin(host: HTMLElement, axis: 'X' | 'Y') {
   return Number(host.dataset[axis === 'X' ? 'scrollOriginX' : 'scrollOriginY'] ?? 0);
 }
 export function initializeScrollContainers(root: HTMLElement, reset = false) {
   for (const host of root.querySelectorAll<HTMLElement>('[data-scroll-container]')) {
     if (!reset && initializedScrollHosts.has(host)) continue;
-    const left = scrollOrigin(host, 'X');
-    const top = scrollOrigin(host, 'Y');
+    const left = scrollOrigin(host, 'X')+scrollOffset(host,'X');
+    const top = scrollOrigin(host, 'Y')+scrollOffset(host,'Y');
     // New hosts start at zero. Writing zero during mount forces browser layout.
     if (reset || left !== 0) host.scrollLeft = left;
     if (reset || top !== 0) host.scrollTop = top;
@@ -323,6 +327,15 @@ function constrainScroll(event: Event) {
   if (!(host instanceof HTMLElement)) return;
   if (host.dataset.scrollContainer === 'ScrollVertical' && host.scrollLeft !== 0) host.scrollLeft = 0;
   if (host.dataset.scrollContainer === 'ScrollHorizontal' && host.scrollTop !== 0) host.scrollTop = 0;
+  if(!scrollInteractions.get(host)?.options.commitScroll)return;
+  window.clearTimeout(scrollTimers.get(host));
+  scrollTimers.set(host,window.setTimeout(()=>{
+    const interaction=scrollInteractions.get(host);
+    if(!host.isConnected||!interaction)return;
+    const x=host.scrollLeft-scrollOrigin(host,'X'),y=host.scrollTop-scrollOrigin(host,'Y');
+    if(Math.abs(x-scrollOffset(host,'X'))<0.5&&Math.abs(y-scrollOffset(host,'Y'))<0.5)return;
+    interaction.options.commitScroll?.(interaction.id,x,y);
+  },100));
 }
 
 export function renderScreen(model: RenderModel, options: RenderOptions) {
@@ -417,6 +430,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       wrapper.style.left = px(box.bounds.x - parentBox.bounds.x + origin.x);
       wrapper.style.top = px(box.bounds.y - parentBox.bounds.y + origin.y);
     }
+    if(options.preview&&(box.stickyOffsetX||box.stickyOffsetY))wrapper.style.translate=`${px(box.stickyOffsetX??0)} ${px(box.stickyOffsetY??0)}`;
     if (value('visible') === false) wrapper.style.visibility = 'hidden';
     const opacityValue = property('opacity');
     const resolvedOpacity = opacityValue?.type === 'token'
@@ -835,6 +849,11 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         const visibility = value('scrollbarVisibility');
         const axisOverflow = visibility === 'Always' ? 'scroll' : 'auto';
         childHost.dataset.scrollContainer = String(overflow);
+        if(box.scrollState){
+          childHost.dataset.scrollOffsetX=String(box.scrollState.x);
+          childHost.dataset.scrollOffsetY=String(box.scrollState.y);
+          if(options.preview&&!node.templateVisual)scrollInteractions.set(childHost,{id,options});
+        }
         childHost.style.overflowX = horizontal ? axisOverflow : 'hidden';
         childHost.style.overflowY = vertical ? axisOverflow : 'hidden';
         childHost.style.pointerEvents = 'auto';
@@ -1118,11 +1137,15 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
       const wasScrolling = beforeChildren.hasAttribute('data-scroll-container');
       const left = beforeChildren.scrollLeft - scrollOrigin(beforeChildren, 'X');
       const top = beforeChildren.scrollTop - scrollOrigin(beforeChildren, 'Y');
+      const desiredLeft=scrollOffset(beforeChildren,'X')===scrollOffset(afterChildren,'X')?left:scrollOffset(afterChildren,'X');
+      const desiredTop=scrollOffset(beforeChildren,'Y')===scrollOffset(afterChildren,'Y')?top:scrollOffset(afterChildren,'Y');
+      const scrollInteraction=scrollInteractions.get(afterChildren);
+      if(scrollInteraction)scrollInteractions.set(beforeChildren,scrollInteraction);else scrollInteractions.delete(beforeChildren);
       attributes(beforeChildren, afterChildren);
       children(beforeChildren, afterChildren);
       if (afterChildren.hasAttribute('data-scroll-container') && wasScrolling) {
-        beforeChildren.scrollLeft = afterChildren.dataset.scrollContainer === 'ScrollVertical' ? 0 : left + scrollOrigin(beforeChildren, 'X');
-        beforeChildren.scrollTop = afterChildren.dataset.scrollContainer === 'ScrollHorizontal' ? 0 : top + scrollOrigin(beforeChildren, 'Y');
+        beforeChildren.scrollLeft = afterChildren.dataset.scrollContainer === 'ScrollVertical' ? 0 : desiredLeft + scrollOrigin(beforeChildren, 'X');
+        beforeChildren.scrollTop = afterChildren.dataset.scrollContainer === 'ScrollHorizontal' ? 0 : desiredTop + scrollOrigin(beforeChildren, 'Y');
       } else if (!wasScrolling || !afterChildren.hasAttribute('data-scroll-container')) {
         initializedScrollHosts.delete(beforeChildren);
       }

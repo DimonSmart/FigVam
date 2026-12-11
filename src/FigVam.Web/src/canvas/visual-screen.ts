@@ -727,6 +727,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
             if(header)setVisualState(header.controlId,'Header',state,header.tabId,undefined,presentation?.instanceId);
             renderActive();},
           setSplit: previewMode?(id,ratio)=>{if(acceptsInteraction())changePreviewSplit(screen,index===0?variantId:null,id,ratio,surface);}:undefined,
+          commitScroll:previewMode?(id,x,y)=>{if(acceptsInteraction())void executePreview(0,{nodeId:id,event:'ScrollTo',pointX:x,pointY:y,targetSurfaceId:presentation?.instanceId??emptyOverlayTarget,hasValue:false});}:undefined,
           commitSplit:previewMode?(id,ratio)=>{if(acceptsInteraction())void executePreview(0,{nodeId:id,event:'Split',value:String(ratio),targetSurfaceId:presentation?.instanceId??emptyOverlayTarget,hasValue:true},splitPrefix(screen,index===0?variantId:null,surface)+id);}:undefined,
           report: (node, property, message) => renderDiagnostics.push(`${node.name || node.id} · ${property}: ${message}`)
         };
