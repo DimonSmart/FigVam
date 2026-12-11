@@ -510,7 +510,8 @@ export function createVisualNodeEditor({
       apply:operations=>editBatch(operations,context.revision!),
       submit:mutation=>{if([...automatic.values()].some(entry=>entry.target.documentId===context.documentId&&entry.fields.size))return false;return begin('component-authoring',{nodeId:node!.id,expectedRevision:context.revision},inspector,null,mutation);}
     }:undefined;
-    const repeaterInspector=node&&model&&context.documentId&&context.revision!==null&&!context.variantId&&(node.repeater||model.kinds.get(node.kind)?.canContainChildren&&[...model.nodes.values()].filter(child=>child.parentId===node.id).length===2)?{
+    const selectedNodeId=node?.id;
+    const repeaterInspector=node&&model&&context.documentId&&context.revision!==null&&!context.variantId&&(node.repeater||model.kinds.get(node.kind)?.canContainChildren&&[...model.nodes.values()].filter(child=>child.parentId===selectedNodeId).length===2)?{
       node,nodes:model.nodes,documentId:context.documentId,revision:context.revision,request,blocked:blocked||inheritedLock(model,node.id),apply:(operations:NodeEdit[])=>editBatch(operations,context.revision!),
     }:undefined;
     models.inspectorPanel.publish({repeaterInspector,tabInspector,controlTemplateInspector,componentSource,hidden:!scopeKey(context)||!context.selection,formHidden:!node||!model?.kinds.has(node.kind)||(context.selectedIds?.length??0)>1,blocked,resetHidden:!editable||!inspector?.values.size,

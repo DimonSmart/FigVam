@@ -16,6 +16,7 @@ function path(value:string,type:number):Binding{
 export function RepeaterInspector(p:RepeaterInspectorProps){
   const children=[...p.nodes.values()].filter(n=>n.parentId===p.node.id);
   const old=p.node.repeater;
+  const [opened,setOpened]=useState(false);
   const [datasets,setDatasets]=useState<{id:string;name:string}[]>([]),[error,setError]=useState('');
   const [dataset,setDataset]=useState(old?.datasetId??''),[template,setTemplate]=useState(old?.templateNodeId??children[0]?.id??''),[empty,setEmpty]=useState(old?.emptyViewNodeId??children[1]?.id??'');
   const [items,setItems]=useState(pathText(old?.items)),[key,setKey]=useState(old?.itemKey??''),[parent,setParent]=useState(old?.useParentItem??false);
@@ -24,7 +25,7 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
   const [sample,setSample]=useState(0),[evaluation,setEvaluation]=useState<S['RepeaterEvaluationResponse']|null>(null);
   const base='/api/v1/documents/'+encodeURIComponent(p.documentId);
   useEffect(()=>{
-    if(!old&&children.length!==2)return;
+    if(!opened||!old&&children.length!==2)return;
     const abort=new AbortController();let cancelled=false;
     async function load(){const result:{id:string;name:string}[]=[];let offset=0;
       do{const response=page(await p.request(base+'/datasets?'+new URLSearchParams({revision:String(p.revision),offset:String(offset),limit:'100'}),{},abort.signal),v=>requiredRecord(v) as unknown as {id:string;name:string});
@@ -34,15 +35,15 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
     }
     void load().catch(e=>{if(!cancelled)setError(errorMessage(e));});
     return()=>{cancelled=true;abort.abort();};
-  },[p.documentId,p.revision,p.request,!!old,children.length]);
+  },[p.documentId,p.revision,p.request,!!old,children.length,opened]);
   useEffect(()=>{
-    if(!old||old.useParentItem){setEvaluation(null);return;}
+    if(!opened||!old||old.useParentItem){setEvaluation(null);return;}
     const abort=new AbortController();
     void p.request(base+'/nodes/'+encodeURIComponent(p.node.id)+'/repeater?'+new URLSearchParams({revision:String(p.revision),offset:String(sample),limit:'1'}),{},abort.signal).then(result=>{
       if(!abort.signal.aborted)setEvaluation(requiredRecord(result) as unknown as S['RepeaterEvaluationResponse']);
     }).catch(e=>{if(!abort.signal.aborted)setError(errorMessage(e));});
     return()=>abort.abort();
-  },[p.documentId,p.node.id,p.revision,p.request,sample,!!old,old?.useParentItem]);
+  },[p.documentId,p.node.id,p.revision,p.request,sample,!!old,old?.useParentItem,opened]);
   if(!old&&children.length!==2)return null;
   const save=(clear=false)=>{
     try{
@@ -53,7 +54,7 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
       setError('');
     }catch(e){setError(errorMessage(e));}
   };
-  return <fieldset disabled={p.blocked}><legend>Collection / Repeater</legend>
+  return <details onToggle={e=>setOpened(e.currentTarget.open)}><summary>Collection / Repeater</summary>{opened&&<fieldset disabled={p.blocked}>
     <label>Dataset <select value={dataset} onChange={e=>setDataset(e.target.value)}><option value="">Choose dataset</option>{datasets.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
     <label><input type="checkbox" checked={parent} onChange={e=>setParent(e.target.checked)}/> Read array from parent record</label>
     <label>Array path <input value={items} onChange={e=>setItems(e.target.value)} placeholder='[{"type":"property","name":"items"}]'/></label>
@@ -74,5 +75,5 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
       {evaluation.diagnostic?<p role="alert">{evaluation.diagnostic.message}</p>:<><label>Record <input type="number" min={1} max={Math.max(1,Number(evaluation.total))} value={sample+1} onChange={e=>setSample(Math.max(0,Number(e.target.value)-1))}/></label><pre>{JSON.stringify({key:evaluation.itemKeys?.[0],bindings:evaluation.items?.[0]??[]},null,2)}</pre></>}
     </details>}
     {error&&<p role="alert">{error}</p>}
-  </fieldset>;
+  </fieldset>}</details>;
 }
