@@ -170,7 +170,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
 
         // Disclosure drafts are session-local and deliberately excluded from the public session JSON.
         // Never reuse a cached result across different private drafts.
-        if (query.PreviewSession is not null && (query.PreviewSession.HasBehaviorBindings ||
+        if (query.PreviewSession is not null && (query.PreviewSession.HasBehaviorBindings || query.PreviewSession.ScrollOffsetsForSurface().Count > 0 || state.Document.Nodes.Any(node => node.Properties.ContainsKey("overflow")) ||
             state.Document.Nodes.Any(node => ControlTemplateContracts.IsDisclosure(node.Kind))))
         {
             var live = CalculateScreenLayout(state.Document, read.Model!.ScreensById.GetValueOrDefault(query.ScreenId), query, profile);
@@ -315,7 +315,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         var layout = DocumentScreenLayout.Calculate(document, query.ScreenId, profile, query.Viewport, query.Theme, projectControls: needsControlProjection,
             collapseBehaviorHidden: query.PreviewSession?.HasBehaviorBindings == true);
         if (layout.Diagnostics is [{ Code: "SCREEN_NOT_FOUND" }]) return new("SCREEN_NOT_FOUND");
-        var rows = layout.Boxes.Select(box =>
+        var runtimeBoxes = query.PreviewSession is { } session ? PreviewScrollGeometry.Project(layout.Boxes, document.Nodes, query.ScreenId, profile, session.ScrollOffsetsForSurface()) : layout.Boxes;
+        var rows = runtimeBoxes.Select(box =>
         {
             var nodeId = box.ObjectId;
             var effective = overrides.TryGetValue(nodeId, out var properties)

@@ -86,6 +86,61 @@ public sealed class DocumentPreviewData
         IReadOnlyList<ControlPartStateOverride>? partStates = null)
         => ControlPopupLayoutCalculator.Calculate(document, profile, session, surfaceId, partStates);
 
+    internal CalculatedScreenLayout ScrollLayout(PreviewSession session)
+    {
+        var surfaceId = session.RuntimeSurfaceId ?? Guid.Empty;
+        var surface = ProjectSurfaces(session).Surfaces.FirstOrDefault(s => (s.InstanceId ?? Guid.Empty) == surfaceId)
+            ?? throw new PreviewInteractionException("INVALID_OVERLAY_INSTANCE", "Scroll surface is unavailable.");
+        var variant = surfaceId == Guid.Empty ? session.Selection.VariantId : null;
+        var query = new ScreenLayoutQuery(surface.ScreenId, Viewport: new(surface.Bounds.Width, surface.Bounds.Height),
+            VariantId: variant, DatasetId: session.Selection.DatasetId, Theme: session.Selection.Theme)
+        {
+            SplitRatios = session.SplitRatiosFor(surface.ScreenId, variant), TabSelections = session.TabSelections(),
+            NumericValues = session.NumericValues(), ToggleValues = session.ToggleValues(), TextValues = session.TextInputValues(),
+            PreviewSession = session
+        };
+        return DocumentStructureQueries.CalculateScreenLayout(document, document.Screens.FirstOrDefault(s => s.Id == surface.ScreenId), query, profile).Layout
+            ?? throw new PreviewInteractionException("INVALID_SCROLL_TARGET", "Scroll geometry is unavailable.");
+    }
+
+    public IReadOnlyList<(Guid NodeId, FigVam.Domain.Layout.PreviewScrollState State)> GetScrollStates(PreviewSession session) =>
+        ScrollLayout(session).Rows.Where(row => row.Box.ScrollState is not null).Take(128)
+            .Select(row => (row.Box.ObjectId, row.Box.ScrollState!)).ToArray();
+
+    internal PreviewSession Scroll(PreviewSession session, ControlInteraction interaction)
+    {
+        var layout = ScrollLayout(session);
+        var rows = layout.Rows.ToDictionary(r => r.Box.ObjectId);
+        if (!rows.TryGetValue(interaction.NodeId, out var row))
+            throw new PreviewInteractionException("INVALID_SCROLL_TARGET", "Scroll target is not visible in this layout.");
+        PreviewSession Set(Guid id, PreviewScrollState state, double x, double y) =>
+            session.WithScrollOffset(id, Math.Clamp(x, state.MinimumX, state.MaximumX), Math.Clamp(y, state.MinimumY, state.MaximumY));
+        if (interaction.Event is "ScrollTo" or "ScrollBy")
+        {
+            if (row.Box.ScrollState is not { } state || interaction.PointX is not double x || interaction.PointY is not double y)
+                throw new PreviewInteractionException("INVALID_SCROLL_TARGET", "ScrollTo/ScrollBy require a scroll container and finite x/y offsets.");
+            return Set(interaction.NodeId, state, x + (interaction.Event == "ScrollBy" ? state.X : 0), y + (interaction.Event == "ScrollBy" ? state.Y : 0));
+        }
+        var parent = row.RenderNode?.ParentId;
+        var depth = 0;
+        while (parent is Guid id && rows.TryGetValue(id, out var host) && depth++ < 64)
+        {
+            if (host.Box.ScrollState is { } state)
+            {
+                var target = rows[interaction.NodeId].Box.ViewportBounds ?? rows[interaction.NodeId].Box.Bounds;
+                var viewport = host.Box.ViewportBounds ?? host.Box.Bounds;
+                static double Delta(double start, double size, double visibleStart, double visibleSize) =>
+                    start < visibleStart ? start - visibleStart :
+                    start + size > visibleStart + visibleSize ? Math.Min(start - visibleStart, start + size - visibleStart - visibleSize) : 0;
+                session = Set(id, state, state.X + Delta(target.X, target.Width, viewport.X, viewport.Width),
+                    state.Y + Delta(target.Y, target.Height, viewport.Y, viewport.Height));
+                rows = ScrollLayout(session).Rows.ToDictionary(r => r.Box.ObjectId);
+            }
+            parent = host.RenderNode?.ParentId;
+        }
+        return session;
+    }
+
     internal PreviewRuntimeProjection ProjectRuntime(FigVam.Domain.Preview.PreviewSession session,
         IReadOnlyList<ControlPartStateOverride>? partStates = null)
         => PreviewRuntimeProjection.Create(document, profile, session, partStates);

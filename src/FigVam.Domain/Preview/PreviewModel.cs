@@ -338,6 +338,8 @@ public sealed class PreviewSession
         public IReadOnlyList<PreviewBehaviorActionTrace> ActionTrace { get; init; } = [];
         public IReadOnlyDictionary<Guid, PrototypeValue> Variables { get; init; } =
             new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PrototypeValue>(new Dictionary<Guid, PrototypeValue>());
+        public IReadOnlyDictionary<PreviewControlAddress, FigVam.Domain.Layout.PreviewScrollOffset> ScrollOffsets { get; init; } =
+            new Dictionary<PreviewControlAddress, FigVam.Domain.Layout.PreviewScrollOffset>();
         public IReadOnlyDictionary<string, double> SplitRatios { get; init; } =
             new System.Collections.ObjectModel.ReadOnlyDictionary<string, double>(new Dictionary<string, double>());
         public IReadOnlyDictionary<PreviewControlAddress, PreviewDisclosureState> DisclosureStates { get; init; } =
@@ -421,7 +423,7 @@ public sealed class PreviewSession
     }
 
     public long RuntimeControlStateBytes() =>
-        current.Variables.Sum(p => 64L + 2L * (p.Value.String?.Length ?? 0)) +
+        current.ScrollOffsets.Count * 64L + current.Variables.Sum(p => 64L + 2L * (p.Value.String?.Length ?? 0)) +
         current.Values.Sum(p => 80L + 2L * (PreviewDemoValues.Serialize(p.Value)?.Length ?? 0)) +
         current.DisclosureStates.Sum(p => 112L + 2L * ((p.Value.Query?.Length ?? 0) +
             (p.Value.ActiveKey?.Length ?? 0) + (p.Value.DraftValue?.Length ?? 0)));
@@ -628,6 +630,18 @@ public sealed class PreviewSession
         return owner == Guid.Empty ? null : owner;
     }
     public bool CanGoBack => history.Count > 0;
+    public IReadOnlyDictionary<Guid, FigVam.Domain.Layout.PreviewScrollOffset> ScrollOffsetsForSurface() =>
+        current.ScrollOffsets.Where(p => p.Key.SurfaceId == (runtimeSurfaceId ?? Guid.Empty)).ToDictionary(p => p.Key.NodeId, p => p.Value);
+    public PreviewSession WithScrollOffset(Guid id, double x, double y)
+    {
+        if (!double.IsFinite(x) || !double.IsFinite(y)) throw new InvalidOperationException("Scroll offsets must be finite.");
+        var address = Address(current, id);
+        var offsets = new Dictionary<PreviewControlAddress, FigVam.Domain.Layout.PreviewScrollOffset>(current.ScrollOffsets);
+        if (x == 0 && y == 0) offsets.Remove(address);
+        else offsets[address] = new(x, y);
+        if (offsets.Count > 128) throw new InvalidOperationException("Preview scroll state limit exceeded.");
+        return new(definition, initial, current with { ScrollOffsets = offsets }, history, runtimeSurfaceId);
+    }
     public IReadOnlyDictionary<string, double> SplitRatios => current.SplitRatios;
     public PreviewSelection InitialSelection() => initial.Selection;
 
@@ -766,6 +780,7 @@ public sealed class PreviewSession
             Selection = selection,
             OverlayInstances = changedScreen ? Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()) : current.OverlayInstances,
             Values = changedScreen ? BaseValues(current.Values) : current.Values,
+            ScrollOffsets = changedScreen ? current.ScrollOffsets.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary() : current.ScrollOffsets,
             SplitRatios = changedScreen ? BaseSplitRatios(current.SplitRatios) : current.SplitRatios,
             DisclosureStates = changedScreen ? EmptyDisclosureStates() : current.DisclosureStates
         });
@@ -1005,6 +1020,7 @@ public sealed class PreviewSession
             Selection = state.Selection with { ScreenId = a.ScreenId, VariantId = a.ScreenId == state.Selection.ScreenId ? state.Selection.VariantId : null },
             OverlayInstances = Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()),
             Values = BaseValues(state.Values),
+            ScrollOffsets = state.ScrollOffsets.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary(),
             SplitRatios = BaseSplitRatios(state.SplitRatios),
             DisclosureStates = EmptyDisclosureStates()
         },
@@ -1054,6 +1070,7 @@ public sealed class PreviewSession
         {
             OverlayInstances = Array.AsReadOnly(state.OverlayInstances.Where(o => !removed.Contains(o.Id)).ToArray()),
             Values = state.Values.Where(p => !removed.Contains(p.Key.SurfaceId)).ToDictionary(p => p.Key, p => p.Value),
+            ScrollOffsets = state.ScrollOffsets.Where(p => !removed.Contains(p.Key.SurfaceId)).ToDictionary(),
             SplitRatios = state.SplitRatios.Where(p => p.Key.Split(':') is not { Length: 5 } parts ||
                 !Guid.TryParse(parts[3], out var surfaceId) || !removed.Contains(surfaceId)).ToDictionary(p => p.Key, p => p.Value),
             DisclosureStates = new System.Collections.ObjectModel.ReadOnlyDictionary<PreviewControlAddress, PreviewDisclosureState>(states)
