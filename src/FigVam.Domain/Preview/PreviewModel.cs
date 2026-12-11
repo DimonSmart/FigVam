@@ -430,7 +430,7 @@ public sealed class PreviewSession
             evaluating ??= [];
             if (evaluating.Count >= BehaviorExpressions.MaxDepth || !evaluating.Add(address))
                 throw new BehaviorEvaluationException("BEHAVIOR_BINDING_CYCLE", "Cyclic or excessively deep functional value dependency.");
-            try { return Evaluate(state, binding, address.SurfaceId, null, nodeId, evaluating); }
+            try { return EvaluateBinding(state, binding, address.SurfaceId, nodeId, "value", evaluating); }
             finally { evaluating.Remove(address); }
         }
         if (!state.Values.TryGetValue(address, out var value))
@@ -444,9 +444,11 @@ public sealed class PreviewSession
         return PrototypeBehavior.FromControl(kind, value);
     }
 
-    private PrototypeValue Evaluate(Snapshot state, BehaviorExpression expression, Guid? owner, PrototypeValue? eventValue,
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PreviewDefinition, BehaviorEvaluationCache> bindingCaches = new();
+
+    private BehaviorValueContext EvaluationContext(Snapshot state, Guid? owner, PrototypeValue? eventValue,
         Guid? originNodeId = null, HashSet<PreviewControlAddress>? evaluating = null)
-        => BehaviorExpressions.Evaluate(expression, new(
+        => new(
             id => state.Variables.TryGetValue(id, out var value) ? value : Variable(id).InitialValue,
             id => ControlValue(state, originNodeId is Guid origin &&
                 definition.ControlReferenceScopes.TryGetValue(origin, out var scope) ? scope.GetValueOrDefault(id, id) : id,
@@ -454,7 +456,16 @@ public sealed class PreviewSession
             (id, binding) => definition.DatasetFixtures.TryGetValue(id, out var fixture)
                 ? PrototypeBehavior.ReadDataset(fixture, binding)
                 : throw new BehaviorEvaluationException("BEHAVIOR_DATASET_NOT_FOUND", "Dataset does not exist."),
-            eventValue));
+            eventValue);
+
+    private PrototypeValue Evaluate(Snapshot state, BehaviorExpression expression, Guid? owner, PrototypeValue? eventValue,
+        Guid? originNodeId = null, HashSet<PreviewControlAddress>? evaluating = null)
+        => BehaviorExpressions.Evaluate(expression, EvaluationContext(state, owner, eventValue, originNodeId, evaluating));
+
+    private PrototypeValue EvaluateBinding(Snapshot state, BehaviorExpression expression, Guid? owner,
+        Guid nodeId, string property, HashSet<PreviewControlAddress>? evaluating = null)
+        => bindingCaches.GetValue(definition, _ => new()).Evaluate(
+            (owner ?? Guid.Empty, nodeId, property), expression, EvaluationContext(state, owner, null, nodeId, evaluating));
 
     public NodeStructure ApplyBehaviorProperties(NodeStructure node, Guid runtimeNodeId, INodeProfile profile)
     {
@@ -464,7 +475,7 @@ public sealed class PreviewSession
         {
             try
             {
-                var value = PrototypeBehavior.ToPropertyValue(Evaluate(current, expression, runtimeSurfaceId, null, runtimeNodeId));
+                var value = PrototypeBehavior.ToPropertyValue(EvaluateBinding(current, expression, runtimeSurfaceId, runtimeNodeId, property));
                 if (NodePropertyValidator.Validate(profile, node.Kind, property, value) is { } invalid)
                     throw new BehaviorEvaluationException(invalid.Code, invalid.Reason);
                 properties = properties.SetItem(property, value);

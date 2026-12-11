@@ -77,4 +77,21 @@ public class PrototypeBehaviorSessionTests
         Assert.Equal(PrototypeValue.From(3d), PrototypeBehavior.ReadDataset("{\"items\":[1,2,3]}", binding));
         Assert.Throws<BehaviorEvaluationException>(() => PrototypeBehavior.ReadDataset("{}", binding));
     }
+    [Fact]
+    public void BindingCacheReusesIndependentResultsAndDoesNotReadInactiveBranches()
+    {
+        var variable = Guid.NewGuid(); var dataset = Guid.NewGuid(); var key = (Guid.Empty, Guid.NewGuid(), "text");
+        var flag = true; var reads = 0;
+        var expression = new BehaviorIf(new BehaviorVariableReference(variable),
+            new BehaviorDatasetReference(dataset, new DataBinding([], DataOperation.Count)), Number(0));
+        var context = new BehaviorValueContext(_ => PrototypeValue.From(flag), _ => throw new InvalidOperationException(),
+            (_, _) => { reads++; return PrototypeValue.From(2d); });
+        var cache = new BehaviorEvaluationCache();
+        Assert.Equal(PrototypeValue.From(2d), cache.Evaluate(key, expression, context));
+        Assert.Equal(PrototypeValue.From(2d), cache.Evaluate(key, expression, context));
+        Assert.Equal(1, reads);
+        flag = false;
+        Assert.Equal(PrototypeValue.From(0d), cache.Evaluate(key, expression, context));
+        Assert.Equal(1, reads);
+    }
 }
