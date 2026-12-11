@@ -1235,11 +1235,19 @@ public sealed class PreviewSession
             definition.VariantRadioGroups.TryGetValue(variantId, out variantGroups);
         string? Group(Guid id) => variantGroups?.GetValueOrDefault(id) ?? definition.RadioGroups.GetValueOrDefault(id);
         if (Group(nodeId) is not { } group) return state with { Values = values };
+        var contexts = SurfaceItems(address.SurfaceId);
+        var item = contexts.GetValueOrDefault(nodeId);
+        bool SameRecord(Guid other)
+        {
+            var candidate = contexts.GetValueOrDefault(other);
+            return item is null ? candidate is null : candidate is not null &&
+                item.RepeaterId == candidate.RepeaterId && string.Equals(item.Key, candidate.Key, StringComparison.Ordinal);
+        }
         var active = address.SurfaceId == Guid.Empty ? state.Selection.ScreenId
             : state.OverlayInstances.Single(o => o.Id == address.SurfaceId).ScreenId;
         var members = definition.Screens.Single(screen => screen.Id == active).NodeIds;
         foreach (var other in members)
-            if (other != nodeId && Group(other) is { } otherGroup &&
+            if (other != nodeId && IsNodeOnSurface(state, address.SurfaceId, other) && SameRecord(other) && Group(other) is { } otherGroup &&
                 string.Equals(group, otherGroup, StringComparison.Ordinal))
                 values = SetValue(values, new(address.SurfaceId, other), new PreviewBooleanValue(false));
         return state with { Values = values };
