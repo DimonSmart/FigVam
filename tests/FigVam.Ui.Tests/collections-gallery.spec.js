@@ -3,7 +3,7 @@ const {randomUUID}=require('node:crypto');
 const EMPTY='00000000-0000-0000-0000-000000000000';
 
 test('Collection gallery is authored through MCP and preserves keyed state across transports',async({server,page},testInfo)=>{
-  test.setTimeout(360_000);
+  test.setTimeout(480_000);
   const {createCollectionsGallery}=await import('../../docs/examples/create-collections-gallery.mjs');
   const g=await createCollectionsGallery(server.url,bearer);
   const mcp=g.mcp,c=g.controls;
@@ -84,6 +84,65 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
     expect(result.collection.sourceCount).toBeGreaterThan(0);
     expect(result.collection.visibleCount).toBeGreaterThan(0);
   }
+
+  const inspectGroup=async(session,repeaterId,extra={})=>(await mcp.call('discover_preview_collections',{
+    sessionId:session.sessionId,sessionVersion:session.sessionVersion,repeaterId,...extra})).structuredContent;
+  const grouped=await discover('grouped');
+  const groupOwner=g.owners.grouped;
+  const groupList=await inspectGroup(grouped,groupOwner,{groupsOnly:true});
+  expect(groupList.inspection.groups.map(x=>[x.label,x.itemCount,x.pageItemCount])).toEqual([['Open',4,3],['Closed',2,0]]);
+  expect(groupList.inspection.collection.pageCount).toBe(2);
+  const openKey=groupList.inspection.groups[0].key;
+  const groupDetails=async(session,owner=groupOwner,key=openKey)=>inspectGroup(session,owner,{groupKey:key});
+  const headerDetail=await groupDetails(grouped);
+  const headerId=(detail,source)=>detail.inspection.controls.find(x=>x.nodeId===source).occurrenceId;
+  const expandId=headerId(headerDetail,c.grouped.expand),selectId=headerId(headerDetail,c.grouped.all);
+  expect(headerDetail.functionalParts.some(p=>p.nodeId===expandId)).toBe(true);
+  const groupedEvents=(events,previous)=>simulate(g.screens.grouped,events,previous,{collectionRepeaterId:groupOwner});
+  const noteId=occurrence(grouped,'s:a',c.grouped.note);
+  const draft=await groupedEvents([{nodeId:noteId,event:'Change',value:'Retained draft',hasValue:true}],grouped);
+  const allGroup=await groupedEvents([{nodeId:selectId,event:'Click'}],draft);
+  expect(allGroup.collection.selectedCount).toBe(4);
+  expect((await groupDetails(allGroup)).inspection.group.selectedCount).toBe(4);
+  const collapsed=await groupedEvents([{nodeId:expandId,event:'Click'}],allGroup);
+  expect(collapsed.collection.visibleCount).toBe(0);
+  expect(collapsed.collection.filteredCount).toBe(6);
+  expect((await groupDetails(collapsed)).inspection.group.isExpanded).toBe(false);
+  const expanded=await groupedEvents([{nodeId:expandId,event:'Click'}],collapsed);
+  expect(expanded.collection.visibleCount).toBe(3);
+  expect(occurrence(expanded,'s:a',c.grouped.note)).toBe(noteId);
+  expect(expanded.collection.items.find(x=>x.occurrenceId===noteId).value).toBe('Retained draft');
+  const continued=await groupedEvents([{nodeId:c.grouped.next,event:'Click'}],expanded);
+  expect(continued.collection.pageIndex).toBe(1);
+  const continuation=await groupDetails(continued);
+  expect(continuation.inspection.group.isContinuation).toBe(true);
+  expect(continuation.inspection.group.pageItemCount).toBe(1);
+  expect(headerId(continuation,c.grouped.expand)).toBe(expandId);
+  const filtered=await groupedEvents([{nodeId:c.grouped.search,event:'Change',value:'Publish',hasValue:true}],continued);
+  expect(filtered.collection.filteredCount).toBe(1);
+  expect(filtered.collection.selectedCount).toBe(4);
+  const groupReset=await groupedEvents([{nodeId:c.grouped.search,event:'Change',value:'',hasValue:true}],filtered);
+  expect(groupReset.collection.filteredCount).toBe(6);
+  const nested=await discover('nested');
+  const childA=occurrence(nested,'s:alpha',c.nested.child.owner);
+  const childB=occurrence(nested,'s:beta',c.nested.child.owner);
+  expect(childA).not.toBe(childB);
+  const nestedA=await inspectGroup(nested,childA,{groupsOnly:true});
+  const nestedB=await inspectGroup(nested,childB,{groupsOnly:true});
+  const nestedKey=nestedA.inspection.groups[0].key;
+  expect(nestedB.inspection.groups[0].key).toBe(nestedKey);
+  const nestedHeader=await groupDetails(nested,childA,nestedKey);
+  const toggleA=headerId(nestedHeader,c.nested.child.expand);
+  const nestedCollapsed=await simulate(g.screens.nested,[{nodeId:toggleA,event:'Click'}],nested);
+  expect((await groupDetails(nestedCollapsed,childA,nestedKey)).inspection.group.isExpanded).toBe(false);
+  expect((await groupDetails(nestedCollapsed,childB,nestedKey)).inspection.group.isExpanded).toBe(true);
+  const catalog=await discover('catalog');
+  const catalogOwner=g.owners.catalog;
+  const marked=await simulate(g.screens.catalog,[interact(address(catalogOwner,'s:p1',c.catalog.favorite),'Click')],catalog,{collectionRepeaterId:catalogOwner});
+  expect(marked.collection.selectedCount).toBe(1);
+  const catalogSorted=await simulate(g.screens.catalog,[{nodeId:c.catalog.sort,event:'Click'}],marked,{collectionRepeaterId:catalogOwner});
+  expect(catalogSorted.collection.selectedCount).toBe(1);
+
   const forms=await discover('forms'),a=address(g.owners.forms,'s:a',c.forms.input),b=address(g.owners.forms,'s:b',c.forms.input);
   const aId=occurrence(forms,'s:a',c.forms.input),bId=occurrence(forms,'s:b',c.forms.input);
   expect(aId).not.toBe(bId);
@@ -214,5 +273,34 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
     return !!hit&&el.contains(hit);
   })).toBe(true);
   await scrollRoot.screenshot({path:testInfo.outputPath('sticky-scrolled-browser.png')});
+
+  // Author-controlled browser events, not inspector operations.
+  async function showScreen(id){
+    await page.locator('#close-preview').click({timeout:10_000});
+    await page.locator('#screens .screen-select[data-screen-id="'+id+'"]').click();
+    await page.getByRole('button',{name:'Preview',exact:true}).click();
+  }
+  await showScreen(g.screens.grid);
+  await expect(root.getByText('Alice Rivera',{exact:true})).toBeVisible();
+  await root.getByRole('button',{name:'Next',exact:true}).click();
+  await expect(root.getByText('Daniel Soto',{exact:true})).toBeVisible();
+  await expect(root.getByText('Alice Rivera',{exact:true})).toHaveCount(0);
+  await root.screenshot({path:testInfo.outputPath('wave7b-grid-page.png')});
+  await showScreen(g.screens.grouped);
+  await expect(root.getByText('Review requirements',{exact:true})).toBeVisible();
+  await root.screenshot({path:testInfo.outputPath('wave7b-groups-expanded.png')});
+  await root.getByRole('button',{name:'Collapse',exact:true}).click();
+  await expect(root.getByText('Review requirements',{exact:true})).toHaveCount(0);
+  await root.screenshot({path:testInfo.outputPath('wave7b-groups-collapsed.png')});
+  await root.getByRole('button',{name:'Expand',exact:true}).click();
+  await expect(root.getByText('Review requirements',{exact:true})).toBeVisible();
+  await showScreen(g.screens.catalog);
+  await expect(root.getByText('Compact keyboard',{exact:true})).toBeVisible();
+  await root.screenshot({path:testInfo.outputPath('wave7b-catalog.png')});
+  await showScreen(g.screens.nested);
+  await expect(root.getByText('Alpha issue',{exact:true})).toBeVisible();
+  await expect(root.getByText('Beta issue',{exact:true})).toBeVisible();
+  await root.screenshot({path:testInfo.outputPath('wave7b-nested.png')});
+
   expect((await mcp.call('get_document')).structuredContent.revision).toBe(g.revision);
 });
