@@ -14615,13 +14615,22 @@ export interface components {
                 [key: string]: components["schemas"]["PrototypeValueType"];
             };
         };
-        BehaviorExpression: components["schemas"]["BehaviorExpressionBehaviorLiteral"] | components["schemas"]["BehaviorExpressionBehaviorVariableReference"] | components["schemas"]["BehaviorExpressionBehaviorControlReference"] | components["schemas"]["BehaviorExpressionBehaviorEventReference"] | components["schemas"]["BehaviorExpressionBehaviorDatasetReference"] | components["schemas"]["BehaviorExpressionBehaviorItemReference"] | components["schemas"]["BehaviorExpressionBehaviorItemMetadataReference"] | components["schemas"]["BehaviorExpressionBehaviorUnary"] | components["schemas"]["BehaviorExpressionBehaviorBinary"] | components["schemas"]["BehaviorExpressionBehaviorIf"];
+        BehaviorExpression: components["schemas"]["BehaviorExpressionBehaviorLiteral"] | components["schemas"]["BehaviorExpressionBehaviorVariableReference"] | components["schemas"]["BehaviorExpressionBehaviorControlReference"] | components["schemas"]["BehaviorExpressionBehaviorEventReference"] | components["schemas"]["BehaviorExpressionBehaviorDatasetReference"] | components["schemas"]["BehaviorExpressionBehaviorItemReference"] | components["schemas"]["BehaviorExpressionBehaviorItemMetadataReference"] | components["schemas"]["BehaviorExpressionBehaviorUnary"] | components["schemas"]["BehaviorExpressionBehaviorBinary"] | components["schemas"]["BehaviorExpressionBehaviorIf"] | components["schemas"]["BehaviorExpressionBehaviorCollectionReference"];
         BehaviorExpressionBehaviorBinary: {
             left: components["schemas"]["BehaviorExpression"];
             operation: components["schemas"]["BehaviorBinaryOperation"];
             right: components["schemas"]["BehaviorExpression"];
             /** @enum {string} */
             type?: "binary";
+        };
+        BehaviorExpressionBehaviorCollectionReference: {
+            field: components["schemas"]["CollectionStateField"];
+            /** Format: uuid */
+            repeaterId: string;
+            scope?: null | components["schemas"]["CollectionSelectionScope"];
+            sortField?: null | components["schemas"]["DataBinding"];
+            /** @enum {string} */
+            type?: "collectionState";
         };
         BehaviorExpressionBehaviorControlReference: {
             /** Format: uuid */
@@ -14729,6 +14738,7 @@ export interface components {
             binding: components["schemas"]["DataBinding"];
             descending?: boolean;
         };
+        CollectionStateField: number;
         CollectionView: {
             filter?: null | components["schemas"]["BehaviorExpression"];
             groupBy?: null | components["schemas"]["DataBinding"];

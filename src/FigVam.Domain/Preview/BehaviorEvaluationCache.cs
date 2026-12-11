@@ -5,7 +5,7 @@ namespace FigVam.Domain.Preview;
 // Dataset fixtures are immutable within the definition. Never cache event values.
 public sealed class BehaviorEvaluationCache
 {
-    private sealed record Dependency(bool IsVariable, Guid Id, PrototypeValue Value);
+    private sealed record Dependency(bool IsVariable, Guid Id, PrototypeValue Value, BehaviorCollectionReference? Collection = null);
     private sealed record Entry(BehaviorExpression Expression, PrototypeValue Value, Dependency[] Dependencies, int Bytes);
     private readonly Dictionary<(Guid Surface, Guid Node, string Property), Entry> entries = [];
     private readonly object gate = new();
@@ -25,7 +25,7 @@ public sealed class BehaviorEvaluationCache
             bool valid = true;
             foreach (var dependency in cached.Dependencies)
             {
-                var value = dependency.IsVariable ? context.Variable(dependency.Id) : context.Control(dependency.Id);
+                var value = dependency.Collection is { } collection ? context.Collection!(collection) : dependency.IsVariable ? context.Variable(dependency.Id) : context.Control(dependency.Id);
                 if (value != dependency.Value) { valid = false; break; }
             }
             if (valid) return cached.Value;
@@ -39,9 +39,16 @@ public sealed class BehaviorEvaluationCache
                 dependencies.Add(new(variable, id, value));
             return value;
         }
+        PrototypeValue ReadCollection(BehaviorCollectionReference reference)
+        {
+            var value = context.Collection!(reference);
+            if (!dependencies.Any(d => d.Collection == reference)) dependencies.Add(new(false, Guid.Empty, value, reference));
+            return value;
+        }
         var result = BehaviorExpressions.Evaluate(expression, context with
         {
-            Variable = id => Read(true, id), Control = id => Read(false, id)
+            Variable = id => Read(true, id), Control = id => Read(false, id),
+            Collection = context.Collection is null ? null : ReadCollection
         });
         var size = 128 + (result.String?.Length ?? 0) * 2 + dependencies.Sum(d => 96 + (d.Value.String?.Length ?? 0) * 2);
         if (size > MaxBytes / 4) return result;

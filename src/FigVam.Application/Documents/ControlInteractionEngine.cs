@@ -241,16 +241,18 @@ public static class ControlInteractionEngine
                 var part = projection.RequirePart(interaction.NodeId, "ClickSurface");
                 var toggle = part.TogglePart ?? throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "Toggle surface is missing.");
                 var current = toggle.CurrentValue();
-                var value = @event == PreviewEvent.Click ? ToggleValue(toggle, current) : interaction.Value;
+                var boundCheckbox = kind == "Checkbox" && session.IsBoundCheckbox(interaction.NodeId);
+                var value = @event == PreviewEvent.Click ? boundCheckbox ? current is PreviewCheckboxValue { Value: true } ? "false" : "true" : ToggleValue(toggle, current) : interaction.Value;
                 var proposed = PreviewDemoValues.Parse(PreviewDemoValues.KindForNode(kind)!.Value, value,
                     new PreviewValueConstraint(false, toggle.AllowIndeterminate
                         ? new HashSet<string>(["true", "false", "indeterminate"], StringComparer.Ordinal)
                         : new HashSet<string>(["true", "false"], StringComparer.Ordinal)));
                 if (!Equals(current, proposed))
                 {
-                    next = session.WithInput(interaction.NodeId, value);
+                    next = boundCheckbox ? session : session.WithInput(interaction.NodeId, value);
                     scenarios = next.MatchingScenarios(interaction.NodeId, PreviewEvent.Change);
-                    next = next.Trigger(interaction.NodeId, PreviewEvent.Change, sourceSurfaceId: interaction.TargetSurfaceId);
+                    next = next.Trigger(interaction.NodeId, PreviewEvent.Change, sourceSurfaceId: interaction.TargetSurfaceId,
+                        inputEventValue: boundCheckbox ? PrototypeBehavior.FromControl(PreviewValueKind.Checkbox, proposed) : null);
                 }
             }
             else if (interaction.Role is { } role)

@@ -150,6 +150,7 @@ public sealed class DocumentPreviewData
         var collection = session.CollectionInfo(surfaceId, repeater) ??
             throw new PreviewInteractionException("PREVIEW_COLLECTION_NOT_FOUND", "Collection is unavailable.");
         var view = session.ResolveCollectionView(surfaceId, repeater, sources.GetValueOrDefault(collection.SourceNodeId)?.Repeater?.View);
+        if (view is not null) view = view with { PageIndex = collection.PageIndex };
         var selected = session.SelectedCollectionKeys(surfaceId, repeater);
         if (itemKey is null)
             return new(version, surfaceId, [], Summary(repeater), view,

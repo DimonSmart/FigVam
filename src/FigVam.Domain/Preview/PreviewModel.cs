@@ -188,6 +188,10 @@ public sealed record PreviewDefinition(IReadOnlyList<PreviewScreen> Screens, IRe
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, BehaviorExpression> BoundValues { get; init; } = new Dictionary<Guid, BehaviorExpression>();
     [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, BehaviorExpression> CheckedBindings { get; init; } = new Dictionary<Guid, BehaviorExpression>();
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, BehaviorExpression> IndeterminateBindings { get; init; } = new Dictionary<Guid, BehaviorExpression>();
+    [System.Text.Json.Serialization.JsonIgnore]
     public bool HasBehaviorBindings { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, Guid>> ControlReferenceScopes { get; init; } =
@@ -284,7 +288,7 @@ public static class PreviewValidator
             PrototypeValueType? eventType = PrototypeBehavior.EventHasValue(scenario.Event) && !definition.SensitiveTextInputs.Contains(scenario.NodeId) &&
                 definition.ValueKinds.TryGetValue(scenario.NodeId, out var eventKind) ? PrototypeBehavior.ControlType(eventKind) : null;
             var context = new BehaviorTypeContext(VariableType, ControlType, DatasetType, eventType,
-                hasItem);
+                hasItem, definition.AuthoredCollectionViews.ContainsKey);
             void CheckExpression(BehaviorExpression expression, PrototypeValueType type)
             {
                 try { PrototypeBehavior.RequireType(BehaviorExpressions.Infer(expression, context), type); }
@@ -617,7 +621,7 @@ public sealed class PreviewSession
         return state with { CollectionSelections = selections };
     }
 
-    private (PreviewControlAddress Address, RepeaterCollectionInfo Info) CollectionTarget(Snapshot state, Guid repeaterId, Guid? owner, Guid? origin)
+    private (PreviewControlAddress Address, RepeaterCollectionInfo Info) CollectionTarget(Snapshot state, Guid repeaterId, Guid? owner, Guid? origin, bool requireInteractive = true)
     {
         var surface = owner ?? runtimeSurfaceId ?? Guid.Empty;
         var id = repeaterId;
@@ -629,12 +633,58 @@ public sealed class PreviewSession
             if (id == repeaterId && definition.ControlReferenceScopes.TryGetValue(node, out var references))
                 id = references.GetValueOrDefault(repeaterId, repeaterId);
         }
-        var address = Address(state, id, surface);
+        if (!IsNodeOnSurface(state, surface, id))
+            throw new BehaviorEvaluationException("INVALID_COLLECTION_ACTION", "Collection occurrence is not on this surface.");
+        var address = requireInteractive ? Address(state, id, surface) : new PreviewControlAddress(StateSurface(state, surface), id);
         var info = definition.CollectionContexts.GetValueOrDefault(address) ??
             (!definition.SurfaceMembers.ContainsKey(surface) ? definition.CollectionContexts.GetValueOrDefault(new(Guid.Empty, id)) : null);
         if (info is null || !info.Keyed || info.Diagnostic is not null)
             throw new BehaviorEvaluationException("INVALID_COLLECTION_ACTION", "Target must be a live keyed collection occurrence.");
         return (address, info);
+    }
+
+    private PrototypeValue ReadCollectionState(Snapshot state, BehaviorCollectionReference reference, Guid? owner, Guid? origin)
+    {
+        var (address, info) = CollectionTarget(state, reference.RepeaterId, owner, origin, requireInteractive: false);
+        var view = state.CollectionViews.GetValueOrDefault(address) ?? definition.AuthoredCollectionViews.GetValueOrDefault(info.SourceNodeId) ?? new CollectionView();
+        var selected = state.CollectionSelections.GetValueOrDefault(address) ?? new HashSet<string>();
+        var size = view.PageSize ?? info.FilteredCount;
+        var pageCount = info.FilteredCount == 0 ? 0 : view.PageSize is int pageSize ? (info.FilteredCount - 1) / pageSize + 1 : 1;
+        var pageIndex = CollectionViewEvaluator.ClampPageIndex(view.PageIndex, view.PageSize, info.FilteredCount);
+        var keys = reference.Scope is { } scope ? ScopeKeys(info, scope) : [];
+        var selectedCount = keys.Count(selected.Contains);
+        bool ItemSelected()
+        {
+            if (origin is Guid node)
+                for (var item = SurfaceItems(address.SurfaceId).GetValueOrDefault(node); item is not null; item = item.Parent)
+                    if (item.RepeaterId == address.NodeId) return selected.Contains(item.Key);
+            throw new BehaviorEvaluationException("INVALID_COLLECTION_STATE", "Item selection requires a record in the target collection.");
+        }
+        string Direction()
+        {
+            var sort = reference.SortField is null ? view.Sort.FirstOrDefault() :
+                view.Sort.FirstOrDefault(s => DocumentStructuralEquality.Equal(s.Binding, reference.SortField));
+            return sort is null ? "None" : sort.Descending ? "Descending" : "Ascending";
+        }
+        return reference.Field switch
+        {
+            CollectionStateField.SourceCount => PrototypeValue.From((double)info.SourceCount),
+            CollectionStateField.FilteredCount => PrototypeValue.From((double)info.FilteredCount),
+            CollectionStateField.VisibleCount => PrototypeValue.From((double)info.VisibleCount),
+            CollectionStateField.SelectedCount => PrototypeValue.From((double)selectedCount),
+            CollectionStateField.PageIndex => PrototypeValue.From((double)pageIndex),
+            CollectionStateField.PageCount => PrototypeValue.From((double)pageCount),
+            CollectionStateField.PageSize => PrototypeValue.From((double)size),
+            CollectionStateField.HasNextPage => PrototypeValue.From(pageIndex + 1 < pageCount),
+            CollectionStateField.HasPreviousPage => PrototypeValue.From(pageIndex > 0),
+            CollectionStateField.IsEmpty => PrototypeValue.From(info.FilteredCount == 0),
+            CollectionStateField.IsItemSelected => PrototypeValue.From(ItemSelected()),
+            CollectionStateField.IsAllSelected => PrototypeValue.From(keys.Count > 0 && selectedCount == keys.Count),
+            CollectionStateField.IsPartiallySelected => PrototypeValue.From(selectedCount > 0 && selectedCount < keys.Count),
+            CollectionStateField.SearchText => PrototypeValue.From(view.SearchText ?? ""),
+            CollectionStateField.SortDirection => PrototypeValue.From(Direction()),
+            _ => throw new BehaviorEvaluationException("INVALID_COLLECTION_STATE", "Unknown collection state field.")
+        };
     }
 
     private Snapshot ApplyCollectionAction(Snapshot state, CollectionAction action, Guid origin, Guid? owner, PrototypeValue? eventValue)
@@ -761,6 +811,13 @@ public sealed class PreviewSession
             try { return EvaluateBinding(state, binding, address.SurfaceId, nodeId, "value", evaluating); }
             finally { evaluating.Remove(address); }
         }
+        if (kind == PreviewValueKind.Checkbox && IsBoundCheckbox(nodeId))
+        {
+            var mixed = definition.IndeterminateBindings.TryGetValue(nodeId, out var mixedBinding) && EvaluateBinding(state, mixedBinding, address.SurfaceId, nodeId, "indeterminate", evaluating).RequireBoolean();
+            if (mixed) return PrototypeValue.Null(PrototypeValueType.Boolean);
+            if (definition.CheckedBindings.TryGetValue(nodeId, out var checkedBinding))
+                return EvaluateBinding(state, checkedBinding, address.SurfaceId, nodeId, "checked", evaluating);
+        }
         if (!state.Values.TryGetValue(address, out var value))
         {
             if (definition.ControlDefaultResolver is { } resolver)
@@ -794,7 +851,8 @@ public sealed class PreviewSession
             (id, binding) => definition.DatasetFixtures.TryGetValue(id, out var fixture)
                 ? PrototypeBehavior.ReadDataset(fixture, binding)
                 : throw new BehaviorEvaluationException("BEHAVIOR_DATASET_NOT_FOUND", "Dataset does not exist."),
-            eventValue, originNodeId is Guid itemNode ? SurfaceItems(owner ?? runtimeSurfaceId ?? Guid.Empty).GetValueOrDefault(itemNode) : null);
+            eventValue, originNodeId is Guid itemNode ? SurfaceItems(owner ?? runtimeSurfaceId ?? Guid.Empty).GetValueOrDefault(itemNode) : null,
+            reference => ReadCollectionState(state, reference, owner, originNodeId));
 
     private PrototypeValue Evaluate(Snapshot state, BehaviorExpression expression, Guid? owner, PrototypeValue? eventValue,
         Guid? originNodeId = null, HashSet<PreviewControlAddress>? evaluating = null)
@@ -1050,6 +1108,8 @@ public sealed class PreviewSession
             AuthoredCollectionViews = new Dictionary<Guid, CollectionView?>(definition.AuthoredCollectionViews),
             ItemSourceNodeIds = definition.ItemSourceNodeIds.ToHashSet(),
             BoundValues = definition.BoundValues.ToDictionary(p => p.Key, p => PrototypeBehavior.FreezeExpression(p.Value)),
+            CheckedBindings = definition.CheckedBindings.ToDictionary(p => p.Key, p => PrototypeBehavior.FreezeExpression(p.Value)),
+            IndeterminateBindings = definition.IndeterminateBindings.ToDictionary(p => p.Key, p => PrototypeBehavior.FreezeExpression(p.Value)),
             ControlReferenceScopes = definition.ControlReferenceScopes.ToDictionary(p => p.Key, p => (IReadOnlyDictionary<Guid, Guid>)new Dictionary<Guid, Guid>(p.Value)),
             ControlDefaults = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewDemoValue?>(new Dictionary<Guid, PreviewDemoValue?>(definition.ControlDefaults)),
             VariantControlDefaults = definition.VariantControlDefaults.ToDictionary(p => p.Key,
@@ -1124,8 +1184,10 @@ public sealed class PreviewSession
     public IReadOnlyDictionary<Guid, string?> TextInputValues() => PublicValues
         .Where(p => definition.TextInputIds.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value);
 
+    public bool IsBoundCheckbox(Guid nodeId) => definition.CheckedBindings.ContainsKey(nodeId) || definition.IndeterminateBindings.ContainsKey(nodeId);
+
     public IReadOnlyDictionary<Guid, string?> ToggleValues() => TypedValues
-        .Where(p => p.Value is PreviewBooleanValue or PreviewCheckboxValue)
+        .Where(p => !IsBoundCheckbox(p.Key) && p.Value is (PreviewBooleanValue or PreviewCheckboxValue))
         .ToDictionary(p => p.Key, p => PreviewDemoValues.Serialize(p.Value));
 
     public IReadOnlyDictionary<Guid, double> NumericValues() => TypedValues
@@ -1152,6 +1214,7 @@ public sealed class PreviewSession
         var address = Address(current, nodeId, sourceSurfaceId);
         if (!VisibleInTabs(nodeId, address.SurfaceId))
             throw new InvalidOperationException("Input node is not on the active screen.");
+        if (IsBoundCheckbox(nodeId)) throw new InvalidOperationException("A bound checkbox is controlled by its prototype binding.");
         if (value?.Length > 4096) throw new InvalidOperationException("Demo values are limited to 4096 characters.");
         var next = SetDemoValue(current, address, ParseDemoValue(current, nodeId, value, address.SurfaceId));
         return new(definition, initial, next, history, runtimeSurfaceId);
@@ -1269,7 +1332,7 @@ public sealed class PreviewSession
         return Commit(next with { ActionTrace = trace.AsReadOnly() });
     }
 
-    public PreviewSession Trigger(Guid nodeId, PreviewEvent @event, double? pointX = null, double? pointY = null, Guid? sourceSurfaceId = null)
+    public PreviewSession Trigger(Guid nodeId, PreviewEvent @event, double? pointX = null, double? pointY = null, Guid? sourceSurfaceId = null, PrototypeValue? inputEventValue = null)
     {
         if ((pointX is not null || pointY is not null) &&
             (@event != PreviewEvent.ContextMenu || pointX is not double x || !double.IsFinite(x) || pointY is not double y || !double.IsFinite(y)))
@@ -1284,7 +1347,7 @@ public sealed class PreviewSession
         if (scenarios.Count == 0 && dismiss.Length == 0) return this;
         var next = current;
         var owner = OwnerFor(current, nodeId, sourceSurfaceId);
-        var eventValue = EventValue(current, nodeId, @event, owner);
+        var eventValue = inputEventValue ?? EventValue(current, nodeId, @event, owner);
         var trace = new List<PreviewBehaviorActionTrace>();
         foreach (var scenario in scenarios)
             next = ApplyActions(next, scenario.Actions, nodeId, owner, eventValue, pointX, pointY, trace);
@@ -1474,6 +1537,7 @@ public sealed class PreviewSession
             throw new InvalidOperationException("Variant must belong to the navigation screen at this action.");
         if (action is SetDemoValue value)
         {
+            if (IsBoundCheckbox(value.NodeId)) throw new InvalidOperationException("A bound checkbox is controlled by its prototype binding.");
             if (AvailableScreenFor(state, value.NodeId) is null)
                 throw new InvalidOperationException("Demo value target must belong to the active screen at this action.");
             if (value.Value?.Length > 4096) throw new InvalidOperationException("Demo values are limited to 4096 characters.");

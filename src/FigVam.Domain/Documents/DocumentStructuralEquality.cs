@@ -37,7 +37,7 @@ public static class DocumentStructuralEquality
                 a.NodeId == b.NodeId && a.Property == b.Property && Equal(a.Binding, b.Binding),
             (NodeRepeater a, NodeRepeater b) =>
                 a.DatasetId == b.DatasetId && a.TemplateNodeId == b.TemplateNodeId && a.EmptyViewNodeId == b.EmptyViewNodeId &&
-                Equal(a.Items, b.Items) && Seq(a.Bindings, b.Bindings),
+                Equal(a.Items, b.Items) && Seq(a.Bindings, b.Bindings) && a.ItemKey == b.ItemKey && a.UseParentItem == b.UseParentItem && Equal(a.View, b.View),
             (TabControlDefinition a, TabControlDefinition b) =>
                 a.DefaultTabId == b.DefaultTabId && a.Placement == b.Placement &&
                 Seq(a.Tabs, b.Tabs) && Equal(a.HeaderTemplate, b.HeaderTemplate),
@@ -61,6 +61,7 @@ public static class DocumentStructuralEquality
             (CollectionView a, CollectionView b) => Equal(a.Filter, b.Filter) && a.SearchText == b.SearchText && Seq(a.SearchFields, b.SearchFields) && Seq(a.Sort, b.Sort) && Equal(a.GroupBy, b.GroupBy) && a.PageIndex == b.PageIndex && a.PageSize == b.PageSize && a.Selection == b.Selection,
             (CollectionSort a, CollectionSort b) => a.Descending == b.Descending && Equal(a.Binding, b.Binding),
             (ConditionalAction a, ConditionalAction b) => Equal(a.Condition, b.Condition) && Seq(a.ThenActions, b.ThenActions) && Seq(a.ElseActions, b.ElseActions),
+            (BehaviorCollectionReference a, BehaviorCollectionReference b) => a.RepeaterId == b.RepeaterId && a.Field == b.Field && a.Scope == b.Scope && Equal(a.SortField, b.SortField),
             (BehaviorDatasetReference a, BehaviorDatasetReference b) => a.DatasetId == b.DatasetId && Equal(a.Binding, b.Binding),
             (BehaviorUnary a, BehaviorUnary b) => a.Operation == b.Operation && Equal(a.Operand, b.Operand),
             (BehaviorBinary a, BehaviorBinary b) => a.Operation == b.Operation && Equal(a.Left, b.Left) && Equal(a.Right, b.Right),
