@@ -790,8 +790,10 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     }
     appearance(surface, property, tokens, theme, box.bounds, report, kind.properties, model.fontFamilies);
     if (role === 'Text' && value('wrap') === false) {
-      surface.style.whiteSpace = 'nowrap';
       surface.style.textOverflow = 'ellipsis';
+    }
+    if (node.disclosurePart?.role === 'PresetSwatch' && /^#[0-9a-f]{8}$/i.test(node.disclosurePart.value)) {
+      surface.style.backgroundColor = node.disclosurePart.value;
     }
     if(node.disclosurePart?.role==='ColorField'){
       const popup=wrapper.closest('[data-disclosure-owner="true"]') as HTMLElement|null;
@@ -836,7 +838,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     }
     if (node.disclosureVisualPart?.role === 'PreviewSwatch') {
       const owner = wrapper.closest('[data-disclosure-owner="true"]') as HTMLElement | null;
-      const color = owner?.dataset.draftColor;
+      const color = node.disclosureOwner?.draftColor ?? owner?.dataset.draftColor;
       if (color && /^#[0-9a-f]{6,8}$/i.test(color)) surface.style.backgroundColor = color;
     }
     if (node.kind !== 'Group') { wrapper.append(surface); for (const item of support) wrapper.append(item); }
@@ -992,6 +994,12 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       wrapper.dataset.controlPart=part.role;wrapper.dataset.controlOwner=part.controlId;
       wrapper.dataset.controlKind=part.kind;wrapper.setAttribute('aria-disabled',String(!part.enabled));
       surface.dataset.partState=part.state;
+      if (options.preview && statefulKinds.has(node.kind)) {
+        const flags = part.state.split(',').map(flag => flag.trim()).filter(Boolean);
+        surface.dataset.runtimeState = 'true';
+        surface.dataset.designState = flags.join(' ') || 'Default';
+        if (part.invalid) surface.dataset.invalid = 'true';
+      }
       wrapper.setAttribute('aria-invalid',String(part.invalid));wrapper.setAttribute('aria-selected',String(part.selected));
       if(options.preview){
         wrapper.style.pointerEvents='auto';wrapper.style.cursor=part.enabled?'pointer':'default';

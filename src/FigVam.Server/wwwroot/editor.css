@@ -66,7 +66,7 @@ p { line-height: 1.6; }
 .visual-children[data-scrollbar-visibility=Always]::-webkit-scrollbar-thumb { background: GrayText; border: 2px solid Canvas; border-radius: 6px; }
 .visual-children[data-scrollbar-visibility=Hidden] { scrollbar-width: none; }
 .visual-children[data-scrollbar-visibility=Hidden]::-webkit-scrollbar { display: none; }
-.visual-surface { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0; margin: 0; border: 0 solid transparent; border-radius: 0; background: transparent; color: inherit; pointer-events: auto; }
+.visual-surface { position: absolute; box-sizing: border-box; inset: 0; width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0; margin: 0; border: 0 solid transparent; border-radius: 0; background: transparent; color: inherit; pointer-events: auto; }
 .visual-surface:disabled, .visual-surface[data-disabled=true] { cursor: default; opacity: .55; }
 :root:not([data-render-status]) .visual-surface:focus-visible:not(:disabled):not([data-disabled]):not([data-runtime-state]) { outline: 2px solid var(--ui-focus); outline-offset: -3px; }
 .visual-node[data-semantic-role=TextInput] > .visual-surface { padding-inline: 4px; resize: none; box-sizing: border-box; }
@@ -87,7 +87,10 @@ p { line-height: 1.6; }
 .visual-node[data-control] > .visual-surface[data-invalid=true],
 .visual-node[data-control] > .visual-surface[data-design-state=Invalid] { border-color: var(--figvam-invalid-color, #be3737) !important; }
 .visual-node[data-control] > .visual-surface[data-design-state=Disabled] { opacity: .55; }
-.visual-node[data-control] > .visual-surface[data-design-state=Selected] { background-color: var(--figvam-active-color, #2f57bf) !important; color: white; }
+.visual-node[data-control] > .visual-surface[data-design-state~=Selected]:not([data-part-state*="Disabled"]) { background-color: var(--figvam-active-color, #2f57bf) !important; color: white !important; }
+.visual-node[data-control] > .visual-surface[data-design-state~=Active]:not([data-design-state~=Selected]):not(:disabled) { background-color: var(--figvam-hover-bg, rgba(47,87,191,.08)) !important; }
+.visual-node[data-control] > .visual-surface[data-design-state~=Today] { outline: 1px solid var(--figvam-active-color, #2f57bf); outline-offset: -2px; }
+.visual-node[data-control] > .visual-surface[data-design-state~=AdjacentMonth]:not([data-design-state~=Selected]) { opacity: .65; }
 .visual-node[data-control=Checkbox] > button,
 .visual-node[data-control=RadioButton] > button,
 .visual-node[data-control=Switch] > button { display: flex; align-items: center; gap: .55em; padding-inline: .65em; text-align: left; }
