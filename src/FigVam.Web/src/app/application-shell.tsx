@@ -132,12 +132,33 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
             </div>
           </header>
           <RenderFeedback model={shell.previewChrome.preview} mode="preview" retry={shell.retryRender}/>
-          <details className="preview-behavior-inspector" id="preview-state-inspector">
+          <details className="preview-behavior-inspector" id="preview-state-inspector" onToggle={event=>shell.inspectPreview(event.currentTarget.open)}>
             <summary>Preview State Inspector</summary>
-            {preview.behavior?.length?<table><thead><tr><th>Variable</th><th>Initial</th><th>Current</th></tr></thead><tbody>
-              {preview.behavior.map(v=><tr key={v.id}><td>{v.name}</td><td>{v.initial}</td><td><strong style={{fontWeight:v.changed?600:400}}>{v.current}</strong></td></tr>)}
-            </tbody></table>:<p>No prototype variables</p>}
-            {preview.lastAction&&<small>Last event: {preview.lastAction}</small>}
+            <div className="preview-inspector-body">
+              {preview.behavior?.length?<table><thead><tr><th>Variable</th><th>Initial</th><th>Current</th></tr></thead><tbody>
+                {preview.behavior.map(v=><tr key={v.id}><td>{v.name}</td><td>{v.initial}</td><td className={v.changed?'behavior-changed':undefined}>{v.current}</td></tr>)}
+              </tbody></table>:<p>No prototype variables</p>}
+              <label>Surface <select aria-label="Inspect surface" value={preview.inspectionSurface??''} onChange={event=>shell.inspectPreview(true,event.currentTarget.value,0)}>
+                {(preview.inspectionSurfaces??[]).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
+              </select></label>
+              <strong>Effective bindings</strong>
+              {preview.inspectionLoading&&<small role="status">Updating…</small>}
+              {preview.inspectionError&&<p role="alert">{preview.inspectionError}</p>}
+              {preview.inspection&&<>
+                <table><thead><tr><th>Element</th><th>Property</th><th>Current</th></tr></thead><tbody>
+                  {preview.inspection.items.map(row=><tr key={row.nodeId+':'+row.property}><td>{row.name}</td><td>{row.property}</td><td>{row.value}</td></tr>)}
+                </tbody></table>
+                {preview.inspection.total===0&&<small>No bindings on this surface</small>}
+                {preview.inspection.total>preview.inspection.limit&&<div className="behavior-pagination">
+                  <Button type="button" disabled={preview.inspectionLoading||preview.inspection.offset===0} onClick={()=>shell.inspectPreview(true,preview.inspection?.surfaceId,(preview.inspection?.offset??0)-32)}>Previous</Button>
+                  <span>{preview.inspection.offset+1}–{Math.min(preview.inspection.total,preview.inspection.offset+preview.inspection.limit)} / {preview.inspection.total}</span>
+                  <Button type="button" disabled={preview.inspectionLoading||preview.inspection.offset+preview.inspection.limit>=preview.inspection.total} onClick={()=>shell.inspectPreview(true,preview.inspection?.surfaceId,(preview.inspection?.offset??0)+32)}>Next</Button>
+                </div>}
+                {preview.inspection.lastActions.length>0&&<><strong>Last executed actions</strong><ol>{preview.inspection.lastActions.map((action,i)=><li key={i}>{action}</li>)}</ol></>}
+              </>}
+              {preview.lastAction&&<small>Last event: {preview.lastAction}</small>}
+              {preview.behaviorError&&<p role="alert">{preview.behaviorError}</p>}
+            </div>
           </details>
           <div id="preview-viewport" role="region" aria-label="Экран Preview"/>
         </section>

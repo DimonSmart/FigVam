@@ -848,6 +848,39 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     inputValues.clear();localPasswordValues.clear();draftEpochs.clear();pendingVisual.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();activeScenarioHovers.clear();
   }
 
+  let inspectionOpen=false,inspectionSurface=baseSurface,inspectionOffset=0,inspectionAbort:AbortController|null=null;
+  function refreshBehaviorInspection(result:ConfirmedPreviewSession|null=sessionController.confirmed){
+    inspectionAbort?.abort();inspectionAbort=null;
+    if(!inspectionOpen||!result||!context||!isPreview)return;
+    const surfaces=(playback?.surfaces??[]).filter(s=>s.contentSource==='Screen').map((s,i)=>({
+      id:s.instanceId??baseSurface,name:i===0?'Base screen':'Overlay '+i
+    }));
+    if(!surfaces.some(s=>s.id===inspectionSurface)){inspectionSurface=baseSurface;inspectionOffset=0;}
+    const abort=inspectionAbort=new AbortController();
+    const version=result.version,requestedSurface=inspectionSurface;
+    const query=new URLSearchParams({version:String(version),surfaceId:requestedSurface,offset:String(inspectionOffset),limit:'32'});
+    chrome.patch({inspectionSurfaces:surfaces,inspectionSurface:requestedSurface,inspectionLoading:true,inspectionError:undefined});
+    void request('/api/v1/documents/'+context.documentId+'/preview/sessions/'+result.sessionId+'/behavior?'+query,{},abort.signal).then(raw=>{
+      if(abort.signal.aborted||!sessionController.isCurrent(result)||!inspectionOpen)return;
+      const data=requiredRecord(raw);
+      if(Number(data.version)!==version||text(data.surfaceId)!==requestedSurface)throw Error('Stale behavior inspection');
+      const items=array(data.items,item=>{const row=requiredRecord(item),value=requiredRecord(row.value);return{
+        nodeId:text(row.nodeId),name:text(row.name),property:text(row.property),
+        value:value.value==null?'null':String(value.value)
+      };});
+      const lastActions=array(data.lastActions,raw=>{const action=requiredRecord(raw);return text(action.type)+(action.branch?' · '+text(action.branch):'');});
+      chrome.patch({inspection:{version,surfaceId:requestedSurface,items,total:Number(data.total),offset:Number(data.offset),limit:Number(data.limit),lastActions},inspectionLoading:false});
+    }).catch(error=>{if(!abort.signal.aborted&&sessionController.isCurrent(result)&&inspectionOpen)
+      chrome.patch({inspectionLoading:false,inspectionError:errorMessage(error)});});
+  }
+  function inspectPreview(open:boolean,surface?:string,offset?:number){
+    inspectionOpen=open;
+    if(surface!==undefined&&surface!==inspectionSurface){inspectionSurface=surface;inspectionOffset=0;}
+    if(offset!==undefined)inspectionOffset=Math.max(0,offset);
+    if(!open){inspectionAbort?.abort();inspectionAbort=null;chrome.patch({inspectionLoading:false});return;}
+    refreshBehaviorInspection();
+  }
+
   function applyPlayback(result:ConfirmedPreviewSession, interaction?:ControlInteraction, submittedEpoch?:number) {
     if(!isPreview||!context||!sessionController.isCurrent(result))return;
     const nextPlayback=playbackValue(result.preview.session,result.preview.overlaySurfaces);
@@ -895,13 +928,15 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const names=new Map(definitions.map(raw=>{const v=requiredRecord(raw);return [text(v.id),text(v.name)];}));
     chrome.patch({canGoBack:playback.canGoBack,behavior:Object.entries(values).map(([id,value])=>({
       id,name:names.get(id)??id,initial:format(initials[id]),current:format(value),changed:format(initials[id])!==format(value)})),
-      lastAction:interaction?interaction.event:undefined});
+      ...(interaction?{lastAction:interaction.event,behaviorError:undefined}: {})});
+    if(inspectionOpen&&!sessionController.pending)refreshBehaviorInspection(result);
     renderActive();
   }
 
   function previewError(error:unknown) {
     if(!isPreview||aborted(error))return;
     if(error instanceof ApiError&&error.status===403){closeInaccessibleDocument(403);return;}
+    chrome.patch({behaviorError:errorMessage(error)});
     preview.feedback.patch({status:`Не удалось выполнить взаимодействие Preview. ${errorMessage(error)}`});
   }
 
@@ -1010,6 +1045,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     document.getElementById('close-preview')?.focus();
   }
   function closePreview() {
+    inspectPreview(false);chrome.patch({inspection:undefined,behavior:[],lastAction:undefined,behaviorError:undefined});
     showMode(false);
     renderActive();
     document.getElementById('open-preview')?.focus();
@@ -1168,6 +1204,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
   function dispose() {
     cancelDesignSplit();clearSplitPreviewTimer();
+    inspectionAbort?.abort();inspectionAbort=null;
     previewLifetime++;
     previewTransition=null;
     fonts.dispose();
@@ -1183,5 +1220,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     clearResourceReads();
     screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();localPasswordValues.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
-  return { dispose, openPreview, closePreview, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { dispose, openPreview, closePreview, inspectPreview, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

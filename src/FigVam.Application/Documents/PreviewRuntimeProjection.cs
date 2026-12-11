@@ -30,6 +30,30 @@ public sealed class PreviewRuntimeProjection
 
     public IEnumerable<NodeStructure> Nodes => nodes.Values;
 
+    public static IReadOnlyList<PreviewBindingValue> InspectBindings(DocumentStructure document, INodeProfile profile,
+        PreviewSession session, Guid surfaceId)
+    {
+        var scoped = session.ForSurface(surfaceId);
+        var owner = scoped.RuntimeSurfaceId.GetValueOrDefault();
+        var screenId = owner == Guid.Empty ? scoped.Selection.ScreenId : scoped.OverlayInstances.Single(o => o.Id == owner).ScreenId;
+        var projection = ProjectScreen(document, profile, scoped, screenId, null);
+        var projected = projection.projectedDocument!;
+        var byId = projected.Nodes.ToDictionary(n => n.Id);
+        var pending = new Stack<Guid>(projected.Screens.Single(s => s.Id == screenId).ChildIds.Reverse());
+        var visited = new HashSet<Guid>();
+        var result = new List<PreviewBindingValue>();
+        while (pending.TryPop(out var id))
+        {
+            if (!visited.Add(id) || !byId.TryGetValue(id, out var node)) continue;
+            if (!node.TemplateVisual)
+                foreach (var property in node.PrototypeBindings.Keys.Order(StringComparer.Ordinal))
+                    if (node.Properties.TryGetValue(property, out var value))
+                        result.Add(new(id, node.Name ?? node.Kind, property, value));
+            foreach (var child in node.ChildIds.Reverse()) pending.Push(child);
+        }
+        return result;
+    }
+
     public static PreviewRuntimeProjection Create(DocumentStructure document, INodeProfile profile, PreviewSession session,
         IReadOnlyList<ControlPartStateOverride>? partStates = null)
     {

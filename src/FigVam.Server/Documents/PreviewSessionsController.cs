@@ -31,6 +31,30 @@ public sealed class PreviewSessionsController(PreviewSessionStore sessions) : Co
     public async Task<IActionResult> Interact(Guid documentId, Guid sessionId, PreviewSessionCommand request, CancellationToken ct)
         => Respond(await sessions.ExecuteAsync(documentId, sessionId, Owner, request, ct));
 
+    [HttpGet("{sessionId}/behavior"), ProducesResponseType<PreviewBehaviorInspection>(200), ProducesResponseType<ApiError>(409)]
+    [EndpointSummary("Inspect a bounded page of effective prototype bindings and the last action trace")]
+    public async Task<IActionResult> Behavior(Guid documentId, Guid sessionId, long version, CancellationToken ct,
+        Guid? surfaceId = null, int offset = 0, int limit = 32)
+    {
+        if (version < 0 || offset < 0 || limit is < 1 or > 64)
+            return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+        var result = await sessions.GetAsync(documentId, sessionId, Owner, ct);
+        if (result.State is not { } state) return Respond(result);
+        if (state.Version != version) return Conflict(ApiErrors.Create(409, "PREVIEW_VERSION_CONFLICT"));
+        var session = state.Preview.Session;
+        var surface = surfaceId ?? Guid.Empty;
+        if (!session.IsKnownSurface(surface))
+            return BadRequest(ApiErrors.Create(400, "PREVIEW_SURFACE_NOT_FOUND"));
+        try
+        {
+            var items = state.Preview.Data.InspectBehaviorBindings(session, surface);
+            return Ok(new PreviewBehaviorInspection(state.Version, surface, items.Skip(offset).Take(limit).ToArray(),
+                items.Count, offset, limit, session.ActionTrace));
+        }
+        catch (BehaviorEvaluationException error) { return BadRequest(ApiErrors.Create(400, error.Code)); }
+        catch (PreviewInteractionException error) { return BadRequest(ApiErrors.Create(400, error.Code)); }
+    }
+
     [HttpDelete("{sessionId}"), ProducesResponseType(204)]
     [EndpointSummary("Close a preview session and release its retained state")]
     public async Task<IActionResult> Close(Guid documentId, Guid sessionId, CancellationToken ct)

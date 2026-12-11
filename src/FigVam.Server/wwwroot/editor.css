@@ -271,3 +271,20 @@ p { line-height: 1.6; }
 input[data-numeric-editor] { appearance: textfield; -moz-appearance: textfield; }
 input[data-numeric-editor]::-webkit-inner-spin-button,
 input[data-numeric-editor]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+/* Compact, optional prototype inspection. No viewport reflow while expanded. */
+#editor-preview { position: relative; }
+.preview-behavior-inspector { position: absolute; z-index: 20; right: 12px; top: 76px; max-width: min(460px, 90vw); background: var(--ui-surface, #fff); border: 1px solid var(--ui-base-border); border-radius: 6px; font-size: 12px; }
+.preview-behavior-inspector summary { cursor: pointer; padding: 6px 10px; font-weight: 600; }
+.preview-inspector-body { display: grid; gap: 8px; padding: 10px; max-height: 65vh; overflow: auto; min-width: min(380px, 85vw); }
+.preview-inspector-body table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.preview-inspector-body th, .preview-inspector-body td { padding: 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; border-bottom: 1px solid var(--ui-base-border); }
+.preview-inspector-body p, .preview-inspector-body ol { margin: 0; }
+.behavior-changed { font-weight: 700; }
+.behavior-inspector, .behavior-expression { display: grid; gap: 6px; min-width: 0; }
+.behavior-inspector details, .behavior-inspector fieldset { border: 1px solid var(--ui-base-border); border-radius: 4px; padding: 6px; min-width: 0; }
+.behavior-inspector summary { cursor: pointer; font-weight: 600; }
+.behavior-inspector input:not([type=checkbox]), .behavior-inspector select, .behavior-expression input:not([type=checkbox]), .behavior-expression select { max-width: 100%; min-width: 0; }
+.behavior-variable-row, .behavior-nested-action { display: grid; gap: 4px; padding: 5px 0; border-bottom: 1px solid var(--ui-base-border); overflow-wrap: anywhere; }
+.behavior-variable-row > div, .behavior-value, .behavior-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.behavior-expression-child { margin-left: 8px; padding-left: 6px; border-left: 1px solid var(--ui-base-border); }

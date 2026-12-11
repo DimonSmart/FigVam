@@ -226,7 +226,14 @@ public sealed class PreviewSessionStore : IDisposable
         if (replacement.Preview is not { } preview) return new(replacement.Code);
         if (preview.DocumentId != previous.DocumentId || preview.Revision != revision) return new("PREVIEW_REVISION_CONFLICT");
         if (preview.Data.DocumentBytes > MaxDocumentBytes) return new("PREVIEW_SESSION_MEMORY_LIMIT");
-        return new("OK", preview with { Session = previous.Session.WithRevisionDefinition(preview.Session) });
+        // A variable definition is document-global. Do not retain snapshots with
+        // stale IDs, types, nullability or initial values after an authoring edit.
+        if (!previous.Session.VariableDefinitions.SequenceEqual(preview.Session.VariableDefinitions))
+            return new("PREVIEW_REVISION_CONFLICT");
+        var retained = previous.Session.WithRevisionDefinition(preview.Session);
+        try { retained = preview.Data.NormalizeSurfaces(retained); }
+        catch (InvalidOperationException) { return new("PREVIEW_REVISION_CONFLICT"); }
+        return new("OK", preview with { Session = retained });
     }
 
     private static bool IsIndependent(CommittedDocumentEvent change, IReadOnlySet<Guid> screens) => change.Payload switch

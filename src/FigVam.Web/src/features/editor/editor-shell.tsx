@@ -20,7 +20,7 @@ import { inlineRenameEvents } from '../../ui/inline-rename';
 interface ShellActions {
   previewChrome:PreviewChrome;
   canvasChrome:CanvasChrome;zoomIn():void;zoomOut():void;fitCanvas():void;actualSize():void;setGrid(next:Partial<GridSettings>):void;addGuide(axis:GuideAxis):void;
-  openPreview():void;closePreview():void;changePreviewTheme(theme:Theme):void;resetPreview():void;previewBack():void;retryRender():void;
+  openPreview():void;closePreview():void;inspectPreview(open:boolean,surface?:string,offset?:number):void;changePreviewTheme(theme:Theme):void;resetPreview():void;previewBack():void;retryRender():void;
   beforePrototypeLeave(resume:()=>void):boolean;
   addTool(kind:DrawingToolKind):boolean;
   signOut():void;

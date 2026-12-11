@@ -15,6 +15,9 @@ public sealed record PreviewDatasetState(Guid DatasetId, PreviewDataStatus Statu
 public sealed record PreviewDataResult(string Code, PreviewDatasetState? State = null);
 public sealed record PreviewBindingResult(string Code, NodeDataResult? Evaluation = null);
 public sealed record PreviewRepeaterResult(string Code, NodeRepeaterResult? Evaluation = null);
+public sealed record PreviewBindingValue(Guid NodeId, string Name, string Property, NodePropertyValue Value);
+public sealed record PreviewBehaviorInspection(long Version, Guid SurfaceId, IReadOnlyList<PreviewBindingValue> Items,
+    int Total, int Offset, int Limit, IReadOnlyList<PreviewBehaviorActionTrace> LastActions);
 
 
 public sealed record ControlPopupLayoutProjection(Guid SurfaceId, Guid OwnerNodeId, Guid ContentRootNodeId,
@@ -75,6 +78,9 @@ public sealed class DocumentPreviewData
             : session;
     }
 
+
+    public IReadOnlyList<PreviewBindingValue> InspectBehaviorBindings(PreviewSession session, Guid surfaceId)
+        => PreviewRuntimeProjection.InspectBindings(document, profile, session, surfaceId);
 
     public ControlPopupLayoutProjection? ProjectControlPopup(PreviewSession session, Guid surfaceId,
         IReadOnlyList<ControlPartStateOverride>? partStates = null)
