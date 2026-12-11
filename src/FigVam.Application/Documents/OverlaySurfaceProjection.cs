@@ -39,22 +39,23 @@ internal static class OverlaySurfaceProjection
             new(null, selection.ScreenId, viewportBounds, modalIndex < 0, false)
         };
         var missing = new HashSet<Guid>();
-        var layouts = new Dictionary<(Guid Screen, double Width, double Height, bool Base), CalculatedScreenLayout?>();
+        var layouts = new Dictionary<(Guid Screen, double Width, double Height, Guid Surface), CalculatedScreenLayout?>();
 
-        CalculatedScreenLayout? Layout(Guid screenId, double width, double height, bool isBase)
+        CalculatedScreenLayout? Layout(Guid screenId, double width, double height, Guid surfaceId)
         {
-            var key = (screenId, width, height, isBase);
+            var scoped = session.ForSurface(surfaceId);
+            var key = (screenId, width, height, surfaceId);
             if (layouts.TryGetValue(key, out var cached)) return cached;
-            var variant = isBase ? selection.VariantId : null;
+            var variant = surfaceId == Guid.Empty ? selection.VariantId : null;
             var query = new ScreenLayoutQuery(screenId, Viewport: new(width, height),
                 VariantId: variant, DatasetId: selection.DatasetId, Theme: selection.Theme)
             {
-                SplitRatios = session.SplitRatiosFor(screenId, variant),
-                TabSelections = session.TabSelections(),
-                NumericValues = session.NumericValues(),
-                ToggleValues = session.ToggleValues(),
-                TextValues = session.TextInputValues(),
-                PreviewSession = session
+                SplitRatios = scoped.SplitRatiosFor(screenId, variant),
+                TabSelections = scoped.TabSelections(),
+                NumericValues = scoped.NumericValues(),
+                ToggleValues = scoped.ToggleValues(),
+                TextValues = scoped.TextInputValues(),
+                PreviewSession = scoped
             };
             var result = DocumentStructureQueries.CalculateScreenLayout(document,
                 document.Screens.FirstOrDefault(s => s.Id == screenId), query, profile).Layout;
@@ -93,7 +94,7 @@ internal static class OverlaySurfaceProjection
             if (configuration.PlacementMode == OverlayPlacementMode.Anchor)
             {
                 if (instance.AnchorNodeId is not Guid anchorId ||
-                    Layout(parentSurface.ScreenId, parentSurface.Bounds.Width, parentSurface.Bounds.Height, parentSurface.InstanceId is null) is not { } parentLayout ||
+                    Layout(parentSurface.ScreenId, parentSurface.Bounds.Width, parentSurface.Bounds.Height, parentSurface.InstanceId ?? Guid.Empty) is not { } parentLayout ||
                     VisibleAnchor(parentLayout, anchorId) is not { } local)
                 {
                     missing.Add(instance.Id);
@@ -113,7 +114,7 @@ internal static class OverlaySurfaceProjection
             var height = configuration.HeightMode == LayoutSizeMode.Fill ? parentSurface.Bounds.Height : authoredHeight;
             if (configuration.WidthMode == LayoutSizeMode.Content || configuration.HeightMode == LayoutSizeMode.Content)
             {
-                var content = Layout(screen.Id, width, height, false)?.Rows.Where(r => r.Box.ObjectId != screen.Id).ToArray() ?? [];
+                var content = Layout(screen.Id, width, height, instance.Id)?.Rows.Where(r => r.Box.ObjectId != screen.Id).ToArray() ?? [];
                 if (configuration.WidthMode == LayoutSizeMode.Content)
                     width = content.Select(r => r.Box.Bounds.X + r.Box.Bounds.Width).DefaultIfEmpty(0).Max();
                 if (configuration.HeightMode == LayoutSizeMode.Content)

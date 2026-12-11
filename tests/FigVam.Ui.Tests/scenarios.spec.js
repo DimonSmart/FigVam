@@ -511,3 +511,79 @@ test('overview paginates whole groups and preserves collapsed state across pages
   await page.getByRole('button', { name: 'Предыдущие сценарии' }).click();
   await expect(groups.first().locator('.scenario-group-items')).toBeHidden();
 });
+
+test('authors typed variables, property bindings and conditional actions without JSON or MCP', async ({page,request})=>{
+  test.setTimeout(120_000);
+  const f=await setup(request);
+  await open(page,f);
+  const behavior=page.getByRole('region',{name:'Prototype behavior',exact:true});
+  await behavior.getByText('Variables (0)',{exact:true}).click();
+  await behavior.getByRole('button',{name:'Add variable',exact:true}).click();
+  await behavior.getByLabel('Variable name',{exact:true}).fill('canContinue');
+  await behavior.getByLabel('Variable type',{exact:true}).selectOption('0');
+  await behavior.getByLabel('Boolean value',{exact:true}).selectOption('false');
+  const created=page.waitForResponse(r=>r.url().endsWith('/commands/create-variable')&&r.request().method()==='POST');
+  await behavior.getByRole('button',{name:'Save variable',exact:true}).click();
+  expect((await created).ok()).toBe(true);
+  await expect(behavior.getByText('Variables (1)',{exact:true})).toBeVisible();
+  const vars=await request.get(f.base+'/behavior/variables',{headers});
+  expect(vars.ok()).toBe(true);
+  const variable=(await vars.json()).items[0];
+  expect(variable.name).toBe('canContinue');
+  expect(variable.initialValue.boolean).toBe(false);
+
+  await layer(page,'Second');
+  await behavior.getByText('Property bindings',{exact:true}).click();
+  const enabled=behavior.locator('.behavior-variable-row').filter({has:page.getByText('enabled',{exact:true})});
+  await enabled.getByRole('button',{name:'Bind',exact:true}).click();
+  await behavior.getByLabel('Expression source',{exact:true}).selectOption('variable');
+  await behavior.getByLabel('Variable',{exact:true}).selectOption(variable.id);
+  const bound=page.waitForResponse(r=>r.url().endsWith('/commands/set-property-binding')&&r.request().method()==='POST');
+  await behavior.getByRole('button',{name:'Save binding',exact:true}).click();
+  expect((await bound).ok()).toBe(true);
+  await expect(behavior.getByText('Variables (1)',{exact:true})).toBeVisible();
+  const stored=await request.get(f.base+'/behavior/bindings/'+f.second,{headers});
+  expect(stored.ok()).toBe(true);
+  expect((await stored.json()).bindings.enabled).toMatchObject({type:'variable',variableId:variable.id});
+
+  await create(page);
+  await type(page,0,'If');
+  const row=actions(page).first();
+  await row.getByLabel('Expression source',{exact:true}).first().selectOption('variable');
+  await row.getByLabel('Variable',{exact:true}).selectOption(variable.id);
+  await row.getByLabel('Then action 1',{exact:true}).selectOption('resetVariable');
+  await row.getByLabel('Target variable',{exact:true}).first().selectOption(variable.id);
+  await row.getByRole('button',{name:'+ Else',exact:true}).click();
+  await row.getByLabel('Else action 1',{exact:true}).selectOption('setVariable');
+  await row.getByLabel('Target variable',{exact:true}).last().selectOption(variable.id);
+  // A structurally complete but mistyped nested expression cannot be saved.
+  await row.getByLabel('Value type',{exact:true}).selectOption('1');
+  await expect(page.locator('#scenario-edit')).toContainText('BEHAVIOR_TYPE');
+  await expect(save(page)).toBeDisabled();
+  await row.getByLabel('Value type',{exact:true}).selectOption('0');
+  await row.getByLabel('Boolean value',{exact:true}).selectOption('true');
+  await persist(page);
+  const scenario=(await f.catalog()).items[0];
+  expect(scenario.actions[0]).toMatchObject({
+    type:'if',condition:{type:'variable',variableId:variable.id},
+    thenActions:[{type:'resetVariable',variableId:variable.id}],
+    elseActions:[{type:'setVariable',variableId:variable.id,expression:{type:'literal',value:{type:0,boolean:true}}}]
+  });
+  const usage=await request.get(f.base+'/behavior/variables/'+variable.id+'/usages',{headers});
+  expect(usage.ok()).toBe(true);
+  expect((await usage.json()).total).toBeGreaterThanOrEqual(2);
+  const revision=(await request.get(f.base+'/behavior/variables',{headers}));
+  const current=(await revision.json()).revision;
+  const session=await request.post(f.base+'/preview/sessions',{headers,data:{revision:current,selection:{screenId:f.screens[0],variantId:null,datasetId:null,theme:0,viewport:{width:600,height:400}}}});
+  expect(session.ok(),await session.text()).toBe(true);
+  let snapshot=await session.json();
+  for(const expected of [true,false]){
+    const result=await request.post(f.base+'/preview/sessions/'+snapshot.sessionId+'/interact',{headers,data:{
+      operationId:randomUUID(),expectedVersion:snapshot.version,operation:0,interactions:[{nodeId:f.source,event:'Click'}]
+    }});
+    expect(result.ok(),await result.text()).toBe(true);
+    snapshot=await result.json();
+    expect(snapshot.preview.session.variableValues[variable.id].boolean).toBe(expected);
+  }
+  expect((await (await request.get(f.base+'/behavior/variables',{headers})).json()).revision).toBe(current);
+});

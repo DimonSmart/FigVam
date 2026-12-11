@@ -2,7 +2,7 @@ namespace FigVam.Domain.Components;
 
 // Semantic occurrence address. Only transient flags are caller-controlled;
 // functional Selected, Disabled and Invalid are resolved by the control.
-public sealed record ControlPartStateOverride(Guid NodeId, string? Role = null, string State = "", Guid? TabId = null, string? PartKey = null)
+public sealed record ControlPartStateOverride(Guid NodeId, string? Role = null, string State = "", Guid? TabId = null, string? PartKey = null, Guid? SurfaceId = null)
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public ControlVisualState Flags => TryFlags(out var flags) ? flags : throw new InvalidOperationException("Unsupported transient state.");
@@ -29,6 +29,9 @@ public sealed record ControlPartStateOverride(Guid NodeId, string? Role = null, 
     public bool IsValid() => NodeId != Guid.Empty && Role?.Length is not > 32 &&
         TabId != Guid.Empty && PartKey?.Length is not > 256 && (PartKey is null || TabId is null && PartKey.Length > 0) && TryFlags(out _);
 
+    public static IReadOnlyList<ControlPartStateOverride>? ForSurface(IReadOnlyList<ControlPartStateOverride>? states, Guid surfaceId)
+        => states?.Where(s => s.SurfaceId.GetValueOrDefault() == surfaceId).ToArray();
+
     public bool MatchesRole(ControlTemplateContract contract, string role) =>
         (Role ?? contract.PrimaryVisualRole) == role;
 
@@ -42,8 +45,8 @@ public sealed record ControlPartStateOverride(Guid NodeId, string? Role = null, 
         // Keep unresolved aliases in order, even when an address occurs twice.
         return normalized.Any(s => s.Role is null || s.TabId is not null || s.Role == "Header")
             ? normalized
-            : normalized.Reverse().DistinctBy(s => (s.NodeId, s.Role, s.TabId, s.PartKey)).Reverse()
-                .OrderBy(s => s.NodeId).ThenBy(s => s.Role, StringComparer.Ordinal).ThenBy(s => s.PartKey, StringComparer.Ordinal).ToArray();
+            : normalized.Reverse().DistinctBy(s => (s.NodeId, s.Role, s.TabId, s.PartKey, s.SurfaceId)).Reverse()
+                .OrderBy(s => s.SurfaceId).ThenBy(s => s.NodeId).ThenBy(s => s.Role, StringComparer.Ordinal).ThenBy(s => s.PartKey, StringComparer.Ordinal).ToArray();
     }
 
     public static bool ValidList(IReadOnlyList<ControlPartStateOverride>? states) =>

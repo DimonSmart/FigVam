@@ -11,6 +11,30 @@ public sealed class DocumentScreenLayoutTests
     private static readonly VisualNodeProfile Profile = new();
 
     [Fact]
+    public void RuntimeVisibilityCollapsesBoundSubtreeAndGapWithoutMutatingDesign()
+    {
+        var child = Node("Text");
+        var hidden = Node("Frame", [child.Id], ("height", new NodeNumberValue(60)),
+            ("visible", new NodeBooleanValue(false))) with
+        {
+            PrototypeBindings = ImmutableSortedDictionary<string, BehaviorExpression>.Empty
+                .Add("visible", new BehaviorLiteral(PrototypeValue.From(false)))
+        };
+        var footer = Node("Text", properties: [("height", new NodeNumberValue(20))]);
+        var parent = Node("Frame", [hidden.Id, footer.Id],
+            ("layout", new NodeEnumValue("Vertical")), ("gap", new NodeNumberValue(8)));
+        var document = Document([parent.Id], parent, hidden, child, footer);
+        var design = DocumentScreenLayout.Calculate(document, document.Screens[0].Id, Profile);
+        var preview = DocumentScreenLayout.Calculate(document, document.Screens[0].Id, Profile,
+            collapseBehaviorHidden: true);
+
+        Assert.Empty(preview.Diagnostics);
+        Assert.DoesNotContain(preview.Boxes, b => b.ObjectId == hidden.Id || b.ObjectId == child.Id);
+        Assert.Equal(68, Box(design, footer).Bounds.Y - Box(preview, footer).Bounds.Y);
+        Assert.Contains(hidden.Id, document.Nodes.Single(n => n.Id == parent.Id).ChildIds);
+    }
+
+    [Fact]
     public void FreePlacementUsesProfileDefaultsAndScreenLayerOrder()
     {
         var first = Node("Text", properties: [("x", new NodeNumberValue(-4)), ("y", new NodeNumberValue(170))]);

@@ -30,22 +30,56 @@ public sealed class PreviewRuntimeProjection
 
     public IEnumerable<NodeStructure> Nodes => nodes.Values;
 
+    public static IReadOnlyList<PreviewBindingValue> InspectBindings(DocumentStructure document, INodeProfile profile,
+        PreviewSession session, Guid surfaceId)
+    {
+        var scoped = session.ForSurface(surfaceId);
+        var owner = scoped.RuntimeSurfaceId.GetValueOrDefault();
+        var screenId = owner == Guid.Empty ? scoped.Selection.ScreenId : scoped.OverlayInstances.Single(o => o.Id == owner).ScreenId;
+        var projection = ProjectScreen(document, profile, scoped, screenId, null);
+        var projected = projection.projectedDocument!;
+        var byId = projected.Nodes.ToDictionary(n => n.Id);
+        var pending = new Stack<Guid>(projected.Screens.Single(s => s.Id == screenId).ChildIds.Reverse());
+        var visited = new HashSet<Guid>();
+        var result = new List<PreviewBindingValue>();
+        while (pending.TryPop(out var id))
+        {
+            if (!visited.Add(id) || !byId.TryGetValue(id, out var node)) continue;
+            if (!node.TemplateVisual)
+                foreach (var property in node.PrototypeBindings.Keys.Order(StringComparer.Ordinal))
+                    if (node.Properties.TryGetValue(property, out var value))
+                        result.Add(new(id, node.Name ?? node.Kind, property, value));
+            foreach (var child in node.ChildIds.Reverse()) pending.Push(child);
+        }
+        return result;
+    }
+
     public static PreviewRuntimeProjection Create(DocumentStructure document, INodeProfile profile, PreviewSession session,
         IReadOnlyList<ControlPartStateOverride>? partStates = null)
     {
         var all = new Dictionary<Guid, NodeStructure>();
         var templates = new Dictionary<Guid, NodeStructure>();
         var owners = new Dictionary<Guid, PreviewRuntimeProjection>();
-        foreach (var screenId in session.InteractiveScreenIds)
+        var activeSurfaces = session.RuntimeSurfaceId is Guid scoped
+            ? new[] { scoped }
+            : session.OverlayInstances.Reverse().Where(o => o.ControlPopup is null && session.IsInteractiveSurface(o.Id))
+                .Select(o => o.Id).Concat(session.IsInteractiveSurface(Guid.Empty) ? new[] { Guid.Empty } : Array.Empty<Guid>());
+        foreach (var surfaceId in activeSurfaces)
         {
-            var surface = ProjectScreen(document, profile, session, screenId, partStates);
+            var screenId = surfaceId == Guid.Empty ? session.Selection.ScreenId
+                : session.OverlayInstances.Single(o => o.Id == surfaceId).ScreenId;
+            var surface = ProjectScreen(document, profile, session.ForSurface(surfaceId), screenId,
+                ControlPartStateOverride.ForSurface(partStates, surfaceId));
             foreach (var node in surface.Nodes)
                 if (all.TryAdd(node.Id, node)) owners.Add(node.Id, surface);
             foreach (var node in surface.templateNodes.Values)
                 templates.TryAdd(node.Id, node);
         }
-        foreach (var popup in session.OverlayInstances.Select(o => o.ControlPopup).Where(p => p is not null).Cast<PreviewControlPopupContent>())
+        foreach (var popupInstance in session.OverlayInstances.Where(o => session.RuntimeSurfaceId is null ||
+                (o.ParentId ?? Guid.Empty) == session.RuntimeSurfaceId)
+            .Where(o => o.ControlPopup is not null))
         {
+            var popup = popupInstance.ControlPopup!;
             // A Control Template popup is hidden in the base screen tree. Promote
             // only its own subtree when its Overlay instance is open.
             var pendingTemplate = new Stack<Guid>();
@@ -95,7 +129,8 @@ public sealed class PreviewRuntimeProjection
                     var state = item.State is not null && Enum.TryParse<ControlVisualState>(item.State, out var parsed)
                         ? parsed : ControlVisualState.Default;
                     if (item.Enabled)
-                        state |= partStates?.LastOrDefault(s => s.NodeId == popup.OwnerNodeId && s.Role == roleName && s.PartKey == item.Key)?.Flags ?? ControlVisualState.Default;
+                        state |= partStates?.LastOrDefault(s => s.NodeId == popup.OwnerNodeId && s.Role == roleName && s.PartKey == item.Key &&
+                            s.SurfaceId.GetValueOrDefault() == popupInstance.ParentId.GetValueOrDefault())?.Flags ?? ControlVisualState.Default;
                     if (functionalRole?.Invalid == true) state |= ControlVisualState.Invalid;
                     if (item.Selected) state |= ControlVisualState.Selected;
                     if (item.Active) state |= ControlVisualState.Active;
@@ -162,13 +197,14 @@ public sealed class PreviewRuntimeProjection
     {
         var selection = session.Selection;
         var screen = document.Screens.Single(s => s.Id == screenId);
-        var variant = screenId == selection.ScreenId ? screen.Variants.FirstOrDefault(v => v.Id == selection.VariantId) : null;
+        var variant = session.RuntimeSurfaceId == Guid.Empty ? screen.Variants.FirstOrDefault(v => v.Id == selection.VariantId) : null;
         var diagnostics = new List<LayoutDiagnostic>();
         var effective = ScreenLayoutPreview.Project(document, screen, variant, selection.DatasetId, profile, [], diagnostics, selection.Theme);
         var projected = PreviewTreeProjection.Expand(effective, screenId, profile, selection.DatasetId, selection.Theme,
             diagnostics, session.TabSelections(), numericValues: session.NumericValues(), semanticPartStates: partStates,
             toggleValues: session.ToggleValues(), textValues: session.TextInputValues(),
-            disclosureStates: session.DisclosureStates, disclosureValues: session.Values, previewToday: session.PreviewToday);
+            disclosureStates: session.DisclosureStates, disclosureValues: session.Values, previewToday: session.PreviewToday,
+            applyBehavior: session.HasBehaviorBindings ? (node, id) => session.ApplyBehaviorProperties(node, id, profile) : null);
         if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
             throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "The active screen exceeds preview expansion limits.");
         return FromProjected(projected, screenId, session);
@@ -214,7 +250,7 @@ public sealed class PreviewRuntimeProjection
         if (owner.Kind != "Frame" || owner.Properties.GetValueOrDefault("layout") is not NodeEnumValue { Value: "Split" } ||
             !double.IsFinite(proposed) || proposed is < 0 or > 1 || projectedDocument is null || session is null)
             throw new PreviewInteractionException("INVALID_SPLIT_RATIO", "Split requires an active split Frame and a ratio between zero and one.");
-        var variant = projectedScreen == session.Selection.ScreenId ? session.Selection.VariantId : null;
+        var variant = session.RuntimeSurfaceId == Guid.Empty ? session.Selection.VariantId : null;
         var ratios = session.SplitRatiosFor(projectedScreen, variant).ToDictionary(p => p.Key, p => p.Value);
         ratios[id] = proposed;
         var document = projectedDocument with
@@ -224,7 +260,8 @@ public sealed class PreviewRuntimeProjection
         };
         var viewport = session.Selection.Viewport;
         var layout = DocumentScreenLayout.Calculate(document, projectedScreen, profile,
-            new ScreenDimensions(viewport.Width, viewport.Height), session.Selection.Theme, projectControls: false);
+            new ScreenDimensions(viewport.Width, viewport.Height), session.Selection.Theme, projectControls: false,
+            collapseBehaviorHidden: session.HasBehaviorBindings);
         var box = layout.Boxes.FirstOrDefault(b => b.ObjectId == id);
         if (box?.SplitActualRatio is null)
             throw new PreviewInteractionException("INVALID_SPLIT_RATIO", "The active split has no valid layout.");

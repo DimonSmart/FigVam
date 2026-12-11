@@ -32,6 +32,8 @@ public sealed record DocumentStructure(Guid Id, IReadOnlyList<PageStructure> Pag
     public IReadOnlyList<DocumentFontFamily> Fonts { get; init; } = [];
     [System.Text.Json.Serialization.JsonRequired]
     public IReadOnlyList<FigVam.Domain.Preview.PreviewScenario> Scenarios { get; init; } = [];
+    // Optional in legacy document snapshots.
+    public IReadOnlyList<PrototypeVariable> PrototypeVariables { get; init; } = [];
     [System.Text.Json.Serialization.JsonRequired]
     public IReadOnlyList<DocumentDataset> Datasets { get; init; } = [];
     [System.Text.Json.Serialization.JsonRequired]
@@ -96,6 +98,14 @@ public sealed record NodeStructure(Guid Id, string Kind, IReadOnlyList<Guid> Chi
     {
         get => dataBindings;
         init => dataBindings = value?.WithComparers(StringComparer.Ordinal)!;
+    }
+
+    private readonly ImmutableSortedDictionary<string, BehaviorExpression> prototypeBindings =
+        ImmutableSortedDictionary<string, BehaviorExpression>.Empty.WithComparers(StringComparer.Ordinal);
+    public ImmutableSortedDictionary<string, BehaviorExpression> PrototypeBindings
+    {
+        get => prototypeBindings;
+        init => prototypeBindings = value?.WithComparers(StringComparer.Ordinal)!;
     }
 
     private readonly ImmutableSortedDictionary<string, NodePropertyValue> properties
@@ -392,8 +402,9 @@ public static class DocumentStructureValidator
             document.ComponentDefinitions is null || document.ComponentDefinitions.Any(d => d is null ||
                 d.Parameters is null || d.Slots is null || d.Variants is null || d.Bindings is null))
             return [new("invalid-components", document.Id, null, "Component definitions, instances and their contracts are required.")];
-        return ComponentValidator.ValidateValidatedStructure(new(document, document.ComponentDefinitions, document.ComponentInstances, document.Tokens, document.Assets.Select(a => a.Id).ToArray()), profile)
+        var componentErrors = ComponentValidator.ValidateValidatedStructure(new(document, document.ComponentDefinitions, document.ComponentInstances, document.Tokens, document.Assets.Select(a => a.Id).ToArray()), profile)
             .Select(e => new StructureError(e.Code, e.ObjectId, e.ReferenceId, e.Message, e.Property)).ToArray();
+        return componentErrors.Length != 0 ? componentErrors : DocumentBehaviorValidator.Validate(document, profile);
     }
 
     internal static IReadOnlyList<StructureError> ValidateStructure(DocumentStructure document, INodeProfile profile, bool validateRepeaters = true)
@@ -424,6 +435,9 @@ public static class DocumentStructureValidator
             Register(family.Id, "font family");
             foreach (var face in family.Faces) Register(face.Id, "font face");
         }
+        try { PrototypeVariable.ValidateDefinitions(document.PrototypeVariables); }
+        catch (BehaviorEvaluationException error) { return [new(error.Code, document.Id, null, error.Message)]; }
+        foreach (var variable in document.PrototypeVariables) Register(variable.Id, "prototype variable");
         foreach (var scenario in document.Scenarios) Register(scenario.Id, "scenario");
         errors.AddRange(DocumentScenarioValidator.Validate(document, profile));
         foreach (var dataset in document.Datasets) Register(dataset.Id, "dataset");

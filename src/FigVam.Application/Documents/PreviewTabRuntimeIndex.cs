@@ -11,6 +11,7 @@ internal sealed class PreviewTabRuntimeIndex
 {
     public Dictionary<Guid, NodeStructure> Nodes { get; } = [];
     public Dictionary<Guid, Guid> SourceIds { get; } = [];
+    public Dictionary<Guid, IReadOnlyDictionary<Guid, Guid>> ReferenceScopes { get; } = [];
     public Dictionary<Guid, IReadOnlyDictionary<Guid, Guid>> TabAliases { get; } = [];
     public Dictionary<Guid, IReadOnlyList<TabContentAncestor>> Ancestors { get; } = [];
     public List<PreviewScreen> Screens { get; } = [];
@@ -66,6 +67,7 @@ internal sealed class PreviewTabRuntimeIndex
 
             foreach (var (scope, map) in scopes)
             {
+                foreach (var target in map.Values) index.ReferenceScopes[target] = map;
                 foreach (var (sourceId, targetId) in map)
                 foreach (var scenario in sourceScenarios[sourceId])
                 {
@@ -87,8 +89,24 @@ internal sealed class PreviewTabRuntimeIndex
                             if (!map.TryGetValue(anchor, out var mappedAnchor)) { valid = false; break; }
                             actions.Add(overlay with { Configuration = config with { AnchorNodeId = mappedAnchor } });
                         }
+                        else if (action is ConditionalAction conditional)
+                        {
+                            if (RemapNestedAnchors(conditional) is not { } mapped) { valid = false; break; }
+                            actions.Add(mapped);
+                        }
                         else actions.Add(action);
                         actionContext.Advance(action);
+                    }
+                    PreviewAction? RemapNestedAnchors(PreviewAction action)
+                    {
+                        if (action is OpenOverlay { Configuration: { AnchorNodeId: Guid anchor } config } overlay)
+                            return map.TryGetValue(anchor, out var target)
+                                ? overlay with { Configuration = config with { AnchorNodeId = target } } : null;
+                        if (action is not ConditionalAction branch) return action;
+                        var yes = branch.ThenActions.Select(RemapNestedAnchors).ToArray();
+                        var no = branch.ElseActions.Select(RemapNestedAnchors).ToArray();
+                        return yes.Any(a => a is null) || no.Any(a => a is null) ? null
+                            : branch with { ThenActions = yes.Cast<PreviewAction>().ToArray(), ElseActions = no.Cast<PreviewAction>().ToArray() };
                     }
                     if (!valid) continue;
                     var bytes = new byte[32];

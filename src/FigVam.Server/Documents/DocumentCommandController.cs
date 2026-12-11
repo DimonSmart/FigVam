@@ -19,6 +19,26 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
         Result(await handler.HandleAsync(new EditScreenGuidesCommand(documentId, request.CommandId, request.ScreenId,
             request.ExpectedRevision, request.Action, request.Guides), User.GetDocumentActor(), ct));
 
+    [HttpPost("create-variable")]
+    public async Task<IActionResult> CreateVariable(Guid documentId, CreateVariableRequest request, CancellationToken ct) =>
+        Result(await handler.HandleAsync(new CreateVariableCommand(documentId, request.CommandId, request.Variable, request.ExpectedRevision), User.GetDocumentActor(), ct));
+
+    [HttpPost("update-variable")]
+    public async Task<IActionResult> UpdateVariable(Guid documentId, UpdateVariableRequest request, CancellationToken ct) =>
+        Result(await handler.HandleAsync(new UpdateVariableCommand(documentId, request.CommandId, request.Variable, request.ExpectedRevision), User.GetDocumentActor(), ct));
+
+    [HttpPost("delete-variable")]
+    public async Task<IActionResult> DeleteVariable(Guid documentId, DeleteVariableRequest request, CancellationToken ct) =>
+        Result(await handler.HandleAsync(new DeleteVariableCommand(documentId, request.CommandId, request.VariableId, request.ExpectedRevision), User.GetDocumentActor(), ct));
+
+    [HttpPost("set-property-binding")]
+    public async Task<IActionResult> SetPropertyBinding(Guid documentId, SetPropertyBindingRequest request, CancellationToken ct) =>
+        Result(await handler.HandleAsync(new SetPropertyBindingCommand(documentId, request.CommandId, request.NodeId, request.Property, request.Expression, request.ExpectedRevision), User.GetDocumentActor(), ct));
+
+    [HttpPost("remove-property-binding")]
+    public async Task<IActionResult> RemovePropertyBinding(Guid documentId, RemovePropertyBindingRequest request, CancellationToken ct) =>
+        Result(await handler.HandleAsync(new RemovePropertyBindingCommand(documentId, request.CommandId, request.NodeId, request.Property, request.ExpectedRevision), User.GetDocumentActor(), ct));
+
     [HttpPost("create-scenario"), RequestSizeLimit(1024 * 1024), EndpointSummary("Create a saved prototype event and ordered actions")]
     [EndpointDescription("Scenario requires a globally unique ID, screenId, nodeId, numeric event (Click=0, Change=1, Hover=2, Leave=3, Submit=4), and 1-32 typed actions. Profile must explicitly support the event, actions and demo value targets.")]
     public async Task<IActionResult> CreateScenario(Guid documentId, CreateScenarioRequest request, CancellationToken ct) => Result(await handler.HandleAsync(new CreateScenarioCommand(documentId, request.CommandId, request.Scenario, request.ExpectedRevision), User.GetDocumentActor(), ct));

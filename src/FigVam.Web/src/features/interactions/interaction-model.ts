@@ -1,12 +1,13 @@
 import type { components } from '../../api/schema.generated';
-export type ActionKind='navigate'|'openOverlay'|'closeOverlay'|'showVariant'|'setDemoValue'|'selectDataset'|'resetPreview';
-export interface ActionDraft {type:ActionKind|'';screenId?:string;configuration?:components['schemas']['OverlayConfiguration']|null;variantId?:string|null;datasetId?:string|null;nodeId?:string;value?:string|null}
+import { expressionComplete, literal } from './behavior-expression-model';
+export type ActionKind='navigate'|'openOverlay'|'closeOverlay'|'showVariant'|'setDemoValue'|'selectDataset'|'resetPreview'|'setVariable'|'resetVariable'|'if';
+export interface ActionDraft {type:ActionKind|'';screenId?:string;configuration?:components['schemas']['OverlayConfiguration']|null;variantId?:string|null;datasetId?:string|null;nodeId?:string;value?:string|null;variableId?:string;expression?:components['schemas']['BehaviorExpression'];condition?:components['schemas']['BehaviorExpression'];thenActions?:ActionDraft[];elseActions?:ActionDraft[]}
 export interface ScenarioDraft {id:string;screenId:string;nodeId:string;event:number|null;actions:ActionDraft[]}
 export const eventLabels = ['По нажатию', 'При изменении', 'При наведении', 'При уходе указателя', 'При отправке', 'При фокусе', 'Контекстное меню'];
 export const actionLabels:Record<ActionKind,string> = {
   navigate: 'Перейти на экран', openOverlay: 'Открыть оверлей', closeOverlay: 'Закрыть оверлей',
   showVariant: 'Переключить вариант', setDemoValue: 'Установить значение',
-  selectDataset: 'Выбрать датасет', resetPreview: 'Сбросить Preview'
+  selectDataset: 'Выбрать датасет', resetPreview: 'Сбросить Preview', setVariable:'Set variable',resetVariable:'Reset variable',if:'If'
 };
 export const noValue = '__null__';
 export const id = (value:unknown) => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -19,11 +20,16 @@ export function actionComplete(a:ActionDraft) {
     case 'showVariant': return a.variantId === null || id(a.variantId);
     case 'selectDataset': return a.datasetId === null || id(a.datasetId);
     case 'setDemoValue': return id(a.nodeId) && (a.value === null || typeof a.value === 'string' && a.value.length <= 4096);
+    case 'setVariable':return id(a.variableId)&&expressionComplete(a.expression);
+    case 'resetVariable':return id(a.variableId);
+    case 'if':return expressionComplete(a.condition)&&!!a.thenActions?.length&&a.thenActions.every(actionComplete)&&!!a.elseActions&&a.elseActions.every(actionComplete);
     case 'closeOverlay': case 'resetPreview': return true;
     default: return false;
   }
 }
 export function emptyAction(type:string):ActionDraft {
+  if(type==='setVariable')return {type,expression:literal()};
+  if(type==='if')return {type,condition:literal(),thenActions:[{type:''}],elseActions:[]};
   if (type === 'setDemoValue') return { type, value: null };
   return { type:isActionKind(type)?type:'' };
 }

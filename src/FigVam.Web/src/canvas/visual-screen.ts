@@ -19,7 +19,14 @@ import type { CanvasNode, CanvasKind, LayoutBox, NodeProperties } from './canvas
 type Schema=components['schemas'];
 type PreviewAction={type:'setDemoValue';nodeId:string}|{type:'resetPreview'}|{type:'other'};
 interface Scenario {nodeId:string;event:number;actions:PreviewAction[]}
-interface Playback {surfaces:SurfacePresentation[];overlayInstances:{id:string;triggerNodeId:string;anchorNodeId:string|null;parentId:string|null;configuration:Record<string,unknown>|null}[];redactedValueIds:string[];selection:{screenId:string;datasetId:string|null;variantId:string|null};overlays:string[];values:Record<string,string|null>;splitRatios:Record<string,number>;canGoBack:boolean}
+const baseSurface='00000000-0000-0000-0000-000000000000';
+const scopedKey=(id:string,surface?:string|null)=>surface&&surface!==baseSurface?surface+'|'+id:id;
+const surfaceEntries=<T>(entries:Iterable<[string,T]>,surface?:string|null):[string,T][]=>Array.from(entries).flatMap(([key,value])=>surface&&surface!==baseSurface?key.startsWith(surface+'|')?[[key.slice(surface.length+1),value]]:[]:key.includes('|')?[]:[[key,value]]);
+function readScopedValues(p:Record<string,unknown>):Record<string,string|null>{
+  if(p.surfaceValues==null)return Object.fromEntries(Object.entries(requiredRecord(p.values)).map(([id,v])=>[id,v==null?null:text(v)]));
+  return Object.fromEntries(Object.entries(requiredRecord(p.surfaceValues)).flatMap(([surface,values])=>Object.entries(requiredRecord(values)).map(([id,v])=>[scopedKey(id,surface),v==null?null:text(v)])));
+}
+interface Playback {scopedValues:Record<string,string|null>;surfaces:SurfacePresentation[];overlayInstances:{id:string;triggerNodeId:string;anchorNodeId:string|null;parentId:string|null;configuration:Record<string,unknown>|null}[];redactedValueIds:string[];selection:{screenId:string;datasetId:string|null;variantId:string|null};overlays:string[];values:Record<string,string|null>;splitRatios:Record<string,number>;canGoBack:boolean}
 interface Asset {id:string;width:number;height:number;contentType?:string}
 interface Style {id:string;name:string;type:number|string}
 interface Resources {fontFamilies?: ReadonlyMap<string,string>;kinds:Map<string,CanvasKind & {kind:string}>;assets:Map<string,Asset>;tokens:Map<string,DesignToken>;styles:Map<string,Style>}
@@ -38,7 +45,7 @@ type Context=Omit<InputContext,'documentId'|'revision'|'screen'|'sourceNodes'>&{
 interface Options {chrome:PreviewChrome;publishMode(next:boolean):void;element(id:string):HTMLElement;request:ApiClient;getContext():InputContext;closeInaccessibleDocument(status:number):void;onDesignChange():void}
 type Query=Record<string,string|number>;
 function scenario(value:unknown):Scenario{const v=requiredRecord(value);return{nodeId:text(v.nodeId),event:number(v.event),actions:array(v.actions,a=>{const x=requiredRecord(a);return x.type==='setDemoValue'?{type:'setDemoValue',nodeId:text(x.nodeId)}:x.type==='resetPreview'?{type:'resetPreview'}:{type:'other'};})};}
-function playbackValue(value:unknown,surfaces:unknown):Playback{const p=requiredRecord(value),selection=requiredRecord(p.selection);return{surfaces:array(surfaces??[],readSurfacePresentation),overlayInstances:array(p.overlayInstances??[],item=>{const i=requiredRecord(item);return{id:text(i.id),triggerNodeId:text(i.triggerNodeId),anchorNodeId:i.anchorNodeId==null?null:text(i.anchorNodeId),parentId:i.parentId==null?null:text(i.parentId),configuration:i.configuration==null?null:requiredRecord(i.configuration)};}),redactedValueIds:array(p.redactedValueIds??[],text),selection:{screenId:text(selection.screenId),datasetId:selection.datasetId==null?null:text(selection.datasetId),variantId:selection.variantId==null?null:text(selection.variantId)},overlays:array(p.overlays,text),values:Object.fromEntries(Object.entries(requiredRecord(p.values)).map(([id,v])=>[id,v==null?null:text(v)])),splitRatios:Object.fromEntries(Object.entries(requiredRecord(p.splitRatios??{})).map(([id,v])=>[id,Number(v)])),canGoBack:p.canGoBack===true};}
+function playbackValue(value:unknown,surfaces:unknown):Playback{const p=requiredRecord(value),selection=requiredRecord(p.selection);return{scopedValues:readScopedValues(p),surfaces:array(surfaces??[],readSurfacePresentation),overlayInstances:array(p.overlayInstances??[],item=>{const i=requiredRecord(item);return{id:text(i.id),triggerNodeId:text(i.triggerNodeId),anchorNodeId:i.anchorNodeId==null?null:text(i.anchorNodeId),parentId:i.parentId==null?null:text(i.parentId),configuration:i.configuration==null?null:requiredRecord(i.configuration)};}),redactedValueIds:array(p.redactedValueIds??[],text),selection:{screenId:text(selection.screenId),datasetId:selection.datasetId==null?null:text(selection.datasetId),variantId:selection.variantId==null?null:text(selection.variantId)},overlays:array(p.overlays,text),values:Object.fromEntries(Object.entries(requiredRecord(p.values)).map(([id,v])=>[id,v==null?null:text(v)])),splitRatios:Object.fromEntries(Object.entries(requiredRecord(p.splitRatios??{})).map(([id,v])=>[id,Number(v)])),canGoBack:p.canGoBack===true};}
 function asset(value:unknown):Asset{const a=requiredRecord(value);return{id:text(a.id),width:number(a.width),height:number(a.height),contentType:typeof a.contentType==='string'?a.contentType:undefined};}
 function style(value:unknown):Style{const a=requiredRecord(value);return{id:text(a.id),name:text(a.name),type:typeof a.type==='number'?a.type:text(a.type)};}
 function scalar(value:ResolvableValue|null|undefined):unknown{return value&&'value' in value?value.value:undefined;}
@@ -70,6 +77,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   let lastRevealedSelection:string|null=null;
   const headerStates=new Map<string,number>();
   let activePreviewNodes:CanvasNode[]=[];
+  let activePreviewOccurrences:{node:CanvasNode;surface:string}[]=[];
+  function stateSurface(surface?:string|null){return playback?.surfaces.find(s=>s.instanceId===surface)?.contentSource==='ControlTemplatePart'?playback.overlayInstances.find(o=>o.id===surface)?.parentId??baseSurface:surface??baseSurface;}
+  const interactionKey=(interaction:ControlInteraction)=>scopedKey(interaction.nodeId,stateSurface(interaction.targetSurfaceId));
   let activeScenarioEvents=new Set<string>();
   // A hover scenario can replace the DOM under the pointer. Browsers then
   // report pointerover again for the replacement node even though the pointer
@@ -79,39 +89,39 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   let pendingModalFocus=false;
   let suppressScenarioFocus=false;
   const pendingVisual=new Map<string,number>();
-  const visualKey=(id:string,role:string,tabId?:string|null,partKey?:string|null)=>JSON.stringify([id,role,tabId??null,partKey??null]);
+  const visualKey=(id:string,role:string,tabId?:string|null,partKey?:string|null,surface?:string|null)=>JSON.stringify([scopedKey(id,surface),role,tabId??null,partKey??null]);
   const controlPartStates=new Map<string,number>(),numericDrafts=new Map<string,string>();
   const numericOwners=new Set<string>(),numericEditorStates=new Map<string,string>();
   const guid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  function tabParameters(previewMode:boolean):LayoutParameters {
-    const values=previewMode?Object.fromEntries(Object.entries(playback?.values??{}).filter(([,v])=>v===null||typeof v==='string'&&guid.test(v))):{};
-    return {tabSelections:JSON.stringify({...values,...Object.fromEntries(previewMode?[]:designTabs)}),tabHeaderStates:JSON.stringify(Object.fromEntries(headerStates))};
+  function tabParameters(previewMode:boolean,surface?:string|null):LayoutParameters {
+    const values=previewMode?Object.fromEntries(surfaceEntries(Object.entries(playback?.scopedValues??{}),surface).filter(([,v])=>v===null||typeof v==='string'&&guid.test(v))):{};
+    return {tabSelections:JSON.stringify({...values,...Object.fromEntries(previewMode?[]:designTabs)}),tabHeaderStates:JSON.stringify(Object.fromEntries(surfaceEntries(headerStates,surface)))};
   }
-  function numericParameters(previewMode:boolean):LayoutParameters{
+  function numericParameters(previewMode:boolean,surface?:string|null):LayoutParameters{
     if(!previewMode)return {};
     const values:Record<string,number>={};
-    for(const id of numericOwners){
+    for(const [id] of surfaceEntries(Array.from(numericOwners,id=>[id,true] as [string,boolean]),surface)){
       if(Object.keys(values).length>=128)break;
-      const raw=playback?.values[id];
+      const raw=playback?.scopedValues[scopedKey(id,surface)];
       if((typeof raw==='number'||typeof raw==='string'&&raw.trim())&&Number.isFinite(Number(raw)))values[id]=Number(raw);
     }
     const confirmed=sessionController.confirmed;
-    return {numericValues:JSON.stringify(values),...(confirmed?{previewSessionId:confirmed.sessionId,previewSessionVersion:confirmed.version}:{}),controlPartStates:JSON.stringify(Object.fromEntries(controlPartStates))};
+    return {numericValues:JSON.stringify(values),...(confirmed?{previewSessionId:confirmed.sessionId,previewSessionVersion:confirmed.version}:{}),controlPartStates:JSON.stringify(Object.fromEntries(surfaceEntries(controlPartStates,surface)))};
   }
   let splitPreviewTimer:ReturnType<typeof setTimeout>|undefined;
   let previewLayoutRequest:AbortSignal|null=null;
   let splitPreviewDirty=false;
-  const splitPrefix=(screen:string,variant:string|null)=>'split:'+screen+':'+(variant??'base')+':';
-  function splitParameters(screen:string,variant:string|null):LayoutParameters {
-    const prefix=splitPrefix(screen,variant);
-    const entries=[...Object.entries(playback?.splitRatios??{}),...inputValues].flatMap(([key,value])=>key.startsWith(prefix)&&typeof value==='number'
+  const splitPrefix=(screen:string,variant:string|null,surface?:string|null)=>'split:'+screen+':'+(variant??'base')+':'+(surface&&surface!==baseSurface?surface+':':'');
+  function splitParameters(screen:string,variant:string|null,surface?:string|null):LayoutParameters {
+    const prefix=splitPrefix(screen,variant,surface);
+    const entries=[...Object.entries(playback?.splitRatios??{}),...inputValues].flatMap(([key,value])=>key.startsWith(prefix)&&guid.test(key.slice(prefix.length))&&typeof value==='number'
       ?[[key.slice(prefix.length),value] as const]:[]);
     return entries.length?{splitRatios:JSON.stringify(Object.fromEntries(entries))}:{};
   }
-  function changePreviewSplit(screen:string,variant:string|null,id:string,ratio:number) {
-    const key=splitPrefix(screen,variant)+id;
+  function changePreviewSplit(screen:string,variant:string|null,id:string,ratio:number,surface?:string|null) {
+    const key=splitPrefix(screen,variant,surface)+id;
     if(inputValues.get(key)===ratio)return;
-    const prefix=splitPrefix(screen,variant);
+    const prefix=splitPrefix(screen,variant,surface);
     if(!inputValues.has(key)&&[...inputValues.keys()].filter(k=>k.startsWith(prefix)).length>=64)return;
     setDraft(key,ratio);
     splitPreviewDirty=true;
@@ -556,7 +566,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
 
   function displayDemo(id:string, initial:DemoValue):DemoValue {
     if(inputValues.has(id))return inputValues.get(id)??null;
-    return playback && Object.hasOwn(playback.values, id) ? playback.values[id] ?? null : initial;
+    return playback && Object.hasOwn(playback.scopedValues, id) ? playback.scopedValues[id] ?? null : initial;
   }
 
   function sizePreview() {
@@ -586,7 +596,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const theme = activeTheme;
     const presentations = previewMode ? playback?.surfaces ?? [] : [];
     const interactive = (index:number) => presentations[index]?.interactive ?? index===screens.length-1;
-    const key = JSON.stringify([screens, presentations, parameters, variantId, theme, playback?.values, tabParameters(previewMode), numericParameters(previewMode), previewMode?screens.map((screen,index)=>splitParameters(screen,index===0?variantId:null)):null]);
+    const key = JSON.stringify([screens, presentations, parameters, variantId, theme, playback?.scopedValues, presentations.map(p=>[tabParameters(previewMode,stateSurface(p.instanceId)),numericParameters(previewMode,stateSurface(p.instanceId))]), tabParameters(previewMode), numericParameters(previewMode), previewMode?screens.map((screen,index)=>splitParameters(screen,index===0?variantId:null,stateSurface(presentations[index]?.instanceId))):null]);
     if (view.key === key) return;
     cancelView(view);
     view.key = key;
@@ -606,11 +616,11 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const reads = new Map<string,Promise<DrawingModel>>();
       const models = await Promise.all(screens.map((screen, index) => {
         const variant = index === 0 ? variantId : null;
-        const ratioParameters = previewMode ? splitParameters(screen, variant) : {};
+        const ratioParameters = previewMode ? splitParameters(screen, variant,stateSurface(presentations[index]?.instanceId)) : {};
         const presentation = presentations[index];
         const query = { ...parameters, ...(presentation&&index>0?{previewWidth:presentation.bounds.width,previewHeight:presentation.bounds.height}:{}),
-          ...(presentation?.contentSource==='ControlTemplatePart'&&presentation.instanceId?{previewSurfaceId:presentation.instanceId}:{}), ...(variant ? { variantId: variant } : {}), ...ratioParameters,
-          ...tabParameters(previewMode), ...numericParameters(previewMode) };
+          ...(presentation?.instanceId?{previewSurfaceId:presentation.instanceId}:{}), ...(variant ? { variantId: variant } : {}), ...ratioParameters,
+          ...tabParameters(previewMode,stateSurface(presentation?.instanceId)), ...numericParameters(previewMode,stateSurface(presentation?.instanceId)) };
         const cacheKey = JSON.stringify([previewMode, query]);
         const key = JSON.stringify([screen, cacheKey]);
         if (!reads.has(key)) reads.set(key, readScreen(screen, query, theme, signal, cacheKey));
@@ -625,20 +635,22 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       }
       if(previewMode){
         const interactiveModels=models.filter((_,index)=>interactive(index));
-        activePreviewNodes=interactiveModels.flatMap(model=>model.orderedNodes);
+        activePreviewOccurrences=models.flatMap((model,index)=>interactive(index)?model.orderedNodes.map(node=>({node,surface:stateSurface(presentations[index]?.instanceId)})):[]);
+        activePreviewNodes=activePreviewOccurrences.map(o=>o.node);
         activeScenarioEvents=new Set(interactiveModels.flatMap(model=>model.scenarios.map(s=>s.nodeId+':'+s.event)));
       }
       if (previewMode && (controlPartStates.size || headerStates.size)) {
         const parts = new Set<string>(), headers = new Set<string>();
-        for (const active of models.filter((_,index)=>interactive(index))) for (const node of active.orderedNodes) {
+        for (const [index,active] of models.entries()) if(interactive(index)) for (const node of active.orderedNodes) {
           if (!active.boxes.has(node.id)) continue;
-          if (node.numericPart?.enabled) parts.add(node.numericPart.stateKey);
-          if (node.togglePart?.enabled) parts.add(node.togglePart.stateKey);
-          if (node.textInputPart?.enabled) parts.add(node.textInputPart.stateKey);
-          if (node.rangePart?.enabled && node.rangePart.kind==='Slider') parts.add(node.rangePart.stateKey);
-          if (node.disclosurePart?.enabled) parts.add(node.disclosurePart.stateKey);
-          if (node.kind === 'Button' && node.buttonState !== undefined && !(node.buttonState & 16)) parts.add(node.id);
-          if (node.tabHeader?.enabled) headers.add(node.id);
+          const scope=(id:string)=>scopedKey(id,stateSurface(presentations[index]?.instanceId));
+          if (node.numericPart?.enabled) parts.add(scope(node.numericPart.stateKey));
+          if (node.togglePart?.enabled) parts.add(scope(node.togglePart.stateKey));
+          if (node.textInputPart?.enabled) parts.add(scope(node.textInputPart.stateKey));
+          if (node.rangePart?.enabled && node.rangePart.kind==='Slider') parts.add(scope(node.rangePart.stateKey));
+          if (node.disclosurePart?.enabled) parts.add(scope(node.disclosurePart.stateKey));
+          if (node.kind === 'Button' && node.buttonState !== undefined && !(node.buttonState & 16)) parts.add(scope(node.id));
+          if (node.tabHeader?.enabled) headers.add(scope(node.id));
         }
         for (const id of controlPartStates.keys()) if (!parts.has(id)) controlPartStates.delete(id);
         for (const id of headerStates.keys()) if (!headers.has(id)) headerStates.delete(id);
@@ -648,13 +660,15 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       for (const [index, model] of models.entries()) {
         const acceptsInteraction=()=>acceptsSurfaceInteraction(index);
         const presentation=presentations[index];
+        const surface=stateSurface(presentation?.instanceId);
+        const scope=(id:string)=>scopedKey(id,surface);
         const { screen, boxes } = model;
         for (const item of model.diagnostics) {
           const name = model.nodes.get(item.objectId)?.name || item.objectId;
           diagnostics.add(`${name} · ${item.property}: ${item.message} (${item.code})`);
         }
         if (!boxes.has(screen)) continue;
-        if(previewMode)for(const n of model.orderedNodes)if(n.numericPart){numericOwners.add(n.numericPart.controlId);if(n.numericPart.role==='ValueEditor')numericEditorStates.set(n.numericPart.controlId,n.numericPart.stateKey);}
+        if(previewMode)for(const n of model.orderedNodes)if(n.numericPart){numericOwners.add(scope(n.numericPart.controlId));if(n.numericPart.role==='ValueEditor')numericEditorStates.set(scope(n.numericPart.controlId),scope(n.numericPart.stateKey));}
         const renderModel = previewMode ? model : projected(model);
         const canReuseDrawing = !previewMode && !view.host.hasChildNodes() && renderModel === model &&
           numericDrafts.size === 0 && model.nodes.size <= 1000;
@@ -664,8 +678,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
             if(acceptsInteraction()) trigger(id,event,role,value,presentation?.instanceId??emptyOverlayTarget,partKey);
           },
           triggerNumeric:(id,event,role,value)=>{if(acceptsInteraction())trigger(id,event,role,value,presentation?.instanceId??emptyOverlayTarget);},
-          getDemo: previewMode ? displayDemo : undefined,
-          setDemo: (id, value) => { if (acceptsInteraction()) setDraft(id, value); },
+          getDemo: previewMode ? (id,initial)=>displayDemo(scope(id),initial) : undefined,
+          setDemo: (id, value) => { if (acceptsInteraction()) setDraft(scope(id), value); },
           getEditorDemo:(id,fallback,password)=>{
             if(password){
               // Authored values are document data. Deliver them only to the native
@@ -674,27 +688,27 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
               const author=source?.properties.value;
               const initial=author?.type==='string'&&author.value.length===fallback.length?author.value:fallback;
               if(!previewMode)return initial;
-              const draft=inputValues.get(id);
+              const draft=inputValues.get(scope(id));
               if(typeof draft==='string')return draft;
-              return localPasswordValues.get(id)??(playback&&Object.hasOwn(playback.values,id)?fallback:initial);
+              return localPasswordValues.get(scope(id))??(playback&&Object.hasOwn(playback.scopedValues,scope(id))?fallback:initial);
             }
             if(!previewMode)return fallback;
             if(playback?.redactedValueIds.includes(id))return fallback;
-            return String(displayDemo(id,fallback)??'');
+            return String(displayDemo(scope(id),fallback)??'');
           },
-          getNumericDraft:id=>numericDrafts.get(id),
-          setNumericDraft:(id,value)=>{if(!acceptsInteraction())return;if(value===undefined){numericDrafts.delete(id);const key=numericEditorStates.get(id);if(key){const flags=(controlPartStates.get(key)??0)&~32;if(flags)controlPartStates.set(key,flags);else controlPartStates.delete(key);}}else numericDrafts.set(id,value);},
-          setNumericValue:(id,value)=>{if(!acceptsInteraction())return;numericOwners.add(id);setDraft(id,value);},
-          setControlPartState:(id,state)=>{if(!acceptsInteraction()||!previewMode||!id||(controlPartStates.get(id)??0)===state)return;
-            const previous=controlPartStates.get(id)??0;
-            if(state===0)controlPartStates.delete(id);else if(controlPartStates.size<128||controlPartStates.has(id))controlPartStates.set(id,state);else return;
+          getNumericDraft:id=>numericDrafts.get(scope(id)),
+          setNumericDraft:(id,value)=>{if(!acceptsInteraction())return;if(value===undefined){numericDrafts.delete(scope(id));const key=numericEditorStates.get(scope(id));if(key){const flags=(controlPartStates.get(key)??0)&~32;if(flags)controlPartStates.set(key,flags);else controlPartStates.delete(key);}}else numericDrafts.set(scope(id),value);},
+          setNumericValue:(id,value)=>{if(!acceptsInteraction())return;numericOwners.add(scope(id));setDraft(scope(id),value);},
+          setControlPartState:(id,state)=>{if(!acceptsInteraction()||!previewMode||!id||(controlPartStates.get(scope(id))??0)===state)return;
+            const previous=controlPartStates.get(scope(id))??0;
+            if(state===0)controlPartStates.delete(scope(id));else if(controlPartStates.size<128||controlPartStates.has(scope(id)))controlPartStates.set(scope(id),state);else return;
             const part=model.orderedNodes.find(n=>n.numericPart?.stateKey===id)?.numericPart;
             const toggle=model.orderedNodes.find(n=>n.togglePart?.stateKey===id)?.togglePart;
             const editor=model.orderedNodes.find(n=>n.textInputPart?.stateKey===id)?.textInputPart;
             const range=model.orderedNodes.find(n=>n.rangePart?.stateKey===id)?.rangePart;
             const disclosure=model.orderedNodes.find(n=>n.disclosurePart?.stateKey===id)?.disclosurePart;
             if((previous&7)!==(state&7))setVisualState(part?.controlId??toggle?.controlId??editor?.controlId??range?.controlId??disclosure?.controlId??id,
-              part?.role??editor?.role??disclosure?.role??(range?'SliderSurface':'ClickSurface'),state,undefined,disclosure?.key??undefined);
+              part?.role??editor?.role??disclosure?.role??(range?'SliderSurface':'ClickSurface'),state,undefined,disclosure?.key??undefined,presentation?.instanceId);
             renderActive();},
           setTab:(id,tab)=>{
             if(!acceptsInteraction())return;
@@ -708,12 +722,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
             if(values.get(id)===tab||values.size>=64&&!values.has(id))return;
             values.set(id,tab);renderActive();
           },
-          setTabState:(id,state)=>{if(!acceptsInteraction()||!previewMode||!id||(headerStates.get(id)??0)===state)return;if(state===0)headerStates.delete(id);else if(headerStates.size<128||headerStates.has(id))headerStates.set(id,state);else return;
+          setTabState:(id,state)=>{if(!acceptsInteraction()||!previewMode||!id||(headerStates.get(scope(id))??0)===state)return;if(state===0)headerStates.delete(scope(id));else if(headerStates.size<128||headerStates.has(scope(id)))headerStates.set(scope(id),state);else return;
             const header=model.nodes.get(id)?.tabHeader;
-            if(header)setVisualState(header.controlId,'Header',state,header.tabId);
+            if(header)setVisualState(header.controlId,'Header',state,header.tabId,undefined,presentation?.instanceId);
             renderActive();},
-          setSplit: previewMode?(id,ratio)=>{if(acceptsInteraction())changePreviewSplit(screen,index===0?variantId:null,id,ratio);}:undefined,
-          commitSplit:previewMode?(id,ratio)=>{if(acceptsInteraction())void executePreview(0,{nodeId:id,event:'Split',value:String(ratio),targetSurfaceId:presentation?.instanceId??emptyOverlayTarget,hasValue:true},splitPrefix(screen,index===0?variantId:null)+id);}:undefined,
+          setSplit: previewMode?(id,ratio)=>{if(acceptsInteraction())changePreviewSplit(screen,index===0?variantId:null,id,ratio,surface);}:undefined,
+          commitSplit:previewMode?(id,ratio)=>{if(acceptsInteraction())void executePreview(0,{nodeId:id,event:'Split',value:String(ratio),targetSurfaceId:presentation?.instanceId??emptyOverlayTarget,hasValue:true},splitPrefix(screen,index===0?variantId:null,surface)+id);}:undefined,
           report: (node, property, message) => renderDiagnostics.push(`${node.name || node.id} · ${property}: ${message}`)
         };
         const cached = canReuseDrawing ? designDrawings.get(model) : undefined;
@@ -834,9 +848,43 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     inputValues.clear();localPasswordValues.clear();draftEpochs.clear();pendingVisual.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();activeScenarioHovers.clear();
   }
 
+  let inspectionOpen=false,inspectionSurface=baseSurface,inspectionOffset=0,inspectionAbort:AbortController|null=null;
+  function refreshBehaviorInspection(result:ConfirmedPreviewSession|null=sessionController.confirmed){
+    inspectionAbort?.abort();inspectionAbort=null;
+    if(!inspectionOpen||!result||!context||!isPreview)return;
+    const surfaces=(playback?.surfaces??[]).filter(s=>s.contentSource==='Screen').map((s,i)=>({
+      id:s.instanceId??baseSurface,name:i===0?'Base screen':'Overlay '+i
+    }));
+    if(!surfaces.some(s=>s.id===inspectionSurface)){inspectionSurface=baseSurface;inspectionOffset=0;}
+    const abort=inspectionAbort=new AbortController();
+    const version=result.version,requestedSurface=inspectionSurface;
+    const query=new URLSearchParams({version:String(version),surfaceId:requestedSurface,offset:String(inspectionOffset),limit:'32'});
+    chrome.patch({inspectionSurfaces:surfaces,inspectionSurface:requestedSurface,inspectionLoading:true,inspectionError:undefined});
+    void request('/api/v1/documents/'+context.documentId+'/preview/sessions/'+result.sessionId+'/behavior?'+query,{},abort.signal).then(raw=>{
+      if(abort.signal.aborted||!sessionController.isCurrent(result)||!inspectionOpen)return;
+      const data=requiredRecord(raw);
+      if(Number(data.version)!==version||text(data.surfaceId)!==requestedSurface)throw Error('Stale behavior inspection');
+      const items=array(data.items,item=>{const row=requiredRecord(item),value=requiredRecord(row.value);return{
+        nodeId:text(row.nodeId),name:text(row.name),property:text(row.property),
+        value:value.value==null?'null':String(value.value)
+      };});
+      const lastActions=array(data.lastActions,raw=>{const action=requiredRecord(raw);return text(action.type)+(action.branch?' · '+text(action.branch):'');});
+      chrome.patch({inspection:{version,surfaceId:requestedSurface,items,total:Number(data.total),offset:Number(data.offset),limit:Number(data.limit),lastActions},inspectionLoading:false});
+    }).catch(error=>{if(!abort.signal.aborted&&sessionController.isCurrent(result)&&inspectionOpen)
+      chrome.patch({inspectionLoading:false,inspectionError:errorMessage(error)});});
+  }
+  function inspectPreview(open:boolean,surface?:string,offset?:number){
+    inspectionOpen=open;
+    if(surface!==undefined&&surface!==inspectionSurface){inspectionSurface=surface;inspectionOffset=0;}
+    if(offset!==undefined)inspectionOffset=Math.max(0,offset);
+    if(!open){inspectionAbort?.abort();inspectionAbort=null;chrome.patch({inspectionLoading:false});return;}
+    refreshBehaviorInspection();
+  }
+
   function applyPlayback(result:ConfirmedPreviewSession, interaction?:ControlInteraction, submittedEpoch?:number) {
     if(!isPreview||!context||!sessionController.isCurrent(result))return;
     const nextPlayback=playbackValue(result.preview.session,result.preview.overlaySurfaces);
+    const submittedKey=interaction?interactionKey(interaction):undefined;
     const previousSelection=playback?.selection;
     const previousModal=playback?.surfaces.filter(s=>s.modal).at(-1)?.instanceId;
     const nextModal=nextPlayback.surfaces.filter(s=>s.modal).at(-1)?.instanceId;
@@ -852,28 +900,43 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
        JSON.stringify(playback?.overlayInstances.map(o=>o.id)??playback?.overlays??[])!==JSON.stringify(nextPlayback.overlayInstances.length?nextPlayback.overlayInstances.map(o=>o.id):nextPlayback.overlays)){
       headerStates.clear();controlPartStates.clear();
     }
-    for(const id of localPasswordValues.keys())if(nextPlayback.values[id]!==playback?.values[id])localPasswordValues.delete(id);
-    if(interaction?.hasValue&&interaction.value!=null&&nextPlayback.redactedValueIds.includes(interaction.nodeId)&&nextPlayback.values[interaction.nodeId]==='•'.repeat(interaction.value.length))
-      localPasswordValues.set(interaction.nodeId,interaction.value);
-    const ids=new Set([...Object.keys(playback?.values??{}),...Object.keys(nextPlayback.values)]);
+    for(const id of localPasswordValues.keys())if(nextPlayback.scopedValues[id]!==playback?.scopedValues[id])localPasswordValues.delete(id);
+    if(interaction?.hasValue&&interaction.value!=null&&submittedKey&&nextPlayback.redactedValueIds.includes(interaction.nodeId)&&nextPlayback.scopedValues[submittedKey]==='•'.repeat(interaction.value.length))
+      localPasswordValues.set(submittedKey,interaction.value);
+    const ids=new Set([...Object.keys(playback?.scopedValues??{}),...Object.keys(nextPlayback.scopedValues)]);
     for(const id of ids){
-      if(playback?.values[id]!==nextPlayback.values[id]&&(id!==interaction?.nodeId||draftEpochs.get(id)===submittedEpoch)){
+      if(playback?.scopedValues[id]!==nextPlayback.scopedValues[id]&&(id!==submittedKey||draftEpochs.get(id)===submittedEpoch)){
         inputValues.delete(id);draftEpochs.delete(id);numericDrafts.delete(id);
       }
     }
-    if(interaction&&draftEpochs.get(interaction.nodeId)===submittedEpoch){
-      inputValues.delete(interaction.nodeId);draftEpochs.delete(interaction.nodeId);
-      if(interaction.event==='Change'||interaction.event==='Submit')numericDrafts.delete(interaction.nodeId);
+    if(interaction&&submittedKey&&draftEpochs.get(submittedKey)===submittedEpoch){
+      inputValues.delete(submittedKey);draftEpochs.delete(submittedKey);
+      if(interaction.event==='Change'||interaction.event==='Submit')numericDrafts.delete(submittedKey);
+    }
+    for(const overlay of removed){
+      for(const map of [inputValues,localPasswordValues,draftEpochs,numericDrafts,numericEditorStates,controlPartStates,headerStates])
+        for(const id of map.keys())if(id.startsWith(overlay.id+'|')||id.startsWith('split:')&&id.includes(':'+overlay.id+':'))map.delete(id);
+      for(const id of numericOwners)if(id.startsWith(overlay.id+'|'))numericOwners.delete(id);
     }
     playback=nextPlayback;
     reconcileVisualStates(result);
-    chrome.patch({canGoBack:playback.canGoBack});
+    const sessionState=requiredRecord(result.preview.session);
+    const values=requiredRecord(sessionState.variableValues??{});
+    const definitions=Array.isArray(sessionState.variableDefinitions)?sessionState.variableDefinitions:[];
+    const initials=requiredRecord(sessionState.initialVariables??{});
+    const format=(value:unknown)=>{const v=requiredRecord(value??{});return v.boolean!=null?String(v.boolean):v.string!=null?JSON.stringify(v.string):v.number!=null?String(v.number):'null';};
+    const names=new Map(definitions.map(raw=>{const v=requiredRecord(raw);return [text(v.id),text(v.name)];}));
+    chrome.patch({canGoBack:playback.canGoBack,behavior:Object.entries(values).map(([id,value])=>({
+      id,name:names.get(id)??id,initial:format(initials[id]),current:format(value),changed:format(initials[id])!==format(value)})),
+      ...(interaction?{lastAction:interaction.event,behaviorError:undefined}: {})});
+    if(inspectionOpen&&!sessionController.pending)refreshBehaviorInspection(result);
     renderActive();
   }
 
   function previewError(error:unknown) {
     if(!isPreview||aborted(error))return;
     if(error instanceof ApiError&&error.status===403){closeInaccessibleDocument(403);return;}
+    chrome.patch({behaviorError:errorMessage(error)});
     preview.feedback.patch({status:`Не удалось выполнить взаимодействие Preview. ${errorMessage(error)}`});
   }
 
@@ -915,48 +978,48 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     renderActive();
   }
 
-  async function executePreview(operation:PreviewOperation,interaction?:ControlInteraction,draftKey=interaction?.nodeId,presentation?:Schema['PreviewPresentation']) {
+  async function executePreview(operation:PreviewOperation,interaction?:ControlInteraction,draftKey=interaction?interactionKey(interaction):undefined,presentation?:Schema['PreviewPresentation']) {
     const submittedEpoch=draftKey?draftEpochs.get(draftKey):undefined;
     try {
       const result=await sessionController.execute(operation,interaction?[interaction]:undefined,presentation);
       if(!sessionController.isCurrent(result))return;
       if(operation!==0&&operation!==4){clearPreviewDrafts();initializeScrollContainers(preview.host,true);}
-      if(draftKey&&draftKey!==interaction?.nodeId&&draftEpochs.get(draftKey)===submittedEpoch){inputValues.delete(draftKey);draftEpochs.delete(draftKey);}
+      if(draftKey&&draftKey!==(interaction?interactionKey(interaction):undefined)&&draftEpochs.get(draftKey)===submittedEpoch){inputValues.delete(draftKey);draftEpochs.delete(draftKey);}
       applyPlayback(result,interaction?.event==='SetState'?undefined:interaction,submittedEpoch);
     } catch(error) {
       if(aborted(error))return;
-      if(draftKey&&draftKey!==interaction?.nodeId&&draftEpochs.get(draftKey)===submittedEpoch){inputValues.delete(draftKey);draftEpochs.delete(draftKey);}
+      if(draftKey&&draftKey!==(interaction?interactionKey(interaction):undefined)&&draftEpochs.get(draftKey)===submittedEpoch){inputValues.delete(draftKey);draftEpochs.delete(draftKey);}
       if(sessionController.confirmed)applyPlayback(sessionController.confirmed,interaction?.event==='SetState'?undefined:interaction,submittedEpoch);
-      if(interaction&&interaction.event!=='SetState'&&draftEpochs.get(interaction.nodeId)===submittedEpoch){
-        inputValues.delete(interaction.nodeId);draftEpochs.delete(interaction.nodeId);numericDrafts.delete(interaction.nodeId);
+      if(interaction&&interaction.event!=='SetState'&&draftEpochs.get(interactionKey(interaction))===submittedEpoch){
+        const key=interactionKey(interaction);inputValues.delete(key);draftEpochs.delete(key);numericDrafts.delete(key);
       }
       preview.key=null;renderActive();previewError(error);
     }
   }
 
   function reconcileVisualStates(result:ConfirmedPreviewSession) {
-    const confirmed=new Map(result.partStates.map(p=>[visualKey(p.nodeId,p.role??'ClickSurface',p.tabId,p.partKey),
+    const confirmed=new Map(result.partStates.map(p=>[visualKey(p.nodeId,p.role??'ClickSurface',p.tabId,p.partKey,p.surfaceId),
       (p.state.includes('Hover')?1:0)|(p.state.includes('Pressed')?2:0)|(p.state.includes('Focused')?4:0)]));
-    for(const node of activePreviewNodes) {
+    for(const {node,surface} of activePreviewOccurrences) {
       const part=node.numericPart,header=node.tabHeader,toggle=node.togglePart,editor=node.textInputPart,range=node.rangePart?.kind==='Slider'?node.rangePart:undefined,
         disclosure=node.disclosurePart;
       if(!part&&!header&&!toggle&&!editor&&!range&&!disclosure&&node.kind!=='Button')continue;
       const owner=part?.controlId??header?.controlId??toggle?.controlId??editor?.controlId??range?.controlId??disclosure?.controlId??node.id;
-      const key=visualKey(owner,part?.role??editor?.role??disclosure?.role??(header?'Header':range?'SliderSurface':'ClickSurface'),header?.tabId,disclosure?.key);
+      const key=visualKey(owner,part?.role??editor?.role??disclosure?.role??(header?'Header':range?'SliderSurface':'ClickSurface'),header?.tabId,disclosure?.key,surface);
       if(pendingVisual.has(key))continue;
       const target=header?headerStates:controlPartStates;
-      const id=part?.stateKey??toggle?.stateKey??editor?.stateKey??range?.stateKey??disclosure?.stateKey??node.id;
+      const id=scopedKey(part?.stateKey??toggle?.stateKey??editor?.stateKey??range?.stateKey??disclosure?.stateKey??node.id,surface);
       const flags=(confirmed.get(key)??0)|((target.get(id)??0)&32);
       if(flags)target.set(id,flags);else target.delete(id);
     }
   }
 
-  function setVisualState(nodeId:string,role:string,flags:number,tabId?:string,partKey?:string) {
+  function setVisualState(nodeId:string,role:string,flags:number,tabId?:string,partKey?:string,targetSurfaceId?:string|null) {
     const value=[...(flags&1?['Hover']:[]),...(flags&2?['Pressed']:[]),...(flags&4?['Focused']:[])].join(', ')||'Default';
-    const key=visualKey(nodeId,role,tabId,partKey);
+    const key=visualKey(nodeId,role,tabId,partKey,stateSurface(targetSurfaceId));
     const sequence=++draftEpoch;
     pendingVisual.set(key,sequence);
-    void executePreview(0,{nodeId,role,tabId,partKey,event:'SetState',value,hasValue:true}).finally(()=>{
+    void executePreview(0,{nodeId,role,tabId,partKey,targetSurfaceId:targetSurfaceId??baseSurface,event:'SetState',value,hasValue:true}).finally(()=>{
       if(pendingVisual.get(key)!==sequence)return;
       pendingVisual.delete(key);
       const confirmed=sessionController.confirmed;
@@ -967,8 +1030,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   function trigger(nodeId:string,event:number,role?:string,value?:string|number|null,surfaceId?:string|null,partKey?:string) {
     const name=({0:'Click',1:'Change',2:'ScenarioHover',3:'Leave',4:'Submit',5:'Focus',6:'ContextMenu',7:'KeyDown'} as Record<number,string>)[event];
     if(!name)return;
-    const hasValue=(event===1||event===4||event===7)&&(value!==undefined||inputValues.has(nodeId));
-    const raw=value??inputValues.get(nodeId);
+    const key=scopedKey(nodeId,stateSurface(surfaceId));
+    const hasValue=(event===1||event===4||event===7)&&(value!==undefined||inputValues.has(key));
+    const raw=value??inputValues.get(key);
     void executePreview(0,{nodeId,event:name,role,partKey,targetSurfaceId:surfaceId??emptyOverlayTarget,hasValue,...(hasValue?{value:raw==null?null:String(raw)}:{})});
   }
 
@@ -981,6 +1045,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     document.getElementById('close-preview')?.focus();
   }
   function closePreview() {
+    inspectPreview(false);(document.getElementById('preview-state-inspector') as HTMLDetailsElement|null)?.removeAttribute('open');
+    chrome.patch({inspection:undefined,behavior:[],lastAction:undefined,behaviorError:undefined});
     showMode(false);
     renderActive();
     document.getElementById('open-preview')?.focus();
@@ -1139,6 +1205,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
   function dispose() {
     cancelDesignSplit();clearSplitPreviewTimer();
+    inspectionAbort?.abort();inspectionAbort=null;
     previewLifetime++;
     previewTransition=null;
     fonts.dispose();
@@ -1154,5 +1221,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     clearResourceReads();
     screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();localPasswordValues.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
-  return { dispose, openPreview, closePreview, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { dispose, openPreview, closePreview, inspectPreview, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

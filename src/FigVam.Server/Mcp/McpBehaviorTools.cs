@@ -1,0 +1,78 @@
+using System.ComponentModel;
+using System.Text.Json;
+using System.Text.Json.Schema;
+using System.Text.Json.Serialization;
+using FigVam.Application.Documents;
+using FigVam.Domain.Documents;
+using FigVam.Domain.Preview;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace FigVam.Server.Mcp;
+
+[McpServerToolType]
+public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentStateReader reader, IDocumentAuthorization authorization, INodeProfile profile)
+{
+    private McpDocumentGrant Grant => (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
+
+    private async Task<CallToolResult> Read(long? revision, Func<DocumentState, CallToolResult> read, CancellationToken ct)
+    {
+        if (!await authorization.CanReadAsync(new(Grant.UserId), Grant.DocumentId, ct)) return McpReadTools.Result("ACCESS_DENIED", null);
+        if (revision < 0) return McpReadTools.Result("INVALID_REVISION", null);
+        var result = await reader.ReadAsync(Grant.DocumentId, revision, ct);
+        return result.State is { } state ? read(state) : McpReadTools.Result(result.Code, null);
+    }
+
+    [McpServerTool(Name = "list_variables", ReadOnly = true), Description("Page through saved prototype variable definitions.")]
+    public Task<CallToolResult> ListVariables(long? revision = null, int offset = 0, int limit = 50, CancellationToken ct = default)
+        => Read(revision, state => offset < 0 || limit is < 1 or > 100 ? McpReadTools.Result("INVALID_QUERY", null) :
+            McpReadTools.Result("OK", new BehaviorVariablesResponse(state.Revision, state.Document.PrototypeVariables.Skip(offset).Take(limit).ToArray(),
+                state.Document.PrototypeVariables.Count, offset, limit)), ct);
+
+    [McpServerTool(Name = "get_variable", ReadOnly = true), Description("Read one saved prototype variable.")]
+    public Task<CallToolResult> GetVariable(Guid variableId, long? revision = null, CancellationToken ct = default)
+        => Read(revision, state => state.Document.PrototypeVariables.FirstOrDefault(v => v.Id == variableId) is { } variable
+            ? McpReadTools.Result("OK", new { state.Revision, variable }) : McpReadTools.Result("BEHAVIOR_VARIABLE_NOT_FOUND", null), ct);
+
+    [McpServerTool(Name = "get_variable_usages", ReadOnly = true), Description("Page through property and scenario usages of a variable.")]
+    public Task<CallToolResult> GetVariableUsages(Guid variableId, long? revision = null, int offset = 0, int limit = 50, CancellationToken ct = default)
+        => Read(revision, state =>
+        {
+            if (offset < 0 || limit is < 1 or > 100) return McpReadTools.Result("INVALID_QUERY", null);
+            if (!state.Document.PrototypeVariables.Any(v => v.Id == variableId)) return McpReadTools.Result("BEHAVIOR_VARIABLE_NOT_FOUND", null);
+            var usages = DocumentBehaviorQueries.Usages(state.Document, variableId);
+            return McpReadTools.Result("OK", new BehaviorUsagesResponse(state.Revision, usages.Skip(offset).Take(limit).ToArray(), usages.Count, offset, limit));
+        }, ct);
+
+    [McpServerTool(Name = "get_property_binding", ReadOnly = true), Description("Read a node's saved prototype bindings and supported property types. includeSources pages eligible same-screen control-value sources without exposing protected values.")]
+    public Task<CallToolResult> GetPropertyBinding(Guid nodeId, long? revision = null, bool includeSources = false,
+        int sourceOffset = 0, int sourceLimit = 50, CancellationToken ct = default)
+        => Read(revision, state =>
+        {
+            if (sourceOffset < 0 || sourceLimit is < 1 or > 100) return McpReadTools.Result("INVALID_QUERY", null);
+            if (DocumentBehaviorQueries.Binding(state, nodeId, profile) is not { } binding)
+                return McpReadTools.Result("NODE_NOT_FOUND", null);
+            if (!includeSources) return McpReadTools.Result("OK", binding);
+            var sources = DocumentBehaviorQueries.ControlSources(state.Document, nodeId);
+            return McpReadTools.Result("OK", new { binding.Revision, binding.NodeId, binding.Bindings, binding.SupportedProperties,
+                controlSources = sources.Skip(sourceOffset).Take(sourceLimit).ToArray(), sourceTotal = sources.Count, sourceOffset, sourceLimit });
+        }, ct);
+
+    [McpServerTool(Name = "get_behavior_schema", ReadOnly = true), Description("Discover the typed expression AST, variable and action contracts.")]
+    public CallToolResult GetBehaviorSchema()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter(allowIntegerValues: false) } };
+        options.MakeReadOnly(populateMissingResolver: true);
+        return McpReadTools.Result("OK", new
+        {
+            expressionSchema = options.GetJsonSchemaAsNode(typeof(BehaviorExpression)),
+            variableSchema = options.GetJsonSchemaAsNode(typeof(PrototypeVariable)),
+            actionSchema = options.GetJsonSchemaAsNode(typeof(PreviewAction)),
+            limits = new { variables = PrototypeVariable.MaxVariables, bindings = DocumentBehaviorValidator.MaxBindings,
+                depth = BehaviorExpressions.MaxDepth, expressionNodes = BehaviorExpressions.MaxNodes, stringLength = PrototypeValue.MaxStringLength,
+                variableNameLength = PrototypeVariable.MaxNameLength, variableDescriptionLength = PrototypeVariable.MaxDescriptionLength, actions = PrototypeBehavior.MaxActions, actionDepth = PrototypeBehavior.MaxActionDepth },
+            propertyNames = new[] { "visible", "enabled", "text", "invalid", "value" },
+            eventValue = "Change or Submit only; protected controls cannot be read."
+        });
+    }
+}

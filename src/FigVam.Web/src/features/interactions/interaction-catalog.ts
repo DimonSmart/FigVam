@@ -1,12 +1,14 @@
 import { layerDisplayName } from '../../core/layer-caption';
 import type { LayerCaptionSource } from '../../core/layer-caption';
 import type { ApiClient } from '../../api/api-client';
+import type { Variable } from './behavior-expression-editor';
 import { requiredRecord, text } from '../../api/decode';
 
 interface Named { id: string; name?: string | null }
 interface NodeItem extends Named, LayerCaptionSource { parentId: string; kind: string; childCount?: number }
 type Labeled<T> = T & { label: string };
 export interface Catalog {
+  variables?: (Variable & {label:string})[];
   screens: Labeled<Named & { pageName: string }>[];
   datasets: Labeled<Named>[];
   colorTokens?: Labeled<Named>[];
@@ -60,9 +62,10 @@ export async function readInteractionCatalog(request: ApiClient, doc: string, re
     (await all('pages/' + encodeURIComponent(page.id) + '/screens', { fields: 'name' }, named))
       .map((screen, index) => ({ ...screen, name: screen.name?.trim() || 'Экран ' + (index + 1), pageName: page.name?.trim() || 'Страница' }))));
   const screens = disambiguate(screenGroups.flat(), s => s.pageName + ' / ' + (s.name?.trim() || 'Экран'));
-  const [datasets, colorTokens, ...details] = await Promise.all([
+  const [datasets, colorTokens, variables, ...details] = await Promise.all([
     all('datasets', {}, named),
     all('tokens', {}, value=>{const token=requiredRecord(value);return {...named(value),type:token.type};}),
+    all('behavior/variables', {}, value=>{const v=requiredRecord(value) as unknown as Variable;return {...v,label:v.name};}),
     ...screens.map(async screen => {
       const [nodes, variants] = await Promise.all([
         all('nodes', { screenId: screen.id, fields: 'kind,properties,name,parentId,childCount' }, nodeItem),
@@ -86,7 +89,7 @@ export async function readInteractionCatalog(request: ApiClient, doc: string, re
     })
   ]);
   return {
-    screens,
+    screens,variables,
     datasets: disambiguate(datasets, d => d.name?.trim() || 'Датасет'),
     colorTokens: disambiguate(colorTokens.filter(t=>t.type===0), t=>t.name?.trim()||'Токен'),
     nodes: details.flatMap(d => d.nodes.map(n => ({ ...n, screenId: d.screenId }))),
@@ -97,5 +100,5 @@ export async function readInteractionCatalog(request: ApiClient, doc: string, re
 export function interactionObjectName(catalog: Catalog | null | undefined, kind: keyof Catalog, id: string) {
   const items = catalog?.[kind] ?? [];
   return items.find(item => item.id === id)?.label ??
-    ({ screens: 'Экран недоступен', nodes: 'Элемент недоступен', variants: 'Вариант недоступен', datasets: 'Датасет недоступен', colorTokens: 'Токен недоступен' })[kind];
+    ({ screens: 'Экран недоступен', nodes: 'Элемент недоступен', variants: 'Вариант недоступен', datasets: 'Датасет недоступен', colorTokens: 'Токен недоступен', variables:'Variable unavailable' })[kind];
 }

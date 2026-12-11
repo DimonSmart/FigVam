@@ -30,7 +30,7 @@ public static class DocumentChangeImpact
     private static bool IsScreenLocalPatch(DocumentPatch patch) =>
         patch.Name is null && patch.Pages.Count == 0 && patch.Datasets.Count == 0 &&
         patch.Tokens.Count == 0 && patch.Styles.Count == 0 && patch.ComponentDefinitions.Count == 0 &&
-        patch.Scenarios.Count == 0 && patch.Assets.Count == 0 && patch.Fonts.Count == 0 &&
+        patch.Scenarios.Count == 0 && patch.PrototypeVariables.Count == 0 && patch.Assets.Count == 0 && patch.Fonts.Count == 0 &&
         patch.Screens.All(change => !change.Reorder && change.Before is { } before && change.After is { } after &&
             DocumentStructuralEquality.Equal(before with { ChildIds = after.ChildIds, Variants = after.Variants }, after));
 

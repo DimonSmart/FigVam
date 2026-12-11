@@ -7,8 +7,28 @@ namespace FigVam.Domain.Layout;
 public static class DocumentScreenLayout
 {
     public static LayoutResult Calculate(DocumentStructure document, Guid screenId, INodeProfile installedProfile,
-        ScreenDimensions? viewport = null, TokenTheme theme = TokenTheme.Light, bool projectControls = true)
+        ScreenDimensions? viewport = null, TokenTheme theme = TokenTheme.Light, bool projectControls = true,
+        bool collapseBehaviorHidden = false)
     {
+        // The runtime projection already contains evaluated properties. Exclude
+        // hidden bound subtrees from layout without changing the saved tree or
+        // the legacy design-time visibility contract.
+        if (collapseBehaviorHidden)
+        {
+            var hidden = document.Nodes.Where(n => n.PrototypeBindings.ContainsKey("visible") &&
+                n.Properties.GetValueOrDefault("visible") is NodeBooleanValue { Value: false })
+                .Select(n => n.Id).ToHashSet();
+            if (hidden.Count > 0)
+            {
+                IReadOnlyList<Guid> ChildrenWithoutHidden(IReadOnlyList<Guid> children) =>
+                    children.Any(hidden.Contains) ? children.Where(id => !hidden.Contains(id)).ToArray() : children;
+                document = document with
+                {
+                    Screens = document.Screens.Select(s => s with { ChildIds = ChildrenWithoutHidden(s.ChildIds) }).ToArray(),
+                    Nodes = document.Nodes.Select(n => n with { ChildIds = ChildrenWithoutHidden(n.ChildIds) }).ToArray()
+                };
+            }
+        }
         return CalculateCore(document, screenId, installedProfile, viewport, theme, projectTabs: projectControls);
     }
 

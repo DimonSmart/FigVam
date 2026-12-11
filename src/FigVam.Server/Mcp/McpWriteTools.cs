@@ -135,6 +135,26 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
     public async Task<CallToolResult> DeleteToken(Guid tokenId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.DeleteToken(tokenId, expectedRevision, commandId, ct));
 
+    [McpServerTool(Name = "create_variable"), Description("Create a typed prototype variable.")]
+    public async Task<CallToolResult> CreateVariable(PrototypeVariable variable, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.CreateVariable(variable, expectedRevision, commandId, ct));
+
+    [McpServerTool(Name = "update_variable"), Description("Replace a prototype variable at an expected revision.")]
+    public async Task<CallToolResult> UpdateVariable(PrototypeVariable variable, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.UpdateVariable(variable, expectedRevision, commandId, ct));
+
+    [McpServerTool(Name = "delete_variable"), Description("Delete an unused prototype variable.")]
+    public async Task<CallToolResult> DeleteVariable(Guid variableId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.DeleteVariable(variableId, expectedRevision, commandId, ct));
+
+    [McpServerTool(Name = "set_property_binding"), Description("Set a typed expression binding on a supported functional property.")]
+    public async Task<CallToolResult> SetPropertyBinding(Guid nodeId, string property, BehaviorExpression expression, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.SetPropertyBinding(nodeId, property, expression, expectedRevision, commandId, ct));
+
+    [McpServerTool(Name = "remove_property_binding"), Description("Remove a prototype property binding.")]
+    public async Task<CallToolResult> RemovePropertyBinding(Guid nodeId, string property, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.RemovePropertyBinding(nodeId, property, expectedRevision, commandId, ct));
+
     [McpServerTool(Name = "create_scenario"), Description("Create an interactive scenario with profile-supported Preview events and actions. Use get_scenario_capabilities to discover contextually valid events and actions.")]
     public async Task<CallToolResult> CreateScenario(Guid screenId, Guid nodeId, string @event, PreviewAction[] actions, long? expectedRevision = null, Guid? commandId = null, Guid? scenarioId = null, CancellationToken ct = default) =>
         Format(await Operations.CreateScenario(screenId, nodeId, @event, actions, expectedRevision, commandId, scenarioId, ct));

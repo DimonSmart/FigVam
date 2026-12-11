@@ -16,7 +16,7 @@ public static class ControlPopupLayoutCalculator
         if (surface is null || surface.OwnerNodeId is not Guid ownerId || surface.ContentRootNodeId is not Guid rootId)
             return null;
 
-        var runtime = PreviewRuntimeProjection.Create(document, profile, session, partStates);
+        var runtime = PreviewRuntimeProjection.Create(document, profile, session.ForSurface(surfaceId), partStates);
         var nodes = runtime.Nodes.ToDictionary(node => node.Id);
         if (!nodes.TryGetValue(rootId, out var popupRoot)) return null;
         if (nodes.Values.FirstOrDefault(node => node.ChildIds.Contains(rootId)) is { } parent)
@@ -42,7 +42,8 @@ public static class ControlPopupLayoutCalculator
         var syntheticScreen = new ScreenStructure(screenId, [rootId], dimensions) { Name = "Control Popup" };
         var popupDocument = document with { Screens = [syntheticScreen], Nodes = nodes.Values.ToArray() };
         var layout = DocumentScreenLayout.Calculate(popupDocument, screenId, profile, dimensions,
-            session.Selection.Theme, projectControls: false);
+            session.Selection.Theme, projectControls: false,
+            collapseBehaviorHidden: session.HasBehaviorBindings);
 
         var descendants = new List<NodeStructure>();
         var visited = new HashSet<Guid>();

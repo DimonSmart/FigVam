@@ -405,6 +405,12 @@ public sealed class SetScreenVariantPropertiesRequest
 }
 
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record CreateVariableRequest(Guid CommandId, FigVam.Domain.Preview.PrototypeVariable Variable, long ExpectedRevision);
+public sealed record UpdateVariableRequest(Guid CommandId, FigVam.Domain.Preview.PrototypeVariable Variable, long ExpectedRevision);
+public sealed record DeleteVariableRequest(Guid CommandId, Guid VariableId, long ExpectedRevision);
+public sealed record SetPropertyBindingRequest(Guid CommandId, Guid NodeId, string Property, FigVam.Domain.Preview.BehaviorExpression Expression, long ExpectedRevision);
+public sealed record RemovePropertyBindingRequest(Guid CommandId, Guid NodeId, string Property, long ExpectedRevision);
+
 public sealed class CreateScenarioRequest { public required Guid CommandId { get; init; } [Required] public required FigVam.Domain.Preview.PreviewScenario Scenario { get; init; } [Range(0, long.MaxValue)] public long? ExpectedRevision { get; init; } }
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed class UpdateScenarioRequest { public required Guid CommandId { get; init; } [Required] public required FigVam.Domain.Preview.PreviewScenario Scenario { get; init; } [Range(0, long.MaxValue)] public required long ExpectedRevision { get; init; } }

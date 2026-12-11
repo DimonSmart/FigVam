@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
+using FigVam.Domain.Preview;
 
 namespace FigVam.Infrastructure.Documents;
 
@@ -22,7 +23,8 @@ internal static class ImmutableDocumentStructure
         Nodes = FreezeNodes(document.Nodes, previous?.Nodes),
         Assets = document.Assets.ToImmutableList(),
         Fonts = Freeze(document.Fonts, previous?.Fonts, font => font with { Faces = font.Faces.ToImmutableList() }),
-        Scenarios = Freeze(document.Scenarios, previous?.Scenarios, scenario => scenario with { Actions = scenario.Actions.ToImmutableList() }),
+        Scenarios = Freeze(document.Scenarios, previous?.Scenarios, scenario => scenario with { Actions = PrototypeBehavior.FreezeActions(scenario.Actions) }),
+        PrototypeVariables = document.PrototypeVariables.ToImmutableList(),
         Datasets = document.Datasets.ToImmutableList(),
         Tokens = Freeze(document.Tokens, previous?.Tokens, token => token with { Values = token.Values.ToImmutableSortedDictionary() }),
         Styles = Freeze(document.Styles, previous?.Styles, style => style with
@@ -82,6 +84,8 @@ internal static class ImmutableDocumentStructure
     private static NodeStructure CopyNode(NodeStructure node) => node with
     {
         ChildIds = node.ChildIds.ToImmutableList(),
+        PrototypeBindings = node.PrototypeBindings.SetItems(node.PrototypeBindings.Select(binding =>
+            new KeyValuePair<string, BehaviorExpression>(binding.Key, PrototypeBehavior.FreezeExpression(binding.Value)))),
         Properties = node.Properties.SetItems(node.Properties
             .Where(item => item.Value is NodeLinearGradientValue)
             .Select(item => new KeyValuePair<string, NodePropertyValue>(item.Key, CopyProperty(item.Value)))),

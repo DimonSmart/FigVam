@@ -18,7 +18,7 @@ internal static class McpNodeSchemaDiscovery
     private const string Conventions = "Scalars: JSON string/number/boolean; enum: declared string (integer also for numericFontWeight). Color: #RRGGBB or #RRGGBBAA. References: {tokenId:UUID} for tokenType/TokenReference, {styleId:UUID} for styleType, {assetId:UUID} for Asset. detail=compact: complex formats; full: exact input schemas.";
 
     private static JsonObject Metadata(NodeKindDefinition definition, IReadOnlyList<ControlTemplateContract>? templates,
-        bool templateField = true, bool actionField = true)
+        bool templateField = true, bool actionField = true, bool behaviorField = false)
     {
         var result = new JsonObject
         {
@@ -28,6 +28,10 @@ internal static class McpNodeSchemaDiscovery
             ["previewEvents"] = JsonSerializer.SerializeToNode(definition.PreviewEvents, Options),
             ["supportsDemoValue"] = definition.SupportsDemoValue
         };
+        if (behaviorField)
+            result["behaviorBindings"] = JsonSerializer.SerializeToNode(definition.Properties
+                .Select(p => (p.Key, Type: DocumentBehaviorValidator.PropertyType(definition.Kind, p.Key, p.Value)))
+                .Where(p => p.Type is not null).ToDictionary(p => p.Key, p => p.Type!.Value), Options);
         var template = templates?.FirstOrDefault(c => c.ControlKind == definition.Kind);
         if (template is null) return result;
         if (templateField)
@@ -84,7 +88,7 @@ internal static class McpNodeSchemaDiscovery
         bool Include(string field) => fields is null || fields.Contains(field, StringComparer.Ordinal);
         bool Selected(string name) => propertyNames is null || propertyNames.Contains(name, StringComparer.Ordinal);
 
-        var nodes = definitions.Select(d => Metadata(d, templates, Include("controlTemplate"), Include("functionalActions"))).ToArray();
+        var nodes = definitions.Select(d => Metadata(d, templates, Include("controlTemplate"), Include("functionalActions"), fields?.Contains("behaviorBindings", StringComparer.Ordinal) == true)).ToArray();
         var result = batch ? new JsonObject { ["nodes"] = new JsonArray(nodes) } : nodes[0];
         result["detail"] = detail;
         if (!Include("properties")) return result;

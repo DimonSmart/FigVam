@@ -119,10 +119,16 @@ public class OverlayPlacementTests
             session = session.Trigger(node, PreviewEvent.Click);
         Assert.Equal(PreviewSession.MaxOpenOverlays, session.Overlays.Count);
         var before = session.Overlays;
-        var values = session.Values;
-        Assert.Throws<InvalidOperationException>(() => session.Trigger(node, PreviewEvent.Hover));
+        var instances = session.OverlayInstances.ToArray();
+        var values = instances.Select(instance => session.ForSurface(instance.Id).Values.ToArray()).ToArray();
+        Assert.Equal("pending", session.ForSurface(instances[^2].Id).Values[node]);
+        Assert.Empty(session.ForSurface(instances[^1].Id).Values);
+        var rejected = Assert.Throws<InvalidOperationException>(() =>
+            session.Trigger(node, PreviewEvent.Hover, sourceSurfaceId: instances[^1].Id));
+        Assert.Contains("overlay limit", rejected.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(before, session.Overlays);
-        Assert.Equal(values[node], session.Values[node]);
+        for (var i = 0; i < instances.Length; i++)
+            Assert.Equal(values[i], session.ForSurface(instances[i].Id).Values.ToArray());
         Assert.Empty(session.Reset().Overlays);
     }
 }

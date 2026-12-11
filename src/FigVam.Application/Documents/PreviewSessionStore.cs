@@ -19,7 +19,11 @@ public sealed record PreviewPresentation(FigVam.Domain.Tokens.TokenTheme Theme, 
 
 public sealed record PreviewInteractionStep(Guid NodeId, string Event, string? Role, Guid? TabId,
     Guid ScreenIdBefore, Guid ScreenIdAfter, IReadOnlyList<PreviewScenario> Scenarios,
-    string? Code = null, string? Message = null);
+    string? Code = null, string? Message = null)
+{
+    public IReadOnlyList<PreviewBehaviorActionTrace> BehaviorTrace { get; init; } = [];
+    public IReadOnlyList<Guid> ChangedVariableIds { get; init; } = [];
+}
 
 public sealed record PreviewSessionStoreResult(string Code, PreviewSessionSnapshot? State = null,
     IReadOnlyList<PreviewInteractionStep>? Steps = null);
@@ -67,7 +71,7 @@ public sealed class PreviewSessionStore : IDisposable
         if (selection is null) return new("INVALID_PREVIEW_REQUEST");
         var created = await factory.CreateAsync(documentId, revision, selection, owner.Actor, ct);
         if (created.Preview is not { } preview) return new(created.Code);
-        if (preview.Data.DocumentBytes > MaxDocumentBytes) return new("PREVIEW_SESSION_MEMORY_LIMIT");
+        if (preview.Data.DocumentBytes > MaxDocumentBytes || ValueBytes(preview.Session) > MaxValueBytes) return new("PREVIEW_SESSION_MEMORY_LIMIT");
         if (!await authorization.CanReadAsync(owner.Actor, documentId, ct)) return new("FORBIDDEN");
         ct.ThrowIfCancellationRequested();
         lock (sync)
@@ -143,7 +147,8 @@ public sealed class PreviewSessionStore : IDisposable
                 foreach (var interaction in command.Interactions!)
                 {
                     ct.ThrowIfCancellationRequested();
-                    var before = preview.Session.Selection.ScreenId;
+                    var beforeSession = preview.Session;
+                    var before = beforeSession.Selection.ScreenId;
                     try
                     {
                         var next = ControlInteractionEngine.Execute(preview, interaction, partStates);
@@ -152,14 +157,21 @@ public sealed class PreviewSessionStore : IDisposable
                         preview = preview with { Session = next.Session };
                         partStates = next.PartStates;
                         steps.Add(new(interaction.NodeId, interaction.Event, next.Role, next.TabId, before,
-                            preview.Session.Selection.ScreenId, next.Scenarios));
+                            preview.Session.Selection.ScreenId, next.Scenarios)
+                        {
+                            BehaviorTrace = next.Scenarios.Count > 0 && !ReferenceEquals(beforeSession.ActionTrace, next.Session.ActionTrace)
+                                ? next.Session.ActionTrace : [],
+                            ChangedVariableIds = next.Session.VariableValues.Where(p => !beforeSession.VariableValues.TryGetValue(p.Key, out var value) || value != p.Value)
+                                .Select(p => p.Key).ToArray()
+                        });
                     }
                     catch (InvalidOperationException error)
                     {
                         var specific = error as PreviewInteractionException;
+                        var behavior = error as BehaviorEvaluationException;
                         steps.Add(new(interaction.NodeId, interaction.Event, interaction.Role, interaction.TabId,
-                            before, before, [], specific?.Code ?? "INVALID_PREVIEW_EVENT",
-                            specific?.Message ?? "Event is outside the active screen or its scenario cannot execute."));
+                            before, before, [], specific?.Code ?? behavior?.Code ?? "INVALID_PREVIEW_EVENT",
+                            specific?.Message ?? behavior?.Message ?? "Event is outside the active screen or its scenario cannot execute."));
                         break;
                     }
                 }
@@ -214,7 +226,14 @@ public sealed class PreviewSessionStore : IDisposable
         if (replacement.Preview is not { } preview) return new(replacement.Code);
         if (preview.DocumentId != previous.DocumentId || preview.Revision != revision) return new("PREVIEW_REVISION_CONFLICT");
         if (preview.Data.DocumentBytes > MaxDocumentBytes) return new("PREVIEW_SESSION_MEMORY_LIMIT");
-        return new("OK", preview with { Session = previous.Session.WithRevisionDefinition(preview.Session) });
+        // A variable definition is document-global. Do not retain snapshots with
+        // stale IDs, types, nullability or initial values after an authoring edit.
+        if (!previous.Session.VariableDefinitions.SequenceEqual(preview.Session.VariableDefinitions))
+            return new("PREVIEW_REVISION_CONFLICT");
+        var retained = previous.Session.WithRevisionDefinition(preview.Session);
+        try { retained = preview.Data.NormalizeSurfaces(retained); }
+        catch (InvalidOperationException) { return new("PREVIEW_REVISION_CONFLICT"); }
+        return new("OK", preview with { Session = retained });
     }
 
     private static bool IsIndependent(CommittedDocumentEvent change, IReadOnlySet<Guid> screens) => change.Payload switch
@@ -271,9 +290,7 @@ public sealed class PreviewSessionStore : IDisposable
         (first.Interactions ?? []).SequenceEqual(second.Interactions ?? []);
 
     private static long ValueBytes(PreviewSession session) =>
-        session.Values.Sum(pair => 64L + 2L * (pair.Value?.Length ?? 0)) +
-        session.DisclosureStates.Sum(pair => 96L + 2L * ((pair.Value.Query?.Length ?? 0) +
-            (pair.Value.ActiveKey?.Length ?? 0) + (pair.Value.DraftValue?.Length ?? 0))) +
+        session.RuntimeControlStateBytes() +
         session.OverlayInstances.Where(instance => instance.ControlPopup is not null)
             .SelectMany(instance => instance.ControlPopup!.DynamicParts)
             .Sum(part => 96L + 2L * (part.Key.Length + part.Value.Length + part.Label.Length)) +

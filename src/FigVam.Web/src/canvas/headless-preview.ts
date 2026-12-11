@@ -24,9 +24,10 @@ try {
   phase = 'DOM';
   for (const [index, surface] of surfaces.entries()) {
     const model = readRenderModel({ ...surface, assets: snapshot.assets, tokens: snapshot.tokens, kinds: snapshot.kinds });
+    const surfaceValues = surface.values == null ? values : requiredRecord(surface.values);
     const drawing = renderScreen({ ...model, fontFamilies }, {
       preview: true, report() {},
-      getDemo: (id, fallback) => Object.hasOwn(values, id) ? (values[id] == null ? null : text(values[id])) : fallback
+      getDemo: (id, fallback) => Object.hasOwn(surfaceValues, id) ? (surfaceValues[id] == null ? null : text(surfaceValues[id])) : fallback
     });
     const presentation = surface.surfaceLayout == null ? undefined : readSurfacePresentation(surface.surfaceLayout);
     host.append(previewSurface(model, drawing.root, presentation?.interactive ?? index === surfaces.length - 1, presentation));

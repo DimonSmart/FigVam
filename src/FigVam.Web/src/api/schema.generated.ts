@@ -1167,6 +1167,184 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/behavior/bindings/{nodeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    revision?: number | string;
+                };
+                header?: never;
+                path: {
+                    documentId: string;
+                    nodeId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BehaviorBindingResponse"];
+                        "text/json": components["schemas"]["BehaviorBindingResponse"];
+                        "text/plain": components["schemas"]["BehaviorBindingResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/behavior/validate-scenario": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Validate a complete scenario draft including nested branches at a pinned document revision */
+        post: {
+            parameters: {
+                query?: {
+                    revision?: number | string;
+                };
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["PreviewScenario"];
+                    "application/json": components["schemas"]["PreviewScenario"];
+                    "text/json": components["schemas"]["PreviewScenario"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BehaviorScenarioValidationResponse"];
+                        "text/json": components["schemas"]["BehaviorScenarioValidationResponse"];
+                        "text/plain": components["schemas"]["BehaviorScenarioValidationResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/behavior/variables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number | string;
+                    offset?: number | string;
+                    revision?: number | string;
+                    variableId?: string;
+                };
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BehaviorVariablesResponse"];
+                        "text/json": components["schemas"]["BehaviorVariablesResponse"];
+                        "text/plain": components["schemas"]["BehaviorVariablesResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/behavior/variables/{variableId}/usages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number | string;
+                    offset?: number | string;
+                    revision?: number | string;
+                };
+                header?: never;
+                path: {
+                    documentId: string;
+                    variableId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BehaviorUsagesResponse"];
+                        "text/json": components["schemas"]["BehaviorUsagesResponse"];
+                        "text/plain": components["schemas"]["BehaviorUsagesResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/children/{parentId}": {
         parameters: {
             query?: never;
@@ -2914,6 +3092,130 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/commands/create-variable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["CreateVariableRequest"];
+                    "application/json": components["schemas"]["CreateVariableRequest"];
+                    "text/json": components["schemas"]["CreateVariableRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CommandResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Payload Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/commands/delete-component-definition": {
         parameters: {
             query?: never;
@@ -3947,6 +4249,130 @@ export interface paths {
                     "application/*+json": components["schemas"]["DeleteTokenRequest"];
                     "application/json": components["schemas"]["DeleteTokenRequest"];
                     "text/json": components["schemas"]["DeleteTokenRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CommandResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Payload Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/commands/delete-variable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["DeleteVariableRequest"];
+                    "application/json": components["schemas"]["DeleteVariableRequest"];
+                    "text/json": components["schemas"]["DeleteVariableRequest"];
                 };
             };
             responses: {
@@ -5447,6 +5873,130 @@ export interface paths {
                     "application/*+json": components["schemas"]["RemoveNodePropertiesRequest"];
                     "application/json": components["schemas"]["RemoveNodePropertiesRequest"];
                     "text/json": components["schemas"]["RemoveNodePropertiesRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CommandResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Payload Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/commands/remove-property-binding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["RemovePropertyBindingRequest"];
+                    "application/json": components["schemas"]["RemovePropertyBindingRequest"];
+                    "text/json": components["schemas"]["RemovePropertyBindingRequest"];
                 };
             };
             responses: {
@@ -8200,6 +8750,130 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/commands/set-property-binding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SetPropertyBindingRequest"];
+                    "application/json": components["schemas"]["SetPropertyBindingRequest"];
+                    "text/json": components["schemas"]["SetPropertyBindingRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CommandResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Payload Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/commands/set-screen-variant-override": {
         parameters: {
             query?: never;
@@ -8849,6 +9523,130 @@ export interface paths {
                     "application/*+json": components["schemas"]["UpdateScenarioRequest"];
                     "application/json": components["schemas"]["UpdateScenarioRequest"];
                     "text/json": components["schemas"]["UpdateScenarioRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CommandResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Payload Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/commands/update-variable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["UpdateVariableRequest"];
+                    "application/json": components["schemas"]["UpdateVariableRequest"];
+                    "text/json": components["schemas"]["UpdateVariableRequest"];
                 };
             };
             responses: {
@@ -11501,6 +12299,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/preview/sessions/{sessionId}/behavior": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect a bounded page of effective prototype bindings and the last action trace */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number | string;
+                    offset?: number | string;
+                    surfaceId?: string;
+                    version?: number | string;
+                };
+                header?: never;
+                path: {
+                    documentId: string;
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PreviewBehaviorInspection"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/preview/sessions/{sessionId}/interact": {
         parameters: {
             query?: never;
@@ -13624,6 +14511,105 @@ export interface components {
             title: string;
             type: string;
         };
+        BehaviorBinaryOperation: number;
+        BehaviorBindingResponse: {
+            bindings: {
+                [key: string]: components["schemas"]["BehaviorExpression"];
+            };
+            /** Format: uuid */
+            nodeId: string;
+            /** Format: int64 */
+            revision: number | string;
+            supportedProperties: {
+                [key: string]: components["schemas"]["PrototypeValueType"];
+            };
+        };
+        BehaviorExpression: components["schemas"]["BehaviorExpressionBehaviorLiteral"] | components["schemas"]["BehaviorExpressionBehaviorVariableReference"] | components["schemas"]["BehaviorExpressionBehaviorControlReference"] | components["schemas"]["BehaviorExpressionBehaviorEventReference"] | components["schemas"]["BehaviorExpressionBehaviorDatasetReference"] | components["schemas"]["BehaviorExpressionBehaviorUnary"] | components["schemas"]["BehaviorExpressionBehaviorBinary"] | components["schemas"]["BehaviorExpressionBehaviorIf"];
+        BehaviorExpressionBehaviorBinary: {
+            left: components["schemas"]["BehaviorExpression"];
+            operation: components["schemas"]["BehaviorBinaryOperation"];
+            right: components["schemas"]["BehaviorExpression"];
+            /** @enum {string} */
+            type?: "binary";
+        };
+        BehaviorExpressionBehaviorControlReference: {
+            /** Format: uuid */
+            nodeId: string;
+            /** @enum {string} */
+            type?: "controlValue";
+        };
+        BehaviorExpressionBehaviorDatasetReference: {
+            binding: components["schemas"]["DataBinding"];
+            /** Format: uuid */
+            datasetId: string;
+            /** @enum {string} */
+            type?: "datasetValue";
+        };
+        BehaviorExpressionBehaviorEventReference: {
+            /** @enum {string} */
+            type?: "eventValue";
+        };
+        BehaviorExpressionBehaviorIf: {
+            condition: components["schemas"]["BehaviorExpression"];
+            else: components["schemas"]["BehaviorExpression"];
+            then: components["schemas"]["BehaviorExpression"];
+            /** @enum {string} */
+            type?: "if";
+        };
+        BehaviorExpressionBehaviorLiteral: {
+            /** @enum {string} */
+            type?: "literal";
+            value: components["schemas"]["PrototypeValue"];
+        };
+        BehaviorExpressionBehaviorUnary: {
+            operand: components["schemas"]["BehaviorExpression"];
+            operation: components["schemas"]["BehaviorUnaryOperation"];
+            /** @enum {string} */
+            type?: "unary";
+        };
+        BehaviorExpressionBehaviorVariableReference: {
+            /** @enum {string} */
+            type?: "variable";
+            /** Format: uuid */
+            variableId: string;
+        };
+        BehaviorScenarioValidationResponse: {
+            diagnostics: components["schemas"]["StructureError"][];
+            /** Format: int64 */
+            revision: number | string;
+            /** Format: uuid */
+            scenarioId: string;
+            valid: boolean;
+        };
+        BehaviorUnaryOperation: number;
+        BehaviorUsage: {
+            kind: string;
+            /** Format: uuid */
+            objectId: string;
+            property?: null | string;
+        };
+        BehaviorUsagesResponse: {
+            items: components["schemas"]["BehaviorUsage"][];
+            /** Format: int32 */
+            limit: number | string;
+            /** Format: int32 */
+            offset: number | string;
+            /** Format: int64 */
+            revision: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
+        BehaviorVariablesResponse: {
+            items: components["schemas"]["PrototypeVariable"][];
+            /** Format: int32 */
+            limit: number | string;
+            /** Format: int32 */
+            offset: number | string;
+            /** Format: int64 */
+            revision: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
         BindNodeDataRequest: {
             binding: components["schemas"]["NodeDataBinding"];
             /** Format: uuid */
@@ -13870,6 +14856,8 @@ export interface components {
             /** @default  */
             state: string;
             /** Format: uuid */
+            surfaceId?: null | string;
+            /** Format: uuid */
             tabId?: null | string;
         };
         ControlTemplateAssignment: {
@@ -13929,6 +14917,13 @@ export interface components {
             /** Format: int64 */
             expectedRevision?: null | number | string;
             scenario: components["schemas"]["PreviewScenario"];
+        };
+        CreateVariableRequest: {
+            /** Format: uuid */
+            commandId: string;
+            /** Format: int64 */
+            expectedRevision: number | string;
+            variable: components["schemas"]["PrototypeVariable"];
         };
         CssResourcesResponse: {
             css: null | string;
@@ -14068,6 +15063,14 @@ export interface components {
             expectedRevision: number | string;
             /** Format: uuid */
             tokenId: string;
+        };
+        DeleteVariableRequest: {
+            /** Format: uuid */
+            commandId: string;
+            /** Format: int64 */
+            expectedRevision: number | string;
+            /** Format: uuid */
+            variableId: string;
         };
         DesignResourceUse: {
             chain: string[];
@@ -14645,6 +15648,7 @@ export interface components {
             name: null | components["schemas"]["NameChange"];
             nodes: components["schemas"]["EntityChangeOfNodeStructure"][];
             pages: components["schemas"]["EntityChangeOfPageStructure"][];
+            prototypeVariables?: components["schemas"]["EntityChangeOfPrototypeVariable"][];
             scenarios: components["schemas"]["EntityChangeOfPreviewScenario"][];
             screens: components["schemas"]["EntityChangeOfScreenStructure"][];
             styles?: components["schemas"]["EntityChangeOfDesignStyle"][];
@@ -14695,6 +15699,7 @@ export interface components {
             nodes: components["schemas"]["NodeStructure"][];
             pages: components["schemas"]["PageStructure"][];
             profile: components["schemas"]["PortableUiProfileReference"];
+            prototypeVariables?: components["schemas"]["PrototypeVariable"][];
             scenarios: components["schemas"]["PreviewScenario"][];
             screens: components["schemas"]["ScreenStructure"][];
             styles?: components["schemas"]["DesignStyle"][];
@@ -14847,6 +15852,18 @@ export interface components {
             /** Format: int32 */
             afterIndex: number | string;
             before: null | components["schemas"]["PreviewScenario"];
+            /** Format: int32 */
+            beforeIndex: number | string;
+            /** Format: uuid */
+            id: string;
+            /** @default false */
+            reorder: boolean;
+        };
+        EntityChangeOfPrototypeVariable: {
+            after: null | components["schemas"]["PrototypeVariable"];
+            /** Format: int32 */
+            afterIndex: number | string;
+            before: null | components["schemas"]["PrototypeVariable"];
             /** Format: int32 */
             beforeIndex: number | string;
             /** Format: uuid */
@@ -15175,6 +16192,9 @@ export interface components {
             properties: {
                 [key: string]: components["schemas"]["NodePropertyValue"];
             };
+            prototypeBindings?: {
+                [key: string]: components["schemas"]["BehaviorExpression"];
+            };
             repeater: null | components["schemas"]["NodeRepeater"];
             semanticKey: null | string;
             tabControl?: null | components["schemas"]["TabControlDefinition"];
@@ -15358,10 +16378,17 @@ export interface components {
         PresenceUpdateResponse: {
             code: string;
         };
-        PreviewAction: components["schemas"]["PreviewActionNavigate"] | components["schemas"]["PreviewActionShowVariant"] | components["schemas"]["PreviewActionSetDemoValue"] | components["schemas"]["PreviewActionSelectDataset"] | components["schemas"]["PreviewActionOpenOverlay"] | components["schemas"]["PreviewActionCloseOverlay"] | components["schemas"]["PreviewActionResetPreview"];
+        PreviewAction: components["schemas"]["PreviewActionNavigate"] | components["schemas"]["PreviewActionShowVariant"] | components["schemas"]["PreviewActionSetDemoValue"] | components["schemas"]["PreviewActionSelectDataset"] | components["schemas"]["PreviewActionOpenOverlay"] | components["schemas"]["PreviewActionCloseOverlay"] | components["schemas"]["PreviewActionResetPreview"] | components["schemas"]["PreviewActionSetVariable"] | components["schemas"]["PreviewActionResetVariable"] | components["schemas"]["PreviewActionConditionalAction"];
         PreviewActionCloseOverlay: {
             /** @enum {string} */
             type?: "closeOverlay";
+        };
+        PreviewActionConditionalAction: {
+            condition: components["schemas"]["BehaviorExpression"];
+            elseActions: components["schemas"]["PreviewAction"][];
+            thenActions: components["schemas"]["PreviewAction"][];
+            /** @enum {string} */
+            type?: "if";
         };
         PreviewActionNavigate: {
             /** Format: uuid */
@@ -15380,6 +16407,12 @@ export interface components {
             /** @enum {string} */
             type?: "resetPreview";
         };
+        PreviewActionResetVariable: {
+            /** @enum {string} */
+            type?: "resetVariable";
+            /** Format: uuid */
+            variableId: string;
+        };
         PreviewActionSelectDataset: {
             /** Format: uuid */
             datasetId: null | string;
@@ -15393,11 +16426,45 @@ export interface components {
             type?: "setDemoValue";
             value: null | string;
         };
+        PreviewActionSetVariable: {
+            expression: components["schemas"]["BehaviorExpression"];
+            /** @enum {string} */
+            type?: "setVariable";
+            /** Format: uuid */
+            variableId: string;
+        };
         PreviewActionShowVariant: {
             /** @enum {string} */
             type?: "showVariant";
             /** Format: uuid */
             variantId: null | string;
+        };
+        PreviewBehaviorActionTrace: {
+            branch?: null | string;
+            type: string;
+            /** Format: uuid */
+            variableId?: null | string;
+        };
+        PreviewBehaviorInspection: {
+            items: components["schemas"]["PreviewBindingValue"][];
+            lastActions: components["schemas"]["PreviewBehaviorActionTrace"][];
+            /** Format: int32 */
+            limit: number | string;
+            /** Format: int32 */
+            offset: number | string;
+            /** Format: uuid */
+            surfaceId: string;
+            /** Format: int32 */
+            total: number | string;
+            /** Format: int64 */
+            version: number | string;
+        };
+        PreviewBindingValue: {
+            name: string;
+            /** Format: uuid */
+            nodeId: string;
+            property: string;
+            value: components["schemas"]["NodePropertyValue"];
         };
         PreviewControlPopupContent: {
             /** Format: uuid */
@@ -15472,6 +16539,9 @@ export interface components {
         };
         PreviewSession: {
             canGoBack?: boolean;
+            initialVariables?: null | {
+                [key: string]: components["schemas"]["PrototypeValue"];
+            };
             interactiveScreenIds?: null | string[];
             overlayInstances?: null | components["schemas"]["PreviewOverlayInstance"][];
             overlays?: null | string[];
@@ -15482,8 +16552,17 @@ export interface components {
             splitRatios?: null | {
                 [key: string]: number | string;
             };
+            surfaceValues?: null | {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
             values?: null | {
                 [key: string]: string;
+            };
+            variableDefinitions?: null | components["schemas"]["PrototypeVariable"][];
+            variableValues?: null | {
+                [key: string]: components["schemas"]["PrototypeValue"];
             };
         };
         PreviewSessionCommand: {
@@ -15531,6 +16610,24 @@ export interface components {
             height: number | string;
             /** Format: double */
             width: number | string;
+        };
+        PrototypeValue: {
+            boolean?: null | boolean;
+            /** Format: double */
+            number?: null | number | string;
+            string?: null | string;
+            type: components["schemas"]["PrototypeValueType"];
+        };
+        PrototypeValueType: number;
+        PrototypeVariable: {
+            /** @default false */
+            allowNull: boolean;
+            description?: null | string;
+            /** Format: uuid */
+            id: string;
+            initialValue: components["schemas"]["PrototypeValue"];
+            name: string;
+            type: components["schemas"]["PrototypeValueType"];
         };
         RangePartOccurrence: {
             /** Format: uuid */
@@ -15607,6 +16704,15 @@ export interface components {
             /** Format: uuid */
             nodeId: string;
             properties: string[];
+        };
+        RemovePropertyBindingRequest: {
+            /** Format: uuid */
+            commandId: string;
+            /** Format: int64 */
+            expectedRevision: number | string;
+            /** Format: uuid */
+            nodeId: string;
+            property: string;
         };
         RemoveScreenVariantOverrideRequest: {
             /** Format: uuid */
@@ -15996,6 +17102,16 @@ export interface components {
             nodeId: string;
             semanticKey: null | string;
         };
+        SetPropertyBindingRequest: {
+            /** Format: uuid */
+            commandId: string;
+            /** Format: int64 */
+            expectedRevision: number | string;
+            expression: components["schemas"]["BehaviorExpression"];
+            /** Format: uuid */
+            nodeId: string;
+            property: string;
+        };
         SetScreenVariantOverrideRequest: {
             /** Format: uuid */
             commandId: string;
@@ -16066,6 +17182,18 @@ export interface components {
             screenId: null | string;
             /** Format: int32 */
             total: number | string;
+        };
+        StructureError: {
+            actual?: null | string;
+            code: string;
+            expected?: null | string;
+            message: string;
+            /** Format: uuid */
+            objectId: string;
+            property?: null | string;
+            /** Format: uuid */
+            referenceId: null | string;
+            tokenTheme?: null | components["schemas"]["TokenTheme"];
         };
         StructureItem: {
             buttonState?: null | components["schemas"]["ControlVisualState"];
@@ -16414,6 +17542,13 @@ export interface components {
         UpdateUserRequest: {
             admin: boolean;
             enabled: boolean;
+        };
+        UpdateVariableRequest: {
+            /** Format: uuid */
+            commandId: string;
+            /** Format: int64 */
+            expectedRevision: number | string;
+            variable: components["schemas"]["PrototypeVariable"];
         };
         UpsertStyleRequest: {
             /** Format: uuid */

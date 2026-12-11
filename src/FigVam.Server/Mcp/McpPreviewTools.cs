@@ -16,14 +16,15 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
     PreviewSessionStore sessions, IDocumentStateReader reader, INodeProfile profile, HeadlessPreviewCapture capture)
 {
     [McpServerTool(Name = "simulate_preview", ReadOnly = true),
-     Description("Apply up to 128 events per request on an isolated Preview session. The response includes sessionId and sessionVersion. On a new session, optionally select variantId and datasetId. Continue with sessionId, sessionVersion and a fresh operationId; reuse the same operationId and version for retries. Split sets the temporary ratio of a split Frame (value from 0 to 1). Click, Change and Submit target controls; role addresses a functional part (including Trigger, InputEditor, OptionItem, CalendarDay, HourOption, MinuteOption, TimeOption, ColorField, HexEditor, HueSlider, AlphaSlider, PresetSwatch, Apply and Cancel). Dynamic roles accept partKey (or the value as an alias) to identify an item. KeyDown accepts a key name in value and performs keyboard navigation for disclosure controls. Hover, Pressed, Focused, Default or SetState set transient part states without actions. ScenarioHover, Leave, Focus and ContextMenu execute authored scenarios. ContextMenu accepts pointX and pointY in viewport logical units for event-point placement. Omit role for Button (equivalent to ClickSurface). SetState takes a comma-separated flag list in value. Escape and BackdropClick use the empty UUID as nodeId; targetSurfaceId identifies the surface containing the event target for control and scenario events (empty UUID identifies the base screen); OutsideClick uses it to route dismissal and pass-through. CloseOverlay accepts a runtime overlay ID (empty UUID for the top overlay). Returns overlayInstances and interactiveScreenIds. Empty events discovers functional parts; functionalPartOffset and functionalPartLimit page the result (maximum 128). Returns trace, values, availability and diagnostics. includeImage renders the final state. Does not modify the document; password values are not returned.")]
+     Description("Apply up to 128 events per request on an isolated Preview session. The response includes sessionId and sessionVersion. On a new session, optionally select variantId and datasetId. Continue with sessionId, sessionVersion and a fresh operationId; reuse the same operationId and version for retries. Split sets the temporary ratio of a split Frame (value from 0 to 1). Click, Change and Submit target controls; role addresses a functional part (including Trigger, InputEditor, OptionItem, CalendarDay, HourOption, MinuteOption, TimeOption, ColorField, HexEditor, HueSlider, AlphaSlider, PresetSwatch, Apply and Cancel). Dynamic roles accept partKey (or the value as an alias) to identify an item. KeyDown accepts a key name in value and performs keyboard navigation for disclosure controls. Hover, Pressed, Focused, Default or SetState set transient part states without actions. ScenarioHover, Leave, Focus and ContextMenu execute authored scenarios. ContextMenu accepts pointX and pointY in viewport logical units for event-point placement. Omit role for Button (equivalent to ClickSurface). SetState takes a comma-separated flag list in value. Escape and BackdropClick use the empty UUID as nodeId; targetSurfaceId identifies the surface containing the event target for control and scenario events (empty UUID identifies the base screen); OutsideClick uses it to route dismissal and pass-through. CloseOverlay accepts a runtime overlay ID (empty UUID for the top overlay). Returns overlayInstances and interactiveScreenIds. Empty events discovers functional parts; functionalPartOffset and functionalPartLimit page the result (maximum 128). Returns trace, values, availability and diagnostics. includeBehaviorTrace includes the actual selected branches and changed variable IDs. effectiveNodeIds requests computed properties, up to 32 nodes per surface. previewSurfaceId selects the surface for effective properties (base by default) and functional parts (all interactive surfaces by default). surfaceValues contains per-surface values without password entries. includeImage renders the final state. Does not modify the document; password values are not returned.")]
     public async Task<CallToolResult> SimulatePreview(Guid screenId, IReadOnlyList<McpPreviewEvent> events,
         string theme = "Light", bool includeImage = false, long? revision = null, CancellationToken ct = default,
         Guid? sessionId = null, long? sessionVersion = null, Guid? operationId = null,
-        Guid? variantId = null, Guid? datasetId = null, int functionalPartOffset = 0, int functionalPartLimit = 128)
+        Guid? variantId = null, Guid? datasetId = null, int functionalPartOffset = 0, int functionalPartLimit = 128,
+        bool includeBehaviorTrace = false, IReadOnlyList<Guid>? effectiveNodeIds = null, Guid? previewSurfaceId = null)
     {
         if (theme is not ("Light" or "Dark")) return McpReadTools.Result("INVALID_THEME", null);
-        if (functionalPartOffset < 0 || functionalPartLimit is < 1 or > 128 || events is null || events.Count > 128 ||
+        if (effectiveNodeIds is { Count: > 32 } || effectiveNodeIds?.Any(id => id == Guid.Empty) == true || functionalPartOffset < 0 || functionalPartLimit is < 1 or > 128 || events is null || events.Count > 128 ||
             events.Any(e => e is null || e.NodeId == Guid.Empty && e.Event is not ("Escape" or "OutsideClick" or "BackdropClick" or "CloseOverlay") || string.IsNullOrEmpty(e.Event) || e.Event.Length > 32 || e.Role?.Length > 32 || e.PartKey?.Length > 256 || e.TabId == Guid.Empty || e.Value?.Length > 4096))
             return McpReadTools.Result("INVALID_PREVIEW_REQUEST", null);
 
@@ -84,11 +85,13 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 steps.Add(new { step.NodeId, step.Event, role = step.Role, tabId = step.TabId, status = "Completed",
                     screenIdBefore = step.ScreenIdBefore, screenIdAfter = step.ScreenIdAfter,
                     scenarioIds = step.Scenarios.Select(s => s.Id).ToArray(),
-                    executedActions = step.Scenarios.SelectMany(s => s.Actions).Select(ActionSummary).ToArray() });
+                    executedActions = step.Scenarios.SelectMany(s => s.Actions).Select(ActionSummary).ToArray(),
+                    behaviorTrace = includeBehaviorTrace ? step.BehaviorTrace : null,
+                    changedVariableIds = includeBehaviorTrace ? step.ChangedVariableIds : null });
             }
         }
         var session = snapshot.Preview.Session;
-        var partStates = snapshot.PartStates.ToDictionary(s => (s.NodeId, s.Role, s.TabId, s.PartKey));
+        var partStates = snapshot.PartStates.ToDictionary(s => (s.NodeId, s.Role, s.TabId, s.PartKey, s.SurfaceId));
 
         bool Password(Guid id)
         {
@@ -107,23 +110,52 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             catch (DesignStyleException) { return true; }
         }
 
+        if (previewSurfaceId is Guid requestedSurface && !session.IsKnownSurface(requestedSurface))
+            return McpReadTools.Result("INVALID_OVERLAY_INSTANCE", null);
         var functionalParts = Array.Empty<object>();
         var functionalPartsTotal = 0;
         var disclosureValues = new Dictionary<Guid, string?>();
         try
         {
-            var projection = PreviewRuntimeProjection.Create(state.Document, selected, session, partStates.Values.ToArray());
+            var scoped = previewSurfaceId is Guid surface ? session.ForSurface(surface) : session;
+            var projection = PreviewRuntimeProjection.Create(state.Document, selected, scoped, partStates.Values.ToArray());
             foreach (var control in projection.Nodes.Where(node => !node.TemplateVisual && node.DisclosureOwner is not null))
                 if (control.DisclosureOwner is { } disclosure && !session.IsSensitiveTextInput(control.Id))
                     disclosureValues[control.Id] = disclosure.Value;
             var parts = projection.Nodes.Where(n => n.NumericPart is not null || n.TabHeader is not null || n.TogglePart is not null || n.TextInputPart is not null || n.RangePart is { Kind: "Slider" } || n.DisclosurePart is not null || n.Kind == "Button" && !n.TemplateVisual).ToArray();
             functionalPartsTotal = parts.Length;
-            functionalParts = parts.Skip(functionalPartOffset).Take(functionalPartLimit).Select(n => DescribePart(n, partStates.Values)).ToArray();
+            var scopedStates = scoped.RuntimeSurfaceId is Guid scope
+                ? partStates.Values.Where(p => (p.SurfaceId ?? Guid.Empty) == scope).ToArray()
+                : partStates.Values.ToArray();
+            functionalParts = parts.Skip(functionalPartOffset).Take(functionalPartLimit).Select(n => DescribePart(n, scopedStates)).ToArray();
         }
         catch (PreviewInteractionException error)
         {
             failed = true;
             diagnostics.Add(new { code = error.Code, message = error.Message });
+        }
+        object? effectiveProperties = null;
+        if (effectiveNodeIds is { Count: > 0 })
+        {
+            var surfaceId = previewSurfaceId ?? Guid.Empty;
+            if (!session.IsKnownSurface(surfaceId)) return McpReadTools.Result("INVALID_OVERLAY_INSTANCE", null);
+            try
+            {
+                var scoped = session.ForSurface(surfaceId);
+                var projection = PreviewRuntimeProjection.Create(state.Document, selected, scoped, partStates.Values.ToArray());
+                var requested = effectiveNodeIds.ToHashSet();
+                effectiveProperties = projection.Nodes.Where(n => !n.TemplateVisual && requested.Contains(n.Id)).Select(n => new
+                {
+                    nodeId = n.Id,
+                    properties = n.Properties.Where(p => p.Key is "visible" or "enabled" or "text" or "invalid" ||
+                        p.Key == "value" && n.Kind == "ProgressBar").ToDictionary()
+                }).ToArray();
+            }
+            catch (InvalidOperationException)
+            {
+                failed = true;
+                diagnostics.Add(new { code = "BEHAVIOR_PROJECTION_FAILED", message = "Effective properties are unavailable on the selected surface." });
+            }
         }
         var simulationStatus = failed ? "Rejected" : "Completed";
         ScreenCaptureResult? image = null;
@@ -147,7 +179,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             sessionId = snapshot.SessionId, sessionVersion = snapshot.Version, splitRatios = session.SplitRatios,
             initialScreenId = screenId, activeScreenId = session.Selection.ScreenId, theme = session.Selection.Theme,
             session.Selection.VariantId, session.Selection.DatasetId, session.Overlays, session.OverlayInstances, session.InteractiveScreenIds, snapshot.Preview.OverlaySurfaces, steps, diagnostics,
-            partStates = partStates.Values.ToArray(), functionalParts, functionalPartsTotal, functionalPartOffset, functionalPartLimit,
+            variables = session.VariableValues, surfaceValues = session.SurfaceValues.ToDictionary(p => p.Key, p => p.Value.Where(v => !Password(v.Key)).ToDictionary()), effectiveProperties, partStates = partStates.Values.ToArray(), functionalParts, functionalPartsTotal, functionalPartOffset, functionalPartLimit,
             demoValues = session.Values.Where(pair => !Password(pair.Key)).Concat(disclosureValues)
                 .GroupBy(pair => pair.Key).ToDictionary(group => group.Key, group => group.Last().Value) };
         var result = McpReadTools.Result("OK", response);
@@ -241,6 +273,9 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         OpenOverlay a => new { type = "openOverlay", a.ScreenId, a.Configuration },
         CloseOverlay => new { type = "closeOverlay" },
         ResetPreview => new { type = "resetPreview" },
+        SetVariable a => new { type = "setVariable", a.VariableId },
+        ResetVariable a => new { type = "resetVariable", a.VariableId },
+        ConditionalAction => new { type = "if" },
         _ => new { type = "unknown" }
     };
 }

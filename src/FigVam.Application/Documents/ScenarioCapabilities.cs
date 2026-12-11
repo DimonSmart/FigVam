@@ -71,6 +71,12 @@ public sealed class ScenarioCapabilitiesQuery(IDocumentAuthorization authorizati
         }
         if (profile.SupportsPreviewAction(new CloseOverlay())) actions.Add("closeOverlay");
         if (profile.SupportsPreviewAction(new ResetPreview())) actions.Add("resetPreview");
+        if (profile.PreviewActions.Contains("if")) actions.Add("if");
+        if (state.Document.PrototypeVariables.Count > 0)
+        {
+            if (profile.PreviewActions.Contains("setVariable")) actions.Add("setVariable");
+            if (profile.PreviewActions.Contains("resetVariable")) actions.Add("resetVariable");
+        }
         return new("OK", new(documentId, state.Revision, profile.Identity, nodeId, targetId, screenId, variantId, datasetId, demoNodeId, demoValue,
             Enum.GetValues<PreviewEvent>().Where(e => profile.SupportsPreviewEvent(node.Kind, e)).ToArray(), actions)
         {

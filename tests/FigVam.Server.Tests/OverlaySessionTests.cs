@@ -180,6 +180,31 @@ public class OverlaySessionTests
         Assert.Equal(parent.Id, nested.OverlayInstances[1].ParentId);
     }
 
+
+    [Fact]
+    public void RepeatedOverlayValuesAndDisclosureStateAreIsolatedByRuntimeAddress()
+    {
+        var d = Definition(false);
+        var trigger = d.Screens[0].NodeIds[0];
+        var input = d.Screens[1].NodeIds[0];
+        var opened = PreviewSession.Start(d).Trigger(trigger, PreviewEvent.Click).Trigger(trigger, PreviewEvent.Click);
+        var first = opened.OverlayInstances[0].Id;
+        var second = opened.OverlayInstances[1].Id;
+        Assert.Throws<InvalidOperationException>(() => opened.WithInput(input, "ambiguous"));
+        var changed = opened.ForSurface(first).WithInput(input, "first")
+            .WithDisclosureState(input, new PreviewDisclosureState { Expanded = true })
+            .ForSurface(second).WithInput(input, "second").WithoutSurfaceScope();
+        Assert.Equal("first", changed.ForSurface(first).Values[input]);
+        Assert.Equal("second", changed.ForSurface(second).Values[input]);
+        Assert.True(changed.ForSurface(first).DisclosureState(input).Expanded);
+        Assert.False(changed.ForSurface(second).DisclosureState(input).Expanded);
+        Assert.False(changed.Values.ContainsKey(input));
+        var closed = changed.CloseOverlayInstance(first);
+        Assert.Equal("second", closed.ForSurface(second).Values[input]);
+        Assert.Equal("first", closed.Back().ForSurface(first).Values[input]);
+        Assert.Empty(opened.ForSurface(first).Values);
+    }
+
     [Fact]
     public void ConfigurationRejectsInvalidCombinations()
     {

@@ -1,0 +1,135 @@
+import type { components } from '../../api/schema.generated';
+import type { Catalog } from './interaction-catalog';
+import { Button } from '../../ui/Button';
+import { OverlayConfigurationEditor } from './overlay-configuration-editor';
+import { actionLabels, emptyAction, type ActionDraft } from './interaction-model';
+
+export type Variable = components['schemas']['PrototypeVariable'];
+import { emptyValue, literal, type Value, type Expression } from './behavior-expression-model';
+export { emptyValue, literal, expressionComplete, type Value, type Expression } from './behavior-expression-model';
+type Path = components['schemas']['DataPathSegment'];
+export const valueTypes = ['Boolean','String','Number'];
+const unary = ['Not','IsEmpty','IsNull','IsPresent','FormatNumber'];
+const binary = ['And','Or','Equal','NotEqual','GreaterThan','GreaterThanOrEqual','LessThan','LessThanOrEqual','Add','Subtract','Multiply','Divide','Concat'];
+const sources = ['literal','variable','controlValue','eventValue','datasetValue','unary','binary','if'] as const;
+type Source = typeof sources[number];
+export function displayValue(value:Value|undefined):string{
+  return value?.boolean!=null?String(value.boolean):value?.string!=null?JSON.stringify(value.string):value?.number!=null?String(value.number):'null';
+}
+export function ValueEditor({value,onChange,allowNull=false,fixedType}:{value:Value;onChange(v:Value):void;allowNull?:boolean;fixedType?:number}){
+  const type=fixedType??value.type,isNull=value.boolean==null&&value.string==null&&value.number==null;
+  return <div className="behavior-value">
+    {fixedType===undefined&&<select aria-label="Value type" value={type} onChange={e=>onChange(emptyValue(Number(e.target.value)))}>{valueTypes.map((name,i)=><option key={i} value={i}>{name}</option>)}</select>}
+    {allowNull&&<label>Null <input type="checkbox" checked={isNull} onChange={e=>onChange(e.target.checked?{type}:emptyValue(type))}/></label>}
+    {!isNull&&(type===0?<select aria-label="Boolean value" value={String(value.boolean??false)} onChange={e=>onChange({type,boolean:e.target.value==='true'})}><option value="false">false</option><option value="true">true</option></select>:
+      type===1?<input aria-label="String value" maxLength={4096} value={value.string??''} onChange={e=>onChange({type,string:e.target.value})}/>:
+      <input aria-label="Number value" type="number" step="any" value={value.number??0} onChange={e=>onChange({type,number:e.target.value===''?0:Number(e.target.value)})}/>)}
+  </div>;
+}
+function choice(items:readonly {id:string;label:string}[],value:string,change:(id:string)=>void,label:string){
+  return <select aria-label={label} value={value} onChange={e=>change(e.target.value)}><option value="">Select…</option>{items.map(i=><option key={i.id} value={i.id}>{i.label}</option>)}</select>;
+}
+function controlType(kind:string):number|undefined {
+  if(['Checkbox','RadioButton','Switch'].includes(kind))return 0;
+  if(['Slider','NumericInput','ProgressBar'].includes(kind))return 2;
+  if(['TextInput','ComboBox','Select','TabControl','DatePicker','TimePicker','ColorPicker'].includes(kind))return 1;
+  return undefined;
+}
+export function expressionType(e:Expression,catalog:Catalog|null,eventNode?:string):number|undefined{
+  switch(e.type){
+    case 'literal':return e.value.type;
+    case 'variable':return catalog?.variables?.find(v=>v.id===e.variableId)?.type;
+    case 'controlValue':return controlType(catalog?.nodes.find(n=>n.id===e.nodeId)?.kind??'');
+    case 'eventValue':return controlType(catalog?.nodes.find(n=>n.id===eventNode)?.kind??'');
+    case 'datasetValue':return e.binding.operation===1?2:(e.binding.operation??0)>1?0:({1:1,2:2,3:0} as Record<number,number>)[e.binding.expectedType??0];
+    case 'unary':return e.operation===4?1:0;
+    case 'binary':return e.operation===12?1:e.operation>=8?2:0;
+    case 'if':{const t=expressionType(e.then,catalog,eventNode);return t===expressionType(e.else,catalog,eventNode)?t:undefined;}
+    default:return undefined;
+  }
+}
+function create(source:Source,type:number,catalog:Catalog|null):Expression{
+  switch(source){
+    case 'literal':return literal(type);
+    case 'variable':return {type:source,variableId:catalog?.variables?.find(v=>v.type===type)?.id??''};
+    case 'controlValue':return {type:source,nodeId:''};
+    case 'eventValue':return {type:source};
+    case 'datasetValue':return {type:source,datasetId:catalog?.datasets[0]?.id??'',binding:{path:[],operation:0,expectedType:type===0?3:type===1?1:2}};
+    case 'unary':return {type:source,operation:type===1?4:0,operand:literal(type===1?2:0)};
+    case 'binary':return {type:source,operation:type===1?12:type===2?8:0,left:literal(type),right:literal(type)};
+    case 'if':return {type:source,condition:literal(),then:literal(type),else:literal(type)};
+  }
+}
+export function describeExpression(e:Expression,catalog:Catalog|null):string{
+  switch(e.type){
+    case 'literal':return displayValue(e.value);
+    case 'variable':return catalog?.variables?.find(v=>v.id===e.variableId)?.name??'variable';
+    case 'controlValue':return (catalog?.nodes.find(n=>n.id===e.nodeId)?.label??'control')+'.value';
+    case 'eventValue':return 'event.value';
+    case 'datasetValue':return (catalog?.datasets.find(d=>d.id===e.datasetId)?.label??'dataset')+e.binding.path.map(p=>p.type==='property'?'.'+p.name:p.type==='index'?'['+p.index+']':'').join('');
+    case 'unary':return (unary[e.operation]??'?')+'('+describeExpression(e.operand,catalog)+')';
+    case 'binary':return '('+describeExpression(e.left,catalog)+' '+(binary[e.operation]??'?')+' '+describeExpression(e.right,catalog)+')';
+    case 'if':return 'If('+describeExpression(e.condition,catalog)+', '+describeExpression(e.then,catalog)+', '+describeExpression(e.else,catalog)+')';
+    default:return '?';
+  }
+}
+export function ExpressionEditor({value,onChange,catalog,expected=0,eventNode,depth=1,screenId}:{value:Expression;onChange(e:Expression):void;catalog:Catalog|null;expected?:number;eventNode?:string;depth?:number;screenId?:string}){
+  const actual=expressionType(value,catalog,eventNode);
+  const child=(label:string,e:Expression,change:(e:Expression)=>void,type:number)=><div className="behavior-expression-child"><small>{label}</small><ExpressionEditor value={e} onChange={change} catalog={catalog} expected={type} eventNode={eventNode} depth={depth+1} screenId={screenId}/></div>;
+  const controls=(catalog?.nodes??[]).filter(n=>(!screenId||n.screenId===screenId)&&controlType(n.kind)!==undefined&&n.properties?.inputType?.value!=='Password');
+  const opOptions=(options:string[],selected:number,change:(v:number)=>void)=><select aria-label="Operation" value={selected} onChange={e=>change(Number(e.target.value))}>{options.map((op,i)=><option key={op} value={i}>{op}</option>)}</select>;
+  return <div className="behavior-expression">
+    <select aria-label="Expression source" value={value.type??'literal'} onChange={e=>onChange(create(e.target.value as Source,expected,catalog))}>
+      {sources.filter(s=>(s!=='eventValue'||!!eventNode||value.type===s)&&(depth<16||!['unary','binary','if'].includes(s)||value.type===s)).map(s=><option key={s}>{s}</option>)}
+    </select>
+    {value.type==='literal'&&<ValueEditor value={value.value} onChange={v=>onChange({...value,value:v})} allowNull/>}
+    {value.type==='variable'&&choice((catalog?.variables??[]).map(v=>({id:v.id,label:v.name+' · '+valueTypes[v.type]})),value.variableId,id=>onChange({...value,variableId:id}),'Variable')}
+    {value.type==='controlValue'&&choice(controls,value.nodeId,id=>onChange({...value,nodeId:id}),'Control value')}
+    {value.type==='datasetValue'&&<>
+      {choice(catalog?.datasets??[],value.datasetId,id=>onChange({...value,datasetId:id}),'Dataset')}
+      {opOptions(['Value','Count','IsEmpty','IsPresent','IsNull'],value.binding.operation??0,operation=>onChange({...value,binding:{...value.binding,operation}}))}
+      {(value.binding.operation??0)===0&&<select aria-label="Dataset value type" value={value.binding.expectedType??0} onChange={e=>onChange({...value,binding:{...value.binding,expectedType:Number(e.target.value)}})}><option value={1}>String</option><option value={2}>Number</option><option value={3}>Boolean</option></select>}
+      {value.binding.path.map((part,i)=>{
+        const set=(p:Path)=>onChange({...value,binding:{...value.binding,path:value.binding.path.map((old,j)=>j===i?p:old)}});
+        return <div key={i}><select aria-label="Path segment type" value={part.type??'property'} onChange={e=>set(e.target.value==='index'?{type:'index',index:0}:{type:'property',name:''})}><option>property</option><option>index</option></select>
+          {part.type==='index'?<input aria-label="Index" type="number" min={0} step={1} value={part.index} onChange={e=>set({type:'index',index:Number(e.target.value)})}/>:<input aria-label="Property" value={part.type==='property'?part.name:''} onChange={e=>set({type:'property',name:e.target.value})}/>}
+          <Button type="button" onClick={()=>onChange({...value,binding:{...value.binding,path:value.binding.path.filter((_,j)=>i!==j)}})}>−</Button></div>;
+      })}
+      <Button type="button" disabled={value.binding.path.length>=32} onClick={()=>onChange({...value,binding:{...value.binding,path:[...value.binding.path,{type:'property',name:''}]}})}>+ Path</Button>
+    </>}
+    {depth<16&&value.type==='unary'&&<>{opOptions(unary,value.operation,operation=>onChange({...value,operation}))}{child('Operand',value.operand,operand=>onChange({...value,operand}),value.operation===4?2:0)}</>}
+    {depth<16&&value.type==='binary'&&<>{opOptions(binary,value.operation,operation=>onChange({...value,operation}))}{child('Left',value.left,left=>onChange({...value,left}),value.operation>=8&&value.operation<=11?2:value.operation===12?1:0)}{child('Right',value.right,right=>onChange({...value,right}),value.operation>=8&&value.operation<=11?2:value.operation===12?1:0)}</>}
+    {depth<16&&value.type==='if'&&<>{child('Condition',value.condition,condition=>onChange({...value,condition}),0)}{child('Then',value.then,then=>onChange({...value,then}),expected)}{child('Else',value.else,other=>onChange({...value,else:other}),expected)}</>}
+    <small role="status">{describeExpression(value,catalog)} · {valueTypes[actual??-1]??'Unknown'} / {valueTypes[expected]}</small>
+  </div>;
+}
+
+export function BehaviorActionEditor({action,onChange,catalog,sourceScreenId,eventNode,depth=1}:{action:ActionDraft;onChange(a:ActionDraft):void;catalog:Catalog|null;sourceScreenId:string;eventNode?:string;depth?:number}){
+  const variable=catalog?.variables?.find(v=>v.id===action.variableId);
+  const branch=(label:string,actions:ActionDraft[],set:(actions:ActionDraft[])=>void)=><div className="behavior-expression-child">
+    <strong>{label}</strong>
+    {actions.map((a,i)=><div key={i} className="behavior-nested-action">
+      <select aria-label={label+' action '+(i+1)} value={a.type} onChange={e=>set(actions.map((old,j)=>j===i?emptyAction(e.target.value):old))}>
+        <option value="">Select action</option>{Object.entries(actionLabels).filter(([kind])=>kind!=='if'||depth<7).map(([kind,name])=><option key={kind} value={kind}>{name}</option>)}
+      </select>
+      <Button type="button" disabled={i===0} onClick={()=>set(actions.map((old,j)=>j===i-1?a:j===i?actions[i-1]!:old))}>↑</Button>
+      <Button type="button" disabled={i===actions.length-1} onClick={()=>set(actions.map((old,j)=>j===i+1?a:j===i?actions[i+1]!:old))}>↓</Button>
+      <Button type="button" onClick={()=>set(actions.filter((_,j)=>i!==j))}>−</Button>
+      <BehaviorActionEditor action={a} onChange={next=>set(actions.map((old,j)=>i===j?next:old))} catalog={catalog} sourceScreenId={sourceScreenId} eventNode={eventNode} depth={depth+1}/>
+    </div>)}
+    <Button type="button" disabled={actions.length>=32} onClick={()=>set([...actions,emptyAction('')])}>+ {label}</Button>
+  </div>;
+  switch(action.type){
+    case 'setVariable':case 'resetVariable':return <>
+      {choice((catalog?.variables??[]).map(v=>({id:v.id,label:v.name+' · '+valueTypes[v.type]})),action.variableId??'',id=>onChange({...action,variableId:id,...(action.type==='setVariable'?{expression:literal(catalog?.variables?.find(v=>v.id===id)?.type??0)}:{})}),'Target variable')}
+      {action.type==='setVariable'&&<ExpressionEditor catalog={catalog} eventNode={eventNode} expected={variable?.type??0} value={action.expression??literal(variable?.type??0)} onChange={expression=>onChange({...action,expression})}/>}
+    </>;
+    case 'if':return depth<=8?<><ExpressionEditor catalog={catalog} eventNode={eventNode} expected={0} value={action.condition??literal()} onChange={condition=>onChange({...action,condition})}/>
+      {branch('Then',action.thenActions??[],thenActions=>onChange({...action,thenActions}))}{branch('Else',action.elseActions??[],elseActions=>onChange({...action,elseActions}))}</>:null;
+    case 'navigate':case 'openOverlay':return <>{choice(catalog?.screens??[],action.screenId??'',screenId=>onChange({...action,screenId}),'Target screen')}{action.type==='openOverlay'&&<OverlayConfigurationEditor value={action.configuration} onChange={configuration=>onChange({...action,configuration})} anchors={catalog?.nodes.filter(n=>n.screenId===sourceScreenId)??[]} colorTokens={catalog?.colorTokens??[]}/>}</>;
+    case 'showVariant':return choice([{id:'__null__',label:'Base'},...(catalog?.variants??[])],action.variantId===null?'__null__':action.variantId??'',variantId=>onChange({...action,variantId:variantId==='__null__'?null:variantId||undefined}),'Variant');
+    case 'selectDataset':return choice([{id:'__null__',label:'No dataset'},...(catalog?.datasets??[])],action.datasetId===null?'__null__':action.datasetId??'',datasetId=>onChange({...action,datasetId:datasetId==='__null__'?null:datasetId||undefined}),'Dataset');
+    case 'setDemoValue':return <>{choice((catalog?.nodes??[]).filter(n=>controlType(n.kind)!==undefined),action.nodeId??'',nodeId=>onChange({...action,nodeId}),'Target control')}<label>Null <input type="checkbox" checked={action.value===null} onChange={e=>onChange({...action,value:e.target.checked?null:''})}/></label>{action.value!==null&&<input aria-label="Demo value" type={catalog?.nodes.find(n=>n.id===action.nodeId)?.properties?.inputType?.value==='Password'?'password':'text'} value={action.value??''} onChange={e=>onChange({...action,value:e.target.value})}/>}</>;
+    default:return null;
+  }
+}

@@ -1,5 +1,6 @@
 using FigVam.Domain.Documents;
 using FigVam.Domain.Components;
+using FigVam.Domain.Preview;
 
 namespace FigVam.Application.Documents;
 
@@ -88,7 +89,9 @@ internal static class ScreenDuplication
                         binding with { NodeId = Local(binding.NodeId) }).ToArray()
                 };
                 return node with { Id = Local(node.Id), ChildIds = node.ChildIds.Select(Local).ToArray(),
-                    Repeater = repeater, TabControl = TabControlDocument.Remap(node.TabControl, Local) };
+                    Repeater = repeater, TabControl = TabControlDocument.Remap(node.TabControl, Local),
+                    PrototypeBindings = node.PrototypeBindings.SetItems(node.PrototypeBindings.Select(p =>
+                        KeyValuePair.Create(p.Key, PrototypeBehavior.RemapControlReferences(p.Value, Local)))) };
             }).ToArray();
 
             var variants = source.Variants.Select(variant => new ScreenVariant(Guid.NewGuid(), variant.Name,

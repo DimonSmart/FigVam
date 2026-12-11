@@ -15,6 +15,15 @@ public sealed class ScenarioActionContext(Guid sourceScreen)
     public Guid? NavigationScreen { get; private set; } = sourceScreen;
     public Guid? DemoScreen => overlays.TryPeek(out var top) ? top : NavigationScreen;
 
+    public ScenarioActionContext Copy()
+    {
+        var result = new ScenarioActionContext(NavigationScreen ?? Guid.Empty) { NavigationScreen = NavigationScreen };
+        foreach (var item in overlays.Reverse()) result.overlays.Push(item);
+        return result;
+    }
+
+    public string Key => (NavigationScreen?.ToString("D") ?? "unknown") + ":" + string.Join(",", overlays);
+
     public void Advance(PreviewAction action)
     {
         switch (action)
@@ -25,7 +34,7 @@ public sealed class ScenarioActionContext(Guid sourceScreen)
                 if (overlays.Count > 0) overlays.Pop();
                 else NavigationScreen = null;
                 break;
-            case ResetPreview: NavigationScreen = null; overlays.Clear(); break;
+            case ResetPreview or ConditionalAction: NavigationScreen = null; overlays.Clear(); break;
         }
     }
 }
@@ -54,9 +63,28 @@ public static class DocumentScenarioValidator
             if (!Members(scenario.ScreenId).Contains(scenario.NodeId) || !nodes.TryGetValue(scenario.NodeId, out var trigger)) Error(scenario.NodeId, "Event node must belong to the scenario screen.");
             else if (!Enum.IsDefined(scenario.Event) || !profile.SupportsPreviewEvent(trigger.Kind, scenario.Event)) Error(scenario.NodeId, "Event is not supported by the node profile.");
             if (scenario.Actions is null || scenario.Actions.Count is < 1 or > MaxActions) { Error(null, "A scenario requires 1-32 actions."); continue; }
-            var context = new ScenarioActionContext(scenario.ScreenId);
-            foreach (var action in scenario.Actions)
+            try { _ = PrototypeBehavior.AllActions(scenario.Actions); }
+            catch (BehaviorEvaluationException error) { Error(null, error.Message); continue; }
+            ValidateActions(scenario.Actions, [new ScenarioActionContext(scenario.ScreenId)]);
+
+            IReadOnlyList<ScenarioActionContext> ValidateActions(IReadOnlyList<PreviewAction> actions, IReadOnlyList<ScenarioActionContext> contexts)
             {
+            foreach (var action in actions)
+            {
+                if (action is ConditionalAction conditional)
+                {
+                    if (!profile.SupportsPreviewAction(action)) { Error(null, "Action is not supported by the profile."); continue; }
+                    var yes = ValidateActions(conditional.ThenActions, contexts.Select(c => c.Copy()).ToArray());
+                    var no = ValidateActions(conditional.ElseActions, contexts.Select(c => c.Copy()).ToArray());
+                    contexts = yes.Concat(no).DistinctBy(c => c.Key).Take(129).ToArray();
+                    if (contexts.Count > 128)
+                    {
+                        var unknown = new ScenarioActionContext(scenario.ScreenId);
+                        unknown.Advance(new ResetPreview());
+                        contexts = [unknown];
+                    }
+                    continue;
+                }
                 if (action is null || !profile.SupportsPreviewAction(action)) { Error(null, "Action is not supported by the profile."); continue; }
                 switch (action)
                 {
@@ -77,10 +105,10 @@ public static class DocumentScenarioValidator
                         }
                         break;
                     case ShowVariant { VariantId: Guid id }:
-                        if (!document.Screens.Any(s => (context.NavigationScreen is null || s.Id == context.NavigationScreen) && s.Variants.Any(v => v.Id == id))) Error(id, "Variant must belong to the navigation screen at this action.");
+                        if (!document.Screens.Any(s => contexts.Any(context => context.NavigationScreen is null || s.Id == context.NavigationScreen) && s.Variants.Any(v => v.Id == id))) Error(id, "Variant must belong to the navigation screen at this action.");
                         break;
                     case SetDemoValue a:
-                        if (!(context.DemoScreen is Guid active ? Members(active).Contains(a.NodeId) : document.Screens.Any(s => Members(s.Id).Contains(a.NodeId))) ||
+                        if (!contexts.Any(context => context.DemoScreen is Guid active ? Members(active).Contains(a.NodeId) : document.Screens.Any(s => Members(s.Id).Contains(a.NodeId))) ||
                             !nodes.TryGetValue(a.NodeId, out var target) || !profile.SupportsDemoValue(target.Kind))
                         {
                             Error(a.NodeId, "Demo value target must be an eligible node on the active screen.");
@@ -106,11 +134,13 @@ public static class DocumentScenarioValidator
                         break;
                     case SelectDataset { DatasetId: Guid id }:
                         if (!document.Datasets.Any(d => d.Id == id)) Error(id, "Dataset must exist."); break;
-                    case CloseOverlay or ResetPreview: break;
+                    case CloseOverlay or ResetPreview or SetVariable or ResetVariable: break;
                     case ShowVariant or SelectDataset: break;
                     default: Error(null, "Unknown action."); break;
                 }
-                context.Advance(action);
+                foreach (var context in contexts) context.Advance(action);
+            }
+            return contexts;
             }
         }
         if (errors.Count == 0 && System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document.Scenarios).Length > 1024 * 1024)

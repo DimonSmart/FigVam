@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FigVam.Application.Documents;
 using FigVam.Domain.Documents;
+using FigVam.Domain.Components;
 using FigVam.Domain.Layout;
 using FigVam.Domain.Preview;
 using FigVam.Domain.Tokens;
@@ -84,6 +85,8 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
             foreach (var (id, index) in (overlaySurfaces?.Select(s => s.ScreenId) ?? session.Overlays.Prepend(screen)).Select((id, index) => (id, index)))
             {
                 var surfaceLayout = overlaySurfaces?[index];
+                var surfaceId = surfaceLayout?.InstanceId ?? (index == 0 ? Guid.Empty : session.OverlayInstances[index - 1].Id);
+                var scoped = session.ForSurface(surfaceId);
                 var surfaceDimensions = surfaceLayout is null ? dimensions : new ScreenDimensions(surfaceLayout.Bounds.Width, surfaceLayout.Bounds.Height);
                 var nodes = new List<StructureItem>();
                 var boxes = new List<LayoutBox>();
@@ -103,16 +106,16 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                     var page = await queries.ReadScreenLayoutAsync(grant.DocumentId, new(id, revision, boxes.Count, 100,
                         surfaceDimensions, index == 0 ? session.Selection.VariantId : null, session.Selection.DatasetId, theme)
                     {
-                        SplitRatios = session.SplitRatiosFor(id, index == 0 ? session.Selection.VariantId : null),
-                        TabSelections = runtimeOverrides?.TabSelections ?? session.TabSelections(),
-                        NumericValues = runtimeOverrides?.NumericValues ?? session.NumericValues(),
-                        ToggleValues = session.ToggleValues(),
-                        TextValues = session.TextInputValues(),
+                        SplitRatios = scoped.SplitRatiosFor(id, index == 0 ? session.Selection.VariantId : null),
+                        TabSelections = runtimeOverrides?.TabSelections ?? scoped.TabSelections(),
+                        NumericValues = runtimeOverrides?.NumericValues ?? scoped.NumericValues(),
+                        ToggleValues = scoped.ToggleValues(),
+                        TextValues = scoped.TextInputValues(),
                         TabHeaderStates = runtimeOverrides?.TabHeaderStates,
                         ControlPartStates = runtimeOverrides?.ControlPartStates,
                         SemanticPartStates = surfaceLayout?.Interactive == true || surfaceLayout is null && index == session.Overlays.Count
-                            ? runtimeOverrides?.PartStates?.Where(state => session.IsNodeOnScreen(id, state.NodeId)).ToArray() : null,
-                        PreviewSession = session,
+                            ? ControlPartStateOverride.ForSurface(runtimeOverrides?.PartStates, surfaceId)?.Where(state => session.IsNodeOnScreen(id, state.NodeId)).ToArray() : null,
+                        PreviewSession = scoped,
                         PreviewSurfaceId = surfaceLayout?.ContentSource == "ControlTemplatePart" ? surfaceLayout.InstanceId : null
                     }, actor, token);
                     if (page.Response is not { } response) return new(page.Code, StateDiagnostic: page.StateDiagnostic);
@@ -125,7 +128,7 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                 if (renderNodes is not null) nodes = renderNodes;
                 referenced.UnionWith(nodes.SelectMany(n => n.Properties?.Values ?? Enumerable.Empty<NodePropertyValue>())
                     .Concat(overrides.SelectMany(o => o.Properties.Values)).OfType<NodeAssetValue>().Select(v => v.AssetId));
-                surfaces.Add(new { screen = id, theme = theme.ToString(), nodes, boxes, overrides, surfaceLayout });
+                surfaces.Add(new { screen = id, theme = theme.ToString(), nodes, boxes, overrides, surfaceLayout, values = scoped.PublicValues });
             }
             referenced.UnionWith(manifest.Response.Fonts.SelectMany(f => f.Faces).Select(f => f.AssetId));
             var assetData = new Dictionary<Guid, string>();

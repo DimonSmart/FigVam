@@ -15,6 +15,9 @@ public sealed record PreviewDatasetState(Guid DatasetId, PreviewDataStatus Statu
 public sealed record PreviewDataResult(string Code, PreviewDatasetState? State = null);
 public sealed record PreviewBindingResult(string Code, NodeDataResult? Evaluation = null);
 public sealed record PreviewRepeaterResult(string Code, NodeRepeaterResult? Evaluation = null);
+public sealed record PreviewBindingValue(Guid NodeId, string Name, string Property, NodePropertyValue Value);
+public sealed record PreviewBehaviorInspection(long Version, Guid SurfaceId, IReadOnlyList<PreviewBindingValue> Items,
+    int Total, int Offset, int Limit, IReadOnlyList<PreviewBehaviorActionTrace> LastActions);
 
 
 public sealed record ControlPopupLayoutProjection(Guid SurfaceId, Guid OwnerNodeId, Guid ContentRootNodeId,
@@ -51,11 +54,33 @@ public sealed class DocumentPreviewData
     internal OverlayLayoutProjection ProjectSurfaces(FigVam.Domain.Preview.PreviewSession session) =>
         surfaceLayouts.GetValue(session, current => OverlaySurfaceProjection.Calculate(document, profile, current));
 
-    internal FigVam.Domain.Preview.PreviewSession NormalizeSurfaces(FigVam.Domain.Preview.PreviewSession session) =>
-        session.OverlayInstances.Any(o => o.Configuration?.PlacementMode == FigVam.Domain.Preview.OverlayPlacementMode.Anchor)
+    internal PreviewSession NormalizeSurfaces(PreviewSession session)
+    {
+        if (session.HasBehaviorBindings)
+        {
+            // Validate effective behavior before publishing an interaction. Include
+            // covered surfaces, which may have changed through global variables.
+            var surfaceIds = session.OverlayInstances.Where(o => o.ControlPopup is null).Select(o => o.Id).Prepend(Guid.Empty);
+            var closed = new HashSet<Guid>();
+            foreach (var surfaceId in surfaceIds)
+            {
+                var scoped = session.ForSurface(surfaceId);
+                var projected = ProjectRuntime(scoped);
+                foreach (var popup in session.OverlayInstances.Where(o => o.ControlPopup is not null &&
+                    (o.ParentId ?? Guid.Empty) == surfaceId))
+                    try { projected.RequireControl(popup.ControlPopup!.OwnerNodeId); }
+                    catch (PreviewInteractionException) { closed.Add(popup.Id); }
+            }
+            session = session.WithoutOverlayInstances(closed);
+        }
+        return session.OverlayInstances.Any(o => o.Configuration?.PlacementMode == OverlayPlacementMode.Anchor)
             ? session.WithoutOverlayInstances(ProjectSurfaces(session).MissingAnchorInstances)
             : session;
+    }
 
+
+    public IReadOnlyList<PreviewBindingValue> InspectBehaviorBindings(PreviewSession session, Guid surfaceId)
+        => PreviewRuntimeProjection.InspectBindings(document, profile, session, surfaceId);
 
     public ControlPopupLayoutProjection? ProjectControlPopup(PreviewSession session, Guid surfaceId,
         IReadOnlyList<ControlPartStateOverride>? partStates = null)
