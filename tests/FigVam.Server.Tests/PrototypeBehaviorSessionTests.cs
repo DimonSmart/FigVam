@@ -27,6 +27,9 @@ public class PrototypeBehaviorSessionTests
         Assert.Equal(PrototypeValue.From(1d), once.VariableValues[counter.Id]);
         Assert.Equal(PrototypeValue.From(2d), twice.VariableValues[counter.Id]);
         Assert.Equal(next, twice.Selection.ScreenId);
+        Assert.Equal("Else", once.ActionTrace.Single(a => a.Type == "if").Branch);
+        Assert.Equal("Then", twice.ActionTrace.Single(a => a.Type == "if").Branch);
+        Assert.Equal(new[] { "setVariable", "if", "navigate" }, twice.ActionTrace.Select(a => a.Type));
         Assert.Equal(once.VariableValues[counter.Id], twice.Back().VariableValues[counter.Id]);
         Assert.Equal(PrototypeValue.From(0d), twice.Reset().VariableValues[counter.Id]);
         Assert.Equal(PrototypeValue.From(0d), twice.RestartFlow().VariableValues[counter.Id]);
