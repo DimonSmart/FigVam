@@ -71,6 +71,30 @@ public class PrototypeBehaviorSessionTests
     }
 
     [Fact]
+    public void ClosingOneConfiguredOverlayDoesNotCloseItsSibling()
+    {
+        var main = Guid.NewGuid(); var overlay = Guid.NewGuid();
+        var open = Guid.NewGuid(); var close = Guid.NewGuid(); var input = Guid.NewGuid();
+        var definition = new PreviewDefinition([new(main, [open]), new(overlay, [close, input])], [], [],
+            [new(Guid.NewGuid(), main, open, PreviewEvent.Click,
+                [new OpenOverlay(overlay, new OverlayConfiguration { Modal = false })]),
+             new(Guid.NewGuid(), overlay, close, PreviewEvent.Click, [new CloseOverlay()])],
+            new(main, null, null, TokenTheme.Light, new(800, 600)))
+            { ValueKinds = new Dictionary<Guid, PreviewValueKind> { [input] = PreviewValueKind.String } };
+        var session = PreviewSession.Start(definition).Trigger(open, PreviewEvent.Click)
+            .Trigger(open, PreviewEvent.Click, sourceSurfaceId: Guid.Empty);
+        var first = session.OverlayInstances[0].Id;
+        var second = session.OverlayInstances[1].Id;
+        Assert.Throws<InvalidOperationException>(() => session.WithInput(input, "ambiguous"));
+        session = session.ForSurface(first).WithInput(input, "first").WithoutSurfaceScope();
+        session = session.ForSurface(second).WithInput(input, "second").WithoutSurfaceScope();
+        var closed = session.Trigger(close, PreviewEvent.Click, sourceSurfaceId: first);
+        Assert.Equal(second, Assert.Single(closed.OverlayInstances).Id);
+        Assert.Equal("second", closed.PublicValuesForSurface(second)[input]);
+        Assert.Equal("first", session.PublicValuesForSurface(first)[input]);
+    }
+
+    [Fact]
     public void DatasetOperationsReuseExistingBindingSemantics()
     {
         var binding = new DataBinding([new DataProperty("items")], DataOperation.Count);

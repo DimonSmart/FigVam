@@ -124,7 +124,10 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                     disclosureValues[control.Id] = disclosure.Value;
             var parts = projection.Nodes.Where(n => n.NumericPart is not null || n.TabHeader is not null || n.TogglePart is not null || n.TextInputPart is not null || n.RangePart is { Kind: "Slider" } || n.DisclosurePart is not null || n.Kind == "Button" && !n.TemplateVisual).ToArray();
             functionalPartsTotal = parts.Length;
-            functionalParts = parts.Skip(functionalPartOffset).Take(functionalPartLimit).Select(n => DescribePart(n, partStates.Values)).ToArray();
+            var scopedStates = scoped.RuntimeSurfaceId is Guid scope
+                ? partStates.Values.Where(p => (p.SurfaceId ?? Guid.Empty) == scope).ToArray()
+                : partStates.Values.ToArray();
+            functionalParts = parts.Skip(functionalPartOffset).Take(functionalPartLimit).Select(n => DescribePart(n, scopedStates)).ToArray();
         }
         catch (PreviewInteractionException error)
         {

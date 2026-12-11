@@ -971,7 +971,9 @@ public sealed class PreviewSession
         SetDemoValue a => SetDemoValue(state, ActionAddress(state, a.NodeId, ownerId), ParseDemoValue(state, a.NodeId, a.Value, ActionAddress(state, a.NodeId, ownerId).SurfaceId)),
         SelectDataset a => state with { Selection = state.Selection with { DatasetId = a.DatasetId } },
         OpenOverlay a => OpenSurface(state, a, triggerNodeId, ownerId, pointX, pointY),
-        CloseOverlay => state.OverlayInstances.Count == 0 ? state : RemoveSurface(state, state.OverlayInstances[^1].Id),
+        CloseOverlay => state.OverlayInstances.Count == 0 ? state : RemoveSurface(state,
+            ownerId is Guid owner && state.OverlayInstances.Any(o => o.Id == owner && o.Configuration is not null)
+                ? owner : state.OverlayInstances[^1].Id),
         ResetPreview => initial,
         _ => throw new InvalidOperationException("Unsupported action.")
     };
