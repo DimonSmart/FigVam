@@ -195,8 +195,32 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   // ColorPicker: custom field, HEX, alpha, swatches, Apply and Cancel.
   const color=await simulate([click(g.controls.colorPicker,'Trigger')]);
   expect(color.structuredContent.overlaySurfaces[1].dynamicRole).toBe('PresetSwatch');
-  expect(color.structuredContent.overlaySurfaces[1].dynamicParts).toHaveLength(6);
-  const fieldChanged=await simulate([change(g.controls.colorPicker,'ColorField','#FF0000FF')],color.structuredContent);
+  expect(color.structuredContent.overlaySurfaces[1].dynamicParts).toHaveLength(64);
+  const colorSid=color.structuredContent.overlayInstances[0].id;
+  const colorLayout=async session=>(await mcp.call('get_screen_layout',{
+    screenId:g.screenId,revision:g.revision,previewSessionId:session.sessionId,
+    previewSessionVersion:session.sessionVersion,previewSurfaceId:colorSid,limit:100
+  })).structuredContent;
+  const colorGeometry=await colorLayout(color.structuredContent);
+  const contentHost=colorGeometry.renderNodes.find(n=>n.name==='ColorContent').id;
+  const colorState=r=>r.structuredContent.scrollStates.find(s=>s.nodeId===contentHost&&s.surfaceId===colorSid).state;
+  expect(colorState(color).maximumY).toBeGreaterThan(0);
+  const colorPng=async session=>{
+    const rendered=await mcp.call('render_screen',{screenId:g.screenId,revision:g.revision,
+      previewSessionId:session.sessionId,previewSessionVersion:session.sessionVersion});
+    return rendered.content.find(p=>p.type==='image')?.data;
+  };
+  const colorInitialPng=await colorPng(color.structuredContent);
+  const colorScrolled=await simulate([{nodeId:contentHost,event:'ScrollBy',pointX:0,pointY:70,targetSurfaceId:colorSid}],color.structuredContent);
+  assertCompleted(colorScrolled);
+  expect(colorState(colorScrolled).y).toBeGreaterThan(0);
+  const colorScrolledPng=await colorPng(colorScrolled.structuredContent);
+  expect(colorInitialPng).toBeTruthy();
+  expect(colorScrolledPng).toBeTruthy();
+  expect(colorScrolledPng).not.toBe(colorInitialPng);
+  await fs.writeFile(testInfo.outputPath('wave7a1-color-initial.png'),Buffer.from(colorInitialPng,'base64'));
+  await fs.writeFile(testInfo.outputPath('wave7a1-color-scrolled.png'),Buffer.from(colorScrolledPng,'base64'));
+  const fieldChanged=await simulate([change(g.controls.colorPicker,'ColorField','#FF0000FF')],colorScrolled.structuredContent);
   const canceled=await simulate([click(g.controls.colorPicker,'Cancel')],fieldChanged.structuredContent);
   expect(canceled.structuredContent.demoValues[g.controls.colorPicker]).toBe('#2F57BFFF');
   const colorAgain=await simulate([click(g.controls.colorPicker,'Trigger')],canceled.structuredContent);
@@ -334,7 +358,12 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
 
   await owner(g.controls.colorPicker).locator('[data-control-role="Trigger"] button').click();
   await expect(popup.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="ColorField"]')).toBeVisible();
-  await expect(popup.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="PresetSwatch"]')).toHaveCount(6);
+  await expect(popup.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="PresetSwatch"]')).toHaveCount(64);
+  const browserApply=popup.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="Apply"] button');
+  const browserCancel=popup.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="Cancel"] button');
+  await expect(browserApply).toBeInViewport();
+  await expect(browserCancel).toBeInViewport();
+  await root.screenshot({path:testInfo.outputPath('wave7a1-color-browser.png')});
   await expect(root.locator('input[type="color"]')).toHaveCount(0);
   await popup.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="HexEditor"] input').fill('#E5A00080');
   await popup.locator('[data-control-owner="'+g.controls.colorPicker+'"][data-control-role="Apply"] button').click();
