@@ -56,7 +56,7 @@ function create(source:Source,type:number,catalog:Catalog|null):Expression{
     case 'controlValue':return {type:source,nodeId:''};
     case 'eventValue':return {type:source};
     case 'datasetValue':return {type:source,datasetId:catalog?.datasets[0]?.id??'',binding:{path:[],operation:0,expectedType:type===0?3:type===1?1:2}};
-    case 'itemValue':return {type:source,binding:{path:[],operation:0,expectedType:type===0?3:type===1?1:2}};
+    case 'itemValue':return {type:source,parent:false,binding:{path:[],operation:0,expectedType:type===0?3:type===1?1:2}};
     case 'itemMetadata':return {type:source,field:type===1?0:type===2?1:3};
     case 'unary':return {type:source,operation:type===1?4:0,operand:literal(type===1?2:0)};
     case 'binary':return {type:source,operation:type===1?12:type===2?8:0,left:literal(type),right:literal(type)};

@@ -6,7 +6,10 @@ namespace FigVam.Domain.Documents;
 // Collection views never mutate fixtures. All paths are relative to one item.
 public enum CollectionSelectionMode { None, Single, Multiple }
 
-public sealed record CollectionSort(DataBinding Binding, bool Descending = false);
+public sealed record CollectionSort(DataBinding Binding)
+{
+    public bool Descending { get; init; }
+}
 
 public sealed record CollectionView
 {

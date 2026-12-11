@@ -14563,7 +14563,8 @@ export interface components {
         };
         BehaviorExpressionBehaviorItemReference: {
             binding: components["schemas"]["DataBinding"];
-            parent?: boolean;
+            /** @default false */
+            parent: boolean;
             /** @enum {string} */
             type?: "itemValue";
         };
@@ -14584,6 +14585,7 @@ export interface components {
             /** Format: uuid */
             variableId: string;
         };
+        BehaviorItemField: number;
         BehaviorScenarioValidationResponse: {
             diagnostics: components["schemas"]["StructureError"][];
             /** Format: int64 */
@@ -14592,7 +14594,6 @@ export interface components {
             scenarioId: string;
             valid: boolean;
         };
-        BehaviorItemField: number;
         BehaviorUnaryOperation: number;
         BehaviorUsage: {
             kind: string;
