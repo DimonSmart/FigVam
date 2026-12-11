@@ -187,6 +187,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
 
     internal static ScreenLayoutCalculation CalculateScreenLayout(DocumentStructure document, ScreenStructure? screen, ScreenLayoutQuery query, INodeProfile profile)
     {
+        var sourceDocument = document;
         var diagnostics = new List<LayoutDiagnostic>();
         var overrides = new Dictionary<Guid, Dictionary<string, NodePropertyValue>>();
         // Resolve styles for base and variants; do not mutate the persisted document.
@@ -227,7 +228,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 // Confirmed transient states can address functional parts in an open popup.
                 // Validate them in the complete runtime occurrence, not the base-only layout tree.
                 var projection = query.PreviewSession is { } confirmedSession
-                    ? PreviewRuntimeProjection.Create(state.Document, profile, confirmedSession, semantic)
+                    ? PreviewRuntimeProjection.Create(sourceDocument, profile, confirmedSession, semantic)
                     : PreviewRuntimeProjection.FromProjected(projected, query.ScreenId, tabAliases: aliases);
                 var canonical = new Dictionary<(Guid, string?, Guid?, string?), ControlPartStateOverride>();
                 foreach (var address in semantic)

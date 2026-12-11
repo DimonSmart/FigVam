@@ -1045,7 +1045,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     document.getElementById('close-preview')?.focus();
   }
   function closePreview() {
-    inspectPreview(false);chrome.patch({inspection:undefined,behavior:[],lastAction:undefined,behaviorError:undefined});
+    inspectPreview(false);(document.getElementById('preview-state-inspector') as HTMLDetailsElement|null)?.removeAttribute('open');
+    chrome.patch({inspection:undefined,behavior:[],lastAction:undefined,behaviorError:undefined});
     showMode(false);
     renderActive();
     document.getElementById('open-preview')?.focus();
