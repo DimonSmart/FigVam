@@ -35,8 +35,19 @@ public static class DocumentBehaviorQueries
         if (node is null) return null;
         var selected = PortableUiProfileResolver.Require(state.Document.Profile, profile);
         var properties = new Dictionary<string, PrototypeValueType>();
+        var conflicts = state.Document.ComponentDefinitions.SelectMany(d => d.Bindings)
+            .Where(b => b.NodeId == nodeId).Select(b => b.Property).ToHashSet(StringComparer.Ordinal);
+        conflicts.UnionWith(state.Document.Nodes.Where(n => n.Repeater is not null).SelectMany(n => n.Repeater!.Bindings)
+            .Where(b => b.NodeId == nodeId).Select(b => b.Property));
+        var nodes = state.Document.Nodes.ToDictionary(n => n.Id);
+        var pending = new Stack<Guid>(state.Document.ComponentDefinitions.Where(d => d.ControlTemplate is not null).Select(d => d.RootNodeId));
+        var parts = new HashSet<Guid>();
+        while (pending.TryPop(out var part))
+            if (parts.Add(part) && nodes.TryGetValue(part, out var templateNode))
+                foreach (var child in templateNode.ChildIds) pending.Push(child);
         foreach (var property in new[] { "visible", "enabled", "text", "invalid", "value" })
-            if (DocumentBehaviorValidator.PropertyType(selected, node.Kind, property) is { } type)
+            if (!parts.Contains(nodeId) && !node.DataBindings.ContainsKey(property) && !conflicts.Contains(property) &&
+                DocumentBehaviorValidator.PropertyType(selected, node.Kind, property) is { } type)
                 properties.Add(property, type);
         return new(state.Revision, nodeId, node.PrototypeBindings, properties);
     }

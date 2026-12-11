@@ -153,6 +153,16 @@ public static class PrototypeBehavior
             _ => action
         }).ToArray());
 
+    public static BehaviorExpression RemapControlReferences(BehaviorExpression expression, Func<Guid, Guid> map) => expression switch
+    {
+        BehaviorControlReference reference => reference with { NodeId = map(reference.NodeId) },
+        BehaviorUnary unary => unary with { Operand = RemapControlReferences(unary.Operand, map) },
+        BehaviorBinary binary => binary with { Left = RemapControlReferences(binary.Left, map), Right = RemapControlReferences(binary.Right, map) },
+        BehaviorIf conditional => conditional with { Condition = RemapControlReferences(conditional.Condition, map),
+            Then = RemapControlReferences(conditional.Then, map), Else = RemapControlReferences(conditional.Else, map) },
+        _ => expression
+    };
+
     public static BehaviorExpression FreezeExpression(BehaviorExpression expression) => expression switch
     {
         BehaviorUnary unary => unary with { Operand = FreezeExpression(unary.Operand) },

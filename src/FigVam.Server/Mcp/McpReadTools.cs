@@ -111,7 +111,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         return Result(r.Code, r.Response is null ? null : new { r.Response.Revision, kinds = r.Response.Kinds.Select(k => k.Kind) });
     }
 
-    [McpServerTool(Name = "get_node_schema", ReadOnly = true), Description("Discover node properties for create_node/set_node_properties. Supply kind or kinds (batch). Default detail=summary: propertyGroups sections (optional kinds, properties array of descriptors with names, type and constraints); omitted kinds means all requested kinds. detail=compact adds defaultGroups (optional kinds, values map) and complex formats; detail=full returns exact JSON input schemas. Filter with properties or fields (properties, controlTemplate, functionalActions). Legacy compact=true/false retains the previous single-kind format; prefer detail. responseFormat=text or structured avoids duplicate payloads; default both for compatibility.")]
+    [McpServerTool(Name = "get_node_schema", ReadOnly = true), Description("Discover node properties for create_node/set_node_properties. Supply kind or kinds (batch). Default detail=summary: propertyGroups sections (optional kinds, properties array of descriptors with names, type and constraints); omitted kinds means all requested kinds. detail=compact adds defaultGroups (optional kinds, values map) and complex formats; detail=full returns exact JSON input schemas. Filter with properties or fields (properties, controlTemplate, functionalActions, behaviorBindings). Legacy compact=true/false retains the previous single-kind format; prefer detail. responseFormat=text or structured avoids duplicate payloads; default both for compatibility.")]
     public async Task<CallToolResult> GetNodeSchema(CancellationToken ct, string? kind = null, bool? compact = null,
         string[]? kinds = null, string? detail = null, string[]? fields = null, string[]? properties = null,
         string responseFormat = "both")
@@ -126,8 +126,8 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
             return Result("INVALID_SCHEMA_DETAIL", null, "Expected summary, compact or full.");
         if (compact.HasValue && (detail is not null || kinds is not null || fields is not null || properties is not null))
             return Result("INVALID_SCHEMA_REQUEST", null, "Legacy compact is only supported with kind. Use detail for filters and batches.");
-        if (fields is not null && (fields.Length == 0 || fields.Any(f => f is not ("properties" or "controlTemplate" or "functionalActions"))))
-            return Result("INVALID_SCHEMA_FIELDS", null, "Expected properties, controlTemplate or functionalActions.");
+        if (fields is not null && (fields.Length == 0 || fields.Any(f => f is not ("properties" or "controlTemplate" or "functionalActions" or "behaviorBindings"))))
+            return Result("INVALID_SCHEMA_FIELDS", null, "Expected properties, controlTemplate, functionalActions or behaviorBindings.");
         if (properties is not null && (properties.Length is < 1 or > 128 || properties.Any(string.IsNullOrWhiteSpace) ||
             (fields is not null && !fields.Contains("properties", StringComparer.Ordinal))))
             return Result("INVALID_SCHEMA_PROPERTIES", null, "Supply 1-128 property names and include the properties field.");

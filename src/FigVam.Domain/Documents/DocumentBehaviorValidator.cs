@@ -8,10 +8,13 @@ public static class DocumentBehaviorValidator
     public const int MaxBindings = 512;
 
     public static PrototypeValueType? PropertyType(INodeProfile profile, string kind, string property)
+        => PropertyType(kind, property, profile.GetProperty(kind, property));
+
+    public static PrototypeValueType? PropertyType(string kind, string property, NodePropertyDefinition? definition)
     {
         if (property is not ("visible" or "enabled" or "text" or "invalid") &&
             !(property == "value" && kind == "ProgressBar")) return null;
-        return profile.GetProperty(kind, property)?.Type switch
+        return definition?.Type switch
         {
             NodePropertyType.Boolean => PrototypeValueType.Boolean,
             NodePropertyType.String => PrototypeValueType.String,
