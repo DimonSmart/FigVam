@@ -129,6 +129,33 @@ public sealed partial class NodeRepeaterTests : IDisposable
     }
 
     [Fact]
+    public void NestedRepeaterUsesParentItemAndScopesDuplicateChildKeys()
+    {
+        var card = Guid.NewGuid(); var noCards = Guid.NewGuid();
+        var outer = Config() with { Bindings = [], ItemKey = "id" };
+        var inner = new NodeRepeater(dataset, new([new DataProperty("cards")], ExpectedType: DataExpectedType.Array), card, noCards,
+            [new(card, "text", new([new DataProperty("name")], ExpectedType: DataExpectedType.String))])
+            { ItemKey = "id", UseParentItem = true };
+        var document = Document("""{"rows":[{"id":"a","cards":[{"id":1,"name":"Alpha"}]},{"id":"b","cards":[{"id":1,"name":"Beta"}]}]}""");
+        document = document with { Nodes = [
+            document.Nodes[0] with { Repeater = outer },
+            new(template, "container", [card, noCards]) { Repeater = inner },
+            document.Nodes[2], new(card, "text", []), new(noCards, "text", [])] };
+        var diagnostics = new List<FigVam.Domain.Layout.LayoutDiagnostic>();
+        var contexts = new Dictionary<Guid, RepeaterItemContext>();
+        var expanded = FigVam.Domain.Layout.PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, diagnostics,
+            runtimeOccurrence: (_, _, _) => { }, runtimeItem: (id, context) => contexts[id] = context);
+        Assert.Empty(diagnostics);
+        var rows = expanded.Nodes.Single(n => n.Id == owner).ChildIds;
+        Assert.Equal(2, rows.Count);
+        var cards = rows.Select(id => expanded.Nodes.Single(n => n.Id == id).ChildIds.Single()).ToArray();
+        Assert.NotEqual(cards[0], cards[1]);
+        Assert.Equal(new[] { "s:a", "s:b" }, cards.Select(id => contexts[id].Parent!.Key));
+        Assert.Equal(new[] { "Alpha", "Beta" }, cards.Select(id => Assert.IsType<NodeStringValue>(expanded.Nodes.Single(n => n.Id == id).Properties["text"]).Value));
+        Assert.Equal(5, document.Nodes.Count);
+    }
+
+    [Fact]
     public void RuntimeIndexProjectsTheSameBoundRecordOccurrencesAsLayout()
     {
         var config = Config() with { ItemKey = "id" };

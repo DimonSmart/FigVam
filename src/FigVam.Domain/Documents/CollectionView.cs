@@ -73,7 +73,7 @@ internal static class CollectionViewEvaluator
         Func<Guid, PrototypeValue>? variableValue = null)
     {
         if (view is null) return new(source, source.Count, 0);
-        if (Validate(view, variables) is { } error) return new([], 0, 0, error);
+        if (Validate(view, variables) is { } invalid) return new([], 0, 0, invalid);
         var defaults = variables.ToDictionary(v => v.Id, v => v.InitialValue);
         long work = 0;
         var filterWork = view.Filter is null ? 0 : BehaviorExpressions.Descendants(view.Filter)
