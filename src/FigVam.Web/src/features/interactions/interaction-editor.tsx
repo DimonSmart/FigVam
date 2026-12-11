@@ -14,7 +14,7 @@ import type { Catalog } from './interaction-catalog';
 
 export interface EditorContext {doc:string|null;screen:string|null;node:string|null;revision:number|null;token:string|null;epoch:number;editable:boolean}
 interface Capability {events:number[];actions:string[];potentialActions:string[];demoTargetIds:string[];navigationScreenId:string|null;demoScreenId:string|null}
-export interface Draft extends EditorContext {scenario:ScenarioDraft;creating:boolean;opener:HTMLElement|null;original:string;conflict:boolean;valid:boolean;capabilityCache:Map<string,Capability>}
+export interface Draft extends EditorContext {scenario:ScenarioDraft;creating:boolean;opener:HTMLElement|null;original:string;conflict:boolean;valid:boolean;capabilityCache:Map<string,Capability>;behaviorValidation?:{key:string;error:string}}
 interface EditorOptions {model:ReturnType<typeof createInteractionModel>;element(id:string):HTMLElement;request:ApiClient;current():EditorContext;catalog():Catalog|null;sourceName(id:string):string;submit(draft:Draft,scenario:ScenarioDraft):void;pending():boolean;onClose():void;reload():void;canReload():boolean}
 interface Choice {id:string;label:string;group?:string}
 interface Values {targetId?:string;screenId?:string|null;variantId?:string|null;datasetId?:string|null;demoNodeId?:string;demoValue?:string|null}
@@ -289,8 +289,26 @@ export function createInteractionEditor({ model, element, request, current, cata
         if (error) { valid = false; prefixValid = false; }
       }
       if (!live()) return;
+      let behaviorError='';
+      if(valid&&d.scenario.actions.some(a=>['setVariable','resetVariable','if'].includes(a.type))){
+        const key=JSON.stringify(d.scenario);
+        if(d.behaviorValidation?.key===key)behaviorError=d.behaviorValidation.error;
+        else{
+          const checked=requiredRecord(await request('/api/v1/documents/'+encodeURIComponent(d.doc!)+'/behavior/validate-scenario?revision='+d.revision,
+            {method:'POST',body:key},controller.signal));
+          if(!live())return;
+          if(Number(checked.revision)!==d.revision||checked.scenarioId!==d.scenario.id||typeof checked.valid!=='boolean'||!Array.isArray(checked.diagnostics))
+            throw new TypeError('Invalid scenario validation response');
+          if(!checked.valid){
+            const errors=array(checked.diagnostics,item=>{const row=requiredRecord(item);return text(row.code)+': '+text(row.message);});
+            behaviorError=errors[0]??'Invalid behavior scenario.';
+          }
+          d.behaviorValidation={key,error:behaviorError};
+        }
+        if(behaviorError)valid=false;
+      }
       d.valid = valid && d.scenario.actions.length <= 32;
-      status=d.valid?'':'Заполните событие и исправьте отмеченные действия.';
+      status=d.valid?'':behaviorError||'Заполните событие и исправьте отмеченные действия.';
     } catch (error) {
       if (!live()) return;
       status='Не удалось проверить взаимодействие.';recheckHidden=false;

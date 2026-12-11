@@ -926,8 +926,17 @@ public sealed class PreviewSession
     private Snapshot ApplyActions(Snapshot state, IReadOnlyList<PreviewAction> actions, Guid triggerNodeId,
         Guid? ownerId, PrototypeValue? eventValue, double? pointX, double? pointY, List<PreviewBehaviorActionTrace> trace)
     {
-        foreach (var action in actions)
+        foreach (var original in actions)
         {
+            // Nested actions and actions after a conditional navigation must
+            // resolve a component-local target at the actual runtime occurrence.
+            var action = original;
+            var surface = ownerId ?? Guid.Empty;
+            if (original is SetDemoValue value &&
+                definition.ControlReferenceScopes.TryGetValue(triggerNodeId, out var scope) &&
+                scope.TryGetValue(value.NodeId, out var occurrence) &&
+                IsInteractiveSurface(state, surface) && IsNodeOnSurface(state, surface, occurrence))
+                action = value with { NodeId = occurrence };
             if (trace.Count >= 128)
                 throw new BehaviorEvaluationException("BEHAVIOR_ACTION_LIMIT", "Interaction exceeds its action budget.");
             ValidateAction(state, action, ownerId);

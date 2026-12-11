@@ -95,6 +95,27 @@ public class PrototypeBehaviorSessionTests
     }
 
     [Fact]
+    public void NestedActionsResolveComponentLocalControlTargetsAtRuntime()
+    {
+        var screen = Guid.NewGuid(); var source = Guid.NewGuid(); var occurrence = Guid.NewGuid(); var trigger = Guid.NewGuid();
+        var scenario = new PreviewScenario(Guid.NewGuid(), screen, trigger, PreviewEvent.Click,
+            [new ConditionalAction(new BehaviorLiteral(PrototypeValue.From(true)), [new SetDemoValue(source, "local")], [])]);
+        var definition = new PreviewDefinition([new(screen, [source, occurrence, trigger])], [], [], [scenario],
+            new(screen, null, null, TokenTheme.Light, new(800, 600)))
+        {
+            ValueKinds = new Dictionary<Guid, PreviewValueKind> { [source] = PreviewValueKind.String, [occurrence] = PreviewValueKind.String },
+            ControlReferenceScopes = new Dictionary<Guid, IReadOnlyDictionary<Guid, Guid>>
+            {
+                [trigger] = new Dictionary<Guid, Guid> { [source] = occurrence }
+            }
+        };
+        var session = PreviewSession.Start(definition).WithInput(source, "original");
+        var changed = session.Trigger(trigger, PreviewEvent.Click);
+        Assert.Equal("original", changed.Values[source]);
+        Assert.Equal("local", changed.Values[occurrence]);
+    }
+
+    [Fact]
     public void DatasetOperationsReuseExistingBindingSemantics()
     {
         var binding = new DataBinding([new DataProperty("items")], DataOperation.Count);
