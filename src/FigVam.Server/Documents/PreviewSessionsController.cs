@@ -58,7 +58,8 @@ public sealed class PreviewSessionsController(PreviewSessionStore sessions) : Co
     [HttpGet("{sessionId}/collections"), ProducesResponseType<PreviewCollectionInspection>(200), ProducesResponseType<ApiError>(409)]
     [EndpointSummary("Inspect a bounded page of preview collections, records or occurrence state")]
     public async Task<IActionResult> Collections(Guid documentId, Guid sessionId, long version, CancellationToken ct,
-        Guid? surfaceId = null, Guid? repeaterId = null, string? itemKey = null, int offset = 0, int limit = 32)
+        Guid? surfaceId = null, Guid? repeaterId = null, string? itemKey = null, int offset = 0, int limit = 32,
+        string? groupKey = null, bool groupsOnly = false)
     {
         if (version < 0) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
         var result = await sessions.GetAsync(documentId, sessionId, Owner, ct);
@@ -67,7 +68,7 @@ public sealed class PreviewSessionsController(PreviewSessionStore sessions) : Co
         try
         {
             return Ok(state.Preview.Data.InspectCollections(state.Preview.Session, version, surfaceId ?? Guid.Empty,
-                repeaterId, itemKey, offset, limit));
+                repeaterId, itemKey, offset, limit, groupKey, groupsOnly));
         }
         catch (PreviewInteractionException error) { return BadRequest(ApiErrors.Create(400, error.Code)); }
     }
