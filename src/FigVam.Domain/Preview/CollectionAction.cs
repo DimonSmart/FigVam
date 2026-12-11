@@ -6,7 +6,8 @@ namespace FigVam.Domain.Preview;
 public enum CollectionActionOperation
 {
     SetView, ResetView, SetSearch, SetSort, SetPage, NextPage, PreviousPage, SetPageSize,
-    SelectItem, ToggleItem, SelectAll, ClearSelection
+    SelectItem, ToggleItem, SelectAll, ClearSelection,
+    ExpandGroup, CollapseGroup, ToggleGroup, ExpandAllGroups, CollapseAllGroups, SelectGroup, ClearGroupSelection
 }
 
 public enum CollectionSelectionScope { VisiblePage, Filtered, All }
@@ -31,7 +32,9 @@ public sealed record CollectionAction([property: JsonRequired] Guid RepeaterId,
             throw Invalid();
         var type = Operation switch
         {
-            CollectionActionOperation.SetSearch or CollectionActionOperation.SelectItem or CollectionActionOperation.ToggleItem => PrototypeValueType.String,
+            CollectionActionOperation.SetSearch or CollectionActionOperation.SelectItem or CollectionActionOperation.ToggleItem or
+                CollectionActionOperation.ExpandGroup or CollectionActionOperation.CollapseGroup or CollectionActionOperation.ToggleGroup or
+                CollectionActionOperation.SelectGroup or CollectionActionOperation.ClearGroupSelection => PrototypeValueType.String,
             CollectionActionOperation.SetPage or CollectionActionOperation.SetPageSize => PrototypeValueType.Number,
             _ => (PrototypeValueType?)null
         };
@@ -40,7 +43,8 @@ public sealed record CollectionAction([property: JsonRequired] Guid RepeaterId,
             if (type is null) throw Invalid();
             PrototypeBehavior.RequireType(BehaviorExpressions.Infer(Expression, context), type.Value);
         }
-        else if (type is not null && !(context.HasItemContext && Operation is (CollectionActionOperation.SelectItem or CollectionActionOperation.ToggleItem)))
+        else if (type is not null && !(context.HasItemContext && Operation is (CollectionActionOperation.SelectItem or CollectionActionOperation.ToggleItem)) &&
+            !(context.HasGroupContext && Operation is (CollectionActionOperation.ExpandGroup or CollectionActionOperation.CollapseGroup or CollectionActionOperation.ToggleGroup or CollectionActionOperation.SelectGroup or CollectionActionOperation.ClearGroupSelection)))
             throw Invalid();
         if (CollectionViewEvaluator.Validate(View ?? (Sort is null ? null : new CollectionView { Sort = Sort }), variables) is { } error)
             throw new BehaviorEvaluationException(error.Code, error.Message);

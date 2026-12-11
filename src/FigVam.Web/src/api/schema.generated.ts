@@ -14615,7 +14615,7 @@ export interface components {
                 [key: string]: components["schemas"]["PrototypeValueType"];
             };
         };
-        BehaviorExpression: components["schemas"]["BehaviorExpressionBehaviorLiteral"] | components["schemas"]["BehaviorExpressionBehaviorVariableReference"] | components["schemas"]["BehaviorExpressionBehaviorControlReference"] | components["schemas"]["BehaviorExpressionBehaviorEventReference"] | components["schemas"]["BehaviorExpressionBehaviorDatasetReference"] | components["schemas"]["BehaviorExpressionBehaviorItemReference"] | components["schemas"]["BehaviorExpressionBehaviorItemMetadataReference"] | components["schemas"]["BehaviorExpressionBehaviorUnary"] | components["schemas"]["BehaviorExpressionBehaviorBinary"] | components["schemas"]["BehaviorExpressionBehaviorIf"] | components["schemas"]["BehaviorExpressionBehaviorCollectionReference"];
+        BehaviorExpression: components["schemas"]["BehaviorExpressionBehaviorLiteral"] | components["schemas"]["BehaviorExpressionBehaviorVariableReference"] | components["schemas"]["BehaviorExpressionBehaviorControlReference"] | components["schemas"]["BehaviorExpressionBehaviorEventReference"] | components["schemas"]["BehaviorExpressionBehaviorDatasetReference"] | components["schemas"]["BehaviorExpressionBehaviorItemReference"] | components["schemas"]["BehaviorExpressionBehaviorItemMetadataReference"] | components["schemas"]["BehaviorExpressionBehaviorUnary"] | components["schemas"]["BehaviorExpressionBehaviorBinary"] | components["schemas"]["BehaviorExpressionBehaviorIf"] | components["schemas"]["BehaviorExpressionBehaviorCollectionReference"] | components["schemas"]["BehaviorExpressionBehaviorGroupReference"];
         BehaviorExpressionBehaviorBinary: {
             left: components["schemas"]["BehaviorExpression"];
             operation: components["schemas"]["BehaviorBinaryOperation"];
@@ -14648,6 +14648,11 @@ export interface components {
         BehaviorExpressionBehaviorEventReference: {
             /** @enum {string} */
             type?: "eventValue";
+        };
+        BehaviorExpressionBehaviorGroupReference: {
+            field: components["schemas"]["GroupStateField"];
+            /** @enum {string} */
+            type?: "groupState";
         };
         BehaviorExpressionBehaviorIf: {
             condition: components["schemas"]["BehaviorExpression"];
@@ -16045,6 +16050,7 @@ export interface components {
             /** Format: date-time */
             lastModified?: null | string;
         };
+        GroupStateField: number;
         HistoryCommandRequest: {
             /** Format: uuid */
             commandId: string;
@@ -16316,7 +16322,7 @@ export interface components {
             /** Format: uuid */
             emptyViewNodeId: string;
             /** Format: uuid */
-            groupHeaderTemplateNodeId?: string | null;
+            groupHeaderTemplateNodeId?: null | string;
             itemKey?: null | string;
             items: components["schemas"]["DataBinding"];
             /** Format: uuid */

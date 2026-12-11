@@ -22,7 +22,7 @@ export function actionComplete(a:ActionDraft) {
     case 'setDemoValue': return id(a.nodeId) && (a.value === null || typeof a.value === 'string' && a.value.length <= 4096);
     case 'setVariable':return id(a.variableId)&&expressionComplete(a.expression);
     case 'resetVariable':return id(a.variableId);
-    case 'collectionAction':return id(a.repeaterId)&&Number.isInteger(a.operation)&&a.operation!>=0&&a.operation!<=11&&(a.operation!==0||a.view!=null)&&(a.operation!==3||a.sort!=null)&&(![2,4,7].includes(a.operation!)||expressionComplete(a.expression))&&(a.operation!==10||a.scope!=null);
+    case 'collectionAction':return id(a.repeaterId)&&Number.isInteger(a.operation)&&a.operation!>=0&&a.operation!<=18&&(a.operation!==0||a.view!=null)&&(a.operation!==3||a.sort!=null)&&(![2,4,7].includes(a.operation!)||expressionComplete(a.expression))&&(a.operation!==10||a.scope!=null);
     case 'if':return expressionComplete(a.condition)&&!!a.thenActions?.length&&a.thenActions.every(actionComplete)&&!!a.elseActions&&a.elseActions.every(actionComplete);
     case 'closeOverlay': case 'resetPreview': return true;
     default: return false;

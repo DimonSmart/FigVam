@@ -61,6 +61,24 @@ public static class DocumentBehaviorValidator
         return result;
     }
 
+    public static IReadOnlySet<Guid> GroupContextSources(DocumentStructure document)
+    {
+        var nodes = document.Nodes.ToDictionary(n => n.Id);
+        var instances = document.ComponentInstances.ToDictionary(i => i.NodeId);
+        var definitions = document.ComponentDefinitions.ToDictionary(d => d.Id);
+        var result = new HashSet<Guid>();
+        var pending = new Stack<Guid>(document.Nodes.Where(n => n.Repeater?.View?.GroupBy is not null)
+            .SelectMany(n => n.Repeater!.GroupHeaderTemplateNodeId is Guid header ? new[] { n.Repeater.TemplateNodeId, header } : [n.Repeater.TemplateNodeId]));
+        while (pending.TryPop(out var id))
+            if (result.Add(id) && nodes.TryGetValue(id, out var node))
+            {
+                if (node.Repeater is null) foreach (var child in node.ChildIds) pending.Push(child);
+                if (instances.TryGetValue(id, out var instance) && definitions.TryGetValue(instance.DefinitionId, out var definition))
+                    pending.Push(definition.RootNodeId);
+            }
+        return result;
+    }
+
     public static IReadOnlySet<Guid> ProtectedSources(DocumentStructure document)
     {
         var ids = document.Nodes.Where(n => n.Kind == "TextInput" &&
@@ -103,6 +121,7 @@ public static class DocumentBehaviorValidator
         var datasets = document.Datasets.Select(d => d.Id).ToHashSet();
         var owners = OwningScreens(document);
         var itemSources = ItemContextSources(document);
+        var groupSources = GroupContextSources(document);
 
         PrototypeValueType VariableType(Guid id, bool hasItem) => variables.TryGetValue(id, out var variable) ? variable.TypeForContext(hasItem)
             : throw new BehaviorEvaluationException("BEHAVIOR_VARIABLE_NOT_FOUND", "Variable does not exist.");
@@ -138,7 +157,7 @@ public static class DocumentBehaviorValidator
                         throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_SCOPE", "A property binding must reference a control in its own screen or component occurrence.");
                     return ControlType(id);
                 }
-                var context = new BehaviorTypeContext(id => VariableType(id, itemSources.Contains(node.Id)), LocalControl, DatasetType, HasItemContext: itemSources.Contains(node.Id), Collection: id => nodes.GetValueOrDefault(id)?.Repeater?.ItemKey is not null);
+                var context = new BehaviorTypeContext(id => VariableType(id, itemSources.Contains(node.Id)), LocalControl, DatasetType, HasItemContext: itemSources.Contains(node.Id), Collection: id => nodes.GetValueOrDefault(id)?.Repeater?.ItemKey is not null, HasGroupContext: groupSources.Contains(node.Id));
                 PrototypeBehavior.RequireType(BehaviorExpressions.Infer(expression, context), expected);
             }
             catch (BehaviorEvaluationException error)
@@ -152,7 +171,7 @@ public static class DocumentBehaviorValidator
                 var eventType = PrototypeBehavior.EventHasValue(scenario.Event) && !protectedIds.Contains(scenario.NodeId) &&
                     nodes.TryGetValue(scenario.NodeId, out var source) && ControlValueType(source.Kind) is { } type
                     ? type : (PrototypeValueType?)null;
-                var context = new BehaviorTypeContext(id => VariableType(id, itemSources.Contains(scenario.NodeId)), ControlType, DatasetType, eventType, itemSources.Contains(scenario.NodeId), id => nodes.GetValueOrDefault(id)?.Repeater?.ItemKey is not null);
+                var context = new BehaviorTypeContext(id => VariableType(id, itemSources.Contains(scenario.NodeId)), ControlType, DatasetType, eventType, itemSources.Contains(scenario.NodeId), id => nodes.GetValueOrDefault(id)?.Repeater?.ItemKey is not null, groupSources.Contains(scenario.NodeId));
                 foreach (var action in PrototypeBehavior.AllActions(scenario.Actions))
                     switch (action)
                     {
