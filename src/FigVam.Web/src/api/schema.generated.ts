@@ -14631,6 +14631,23 @@ export interface components {
             nodeId: string;
             property: string;
         };
+        CollectionSelectionMode: number;
+        CollectionSort: {
+            binding: components["schemas"]["DataBinding"];
+            descending?: boolean;
+        };
+        CollectionView: {
+            filter?: null | components["schemas"]["BehaviorExpression"];
+            groupBy?: null | components["schemas"]["DataBinding"];
+            /** Format: int32 */
+            pageIndex?: number | string;
+            /** Format: int32 */
+            pageSize?: null | number | string;
+            searchFields?: components["schemas"]["DataBinding"][];
+            searchText?: null | string;
+            selection?: components["schemas"]["CollectionSelectionMode"];
+            sort?: components["schemas"]["CollectionSort"][];
+        };
         CommandResponse: {
             affectedIds: string[];
             /** Format: uuid */
@@ -14661,23 +14678,6 @@ export interface components {
             revision: number | string;
             source?: string;
             type: string;
-        };
-        CollectionSelectionMode: number;
-        CollectionSort: {
-            binding: components["schemas"]["DataBinding"];
-            descending?: boolean;
-        };
-        CollectionView: {
-            filter?: null | components["schemas"]["BehaviorExpression"];
-            groupBy?: null | components["schemas"]["DataBinding"];
-            /** Format: int32 */
-            pageIndex?: number | string;
-            /** Format: int32 */
-            pageSize?: null | number | string;
-            searchFields?: components["schemas"]["DataBinding"][];
-            searchText?: null | string;
-            selection?: components["schemas"]["CollectionSelectionMode"];
-            sort?: components["schemas"]["CollectionSort"][];
         };
         ComponentDefinition: {
             bindings?: components["schemas"]["ComponentParameterBinding"][];
@@ -14850,6 +14850,7 @@ export interface components {
             textFormats: components["schemas"]["RangeTextFormat"][];
         };
         ControlInteraction: {
+            collectionAddress?: null | components["schemas"]["PreviewCollectionAddress"];
             event: string;
             /** @default false */
             hasValue: boolean;
@@ -16207,8 +16208,8 @@ export interface components {
             items: components["schemas"]["DataBinding"];
             /** Format: uuid */
             templateNodeId: string;
-            view?: null | components["schemas"]["CollectionView"];
             useParentItem?: boolean;
+            view?: null | components["schemas"]["CollectionView"];
         };
         /** @enum {unknown} */
         NodeSemanticRole: "Container" | "Text" | "Button" | "TextInput" | "Image" | "Ellipse" | "Line" | "Icon";
@@ -16498,6 +16499,13 @@ export interface components {
             nodeId: string;
             property: string;
             value: components["schemas"]["NodePropertyValue"];
+        };
+        PreviewCollectionAddress: {
+            itemKey: string;
+            /** Format: uuid */
+            nodeId: string;
+            /** Format: uuid */
+            repeaterId: string;
         };
         PreviewControlPopupContent: {
             /** Format: uuid */
@@ -16795,7 +16803,7 @@ export interface components {
             emptyViewNodes?: components["schemas"]["ExpandedRepeaterNode"][];
             /** Format: int32 */
             filteredCount?: number | string;
-            groupKeys?: (null | string)[];
+            groupKeys?: string[];
             itemKeys?: string[];
             items: components["schemas"]["RepeaterPropertyValue"][][];
             /** Format: int32 */
