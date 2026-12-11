@@ -29,12 +29,12 @@ public static class ControlInteractionEngine
     private static ControlInteractionResult ExecuteCore(DocumentPreview preview, ControlInteraction interaction,
         IReadOnlyList<ControlPartStateOverride>? states, PreviewTrigger? legacy, bool routeOutsideClick = true)
     {
-        if (interaction.CollectionAddress is { } address)
+        if (interaction.CollectionAddress is { } collectionAddress)
         {
             if (interaction.NodeId != Guid.Empty)
                 throw new PreviewInteractionException("INVALID_PREVIEW_TARGET", "Use either nodeId or collectionAddress.");
             Guid resolved;
-            try { resolved = preview.Session.ResolveCollectionNode(address, interaction.TargetSurfaceId ?? Guid.Empty); }
+            try { resolved = preview.Session.ResolveCollectionNode(collectionAddress, interaction.TargetSurfaceId ?? Guid.Empty); }
             catch (InvalidOperationException error) { throw new PreviewInteractionException("INVALID_PREVIEW_TARGET", error.Message); }
             interaction = interaction with { NodeId = resolved, CollectionAddress = null };
         }
