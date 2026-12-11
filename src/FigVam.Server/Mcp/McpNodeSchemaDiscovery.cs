@@ -15,7 +15,7 @@ internal static class McpNodeSchemaDiscovery
         Converters = { new JsonStringEnumConverter() }
     };
 
-    private const string Conventions = "Scalars: JSON string/number/boolean; enum: declared string (integer also for numericFontWeight). Color: #RRGGBB or #RRGGBBAA. References: {tokenId:UUID} for tokenType/TokenReference, {styleId:UUID} for styleType, {assetId:UUID} for Asset. detail=compact: complex formats; full: exact input schemas.";
+    private const string Conventions = "JSON scalars: string/number/boolean. Enum: declared string; numericFontWeight also integer. Color: #RRGGBB[AA]. Tokens {tokenId:UUID}; styles {styleId:UUID}; assets {assetId:UUID}. compact: complex formats; full: exact input schemas.";
 
     private static JsonObject Metadata(NodeKindDefinition definition, IReadOnlyList<ControlTemplateContract>? templates,
         bool templateField = true, bool actionField = true, bool behaviorField = false)
