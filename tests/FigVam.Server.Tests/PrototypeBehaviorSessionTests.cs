@@ -1,0 +1,77 @@
+using FigVam.Domain.Documents;
+using FigVam.Domain.Preview;
+using FigVam.Domain.Tokens;
+
+namespace FigVam.Server.Tests;
+
+public class PrototypeBehaviorSessionTests
+{
+    private static BehaviorLiteral Number(double value) => new(PrototypeValue.From(value));
+    private static BehaviorLiteral Text(string value) => new(PrototypeValue.From(value));
+
+    [Fact]
+    public void VariableActionsAndConditionalNavigationAreSequentialAndSnapshotScoped()
+    {
+        var screen = Guid.NewGuid(); var next = Guid.NewGuid(); var button = Guid.NewGuid();
+        var counter = new PrototypeVariable(Guid.NewGuid(), "counter", PrototypeValueType.Number, PrototypeValue.From(0d));
+        var definition = new PreviewDefinition([new(screen, [button]), new(next, [])], [], [],
+            [new(Guid.NewGuid(), screen, button, PreviewEvent.Click,
+                [new SetVariable(counter.Id, new BehaviorBinary(BehaviorBinaryOperation.Add, new BehaviorVariableReference(counter.Id), Number(1))),
+                 new ConditionalAction(new BehaviorBinary(BehaviorBinaryOperation.GreaterThanOrEqual, new BehaviorVariableReference(counter.Id), Number(2)),
+                    [new Navigate(next)], [])])], new(screen, null, null, TokenTheme.Light, new(800, 600)))
+            { Variables = [counter] };
+        var first = PreviewSession.Start(definition);
+        var independent = PreviewSession.Start(definition);
+        var once = first.Trigger(button, PreviewEvent.Click);
+        var twice = once.Trigger(button, PreviewEvent.Click);
+        Assert.Equal(PrototypeValue.From(1d), once.VariableValues[counter.Id]);
+        Assert.Equal(PrototypeValue.From(2d), twice.VariableValues[counter.Id]);
+        Assert.Equal(next, twice.Selection.ScreenId);
+        Assert.Equal(once.VariableValues[counter.Id], twice.Back().VariableValues[counter.Id]);
+        Assert.Equal(PrototypeValue.From(0d), twice.Reset().VariableValues[counter.Id]);
+        Assert.Equal(PrototypeValue.From(0d), twice.RestartFlow().VariableValues[counter.Id]);
+        Assert.Equal(PrototypeValue.From(0d), independent.VariableValues[counter.Id]);
+        Assert.Equal(twice.VariableValues[counter.Id], twice.WithPresentation(TokenTheme.Dark, new(400, 300)).VariableValues[counter.Id]);
+    }
+
+    [Fact]
+    public void InvalidLaterActionDoesNotPublishAnyEarlierAssignment()
+    {
+        var screen = Guid.NewGuid(); var button = Guid.NewGuid();
+        var counter = new PrototypeVariable(Guid.NewGuid(), "counter", PrototypeValueType.Number, PrototypeValue.From(0d));
+        var definition = new PreviewDefinition([new(screen, [button])], [], [],
+            [new(Guid.NewGuid(), screen, button, PreviewEvent.Click,
+                [new SetVariable(counter.Id, Number(5)),
+                 new SetVariable(counter.Id, new BehaviorBinary(BehaviorBinaryOperation.Divide, Number(1), Number(0)))])],
+            new(screen, null, null, TokenTheme.Light, new(800, 600))) { Variables = [counter] };
+        var session = PreviewSession.Start(definition);
+        var error = Assert.Throws<BehaviorEvaluationException>(() => session.Trigger(button, PreviewEvent.Click));
+        Assert.Equal("BEHAVIOR_DIVISION_BY_ZERO", error.Code);
+        Assert.Equal(PrototypeValue.From(0d), session.VariableValues[counter.Id]);
+        Assert.False(session.CanGoBack);
+    }
+
+    [Fact]
+    public void EventValueIsCapturedAndProtectedControlsCannotBeRead()
+    {
+        var screen = Guid.NewGuid(); var input = Guid.NewGuid();
+        var variable = new PrototypeVariable(Guid.NewGuid(), "text", PrototypeValueType.String, PrototypeValue.From(""));
+        var definition = new PreviewDefinition([new(screen, [input])], [], [],
+            [new(Guid.NewGuid(), screen, input, PreviewEvent.Change,
+                [new SetDemoValue(input, "programmatic"), new SetVariable(variable.Id, new BehaviorEventReference())])],
+            new(screen, null, null, TokenTheme.Light, new(800, 600))) { Variables = [variable],
+                ValueKinds = new Dictionary<Guid, PreviewValueKind> { [input] = PreviewValueKind.String } };
+        var changed = PreviewSession.Start(definition).WithInput(input, "user").Trigger(input, PreviewEvent.Change);
+        Assert.Equal("programmatic", changed.Values[input]);
+        Assert.Equal(PrototypeValue.From("user"), changed.VariableValues[variable.Id]);
+        Assert.Throws<InvalidOperationException>(() => PreviewSession.Start(definition with { SensitiveTextInputs = new HashSet<Guid> { input } }));
+    }
+
+    [Fact]
+    public void DatasetOperationsReuseExistingBindingSemantics()
+    {
+        var binding = new DataBinding([new DataProperty("items")], DataOperation.Count);
+        Assert.Equal(PrototypeValue.From(3d), PrototypeBehavior.ReadDataset("{\"items\":[1,2,3]}", binding));
+        Assert.Throws<BehaviorEvaluationException>(() => PrototypeBehavior.ReadDataset("{}", binding));
+    }
+}

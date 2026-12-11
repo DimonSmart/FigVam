@@ -1,4 +1,5 @@
 using FigVam.Domain.Preview;
+using FigVam.Domain.Documents;
 using System.Text.Json;
 
 namespace FigVam.Server.Tests;
@@ -85,12 +86,12 @@ public class BehaviorExpressionTests
         var control = Guid.NewGuid();
         var dataset = Guid.NewGuid();
         BehaviorExpression expression = new BehaviorIf(new BehaviorControlReference(control),
-            new BehaviorVariableReference(variable), new BehaviorDatasetReference(dataset, "name"));
+            new BehaviorVariableReference(variable), new BehaviorDatasetReference(dataset, new DataBinding([new DataProperty("name")], ExpectedType: DataExpectedType.String)));
         var roundTrip = JsonSerializer.Deserialize<BehaviorExpression>(JsonSerializer.Serialize(expression));
-        Assert.Equal(expression, roundTrip);
+        Assert.Equal(JsonSerializer.Serialize(expression), JsonSerializer.Serialize(roundTrip));
         var values = new BehaviorValueContext(id => id == variable ? PrototypeValue.From("selected") : throw new InvalidOperationException(),
             id => id == control ? PrototypeValue.From(true) : throw new InvalidOperationException(),
-            (id, path) => id == dataset && path == "name" ? PrototypeValue.From("fixture") : throw new InvalidOperationException());
+            (id, binding) => id == dataset && binding.Path.Single() is DataProperty { Name: "name" } ? PrototypeValue.From("fixture") : throw new InvalidOperationException());
         Assert.Equal(PrototypeValue.From("selected"), BehaviorExpressions.Evaluate(roundTrip!, values));
         Assert.Equal(4, BehaviorExpressions.Descendants(expression).Count);
     }

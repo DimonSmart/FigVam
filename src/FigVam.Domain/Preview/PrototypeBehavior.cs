@@ -1,4 +1,6 @@
 using System.Globalization;
+using FigVam.Domain.Documents;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace FigVam.Domain.Preview;
@@ -9,6 +11,7 @@ public enum PrototypeValueType { Boolean, String, Number }
 public sealed record PrototypeValue(PrototypeValueType Type, bool? Boolean = null, string? String = null, double? Number = null)
 {
     public const int MaxStringLength = 4096;
+    [JsonIgnore]
     public bool IsNull => Boolean is null && String is null && Number is null;
 
     public static PrototypeValue From(bool value) => new(PrototypeValueType.Boolean, Boolean: value);
@@ -88,7 +91,7 @@ public sealed record BehaviorLiteral([property: JsonRequired] PrototypeValue Val
 public sealed record BehaviorVariableReference([property: JsonRequired] Guid VariableId) : BehaviorExpression;
 public sealed record BehaviorControlReference([property: JsonRequired] Guid NodeId) : BehaviorExpression;
 public sealed record BehaviorEventReference : BehaviorExpression;
-public sealed record BehaviorDatasetReference([property: JsonRequired] Guid DatasetId, [property: JsonRequired] string Path) : BehaviorExpression;
+public sealed record BehaviorDatasetReference([property: JsonRequired] Guid DatasetId, [property: JsonRequired] DataBinding Binding) : BehaviorExpression;
 public sealed record BehaviorUnary([property: JsonRequired] BehaviorUnaryOperation Operation,
     [property: JsonRequired] BehaviorExpression Operand) : BehaviorExpression;
 public sealed record BehaviorBinary([property: JsonRequired] BehaviorBinaryOperation Operation,
@@ -98,25 +101,143 @@ public sealed record BehaviorIf([property: JsonRequired] BehaviorExpression Cond
 
 public sealed record PrototypePropertyBinding(Guid NodeId, string Property, BehaviorExpression Expression);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SetVariable([property: JsonRequired] Guid VariableId, [property: JsonRequired] BehaviorExpression Expression) : PreviewAction;
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ResetVariable([property: JsonRequired] Guid VariableId) : PreviewAction;
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ConditionalAction([property: JsonRequired] BehaviorExpression Condition,
+    [property: JsonRequired] IReadOnlyList<PreviewAction> ThenActions,
+    [property: JsonRequired] IReadOnlyList<PreviewAction> ElseActions) : PreviewAction;
+
+public static class PrototypeBehavior
+{
+    public const int MaxActionDepth = 8;
+    public const int MaxActions = 32;
+
+    public static IEnumerable<PreviewAction> AllActions(IReadOnlyList<PreviewAction> actions)
+    {
+        var count = 0;
+        return Visit(actions, 1).ToArray();
+        IEnumerable<PreviewAction> Visit(IReadOnlyList<PreviewAction> list, int depth)
+        {
+            if (list is null || depth > MaxActionDepth || list.Count > MaxActions)
+                throw new BehaviorEvaluationException("BEHAVIOR_ACTION_LIMIT", "Invalid or excessively nested action list.");
+            foreach (var action in list)
+            {
+                if (action is null || ++count > MaxActions)
+                    throw new BehaviorEvaluationException("BEHAVIOR_ACTION_LIMIT", "Scenario exceeds its action budget.");
+                yield return action;
+                if (action is ConditionalAction conditional)
+                {
+                    if (conditional.ThenActions is not { Count: > 0 })
+                        throw new BehaviorEvaluationException("INVALID_BEHAVIOR_ACTION", "Conditional action requires a nonempty Then branch.");
+                    foreach (var child in Visit(conditional.ThenActions, depth + 1)) yield return child;
+                    foreach (var child in Visit(conditional.ElseActions, depth + 1)) yield return child;
+                }
+            }
+        }
+    }
+
+    public static IReadOnlyList<PreviewAction> FreezeActions(IReadOnlyList<PreviewAction> actions) =>
+        Array.AsReadOnly(actions.Select(action => action switch
+        {
+            ConditionalAction conditional => conditional with
+            {
+                Condition = FreezeExpression(conditional.Condition),
+                ThenActions = FreezeActions(conditional.ThenActions), ElseActions = FreezeActions(conditional.ElseActions)
+            },
+            SetVariable set => set with { Expression = FreezeExpression(set.Expression) },
+            _ => action
+        }).ToArray());
+
+    public static BehaviorExpression FreezeExpression(BehaviorExpression expression) => expression switch
+    {
+        BehaviorUnary unary => unary with { Operand = FreezeExpression(unary.Operand) },
+        BehaviorBinary binary => binary with { Left = FreezeExpression(binary.Left), Right = FreezeExpression(binary.Right) },
+        BehaviorIf conditional => conditional with { Condition = FreezeExpression(conditional.Condition),
+            Then = FreezeExpression(conditional.Then), Else = FreezeExpression(conditional.Else) },
+        BehaviorDatasetReference data => data with { Binding = data.Binding with { Path = Array.AsReadOnly(data.Binding.Path.ToArray()) } },
+        _ => expression
+    };
+
+    public static PrototypeValueType ControlType(PreviewValueKind kind) => kind switch
+    {
+        PreviewValueKind.Number => PrototypeValueType.Number,
+        PreviewValueKind.Boolean or PreviewValueKind.Checkbox => PrototypeValueType.Boolean,
+        _ => PrototypeValueType.String
+    };
+
+    public static PrototypeValue FromControl(PreviewValueKind kind, PreviewDemoValue? value) => value switch
+    {
+        PreviewNumberValue number => PrototypeValue.From(number.Value),
+        PreviewBooleanValue boolean => PrototypeValue.From(boolean.Value),
+        PreviewCheckboxValue { Value: bool flag } => PrototypeValue.From(flag),
+        PreviewCheckboxValue or null => PrototypeValue.Null(ControlType(kind)),
+        _ => PrototypeValue.From(PreviewDemoValues.Serialize(value)!)
+    };
+
+    public static PrototypeValueType DatasetType(DataBinding binding)
+    {
+        if (DataBindingEvaluator.Validate(binding) is { } error)
+            throw new BehaviorEvaluationException("INVALID_BEHAVIOR_DATASET_PATH", error.Message);
+        return binding.Operation switch
+        {
+            DataOperation.Count => PrototypeValueType.Number,
+            DataOperation.IsEmpty or DataOperation.IsNull or DataOperation.IsPresent => PrototypeValueType.Boolean,
+            _ => binding.ExpectedType switch
+            {
+                DataExpectedType.Boolean => PrototypeValueType.Boolean,
+                DataExpectedType.Number => PrototypeValueType.Number,
+                DataExpectedType.String => PrototypeValueType.String,
+                _ => throw new BehaviorEvaluationException("BEHAVIOR_DATASET_TYPE", "Dataset values require an explicit scalar type.")
+            }
+        };
+    }
+
+    public static PrototypeValue ReadDataset(string fixture, DataBinding binding)
+    {
+        var type = DatasetType(binding);
+        // Existing path and operation semantics, including missing-value diagnostics.
+        var result = DataBindingEvaluator.EvaluateFixture(fixture, binding);
+        if (!result.Success || result.Value is not JsonElement value)
+            throw new BehaviorEvaluationException("BEHAVIOR_DATASET_VALUE", result.Diagnostic?.Message ?? "Dataset value is unavailable.");
+        return value.ValueKind switch
+        {
+            JsonValueKind.True => PrototypeValue.From(true),
+            JsonValueKind.False => PrototypeValue.From(false),
+            JsonValueKind.Number when value.TryGetDouble(out var number) => PrototypeValue.From(number).Validate(),
+            JsonValueKind.String => PrototypeValue.From(value.GetString()!).Validate(),
+            JsonValueKind.Null => PrototypeValue.Null(type),
+            _ => throw new BehaviorEvaluationException("BEHAVIOR_DATASET_TYPE", "Dataset value is not a scalar.")
+        };
+    }
+
+    public static PrototypeValueType RequireType(PrototypeValueType actual, PrototypeValueType expected)
+        => actual == expected ? actual : throw new BehaviorEvaluationException("BEHAVIOR_TYPE_MISMATCH", "Expression result does not match the required type.");
+
+    public static bool EventHasValue(PreviewEvent @event) => @event is PreviewEvent.Change or PreviewEvent.Submit;
+}
+
+
 // Resolvers belong to the existing Preview engine. The expression model cannot execute
 // functions supplied by a document, access external data, or invoke actions.
 public sealed record BehaviorTypeContext(
     Func<Guid, PrototypeValueType> Variable,
     Func<Guid, PrototypeValueType> Control,
-    Func<Guid, string, PrototypeValueType> Dataset,
+    Func<Guid, DataBinding, PrototypeValueType> Dataset,
     PrototypeValueType? Event = null);
 
 public sealed record BehaviorValueContext(
     Func<Guid, PrototypeValue> Variable,
     Func<Guid, PrototypeValue> Control,
-    Func<Guid, string, PrototypeValue> Dataset,
+    Func<Guid, DataBinding, PrototypeValue> Dataset,
     PrototypeValue? Event = null);
 
 public static class BehaviorExpressions
 {
     public const int MaxDepth = 16;
     public const int MaxNodes = 128;
-    public const int MaxDatasetPathLength = 1024;
 
     public static PrototypeValueType Infer(BehaviorExpression expression, BehaviorTypeContext context)
     {
@@ -130,7 +251,7 @@ public static class BehaviorExpressions
                 BehaviorVariableReference variable when variable.VariableId != Guid.Empty => context.Variable(variable.VariableId),
                 BehaviorControlReference control when control.NodeId != Guid.Empty => context.Control(control.NodeId),
                 BehaviorEventReference => context.Event ?? throw new BehaviorEvaluationException("BEHAVIOR_EVENT_CONTEXT", "Event value is not available in this context."),
-                BehaviorDatasetReference data when data.DatasetId != Guid.Empty && !string.IsNullOrWhiteSpace(data.Path) && data.Path.Length <= MaxDatasetPathLength => context.Dataset(data.DatasetId, data.Path),
+                BehaviorDatasetReference data when data.DatasetId != Guid.Empty && DataBindingEvaluator.Validate(data.Binding) is null => context.Dataset(data.DatasetId, data.Binding),
                 BehaviorUnary unary => UnaryType(unary.Operation, Visit(unary.Operand, depth + 1)),
                 BehaviorBinary binary => BinaryType(binary.Operation, Visit(binary.Left, depth + 1), Visit(binary.Right, depth + 1)),
                 BehaviorIf conditional => ConditionalType(Visit(conditional.Condition, depth + 1),
@@ -155,8 +276,8 @@ public static class BehaviorExpressions
                     result = context.Variable(variable.VariableId); break;
                 case BehaviorControlReference control when control.NodeId != Guid.Empty:
                     result = context.Control(control.NodeId); break;
-                case BehaviorDatasetReference data when data.DatasetId != Guid.Empty && !string.IsNullOrWhiteSpace(data.Path) && data.Path.Length <= MaxDatasetPathLength:
-                    result = context.Dataset(data.DatasetId, data.Path); break;
+                case BehaviorDatasetReference data when data.DatasetId != Guid.Empty && DataBindingEvaluator.Validate(data.Binding) is null:
+                    result = context.Dataset(data.DatasetId, data.Binding); break;
                 case BehaviorEventReference:
                     result = context.Event ?? throw new BehaviorEvaluationException("BEHAVIOR_EVENT_CONTEXT", "Event value is not available in this context."); break;
                 case BehaviorUnary unary: result = EvaluateUnary(unary.Operation, Visit(unary.Operand, depth + 1)); break;
