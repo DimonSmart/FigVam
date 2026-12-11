@@ -164,6 +164,14 @@ public sealed record PreviewDefinition(IReadOnlyList<PreviewScreen> Screens, IRe
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, RepeaterItemContext> ItemContexts { get; init; } = new Dictionary<Guid, RepeaterItemContext>();
     [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, RepeaterItemContext>> SurfaceItemContexts { get; init; } = new Dictionary<Guid, IReadOnlyDictionary<Guid, RepeaterItemContext>>();
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, IReadOnlySet<Guid>> SurfaceMembers { get; init; } = new Dictionary<Guid, IReadOnlySet<Guid>>();
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, IReadOnlySet<Guid>> DefaultMembers { get; init; } = new Dictionary<Guid, IReadOnlySet<Guid>>();
+    [System.Text.Json.Serialization.JsonIgnore]
+    public CollectionProjectionStamp? CollectionStamp { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlySet<Guid> ItemSourceNodeIds { get; init; } = new HashSet<Guid>();
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, PreviewDemoValue?> ControlDefaults { get; init; } = new Dictionary<Guid, PreviewDemoValue?>();
@@ -328,6 +336,9 @@ public readonly record struct PreviewControlAddress(Guid SurfaceId, Guid NodeId)
 
 public sealed record PreviewBehaviorActionTrace(string Type, Guid? VariableId = null, string? Branch = null);
 
+public sealed record CollectionProjectionStamp(Guid? DatasetId, TokenTheme Theme,
+    IReadOnlyDictionary<PreviewControlAddress, CollectionView> Views, IReadOnlyDictionary<Guid, PrototypeValue> Variables, IReadOnlyList<Guid> Surfaces);
+
 public sealed record PreviewCollectionAddress(Guid RepeaterId, string ItemKey, Guid NodeId);
 public sealed record PreviewCollectionOccurrence(Guid RepeaterId, string ItemKey, Guid NodeId, Guid OccurrenceId, int Index, int Count, string? GroupKey);
 
@@ -338,6 +349,8 @@ public sealed class PreviewSession
         public IReadOnlyList<PreviewBehaviorActionTrace> ActionTrace { get; init; } = [];
         public IReadOnlyDictionary<Guid, PrototypeValue> Variables { get; init; } =
             new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PrototypeValue>(new Dictionary<Guid, PrototypeValue>());
+        public IReadOnlyDictionary<PreviewControlAddress, CollectionView> CollectionViews { get; init; } = new Dictionary<PreviewControlAddress, CollectionView>();
+        public IReadOnlyDictionary<PreviewControlAddress, IReadOnlySet<string>> CollectionSelections { get; init; } = new Dictionary<PreviewControlAddress, IReadOnlySet<string>>();
         public IReadOnlyDictionary<PreviewControlAddress, FigVam.Domain.Layout.PreviewScrollOffset> ScrollOffsets { get; init; } =
             new Dictionary<PreviewControlAddress, FigVam.Domain.Layout.PreviewScrollOffset>();
         public IReadOnlyDictionary<string, double> SplitRatios { get; init; } =
@@ -400,10 +413,62 @@ public sealed class PreviewSession
 
     public Guid ResolveControlSurface(Guid nodeId) => Address(current, nodeId).SurfaceId;
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasCollectionViewOverrides => current.CollectionViews.Count > 0;
+    private CollectionProjectionStamp ProjectionStamp() => new(current.Selection.DatasetId, current.Selection.Theme,
+        current.CollectionViews, current.Variables, current.OverlayInstances.Where(o => o.ControlPopup is null).Select(o => o.Id).ToArray());
+    public bool NeedsCollectionProjection(bool liveFilters)
+    {
+        var stamp = definition.CollectionStamp;
+        return stamp is null || stamp.DatasetId != current.Selection.DatasetId || stamp.Theme != current.Selection.Theme ||
+            !ReferenceEquals(stamp.Views, current.CollectionViews) || liveFilters && !ReferenceEquals(stamp.Variables, current.Variables) ||
+            HasCollectionViewOverrides && !stamp.Surfaces.SequenceEqual(ProjectionStamp().Surfaces);
+    }
+    public PreviewSession WithCollectionProjection(PreviewDefinition replacement) =>
+        new(replacement with { CollectionStamp = ProjectionStamp(), PreviewToday = definition.PreviewToday,
+            SensitiveTextInputs = definition.SensitiveTextInputs.Concat(replacement.SensitiveTextInputs).ToHashSet() },
+            initial, current, history, runtimeSurfaceId);
+    public CollectionView? ResolveCollectionView(Guid surfaceId, Guid repeaterId, CollectionView? authored) =>
+        current.CollectionViews.GetValueOrDefault(new(surfaceId, repeaterId)) ?? authored;
+    public PreviewSession WithCollectionView(Guid repeaterId, CollectionView? view)
+    {
+        var address = Address(current, repeaterId);
+        var views = new Dictionary<PreviewControlAddress, CollectionView>(current.CollectionViews);
+        if (view is null) views.Remove(address);
+        else views[address] = view;
+        if (views.Count > 64) throw new InvalidOperationException("Collection view state limit exceeded.");
+        return Commit(current with { CollectionViews = views });
+    }
+    private IReadOnlyDictionary<Guid, RepeaterItemContext> SurfaceItems(Guid surfaceId) =>
+        definition.SurfaceItemContexts.GetValueOrDefault(surfaceId) ?? definition.ItemContexts;
+    public IReadOnlySet<string> SelectedCollectionKeys(Guid surfaceId, Guid repeaterId) =>
+        current.CollectionSelections.GetValueOrDefault(new(surfaceId, repeaterId)) ?? new HashSet<string>();
+    public PreviewSession WithCollectionSelection(Guid repeaterId, CollectionSelectionMode mode, string? key, bool all = false)
+    {
+        if (mode == CollectionSelectionMode.None || all && mode != CollectionSelectionMode.Multiple)
+            throw new InvalidOperationException("The collection selection mode does not support this operation.");
+        var address = Address(current, repeaterId);
+        var visible = CollectionOccurrences(address.SurfaceId, repeaterId).Select(i => i.ItemKey).ToHashSet(StringComparer.Ordinal);
+        if (key is not null && !visible.Contains(key)) throw new InvalidOperationException("Record key is not visible in the current collection page.");
+        var selected = new HashSet<string>(SelectedCollectionKeys(address.SurfaceId, repeaterId), StringComparer.Ordinal);
+        if (all) selected.UnionWith(visible);
+        else if (key is null) selected.Clear();
+        else if (!selected.Remove(key))
+        {
+            if (mode == CollectionSelectionMode.Single) selected.Clear();
+            selected.Add(key);
+        }
+        var selections = new Dictionary<PreviewControlAddress, IReadOnlySet<string>>(current.CollectionSelections);
+        if (selected.Count == 0) selections.Remove(address); else selections[address] = selected;
+        if (selections.Count > 64 || selections.Sum(p => p.Value.Count) > DataBindingEvaluator.MaxRepeaterItems)
+            throw new InvalidOperationException("Collection selection state limit exceeded.");
+        return Commit(current with { CollectionSelections = selections });
+    }
+
     public IReadOnlyList<PreviewCollectionOccurrence> CollectionOccurrences(Guid surfaceId, Guid repeaterId, string? itemKey = null)
     {
         if (!IsKnownSurface(surfaceId)) throw new InvalidOperationException("Unknown runtime surface.");
-        return definition.ItemContexts.Where(p => p.Value.RepeaterId == repeaterId &&
+        return SurfaceItems(surfaceId).Where(p => p.Value.RepeaterId == repeaterId &&
                 (itemKey is null || p.Value.Key == itemKey) && IsNodeOnSurface(current, surfaceId, p.Key))
             .OrderBy(p => p.Value.Index).ThenBy(p => p.Key)
             .Select(p => new PreviewCollectionOccurrence(repeaterId, p.Value.Key, SourceNodeId(p.Key), p.Key,
@@ -423,6 +488,8 @@ public sealed class PreviewSession
     }
 
     public long RuntimeControlStateBytes() =>
+        current.CollectionViews.Sum(p => 64L + System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(p.Value).Length) +
+        current.CollectionSelections.Sum(p => 64L + p.Value.Sum(k => 32L + 2L * k.Length)) +
         current.ScrollOffsets.Count * 64L + current.Variables.Sum(p => 64L + 2L * (p.Value.String?.Length ?? 0)) +
         current.Values.Sum(p => 80L + 2L * (PreviewDemoValues.Serialize(p.Value)?.Length ?? 0)) +
         current.DisclosureStates.Sum(p => 112L + 2L * ((p.Value.Query?.Length ?? 0) +
@@ -491,7 +558,7 @@ public sealed class PreviewSession
             (id, binding) => definition.DatasetFixtures.TryGetValue(id, out var fixture)
                 ? PrototypeBehavior.ReadDataset(fixture, binding)
                 : throw new BehaviorEvaluationException("BEHAVIOR_DATASET_NOT_FOUND", "Dataset does not exist."),
-            eventValue, originNodeId is Guid itemNode ? definition.ItemContexts.GetValueOrDefault(itemNode) : null);
+            eventValue, originNodeId is Guid itemNode ? SurfaceItems(owner ?? runtimeSurfaceId ?? Guid.Empty).GetValueOrDefault(itemNode) : null);
 
     private PrototypeValue Evaluate(Snapshot state, BehaviorExpression expression, Guid? owner, PrototypeValue? eventValue,
         Guid? originNodeId = null, HashSet<PreviewControlAddress>? evaluating = null)
@@ -605,7 +672,9 @@ public sealed class PreviewSession
         var screenId = surfaceId == Guid.Empty
             ? state.Selection.ScreenId
             : state.OverlayInstances.FirstOrDefault(o => o.Id == surfaceId)?.ScreenId;
-        return screenId is Guid id && IsNodeOnScreen(id, nodeId);
+        if (definition.SurfaceMembers.TryGetValue(surfaceId, out var surfaceMembers)) return surfaceMembers.Contains(nodeId);
+        return screenId is Guid id && (definition.DefaultMembers.TryGetValue(id, out var defaultMembers)
+            ? defaultMembers.Contains(nodeId) : IsNodeOnScreen(id, nodeId));
     }
 
     private static bool IsInteractiveSurface(Snapshot state, Guid surfaceId)
@@ -757,6 +826,7 @@ public sealed class PreviewSession
             Variables = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PrototypeValue>(
                 copy.Variables.ToDictionary(v => v.Id, v => v.InitialValue))
         };
+        copy = copy with { CollectionStamp = new(start.Selection.DatasetId, start.Selection.Theme, start.CollectionViews, start.Variables, []) };
         return new(copy, start, start, []);
     }
     // Presentation axes are not navigation events. Apply them to all retained
@@ -780,6 +850,8 @@ public sealed class PreviewSession
             Selection = selection,
             OverlayInstances = changedScreen ? Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()) : current.OverlayInstances,
             Values = changedScreen ? BaseValues(current.Values) : current.Values,
+            CollectionViews = changedScreen ? current.CollectionViews.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary() : current.CollectionViews,
+            CollectionSelections = changedScreen ? current.CollectionSelections.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary() : current.CollectionSelections,
             ScrollOffsets = changedScreen ? current.ScrollOffsets.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary() : current.ScrollOffsets,
             SplitRatios = changedScreen ? BaseSplitRatios(current.SplitRatios) : current.SplitRatios,
             DisclosureStates = changedScreen ? EmptyDisclosureStates() : current.DisclosureStates
@@ -1020,6 +1092,8 @@ public sealed class PreviewSession
             Selection = state.Selection with { ScreenId = a.ScreenId, VariantId = a.ScreenId == state.Selection.ScreenId ? state.Selection.VariantId : null },
             OverlayInstances = Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()),
             Values = BaseValues(state.Values),
+            CollectionViews = state.CollectionViews.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary(),
+            CollectionSelections = state.CollectionSelections.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary(),
             ScrollOffsets = state.ScrollOffsets.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary(),
             SplitRatios = BaseSplitRatios(state.SplitRatios),
             DisclosureStates = EmptyDisclosureStates()
@@ -1070,6 +1144,8 @@ public sealed class PreviewSession
         {
             OverlayInstances = Array.AsReadOnly(state.OverlayInstances.Where(o => !removed.Contains(o.Id)).ToArray()),
             Values = state.Values.Where(p => !removed.Contains(p.Key.SurfaceId)).ToDictionary(p => p.Key, p => p.Value),
+            CollectionViews = state.CollectionViews.Where(p => !removed.Contains(p.Key.SurfaceId)).ToDictionary(),
+            CollectionSelections = state.CollectionSelections.Where(p => !removed.Contains(p.Key.SurfaceId)).ToDictionary(),
             ScrollOffsets = state.ScrollOffsets.Where(p => !removed.Contains(p.Key.SurfaceId)).ToDictionary(),
             SplitRatios = state.SplitRatios.Where(p => p.Key.Split(':') is not { Length: 5 } parts ||
                 !Guid.TryParse(parts[3], out var surfaceId) || !removed.Contains(surfaceId)).ToDictionary(p => p.Key, p => p.Value),

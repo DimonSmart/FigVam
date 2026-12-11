@@ -16,7 +16,7 @@ public sealed record ControlInteractionResult(PreviewSession Session, IReadOnlyL
 // Transient overrides are copied before execution so rejected actions cannot publish partial state.
 public static class ControlInteractionEngine
 {
-    public static IReadOnlyList<string> SupportedEvents { get; } = Array.AsReadOnly(new[] { "Click", "Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState", "ScenarioHover", "Leave", "Focus", "ContextMenu", "Split", "Escape", "OutsideClick", "BackdropClick", "CloseOverlay", "KeyDown", "ScrollBy", "ScrollTo", "ScrollIntoView" });
+    public static IReadOnlyList<string> SupportedEvents { get; } = Array.AsReadOnly(new[] { "Click", "Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState", "ScenarioHover", "Leave", "Focus", "ContextMenu", "Split", "Escape", "OutsideClick", "BackdropClick", "CloseOverlay", "KeyDown", "ScrollBy", "ScrollTo", "ScrollIntoView", "SetCollectionView", "SelectCollectionItem", "SelectAllCollectionItems" });
     public static ControlInteractionResult Execute(DocumentPreview preview, ControlInteraction interaction,
         IReadOnlyList<ControlPartStateOverride>? states = null)
         => ExecuteCore(preview, interaction, states, null);
@@ -115,6 +115,14 @@ public static class ControlInteractionEngine
             scenarios = next.MatchingScenarios(trigger.NodeId, trigger.Event);
             next = trigger.TabId is Guid tabId ? next.SelectTab(trigger.NodeId, tabId, trigger.TargetSurfaceId) : next.Trigger(trigger.NodeId, trigger.Event, trigger.PointX, trigger.PointY, trigger.TargetSurfaceId);
             if (trigger.TabId is not null && ReferenceEquals(next, session)) scenarios = [];
+        }
+        else if (interaction.Event is "SetCollectionView" or "SelectCollectionItem" or "SelectAllCollectionItems")
+        {
+            if (interaction.Role is not null || interaction.TabId is not null || interaction.PartKey is not null ||
+                interaction.Event == "SelectAllCollectionItems" && hasValue)
+                throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Collection events require only the repeater and optional value.");
+            projection.RequireControl(interaction.NodeId, requireEnabled: false);
+            next = preview.Data.ChangeCollection(session, interaction);
         }
         else if (interaction.Event is "ScrollTo" or "ScrollBy" or "ScrollIntoView")
         {

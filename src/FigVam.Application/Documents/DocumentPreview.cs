@@ -73,6 +73,20 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         PreviewTabRuntimeIndex runtime;
         try { runtime = PreviewTabRuntimeIndex.Build(document, profile, selection.Theme, selection.DatasetId); }
         catch (InvalidOperationException) { return new("INVALID_PREVIEW"); }
+        var definition = BuildDefinition(document, profile, selection, runtime);
+        var effectiveProfile = PortableUiProfileResolver.Require(document.Profile, profile);
+        var diagnostics = PreviewValidator.Validate(definition);
+        if (diagnostics.Count > 0) return new("INVALID_PREVIEW", PreviewDiagnostics: diagnostics);
+        var session = PreviewSession.Start(definition);
+        var data = new DocumentPreviewData(document, authorization, effectiveProfile, remoteReader);
+        try { session = data.NormalizeSurfaces(session); }
+        catch (BehaviorEvaluationException error)
+        { return new(error.Code, PreviewDiagnostics: [new(error.Code, error.NodeId ?? Guid.Empty, null, error.Message)]); }
+        return new("OK", new(documentId, state.Revision, session, data));
+    }
+
+    internal static PreviewDefinition BuildDefinition(DocumentStructure document, INodeProfile profile, PreviewSelection selection, PreviewTabRuntimeIndex runtime)
+    {
         PreviewScreen Screen(ScreenStructure screen) => runtime.Screens.Single(s => s.Id == screen.Id);
         var valueConstraints = runtime.Nodes.Values
             .Select(node => (node.Id, Constraint: VisualNodeProfile.DemoValueConstraint(profile, node)))
@@ -157,7 +171,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
                 _ => null
             };
         }
-        var definition = new PreviewDefinition(document.Screens.Select(Screen).ToArray(),
+        return new PreviewDefinition(document.Screens.Select(Screen).ToArray(),
             document.Screens.SelectMany(s => s.Variants.Select(v => new PreviewVariant(v.Id, s.Id))).ToArray(),
             document.Datasets.Select(d => d.Id).ToArray(), runtime.Scenarios, selection)
         {
@@ -168,6 +182,9 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             HasBehaviorBindings = hasBindings,
             ControlReferenceScopes = runtime.ReferenceScopes,
             ItemContexts = runtime.ItemContexts,
+            SurfaceItemContexts = runtime.SurfaceItemContexts,
+            SurfaceMembers = runtime.SurfaceMembers,
+            DefaultMembers = runtime.DefaultMembers,
             ItemSourceNodeIds = DocumentBehaviorValidator.ItemContextSources(document),
             TabAncestors = runtime.Ancestors,
             TabAliases = runtime.TabAliases,
@@ -185,13 +202,6 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             RadioGroups = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, string>(radioGroups),
             VariantRadioGroups = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, string>>(variantRadioGroups)
         };
-        var diagnostics = PreviewValidator.Validate(definition);
-        if (diagnostics.Count > 0) return new("INVALID_PREVIEW", PreviewDiagnostics: diagnostics);
-        var session = PreviewSession.Start(definition);
-        var data = new DocumentPreviewData(document, authorization, effectiveProfile, remoteReader);
-        try { session = data.NormalizeSurfaces(session); }
-        catch (BehaviorEvaluationException error)
-        { return new(error.Code, PreviewDiagnostics: [new(error.Code, error.NodeId ?? Guid.Empty, null, error.Message)]); }
-        return new("OK", new(documentId, state.Revision, session, data));
     }
+
 }

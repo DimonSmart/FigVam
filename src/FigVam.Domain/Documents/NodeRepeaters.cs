@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Globalization;
 using FigVam.Domain.Components;
+using FigVam.Domain.Preview;
 
 namespace FigVam.Domain.Documents;
 
@@ -118,17 +119,18 @@ public static class NodeRepeaterEvaluator
         return null;
     }
 
-    public static NodeRepeaterResult Evaluate(DocumentStructure document, NodeStructure owner, NodeRepeater config, INodeProfile profile)
+    public static NodeRepeaterResult Evaluate(DocumentStructure document, NodeStructure owner, NodeRepeater config, INodeProfile profile,
+        Func<Guid, PrototypeValue>? variableValue = null, long budget = DataBindingEvaluator.MaxRepeaterWork, RepeaterItemContext? parent = null)
     {
         NodeRepeaterResult Error(DataDiagnostic error) => new(null, null, error);
         if (Validate(document, owner, config, profile) is { } invalid) return Error(invalid);
         if (config.UseParentItem) return Error(new("PARENT_ITEM_REQUIRED", "Evaluate the nested repeater in a parent record occurrence."));
         using var json = JsonDocument.Parse(document.Datasets.Single(d => d.Id == config.DatasetId).FixtureJson);
-        return Evaluate(document, owner, config, profile, json.RootElement);
+        return Evaluate(document, owner, config, profile, json.RootElement, parent, budget, variableValue);
     }
 
     public static NodeRepeaterResult Evaluate(DocumentStructure document, NodeStructure owner, NodeRepeater config,
-        INodeProfile profile, JsonElement data, RepeaterItemContext? parent = null, long budget = DataBindingEvaluator.MaxRepeaterWork)
+        INodeProfile profile, JsonElement data, RepeaterItemContext? parent = null, long budget = DataBindingEvaluator.MaxRepeaterWork, Func<Guid, PrototypeValue>? variableValue = null)
     {
         NodeRepeaterResult Error(DataDiagnostic error) => new(null, null, error);
         if (Validate(document, owner, config, profile) is { } invalid) return Error(invalid);
@@ -156,7 +158,7 @@ public static class NodeRepeaterEvaluator
             }
             contexts.Add(new(item.Clone(), config.ItemKey is null ? "i:" + contexts.Count.ToString(CultureInfo.InvariantCulture) : keys[^1], contexts.Count, count, parent));
         }
-        var view = CollectionViewEvaluator.Evaluate(contexts, config.View, document.PrototypeVariables, budget - work);
+        var view = CollectionViewEvaluator.Evaluate(contexts, config.View, document.PrototypeVariables, budget - work, variableValue);
         if (view.Diagnostic is { } viewError) return Error(viewError);
         work += view.Work + (view.Items.Count == 0 ? empty.Count : (long)view.Items.Count *
             (template.Count + config.Bindings.Sum(b => (long)b.Binding.Path.Count + 1)));

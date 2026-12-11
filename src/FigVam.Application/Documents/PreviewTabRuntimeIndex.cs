@@ -11,6 +11,9 @@ internal sealed class PreviewTabRuntimeIndex
 {
     public Dictionary<Guid, NodeStructure> Nodes { get; } = [];
     public Dictionary<Guid, RepeaterItemContext> ItemContexts { get; } = [];
+    public Dictionary<Guid, IReadOnlyDictionary<Guid, RepeaterItemContext>> SurfaceItemContexts { get; } = [];
+    public Dictionary<Guid, IReadOnlySet<Guid>> SurfaceMembers { get; } = [];
+    public Dictionary<Guid, IReadOnlySet<Guid>> DefaultMembers { get; } = [];
     public Dictionary<Guid, Guid> SourceIds { get; } = [];
     public Dictionary<Guid, IReadOnlyDictionary<Guid, Guid>> ReferenceScopes { get; } = [];
     public Dictionary<Guid, IReadOnlyDictionary<Guid, Guid>> TabAliases { get; } = [];
@@ -18,7 +21,7 @@ internal sealed class PreviewTabRuntimeIndex
     public List<PreviewScreen> Screens { get; } = [];
     public List<PreviewScenario> Scenarios { get; } = [];
 
-    public static PreviewTabRuntimeIndex Build(DocumentStructure document, INodeProfile profile, TokenTheme theme, Guid? datasetId = null)
+    public static PreviewTabRuntimeIndex Build(DocumentStructure document, INodeProfile profile, TokenTheme theme, Guid? datasetId = null, PreviewSession? session = null)
     {
         var index = new PreviewTabRuntimeIndex();
         var original = document.Nodes.ToDictionary(n => n.Id);
@@ -30,8 +33,13 @@ internal sealed class PreviewTabRuntimeIndex
                 ? original[definitions[instance.DefinitionId].RootNodeId].TabControl : null);
         index.Scenarios.AddRange(document.Scenarios);
         var sourceScenarios = document.Scenarios.ToLookup(s => s.NodeId);
-        foreach (var screen in document.Screens)
+        var projections = document.Screens.Select(s => (Screen: s, Surface: Guid.Empty)).ToList();
+        if (session?.HasCollectionViewOverrides == true)
+            projections.AddRange(session.OverlayInstances.Where(o => o.ControlPopup is null)
+                .Select(o => (Screen: document.Screens.Single(s => s.Id == o.ScreenId), Surface: o.Id)));
+        foreach (var (screen, surface) in projections)
         {
+            var itemContexts = new Dictionary<Guid, RepeaterItemContext>();
             var scopes = new Dictionary<Guid, Dictionary<Guid, Guid>>();
             var diagnostics = new List<LayoutDiagnostic>();
             var projected = needsOccurrences ? PreviewTreeProjection.Expand(document, screen.Id, profile, datasetId, theme, diagnostics,
@@ -41,7 +49,9 @@ internal sealed class PreviewTabRuntimeIndex
                     if (scope == Guid.Empty) return;
                     if (!scopes.TryGetValue(scope, out var map)) scopes[scope] = map = [];
                     map[source] = target;
-                }, runtimeItem: (target, item) => index.ItemContexts[target] = item) : document;
+                }, runtimeItem: (target, item) => { itemContexts[target] = item; index.ItemContexts.TryAdd(target, item); },
+                collectionView: session is null ? null : (id, view) => session.ResolveCollectionView(surface, id, view),
+                collectionVariable: session is null ? null : id => session.VariableValues[id]) : document;
             if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
                 throw new InvalidOperationException("The tab session tree exceeds the preview expansion limit.");
 
@@ -64,7 +74,7 @@ internal sealed class PreviewTabRuntimeIndex
                 else foreach (var child in node.ChildIds) Visit(child, ancestors);
             }
             foreach (var root in projected.Screens.Single(s => s.Id == screen.Id).ChildIds) Visit(root, []);
-            index.Screens.Add(new(screen.Id, members));
+            if (surface == Guid.Empty) index.Screens.Add(new(screen.Id, members));
 
             foreach (var (scope, map) in scopes)
             {
@@ -127,7 +137,19 @@ internal sealed class PreviewTabRuntimeIndex
                 if (known.Add(id)) { members.Add(id); index.Nodes.TryAdd(id, node); }
                 foreach (var child in node.ChildIds) authored.Push(child);
             }
+            if (surface == Guid.Empty) index.DefaultMembers[screen.Id] = members.ToHashSet();
+            else
+            {
+                index.SurfaceMembers[surface] = members.ToHashSet();
+                index.SurfaceItemContexts[surface] = itemContexts;
+                var screenIndex = index.Screens.FindIndex(s => s.Id == screen.Id);
+                index.Screens[screenIndex] = new(screen.Id, index.Screens[screenIndex].NodeIds.Concat(members).Distinct().ToArray());
+            }
+            if (index.Nodes.Count > document.Nodes.Count + DataBindingEvaluator.MaxRepeaterWork)
+                throw new InvalidOperationException("The collection session exceeds the occurrence budget.");
         }
+        var scenarios = index.Scenarios.DistinctBy(s => s.Id).ToArray();
+        index.Scenarios.Clear(); index.Scenarios.AddRange(scenarios);
         return index;
     }
 }

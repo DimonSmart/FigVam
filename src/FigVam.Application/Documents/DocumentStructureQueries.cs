@@ -170,7 +170,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
 
         // Disclosure drafts are session-local and deliberately excluded from the public session JSON.
         // Never reuse a cached result across different private drafts.
-        if (query.PreviewSession is not null && (query.PreviewSession.HasBehaviorBindings || query.PreviewSession.ScrollOffsetsForSurface().Count > 0 || state.Document.Nodes.Any(node => node.Properties.ContainsKey("overflow")) ||
+        if (query.PreviewSession is not null && (query.PreviewSession.HasBehaviorBindings || state.Document.Nodes.Any(node => node.Repeater is not null) || query.PreviewSession.ScrollOffsetsForSurface().Count > 0 || state.Document.Nodes.Any(node => node.Properties.ContainsKey("overflow")) ||
             state.Document.Nodes.Any(node => ControlTemplateContracts.IsDisclosure(node.Kind))))
         {
             var live = CalculateScreenLayout(state.Document, read.Model!.ScreensById.GetValueOrDefault(query.ScreenId), query, profile);
@@ -216,7 +216,9 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 disclosureStates: query.PreviewSession?.DisclosureStates, disclosureValues: query.PreviewSession?.Values,
                 previewToday: query.PreviewSession?.PreviewToday,
                 applyBehavior: query.PreviewSession is { HasBehaviorBindings: true } behaviorSession
-                    ? (node, id) => behaviorSession.ApplyBehaviorProperties(node, id, profile) : null);
+                    ? (node, id) => behaviorSession.ApplyBehaviorProperties(node, id, profile) : null,
+                 collectionView: query.PreviewSession is { } collectionSession ? (id, view) => collectionSession.ResolveCollectionView(collectionSession.RuntimeSurfaceId ?? Guid.Empty, id, view) : null,
+                 collectionVariable: query.PreviewSession is { } variableSession ? id => variableSession.VariableValues[id] : null);
             }
             catch (BehaviorEvaluationException error)
             {

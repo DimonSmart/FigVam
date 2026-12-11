@@ -26,7 +26,9 @@ public static class PreviewTreeProjection
         IReadOnlyDictionary<Guid, string?>? disclosureValues = null,
         DateOnly? previewToday = null,
         Func<NodeStructure, Guid, NodeStructure>? applyBehavior = null,
-        Action<Guid, RepeaterItemContext>? runtimeItem = null)
+        Action<Guid, RepeaterItemContext>? runtimeItem = null,
+        Func<Guid, CollectionView?, CollectionView?>? collectionView = null,
+        Func<Guid, PrototypeValue>? collectionVariable = null)
     {
         if (applyBehavior is null && !document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) &&
             semanticPartStates?.Count is not > 0 && controlPartStates?.Count is not > 0 &&
@@ -186,9 +188,11 @@ public static class PreviewTreeProjection
             if ((expandComponents || forceExpand) && source.Repeater is { } config)
             {
                 changed = true;
-                if (!evaluated.TryGetValue(sourceId, out var evaluation))
-                    evaluated[sourceId] = evaluation = NodeRepeaterEvaluator.Evaluate(document, original[sourceId],
-                        datasetId is { } selected ? config with { DatasetId = selected } : config, profile);
+                if (datasetId is { } selected) config = config with { DatasetId = selected };
+                if (collectionView is not null) config = config with { View = collectionView(id, config.View) };
+                if (!evaluated.TryGetValue(id, out var evaluation))
+                    evaluated[id] = evaluation = NodeRepeaterEvaluator.Evaluate(document, original[sourceId], config, profile,
+                        collectionVariable, DataBindingEvaluator.MaxRepeaterWork - collectionWork);
                 ChargeCollection(evaluation);
                 if (evaluation.Diagnostic is { } diagnostic)
                 {
@@ -1243,15 +1247,17 @@ public static class PreviewTreeProjection
                 if (source.Repeater is { } nested)
                 {
                     var config = datasetId is { } selected ? nested with { DatasetId = selected } : nested;
+                    if (collectionView is not null) config = config with { View = collectionView(id, config.View) };
                     NodeRepeaterResult evaluation;
                     if (config.UseParentItem)
                         evaluation = itemContext is null ? new(null, null, new("PARENT_ITEM_REQUIRED", "A parent record occurrence is required.")) :
                             NodeRepeaterEvaluator.Evaluate(document, source, config, profile, itemContext.Item, itemContext,
-                                DataBindingEvaluator.MaxRepeaterWork - collectionWork);
+                                DataBindingEvaluator.MaxRepeaterWork - collectionWork, collectionVariable);
                     else
                     {
-                        if (!evaluated.TryGetValue(source.Id, out var cached))
-                            evaluated[source.Id] = cached = NodeRepeaterEvaluator.Evaluate(document, source, config, profile);
+                        if (!evaluated.TryGetValue(id, out var cached))
+                            evaluated[id] = cached = NodeRepeaterEvaluator.Evaluate(document, source, config, profile,
+                                collectionVariable, DataBindingEvaluator.MaxRepeaterWork - collectionWork, itemContext);
                         evaluation = cached;
                     }
                     ChargeCollection(evaluation);

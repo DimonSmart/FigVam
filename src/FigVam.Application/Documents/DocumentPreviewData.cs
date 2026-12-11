@@ -56,7 +56,13 @@ public sealed class DocumentPreviewData
 
     internal PreviewSession NormalizeSurfaces(PreviewSession session)
     {
-        if (session.HasBehaviorBindings)
+        if (document.Nodes.Any(n => n.Repeater is not null) && session.NeedsCollectionProjection(
+            document.Nodes.Any(n => n.Repeater?.View?.Filter is not null) || session.HasCollectionViewOverrides))
+        {
+            var runtime = PreviewTabRuntimeIndex.Build(document, profile, session.Selection.Theme, session.Selection.DatasetId, session);
+            session = session.WithCollectionProjection(DocumentPreviewFactory.BuildDefinition(document, profile, session.Selection, runtime));
+        }
+        if (session.HasBehaviorBindings || document.Nodes.Any(n => n.Repeater is not null))
         {
             // Validate effective behavior before publishing an interaction. Include
             // covered surfaces, which may have changed through global variables.
@@ -78,6 +84,29 @@ public sealed class DocumentPreviewData
             : session;
     }
 
+
+    internal PreviewSession ChangeCollection(PreviewSession session, ControlInteraction interaction)
+    {
+        var source = document.Nodes.FirstOrDefault(n => n.Id == session.SourceNodeId(interaction.NodeId));
+        if (source?.Repeater is not { ItemKey: not null } config)
+            throw new PreviewInteractionException("INVALID_COLLECTION_TARGET", "A collection operation requires a repeater with stable keys.");
+        try
+        {
+            if (interaction.Event == "SetCollectionView")
+            {
+                var view = interaction.Value is null ? null : JsonSerializer.Deserialize<CollectionView>(interaction.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                if (NodeRepeaterEvaluator.Validate(document, source, config with { View = view ?? config.View }, profile) is { } invalid)
+                    throw new PreviewInteractionException(invalid.Code, invalid.Message);
+                return session.WithCollectionView(interaction.NodeId, view);
+            }
+            var mode = session.ResolveCollectionView(session.RuntimeSurfaceId ?? Guid.Empty, interaction.NodeId, config.View)?.Selection ?? CollectionSelectionMode.None;
+            return session.WithCollectionSelection(interaction.NodeId, mode, interaction.Value, interaction.Event == "SelectAllCollectionItems");
+        }
+        catch (JsonException)
+        { throw new PreviewInteractionException("INVALID_COLLECTION_VIEW", "Collection view must be valid JSON matching the CollectionView contract."); }
+        catch (InvalidOperationException error)
+        { throw new PreviewInteractionException("INVALID_COLLECTION_OPERATION", error.Message); }
+    }
 
     public IReadOnlyList<PreviewBindingValue> InspectBehaviorBindings(PreviewSession session, Guid surfaceId)
         => PreviewRuntimeProjection.InspectBindings(document, profile, session, surfaceId);
