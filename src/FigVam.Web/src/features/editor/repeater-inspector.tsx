@@ -24,6 +24,7 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
   const [sample,setSample]=useState(0),[evaluation,setEvaluation]=useState<S['RepeaterEvaluationResponse']|null>(null);
   const base='/api/v1/documents/'+encodeURIComponent(p.documentId);
   useEffect(()=>{
+    if(!old&&children.length!==2)return;
     const abort=new AbortController();let cancelled=false;
     async function load(){const result:{id:string;name:string}[]=[];let offset=0;
       do{const response=page(await p.request(base+'/datasets?'+new URLSearchParams({revision:String(p.revision),offset:String(offset),limit:'100'}),{},abort.signal),v=>requiredRecord(v) as unknown as {id:string;name:string});
@@ -33,7 +34,7 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
     }
     void load().catch(e=>{if(!cancelled)setError(errorMessage(e));});
     return()=>{cancelled=true;abort.abort();};
-  },[p.documentId,p.revision,p.request]);
+  },[p.documentId,p.revision,p.request,!!old,children.length]);
   useEffect(()=>{
     if(!old||old.useParentItem){setEvaluation(null);return;}
     const abort=new AbortController();

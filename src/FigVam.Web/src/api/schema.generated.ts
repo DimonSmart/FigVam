@@ -8508,7 +8508,7 @@ export interface paths {
         put?: never;
         /**
          * Set a local dataset repeater at the expected revision, or clear it with null
-         * @description Template and empty view are distinct direct children. Relative bindings target scalar properties in the concrete template. Nested repeaters are rejected. Expanded nodes and paths share a 10000 work budget, with at most 1000 items and 100 bindings.
+         * @description Template and empty view are distinct direct children. Relative bindings target scalar properties in the concrete template. Nested repeaters are depth- and work-bounded; UseParentItem resolves relative to a parent record. Expanded nodes and paths share a 10000 work budget, with at most 1000 items and 100 bindings.
          */
         post: {
             parameters: {
