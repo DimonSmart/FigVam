@@ -36,15 +36,23 @@ public sealed class PreviewRuntimeProjection
         var all = new Dictionary<Guid, NodeStructure>();
         var templates = new Dictionary<Guid, NodeStructure>();
         var owners = new Dictionary<Guid, PreviewRuntimeProjection>();
-        foreach (var screenId in session.InteractiveScreenIds)
+        var activeSurfaces = session.RuntimeSurfaceId is Guid scoped
+            ? new[] { scoped }
+            : session.OverlayInstances.Reverse().Where(o => o.ControlPopup is null && session.IsInteractiveSurface(o.Id))
+                .Select(o => o.Id).Concat(session.IsInteractiveSurface(Guid.Empty) ? new[] { Guid.Empty } : Array.Empty<Guid>());
+        foreach (var surfaceId in activeSurfaces)
         {
-            var surface = ProjectScreen(document, profile, session, screenId, partStates);
+            var screenId = surfaceId == Guid.Empty ? session.Selection.ScreenId
+                : session.OverlayInstances.Single(o => o.Id == surfaceId).ScreenId;
+            var surface = ProjectScreen(document, profile, session.ForSurface(surfaceId), screenId, partStates);
             foreach (var node in surface.Nodes)
                 if (all.TryAdd(node.Id, node)) owners.Add(node.Id, surface);
             foreach (var node in surface.templateNodes.Values)
                 templates.TryAdd(node.Id, node);
         }
-        foreach (var popup in session.OverlayInstances.Select(o => o.ControlPopup).Where(p => p is not null).Cast<PreviewControlPopupContent>())
+        foreach (var popup in session.OverlayInstances.Where(o => session.RuntimeSurfaceId is null ||
+                (o.ParentId ?? Guid.Empty) == session.RuntimeSurfaceId)
+            .Select(o => o.ControlPopup).Where(p => p is not null).Cast<PreviewControlPopupContent>())
         {
             // A Control Template popup is hidden in the base screen tree. Promote
             // only its own subtree when its Overlay instance is open.
@@ -162,7 +170,7 @@ public sealed class PreviewRuntimeProjection
     {
         var selection = session.Selection;
         var screen = document.Screens.Single(s => s.Id == screenId);
-        var variant = screenId == selection.ScreenId ? screen.Variants.FirstOrDefault(v => v.Id == selection.VariantId) : null;
+        var variant = session.RuntimeSurfaceId == Guid.Empty ? screen.Variants.FirstOrDefault(v => v.Id == selection.VariantId) : null;
         var diagnostics = new List<LayoutDiagnostic>();
         var effective = ScreenLayoutPreview.Project(document, screen, variant, selection.DatasetId, profile, [], diagnostics, selection.Theme);
         var projected = PreviewTreeProjection.Expand(effective, screenId, profile, selection.DatasetId, selection.Theme,
@@ -214,7 +222,7 @@ public sealed class PreviewRuntimeProjection
         if (owner.Kind != "Frame" || owner.Properties.GetValueOrDefault("layout") is not NodeEnumValue { Value: "Split" } ||
             !double.IsFinite(proposed) || proposed is < 0 or > 1 || projectedDocument is null || session is null)
             throw new PreviewInteractionException("INVALID_SPLIT_RATIO", "Split requires an active split Frame and a ratio between zero and one.");
-        var variant = projectedScreen == session.Selection.ScreenId ? session.Selection.VariantId : null;
+        var variant = session.RuntimeSurfaceId == Guid.Empty ? session.Selection.VariantId : null;
         var ratios = session.SplitRatiosFor(projectedScreen, variant).ToDictionary(p => p.Key, p => p.Value);
         ratios[id] = proposed;
         var document = projectedDocument with

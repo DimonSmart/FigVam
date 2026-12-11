@@ -336,6 +336,13 @@ public sealed class PreviewSession
 
     public Guid ResolveControlSurface(Guid nodeId) => Address(current, nodeId).SurfaceId;
 
+    public long RuntimeControlStateBytes() =>
+        current.Values.Sum(p => 80L + 2L * (PreviewDemoValues.Serialize(p.Value)?.Length ?? 0)) +
+        current.DisclosureStates.Sum(p => 112L + 2L * ((p.Value.Query?.Length ?? 0) +
+            (p.Value.ActiveKey?.Length ?? 0) + (p.Value.DraftValue?.Length ?? 0)));
+
+    public IReadOnlyDictionary<Guid, string?> PublicValuesForSurface(Guid surfaceId) => ForSurface(surfaceId).PublicValues;
+
     private IReadOnlyDictionary<Guid, T> StateView<T>(IReadOnlyDictionary<PreviewControlAddress, T> source)
     {
         if (runtimeSurfaceId is Guid scoped)
@@ -473,22 +480,26 @@ public sealed class PreviewSession
             SensitiveTextInputs = definition.SensitiveTextInputs.Concat(replacement.definition.SensitiveTextInputs).ToHashSet()
         }, initial, current, history, runtimeSurfaceId);
 
-    private static string SplitPrefix(Guid screen, Guid? variant) => $"split:{screen:D}:{(variant?.ToString("D") ?? "base")}:";
+    private static string SplitPrefix(Guid screen, Guid? variant, Guid surfaceId) =>
+        $"split:{screen:D}:{(variant?.ToString("D") ?? "base")}:" + (surfaceId == Guid.Empty ? "" : $"{surfaceId:D}:");
     public IReadOnlyDictionary<Guid, double> SplitRatiosFor(Guid screen, Guid? variant)
     {
-        var prefix = SplitPrefix(screen, variant);
-        return current.SplitRatios.Where(p => p.Key.StartsWith(prefix, StringComparison.Ordinal))
+        var prefix = SplitPrefix(screen, variant, runtimeSurfaceId ?? Guid.Empty);
+        return current.SplitRatios.Where(p => p.Key.StartsWith(prefix, StringComparison.Ordinal) &&
+                Guid.TryParse(p.Key[prefix.Length..], out _))
             .ToDictionary(p => Guid.Parse(p.Key[prefix.Length..]), p => p.Value);
     }
     public PreviewSession WithSplitRatio(Guid id, double ratio)
     {
         if (id == Guid.Empty || !double.IsFinite(ratio) || ratio is < 0 or > 1)
             throw new InvalidOperationException("Split ratio must be finite and between zero and one.");
-        var screen = AvailableScreenFor(current, id) ?? throw new InvalidOperationException("Split node is not on an interactive surface.");
-        var variant = screen == current.Selection.ScreenId ? current.Selection.VariantId : null;
+        var address = Address(current, id);
+        var screen = address.SurfaceId == Guid.Empty ? current.Selection.ScreenId
+            : current.OverlayInstances.Single(o => o.Id == address.SurfaceId).ScreenId;
+        var variant = address.SurfaceId == Guid.Empty ? current.Selection.VariantId : null;
         var ratios = new Dictionary<string, double>(current.SplitRatios)
         {
-            [SplitPrefix(screen, variant) + id.ToString("D")] = ratio
+            [SplitPrefix(screen, variant, address.SurfaceId) + id.ToString("D")] = ratio
         };
         if (ratios.Count > 64) throw new InvalidOperationException("Preview split state limit exceeded.");
         return new(definition, initial, current with
@@ -553,6 +564,7 @@ public sealed class PreviewSession
             Selection = selection,
             OverlayInstances = changedScreen ? Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()) : current.OverlayInstances,
             Values = changedScreen ? BaseValues(current.Values) : current.Values,
+            SplitRatios = changedScreen ? BaseSplitRatios(current.SplitRatios) : current.SplitRatios,
             DisclosureStates = changedScreen ? EmptyDisclosureStates() : current.DisclosureStates
         });
     }
@@ -675,7 +687,10 @@ public sealed class PreviewSession
 
     public PreviewSession CloseControlPopup(Guid nodeId)
     {
-        var address = Address(current, nodeId);
+        // A selection action may have navigated away or closed the owner before
+        // the disclosure interaction performs its final cleanup.
+        var address = runtimeSurfaceId is Guid scoped
+            ? new PreviewControlAddress(scoped, nodeId) : Address(current, nodeId);
         Guid? parent = address.SurfaceId == Guid.Empty ? null : address.SurfaceId;
         var matching = current.OverlayInstances.Where(o => o.ParentId == parent && o.ControlPopup?.OwnerNodeId == nodeId).Select(o => o.Id).ToArray();
         if (matching.Length == 0 && !current.DisclosureStates.ContainsKey(address)) return this;
@@ -745,6 +760,7 @@ public sealed class PreviewSession
             Selection = state.Selection with { ScreenId = a.ScreenId, VariantId = a.ScreenId == state.Selection.ScreenId ? state.Selection.VariantId : null },
             OverlayInstances = Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()),
             Values = BaseValues(state.Values),
+            SplitRatios = BaseSplitRatios(state.SplitRatios),
             DisclosureStates = EmptyDisclosureStates()
         },
         ShowVariant a => state with { Selection = state.Selection with { VariantId = a.VariantId } },
@@ -791,6 +807,8 @@ public sealed class PreviewSession
         {
             OverlayInstances = Array.AsReadOnly(state.OverlayInstances.Where(o => !removed.Contains(o.Id)).ToArray()),
             Values = state.Values.Where(p => !removed.Contains(p.Key.SurfaceId)).ToDictionary(p => p.Key, p => p.Value),
+            SplitRatios = state.SplitRatios.Where(p => p.Key.Split(':') is not { Length: 5 } parts ||
+                !Guid.TryParse(parts[3], out var surfaceId) || !removed.Contains(surfaceId)).ToDictionary(p => p.Key, p => p.Value),
             DisclosureStates = new System.Collections.ObjectModel.ReadOnlyDictionary<PreviewControlAddress, PreviewDisclosureState>(states)
         };
     }
@@ -807,7 +825,8 @@ public sealed class PreviewSession
             if (targetNodeId is Guid target &&
                 (targetSurfaceId is Guid insideSurfaceId
                     ? insideSurfaceId == overlay.Id && IsNodeOnSurface(current, insideSurfaceId, target) ||
-                        overlay.ControlPopup?.OwnerNodeId == target
+                        overlay.ControlPopup?.OwnerNodeId == target &&
+                        StateSurface(current, insideSurfaceId) == (overlay.ParentId ?? Guid.Empty)
                     : overlay.ControlPopup is { } popup
                         ? popup.OwnerNodeId == target || popup.DynamicParts.Any(part => part.Id == target) ||
                             popup.SecondaryDynamicParts.Any(part => part.Id == target)
@@ -899,6 +918,8 @@ public sealed class PreviewSession
     }
     private static IReadOnlyDictionary<PreviewControlAddress, PreviewDemoValue?> EmptyValues() =>
         new System.Collections.ObjectModel.ReadOnlyDictionary<PreviewControlAddress, PreviewDemoValue?>(new Dictionary<PreviewControlAddress, PreviewDemoValue?>());
+    private static IReadOnlyDictionary<string, double> BaseSplitRatios(IReadOnlyDictionary<string, double> source) =>
+        source.Where(p => p.Key.Split(':').Length == 4).ToDictionary(p => p.Key, p => p.Value);
     private static IReadOnlyDictionary<PreviewControlAddress, PreviewDemoValue?> BaseValues(IReadOnlyDictionary<PreviewControlAddress, PreviewDemoValue?> source) =>
         source.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary(p => p.Key, p => p.Value);
     private static IReadOnlyDictionary<PreviewControlAddress, PreviewDisclosureState> EmptyDisclosureStates() =>

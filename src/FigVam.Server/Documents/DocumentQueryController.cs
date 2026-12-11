@@ -95,10 +95,17 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
             if (confirmed.Version != previewSessionVersion || confirmed.Preview.Revision != revision)
                 return StatusCode(409, ApiErrors.Create(409, "PREVIEW_VERSION_CONFLICT"));
             var session = confirmed.Preview.Session;
-            previewSession = session;
-            if (session.Selection.ScreenId != screenId && !session.Overlays.Contains(screenId))
-                return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
-            if (previewSurfaceId is Guid popupSurfaceId)
+            var surface = confirmed.Preview.OverlaySurfaces.FirstOrDefault(s => s.ScreenId == screenId && s.InstanceId == previewSurfaceId);
+            // Legacy callers may omit the surface only if a non-base screen has one instance.
+            if (surface is null && previewSurfaceId is null)
+            {
+                var candidates = confirmed.Preview.OverlaySurfaces.Where(s => s.ScreenId == screenId &&
+                    s.ContentSource == "Screen").Take(2).ToArray();
+                if (candidates.Length == 1) surface = candidates[0];
+            }
+            if (surface is null)
+                return BadRequest(ApiErrors.Create(400, "PREVIEW_SURFACE_NOT_FOUND"));
+            if (surface.ContentSource == "ControlTemplatePart" && surface.InstanceId is Guid popupSurfaceId)
             {
                 if (offset < 0 || limit is < 1 or > 100)
                     return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
@@ -133,6 +140,9 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
                     RenderNodes: renderNodes);
                 return Ok(popupResponse);
             }
+            session = session.ForSurface(surface.InstanceId ?? Guid.Empty);
+            previewSession = session;
+            selectedTabs = session.TabSelections().ToDictionary(p => p.Key, p => p.Value);
             textValues = session.TextInputValues();
             // Include scenario-driven values, including noninteractive ProgressBar.
             numbers = session.NumericValues().ToDictionary(p => p.Key, p => p.Value);

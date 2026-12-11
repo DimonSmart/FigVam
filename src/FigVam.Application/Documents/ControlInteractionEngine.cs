@@ -21,7 +21,7 @@ public static class ControlInteractionEngine
     // The historical Replay wire contract distinguishes scenario Hover from visual Hover.
     public static ControlInteractionResult ExecuteReplay(DocumentPreview preview, PreviewTrigger trigger,
         IReadOnlyList<ControlPartStateOverride>? states = null)
-        => ExecuteCore(preview, new(trigger.NodeId, trigger.Event.ToString(), TabId: trigger.TabId, PointX: trigger.PointX, PointY: trigger.PointY), states, trigger);
+        => ExecuteCore(preview, new(trigger.NodeId, trigger.Event.ToString(), TabId: trigger.TabId, PointX: trigger.PointX, PointY: trigger.PointY, TargetSurfaceId: trigger.TargetSurfaceId), states, trigger);
 
     private static ControlInteractionResult ExecuteCore(DocumentPreview preview, ControlInteraction interaction,
         IReadOnlyList<ControlPartStateOverride>? states, PreviewTrigger? legacy, bool routeOutsideClick = true)
@@ -78,6 +78,15 @@ public static class ControlInteractionEngine
                 return dismissed.PassThrough
                     ? ExecuteCore(preview with { Session = dismissed.Session }, interaction, [], null, false)
                     : new(dismissed.Session, [], null, null, []);
+        }
+        var unscopedSession = session;
+        try
+        {
+            session = session.ForSurface(interaction.TargetSurfaceId ?? session.ResolveControlSurface(interaction.NodeId));
+        }
+        catch (InvalidOperationException error)
+        {
+            throw new PreviewInteractionException("INVALID_PREVIEW_TARGET", error.Message);
         }
         var projection = preview.Data.ProjectRuntime(session, partStates.Values.ToArray());
         var next = session;
@@ -282,7 +291,7 @@ public static class ControlInteractionEngine
             partStates.Clear();
         if (!ReferenceEquals(next, session) && partStates.Count > 0)
         {
-            var updated = preview.Data.ProjectRuntime(next, partStates.Values.ToArray());
+            var updated = preview.Data.ProjectRuntime(next.WithoutSurfaceScope(), partStates.Values.ToArray());
             foreach (var (key, address) in partStates.ToArray())
             {
                 try { updated.ResolveState(address); }
@@ -290,7 +299,8 @@ public static class ControlInteractionEngine
             }
         }
 
-        return new(next, partStates.Values.ToArray(), resolvedRole, resolvedTabId, scenarios);
+        return new(ReferenceEquals(next, session) ? unscopedSession : next.WithoutSurfaceScope(),
+            partStates.Values.ToArray(), resolvedRole, resolvedTabId, scenarios);
     }
 
 

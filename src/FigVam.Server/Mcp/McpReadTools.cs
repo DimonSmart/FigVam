@@ -285,6 +285,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
                 popupResponse["secondaryDynamicParts"] = JsonSerializer.SerializeToNode(surface.SecondaryDynamicParts, ResponseOptions);
                 return Result("OK", popupResponse);
             }
+            session = session.ForSurface(surface.InstanceId ?? Guid.Empty);
             var variantId = surface.InstanceId is null ? session.Selection.VariantId : null;
             var sessionTabSelections = session.TabSelections().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
             var sessionNumericValues = session.NumericValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);

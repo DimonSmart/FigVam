@@ -271,9 +271,7 @@ public sealed class PreviewSessionStore : IDisposable
         (first.Interactions ?? []).SequenceEqual(second.Interactions ?? []);
 
     private static long ValueBytes(PreviewSession session) =>
-        session.Values.Sum(pair => 64L + 2L * (pair.Value?.Length ?? 0)) +
-        session.DisclosureStates.Sum(pair => 96L + 2L * ((pair.Value.Query?.Length ?? 0) +
-            (pair.Value.ActiveKey?.Length ?? 0) + (pair.Value.DraftValue?.Length ?? 0))) +
+        session.RuntimeControlStateBytes() +
         session.OverlayInstances.Where(instance => instance.ControlPopup is not null)
             .SelectMany(instance => instance.ControlPopup!.DynamicParts)
             .Sum(part => 96L + 2L * (part.Key.Length + part.Value.Length + part.Label.Length)) +
