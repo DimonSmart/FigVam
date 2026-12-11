@@ -321,10 +321,13 @@ public sealed record PreviewControlPopupContent(Guid OwnerNodeId, string Kind, s
 // The empty surface ID denotes the base screen; each Overlay instance owns its own state.
 public readonly record struct PreviewControlAddress(Guid SurfaceId, Guid NodeId);
 
+public sealed record PreviewBehaviorActionTrace(string Type, Guid? VariableId = null, string? Branch = null);
+
 public sealed class PreviewSession
 {
     private sealed record Snapshot(PreviewSelection Selection, IReadOnlyDictionary<PreviewControlAddress, PreviewDemoValue?> Values, IReadOnlyList<PreviewOverlayInstance> OverlayInstances)
     {
+        public IReadOnlyList<PreviewBehaviorActionTrace> ActionTrace { get; init; } = [];
         public IReadOnlyDictionary<Guid, PrototypeValue> Variables { get; init; } =
             new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PrototypeValue>(new Dictionary<Guid, PrototypeValue>());
         public IReadOnlyDictionary<string, double> SplitRatios { get; init; } =
@@ -395,6 +398,8 @@ public sealed class PreviewSession
 
     public IReadOnlyDictionary<Guid, string?> PublicValuesForSurface(Guid surfaceId) => ForSurface(surfaceId).PublicValues;
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<PreviewBehaviorActionTrace> ActionTrace => current.ActionTrace;
     public IReadOnlyDictionary<Guid, PrototypeValue> VariableValues => current.Variables;
     public IReadOnlyDictionary<Guid, PrototypeValue> InitialVariables => initial.Variables;
     public IReadOnlyList<PrototypeVariable> VariableDefinitions => definition.Variables;
@@ -867,9 +872,10 @@ public sealed class PreviewSession
         if (previous == value) return this;
         var owner = OwnerFor(current, nodeId, sourceSurfaceId);
         var eventValue = EventValue(next, nodeId, PreviewEvent.Change, owner);
+        var trace = new List<PreviewBehaviorActionTrace>();
         foreach (var scenario in MatchingScenarios(nodeId, PreviewEvent.Change, sourceSurfaceId))
-            next = ApplyActions(next, scenario.Actions, nodeId, owner, eventValue, null, null);
-        return Commit(next);
+            next = ApplyActions(next, scenario.Actions, nodeId, owner, eventValue, null, null, trace);
+        return Commit(next with { ActionTrace = trace.AsReadOnly() });
     }
 
     public PreviewSession Trigger(Guid nodeId, PreviewEvent @event, double? pointX = null, double? pointY = null, Guid? sourceSurfaceId = null)
@@ -888,11 +894,12 @@ public sealed class PreviewSession
         var next = current;
         var owner = OwnerFor(current, nodeId, sourceSurfaceId);
         var eventValue = EventValue(current, nodeId, @event, owner);
+        var trace = new List<PreviewBehaviorActionTrace>();
         foreach (var scenario in scenarios)
-            next = ApplyActions(next, scenario.Actions, nodeId, owner, eventValue, pointX, pointY);
+            next = ApplyActions(next, scenario.Actions, nodeId, owner, eventValue, pointX, pointY, trace);
         foreach (var id in dismiss)
             if (next.OverlayInstances.Any(o => o.Id == id)) next = RemoveSurface(next, id);
-        return Commit(next);
+        return Commit(next with { ActionTrace = trace.AsReadOnly() });
     }
     public PreviewSession Back() => history.Count == 0 ? this : new(definition, initial, history[^1], history.Take(history.Count - 1).ToArray(), runtimeSurfaceId);
     public PreviewSession Reset() => new(definition, initial, initial, [], runtimeSurfaceId);
@@ -903,20 +910,35 @@ public sealed class PreviewSession
     private PreviewSession Commit(Snapshot next) => new(definition, initial, next,
         [.. history.Skip(Math.Max(0, history.Count - MaxBackEntries + 1)), current], runtimeSurfaceId);
     private Snapshot ApplyActions(Snapshot state, IReadOnlyList<PreviewAction> actions, Guid triggerNodeId,
-        Guid? ownerId, PrototypeValue? eventValue, double? pointX, double? pointY)
+        Guid? ownerId, PrototypeValue? eventValue, double? pointX, double? pointY, List<PreviewBehaviorActionTrace> trace)
     {
         foreach (var action in actions)
         {
+            if (trace.Count >= 128)
+                throw new BehaviorEvaluationException("BEHAVIOR_ACTION_LIMIT", "Interaction exceeds its action budget.");
             ValidateAction(state, action, ownerId);
-            state = action switch
+            if (action is ConditionalAction conditional)
             {
-                SetVariable set => AssignVariable(state, set.VariableId, Evaluate(state, set.Expression, ownerId, eventValue, triggerNodeId)),
-                ResetVariable reset => AssignVariable(state, reset.VariableId, Variable(reset.VariableId).InitialValue),
-                ConditionalAction conditional => ApplyActions(state,
-                    Evaluate(state, conditional.Condition, ownerId, eventValue, triggerNodeId).RequireBoolean() ? conditional.ThenActions : conditional.ElseActions,
-                    triggerNodeId, ownerId, eventValue, pointX, pointY),
-                _ => Apply(state, action, triggerNodeId, ownerId, pointX, pointY)
-            };
+                var condition = Evaluate(state, conditional.Condition, ownerId, eventValue, triggerNodeId).RequireBoolean();
+                trace.Add(new("if", Branch: condition ? "Then" : "Else"));
+                state = ApplyActions(state, condition ? conditional.ThenActions : conditional.ElseActions,
+                    triggerNodeId, ownerId, eventValue, pointX, pointY, trace);
+            }
+            else
+            {
+                trace.Add(action switch
+                {
+                    SetVariable set => new("setVariable", set.VariableId),
+                    ResetVariable reset => new("resetVariable", reset.VariableId),
+                    _ => new(char.ToLowerInvariant(action.GetType().Name[0]) + action.GetType().Name[1..])
+                });
+                state = action switch
+                {
+                    SetVariable set => AssignVariable(state, set.VariableId, Evaluate(state, set.Expression, ownerId, eventValue, triggerNodeId)),
+                    ResetVariable reset => AssignVariable(state, reset.VariableId, Variable(reset.VariableId).InitialValue),
+                    _ => Apply(state, action, triggerNodeId, ownerId, pointX, pointY)
+                };
+            }
         }
         return state;
     }
