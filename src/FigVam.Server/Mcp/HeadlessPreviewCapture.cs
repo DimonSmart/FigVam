@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FigVam.Application.Documents;
 using FigVam.Domain.Documents;
+using FigVam.Domain.Components;
 using FigVam.Domain.Layout;
 using FigVam.Domain.Preview;
 using FigVam.Domain.Tokens;

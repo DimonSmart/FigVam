@@ -51,10 +51,11 @@ public sealed class PreviewRuntimeProjection
             foreach (var node in surface.templateNodes.Values)
                 templates.TryAdd(node.Id, node);
         }
-        foreach (var popup in session.OverlayInstances.Where(o => session.RuntimeSurfaceId is null ||
+        foreach (var popupInstance in session.OverlayInstances.Where(o => session.RuntimeSurfaceId is null ||
                 (o.ParentId ?? Guid.Empty) == session.RuntimeSurfaceId)
-            .Select(o => o.ControlPopup).Where(p => p is not null).Cast<PreviewControlPopupContent>())
+            .Where(o => o.ControlPopup is not null))
         {
+            var popup = popupInstance.ControlPopup!;
             // A Control Template popup is hidden in the base screen tree. Promote
             // only its own subtree when its Overlay instance is open.
             var pendingTemplate = new Stack<Guid>();
@@ -105,7 +106,7 @@ public sealed class PreviewRuntimeProjection
                         ? parsed : ControlVisualState.Default;
                     if (item.Enabled)
                         state |= partStates?.LastOrDefault(s => s.NodeId == popup.OwnerNodeId && s.Role == roleName && s.PartKey == item.Key &&
-                            (s.SurfaceId is null || s.SurfaceId == session.RuntimeSurfaceId))?.Flags ?? ControlVisualState.Default;
+                            s.SurfaceId.GetValueOrDefault() == popupInstance.ParentId.GetValueOrDefault())?.Flags ?? ControlVisualState.Default;
                     if (functionalRole?.Invalid == true) state |= ControlVisualState.Invalid;
                     if (item.Selected) state |= ControlVisualState.Selected;
                     if (item.Active) state |= ControlVisualState.Active;
