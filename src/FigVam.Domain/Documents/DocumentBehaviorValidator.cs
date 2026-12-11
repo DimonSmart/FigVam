@@ -1,0 +1,156 @@
+using FigVam.Domain.Preview;
+
+namespace FigVam.Domain.Documents;
+
+// Authoring validation shares the expression type system with the Preview runtime.
+public static class DocumentBehaviorValidator
+{
+    public const int MaxBindings = 512;
+
+    public static PrototypeValueType? PropertyType(INodeProfile profile, string kind, string property)
+    {
+        if (property is not ("visible" or "enabled" or "text" or "invalid") &&
+            !(property == "value" && kind == "ProgressBar")) return null;
+        return profile.GetProperty(kind, property)?.Type switch
+        {
+            NodePropertyType.Boolean => PrototypeValueType.Boolean,
+            NodePropertyType.String => PrototypeValueType.String,
+            NodePropertyType.Number => PrototypeValueType.Number,
+            _ => null
+        };
+    }
+
+    public static IReadOnlySet<Guid> ProtectedSources(DocumentStructure document)
+    {
+        var ids = document.Nodes.Where(n => n.Kind == "TextInput" &&
+            (n.Properties.GetValueOrDefault("inputType") is NodeEnumValue { Value: "Password" } ||
+             n.DataBindings.ContainsKey("inputType"))).Select(n => n.Id).ToHashSet();
+        ids.UnionWith(document.Screens.SelectMany(s => s.Variants).SelectMany(v => v.Overrides)
+            .Where(o => o.Property == "inputType" && o.Value is NodeEnumValue { Value: "Password" }).Select(o => o.NodeId));
+        ids.UnionWith(document.ComponentDefinitions.SelectMany(d => d.Bindings)
+            .Where(b => b.Property == "inputType").Select(b => b.NodeId));
+        var definitions = document.ComponentDefinitions.ToDictionary(d => d.Id);
+        // Any instance whose root is protected must be treated conservatively.
+        bool changed;
+        do
+        {
+            changed = false;
+            foreach (var instance in document.ComponentInstances)
+                if (definitions.TryGetValue(instance.DefinitionId, out var definition) && ids.Contains(definition.RootNodeId))
+                    changed |= ids.Add(instance.NodeId);
+        } while (changed);
+        return ids;
+    }
+
+    public static IReadOnlyList<StructureError> Validate(DocumentStructure document, INodeProfile profile)
+    {
+        var errors = new List<StructureError>();
+        try { PrototypeVariable.ValidateDefinitions(document.PrototypeVariables); }
+        catch (BehaviorEvaluationException error) { return [new(error.Code, document.Id, null, error.Message)]; }
+        if (document.Nodes.Any(n => n.PrototypeBindings is null))
+            return [new("INVALID_BEHAVIOR_BINDING", document.Id, null, "Prototype bindings are required.")];
+        if (document.Nodes.Sum(n => (long)n.PrototypeBindings.Count) > MaxBindings)
+            return [new("BEHAVIOR_BINDING_LIMIT", document.Id, null, "Too many prototype property bindings.")];
+
+        var hasBehavior = document.PrototypeVariables.Count > 0 || document.Nodes.Any(n => n.PrototypeBindings.Count > 0) ||
+            document.Scenarios.Any(s => s.Actions.Any(a => a is SetVariable or ResetVariable or ConditionalAction));
+        if (!hasBehavior) return errors;
+
+        var nodes = document.Nodes.ToDictionary(n => n.Id);
+        var variables = document.PrototypeVariables.ToDictionary(v => v.Id);
+        var protectedIds = ProtectedSources(document);
+        var datasets = document.Datasets.Select(d => d.Id).ToHashSet();
+        var owners = new Dictionary<Guid, Guid>();
+        foreach (var screen in document.Screens)
+        {
+            var pending = new Stack<Guid>(screen.ChildIds);
+            while (pending.TryPop(out var id))
+                if (owners.TryAdd(id, screen.Id) && nodes.TryGetValue(id, out var node))
+                    foreach (var child in node.ChildIds) pending.Push(child);
+        }
+
+        PrototypeValueType VariableType(Guid id) => variables.TryGetValue(id, out var variable) ? variable.Type
+            : throw new BehaviorEvaluationException("BEHAVIOR_VARIABLE_NOT_FOUND", "Variable does not exist.");
+        PrototypeValueType ControlType(Guid id) => !protectedIds.Contains(id) && nodes.TryGetValue(id, out var node) &&
+            PreviewDemoValues.KindForNode(node.Kind) is PreviewValueKind kind ? PrototypeBehavior.ControlType(kind)
+            : throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_UNAVAILABLE", "Control value is unavailable or protected.");
+        PrototypeValueType DatasetType(Guid id, DataBinding binding) => datasets.Contains(id) ? PrototypeBehavior.DatasetType(binding)
+            : throw new BehaviorEvaluationException("BEHAVIOR_DATASET_NOT_FOUND", "Dataset does not exist.");
+        var parameterBindings = document.ComponentDefinitions.SelectMany(d => d.Bindings).Select(b => (b.NodeId, b.Property)).ToHashSet();
+        var repeaterBindings = document.Nodes.Where(n => n.Repeater is not null).SelectMany(n => n.Repeater!.Bindings)
+            .Select(b => (b.NodeId, b.Property)).ToHashSet();
+        var templateParts = new HashSet<Guid>();
+        foreach (var component in document.ComponentDefinitions.Where(d => d.ControlTemplate is not null))
+        {
+            var pending = new Stack<Guid>(); pending.Push(component.RootNodeId);
+            while (pending.TryPop(out var id))
+                if (templateParts.Add(id) && nodes.TryGetValue(id, out var node))
+                    foreach (var child in node.ChildIds) pending.Push(child);
+        }
+
+        foreach (var node in document.Nodes)
+        foreach (var (property, expression) in node.PrototypeBindings)
+        {
+            try
+            {
+                if (PropertyType(profile, node.Kind, property) is not { } expected || templateParts.Contains(node.Id))
+                    throw new BehaviorEvaluationException("BEHAVIOR_PROPERTY_UNSUPPORTED", "Property is not supported on this functional node.");
+                if (node.DataBindings.ContainsKey(property) || parameterBindings.Contains((node.Id, property)) || repeaterBindings.Contains((node.Id, property)))
+                    throw new BehaviorEvaluationException("BEHAVIOR_BINDING_CONFLICT", "The property already has a data or component binding.");
+                PrototypeValueType LocalControl(Guid id)
+                {
+                    if (!owners.TryGetValue(id, out var owner) || owner != owners.GetValueOrDefault(node.Id))
+                        throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_SCOPE", "A property binding must reference a control in its own screen or component occurrence.");
+                    return ControlType(id);
+                }
+                var context = new BehaviorTypeContext(VariableType, LocalControl, DatasetType);
+                PrototypeBehavior.RequireType(BehaviorExpressions.Infer(expression, context), expected);
+            }
+            catch (BehaviorEvaluationException error)
+            { errors.Add(new(error.Code, node.Id, null, error.Message, property)); }
+        }
+
+        foreach (var scenario in document.Scenarios)
+        {
+            try
+            {
+                var eventType = PrototypeBehavior.EventHasValue(scenario.Event) && !protectedIds.Contains(scenario.NodeId) &&
+                    nodes.TryGetValue(scenario.NodeId, out var source) && PreviewDemoValues.KindForNode(source.Kind) is PreviewValueKind kind
+                    ? PrototypeBehavior.ControlType(kind) : (PrototypeValueType?)null;
+                var context = new BehaviorTypeContext(VariableType, ControlType, DatasetType, eventType);
+                foreach (var action in PrototypeBehavior.AllActions(scenario.Actions))
+                    switch (action)
+                    {
+                        case SetVariable set:
+                            PrototypeBehavior.RequireType(BehaviorExpressions.Infer(set.Expression, context), VariableType(set.VariableId));
+                            break;
+                        case ResetVariable reset: _ = VariableType(reset.VariableId); break;
+                        case ConditionalAction conditional:
+                            PrototypeBehavior.RequireType(BehaviorExpressions.Infer(conditional.Condition, context), PrototypeValueType.Boolean);
+                            break;
+                    }
+            }
+            catch (BehaviorEvaluationException error)
+            { errors.Add(new(error.Code, scenario.Id, null, error.Message)); }
+        }
+
+        if (errors.Count != 0) return errors;
+        // Only bound functional values can feed another expression. Other bound
+        // properties (text, visible, enabled, invalid) are not readable sources.
+        var valueBindings = document.Nodes.Where(n => n.PrototypeBindings.ContainsKey("value"))
+            .ToDictionary(n => n.Id, n => n.PrototypeBindings["value"]);
+        var dependencies = valueBindings.ToDictionary(p => p.Key, p => BehaviorExpressions.Descendants(p.Value)
+            .OfType<BehaviorControlReference>().Select(r => r.NodeId).Where(valueBindings.ContainsKey).Distinct().ToArray());
+        var visiting = new HashSet<Guid>(); var visited = new HashSet<Guid>();
+        bool Cycle(Guid id)
+        {
+            if (visited.Contains(id)) return false;
+            if (!visiting.Add(id)) return true;
+            foreach (var dependency in dependencies[id]) if (Cycle(dependency)) return true;
+            visiting.Remove(id); visited.Add(id); return false;
+        }
+        foreach (var id in dependencies.Keys)
+            if (Cycle(id)) { errors.Add(new("BEHAVIOR_BINDING_CYCLE", id, null, "Cyclic functional value bindings are not permitted.", "value")); break; }
+        return errors;
+    }
+}

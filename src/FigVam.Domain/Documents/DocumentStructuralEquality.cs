@@ -18,7 +18,7 @@ public static class DocumentStructuralEquality
             (DocumentStructure a, DocumentStructure b) =>
                 a.Id == b.Id && a.Name == b.Name && a.Profile == b.Profile &&
                 Seq(a.Pages, b.Pages) && Seq(a.Screens, b.Screens) && Seq(a.Nodes, b.Nodes) &&
-                Seq(a.Assets, b.Assets) && Seq(a.Fonts, b.Fonts) && Seq(a.Scenarios, b.Scenarios) &&
+                Seq(a.Assets, b.Assets) && Seq(a.Fonts, b.Fonts) && Seq(a.Scenarios, b.Scenarios) && Seq(a.PrototypeVariables, b.PrototypeVariables) &&
                 Seq(a.Datasets, b.Datasets) && Seq(a.Tokens, b.Tokens) && Seq(a.Styles, b.Styles) &&
                 Seq(a.ComponentDefinitions, b.ComponentDefinitions) && Seq(a.ComponentInstances, b.ComponentInstances),
             (PageStructure a, PageStructure b) => a.Id == b.Id && a.Name == b.Name && Seq(a.ScreenIds, b.ScreenIds),
@@ -27,7 +27,7 @@ public static class DocumentStructuralEquality
                 Seq(a.ChildIds, b.ChildIds) && Seq(a.Variants, b.Variants) && Seq(a.Guides, b.Guides),
             (NodeStructure a, NodeStructure b) =>
                 a.Id == b.Id && a.Kind == b.Kind && a.Name == b.Name && a.SemanticKey == b.SemanticKey &&
-                Seq(a.ChildIds, b.ChildIds) && Map(a.Properties, b.Properties) && Map(a.DataBindings, b.DataBindings) &&
+                Seq(a.ChildIds, b.ChildIds) && Map(a.Properties, b.Properties) && Map(a.DataBindings, b.DataBindings) && Map(a.PrototypeBindings, b.PrototypeBindings) &&
                 Equal(a.Repeater, b.Repeater) && Equal(a.TabControl, b.TabControl) && Equal(a.ControlTemplate, b.ControlTemplate),
             (NodeLinearGradientValue a, NodeLinearGradientValue b) => a.Angle == b.Angle && Seq(a.Stops, b.Stops),
             (NodeDataBinding a, NodeDataBinding b) => a.DatasetId == b.DatasetId && Equal(a.Binding, b.Binding),
@@ -56,6 +56,12 @@ public static class DocumentStructuralEquality
             (DocumentFontFamily a, DocumentFontFamily b) => a.Id == b.Id && a.Name == b.Name && Seq(a.Faces, b.Faces),
             (PreviewScenario a, PreviewScenario b) =>
                 a.Id == b.Id && a.ScreenId == b.ScreenId && a.NodeId == b.NodeId && a.Event == b.Event && Seq(a.Actions, b.Actions),
+            (SetVariable a, SetVariable b) => a.VariableId == b.VariableId && Equal(a.Expression, b.Expression),
+            (ConditionalAction a, ConditionalAction b) => Equal(a.Condition, b.Condition) && Seq(a.ThenActions, b.ThenActions) && Seq(a.ElseActions, b.ElseActions),
+            (BehaviorDatasetReference a, BehaviorDatasetReference b) => a.DatasetId == b.DatasetId && Equal(a.Binding, b.Binding),
+            (BehaviorUnary a, BehaviorUnary b) => a.Operation == b.Operation && Equal(a.Operand, b.Operand),
+            (BehaviorBinary a, BehaviorBinary b) => a.Operation == b.Operation && Equal(a.Left, b.Left) && Equal(a.Right, b.Right),
+            (BehaviorIf a, BehaviorIf b) => Equal(a.Condition, b.Condition) && Equal(a.Then, b.Then) && Equal(a.Else, b.Else),
             (DesignToken a, DesignToken b) =>
                 a.Id == b.Id && a.Name == b.Name && a.Type == b.Type && a.Category == b.Category && Map(a.Values, b.Values),
             (DesignStyle a, DesignStyle b) =>

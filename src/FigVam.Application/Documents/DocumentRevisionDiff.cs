@@ -55,6 +55,8 @@ public sealed class DocumentRevisionDiff(IDocumentAuthorization authorization, I
                 result[("screenVariant", variant.Id)] = values;
             }
         }
+        foreach (var variable in doc.PrototypeVariables)
+            result[("prototypeVariable", variable.Id)] = new() { ["name"] = variable.Name, ["type"] = variable.Type, ["initialValue"] = variable.InitialValue, ["allowNull"] = variable.AllowNull, ["description"] = variable.Description };
         foreach (var scenario in doc.Scenarios)
             result[("scenario", scenario.Id)] = new() { ["screenId"] = scenario.ScreenId, ["nodeId"] = scenario.NodeId, ["event"] = scenario.Event, ["actions"] = System.Text.Json.JsonSerializer.Serialize(scenario.Actions) };
         foreach (var asset in doc.Assets)
@@ -69,6 +71,7 @@ public sealed class DocumentRevisionDiff(IDocumentAuthorization authorization, I
             foreach (var property in node.Properties) values["properties." + property.Key] = property.Value;
             values["repeater"] = System.Text.Json.JsonSerializer.Serialize(node.Repeater);
             foreach (var binding in node.DataBindings) values["dataBindings." + binding.Key] = System.Text.Json.JsonSerializer.Serialize(binding.Value);
+            foreach (var binding in node.PrototypeBindings) values["prototypeBindings." + binding.Key] = System.Text.Json.JsonSerializer.Serialize(binding.Value);
             result[("node", node.Id)] = values;
         }
         void Children(Guid parent, IReadOnlyList<Guid> ids)
