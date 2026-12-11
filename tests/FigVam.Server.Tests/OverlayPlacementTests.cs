@@ -74,6 +74,19 @@ public class OverlayPlacementTests
         Assert.Equal(new LayoutRect(0, 0, 400, 250), result.Bounds);
     }
 
+    [Theory]
+    [InlineData(30, OverlayPlacement.BottomStart, 70, 130)]
+    [InlineData(150, OverlayPlacement.TopStart, 0, 150)]
+    public void ScrollablePopupFitsAvailableSideWithoutCoveringAnchor(double anchorY,
+        OverlayPlacement expectedPlacement, double expectedY, double expectedHeight)
+    {
+        var result = OverlayPlacementEngine.Calculate(new(300, 200), new(400, 240),
+            OverlayPlacementMode.Anchor, OverlayPlacement.BottomStart, OverlayOverflowStrategy.FlipAndShift,
+            new LayoutRect(260, anchorY, 40, 40), constrainToAvailable: true);
+        Assert.Equal(expectedPlacement, result.ActualPlacement);
+        Assert.Equal(new LayoutRect(0, expectedY, 300, expectedHeight), result.Bounds);
+    }
+
     [Fact]
     public void ResizeAndMovingAnchorRecalculateWithoutRetainedState()
     {

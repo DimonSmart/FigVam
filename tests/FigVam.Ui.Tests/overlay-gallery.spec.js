@@ -42,6 +42,9 @@ test('Overlay Gallery exercises authored surfaces in Browser and MCP',async({ser
   await expect(screen(g.panels.delete)).toBeVisible();
   await expect(screen(g.panels.delete)).toHaveAttribute('role','dialog');
   await expect(screen(g.panels.delete)).toHaveAttribute('aria-modal','true');
+  await expect(screen(g.panels.delete)).toHaveCSS('background-color','rgb(255, 255, 255)');
+  await expect(screen(g.panels.delete)).toHaveCSS('isolation','isolate');
+  await expect(screen(g.main)).toHaveCSS('isolation','isolate');
   await expect(screen(g.main)).toHaveAttribute('inert','');
   await root.screenshot({path:testInfo.outputPath('overlay-gallery-modal-browser.png')});
   const cancelButton=screen(g.panels.delete).getByRole('button',{name:'Cancel'});

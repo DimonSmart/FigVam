@@ -430,7 +430,14 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       wrapper.style.left = px(box.bounds.x - parentBox.bounds.x + origin.x);
       wrapper.style.top = px(box.bounds.y - parentBox.bounds.y + origin.y);
     }
-    if(options.preview&&(box.stickyOffsetX||box.stickyOffsetY))wrapper.style.translate=`${px(box.stickyOffsetX??0)} ${px(box.stickyOffsetY??0)}`;
+    if (options.preview && (box.stickyOffsetX || box.stickyOffsetY)) {
+      // The reference layout already computed the displacement relative to the
+      // confirmed native scroll state. Do not apply viewport coordinates again.
+      wrapper.style.translate = `${px(box.stickyOffsetX ?? 0)} ${px(box.stickyOffsetY ?? 0)}`;
+      // Keep pinned content above ordinary scrolling siblings, inside the
+      // containing stacking context rather than above unrelated surfaces.
+      wrapper.style.zIndex = '1';
+    }
     if (value('visible') === false) wrapper.style.visibility = 'hidden';
     const opacityValue = property('opacity');
     const resolvedOpacity = opacityValue?.type === 'token'
@@ -782,6 +789,10 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       }
     }
     appearance(surface, property, tokens, theme, box.bounds, report, kind.properties, model.fontFamilies);
+    if (role === 'Text' && value('wrap') === false) {
+      surface.style.whiteSpace = 'nowrap';
+      surface.style.textOverflow = 'ellipsis';
+    }
     if(node.disclosurePart?.role==='ColorField'){
       const popup=wrapper.closest('[data-disclosure-owner="true"]') as HTMLElement|null;
       const hue=Number(popup?.dataset.hue??0);

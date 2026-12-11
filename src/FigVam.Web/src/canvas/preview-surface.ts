@@ -41,7 +41,7 @@ export function readSurfacePresentation(value: unknown): SurfacePresentation {
 }
 
 // Preview and screenshot use the same server-calculated stacking and dimensions.
-export function previewSurface(model: Pick<RenderModel, 'screen' | 'boxes'>, root: DocumentFragment, interactive: boolean,
+export function previewSurface(model: Pick<RenderModel, 'screen' | 'boxes' | 'theme'>, root: DocumentFragment, interactive: boolean,
   presentation?: SurfacePresentation): HTMLElement {
   const bounds = presentation?.bounds ?? model.boxes.get(model.screen)?.bounds;
   if (!bounds) throw new Error('Missing preview geometry');
@@ -51,6 +51,13 @@ export function previewSurface(model: Pick<RenderModel, 'screen' | 'boxes'>, roo
   surface.dataset.previewInstance = presentation?.instanceId ?? '';
   surface.dataset.overlayModal = presentation?.modal ? 'true' : 'false';
   surface.dataset.contentSource = presentation?.contentSource ?? 'Screen';
+  // Each surface paints atomically in overlay-stack order. A sticky or
+  // otherwise elevated descendant may not escape into the next surface.
+  surface.style.isolation = 'isolate';
+  // Screens have no authored surface background property. Modal screens
+  // therefore use an opaque theme background; non-modal authored surfaces
+  // and custom template popups retain their own transparency.
+  if (presentation?.modal) surface.style.backgroundColor = model.theme === 'Dark' ? '#232832' : '#ffffff';
   if(presentation?.ownerNodeId)surface.dataset.ownerNodeId=presentation.ownerNodeId;
   if(presentation?.contentRootNodeId)surface.dataset.contentRootNodeId=presentation.contentRootNodeId;
   if(presentation?.modal){

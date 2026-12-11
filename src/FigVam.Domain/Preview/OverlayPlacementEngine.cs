@@ -22,7 +22,7 @@ public static class OverlayPlacementEngine
     public static OverlayPlacementResult Calculate(
         LayoutSize viewport, LayoutSize measuredSize, OverlayPlacementMode mode,
         OverlayPlacement placement, OverlayOverflowStrategy overflowStrategy,
-        LayoutRect? anchor = null, double offsetX = 0, double offsetY = 0)
+        LayoutRect? anchor = null, double offsetX = 0, double offsetY = 0, bool constrainToAvailable = false)
     {
         if (!ValidSize(viewport) || viewport.Width == 0 || viewport.Height == 0 ||
             !ValidSize(measuredSize) || !double.IsFinite(offsetX) || !double.IsFinite(offsetY) ||
@@ -61,6 +61,37 @@ public static class OverlayPlacementEngine
                     actual = opposite;
                 }
             }
+        }
+
+        // A disclosure popup can scroll its contents. Keep its actual placement
+        // next to the anchor instead of shifting an oversized surface over it.
+        // Authored screen overlays retain their existing overflow policy.
+        if (constrainToAvailable && overflowStrategy == OverlayOverflowStrategy.FlipAndShift)
+        {
+            var width = Math.Min(measuredSize.Width, viewport.Width);
+            var height = Math.Min(measuredSize.Height, viewport.Height);
+            if (!inside)
+            {
+                var availableHeight = actual switch
+                {
+                    OverlayPlacement.TopStart or OverlayPlacement.Top or OverlayPlacement.TopEnd => reference.Y + offsetY,
+                    OverlayPlacement.BottomStart or OverlayPlacement.Bottom or OverlayPlacement.BottomEnd =>
+                        viewport.Height - reference.Y - reference.Height - offsetY,
+                    _ => viewport.Height
+                };
+                var availableWidth = actual switch
+                {
+                    OverlayPlacement.LeftStart or OverlayPlacement.Left or OverlayPlacement.LeftEnd => reference.X + offsetX,
+                    OverlayPlacement.RightStart or OverlayPlacement.Right or OverlayPlacement.RightEnd =>
+                        viewport.Width - reference.X - reference.Width - offsetX,
+                    _ => viewport.Width
+                };
+                // A zero-size side has no usable surface. Fall back to the
+                // viewport and the regular shift policy in this degenerate case.
+                if (availableWidth > 0) width = Math.Min(width, availableWidth);
+                if (availableHeight > 0) height = Math.Min(height, availableHeight);
+            }
+            bounds = Position(reference, new(width, height), actual, inside, offsetX, offsetY);
         }
 
         if (overflowStrategy is OverlayOverflowStrategy.Shift or OverlayOverflowStrategy.FlipAndShift)
