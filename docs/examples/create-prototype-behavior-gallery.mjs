@@ -46,7 +46,7 @@ export async function createPrototypeBehaviorGallery(url,bearer,fetcher=fetch){
   await command('add-page',{pageId,name:'Behavior gallery'});
   const main=await screen('Prototype Behavior Gallery');
   const dialog=await screen('Delete confirmation',320,220),wizardA=await screen('Wizard · Step 2',420,260),wizardB=await screen('Wizard · Complete',420,260);
-  const overlay=await screen('Independent overlay',260,190);
+  const overlay=await screen('Independent overlay',260,220);
   const variables={counter:await define('counter',0),step:await define('currentStep',1),global:await define('sharedValue',0),deleted:await define('deleted',false)};
   const controls={};
   await title(main,'Prototype Behavior Gallery',20,8,960);
@@ -139,6 +139,8 @@ export async function createPrototypeBehaviorGallery(url,bearer,fetcher=fetch){
   controls.sharedLabel=await label(overlay,'Shared value','0',164,124,84,36);
   await scenario(overlay,controls.shared,0,[set(variables.global,binary(8,variable(variables.global),literal(1)))]);
   await bind(controls.sharedLabel,'text',unary(4,variable(variables.global)));
+  controls.closeLocal=await button(overlay,'Close',12,170,236);
+  await scenario(overlay,controls.closeLocal,0,[{type:'closeOverlay'}]);
   return {documentId,revision,main,dialog,wizardA,wizardB,overlay,controls,variables};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
