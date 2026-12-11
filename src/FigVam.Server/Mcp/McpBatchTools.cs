@@ -216,6 +216,16 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var tokenId = args.TokenId;
             return context.Operations.DeleteToken(tokenId, context.Scope.State.Revision, null, ct);
         });
+        Register<CreateVariableCommand, CreateVariableArguments>("create_variable", "Behavior", "Create a typed variable.", true, StandaloneRevision.Required, ["variableId"], ["list_variables", "get_behavior_schema"], static (context, args, ct) =>
+            context.Operations.CreateVariable(args.Variable, context.Scope.State.Revision, null, ct));
+        Register<UpdateVariableCommand, UpdateVariableArguments>("update_variable", "Behavior", "Update a typed variable.", true, StandaloneRevision.Required, ["variableId"], ["list_variables", "get_behavior_schema"], static (context, args, ct) =>
+            context.Operations.UpdateVariable(args.Variable, context.Scope.State.Revision, null, ct));
+        Register<DeleteVariableCommand, DeleteVariableArguments>("delete_variable", "Behavior", "Delete an unused variable.", true, StandaloneRevision.Required, ["variableId"], ["list_variables", "get_behavior_schema"], static (context, args, ct) =>
+            context.Operations.DeleteVariable(args.VariableId, context.Scope.State.Revision, null, ct));
+        Register<SetPropertyBindingCommand, SetPropertyBindingArguments>("set_property_binding", "Behavior", "Set a property binding.", true, StandaloneRevision.Required, ["nodeId"], ["list_variables", "get_behavior_schema"], static (context, args, ct) =>
+            context.Operations.SetPropertyBinding(args.NodeId, args.Property, args.Expression, context.Scope.State.Revision, null, ct));
+        Register<RemovePropertyBindingCommand, RemovePropertyBindingArguments>("remove_property_binding", "Behavior", "Remove a property binding.", true, StandaloneRevision.Required, ["nodeId"], ["list_variables", "get_behavior_schema"], static (context, args, ct) =>
+            context.Operations.RemovePropertyBinding(args.NodeId, args.Property, context.Scope.State.Revision, null, ct));
         Register<CreateScenarioCommand, CreateScenarioArguments>("create_scenario", "Scenario", "Create an interactive scenario with profile-supported Preview events and actions. Use get_scenario_capabilities to discover contextually valid events and actions.", true, StandaloneRevision.Optional, ["scenarioId"], ["get_scenario_capabilities", "get_node_schema"], static (context, args, ct) =>
         {
             var screenId = args.ScreenId;
@@ -545,6 +555,39 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
     {
         public DeleteTokenArguments() { }
         public required Guid TokenId { get; init; }
+    }
+
+    private sealed class CreateVariableArguments
+    {
+        public CreateVariableArguments() { }
+        public required PrototypeVariable Variable { get; init; }
+    }
+
+    private sealed class UpdateVariableArguments
+    {
+        public UpdateVariableArguments() { }
+        public required PrototypeVariable Variable { get; init; }
+    }
+
+    private sealed class DeleteVariableArguments
+    {
+        public DeleteVariableArguments() { }
+        public required Guid VariableId { get; init; }
+    }
+
+    private sealed class SetPropertyBindingArguments
+    {
+        public SetPropertyBindingArguments() { }
+        public required Guid NodeId { get; init; }
+        public required string Property { get; init; }
+        public required BehaviorExpression Expression { get; init; }
+    }
+
+    private sealed class RemovePropertyBindingArguments
+    {
+        public RemovePropertyBindingArguments() { }
+        public required Guid NodeId { get; init; }
+        public required string Property { get; init; }
     }
 
     private sealed class CreateScenarioArguments

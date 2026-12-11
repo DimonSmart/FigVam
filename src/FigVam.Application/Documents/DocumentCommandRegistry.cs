@@ -39,6 +39,16 @@ public static class DocumentCommandRegistry
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct), CommandAuthorizationPolicy.Owner);
         Register<UploadDocumentAssetCommand>("UploadDocumentAsset", DocumentCommandChannel.Single,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+        Register<CreateVariableCommand>("CreateVariable", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
+            CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+        Register<UpdateVariableCommand>("UpdateVariable", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
+            CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+        Register<DeleteVariableCommand>("DeleteVariable", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
+            CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+        Register<SetPropertyBindingCommand>("SetPropertyBinding", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
+            CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+        Register<RemovePropertyBindingCommand>("RemovePropertyBinding", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
+            CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<CreateScenarioCommand>("CreateScenario", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.Optional, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<UpdateScenarioCommand>("UpdateScenario", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
@@ -221,6 +231,21 @@ public class DocumentCommandExecutor : IDocumentCommandHandler
         => ExecuteAsync(command, actor, cancellationToken);
 
     public Task<CommandResult> HandleAsync(UploadDocumentAssetCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
+        => ExecuteAsync(command, actor, cancellationToken);
+
+    public Task<CommandResult> HandleAsync(CreateVariableCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
+        => ExecuteAsync(command, actor, cancellationToken);
+
+    public Task<CommandResult> HandleAsync(UpdateVariableCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
+        => ExecuteAsync(command, actor, cancellationToken);
+
+    public Task<CommandResult> HandleAsync(DeleteVariableCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
+        => ExecuteAsync(command, actor, cancellationToken);
+
+    public Task<CommandResult> HandleAsync(SetPropertyBindingCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
+        => ExecuteAsync(command, actor, cancellationToken);
+
+    public Task<CommandResult> HandleAsync(RemovePropertyBindingCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
         => ExecuteAsync(command, actor, cancellationToken);
 
     public Task<CommandResult> HandleAsync(CreateScenarioCommand command, DocumentActor actor, CancellationToken cancellationToken = default)

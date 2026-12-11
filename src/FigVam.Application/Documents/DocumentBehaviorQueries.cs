@@ -1,0 +1,43 @@
+using FigVam.Domain.Documents;
+using FigVam.Domain.Preview;
+
+namespace FigVam.Application.Documents;
+
+public sealed record BehaviorUsage(Guid ObjectId, string Kind, string? Property = null);
+public sealed record BehaviorVariablesResponse(long Revision, IReadOnlyList<PrototypeVariable> Items, int Total, int Offset, int Limit);
+public sealed record BehaviorUsagesResponse(long Revision, IReadOnlyList<BehaviorUsage> Items, int Total, int Offset, int Limit);
+public sealed record BehaviorBindingResponse(long Revision, Guid NodeId, IReadOnlyDictionary<string, BehaviorExpression> Bindings,
+    IReadOnlyDictionary<string, PrototypeValueType> SupportedProperties);
+
+public static class DocumentBehaviorQueries
+{
+    public static IReadOnlyList<BehaviorUsage> Usages(DocumentStructure document, Guid variableId)
+    {
+        bool Reads(BehaviorExpression expression) => BehaviorExpressions.Descendants(expression).OfType<BehaviorVariableReference>().Any(r => r.VariableId == variableId);
+        var results = new List<BehaviorUsage>();
+        foreach (var node in document.Nodes)
+        foreach (var (property, expression) in node.PrototypeBindings)
+            if (Reads(expression)) results.Add(new(node.Id, "binding", property));
+        foreach (var scenario in document.Scenarios)
+            if (PrototypeBehavior.AllActions(scenario.Actions).Any(a => a switch
+            {
+                SetVariable s => s.VariableId == variableId || Reads(s.Expression),
+                ResetVariable r => r.VariableId == variableId,
+                ConditionalAction c => Reads(c.Condition),
+                _ => false
+            })) results.Add(new(scenario.Id, "scenario"));
+        return results;
+    }
+
+    public static BehaviorBindingResponse? Binding(DocumentState state, Guid nodeId, INodeProfile profile)
+    {
+        var node = state.Document.Nodes.FirstOrDefault(n => n.Id == nodeId);
+        if (node is null) return null;
+        var selected = PortableUiProfileResolver.Require(state.Document.Profile, profile);
+        var properties = new Dictionary<string, PrototypeValueType>();
+        foreach (var property in new[] { "visible", "enabled", "text", "invalid", "value" })
+            if (DocumentBehaviorValidator.PropertyType(selected, node.Kind, property) is { } type)
+                properties.Add(property, type);
+        return new(state.Revision, nodeId, node.PrototypeBindings, properties);
+    }
+}
