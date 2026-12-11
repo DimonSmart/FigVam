@@ -169,6 +169,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             var info = session.CollectionInfo(collectionSurface, id)!;
             return new { repeaterId = id, info.SourceNodeId, name = nodes.GetValueOrDefault(info.SourceNodeId)?.Name, info.Keyed, info.SelectionMode, info.SourceCount,
                 info.FilteredCount, info.VisibleCount, info.PageIndex, info.PageSize, info.Diagnostic,
+                groupCount = info.Groups.Count, pageCount = info.PageSize is int size ? (info.FilteredCount + size - 1) / size : info.FilteredCount == 0 ? 0 : 1,
                 selectedCount = session.SelectedCollectionKeys(collectionSurface, id).Count };
         }
         var collectionIds = session.CollectionIds(collectionSurface);
@@ -186,6 +187,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             var values = scoped.PublicValues;
             collection = new { repeaterId = repeater, info.SourceNodeId, name = nodes.GetValueOrDefault(info.SourceNodeId)?.Name, view, info.Keyed, info.SelectionMode, info.SourceCount, info.FilteredCount,
                 info.VisibleCount, info.PageIndex, info.PageSize, info.Diagnostic, selectedCount = selectedKeys.Count,
+                groupCount = info.Groups.Count, pageCount = info.PageSize is int size ? (info.FilteredCount + size - 1) / size : info.FilteredCount == 0 ? 0 : 1,
                 itemVariables = collectionItemKey is null ? null : session.CollectionVariableValues(surface, repeater, collectionItemKey), total = occurrences.Count, offset = collectionOffset, limit = collectionLimit,
                 items = occurrences.Skip(collectionOffset).Take(collectionLimit).Select(item => new
                 {
@@ -241,7 +243,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
     }
 
     [McpServerTool(Name = "discover_preview_collections", ReadOnly = true),
-     Description("Inspect an existing revision-pinned Preview session without executing events. Use sessionId and sessionVersion returned by simulate_preview. First omit repeaterId for a paginated collection overview. Then supply repeaterId for configuration, counts and a page of unique record keys. Supply groupsOnly=true with repeaterId for a paginated group overview, then groupKey for the group's header occurrences and functional parts. Supply itemKey for that record's occurrence state, local variables and functional parts only. Nested collection IDs are discoverable from record controls. offset/limit page the current discovery level; functionalPartOffset/functionalPartLimit independently page the selected record's interactive parts. No raw fixtures or password values are returned.")]
+     Description("Inspect an existing revision-pinned Preview session without executing events. Use sessionId and sessionVersion returned by simulate_preview. First omit repeaterId for a paginated collection overview. Then supply repeaterId for configuration, counts and a page of unique record keys. Supply groupsOnly=true with repeaterId for a paginated group overview, then groupKey for the group's current-page item keys, header occurrences and functional parts. Supply itemKey for that record's occurrence state, local variables and functional parts only. Nested collection IDs are discoverable from record controls. offset/limit page the current discovery level; functionalPartOffset/functionalPartLimit independently page the selected record's interactive parts. No raw fixtures or password values are returned.")]
     public async Task<CallToolResult> DiscoverPreviewCollections(Guid sessionId, long sessionVersion,
         Guid? surfaceId = null, Guid? repeaterId = null, string? itemKey = null,
         int offset = 0, int limit = 32, int functionalPartOffset = 0, int functionalPartLimit = 32,

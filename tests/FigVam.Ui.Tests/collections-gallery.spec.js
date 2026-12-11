@@ -95,6 +95,7 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   const openKey=groupList.inspection.groups[0].key;
   const groupDetails=async(session,owner=groupOwner,key=openKey)=>inspectGroup(session,owner,{groupKey:key});
   const headerDetail=await groupDetails(grouped);
+  expect(headerDetail.inspection.records.map(x=>x.key)).toEqual(['s:a','s:b','s:c']);
   const headerId=(detail,source)=>detail.inspection.controls.find(x=>x.nodeId===source).occurrenceId;
   const expandId=headerId(headerDetail,c.grouped.expand),selectId=headerId(headerDetail,c.grouped.all);
   expect(headerDetail.functionalParts.some(p=>p.nodeId===expandId)).toBe(true);
@@ -117,6 +118,7 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   const continuation=await groupDetails(continued);
   expect(continuation.inspection.group.isContinuation).toBe(true);
   expect(continuation.inspection.group.pageItemCount).toBe(1);
+  expect(continuation.inspection.records.map(x=>x.key)).toEqual(['s:d']);
   expect(headerId(continuation,c.grouped.expand)).toBe(expandId);
   const filtered=await groupedEvents([{nodeId:c.grouped.search,event:'Change',value:'Publish',hasValue:true}],continued);
   expect(filtered.collection.filteredCount).toBe(1);

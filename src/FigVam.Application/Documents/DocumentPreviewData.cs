@@ -184,10 +184,11 @@ public sealed class DocumentPreviewData
             var headers = session.GroupOccurrences(surfaceId, repeater, groupKey);
             var scopedGroup = session.ForSurface(surfaceId);
             var groupValues = scopedGroup.PublicValues;
-            return new(version, surfaceId, [], Summary(repeater), view, [],
+            return new(version, surfaceId, [], Summary(repeater), view,
+                group.PageKeys.Skip(offset).Take(limit).Select(key => new PreviewCollectionRecord(key, selected.Contains(key))).ToArray(),
                 headers.Skip(offset).Take(limit).Select(id => new PreviewCollectionControl(session.SourceNodeId(id), id, Name(session.SourceNodeId(id)),
                     session.IsSensitiveTextInput(id) ? null : groupValues.GetValueOrDefault(id), scopedGroup.DisclosureState(id).Expanded)).ToArray(),
-                emptyVariables, headers.Count, offset, limit) { Group = GroupSummary(group) };
+                emptyVariables, Math.Max(headers.Count, group.PageKeys.Count), offset, limit) { Group = GroupSummary(group) };
         }
         if (itemKey is null)
             return new(version, surfaceId, [], Summary(repeater), view,
