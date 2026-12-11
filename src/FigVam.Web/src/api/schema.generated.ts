@@ -16081,6 +16081,7 @@ export interface components {
                 [key: string]: components["schemas"]["NodePropertyValue"];
             };
             removeProperties?: null | string[];
+            repeater?: null | components["schemas"]["NodeRepeater"];
             /** Format: uuid */
             screenId?: null | string;
             tabControl?: null | components["schemas"]["TabControlDefinition"];
