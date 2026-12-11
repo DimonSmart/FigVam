@@ -23,7 +23,10 @@ public sealed record CollectionView
     public CollectionSelectionMode Selection { get; init; }
 }
 
-internal sealed record CollectionViewResult(IReadOnlyList<RepeaterItemContext> Items, int FilteredCount, long Work, DataDiagnostic? Diagnostic = null);
+internal sealed record CollectionViewResult(IReadOnlyList<RepeaterItemContext> Items, int FilteredCount, long Work, DataDiagnostic? Diagnostic = null)
+{
+    public IReadOnlyList<string> FilteredKeys { get; init; } = [];
+}
 
 internal static class CollectionViewEvaluator
 {
@@ -72,7 +75,7 @@ internal static class CollectionViewEvaluator
         IReadOnlyList<PrototypeVariable> variables, long budget,
         Func<Guid, PrototypeValue>? variableValue = null)
     {
-        if (view is null) return new(source, source.Count, 0);
+        if (view is null) return new(source, source.Count, 0) { FilteredKeys = source.Select(item => item.Key).ToArray() };
         if (Validate(view, variables) is { } invalid) return new([], 0, 0, invalid);
         var defaults = variables.ToDictionary(v => v.Id, v => v.InitialValue);
         long work = 0;
@@ -128,7 +131,7 @@ internal static class CollectionViewEvaluator
             { Index = index, Count = count, GroupKey = row.Group is null ? null : GroupKey(row.Group) });
             if (view.PageSize is int size)
                 ordered = ordered.Skip((int)Math.Min(int.MaxValue, (long)view.PageIndex * size)).Take(size);
-            return new(ordered.ToArray(), count, work);
+            return new(ordered.ToArray(), count, work) { FilteredKeys = rows.Select(row => row.Item.Key).ToArray() };
         }
         catch (BehaviorEvaluationException error)
         {

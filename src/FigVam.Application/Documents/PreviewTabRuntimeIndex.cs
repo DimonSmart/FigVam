@@ -14,6 +14,7 @@ internal sealed class PreviewTabRuntimeIndex
     public Dictionary<Guid, IReadOnlyDictionary<Guid, RepeaterItemContext>> SurfaceItemContexts { get; } = [];
     public Dictionary<Guid, IReadOnlySet<Guid>> SurfaceMembers { get; } = [];
     public Dictionary<Guid, IReadOnlySet<Guid>> DefaultMembers { get; } = [];
+    public Dictionary<PreviewControlAddress, RepeaterCollectionInfo> Collections { get; } = [];
     public Dictionary<Guid, Guid> SourceIds { get; } = [];
     public Dictionary<Guid, IReadOnlyDictionary<Guid, Guid>> ReferenceScopes { get; } = [];
     public Dictionary<Guid, IReadOnlyDictionary<Guid, Guid>> TabAliases { get; } = [];
@@ -51,7 +52,8 @@ internal sealed class PreviewTabRuntimeIndex
                     map[source] = target;
                 }, runtimeItem: (target, item) => { itemContexts[target] = item; index.ItemContexts.TryAdd(target, item); },
                 collectionView: session is null ? null : (id, view) => session.ResolveCollectionView(surface, id, view),
-                collectionVariable: session is null ? null : id => session.VariableValues[id]) : document;
+                collectionVariable: session is null ? null : id => session.VariableValues[id],
+                runtimeCollection: (id, info) => index.Collections[new(surface, id)] = info) : document;
             if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
                 throw new InvalidOperationException("The tab session tree exceeds the preview expansion limit.");
 
@@ -145,7 +147,8 @@ internal sealed class PreviewTabRuntimeIndex
                 var screenIndex = index.Screens.FindIndex(s => s.Id == screen.Id);
                 index.Screens[screenIndex] = new(screen.Id, index.Screens[screenIndex].NodeIds.Concat(members).Distinct().ToArray());
             }
-            if (index.Nodes.Count > document.Nodes.Count + DataBindingEvaluator.MaxRepeaterWork)
+            if (index.Nodes.Count > document.Nodes.Count + DataBindingEvaluator.MaxRepeaterWork ||
+                index.Collections.Values.Sum(c => (long)c.SourceKeys.Count) > DataBindingEvaluator.MaxRepeaterWork)
                 throw new InvalidOperationException("The collection session exceeds the occurrence budget.");
         }
         var scenarios = index.Scenarios.DistinctBy(s => s.Id).ToArray();

@@ -28,7 +28,8 @@ public static class PreviewTreeProjection
         Func<NodeStructure, Guid, NodeStructure>? applyBehavior = null,
         Action<Guid, RepeaterItemContext>? runtimeItem = null,
         Func<Guid, CollectionView?, CollectionView?>? collectionView = null,
-        Func<Guid, PrototypeValue>? collectionVariable = null)
+        Func<Guid, PrototypeValue>? collectionVariable = null,
+        Action<Guid, RepeaterCollectionInfo>? runtimeCollection = null)
     {
         if (applyBehavior is null && !document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) &&
             semanticPartStates?.Count is not > 0 && controlPartStates?.Count is not > 0 &&
@@ -194,6 +195,7 @@ public static class PreviewTreeProjection
                     evaluated[id] = evaluation = NodeRepeaterEvaluator.Evaluate(document, original[sourceId], config, profile,
                         collectionVariable, DataBindingEvaluator.MaxRepeaterWork - collectionWork);
                 ChargeCollection(evaluation);
+                runtimeCollection?.Invoke(id, RepeaterCollectionInfo.From(sourceId, config, evaluation));
                 if (evaluation.Diagnostic is { } diagnostic)
                 {
                     diagnostics.Add(new(diagnostic.Code, id, "repeater", diagnostic.Message));
@@ -1261,6 +1263,7 @@ public static class PreviewTreeProjection
                         evaluation = cached;
                     }
                     ChargeCollection(evaluation);
+                    runtimeCollection?.Invoke(id, RepeaterCollectionInfo.From(source.Id, config, evaluation));
                     IReadOnlyList<Guid> nestedChildren;
                     if (evaluation.Diagnostic is { } error)
                     {

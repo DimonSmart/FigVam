@@ -21,12 +21,34 @@ public sealed record RepeaterItemContext(JsonElement Item, string Key, int Index
     public Guid RepeaterId { get; init; }
 }
 
+// Compact discovery metadata. Keys are canonical and never contain entire records.
+public sealed record RepeaterCollectionInfo(Guid SourceNodeId, bool Keyed, CollectionSelectionMode SelectionMode,
+    int SourceCount, int FilteredCount, int VisibleCount, int PageIndex, int? PageSize, DataDiagnostic? Diagnostic)
+{
+    public IReadOnlyList<string> SourceKeys { get; init; } = [];
+    public IReadOnlyList<string> FilteredKeys { get; init; } = [];
+    public IReadOnlyList<string> VisibleKeys { get; init; } = [];
+
+    public static RepeaterCollectionInfo From(Guid source, NodeRepeater config, NodeRepeaterResult evaluation) =>
+        new(source, config.ItemKey is not null, config.View?.Selection ?? CollectionSelectionMode.None,
+            evaluation.SourceCount, evaluation.FilteredCount, evaluation.ItemContexts.Count,
+            config.View?.PageIndex ?? 0, config.View?.PageSize, evaluation.Diagnostic)
+        {
+            SourceKeys = evaluation.SourceKeys, FilteredKeys = evaluation.FilteredKeys,
+            VisibleKeys = evaluation.ItemContexts.Select(item => item.Key).ToArray()
+        };
+}
+
 public sealed record RepeaterPropertyValue(Guid NodeId, string Property, NodePropertyValue Value);
 public sealed record NodeRepeaterResult(Guid? EmptyViewNodeId, IReadOnlyList<IReadOnlyList<RepeaterPropertyValue>>? Items, DataDiagnostic? Diagnostic)
 {
     public IReadOnlyList<string> ItemKeys { get; init; } = [];
     [System.Text.Json.Serialization.JsonIgnore]
     public long Work { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> SourceKeys { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> FilteredKeys { get; init; } = [];
     public int SourceCount { get; init; }
     public int FilteredCount { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
@@ -185,6 +207,8 @@ public static class NodeRepeaterEvaluator
             Work = work,
             ItemKeys = config.ItemKey is null ? [] : view.Items.Select(item => item.Key).ToArray(),
             ItemContexts = view.Items,
+            SourceKeys = contexts.Select(item => item.Key).ToArray(),
+            FilteredKeys = view.FilteredKeys,
             SourceCount = count,
             FilteredCount = view.FilteredCount,
             TemplateNodes = view.Items.Count == 0 ? [] : template,

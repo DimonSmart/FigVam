@@ -164,6 +164,8 @@ public sealed record PreviewDefinition(IReadOnlyList<PreviewScreen> Screens, IRe
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, RepeaterItemContext> ItemContexts { get; init; } = new Dictionary<Guid, RepeaterItemContext>();
     [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<PreviewControlAddress, RepeaterCollectionInfo> CollectionContexts { get; init; } = new Dictionary<PreviewControlAddress, RepeaterCollectionInfo>();
+    [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, RepeaterItemContext>> SurfaceItemContexts { get; init; } = new Dictionary<Guid, IReadOnlyDictionary<Guid, RepeaterItemContext>>();
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, IReadOnlySet<Guid>> SurfaceMembers { get; init; } = new Dictionary<Guid, IReadOnlySet<Guid>>();
@@ -441,6 +443,21 @@ public sealed class PreviewSession
     }
     private IReadOnlyDictionary<Guid, RepeaterItemContext> SurfaceItems(Guid surfaceId) =>
         definition.SurfaceItemContexts.GetValueOrDefault(surfaceId) ?? definition.ItemContexts;
+    public RepeaterCollectionInfo? CollectionInfo(Guid surfaceId, Guid repeaterId)
+    {
+        if (!IsKnownSurface(surfaceId) || !IsNodeOnSurface(current, surfaceId, repeaterId)) return null;
+        return definition.CollectionContexts.GetValueOrDefault(new(surfaceId, repeaterId)) ??
+            (!definition.SurfaceMembers.ContainsKey(surfaceId) ? definition.CollectionContexts.GetValueOrDefault(new(Guid.Empty, repeaterId)) : null);
+    }
+
+    public IReadOnlyList<Guid> CollectionIds(Guid surfaceId)
+    {
+        if (!IsKnownSurface(surfaceId)) throw new InvalidOperationException("Unknown runtime surface.");
+        return definition.CollectionContexts.Keys.Where(a => a.SurfaceId == surfaceId ||
+                a.SurfaceId == Guid.Empty && !definition.SurfaceMembers.ContainsKey(surfaceId))
+            .Select(a => a.NodeId).Distinct().Where(id => IsNodeOnSurface(current, surfaceId, id)).Order().ToArray();
+    }
+
     public IReadOnlySet<string> SelectedCollectionKeys(Guid surfaceId, Guid repeaterId) =>
         current.CollectionSelections.GetValueOrDefault(new(surfaceId, repeaterId)) ?? new HashSet<string>();
     public PreviewSession WithCollectionSelection(Guid repeaterId, CollectionSelectionMode mode, string? key, bool all = false)
@@ -451,7 +468,7 @@ public sealed class PreviewSession
         var visible = CollectionOccurrences(address.SurfaceId, repeaterId).Select(i => i.ItemKey).ToHashSet(StringComparer.Ordinal);
         if (key is not null && !visible.Contains(key)) throw new InvalidOperationException("Record key is not visible in the current collection page.");
         var selected = new HashSet<string>(SelectedCollectionKeys(address.SurfaceId, repeaterId), StringComparer.Ordinal);
-        if (all) selected.UnionWith(visible);
+        if (all) selected.UnionWith(CollectionInfo(address.SurfaceId, repeaterId)?.FilteredKeys ?? visible.ToArray());
         else if (key is null) selected.Clear();
         else if (!selected.Remove(key))
         {
@@ -792,6 +809,7 @@ public sealed class PreviewSession
             Variables = Array.AsReadOnly(definition.Variables.ToArray()),
             DatasetFixtures = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, string>(new Dictionary<Guid, string>(definition.DatasetFixtures)),
             ItemContexts = new Dictionary<Guid, RepeaterItemContext>(definition.ItemContexts),
+            CollectionContexts = new Dictionary<PreviewControlAddress, RepeaterCollectionInfo>(definition.CollectionContexts),
             ItemSourceNodeIds = definition.ItemSourceNodeIds.ToHashSet(),
             BoundValues = definition.BoundValues.ToDictionary(p => p.Key, p => PrototypeBehavior.FreezeExpression(p.Value)),
             ControlReferenceScopes = definition.ControlReferenceScopes.ToDictionary(p => p.Key, p => (IReadOnlyDictionary<Guid, Guid>)new Dictionary<Guid, Guid>(p.Value)),

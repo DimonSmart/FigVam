@@ -115,6 +115,12 @@ public sealed class DocumentPreviewTests
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         Interact(new(owner, "SetCollectionView", JsonSerializer.Serialize(config.View! with { PageSize = 1 }, json)));
         Assert.Throws<InvalidOperationException>(() => preview.Session.ResolveCollectionNode(b, Guid.Empty));
+        var info = Assert.IsType<RepeaterCollectionInfo>(preview.Session.CollectionInfo(Guid.Empty, owner));
+        Assert.Equal(2, info.SourceCount);
+        Assert.Equal(2, info.FilteredCount);
+        Assert.Equal(1, info.VisibleCount);
+        Interact(new(owner, "SelectAllCollectionItems"));
+        Assert.Equal(2, preview.Session.SelectedCollectionKeys(Guid.Empty, owner).Count);
         Assert.Equal(aId, preview.Session.ResolveCollectionNode(a, Guid.Empty));
         Interact(new(owner, "SetCollectionView", JsonSerializer.Serialize(config.View! with { PageSize = 1, PageIndex = 1 }, json)));
         Assert.Equal(bId, preview.Session.ResolveCollectionNode(b, Guid.Empty));
