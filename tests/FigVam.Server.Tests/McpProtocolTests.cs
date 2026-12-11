@@ -65,6 +65,8 @@ public sealed class McpProtocolTests
         Assert.True(info.TryGetProperty("gitCommit", out var gitCommit));
         if (gitCommit.ValueKind != JsonValueKind.Null)
             Assert.Matches("^[0-9a-fA-F]{40}([0-9a-fA-F]{24})?$", gitCommit.GetString()!);
+        if (Environment.GetEnvironmentVariable("GITHUB_SHA") is { Length: 40 } ciCommit)
+            Assert.Equal(ciCommit, gitCommit.GetString(), ignoreCase: true);
         Assert.True(info.TryGetProperty("buildTimestamp", out var buildTimestamp));
         if (buildTimestamp.ValueKind != JsonValueKind.Null)
             Assert.True(DateTimeOffset.TryParse(buildTimestamp.GetString(), out _));
@@ -83,6 +85,15 @@ public sealed class McpProtocolTests
             preview.GetProperty("event").GetProperty("enum").EnumerateArray().Select(v => v.GetString()).ToArray());
         Assert.True(preview.TryGetProperty("partKey", out _));
         Assert.True(preview.TryGetProperty("collectionAddress", out _));
+        var previewValidator = JsonSchema.Build(tools.Single(t => t.Name == "simulate_preview").JsonSchema,
+            new BuildOptions { SchemaRegistry = new SchemaRegistry() });
+        var collectionEvent = new
+        {
+            screenId = Guid.NewGuid(),
+            events = new[] { new { nodeId = Guid.Empty, @event = "Click", role = "OptionItem", partKey = "ready",
+                collectionAddress = new { repeaterId = Guid.NewGuid(), itemKey = "s:row", nodeId = Guid.NewGuid() } } }
+        };
+        Assert.True(previewValidator.EvaluateNode(JsonSerializer.SerializeToNode(collectionEvent)!).IsValid);
         foreach (var name in new[] { "render_screen", "get_screen_layout" })
         {
             var part = tools.Single(t => t.Name == name).JsonSchema.GetProperty("properties")
