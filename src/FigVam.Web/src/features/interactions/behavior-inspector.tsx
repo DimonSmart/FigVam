@@ -77,7 +77,8 @@ function BehaviorInspectorBody({documentId,screenId,nodeId,revision,editable,cat
   const disabled=busy||retry||!editable;
   const saveVariable=()=>{
     if(!variable)return;
-    const payload={...commandBase(),variable:variable.value};
+    const {id,name,type,initialValue,allowNull,description}=variable.value;
+    const payload={...commandBase(),variable:{id,name,type,initialValue,allowNull,description}};
     void commit(variable.creating?prepareDocumentCommand(documentId,'create-variable',payload):prepareDocumentCommand(documentId,'update-variable',payload));
   };
   const expected=binding?.supportedProperties[property];

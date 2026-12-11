@@ -1,5 +1,5 @@
 import type { components } from '../../api/schema.generated';
-import { expressionComplete, literal } from './behavior-expression-editor';
+import { expressionComplete, literal } from './behavior-expression-model';
 export type ActionKind='navigate'|'openOverlay'|'closeOverlay'|'showVariant'|'setDemoValue'|'selectDataset'|'resetPreview'|'setVariable'|'resetVariable'|'if';
 export interface ActionDraft {type:ActionKind|'';screenId?:string;configuration?:components['schemas']['OverlayConfiguration']|null;variantId?:string|null;datasetId?:string|null;nodeId?:string;value?:string|null;variableId?:string;expression?:components['schemas']['BehaviorExpression'];condition?:components['schemas']['BehaviorExpression'];thenActions?:ActionDraft[];elseActions?:ActionDraft[]}
 export interface ScenarioDraft {id:string;screenId:string;nodeId:string;event:number|null;actions:ActionDraft[]}

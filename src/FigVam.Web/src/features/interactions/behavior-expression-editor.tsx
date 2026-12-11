@@ -5,16 +5,14 @@ import { OverlayConfigurationEditor } from './overlay-configuration-editor';
 import { actionLabels, emptyAction, type ActionDraft } from './interaction-model';
 
 export type Variable = components['schemas']['PrototypeVariable'];
-export type Value = components['schemas']['PrototypeValue'];
-export type Expression = components['schemas']['BehaviorExpression'];
+import { emptyValue, literal, type Value, type Expression } from './behavior-expression-model';
+export { emptyValue, literal, expressionComplete, type Value, type Expression } from './behavior-expression-model';
 type Path = components['schemas']['DataPathSegment'];
 export const valueTypes = ['Boolean','String','Number'];
 const unary = ['Not','IsEmpty','IsNull','IsPresent','FormatNumber'];
 const binary = ['And','Or','Equal','NotEqual','GreaterThan','GreaterThanOrEqual','LessThan','LessThanOrEqual','Add','Subtract','Multiply','Divide','Concat'];
 const sources = ['literal','variable','controlValue','eventValue','datasetValue','unary','binary','if'] as const;
 type Source = typeof sources[number];
-export const emptyValue = (type:number):Value => type===0?{type,boolean:false}:type===1?{type,string:''}:{type,number:0};
-export const literal = (type=0):Expression => ({type:'literal',value:emptyValue(type)});
 export function displayValue(value:Value|undefined):string{
   return value?.boolean!=null?String(value.boolean):value?.string!=null?JSON.stringify(value.string):value?.number!=null?String(value.number):'null';
 }
@@ -73,21 +71,6 @@ export function describeExpression(e:Expression,catalog:Catalog|null):string{
     case 'binary':return '('+describeExpression(e.left,catalog)+' '+(binary[e.operation]??'?')+' '+describeExpression(e.right,catalog)+')';
     case 'if':return 'If('+describeExpression(e.condition,catalog)+', '+describeExpression(e.then,catalog)+', '+describeExpression(e.else,catalog)+')';
     default:return '?';
-  }
-}
-export function expressionComplete(e:Expression|undefined,depth=1):boolean{
-  if(!e||depth>16)return false;
-  const uuid=(v:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
-  switch(e.type){
-    case 'literal':return e.value.type>=0&&e.value.type<=2&&(!('number' in e.value)||e.value.number==null||Number.isFinite(Number(e.value.number)));
-    case 'variable':return uuid(e.variableId);
-    case 'controlValue':return uuid(e.nodeId);
-    case 'eventValue':return true;
-    case 'datasetValue':return uuid(e.datasetId)&&e.binding.path.every(p=>p.type==='property'?!!p.name:p.type==='index'&&Number(p.index)>=0);
-    case 'unary':return expressionComplete(e.operand,depth+1);
-    case 'binary':return expressionComplete(e.left,depth+1)&&expressionComplete(e.right,depth+1);
-    case 'if':return expressionComplete(e.condition,depth+1)&&expressionComplete(e.then,depth+1)&&expressionComplete(e.else,depth+1);
-    default:return false;
   }
 }
 export function ExpressionEditor({value,onChange,catalog,expected=0,eventNode,depth=1,screenId}:{value:Expression;onChange(e:Expression):void;catalog:Catalog|null;expected?:number;eventNode?:string;depth?:number;screenId?:string}){
