@@ -14524,7 +14524,7 @@ export interface components {
                 [key: string]: components["schemas"]["PrototypeValueType"];
             };
         };
-        BehaviorExpression: components["schemas"]["BehaviorExpressionBehaviorLiteral"] | components["schemas"]["BehaviorExpressionBehaviorVariableReference"] | components["schemas"]["BehaviorExpressionBehaviorControlReference"] | components["schemas"]["BehaviorExpressionBehaviorEventReference"] | components["schemas"]["BehaviorExpressionBehaviorDatasetReference"] | components["schemas"]["BehaviorExpressionBehaviorUnary"] | components["schemas"]["BehaviorExpressionBehaviorBinary"] | components["schemas"]["BehaviorExpressionBehaviorIf"];
+        BehaviorExpression: components["schemas"]["BehaviorExpressionBehaviorLiteral"] | components["schemas"]["BehaviorExpressionBehaviorVariableReference"] | components["schemas"]["BehaviorExpressionBehaviorControlReference"] | components["schemas"]["BehaviorExpressionBehaviorEventReference"] | components["schemas"]["BehaviorExpressionBehaviorDatasetReference"] | components["schemas"]["BehaviorExpressionBehaviorItemReference"] | components["schemas"]["BehaviorExpressionBehaviorItemMetadataReference"] | components["schemas"]["BehaviorExpressionBehaviorUnary"] | components["schemas"]["BehaviorExpressionBehaviorBinary"] | components["schemas"]["BehaviorExpressionBehaviorIf"];
         BehaviorExpressionBehaviorBinary: {
             left: components["schemas"]["BehaviorExpression"];
             operation: components["schemas"]["BehaviorBinaryOperation"];
@@ -14556,6 +14556,17 @@ export interface components {
             /** @enum {string} */
             type?: "if";
         };
+        BehaviorExpressionBehaviorItemMetadataReference: {
+            field: components["schemas"]["BehaviorItemField"];
+            /** @enum {string} */
+            type?: "itemMetadata";
+        };
+        BehaviorExpressionBehaviorItemReference: {
+            binding: components["schemas"]["DataBinding"];
+            parent?: boolean;
+            /** @enum {string} */
+            type?: "itemValue";
+        };
         BehaviorExpressionBehaviorLiteral: {
             /** @enum {string} */
             type?: "literal";
@@ -14581,6 +14592,7 @@ export interface components {
             scenarioId: string;
             valid: boolean;
         };
+        BehaviorItemField: number;
         BehaviorUnaryOperation: number;
         BehaviorUsage: {
             kind: string;

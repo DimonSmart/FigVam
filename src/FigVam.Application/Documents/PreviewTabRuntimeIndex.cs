@@ -10,6 +10,7 @@ namespace FigVam.Application.Documents;
 internal sealed class PreviewTabRuntimeIndex
 {
     public Dictionary<Guid, NodeStructure> Nodes { get; } = [];
+    public Dictionary<Guid, RepeaterItemContext> ItemContexts { get; } = [];
     public Dictionary<Guid, Guid> SourceIds { get; } = [];
     public Dictionary<Guid, IReadOnlyDictionary<Guid, Guid>> ReferenceScopes { get; } = [];
     public Dictionary<Guid, IReadOnlyDictionary<Guid, Guid>> TabAliases { get; } = [];
@@ -40,7 +41,7 @@ internal sealed class PreviewTabRuntimeIndex
                     if (scope == Guid.Empty) return;
                     if (!scopes.TryGetValue(scope, out var map)) scopes[scope] = map = [];
                     map[source] = target;
-                }) : document;
+                }, runtimeItem: (target, item) => index.ItemContexts[target] = item) : document;
             if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
                 throw new InvalidOperationException("The tab session tree exceeds the preview expansion limit.");
 

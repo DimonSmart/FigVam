@@ -25,7 +25,8 @@ public static class PreviewTreeProjection
         IReadOnlyDictionary<Guid, PreviewDisclosureState>? disclosureStates = null,
         IReadOnlyDictionary<Guid, string?>? disclosureValues = null,
         DateOnly? previewToday = null,
-        Func<NodeStructure, Guid, NodeStructure>? applyBehavior = null)
+        Func<NodeStructure, Guid, NodeStructure>? applyBehavior = null,
+        Action<Guid, RepeaterItemContext>? runtimeItem = null)
     {
         if (applyBehavior is null && !document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) &&
             semanticPartStates?.Count is not > 0 && controlPartStates?.Count is not > 0 &&
@@ -192,7 +193,7 @@ public static class PreviewTreeProjection
                 else
                     children = evaluation.Items!.Select((item, index) =>
                         CopyOccurrence(id, index, evaluation.TemplateNodes, item, depth + 1,
-                            evaluation.ItemKeys.Count == 0 ? null : evaluation.ItemKeys[index])).ToArray();
+                            evaluation.ItemKeys.Count == 0 ? null : evaluation.ItemKeys[index], evaluation.ItemContexts[index])).ToArray();
             }
             else children = source.ChildIds.Select(child => Visit(child, context, map, depth + 1, forceExpand, scope)).ToArray();
 
@@ -1182,7 +1183,7 @@ public static class PreviewTreeProjection
         }
 
         Guid CopyOccurrence(Guid owner, int index, IReadOnlyList<ExpandedRepeaterNode> nodes,
-            IReadOnlyList<RepeaterPropertyValue> bindings, int depth, string? itemKey = null)
+            IReadOnlyList<RepeaterPropertyValue> bindings, int depth, string? itemKey = null, RepeaterItemContext? itemContext = null)
         {
             var byId = nodes.ToDictionary(n => n.Id);
             var scope = itemKey is null ? Derived(owner, owner, index + 1) : KeyedScope(owner, itemKey);
@@ -1221,6 +1222,7 @@ public static class PreviewTreeProjection
                     node = node with { Properties = node.Properties.SetItems(values.Select(v =>
                         new KeyValuePair<string, NodePropertyValue>(v.Property, v.Value))) };
                 var occurrenceScope = ComponentScope(expanded.InstancePath);
+                if (itemContext is not null) runtimeItem?.Invoke(id, itemContext);
                 if (runtimeOccurrence is not null)
                 {
                     if (expanded.BindingNodeId is Guid alias)

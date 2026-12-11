@@ -11,7 +11,7 @@ type Path = components['schemas']['DataPathSegment'];
 export const valueTypes = ['Boolean','String','Number'];
 const unary = ['Not','IsEmpty','IsNull','IsPresent','FormatNumber'];
 const binary = ['And','Or','Equal','NotEqual','GreaterThan','GreaterThanOrEqual','LessThan','LessThanOrEqual','Add','Subtract','Multiply','Divide','Concat'];
-const sources = ['literal','variable','controlValue','eventValue','datasetValue','unary','binary','if'] as const;
+const sources = ['literal','variable','controlValue','eventValue','datasetValue','itemValue','itemMetadata','unary','binary','if'] as const;
 type Source = typeof sources[number];
 export function displayValue(value:Value|undefined):string{
   return value?.boolean!=null?String(value.boolean):value?.string!=null?JSON.stringify(value.string):value?.number!=null?String(value.number):'null';
@@ -41,7 +41,8 @@ export function expressionType(e:Expression,catalog:Catalog|null,eventNode?:stri
     case 'variable':return catalog?.variables?.find(v=>v.id===e.variableId)?.type;
     case 'controlValue':return controlType(catalog?.nodes.find(n=>n.id===e.nodeId)?.kind??'');
     case 'eventValue':return controlType(catalog?.nodes.find(n=>n.id===eventNode)?.kind??'');
-    case 'datasetValue':return e.binding.operation===1?2:(e.binding.operation??0)>1?0:({1:1,2:2,3:0} as Record<number,number>)[e.binding.expectedType??0];
+    case 'itemValue':case 'datasetValue':return e.binding.operation===1?2:(e.binding.operation??0)>1?0:({1:1,2:2,3:0} as Record<number,number>)[e.binding.expectedType??0];
+    case 'itemMetadata':return e.field===0?1:e.field<=2?2:0;
     case 'unary':return e.operation===4?1:0;
     case 'binary':return e.operation===12?1:e.operation>=8?2:0;
     case 'if':{const t=expressionType(e.then,catalog,eventNode);return t===expressionType(e.else,catalog,eventNode)?t:undefined;}
@@ -55,6 +56,8 @@ function create(source:Source,type:number,catalog:Catalog|null):Expression{
     case 'controlValue':return {type:source,nodeId:''};
     case 'eventValue':return {type:source};
     case 'datasetValue':return {type:source,datasetId:catalog?.datasets[0]?.id??'',binding:{path:[],operation:0,expectedType:type===0?3:type===1?1:2}};
+    case 'itemValue':return {type:source,binding:{path:[],operation:0,expectedType:type===0?3:type===1?1:2}};
+    case 'itemMetadata':return {type:source,field:type===1?0:type===2?1:3};
     case 'unary':return {type:source,operation:type===1?4:0,operand:literal(type===1?2:0)};
     case 'binary':return {type:source,operation:type===1?12:type===2?8:0,left:literal(type),right:literal(type)};
     case 'if':return {type:source,condition:literal(),then:literal(type),else:literal(type)};
@@ -67,6 +70,8 @@ export function describeExpression(e:Expression,catalog:Catalog|null):string{
     case 'controlValue':return (catalog?.nodes.find(n=>n.id===e.nodeId)?.label??'control')+'.value';
     case 'eventValue':return 'event.value';
     case 'datasetValue':return (catalog?.datasets.find(d=>d.id===e.datasetId)?.label??'dataset')+e.binding.path.map(p=>p.type==='property'?'.'+p.name:p.type==='index'?'['+p.index+']':'').join('');
+    case 'itemValue':return (e.parent?'ParentItem':'Item')+e.binding.path.map(p=>p.type==='property'?'.'+p.name:p.type==='index'?'['+p.index+']':'').join('');
+    case 'itemMetadata':return ['ItemKey','ItemIndex','ItemCount','IsFirst','IsLast'][e.field]??'?';
     case 'unary':return (unary[e.operation]??'?')+'('+describeExpression(e.operand,catalog)+')';
     case 'binary':return '('+describeExpression(e.left,catalog)+' '+(binary[e.operation]??'?')+' '+describeExpression(e.right,catalog)+')';
     case 'if':return 'If('+describeExpression(e.condition,catalog)+', '+describeExpression(e.then,catalog)+', '+describeExpression(e.else,catalog)+')';
@@ -85,8 +90,9 @@ export function ExpressionEditor({value,onChange,catalog,expected=0,eventNode,de
     {value.type==='literal'&&<ValueEditor value={value.value} onChange={v=>onChange({...value,value:v})} allowNull/>}
     {value.type==='variable'&&choice((catalog?.variables??[]).map(v=>({id:v.id,label:v.name+' · '+valueTypes[v.type]})),value.variableId,id=>onChange({...value,variableId:id}),'Variable')}
     {value.type==='controlValue'&&choice(controls,value.nodeId,id=>onChange({...value,nodeId:id}),'Control value')}
-    {value.type==='datasetValue'&&<>
-      {choice(catalog?.datasets??[],value.datasetId,id=>onChange({...value,datasetId:id}),'Dataset')}
+    {(value.type==='datasetValue'||value.type==='itemValue')&&<>
+      {value.type==='datasetValue'&&choice(catalog?.datasets??[],value.datasetId,id=>onChange({...value,datasetId:id}),'Dataset')}
+      {value.type==='itemValue'&&<label>Parent item <input type="checkbox" checked={value.parent??false} onChange={e=>onChange({...value,parent:e.target.checked})}/></label>}
       {opOptions(['Value','Count','IsEmpty','IsPresent','IsNull'],value.binding.operation??0,operation=>onChange({...value,binding:{...value.binding,operation}}))}
       {(value.binding.operation??0)===0&&<select aria-label="Dataset value type" value={value.binding.expectedType??0} onChange={e=>onChange({...value,binding:{...value.binding,expectedType:Number(e.target.value)}})}><option value={1}>String</option><option value={2}>Number</option><option value={3}>Boolean</option></select>}
       {value.binding.path.map((part,i)=>{
@@ -97,6 +103,7 @@ export function ExpressionEditor({value,onChange,catalog,expected=0,eventNode,de
       })}
       <Button type="button" disabled={value.binding.path.length>=32} onClick={()=>onChange({...value,binding:{...value.binding,path:[...value.binding.path,{type:'property',name:''}]}})}>+ Path</Button>
     </>}
+    {value.type==='itemMetadata'&&opOptions(['ItemKey','ItemIndex','ItemCount','IsFirst','IsLast'],value.field,field=>onChange({...value,field}))}
     {depth<16&&value.type==='unary'&&<>{opOptions(unary,value.operation,operation=>onChange({...value,operation}))}{child('Operand',value.operand,operand=>onChange({...value,operand}),value.operation===4?2:0)}</>}
     {depth<16&&value.type==='binary'&&<>{opOptions(binary,value.operation,operation=>onChange({...value,operation}))}{child('Left',value.left,left=>onChange({...value,left}),value.operation>=8&&value.operation<=11?2:value.operation===12?1:0)}{child('Right',value.right,right=>onChange({...value,right}),value.operation>=8&&value.operation<=11?2:value.operation===12?1:0)}</>}
     {depth<16&&value.type==='if'&&<>{child('Condition',value.condition,condition=>onChange({...value,condition}),0)}{child('Then',value.then,then=>onChange({...value,then}),expected)}{child('Else',value.else,other=>onChange({...value,else:other}),expected)}</>}

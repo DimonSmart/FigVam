@@ -84,6 +84,8 @@ public enum BehaviorBinaryOperation { And, Or, Equal, NotEqual, GreaterThan, Gre
 [JsonDerivedType(typeof(BehaviorControlReference), "controlValue")]
 [JsonDerivedType(typeof(BehaviorEventReference), "eventValue")]
 [JsonDerivedType(typeof(BehaviorDatasetReference), "datasetValue")]
+[JsonDerivedType(typeof(BehaviorItemReference), "itemValue")]
+[JsonDerivedType(typeof(BehaviorItemMetadataReference), "itemMetadata")]
 [JsonDerivedType(typeof(BehaviorUnary), "unary")]
 [JsonDerivedType(typeof(BehaviorBinary), "binary")]
 [JsonDerivedType(typeof(BehaviorIf), "if")]
@@ -94,6 +96,9 @@ public sealed record BehaviorVariableReference([property: JsonRequired] Guid Var
 public sealed record BehaviorControlReference([property: JsonRequired] Guid NodeId) : BehaviorExpression;
 public sealed record BehaviorEventReference : BehaviorExpression;
 public sealed record BehaviorDatasetReference([property: JsonRequired] Guid DatasetId, [property: JsonRequired] DataBinding Binding) : BehaviorExpression;
+public sealed record BehaviorItemReference([property: JsonRequired] DataBinding Binding, bool Parent = false) : BehaviorExpression;
+public enum BehaviorItemField { Key, Index, Count, IsFirst, IsLast }
+public sealed record BehaviorItemMetadataReference([property: JsonRequired] BehaviorItemField Field) : BehaviorExpression;
 public sealed record BehaviorUnary([property: JsonRequired] BehaviorUnaryOperation Operation,
     [property: JsonRequired] BehaviorExpression Operand) : BehaviorExpression;
 public sealed record BehaviorBinary([property: JsonRequired] BehaviorBinaryOperation Operation,
@@ -170,6 +175,7 @@ public static class PrototypeBehavior
         BehaviorIf conditional => conditional with { Condition = FreezeExpression(conditional.Condition),
             Then = FreezeExpression(conditional.Then), Else = FreezeExpression(conditional.Else) },
         BehaviorDatasetReference data => data with { Binding = data.Binding with { Path = Array.AsReadOnly(data.Binding.Path.ToArray()) } },
+        BehaviorItemReference item => item with { Binding = item.Binding with { Path = Array.AsReadOnly(item.Binding.Path.ToArray()) } },
         _ => expression
     };
 
@@ -217,9 +223,14 @@ public static class PrototypeBehavior
 
     public static PrototypeValue ReadDataset(string fixture, DataBinding binding)
     {
-        var type = DatasetType(binding);
-        // Existing path and operation semantics, including missing-value diagnostics.
-        var result = DataBindingEvaluator.EvaluateFixture(fixture, binding);
+        return ReadDataResult(DataBindingEvaluator.EvaluateFixture(fixture, binding), DatasetType(binding));
+    }
+
+    public static PrototypeValue ReadItem(JsonElement item, DataBinding binding) =>
+        ReadDataResult(DataBindingEvaluator.Evaluate(item, binding), DatasetType(binding));
+
+    private static PrototypeValue ReadDataResult(DataResult result, PrototypeValueType type)
+    {
         if (!result.Success || result.Value is not JsonElement value)
             throw new BehaviorEvaluationException("BEHAVIOR_DATASET_VALUE", result.Diagnostic?.Message ?? "Dataset value is unavailable.");
         return value.ValueKind switch
@@ -246,13 +257,13 @@ public sealed record BehaviorTypeContext(
     Func<Guid, PrototypeValueType> Variable,
     Func<Guid, PrototypeValueType> Control,
     Func<Guid, DataBinding, PrototypeValueType> Dataset,
-    PrototypeValueType? Event = null);
+    PrototypeValueType? Event = null, bool HasItemContext = false);
 
 public sealed record BehaviorValueContext(
     Func<Guid, PrototypeValue> Variable,
     Func<Guid, PrototypeValue> Control,
     Func<Guid, DataBinding, PrototypeValue> Dataset,
-    PrototypeValue? Event = null);
+    PrototypeValue? Event = null, RepeaterItemContext? Item = null);
 
 public static class BehaviorExpressions
 {
@@ -272,6 +283,8 @@ public static class BehaviorExpressions
                 BehaviorControlReference control when control.NodeId != Guid.Empty => context.Control(control.NodeId),
                 BehaviorEventReference => context.Event ?? throw new BehaviorEvaluationException("BEHAVIOR_EVENT_CONTEXT", "Event value is not available in this context."),
                 BehaviorDatasetReference data when data.DatasetId != Guid.Empty && DataBindingEvaluator.Validate(data.Binding) is null => context.Dataset(data.DatasetId, data.Binding),
+                BehaviorItemReference item => context.HasItemContext ? PrototypeBehavior.DatasetType(item.Binding) : throw MissingItem(),
+                BehaviorItemMetadataReference metadata => context.HasItemContext ? MetadataType(metadata.Field) : throw MissingItem(),
                 BehaviorUnary unary => UnaryType(unary.Operation, Visit(unary.Operand, depth + 1)),
                 BehaviorBinary binary => BinaryType(binary.Operation, Visit(binary.Left, depth + 1), Visit(binary.Right, depth + 1)),
                 BehaviorIf conditional => ConditionalType(Visit(conditional.Condition, depth + 1),
@@ -298,6 +311,20 @@ public static class BehaviorExpressions
                     result = context.Control(control.NodeId); break;
                 case BehaviorDatasetReference data when data.DatasetId != Guid.Empty && DataBindingEvaluator.Validate(data.Binding) is null:
                     result = context.Dataset(data.DatasetId, data.Binding); break;
+                case BehaviorItemReference item:
+                    var itemContext = item.Parent ? context.Item?.Parent : context.Item;
+                    result = PrototypeBehavior.ReadItem((itemContext ?? throw MissingItem()).Item, item.Binding); break;
+                case BehaviorItemMetadataReference metadata:
+                    var current = context.Item ?? throw MissingItem();
+                    result = metadata.Field switch
+                    {
+                        BehaviorItemField.Key => PrototypeValue.From(current.Key),
+                        BehaviorItemField.Index => PrototypeValue.From((double)current.Index),
+                        BehaviorItemField.Count => PrototypeValue.From((double)current.Count),
+                        BehaviorItemField.IsFirst => PrototypeValue.From(current.Index == 0),
+                        BehaviorItemField.IsLast => PrototypeValue.From(current.Index == current.Count - 1),
+                        _ => throw InvalidExpression()
+                    }; break;
                 case BehaviorEventReference:
                     result = context.Event ?? throw new BehaviorEvaluationException("BEHAVIOR_EVENT_CONTEXT", "Event value is not available in this context."); break;
                 case BehaviorUnary unary: result = EvaluateUnary(unary.Operation, Visit(unary.Operand, depth + 1)); break;
@@ -345,6 +372,15 @@ public static class BehaviorExpressions
         if (depth > MaxDepth || ++count > MaxNodes)
             throw new BehaviorEvaluationException("BEHAVIOR_EXPRESSION_LIMIT", "Expression exceeds depth or node count limit.");
     }
+
+    private static BehaviorEvaluationException MissingItem() => new("BEHAVIOR_ITEM_CONTEXT", "The expression requires a collection item context.");
+    private static PrototypeValueType MetadataType(BehaviorItemField field) => field switch
+    {
+        BehaviorItemField.Key => PrototypeValueType.String,
+        BehaviorItemField.Index or BehaviorItemField.Count => PrototypeValueType.Number,
+        BehaviorItemField.IsFirst or BehaviorItemField.IsLast => PrototypeValueType.Boolean,
+        _ => throw InvalidExpression()
+    };
 
     private static BehaviorEvaluationException InvalidExpression() => new("INVALID_BEHAVIOR_EXPRESSION", "Invalid behavior expression.");
     private static BehaviorEvaluationException TypeError() => new("BEHAVIOR_TYPE_MISMATCH", "Expression operands have incompatible types.");

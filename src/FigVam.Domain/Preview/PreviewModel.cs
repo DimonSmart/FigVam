@@ -162,6 +162,10 @@ public sealed record PreviewDefinition(IReadOnlyList<PreviewScreen> Screens, IRe
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, string> DatasetFixtures { get; init; } = new Dictionary<Guid, string>();
     [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, RepeaterItemContext> ItemContexts { get; init; } = new Dictionary<Guid, RepeaterItemContext>();
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlySet<Guid> ItemSourceNodeIds { get; init; } = new HashSet<Guid>();
+    [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, PreviewDemoValue?> ControlDefaults { get; init; } = new Dictionary<Guid, PreviewDemoValue?>();
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, PreviewDemoValue?>> VariantControlDefaults { get; init; } =
@@ -265,7 +269,8 @@ public static class PreviewValidator
                 ? PrototypeBehavior.DatasetType(binding) : throw new BehaviorEvaluationException("BEHAVIOR_DATASET_NOT_FOUND", "Dataset does not exist.");
             PrototypeValueType? eventType = PrototypeBehavior.EventHasValue(scenario.Event) && !definition.SensitiveTextInputs.Contains(scenario.NodeId) &&
                 definition.ValueKinds.TryGetValue(scenario.NodeId, out var eventKind) ? PrototypeBehavior.ControlType(eventKind) : null;
-            var context = new BehaviorTypeContext(VariableType, ControlType, DatasetType, eventType);
+            var context = new BehaviorTypeContext(VariableType, ControlType, DatasetType, eventType,
+                definition.ItemContexts.ContainsKey(scenario.NodeId) || definition.ItemSourceNodeIds.Contains(scenario.NodeId));
             void CheckExpression(BehaviorExpression expression, PrototypeValueType type)
             {
                 try { PrototypeBehavior.RequireType(BehaviorExpressions.Infer(expression, context), type); }
@@ -459,7 +464,7 @@ public sealed class PreviewSession
             (id, binding) => definition.DatasetFixtures.TryGetValue(id, out var fixture)
                 ? PrototypeBehavior.ReadDataset(fixture, binding)
                 : throw new BehaviorEvaluationException("BEHAVIOR_DATASET_NOT_FOUND", "Dataset does not exist."),
-            eventValue);
+            eventValue, originNodeId is Guid itemNode ? definition.ItemContexts.GetValueOrDefault(itemNode) : null);
 
     private PrototypeValue Evaluate(Snapshot state, BehaviorExpression expression, Guid? owner, PrototypeValue? eventValue,
         Guid? originNodeId = null, HashSet<PreviewControlAddress>? evaluating = null)
@@ -678,6 +683,8 @@ public sealed class PreviewSession
             Scenarios = Array.AsReadOnly(definition.Scenarios.Select(s => s with { Actions = PrototypeBehavior.FreezeActions(s.Actions) }).ToArray()),
             Variables = Array.AsReadOnly(definition.Variables.ToArray()),
             DatasetFixtures = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, string>(new Dictionary<Guid, string>(definition.DatasetFixtures)),
+            ItemContexts = new Dictionary<Guid, RepeaterItemContext>(definition.ItemContexts),
+            ItemSourceNodeIds = definition.ItemSourceNodeIds.ToHashSet(),
             BoundValues = definition.BoundValues.ToDictionary(p => p.Key, p => PrototypeBehavior.FreezeExpression(p.Value)),
             ControlReferenceScopes = definition.ControlReferenceScopes.ToDictionary(p => p.Key, p => (IReadOnlyDictionary<Guid, Guid>)new Dictionary<Guid, Guid>(p.Value)),
             ControlDefaults = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewDemoValue?>(new Dictionary<Guid, PreviewDemoValue?>(definition.ControlDefaults)),

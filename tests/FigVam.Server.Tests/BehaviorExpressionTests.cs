@@ -97,6 +97,21 @@ public class BehaviorExpressionTests
     }
 
     [Fact]
+    public void ItemReferencesReuseTypedPathsAndRequireAnOccurrence()
+    {
+        using var json = JsonDocument.Parse("""{"id":102,"name":"Bob"}""");
+        var item = new RepeaterItemContext(json.RootElement.Clone(), "n:102", 1, 2);
+        BehaviorExpression reference = new BehaviorItemReference(new([new DataProperty("id")], ExpectedType: DataExpectedType.Number));
+        Assert.Equal("BEHAVIOR_ITEM_CONTEXT", Assert.Throws<BehaviorEvaluationException>(() => BehaviorExpressions.Infer(reference, Types)).Code);
+        Assert.Equal(PrototypeValueType.Number, BehaviorExpressions.Infer(reference, Types with { HasItemContext = true }));
+        Assert.Equal(PrototypeValue.From(102d), BehaviorExpressions.Evaluate(reference, Values with { Item = item }));
+        Assert.Equal(PrototypeValue.From("n:102"), BehaviorExpressions.Evaluate(new BehaviorItemMetadataReference(BehaviorItemField.Key), Values with { Item = item }));
+        Assert.Equal(PrototypeValue.From(true), BehaviorExpressions.Evaluate(new BehaviorItemMetadataReference(BehaviorItemField.IsLast), Values with { Item = item }));
+        Assert.Equal("BEHAVIOR_ITEM_CONTEXT", Assert.Throws<BehaviorEvaluationException>(() => BehaviorExpressions.Evaluate(reference, Values)).Code);
+        Assert.Equal(JsonSerializer.Serialize(reference), JsonSerializer.Serialize(JsonSerializer.Deserialize<BehaviorExpression>(JsonSerializer.Serialize(reference))));
+    }
+
+    [Fact]
     public void VariablesRequireUniqueNamesIdsAndCompatibleInitialValues()
     {
         var variable = new PrototypeVariable(Guid.NewGuid(), "counter", PrototypeValueType.Number, PrototypeValue.From(0d));

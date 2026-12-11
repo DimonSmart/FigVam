@@ -11,10 +11,15 @@ public sealed record NodeRepeater(Guid DatasetId, DataBinding Items, Guid Templa
     // Null retains positional identity for existing documents.
     public string? ItemKey { get; init; }
 }
+// A read-only occurrence context, never persisted as a document node.
+public sealed record RepeaterItemContext(JsonElement Item, string Key, int Index, int Count, RepeaterItemContext? Parent = null);
+
 public sealed record RepeaterPropertyValue(Guid NodeId, string Property, NodePropertyValue Value);
 public sealed record NodeRepeaterResult(Guid? EmptyViewNodeId, IReadOnlyList<IReadOnlyList<RepeaterPropertyValue>>? Items, DataDiagnostic? Diagnostic)
 {
     public IReadOnlyList<string> ItemKeys { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<RepeaterItemContext> ItemContexts { get; init; } = [];
     public IReadOnlyList<ExpandedRepeaterNode> TemplateNodes { get; init; } = [];
     public IReadOnlyList<ExpandedRepeaterNode> EmptyViewNodes { get; init; } = [];
 }
@@ -115,6 +120,7 @@ public static class NodeRepeaterEvaluator
             return Error(new("DATA_REPEATER_LIMIT", "Expanded template nodes and all relative paths exceed the shared work budget."));
         var output = new List<IReadOnlyList<RepeaterPropertyValue>>(count);
         var keys = new List<string>(count);
+        var contexts = new List<RepeaterItemContext>(count);
         var uniqueKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in array.Value.Value.EnumerateArray())
         {
@@ -136,11 +142,13 @@ public static class NodeRepeaterEvaluator
                     return Error(new(propertyError.Code, propertyError.Reason));
                 values.Add(new(binding.NodeId, binding.Property, scalar!));
             }
+            contexts.Add(new(item.Clone(), config.ItemKey is null ? "i:" + contexts.Count.ToString(CultureInfo.InvariantCulture) : keys[^1], contexts.Count, count));
             output.Add(values);
         }
         return new(count == 0 ? config.EmptyViewNodeId : null, output, null)
         {
             ItemKeys = keys,
+            ItemContexts = contexts,
             TemplateNodes = count == 0 ? [] : template,
             EmptyViewNodes = count == 0 ? empty : []
         };

@@ -40,6 +40,18 @@ public static class DocumentBehaviorValidator
         return owners;
     }
 
+    // Structural template descendants (the empty view has no current item).
+    public static IReadOnlySet<Guid> ItemContextSources(DocumentStructure document)
+    {
+        var nodes = document.Nodes.ToDictionary(n => n.Id);
+        var result = new HashSet<Guid>();
+        var pending = new Stack<Guid>(document.Nodes.Where(n => n.Repeater is not null).Select(n => n.Repeater!.TemplateNodeId));
+        while (pending.TryPop(out var id))
+            if (result.Add(id) && nodes.TryGetValue(id, out var node))
+                foreach (var child in node.ChildIds) pending.Push(child);
+        return result;
+    }
+
     public static IReadOnlySet<Guid> ProtectedSources(DocumentStructure document)
     {
         var ids = document.Nodes.Where(n => n.Kind == "TextInput" &&
@@ -81,6 +93,7 @@ public static class DocumentBehaviorValidator
         var protectedIds = ProtectedSources(document);
         var datasets = document.Datasets.Select(d => d.Id).ToHashSet();
         var owners = OwningScreens(document);
+        var itemSources = ItemContextSources(document);
 
         PrototypeValueType VariableType(Guid id) => variables.TryGetValue(id, out var variable) ? variable.Type
             : throw new BehaviorEvaluationException("BEHAVIOR_VARIABLE_NOT_FOUND", "Variable does not exist.");
@@ -116,7 +129,7 @@ public static class DocumentBehaviorValidator
                         throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_SCOPE", "A property binding must reference a control in its own screen or component occurrence.");
                     return ControlType(id);
                 }
-                var context = new BehaviorTypeContext(VariableType, LocalControl, DatasetType);
+                var context = new BehaviorTypeContext(VariableType, LocalControl, DatasetType, HasItemContext: itemSources.Contains(node.Id));
                 PrototypeBehavior.RequireType(BehaviorExpressions.Infer(expression, context), expected);
             }
             catch (BehaviorEvaluationException error)
@@ -130,7 +143,7 @@ public static class DocumentBehaviorValidator
                 var eventType = PrototypeBehavior.EventHasValue(scenario.Event) && !protectedIds.Contains(scenario.NodeId) &&
                     nodes.TryGetValue(scenario.NodeId, out var source) && ControlValueType(source.Kind) is { } type
                     ? type : (PrototypeValueType?)null;
-                var context = new BehaviorTypeContext(VariableType, ControlType, DatasetType, eventType);
+                var context = new BehaviorTypeContext(VariableType, ControlType, DatasetType, eventType, itemSources.Contains(scenario.NodeId));
                 foreach (var action in PrototypeBehavior.AllActions(scenario.Actions))
                     switch (action)
                     {
