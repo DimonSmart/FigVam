@@ -176,7 +176,8 @@ public sealed class PreviewRuntimeProjection
         var projected = PreviewTreeProjection.Expand(effective, screenId, profile, selection.DatasetId, selection.Theme,
             diagnostics, session.TabSelections(), numericValues: session.NumericValues(), semanticPartStates: partStates,
             toggleValues: session.ToggleValues(), textValues: session.TextInputValues(),
-            disclosureStates: session.DisclosureStates, disclosureValues: session.Values, previewToday: session.PreviewToday);
+            disclosureStates: session.DisclosureStates, disclosureValues: session.Values, previewToday: session.PreviewToday,
+            applyBehavior: session.HasBehaviorBindings ? (node, id) => session.ApplyBehaviorProperties(node, id, profile) : null);
         if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
             throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "The active screen exceeds preview expansion limits.");
         return FromProjected(projected, screenId, session);

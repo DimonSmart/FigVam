@@ -24,9 +24,10 @@ public static class PreviewTreeProjection
         IReadOnlyDictionary<Guid, string?>? textValues = null,
         IReadOnlyDictionary<Guid, PreviewDisclosureState>? disclosureStates = null,
         IReadOnlyDictionary<Guid, string?>? disclosureValues = null,
-        DateOnly? previewToday = null)
+        DateOnly? previewToday = null,
+        Func<NodeStructure, Guid, NodeStructure>? applyBehavior = null)
     {
-        if (!document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) &&
+        if (applyBehavior is null && !document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) &&
             semanticPartStates?.Count is not > 0 && controlPartStates?.Count is not > 0 &&
             (!expandComponents || (document.ComponentInstances.Count == 0 && !document.Nodes.Any(n => n.Repeater is not null))))
             return document;
@@ -90,7 +91,7 @@ public static class PreviewTreeProjection
         NodeStructure Source(Guid id, ImmutableDictionary<Guid, NodeStructure> replacements) =>
             replacements.TryGetValue(id, out var node) ? node : original[id];
 
-        NodeStructure Effective(NodeStructure node)
+        NodeStructure Effective(NodeStructure node, Guid? runtimeId = null)
         {
             if (runtimeOccurrence is not null) return node;
             if (node.Properties.ContainsKey("textStyle") || node.Properties.ContainsKey("borderStyle") ||
@@ -106,6 +107,11 @@ public static class PreviewTreeProjection
                     datasetId is { } selected ? binding with { DatasetId = selected } : binding, profile);
                 if (value.Value is { } propertyValue) node = node with { Properties = node.Properties.SetItem(property, propertyValue) };
                 if (value.Diagnostic is { } error) diagnostics.Add(new(error.Code, node.Id, property, error.Message));
+            }
+            if (applyBehavior is not null && node.PrototypeBindings.Count > 0)
+            {
+                node = applyBehavior(node, runtimeId ?? node.Id);
+                changed = true;
             }
             return node;
         }
@@ -133,6 +139,7 @@ public static class PreviewTreeProjection
                 context = context.SetItem(root.Id, root with
                 {
                     ChildIds = [.. root.ChildIds, .. source.ChildIds.Where(child => !supplied.Contains(child))],
+                    PrototypeBindings = root.PrototypeBindings.SetItems(source.PrototypeBindings),
                     Properties = root.Properties.SetItems(source.Properties.Where(property =>
                         !definition.Bindings.Any(binding => binding.NodeId == root.Id && binding.Property == property.Key)))
                 });
@@ -185,7 +192,7 @@ public static class PreviewTreeProjection
             Func<Guid, Guid> map, int depth, bool forceExpand, Guid scope)
         {
             changed = true;
-            var effective = Effective(source);
+            var effective = Effective(source, id);
             var values = ControlTemplateDocument.Context(effective, profile);
             var requestedState = semanticPartStates?.LastOrDefault(s => s.NodeId == id && s.MatchesRole(ControlTemplateContracts.Button, "ClickSurface") && s.TabId is null)?.Flags
                 ?? (controlPartStates?.TryGetValue(id, out var flags) == true ? flags : (ControlVisualState?)null);
@@ -324,7 +331,7 @@ public static class PreviewTreeProjection
         Guid ProjectToggle(NodeStructure source, Guid id, ImmutableDictionary<Guid, NodeStructure> context, int depth)
         {
             changed = true;
-            var effective = Effective(source) with { Id = id };
+            var effective = Effective(source, id) with { Id = id };
             var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == source.Kind);
             var occurrence = TogglePartOccurrence.Create(effective, profile, toggleValues?.GetValueOrDefault(id));
             if (source.Kind == "RadioButton" && occurrence.Checked && !selectedRadioGroups.Add(occurrence.Group) && toggleValues?.GetValueOrDefault(id) != "true")
@@ -530,7 +537,7 @@ public static class PreviewTreeProjection
         Guid ProjectTextInput(NodeStructure source, Guid id, ImmutableDictionary<Guid, NodeStructure> context, Func<Guid, Guid> map, int depth)
         {
             changed = true;
-            var effective = Effective(source) with { Id = id };
+            var effective = Effective(source, id) with { Id = id };
             var contract = ControlTemplateContracts.TextInput;
             var occurrence = TextInputPartOccurrence.Create(effective, profile,
                 textValues?.TryGetValue(id, out var suppliedValue) == true ? suppliedValue ?? "" : null);
@@ -626,12 +633,12 @@ public static class PreviewTreeProjection
         Guid ProjectRange(NodeStructure source, Guid id, ImmutableDictionary<Guid, NodeStructure> context, int depth)
         {
             changed = true;
-            var effective = Effective(source) with { Id = id };
+            var effective = Effective(source, id) with { Id = id };
             var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == source.Kind);
             var slider = source.Kind == "Slider";
             var role = slider ? "SliderSurface" : "Indicator";
             var occurrence = RangePartOccurrence.Create(effective, profile,
-                numericValues?.TryGetValue(id, out var suppliedValue) == true ? suppliedValue : null);
+                !effective.PrototypeBindings.ContainsKey("value") && numericValues?.TryGetValue(id, out var suppliedValue) == true ? suppliedValue : null);
             Guid PartId(string name) => DefaultNumericTemplate.StableId(id, "range:" + name);
             var requested = slider ? semanticPartStates?.LastOrDefault(s => s.NodeId == id &&
                 s.MatchesRole(contract, role) && s.TabId is null)?.Flags
@@ -739,7 +746,7 @@ public static class PreviewTreeProjection
             ImmutableDictionary<Guid, NodeStructure> context, int depth)
         {
             changed = true;
-            var effective = Effective(source);
+            var effective = Effective(source, id);
             var values = ControlTemplateDocument.NumericContext(effective, profile);
             double Number(string key) => ((ComponentNumber)values[key]).Value;
             var initial = Number("Value");
@@ -892,7 +899,7 @@ public static class PreviewTreeProjection
         Guid ProjectDisclosure(NodeStructure source, Guid id, ImmutableDictionary<Guid, NodeStructure> context, int depth)
         {
             changed = true;
-            var effective = Effective(source) with { Id = id };
+            var effective = Effective(source, id) with { Id = id };
             var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == source.Kind);
             var runtime = disclosureStates?.GetValueOrDefault(id) ?? new PreviewDisclosureState();
             var value = disclosureValues is not null && disclosureValues.TryGetValue(id, out var storedValue)
@@ -1057,7 +1064,7 @@ public static class PreviewTreeProjection
                 Add(source with { Id = id, ChildIds = allChildren, TabControl = TabControlDocument.Remap(tabs, map) });
                 return id;
             }
-            var effective = Effective(source);
+            var effective = Effective(source, id);
             var active = TabControlSelection.Initial(tabs);
             if (tabSelections?.TryGetValue(id, out var proposed) == true)
             {

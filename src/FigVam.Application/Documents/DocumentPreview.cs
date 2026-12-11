@@ -47,6 +47,10 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         {
             return new(error.Code);
         }
+        catch (BehaviorEvaluationException error)
+        {
+            return new(error.Code, PreviewDiagnostics: [new(error.Code, error.NodeId ?? Guid.Empty, null, error.Message)]);
+        }
         catch (InvalidOperationException)
         {
             return new("INVALID_PREVIEW_EVENT");
@@ -110,10 +114,59 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
                 (sensitiveSources.Contains(n.Id) || sensitiveSources.Contains(runtime.SourceIds.GetValueOrDefault(n.Id, n.Id)) ||
                  n.Properties.GetValueOrDefault("inputType") is NodeEnumValue { Value: "Password" } ||
                  n.DataBindings.ContainsKey("inputType"))).Select(n => n.Id).ToHashSet();
+        var effectiveProfile = PortableUiProfileResolver.Require(document.Profile, profile);
+        var boundValues = runtime.Nodes.Values.Where(n => n.PrototypeBindings.ContainsKey("value"))
+            .ToDictionary(n => n.Id, n => n.PrototypeBindings["value"]);
+        var hasBindings = runtime.Nodes.Values.Any(n => n.PrototypeBindings.Count > 0);
+        var variantsById = document.Screens.SelectMany(s => s.Variants).ToDictionary(v => v.Id);
+        PreviewDemoValue? ResolveDefault(Guid id, Guid? variantId, Guid? datasetId)
+        {
+            var node = runtime.Nodes[id];
+            if (PreviewDemoValues.KindForNode(node.Kind) is not { } kind) return null;
+            if (node.TabControl is { } tabs)
+                return TabControlSelection.Initial(tabs) is Guid tab ? new PreviewOptionValue(tab.ToString("D")) : null;
+            var fields = variantId is Guid variant && variantsById.TryGetValue(variant, out var selected)
+                ? selected.Overrides.Where(o => o.NodeId == id).ToDictionary(o => o.Property, o => o.Value)
+                : new Dictionary<string, NodePropertyValue>();
+            NodePropertyValue? Effective(string property)
+            {
+                if (node.DataBindings.TryGetValue(property, out var binding))
+                {
+                    var value = NodeDataBindingEvaluator.Evaluate(document, node, property,
+                        datasetId is Guid dataset ? binding with { DatasetId = dataset } : binding, effectiveProfile);
+                    if (value.Value is not null) return value.Value;
+                }
+                return fields.GetValueOrDefault(property) ?? node.Properties.GetValueOrDefault(property) ??
+                    effectiveProfile.GetProperty(node.Kind, property)?.DefaultValue;
+            }
+            if (kind is PreviewValueKind.Boolean or PreviewValueKind.Checkbox)
+            {
+                var flag = Effective("checked") is NodeBooleanValue { Value: true };
+                return kind == PreviewValueKind.Checkbox
+                    ? new PreviewCheckboxValue(Effective("indeterminate") is NodeBooleanValue { Value: true } ? null : flag)
+                    : new PreviewBooleanValue(flag);
+            }
+            return Effective("value") switch
+            {
+                NodeStringValue text when kind == PreviewValueKind.String => new PreviewStringValue(text.Value),
+                NodeStringValue text when kind == PreviewValueKind.OptionId => new PreviewOptionValue(text.Value),
+                NodeStringValue text when kind == PreviewValueKind.Date => new PreviewDateValue(text.Value),
+                NodeStringValue text when kind == PreviewValueKind.Time => new PreviewTimeValue(text.Value),
+                NodeStringValue text when kind == PreviewValueKind.Color => new PreviewColorValue(text.Value),
+                NodeNumberValue number => new PreviewNumberValue(number.Value),
+                _ => null
+            };
+        }
         var definition = new PreviewDefinition(document.Screens.Select(Screen).ToArray(),
             document.Screens.SelectMany(s => s.Variants.Select(v => new PreviewVariant(v.Id, s.Id))).ToArray(),
             document.Datasets.Select(d => d.Id).ToArray(), runtime.Scenarios, selection)
         {
+            Variables = document.PrototypeVariables,
+            DatasetFixtures = document.Datasets.ToDictionary(d => d.Id, d => d.FixtureJson),
+            ControlDefaultResolver = ResolveDefault,
+            BoundValues = boundValues,
+            HasBehaviorBindings = hasBindings,
+            ControlReferenceScopes = runtime.ReferenceScopes,
             TabAncestors = runtime.Ancestors,
             TabAliases = runtime.TabAliases,
             SourceNodeIds = runtime.SourceIds,
@@ -132,7 +185,11 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         };
         var diagnostics = PreviewValidator.Validate(definition);
         if (diagnostics.Count > 0) return new("INVALID_PREVIEW", PreviewDiagnostics: diagnostics);
-        return new("OK", new(documentId, state.Revision, PreviewSession.Start(definition),
-            new(document, authorization, PortableUiProfileResolver.Require(document.Profile, profile), remoteReader)));
+        var session = PreviewSession.Start(definition);
+        var data = new DocumentPreviewData(document, authorization, effectiveProfile, remoteReader);
+        try { session = data.NormalizeSurfaces(session); }
+        catch (BehaviorEvaluationException error)
+        { return new(error.Code, PreviewDiagnostics: [new(error.Code, error.NodeId ?? Guid.Empty, null, error.Message)]); }
+        return new("OK", new(documentId, state.Revision, session, data));
     }
 }

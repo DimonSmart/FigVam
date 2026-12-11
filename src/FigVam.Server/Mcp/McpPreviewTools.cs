@@ -147,7 +147,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             sessionId = snapshot.SessionId, sessionVersion = snapshot.Version, splitRatios = session.SplitRatios,
             initialScreenId = screenId, activeScreenId = session.Selection.ScreenId, theme = session.Selection.Theme,
             session.Selection.VariantId, session.Selection.DatasetId, session.Overlays, session.OverlayInstances, session.InteractiveScreenIds, snapshot.Preview.OverlaySurfaces, steps, diagnostics,
-            partStates = partStates.Values.ToArray(), functionalParts, functionalPartsTotal, functionalPartOffset, functionalPartLimit,
+            variables = session.VariableValues, partStates = partStates.Values.ToArray(), functionalParts, functionalPartsTotal, functionalPartOffset, functionalPartLimit,
             demoValues = session.Values.Where(pair => !Password(pair.Key)).Concat(disclosureValues)
                 .GroupBy(pair => pair.Key).ToDictionary(group => group.Key, group => group.Last().Value) };
         var result = McpReadTools.Result("OK", response);
@@ -241,6 +241,9 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         OpenOverlay a => new { type = "openOverlay", a.ScreenId, a.Configuration },
         CloseOverlay => new { type = "closeOverlay" },
         ResetPreview => new { type = "resetPreview" },
+        SetVariable a => new { type = "setVariable", a.VariableId },
+        ResetVariable a => new { type = "resetVariable", a.VariableId },
+        ConditionalAction => new { type = "if" },
         _ => new { type = "unknown" }
     };
 }

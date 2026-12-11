@@ -11,6 +11,7 @@ internal sealed class PreviewTabRuntimeIndex
 {
     public Dictionary<Guid, NodeStructure> Nodes { get; } = [];
     public Dictionary<Guid, Guid> SourceIds { get; } = [];
+    public Dictionary<Guid, IReadOnlyDictionary<Guid, Guid>> ReferenceScopes { get; } = [];
     public Dictionary<Guid, IReadOnlyDictionary<Guid, Guid>> TabAliases { get; } = [];
     public Dictionary<Guid, IReadOnlyList<TabContentAncestor>> Ancestors { get; } = [];
     public List<PreviewScreen> Screens { get; } = [];
@@ -66,6 +67,7 @@ internal sealed class PreviewTabRuntimeIndex
 
             foreach (var (scope, map) in scopes)
             {
+                foreach (var target in map.Values) index.ReferenceScopes[target] = map;
                 foreach (var (sourceId, targetId) in map)
                 foreach (var scenario in sourceScenarios[sourceId])
                 {

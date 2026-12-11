@@ -68,9 +68,11 @@ public sealed record PrototypeVariable(Guid Id, string Name, PrototypeValueType 
     }
 }
 
-public sealed class BehaviorEvaluationException(string code, string message) : InvalidOperationException(message)
+public sealed class BehaviorEvaluationException(string code, string message, Guid? nodeId = null, string? property = null) : InvalidOperationException(message)
 {
     public string Code { get; } = code;
+    public Guid? NodeId { get; } = nodeId;
+    public string? Property { get; } = property;
 }
 
 public enum BehaviorUnaryOperation { Not, IsEmpty, IsNull, IsPresent, FormatNumber }
@@ -159,6 +161,14 @@ public static class PrototypeBehavior
             Then = FreezeExpression(conditional.Then), Else = FreezeExpression(conditional.Else) },
         BehaviorDatasetReference data => data with { Binding = data.Binding with { Path = Array.AsReadOnly(data.Binding.Path.ToArray()) } },
         _ => expression
+    };
+
+    public static NodePropertyValue ToPropertyValue(PrototypeValue value) => value switch
+    {
+        { Type: PrototypeValueType.Boolean, Boolean: bool flag } => new NodeBooleanValue(flag),
+        { Type: PrototypeValueType.Number, Number: double number } => new NodeNumberValue(number),
+        { Type: PrototypeValueType.String, String: string text } => new NodeStringValue(text),
+        _ => throw new BehaviorEvaluationException("BEHAVIOR_NULL_PROPERTY", "A bound property requires a non-null value.")
     };
 
     public static PrototypeValueType ControlType(PreviewValueKind kind) => kind switch

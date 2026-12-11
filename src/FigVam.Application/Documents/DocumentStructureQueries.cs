@@ -170,7 +170,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
 
         // Disclosure drafts are session-local and deliberately excluded from the public session JSON.
         // Never reuse a cached result across different private drafts.
-        if (query.PreviewSession is not null && state.Document.Nodes.Any(node => ControlTemplateContracts.IsDisclosure(node.Kind)))
+        if (query.PreviewSession is not null && (query.PreviewSession.HasBehaviorBindings ||
+            state.Document.Nodes.Any(node => ControlTemplateContracts.IsDisclosure(node.Kind))))
         {
             var live = CalculateScreenLayout(state.Document, read.Model!.ScreensById.GetValueOrDefault(query.ScreenId), query, profile);
             return new(live.Code, live.Layout?.Page(documentId, state.Revision, query), live.StateDiagnostic);
@@ -206,10 +207,20 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         {
             var semantic = query.PreviewSession is null ? query.SemanticPartStates : query.SemanticPartStates?.Where(s => s.PartKey is null).ToArray();
             Dictionary<(Guid ControlId, Guid SourceTabId), Guid>? aliases = semantic is { Count: > 0 } ? new() : null;
-            var projected = PreviewTreeProjection.Expand(document, query.ScreenId, profile, query.DatasetId, query.Theme, diagnostics,
+            DocumentStructure projected;
+            try
+            {
+                projected = PreviewTreeProjection.Expand(document, query.ScreenId, profile, query.DatasetId, query.Theme, diagnostics,
                 query.TabSelections, query.TabHeaderStates, expandComponents: query.Viewport is not null, numericValues: query.NumericValues, controlPartStates: query.ControlPartStates, semanticPartStates: semantic, tabAliases: aliases, toggleValues: query.ToggleValues, textValues: query.TextValues,
                 disclosureStates: query.PreviewSession?.DisclosureStates, disclosureValues: query.PreviewSession?.Values,
-                previewToday: query.PreviewSession?.PreviewToday);
+                previewToday: query.PreviewSession?.PreviewToday,
+                applyBehavior: query.PreviewSession is { HasBehaviorBindings: true } behaviorSession
+                    ? (node, id) => behaviorSession.ApplyBehaviorProperties(node, id, profile) : null);
+            }
+            catch (BehaviorEvaluationException error)
+            {
+                return new(error.Code, StateDiagnostic: new(error.Code, error.NodeId ?? Guid.Empty, error.Property, null, error.Message));
+            }
             if (semantic is { Count: > 0 })
             {
                 if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT")) return new("PREVIEW_EXPANSION_LIMIT");

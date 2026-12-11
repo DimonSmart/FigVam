@@ -157,9 +157,10 @@ public sealed class PreviewSessionStore : IDisposable
                     catch (InvalidOperationException error)
                     {
                         var specific = error as PreviewInteractionException;
+                        var behavior = error as BehaviorEvaluationException;
                         steps.Add(new(interaction.NodeId, interaction.Event, interaction.Role, interaction.TabId,
-                            before, before, [], specific?.Code ?? "INVALID_PREVIEW_EVENT",
-                            specific?.Message ?? "Event is outside the active screen or its scenario cannot execute."));
+                            before, before, [], specific?.Code ?? behavior?.Code ?? "INVALID_PREVIEW_EVENT",
+                            specific?.Message ?? behavior?.Message ?? "Event is outside the active screen or its scenario cannot execute."));
                         break;
                     }
                 }

@@ -1,4 +1,5 @@
 using FigVam.Domain.Tokens;
+using FigVam.Domain.Documents;
 
 namespace FigVam.Domain.Preview;
 
@@ -165,6 +166,15 @@ public sealed record PreviewDefinition(IReadOnlyList<PreviewScreen> Screens, IRe
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, PreviewDemoValue?>> VariantControlDefaults { get; init; } =
         new Dictionary<Guid, IReadOnlyDictionary<Guid, PreviewDemoValue?>>();
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Func<Guid, Guid?, Guid?, PreviewDemoValue?>? ControlDefaultResolver { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, BehaviorExpression> BoundValues { get; init; } = new Dictionary<Guid, BehaviorExpression>();
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasBehaviorBindings { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, Guid>> ControlReferenceScopes { get; init; } =
+        new Dictionary<Guid, IReadOnlyDictionary<Guid, Guid>>();
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, IReadOnlyList<TabContentAncestor>> TabAncestors { get; init; } = new Dictionary<Guid, IReadOnlyList<TabContentAncestor>>();
     [System.Text.Json.Serialization.JsonIgnore]
@@ -385,38 +395,80 @@ public sealed class PreviewSession
 
     public IReadOnlyDictionary<Guid, string?> PublicValuesForSurface(Guid surfaceId) => ForSurface(surfaceId).PublicValues;
 
-    [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, PrototypeValue> VariableValues => current.Variables;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasBehaviorBindings => definition.BoundValues.Count > 0 || definition.HasBehaviorBindings;
+    public IReadOnlyDictionary<Guid, PrototypeValue> InitialVariableValues() => initial.Variables;
 
     private PrototypeVariable Variable(Guid id) => definition.Variables.FirstOrDefault(v => v.Id == id)
         ?? throw new BehaviorEvaluationException("BEHAVIOR_VARIABLE_NOT_FOUND", "Variable does not exist.");
 
-    private PrototypeValue ControlValue(Snapshot state, Guid nodeId, Guid? owner)
+    private PrototypeValue ControlValue(Snapshot state, Guid nodeId, Guid? owner, HashSet<PreviewControlAddress>? evaluating = null)
     {
         if (definition.SensitiveTextInputs.Contains(nodeId))
             throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_PROTECTED", "Protected control values cannot be read by expressions.");
         if (!definition.ValueKinds.TryGetValue(nodeId, out var kind))
             throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_UNAVAILABLE", "Control does not expose a functional value.");
         PreviewControlAddress address;
-        try { address = ActionAddress(state, nodeId, owner); }
+        try
+        {
+            // Read a projected surface even while a modal blocks interaction.
+            var surface = owner ?? Guid.Empty;
+            address = IsNodeOnSurface(state, surface, nodeId)
+                ? new(StateSurface(state, surface), nodeId) : ActionAddress(state, nodeId, owner);
+        }
         catch (InvalidOperationException) { throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_UNAVAILABLE", "Control value is unavailable on the active surface."); }
+        if (definition.BoundValues.TryGetValue(nodeId, out var binding))
+        {
+            evaluating ??= [];
+            if (evaluating.Count >= BehaviorExpressions.MaxDepth || !evaluating.Add(address))
+                throw new BehaviorEvaluationException("BEHAVIOR_BINDING_CYCLE", "Cyclic or excessively deep functional value dependency.");
+            try { return Evaluate(state, binding, address.SurfaceId, null, nodeId, evaluating); }
+            finally { evaluating.Remove(address); }
+        }
         if (!state.Values.TryGetValue(address, out var value))
         {
-            if (address.SurfaceId != Guid.Empty || state.Selection.VariantId is not Guid variantId ||
+            if (definition.ControlDefaultResolver is { } resolver)
+                value = resolver(nodeId, address.SurfaceId == Guid.Empty ? state.Selection.VariantId : null, state.Selection.DatasetId);
+            else if (address.SurfaceId != Guid.Empty || state.Selection.VariantId is not Guid variantId ||
                 !definition.VariantControlDefaults.TryGetValue(variantId, out var defaults) || !defaults.TryGetValue(nodeId, out value))
                 value = definition.ControlDefaults.GetValueOrDefault(nodeId);
         }
         return PrototypeBehavior.FromControl(kind, value);
     }
 
-    private PrototypeValue Evaluate(Snapshot state, BehaviorExpression expression, Guid? owner, PrototypeValue? eventValue)
+    private PrototypeValue Evaluate(Snapshot state, BehaviorExpression expression, Guid? owner, PrototypeValue? eventValue,
+        Guid? originNodeId = null, HashSet<PreviewControlAddress>? evaluating = null)
         => BehaviorExpressions.Evaluate(expression, new(
             id => state.Variables.TryGetValue(id, out var value) ? value : Variable(id).InitialValue,
-            id => ControlValue(state, id, owner),
+            id => ControlValue(state, originNodeId is Guid origin &&
+                definition.ControlReferenceScopes.TryGetValue(origin, out var scope) ? scope.GetValueOrDefault(id, id) : id,
+                owner, evaluating),
             (id, binding) => definition.DatasetFixtures.TryGetValue(id, out var fixture)
                 ? PrototypeBehavior.ReadDataset(fixture, binding)
                 : throw new BehaviorEvaluationException("BEHAVIOR_DATASET_NOT_FOUND", "Dataset does not exist."),
             eventValue));
+
+    public NodeStructure ApplyBehaviorProperties(NodeStructure node, Guid runtimeNodeId, INodeProfile profile)
+    {
+        if (node.PrototypeBindings.Count == 0) return node;
+        var properties = node.Properties;
+        foreach (var (property, expression) in node.PrototypeBindings)
+        {
+            try
+            {
+                var value = PrototypeBehavior.ToPropertyValue(Evaluate(current, expression, runtimeSurfaceId, null, runtimeNodeId));
+                if (NodePropertyValidator.Validate(profile, node.Kind, property, value) is { } invalid)
+                    throw new BehaviorEvaluationException(invalid.Code, invalid.Reason);
+                properties = properties.SetItem(property, value);
+            }
+            catch (BehaviorEvaluationException error)
+            {
+                throw new BehaviorEvaluationException(error.Code, error.Message, runtimeNodeId, property);
+            }
+        }
+        return node with { Properties = properties };
+    }
 
     private PrototypeValue? EventValue(Snapshot state, Guid nodeId, PreviewEvent @event, Guid? owner) =>
         PrototypeBehavior.EventHasValue(@event) && definition.ValueKinds.ContainsKey(nodeId) && !definition.SensitiveTextInputs.Contains(nodeId)
@@ -605,6 +657,8 @@ public sealed class PreviewSession
             Scenarios = Array.AsReadOnly(definition.Scenarios.Select(s => s with { Actions = PrototypeBehavior.FreezeActions(s.Actions) }).ToArray()),
             Variables = Array.AsReadOnly(definition.Variables.ToArray()),
             DatasetFixtures = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, string>(new Dictionary<Guid, string>(definition.DatasetFixtures)),
+            BoundValues = definition.BoundValues.ToDictionary(p => p.Key, p => PrototypeBehavior.FreezeExpression(p.Value)),
+            ControlReferenceScopes = definition.ControlReferenceScopes.ToDictionary(p => p.Key, p => (IReadOnlyDictionary<Guid, Guid>)new Dictionary<Guid, Guid>(p.Value)),
             ControlDefaults = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewDemoValue?>(new Dictionary<Guid, PreviewDemoValue?>(definition.ControlDefaults)),
             VariantControlDefaults = definition.VariantControlDefaults.ToDictionary(p => p.Key,
                 p => (IReadOnlyDictionary<Guid, PreviewDemoValue?>)new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewDemoValue?>(new Dictionary<Guid, PreviewDemoValue?>(p.Value))),
@@ -854,10 +908,10 @@ public sealed class PreviewSession
             ValidateAction(state, action, ownerId);
             state = action switch
             {
-                SetVariable set => AssignVariable(state, set.VariableId, Evaluate(state, set.Expression, ownerId, eventValue)),
+                SetVariable set => AssignVariable(state, set.VariableId, Evaluate(state, set.Expression, ownerId, eventValue, triggerNodeId)),
                 ResetVariable reset => AssignVariable(state, reset.VariableId, Variable(reset.VariableId).InitialValue),
                 ConditionalAction conditional => ApplyActions(state,
-                    Evaluate(state, conditional.Condition, ownerId, eventValue).RequireBoolean() ? conditional.ThenActions : conditional.ElseActions,
+                    Evaluate(state, conditional.Condition, ownerId, eventValue, triggerNodeId).RequireBoolean() ? conditional.ThenActions : conditional.ElseActions,
                     triggerNodeId, ownerId, eventValue, pointX, pointY),
                 _ => Apply(state, action, triggerNodeId, ownerId, pointX, pointY)
             };
