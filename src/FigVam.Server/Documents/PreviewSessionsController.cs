@@ -55,6 +55,23 @@ public sealed class PreviewSessionsController(PreviewSessionStore sessions) : Co
         catch (PreviewInteractionException error) { return BadRequest(ApiErrors.Create(400, error.Code)); }
     }
 
+    [HttpGet("{sessionId}/collections"), ProducesResponseType<PreviewCollectionInspection>(200), ProducesResponseType<ApiError>(409)]
+    [EndpointSummary("Inspect a bounded page of preview collections, records or occurrence state")]
+    public async Task<IActionResult> Collections(Guid documentId, Guid sessionId, long version, CancellationToken ct,
+        Guid? surfaceId = null, Guid? repeaterId = null, string? itemKey = null, int offset = 0, int limit = 32)
+    {
+        if (version < 0) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+        var result = await sessions.GetAsync(documentId, sessionId, Owner, ct);
+        if (result.State is not { } state) return Respond(result);
+        if (state.Version != version) return Conflict(ApiErrors.Create(409, "PREVIEW_VERSION_CONFLICT"));
+        try
+        {
+            return Ok(state.Preview.Data.InspectCollections(state.Preview.Session, version, surfaceId ?? Guid.Empty,
+                repeaterId, itemKey, offset, limit));
+        }
+        catch (PreviewInteractionException error) { return BadRequest(ApiErrors.Create(400, error.Code)); }
+    }
+
     [HttpDelete("{sessionId}"), ProducesResponseType(204)]
     [EndpointSummary("Close a preview session and release its retained state")]
     public async Task<IActionResult> Close(Guid documentId, Guid sessionId, CancellationToken ct)

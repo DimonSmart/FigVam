@@ -8508,7 +8508,7 @@ export interface paths {
         put?: never;
         /**
          * Set a local dataset repeater at the expected revision, or clear it with null
-         * @description Template and empty view are distinct direct children. Relative bindings target scalar properties in the concrete template. Nested repeaters are rejected. Expanded nodes and paths share a 10000 work budget, with at most 1000 items and 100 bindings.
+         * @description Template and empty view are distinct direct children. Relative bindings target scalar properties in the concrete template. Nested repeaters are depth- and work-bounded; UseParentItem resolves relative to a parent record. Expanded nodes and paths share a 10000 work budget, with at most 1000 items and 100 bindings.
          */
         post: {
             parameters: {
@@ -12388,6 +12388,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/preview/sessions/{sessionId}/collections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect a bounded page of preview collections, records or occurrence state */
+        get: {
+            parameters: {
+                query?: {
+                    itemKey?: string;
+                    limit?: number | string;
+                    offset?: number | string;
+                    repeaterId?: string;
+                    surfaceId?: string;
+                    version?: number | string;
+                };
+                header?: never;
+                path: {
+                    documentId: string;
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PreviewCollectionInspection"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/preview/sessions/{sessionId}/interact": {
         parameters: {
             query?: never;
@@ -14524,7 +14615,7 @@ export interface components {
                 [key: string]: components["schemas"]["PrototypeValueType"];
             };
         };
-        BehaviorExpression: components["schemas"]["BehaviorExpressionBehaviorLiteral"] | components["schemas"]["BehaviorExpressionBehaviorVariableReference"] | components["schemas"]["BehaviorExpressionBehaviorControlReference"] | components["schemas"]["BehaviorExpressionBehaviorEventReference"] | components["schemas"]["BehaviorExpressionBehaviorDatasetReference"] | components["schemas"]["BehaviorExpressionBehaviorUnary"] | components["schemas"]["BehaviorExpressionBehaviorBinary"] | components["schemas"]["BehaviorExpressionBehaviorIf"];
+        BehaviorExpression: components["schemas"]["BehaviorExpressionBehaviorLiteral"] | components["schemas"]["BehaviorExpressionBehaviorVariableReference"] | components["schemas"]["BehaviorExpressionBehaviorControlReference"] | components["schemas"]["BehaviorExpressionBehaviorEventReference"] | components["schemas"]["BehaviorExpressionBehaviorDatasetReference"] | components["schemas"]["BehaviorExpressionBehaviorItemReference"] | components["schemas"]["BehaviorExpressionBehaviorItemMetadataReference"] | components["schemas"]["BehaviorExpressionBehaviorUnary"] | components["schemas"]["BehaviorExpressionBehaviorBinary"] | components["schemas"]["BehaviorExpressionBehaviorIf"];
         BehaviorExpressionBehaviorBinary: {
             left: components["schemas"]["BehaviorExpression"];
             operation: components["schemas"]["BehaviorBinaryOperation"];
@@ -14556,6 +14647,18 @@ export interface components {
             /** @enum {string} */
             type?: "if";
         };
+        BehaviorExpressionBehaviorItemMetadataReference: {
+            field: components["schemas"]["BehaviorItemField"];
+            /** @enum {string} */
+            type?: "itemMetadata";
+        };
+        BehaviorExpressionBehaviorItemReference: {
+            binding: components["schemas"]["DataBinding"];
+            /** @default false */
+            parent: boolean;
+            /** @enum {string} */
+            type?: "itemValue";
+        };
         BehaviorExpressionBehaviorLiteral: {
             /** @enum {string} */
             type?: "literal";
@@ -14573,6 +14676,7 @@ export interface components {
             /** Format: uuid */
             variableId: string;
         };
+        BehaviorItemField: number;
         BehaviorScenarioValidationResponse: {
             diagnostics: components["schemas"]["StructureError"][];
             /** Format: int64 */
@@ -14617,6 +14721,23 @@ export interface components {
             /** Format: uuid */
             nodeId: string;
             property: string;
+        };
+        CollectionSelectionMode: number;
+        CollectionSort: {
+            binding: components["schemas"]["DataBinding"];
+            descending?: boolean;
+        };
+        CollectionView: {
+            filter?: null | components["schemas"]["BehaviorExpression"];
+            groupBy?: null | components["schemas"]["DataBinding"];
+            /** Format: int32 */
+            pageIndex?: number | string;
+            /** Format: int32 */
+            pageSize?: null | number | string;
+            searchFields?: components["schemas"]["DataBinding"][];
+            searchText?: null | string;
+            selection?: components["schemas"]["CollectionSelectionMode"];
+            sort?: components["schemas"]["CollectionSort"][];
         };
         CommandResponse: {
             affectedIds: string[];
@@ -14820,6 +14941,7 @@ export interface components {
             textFormats: components["schemas"]["RangeTextFormat"][];
         };
         ControlInteraction: {
+            collectionAddress?: null | components["schemas"]["PreviewCollectionAddress"];
             event: string;
             /** @default false */
             hasValue: boolean;
@@ -15972,6 +16094,7 @@ export interface components {
             originX?: null | number | string;
             /** Format: double */
             originY?: null | number | string;
+            scrollState?: null | components["schemas"]["PreviewScrollState"];
             /** Format: double */
             splitActualRatio?: null | number | string;
             /** Format: double */
@@ -15981,6 +16104,12 @@ export interface components {
             /** Format: double */
             splitMinimumRatio?: null | number | string;
             splitterBounds?: null | components["schemas"]["LayoutRect"];
+            /** Format: double */
+            stickyOffsetX?: null | number | string;
+            /** Format: double */
+            stickyOffsetY?: null | number | string;
+            viewportBounds?: null | components["schemas"]["LayoutRect"];
+            viewportClip?: null | components["schemas"]["LayoutRect"];
         };
         LayoutDiagnostic: {
             code: string;
@@ -16043,6 +16172,7 @@ export interface components {
                 [key: string]: components["schemas"]["NodePropertyValue"];
             };
             removeProperties?: null | string[];
+            repeater?: null | components["schemas"]["NodeRepeater"];
             /** Format: uuid */
             screenId?: null | string;
             tabControl?: null | components["schemas"]["TabControlDefinition"];
@@ -16173,9 +16303,12 @@ export interface components {
             datasetId: string;
             /** Format: uuid */
             emptyViewNodeId: string;
+            itemKey?: null | string;
             items: components["schemas"]["DataBinding"];
             /** Format: uuid */
             templateNodeId: string;
+            useParentItem?: boolean;
+            view?: null | components["schemas"]["CollectionView"];
         };
         /** @enum {unknown} */
         NodeSemanticRole: "Container" | "Text" | "Button" | "TextInput" | "Image" | "Ellipse" | "Line" | "Icon";
@@ -16466,6 +16599,68 @@ export interface components {
             property: string;
             value: components["schemas"]["NodePropertyValue"];
         };
+        PreviewCollectionAddress: {
+            itemKey: string;
+            /** Format: uuid */
+            nodeId: string;
+            /** Format: uuid */
+            repeaterId: string;
+        };
+        PreviewCollectionControl: {
+            expanded: boolean;
+            name: string;
+            /** Format: uuid */
+            nodeId: string;
+            /** Format: uuid */
+            occurrenceId: string;
+            value: null | string;
+        };
+        PreviewCollectionInspection: {
+            collection: null | components["schemas"]["PreviewCollectionSummary"];
+            collections: components["schemas"]["PreviewCollectionSummary"][];
+            controls: components["schemas"]["PreviewCollectionControl"][];
+            itemVariables: {
+                [key: string]: components["schemas"]["PrototypeValue"];
+            };
+            /** Format: int32 */
+            limit: number | string;
+            /** Format: int32 */
+            offset: number | string;
+            records: components["schemas"]["PreviewCollectionRecord"][];
+            /** Format: uuid */
+            surfaceId: string;
+            /** Format: int32 */
+            total: number | string;
+            /** Format: int64 */
+            version: number | string;
+            view: null | components["schemas"]["CollectionView"];
+        };
+        PreviewCollectionRecord: {
+            key: string;
+            selected: boolean;
+        };
+        PreviewCollectionSummary: {
+            diagnostic: null | components["schemas"]["DataDiagnostic"];
+            /** Format: int32 */
+            filteredCount: number | string;
+            keyed: boolean;
+            name: string;
+            /** Format: int32 */
+            pageIndex: number | string;
+            /** Format: int32 */
+            pageSize: null | number | string;
+            /** Format: uuid */
+            repeaterId: string;
+            /** Format: int32 */
+            selectedCount: number | string;
+            selectionMode: components["schemas"]["CollectionSelectionMode"];
+            /** Format: int32 */
+            sourceCount: number | string;
+            /** Format: uuid */
+            sourceNodeId: string;
+            /** Format: int32 */
+            visibleCount: number | string;
+        };
         PreviewControlPopupContent: {
             /** Format: uuid */
             contentRootNodeId: string;
@@ -16526,6 +16721,20 @@ export interface components {
             nodeId: string;
             /** Format: uuid */
             screenId: string;
+        };
+        PreviewScrollState: {
+            /** Format: double */
+            maximumX: number | string;
+            /** Format: double */
+            maximumY: number | string;
+            /** Format: double */
+            minimumX: number | string;
+            /** Format: double */
+            minimumY: number | string;
+            /** Format: double */
+            x: number | string;
+            /** Format: double */
+            y: number | string;
         };
         PreviewSelection: {
             /** Format: uuid */
@@ -16627,8 +16836,10 @@ export interface components {
             id: string;
             initialValue: components["schemas"]["PrototypeValue"];
             name: string;
+            scope?: components["schemas"]["PrototypeVariableScope"];
             type: components["schemas"]["PrototypeValueType"];
         };
+        PrototypeVariableScope: number;
         RangePartOccurrence: {
             /** Format: uuid */
             controlId: string;
@@ -16760,6 +16971,10 @@ export interface components {
             /** Format: uuid */
             emptyViewNodeId: null | string;
             emptyViewNodes?: components["schemas"]["ExpandedRepeaterNode"][];
+            /** Format: int32 */
+            filteredCount?: number | string;
+            groupKeys?: string[];
+            itemKeys?: string[];
             items: components["schemas"]["RepeaterPropertyValue"][][];
             /** Format: int32 */
             limit: number | string;
@@ -16769,6 +16984,8 @@ export interface components {
             offset: number | string;
             /** Format: int64 */
             revision: number | string;
+            /** Format: int32 */
+            sourceCount?: number | string;
             templateNodes?: components["schemas"]["ExpandedRepeaterNode"][];
             /** Format: int32 */
             total: number | string;

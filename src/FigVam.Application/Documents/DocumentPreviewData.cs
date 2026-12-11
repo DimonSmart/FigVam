@@ -20,6 +20,16 @@ public sealed record PreviewBehaviorInspection(long Version, Guid SurfaceId, IRe
     int Total, int Offset, int Limit, IReadOnlyList<PreviewBehaviorActionTrace> LastActions);
 
 
+public sealed record PreviewCollectionSummary(Guid RepeaterId, Guid SourceNodeId, string Name, bool Keyed,
+    CollectionSelectionMode SelectionMode, int SourceCount, int FilteredCount, int VisibleCount,
+    int PageIndex, int? PageSize, int SelectedCount, DataDiagnostic? Diagnostic);
+public sealed record PreviewCollectionRecord(string Key, bool Selected);
+public sealed record PreviewCollectionControl(Guid NodeId, Guid OccurrenceId, string Name, string? Value, bool Expanded);
+public sealed record PreviewCollectionInspection(long Version, Guid SurfaceId, IReadOnlyList<PreviewCollectionSummary> Collections,
+    PreviewCollectionSummary? Collection, CollectionView? View, IReadOnlyList<PreviewCollectionRecord> Records,
+    IReadOnlyList<PreviewCollectionControl> Controls, IReadOnlyDictionary<Guid, PrototypeValue> ItemVariables,
+    int Total, int Offset, int Limit);
+
 public sealed record ControlPopupLayoutProjection(Guid SurfaceId, Guid OwnerNodeId, Guid ContentRootNodeId,
     OverlaySurfaceLayout Surface, LayoutResult Layout, IReadOnlyList<NodeStructure> Nodes);
 
@@ -56,7 +66,13 @@ public sealed class DocumentPreviewData
 
     internal PreviewSession NormalizeSurfaces(PreviewSession session)
     {
-        if (session.HasBehaviorBindings)
+        if (document.Nodes.Any(n => n.Repeater is not null) && session.NeedsCollectionProjection(
+            document.Nodes.Any(n => n.Repeater?.View?.Filter is not null) || session.HasCollectionViewOverrides))
+        {
+            var runtime = PreviewTabRuntimeIndex.Build(document, profile, session.Selection.Theme, session.Selection.DatasetId, session);
+            session = session.WithCollectionProjection(DocumentPreviewFactory.BuildDefinition(document, profile, session.Selection, runtime));
+        }
+        if (session.HasBehaviorBindings || document.Nodes.Any(n => n.Repeater is not null))
         {
             // Validate effective behavior before publishing an interaction. Include
             // covered surfaces, which may have changed through global variables.
@@ -79,12 +95,134 @@ public sealed class DocumentPreviewData
     }
 
 
+    internal PreviewSession ChangeCollection(PreviewSession session, ControlInteraction interaction)
+    {
+        var source = document.Nodes.FirstOrDefault(n => n.Id == session.SourceNodeId(interaction.NodeId));
+        if (source?.Repeater is not { ItemKey: not null } config)
+            throw new PreviewInteractionException("INVALID_COLLECTION_TARGET", "A collection operation requires a repeater with stable keys.");
+        try
+        {
+            if (interaction.Event == "SetCollectionView")
+            {
+                var view = interaction.Value is null ? null : JsonSerializer.Deserialize<CollectionView>(interaction.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                if (NodeRepeaterEvaluator.Validate(document, source, config with { View = view ?? config.View }, profile) is { } invalid)
+                    throw new PreviewInteractionException(invalid.Code, invalid.Message);
+                return session.WithCollectionView(interaction.NodeId, view);
+            }
+            var mode = session.ResolveCollectionView(session.RuntimeSurfaceId ?? Guid.Empty, interaction.NodeId, config.View)?.Selection ?? CollectionSelectionMode.None;
+            return session.WithCollectionSelection(interaction.NodeId, mode, interaction.Value, interaction.Event == "SelectAllCollectionItems");
+        }
+        catch (JsonException)
+        { throw new PreviewInteractionException("INVALID_COLLECTION_VIEW", "Collection view must be valid JSON matching the CollectionView contract."); }
+        catch (InvalidOperationException error)
+        { throw new PreviewInteractionException("INVALID_COLLECTION_OPERATION", error.Message); }
+    }
+
+    public PreviewCollectionInspection InspectCollections(PreviewSession session, long version, Guid surfaceId,
+        Guid? repeaterId, string? itemKey, int offset, int limit)
+    {
+        if (!session.IsKnownSurface(surfaceId) || offset < 0 || limit is < 1 or > 64 ||
+            itemKey?.Length > DataBindingEvaluator.MaxPropertyLength + 2 || itemKey is not null && repeaterId is null)
+            throw new PreviewInteractionException("INVALID_QUERY", "Invalid collection inspection query.");
+        var sources = document.Nodes.ToDictionary(n => n.Id);
+        string Name(Guid id) => sources.TryGetValue(id, out var node) ?
+            (string.IsNullOrWhiteSpace(node.Name) ? node.Kind : node.Name) : id.ToString();
+        PreviewCollectionSummary Summary(Guid id)
+        {
+            var info = session.CollectionInfo(surfaceId, id)!;
+            return new(id, info.SourceNodeId, Name(info.SourceNodeId), info.Keyed, info.SelectionMode,
+                info.SourceCount, info.FilteredCount, info.VisibleCount, info.PageIndex, info.PageSize,
+                session.SelectedCollectionKeys(surfaceId, id).Count, info.Diagnostic);
+        }
+        var emptyVariables = new Dictionary<Guid, PrototypeValue>();
+        if (repeaterId is not Guid repeater)
+        {
+            var ids = session.CollectionIds(surfaceId);
+            return new(version, surfaceId, ids.Skip(offset).Take(limit).Select(Summary).ToArray(),
+                null, null, [], [], emptyVariables, ids.Count, offset, limit);
+        }
+        var collection = session.CollectionInfo(surfaceId, repeater) ??
+            throw new PreviewInteractionException("PREVIEW_COLLECTION_NOT_FOUND", "Collection is unavailable.");
+        var view = session.ResolveCollectionView(surfaceId, repeater, sources.GetValueOrDefault(collection.SourceNodeId)?.Repeater?.View);
+        var selected = session.SelectedCollectionKeys(surfaceId, repeater);
+        if (itemKey is null)
+            return new(version, surfaceId, [], Summary(repeater), view,
+                collection.VisibleKeys.Skip(offset).Take(limit).Select(key => new PreviewCollectionRecord(key, selected.Contains(key))).ToArray(),
+                [], emptyVariables, collection.VisibleKeys.Count, offset, limit);
+        if (!collection.VisibleKeys.Contains(itemKey, StringComparer.Ordinal))
+            throw new PreviewInteractionException("PREVIEW_RECORD_NOT_FOUND", "Record is unavailable on the current page.");
+        var scoped = session.ForSurface(surfaceId);
+        var values = scoped.PublicValues;
+        var occurrences = session.CollectionOccurrences(surfaceId, repeater, itemKey);
+        return new(version, surfaceId, [], Summary(repeater), view, [new(itemKey, selected.Contains(itemKey))],
+            occurrences.Skip(offset).Take(limit).Select(item => new PreviewCollectionControl(
+                item.NodeId, item.OccurrenceId, Name(item.NodeId),
+                session.IsSensitiveTextInput(item.OccurrenceId) ? null : values.GetValueOrDefault(item.OccurrenceId),
+                scoped.DisclosureState(item.OccurrenceId).Expanded)).ToArray(),
+            session.CollectionVariableValues(surfaceId, repeater, itemKey), occurrences.Count, offset, limit);
+    }
+
     public IReadOnlyList<PreviewBindingValue> InspectBehaviorBindings(PreviewSession session, Guid surfaceId)
         => PreviewRuntimeProjection.InspectBindings(document, profile, session, surfaceId);
 
     public ControlPopupLayoutProjection? ProjectControlPopup(PreviewSession session, Guid surfaceId,
         IReadOnlyList<ControlPartStateOverride>? partStates = null)
         => ControlPopupLayoutCalculator.Calculate(document, profile, session, surfaceId, partStates);
+
+    internal CalculatedScreenLayout ScrollLayout(PreviewSession session)
+    {
+        var surfaceId = session.RuntimeSurfaceId ?? Guid.Empty;
+        var surface = ProjectSurfaces(session).Surfaces.FirstOrDefault(s => (s.InstanceId ?? Guid.Empty) == surfaceId)
+            ?? throw new PreviewInteractionException("INVALID_OVERLAY_INSTANCE", "Scroll surface is unavailable.");
+        var variant = surfaceId == Guid.Empty ? session.Selection.VariantId : null;
+        var query = new ScreenLayoutQuery(surface.ScreenId, Viewport: new(surface.Bounds.Width, surface.Bounds.Height),
+            VariantId: variant, DatasetId: session.Selection.DatasetId, Theme: session.Selection.Theme)
+        {
+            SplitRatios = session.SplitRatiosFor(surface.ScreenId, variant), TabSelections = session.TabSelections(),
+            NumericValues = session.NumericValues(), ToggleValues = session.ToggleValues(), TextValues = session.TextInputValues(),
+            PreviewSession = session
+        };
+        return DocumentStructureQueries.CalculateScreenLayout(document, document.Screens.FirstOrDefault(s => s.Id == surface.ScreenId), query, profile).Layout
+            ?? throw new PreviewInteractionException("INVALID_SCROLL_TARGET", "Scroll geometry is unavailable.");
+    }
+
+    public IReadOnlyList<(Guid NodeId, FigVam.Domain.Layout.PreviewScrollState State)> GetScrollStates(PreviewSession session) =>
+        ScrollLayout(session).Rows.Where(row => row.Box.ScrollState is not null).Take(128)
+            .Select(row => (row.Box.ObjectId, row.Box.ScrollState!)).ToArray();
+
+    internal PreviewSession Scroll(PreviewSession session, ControlInteraction interaction)
+    {
+        var layout = ScrollLayout(session);
+        var rows = layout.Rows.ToDictionary(r => r.Box.ObjectId);
+        if (!rows.TryGetValue(interaction.NodeId, out var row))
+            throw new PreviewInteractionException("INVALID_SCROLL_TARGET", "Scroll target is not visible in this layout.");
+        PreviewSession Set(Guid id, PreviewScrollState state, double x, double y) =>
+            session.WithScrollOffset(id, Math.Clamp(x, state.MinimumX, state.MaximumX), Math.Clamp(y, state.MinimumY, state.MaximumY));
+        if (interaction.Event is "ScrollTo" or "ScrollBy")
+        {
+            if (row.Box.ScrollState is not { } state || interaction.PointX is not double x || interaction.PointY is not double y)
+                throw new PreviewInteractionException("INVALID_SCROLL_TARGET", "ScrollTo/ScrollBy require a scroll container and finite x/y offsets.");
+            return Set(interaction.NodeId, state, x + (interaction.Event == "ScrollBy" ? state.X : 0), y + (interaction.Event == "ScrollBy" ? state.Y : 0));
+        }
+        var parent = row.RenderNode?.ParentId;
+        var depth = 0;
+        while (parent is Guid id && rows.TryGetValue(id, out var host) && depth++ < 64)
+        {
+            if (host.Box.ScrollState is { } state)
+            {
+                var target = rows[interaction.NodeId].Box.ViewportBounds ?? rows[interaction.NodeId].Box.Bounds;
+                var viewport = host.Box.ViewportBounds ?? host.Box.Bounds;
+                static double Delta(double start, double size, double visibleStart, double visibleSize) =>
+                    start < visibleStart ? start - visibleStart :
+                    start + size > visibleStart + visibleSize ? Math.Min(start - visibleStart, start + size - visibleStart - visibleSize) : 0;
+                session = Set(id, state, state.X + Delta(target.X, target.Width, viewport.X, viewport.Width),
+                    state.Y + Delta(target.Y, target.Height, viewport.Y, viewport.Height));
+                rows = ScrollLayout(session).Rows.ToDictionary(r => r.Box.ObjectId);
+            }
+            parent = host.RenderNode?.ParentId;
+        }
+        return session;
+    }
 
     internal PreviewRuntimeProjection ProjectRuntime(FigVam.Domain.Preview.PreviewSession session,
         IReadOnlyList<ControlPartStateOverride>? partStates = null)

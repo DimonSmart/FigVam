@@ -94,6 +94,13 @@ internal static class ImmutableDocumentStructure
         Repeater = node.Repeater is { } repeater ? repeater with
         {
             Items = CopyBinding(repeater.Items),
+            View = repeater.View is { } view ? view with
+            {
+                Filter = view.Filter is null ? null : FigVam.Domain.Preview.PrototypeBehavior.FreezeExpression(view.Filter),
+                SearchFields = view.SearchFields.Select(CopyBinding).ToImmutableList(),
+                Sort = view.Sort.Select(sort => sort with { Binding = CopyBinding(sort.Binding) }).ToImmutableList(),
+                GroupBy = view.GroupBy is null ? null : CopyBinding(view.GroupBy)
+            } : null,
             Bindings = repeater.Bindings.Select(item => item with { Binding = CopyBinding(item.Binding) }).ToImmutableList()
         } : null,
         TabControl = node.TabControl is { } tabs ? tabs with

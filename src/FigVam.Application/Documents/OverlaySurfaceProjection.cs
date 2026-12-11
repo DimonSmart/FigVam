@@ -165,9 +165,9 @@ internal static class OverlaySurfaceProjection
             if (node.Properties?.GetValueOrDefault("visible") is NodeBooleanValue { Value: false }) return null;
             node = node.ParentId is Guid parent && byId.TryGetValue(parent, out var parentRow) ? parentRow.RenderNode : null;
         }
-        var bounds = row.Box.Bounds;
+        var bounds = row.Box.ViewportBounds ?? row.Box.Bounds;
         if (bounds.Width <= 0 || bounds.Height <= 0) return null;
-        if (row.Box.Clip is { } clip &&
+        if ((row.Box.ViewportClip ?? row.Box.Clip) is { } clip &&
             (bounds.X + bounds.Width <= clip.X || bounds.Y + bounds.Height <= clip.Y ||
              clip.X + clip.Width <= bounds.X || clip.Y + clip.Height <= bounds.Y)) return null;
         return bounds;

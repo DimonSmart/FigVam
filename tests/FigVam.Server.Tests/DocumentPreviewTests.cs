@@ -70,6 +70,83 @@ public sealed class DocumentPreviewTests
             .CreateAsync(Document.Id, 7, selection ?? Selection, new("viewer"));
     }
 
+    [Fact]
+    public async Task KeyedCollectionInteractionRetainsPerRecordInputsAcrossPagesAndUsesCurrentItem()
+    {
+        var main = Guid.NewGuid(); var owner = Guid.NewGuid(); var row = Guid.NewGuid();
+        var input = Guid.NewGuid(); var edit = Guid.NewGuid(); var empty = Guid.NewGuid(); var dataset = Guid.NewGuid();
+        var selected = Guid.NewGuid(); var local = Guid.NewGuid();
+        var document = new DocumentStructure(Guid.NewGuid(), [], [new(main, [], new(800, 600))], []);
+        document = DocumentStructureEditor.AddNode(document, main, owner, "Frame");
+        document = DocumentStructureEditor.AddNode(document, owner, row, "Frame");
+        document = DocumentStructureEditor.AddNode(document, owner, empty, "Text");
+        document = DocumentStructureEditor.AddNode(document, row, input, "TextInput");
+        document = DocumentStructureEditor.AddNode(document, row, edit, "Button");
+        var name = new DataBinding([new DataProperty("name")], ExpectedType: DataExpectedType.String);
+        var config = new NodeRepeater(dataset, new([new DataProperty("rows")], ExpectedType: DataExpectedType.Array), row, empty,
+            [new(edit, "text", name)]) { ItemKey = "id", View = new() { Selection = CollectionSelectionMode.Multiple } };
+        document = document with
+        {
+            Datasets = [new(dataset, "Users", """{"rows":[{"id":"a","name":"Alice"},{"id":"b","name":"Bob"}]}""")],
+            PrototypeVariables = [new(selected, "selected", PrototypeValueType.String, PrototypeValue.From("")),
+                new(local, "local", PrototypeValueType.String, PrototypeValue.From("unset")) { Scope = PrototypeVariableScope.Item }],
+            Nodes = document.Nodes.Select(n => n.Id == owner ? n with
+            {
+                Repeater = config, Properties = n.Properties.SetItem("layout", new NodeEnumValue("Vertical"))
+                    .SetItem("width", new NodeNumberValue(600)).SetItem("height", new NodeNumberValue(500))
+            } : n).ToArray(),
+            Scenarios = [new(Guid.NewGuid(), main, edit, PreviewEvent.Click,
+                [new SetVariable(selected, new BehaviorItemReference(new([new DataProperty("name")], ExpectedType: DataExpectedType.String))),
+                 new SetVariable(local, new BehaviorVariableReference(selected))])]
+        };
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(document), new VisualNodeProfile(), new NoRemoteReader());
+        var created = await factory.CreateAsync(document.Id, 7, new(main, null, null, TokenTheme.Light, new(800, 600)), new("viewer"));
+        Assert.True(created.Preview is not null, created.Code + ": " + JsonSerializer.Serialize(created.PreviewDiagnostics ?? []));
+        var preview = created.Preview!;
+        var a = new PreviewCollectionAddress(owner, "s:a", input);
+        var b = new PreviewCollectionAddress(owner, "s:b", input);
+        var aId = preview.Session.ResolveCollectionNode(a, Guid.Empty);
+        var bId = preview.Session.ResolveCollectionNode(b, Guid.Empty);
+        Assert.NotEqual(aId, bId);
+        void Interact(ControlInteraction action) => preview = preview with { Session = ControlInteractionEngine.Execute(preview, action).Session };
+        Interact(new(Guid.Empty, "Change", "Alice draft") { CollectionAddress = a });
+        Interact(new(Guid.Empty, "Change", "Bob draft") { CollectionAddress = b });
+        Interact(new(Guid.Empty, "Click") { CollectionAddress = new(owner, "s:b", edit) });
+        Assert.Equal(PrototypeValue.From("Bob"), preview.Session.VariableValues[selected]);
+        Assert.Equal(PrototypeValue.From("Bob"), preview.Session.CollectionVariableValues(Guid.Empty, owner, "s:b")[local]);
+        Assert.Equal(PrototypeValue.From("unset"), preview.Session.CollectionVariableValues(Guid.Empty, owner, "s:a")[local]);
+        Interact(new(owner, "SelectCollectionItem", "s:b"));
+        var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        Interact(new(owner, "SetCollectionView", JsonSerializer.Serialize(config.View! with { PageSize = 1 }, json)));
+        Assert.Throws<InvalidOperationException>(() => preview.Session.ResolveCollectionNode(b, Guid.Empty));
+        var info = Assert.IsType<RepeaterCollectionInfo>(preview.Session.CollectionInfo(Guid.Empty, owner));
+        Assert.Equal(2, info.SourceCount);
+        Assert.Equal(2, info.FilteredCount);
+        Assert.Equal(1, info.VisibleCount);
+        Interact(new(owner, "SelectAllCollectionItems"));
+        Assert.Equal(2, preview.Session.SelectedCollectionKeys(Guid.Empty, owner).Count);
+        Assert.Equal(aId, preview.Session.ResolveCollectionNode(a, Guid.Empty));
+        Interact(new(owner, "SetCollectionView", JsonSerializer.Serialize(config.View! with { PageSize = 1, PageIndex = 1 }, json)));
+        Assert.Equal(bId, preview.Session.ResolveCollectionNode(b, Guid.Empty));
+        Assert.Equal("Bob draft", preview.Session.PublicValues[bId]);
+        Assert.Equal(PrototypeValue.From("Bob"), preview.Session.CollectionVariableValues(Guid.Empty, owner, "s:b")[local]);
+        Assert.Contains("s:b", preview.Session.SelectedCollectionKeys(Guid.Empty, owner));
+        Interact(new(owner, "SetCollectionView", JsonSerializer.Serialize(config.View! with { Sort = [new(name) { Descending = true }] }, json)));
+        Assert.Equal(new[] { "s:b", "s:a" }, preview.Session.CollectionOccurrences(Guid.Empty, owner).Select(o => o.ItemKey).Distinct());
+        Assert.Equal("Alice draft", preview.Session.PublicValues[aId]);
+        Assert.Equal("Bob draft", preview.Session.PublicValues[bId]);
+        Assert.Equal(7, preview.Revision);
+        Assert.Equal(5, document.Nodes.Count);
+        var revisedDocument = document with { Datasets = [new(dataset, "Users", """{"rows":[{"id":"a","name":"Alice"}]}""")] };
+        var revisedFactory = new DocumentPreviewFactory(new Authorization(), new Reader(revisedDocument), new VisualNodeProfile(), new NoRemoteReader());
+        var revised = (await revisedFactory.CreateAsync(document.Id, 7, new(main, null, null, TokenTheme.Light, new(800, 600)), new("viewer"))).Preview!;
+        var refreshed = preview.Session.WithRevisionDefinition(revised.Session);
+        Assert.False(refreshed.PublicValues.ContainsKey(bId));
+        Assert.Equal("Alice draft", refreshed.PublicValues[aId]);
+        Assert.DoesNotContain("s:b", refreshed.SelectedCollectionKeys(Guid.Empty, owner));
+        Assert.Empty(refreshed.CollectionVariableValues(Guid.Empty, owner, "s:b"));
+    }
+
     [Theory]
     [InlineData(OverlayOutsideClickPolicy.DismissAndConsume, false)]
     [InlineData(OverlayOutsideClickPolicy.DismissAndPassThrough, true)]

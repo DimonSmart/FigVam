@@ -171,10 +171,10 @@ test('Prototype Behavior Gallery uses the same state transitions in Browser, HTT
   await expect(owner(c.address)).toBeHidden();
   await expect(owner(c.total)).toContainText('Total €24');
   const inspector=page.locator('#preview-state-inspector');
-  await inspector.locator('summary').click();
+  await inspector.locator(':scope > summary').click();
   await expect(inspector.getByRole('row').filter({hasText:'Counter value'})).toContainText('2');
   await expect(inspector.getByRole('row').filter({hasText:'Total'})).toContainText('Total €24');
-  await inspector.locator('summary').click();
+  await inspector.locator(':scope > summary').click();
   await root.screenshot({path:testInfo.outputPath('prototype-behavior-gallery.png')});
   await owner(c.skip).getByRole('checkbox').click();
   await button(c.next).click();

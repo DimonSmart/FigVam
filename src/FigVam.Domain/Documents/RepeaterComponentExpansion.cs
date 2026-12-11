@@ -28,7 +28,6 @@ internal static class RepeaterComponentExpansion
         {
             if (++work > DataBindingEvaluator.MaxRepeaterWork) return ([], Limit());
             var node = frame.Context[frame.Id];
-            if (node.Repeater is not null) return ([], new("INVALID_REPEATER", "Nested repeaters, including component content, are not supported."));
             if (instances.TryGetValue(node.Id, out var instance))
             {
                 work += frame.Path.Length + 1;
@@ -65,6 +64,8 @@ internal static class RepeaterComponentExpansion
             children.Add([]);
             if (frame.Parent >= 0) children[frame.Parent].Add(index);
             output.Add(new(index, node.Id, frame.Binding, frame.Path, node.Kind, node.Properties, children[index]));
+            // A nested repeater owns its own template and empty-view scopes.
+            if (node.Repeater is not null) continue;
             foreach (var child in node.ChildIds.Reverse()) pending.Push((child, frame.Context, frame.Path, index, null));
         }
         return (output, null);

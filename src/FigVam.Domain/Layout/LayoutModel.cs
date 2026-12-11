@@ -63,8 +63,16 @@ public sealed record LayoutInput(Guid RootId, IReadOnlyList<LayoutNode> Nodes, L
 // A null available width requests intrinsic, unwrapped measurement in logical uiUnits.
 public delegate LayoutSize MeasureLayoutText(LayoutNode node, double? availableWidth);
 public sealed record LayoutDiagnostic(string Code, Guid ObjectId, string Property, string Message);
+public readonly record struct PreviewScrollOffset(double X, double Y);
+public sealed record PreviewScrollState(double X, double Y, double MinimumX, double MaximumX, double MinimumY, double MaximumY);
 public sealed record LayoutBox(Guid ObjectId, LayoutRect Bounds, LayoutRect? Clip)
 {
+    // Runtime viewport coordinates; Bounds and Clip retain logical layout coordinates.
+    public LayoutRect? ViewportBounds { get; init; }
+    public LayoutRect? ViewportClip { get; init; }
+    public PreviewScrollState? ScrollState { get; init; }
+    public double? StickyOffsetX { get; init; }
+    public double? StickyOffsetY { get; init; }
     // Logical transform origin relative to the top-left of the intrinsic bounds.
     public double? OriginX { get; init; }
     public double? OriginY { get; init; }

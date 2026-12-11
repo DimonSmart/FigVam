@@ -25,7 +25,11 @@ public static class PreviewTreeProjection
         IReadOnlyDictionary<Guid, PreviewDisclosureState>? disclosureStates = null,
         IReadOnlyDictionary<Guid, string?>? disclosureValues = null,
         DateOnly? previewToday = null,
-        Func<NodeStructure, Guid, NodeStructure>? applyBehavior = null)
+        Func<NodeStructure, Guid, NodeStructure>? applyBehavior = null,
+        Action<Guid, RepeaterItemContext>? runtimeItem = null,
+        Func<Guid, CollectionView?, CollectionView?>? collectionView = null,
+        Func<Guid, PrototypeValue>? collectionVariable = null,
+        Action<Guid, RepeaterCollectionInfo>? runtimeCollection = null)
     {
         if (applyBehavior is null && !document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) &&
             semanticPartStates?.Count is not > 0 && controlPartStates?.Count is not > 0 &&
@@ -46,9 +50,15 @@ public static class PreviewTreeProjection
         var addedIds = new List<Guid>();
         var alreadyProjectedContent = new HashSet<Guid>();
         var styles = new DesignStyleResolver(document, profile);
-        var selectedRadioGroups = new HashSet<string>(StringComparer.Ordinal);
+        var selectedRadioGroups = new HashSet<(Guid ItemScope, string Group)>();
         var changed = false;
         var work = 0;
+        long collectionWork = 0;
+        void ChargeCollection(NodeRepeaterResult evaluation)
+        {
+            collectionWork += evaluation.Work;
+            if (collectionWork > DataBindingEvaluator.MaxRepeaterWork) throw new ProjectionLimit();
+        }
 
         try
         {
@@ -77,6 +87,18 @@ public static class PreviewTreeProjection
             scope.TryWriteBytes(bytes);
             source.TryWriteBytes(bytes[16..]);
             System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(bytes[32..], index);
+            var id = new Guid(SHA256.HashData(bytes).AsSpan(0, 16));
+            if (id == Guid.Empty || id == screenId || original.ContainsKey(id)) throw new ProjectionLimit();
+            return id;
+        }
+
+        Guid KeyedScope(Guid owner, string key)
+        {
+            // Domain separation from the legacy 36-byte occurrence hash.
+            var encoded = System.Text.Encoding.UTF8.GetBytes("repeater-item:" + key);
+            var bytes = new byte[16 + encoded.Length];
+            owner.TryWriteBytes(bytes);
+            encoded.CopyTo(bytes, 16);
             var id = new Guid(SHA256.HashData(bytes).AsSpan(0, 16));
             if (id == Guid.Empty || id == screenId || original.ContainsKey(id)) throw new ProjectionLimit();
             return id;
@@ -164,12 +186,16 @@ public static class PreviewTreeProjection
                 return ProjectDisclosure(source, id, context, depth);
 
             IReadOnlyList<Guid> children;
-            if (runtimeOccurrence is null && (expandComponents || forceExpand) && source.Repeater is { } config)
+            if ((expandComponents || forceExpand) && source.Repeater is { } config)
             {
                 changed = true;
-                if (!evaluated.TryGetValue(sourceId, out var evaluation))
-                    evaluated[sourceId] = evaluation = NodeRepeaterEvaluator.Evaluate(document, original[sourceId],
-                        datasetId is { } selected ? config with { DatasetId = selected } : config, profile);
+                if (datasetId is { } selected) config = config with { DatasetId = selected };
+                if (collectionView is not null) config = config with { View = collectionView(id, config.View) };
+                if (!evaluated.TryGetValue(id, out var evaluation))
+                    evaluated[id] = evaluation = NodeRepeaterEvaluator.Evaluate(document, original[sourceId], config, profile,
+                        collectionVariable, DataBindingEvaluator.MaxRepeaterWork - collectionWork);
+                ChargeCollection(evaluation);
+                runtimeCollection?.Invoke(id, RepeaterCollectionInfo.From(sourceId, config, evaluation));
                 if (evaluation.Diagnostic is { } diagnostic)
                 {
                     diagnostics.Add(new(diagnostic.Code, id, "repeater", diagnostic.Message));
@@ -179,7 +205,8 @@ public static class PreviewTreeProjection
                     children = [CopyOccurrence(id, 0, evaluation.EmptyViewNodes, [], depth + 1)];
                 else
                     children = evaluation.Items!.Select((item, index) =>
-                        CopyOccurrence(id, index, evaluation.TemplateNodes, item, depth + 1)).ToArray();
+                        CopyOccurrence(id, index, evaluation.TemplateNodes, item, depth + 1,
+                            evaluation.ItemKeys.Count == 0 ? null : evaluation.ItemKeys[index], evaluation.ItemContexts[index])).ToArray();
             }
             else children = source.ChildIds.Select(child => Visit(child, context, map, depth + 1, forceExpand, scope)).ToArray();
 
@@ -328,13 +355,13 @@ public static class PreviewTreeProjection
         }
 
 
-        Guid ProjectToggle(NodeStructure source, Guid id, ImmutableDictionary<Guid, NodeStructure> context, int depth)
+        Guid ProjectToggle(NodeStructure source, Guid id, ImmutableDictionary<Guid, NodeStructure> context, int depth, Guid itemScope = default)
         {
             changed = true;
             var effective = Effective(source, id) with { Id = id };
             var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == source.Kind);
             var occurrence = TogglePartOccurrence.Create(effective, profile, toggleValues?.GetValueOrDefault(id));
-            if (source.Kind == "RadioButton" && occurrence.Checked && !selectedRadioGroups.Add(occurrence.Group) && toggleValues?.GetValueOrDefault(id) != "true")
+            if (source.Kind == "RadioButton" && occurrence.Checked && !selectedRadioGroups.Add((itemScope, occurrence.Group)) && toggleValues?.GetValueOrDefault(id) != "true")
                 occurrence = occurrence with { Checked = false };
             var stateKey = DefaultNumericTemplate.StableId(id, "toggle:surface");
             var requested = semanticPartStates?.LastOrDefault(s => s.NodeId == id &&
@@ -1054,7 +1081,8 @@ public static class PreviewTreeProjection
         }
 
         Guid ProjectTabs(NodeStructure source, TabControlDefinition tabs, Guid id,
-            ImmutableDictionary<Guid, NodeStructure> context, Func<Guid, Guid> map, int depth, bool forceExpand, Guid scope)
+            ImmutableDictionary<Guid, NodeStructure> context, Func<Guid, Guid> map, int depth, bool forceExpand, Guid scope,
+            Func<Guid, Guid>? projectContent = null)
         {
             changed = true;
             if (runtimeOccurrence is not null)
@@ -1147,7 +1175,7 @@ public static class PreviewTreeProjection
             var children = new List<Guid> { panelId };
             if (active is Guid content)
             {
-                var contentId = Visit(content, context, map, depth + 1, forceExpand, scope);
+                var contentId = projectContent?.Invoke(content) ?? Visit(content, context, map, depth + 1, forceExpand, scope);
                 var node = result[contentId];
                 result[contentId] = node with { Properties = node.Properties
                     .SetItem("widthMode", new NodeEnumValue("Fill")).SetItem("heightMode", new NodeEnumValue("Fill"))
@@ -1168,11 +1196,21 @@ public static class PreviewTreeProjection
         }
 
         Guid CopyOccurrence(Guid owner, int index, IReadOnlyList<ExpandedRepeaterNode> nodes,
-            IReadOnlyList<RepeaterPropertyValue> bindings, int depth)
+            IReadOnlyList<RepeaterPropertyValue> bindings, int depth, string? itemKey = null, RepeaterItemContext? itemContext = null)
         {
+            if (itemContext is not null) itemContext = itemContext with { RepeaterId = owner };
             var byId = nodes.ToDictionary(n => n.Id);
-            var scope = Derived(owner, owner, index + 1);
-            var ids = nodes.ToDictionary(n => n.Id, n => Derived(scope, n.SourceNodeId, n.Id));
+            var scope = itemKey is null ? Derived(owner, owner, index + 1) : KeyedScope(owner, itemKey);
+            Guid ComponentScope(IEnumerable<Guid> path)
+            {
+                var current = scope;
+                foreach (var instance in path) current = Derived(current, instance, 81);
+                return current;
+            }
+            // Keyed occurrences also survive insertion or reordering of sibling template nodes.
+            var ids = nodes.ToDictionary(n => n.Id, n => itemKey is null
+                ? Derived(scope, n.SourceNodeId, n.Id)
+                : Derived(ComponentScope(n.InstancePath), n.SourceNodeId, 82));
             var overrides = new Dictionary<int, List<RepeaterPropertyValue>>();
             foreach (var binding in bindings)
             {
@@ -1187,17 +1225,85 @@ public static class PreviewTreeProjection
                 Check(level);
                 var expanded = byId[occurrence];
                 var source = original[expanded.SourceNodeId];
-                var children = expanded.ChildIds.Select(child => Copy(child, level + 1)).ToArray();
-                var node = Effective(source with
+                var id = ids[occurrence];
+                var childIds = expanded.ChildIds.Select(child => ids[child]).ToArray();
+                var node = source with
                 {
-                    Id = ids[occurrence], Kind = expanded.Kind, ChildIds = children, Repeater = null,
+                    Id = id, Kind = expanded.Kind, ChildIds = childIds, Repeater = null,
                     Properties = expanded.Properties.ToImmutableSortedDictionary(StringComparer.Ordinal)
-                });
+                };
                 if (overrides.TryGetValue(occurrence, out var values))
                     node = node with { Properties = node.Properties.SetItems(values.Select(v =>
                         new KeyValuePair<string, NodePropertyValue>(v.Property, v.Value))) };
+                var occurrenceScope = ComponentScope(expanded.InstancePath);
+                if (itemContext is not null) runtimeItem?.Invoke(id, itemContext);
+                if (runtimeOccurrence is not null)
+                {
+                    if (expanded.BindingNodeId is Guid alias)
+                    {
+                        var aliasPath = expanded.InstancePath.TakeWhile(instance => instance != alias);
+                        runtimeOccurrence(ComponentScope(aliasPath), alias, id);
+                    }
+                    runtimeOccurrence(occurrenceScope, expanded.SourceNodeId, id);
+                }
+                if (source.Repeater is { } nested)
+                {
+                    var config = datasetId is { } selected ? nested with { DatasetId = selected } : nested;
+                    if (collectionView is not null) config = config with { View = collectionView(id, config.View) };
+                    NodeRepeaterResult evaluation;
+                    if (config.UseParentItem)
+                        evaluation = itemContext is null ? new(null, null, new("PARENT_ITEM_REQUIRED", "A parent record occurrence is required.")) :
+                            NodeRepeaterEvaluator.Evaluate(document, source, config, profile, itemContext.Item, itemContext,
+                                DataBindingEvaluator.MaxRepeaterWork - collectionWork, collectionVariable);
+                    else
+                    {
+                        if (!evaluated.TryGetValue(id, out var cached))
+                            evaluated[id] = cached = NodeRepeaterEvaluator.Evaluate(document, source, config, profile,
+                                collectionVariable, DataBindingEvaluator.MaxRepeaterWork - collectionWork, itemContext);
+                        evaluation = cached;
+                    }
+                    ChargeCollection(evaluation);
+                    runtimeCollection?.Invoke(id, RepeaterCollectionInfo.From(source.Id, config, evaluation));
+                    IReadOnlyList<Guid> nestedChildren;
+                    if (evaluation.Diagnostic is { } error)
+                    {
+                        diagnostics.Add(new(error.Code, id, "repeater", error.Message));
+                        nestedChildren = [];
+                    }
+                    else if (evaluation.EmptyViewNodeId is not null)
+                        nestedChildren = [CopyOccurrence(id, 0, evaluation.EmptyViewNodes, [], level + 1)];
+                    else nestedChildren = evaluation.Items!.Select((item, index) =>
+                        CopyOccurrence(id, index, evaluation.TemplateNodes, item, level + 1,
+                            evaluation.ItemKeys.Count == 0 ? null : evaluation.ItemKeys[index], evaluation.ItemContexts[index])).ToArray();
+                    Add(Effective(node with { ChildIds = nestedChildren }));
+                    return id;
+                }
+                int FindChild(Guid sourceId) => expanded.ChildIds.First(child =>
+                    byId[child].SourceNodeId == sourceId || byId[child].BindingNodeId == sourceId);
+                Guid TabMap(Guid sourceId) => ids[FindChild(sourceId)];
+                if (node.TabControl is { } tabs)
+                {
+                    if (runtimeOccurrence is not null)
+                    {
+                        var allChildren = expanded.ChildIds.Select(child => Copy(child, level + 1)).ToArray();
+                        Add(node with { ChildIds = allChildren, TabControl = TabControlDocument.Remap(tabs, TabMap) });
+                        return id;
+                    }
+                    return ProjectTabs(node, tabs, id, noReplacements, TabMap, level, true, occurrenceScope,
+                        content => Copy(FindChild(content), level + 1));
+                }
+                var children = expanded.ChildIds.Select(child => Copy(child, level + 1)).ToArray();
+                node = node with { ChildIds = children };
+                if (runtimeOccurrence is not null)
+                {
+                    Add(node);
+                    return id;
+                }
+                node = Effective(node);
+                if (ControlTemplateContracts.IsDisclosure(node.Kind) && !node.TemplateVisual)
+                    return ProjectDisclosure(node with { DataBindings = node.DataBindings.Clear() }, id, noReplacements, level);
                 if (ControlTemplateContracts.IsToggle(node.Kind))
-                    return ProjectToggle(node with { DataBindings = node.DataBindings.Clear() }, node.Id, noReplacements, level);
+                    return ProjectToggle(node with { DataBindings = node.DataBindings.Clear() }, node.Id, noReplacements, level, scope);
                 if (ControlTemplateContracts.IsRange(node.Kind))
                     return ProjectRange(node with { DataBindings = node.DataBindings.Clear() }, node.Id, noReplacements, level);
                 if (node.Kind == "NumericInput")

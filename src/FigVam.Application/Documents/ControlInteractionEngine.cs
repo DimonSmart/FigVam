@@ -4,7 +4,10 @@ using FigVam.Domain.Preview;
 
 namespace FigVam.Application.Documents;
 
-public sealed record ControlInteraction(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null, bool HasValue = false, double? PointX = null, double? PointY = null, Guid? TargetSurfaceId = null, string? PartKey = null);
+public sealed record ControlInteraction(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null, bool HasValue = false, double? PointX = null, double? PointY = null, Guid? TargetSurfaceId = null, string? PartKey = null)
+{
+    public PreviewCollectionAddress? CollectionAddress { get; init; }
+}
 
 public sealed record ControlInteractionResult(PreviewSession Session, IReadOnlyList<ControlPartStateOverride> PartStates,
     string? Role, Guid? TabId, IReadOnlyList<PreviewScenario> Scenarios);
@@ -13,7 +16,7 @@ public sealed record ControlInteractionResult(PreviewSession Session, IReadOnlyL
 // Transient overrides are copied before execution so rejected actions cannot publish partial state.
 public static class ControlInteractionEngine
 {
-    public static IReadOnlyList<string> SupportedEvents { get; } = Array.AsReadOnly(new[] { "Click", "Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState", "ScenarioHover", "Leave", "Focus", "ContextMenu", "Split", "Escape", "OutsideClick", "BackdropClick", "CloseOverlay", "KeyDown" });
+    public static IReadOnlyList<string> SupportedEvents { get; } = Array.AsReadOnly(new[] { "Click", "Change", "Submit", "Hover", "Pressed", "Focused", "Default", "SetState", "ScenarioHover", "Leave", "Focus", "ContextMenu", "Split", "Escape", "OutsideClick", "BackdropClick", "CloseOverlay", "KeyDown", "ScrollBy", "ScrollTo", "ScrollIntoView", "SetCollectionView", "SelectCollectionItem", "SelectAllCollectionItems" });
     public static ControlInteractionResult Execute(DocumentPreview preview, ControlInteraction interaction,
         IReadOnlyList<ControlPartStateOverride>? states = null)
         => ExecuteCore(preview, interaction, states, null);
@@ -26,11 +29,20 @@ public static class ControlInteractionEngine
     private static ControlInteractionResult ExecuteCore(DocumentPreview preview, ControlInteraction interaction,
         IReadOnlyList<ControlPartStateOverride>? states, PreviewTrigger? legacy, bool routeOutsideClick = true)
     {
+        if (interaction.CollectionAddress is { } collectionAddress)
+        {
+            if (interaction.NodeId != Guid.Empty)
+                throw new PreviewInteractionException("INVALID_PREVIEW_TARGET", "Use either nodeId or collectionAddress.");
+            Guid resolved;
+            try { resolved = preview.Session.ResolveCollectionNode(collectionAddress, interaction.TargetSurfaceId ?? Guid.Empty); }
+            catch (InvalidOperationException error) { throw new PreviewInteractionException("INVALID_PREVIEW_TARGET", error.Message); }
+            interaction = interaction with { NodeId = resolved, CollectionAddress = null };
+        }
         if (legacy is null && !SupportedEvents.Contains(interaction.Event))
             throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "The requested event is not supported.");
         if ((interaction.PointX is not null || interaction.PointY is not null) &&
-            (interaction.Event != "ContextMenu" || interaction.PointX is not double x || !double.IsFinite(x) || interaction.PointY is not double y || !double.IsFinite(y)))
-            throw new PreviewInteractionException("INVALID_PREVIEW_POINT", "ContextMenu requires a finite coordinate pair.");
+            (interaction.Event is not ("ContextMenu" or "ScrollBy" or "ScrollTo") || interaction.PointX is not double x || !double.IsFinite(x) || interaction.PointY is not double y || !double.IsFinite(y)))
+            throw new PreviewInteractionException("INVALID_PREVIEW_POINT", "ContextMenu and coordinate scroll events require a finite coordinate pair.");
         var session = preview.Session;
         if (interaction.TargetSurfaceId is not null &&
             interaction.Event is ("Escape" or "BackdropClick" or "CloseOverlay"))
@@ -103,6 +115,21 @@ public static class ControlInteractionEngine
             scenarios = next.MatchingScenarios(trigger.NodeId, trigger.Event);
             next = trigger.TabId is Guid tabId ? next.SelectTab(trigger.NodeId, tabId, trigger.TargetSurfaceId) : next.Trigger(trigger.NodeId, trigger.Event, trigger.PointX, trigger.PointY, trigger.TargetSurfaceId);
             if (trigger.TabId is not null && ReferenceEquals(next, session)) scenarios = [];
+        }
+        else if (interaction.Event is "SetCollectionView" or "SelectCollectionItem" or "SelectAllCollectionItems")
+        {
+            if (interaction.Role is not null || interaction.TabId is not null || interaction.PartKey is not null ||
+                interaction.Event == "SelectAllCollectionItems" && hasValue)
+                throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Collection events require only the repeater and optional value.");
+            projection.RequireControl(interaction.NodeId, requireEnabled: false);
+            next = preview.Data.ChangeCollection(session, interaction);
+        }
+        else if (interaction.Event is "ScrollTo" or "ScrollBy" or "ScrollIntoView")
+        {
+            if (interaction.Role is not null || interaction.TabId is not null || hasValue)
+                throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Scroll events do not accept role, tab or value.");
+            projection.RequireControl(interaction.NodeId, requireEnabled: false);
+            next = preview.Data.Scroll(session, interaction);
         }
         else if (interaction.Event == "Split")
         {

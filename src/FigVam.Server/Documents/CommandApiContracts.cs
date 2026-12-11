@@ -86,6 +86,7 @@ public sealed class NodeEditOperation
     public Guid? VariantId { get; init; }
     public string[]? RemoveProperties { get; init; }
     public TabControlDefinition? TabControl { get; init; }
+    public NodeRepeater? Repeater { get; init; }
     public ControlTemplateConfiguration? ControlTemplate { get; init; }
     public ControlTemplateMetadata? ControlTemplateRoles { get; init; }
 }

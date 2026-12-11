@@ -204,7 +204,9 @@ public sealed class PreviewRuntimeProjection
             diagnostics, session.TabSelections(), numericValues: session.NumericValues(), semanticPartStates: partStates,
             toggleValues: session.ToggleValues(), textValues: session.TextInputValues(),
             disclosureStates: session.DisclosureStates, disclosureValues: session.Values, previewToday: session.PreviewToday,
-            applyBehavior: session.HasBehaviorBindings ? (node, id) => session.ApplyBehaviorProperties(node, id, profile) : null);
+            applyBehavior: session.HasBehaviorBindings ? (node, id) => session.ApplyBehaviorProperties(node, id, profile) : null,
+            collectionView: (id, view) => session.ResolveCollectionView(session.RuntimeSurfaceId ?? Guid.Empty, id, view),
+            collectionVariable: id => session.VariableValues[id]);
         if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
             throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "The active screen exceeds preview expansion limits.");
         return FromProjected(projected, screenId, session);

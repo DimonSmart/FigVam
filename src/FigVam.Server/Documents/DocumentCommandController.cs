@@ -96,7 +96,7 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
     [EndpointDescription("Uses the CSV format and limits of add-csv-dataset and the revision precondition of replace-dataset-fixture.")]
     public async Task<IActionResult> ReplaceDatasetFixtureFromCsv(Guid documentId, ReplaceDatasetFixtureFromCsvRequest request, CancellationToken ct) => Result(await handler.HandleAsync(new ReplaceDatasetFixtureFromCsvCommand(documentId, request.CommandId, request.DatasetId, request.ExpectedRevision, request.Csv), User.GetDocumentActor(), ct));
     [HttpPost("set-node-repeater"), EndpointSummary("Set a local dataset repeater at the expected revision, or clear it with null")]
-    [EndpointDescription("Template and empty view are distinct direct children. Relative bindings target scalar properties in the concrete template. Nested repeaters are rejected. Expanded nodes and paths share a 10000 work budget, with at most 1000 items and 100 bindings.")]
+    [EndpointDescription("Template and empty view are distinct direct children. Relative bindings target scalar properties in the concrete template. Nested repeaters are depth- and work-bounded; UseParentItem resolves relative to a parent record. Expanded nodes and paths share a 10000 work budget, with at most 1000 items and 100 bindings.")]
     public async Task<IActionResult> SetNodeRepeater(Guid documentId, SetNodeRepeaterRequest request, CancellationToken ct) => Result(await handler.HandleAsync(new SetNodeRepeaterCommand(documentId, request.CommandId, request.NodeId, request.ExpectedRevision, request.Repeater), User.GetDocumentActor(), ct));
     [HttpPost("bind-node-data"), EndpointSummary("Bind a scalar node property to a saved local dataset fixture")]
     [EndpointDescription("Requires an existing dataset and node, a path of at most 32 typed property/index segments, and a string, number or boolean target supported by the current profile. Value requires an explicit matching expectedType. Count returns a number; isEmpty, isPresent and isNull return booleans. The current fixture must evaluate successfully and satisfy profile value constraints. Binding preserves the stored literal; unbinding exposes it again. Fixture replacements may produce data diagnostics without changing the binding. No scripts or remote sources are supported.")]
@@ -237,6 +237,7 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
                 var revision = scope.State.Revision;
                 CommandResult? step = op.Action switch
                 {
+                    "set-node-repeater" => await scope.Handler.HandleAsync(new SetNodeRepeaterCommand(documentId, id, op.NodeId, revision, op.Repeater), actor, ct),
                     "set" when op.Properties is { Count: > 0 } && op.VariantId is null && op.ScreenId is null =>
                         await scope.Handler.HandleAsync(new SetNodePropertiesCommand(documentId, id, op.NodeId, op.Properties, op.ExpectedParentId, revision), actor, ct),
                     "set" when op.Properties is { Count: > 0 } && op.VariantId is Guid variant && op.ScreenId is Guid screen =>

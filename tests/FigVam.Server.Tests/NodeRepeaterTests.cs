@@ -129,6 +129,127 @@ public sealed partial class NodeRepeaterTests : IDisposable
     }
 
     [Fact]
+    public void NestedRepeaterUsesParentItemAndScopesDuplicateChildKeys()
+    {
+        var card = Guid.NewGuid(); var noCards = Guid.NewGuid();
+        var outer = Config() with { Bindings = [], ItemKey = "id" };
+        var inner = new NodeRepeater(dataset, new([new DataProperty("cards")], ExpectedType: DataExpectedType.Array), card, noCards,
+            [new(card, "text", new([new DataProperty("name")], ExpectedType: DataExpectedType.String))])
+            { ItemKey = "id", UseParentItem = true };
+        var document = Document("""{"rows":[{"id":"a","cards":[{"id":1,"name":"Alpha"}]},{"id":"b","cards":[{"id":1,"name":"Beta"}]}]}""");
+        document = document with { Nodes = [
+            document.Nodes[0] with { Repeater = outer },
+            new(template, "container", [card, noCards]) { Repeater = inner },
+            document.Nodes[2], new(card, "text", []), new(noCards, "text", [])] };
+        var diagnostics = new List<FigVam.Domain.Layout.LayoutDiagnostic>();
+        var contexts = new Dictionary<Guid, RepeaterItemContext>();
+        var expanded = FigVam.Domain.Layout.PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, diagnostics,
+            runtimeOccurrence: (_, _, _) => { }, runtimeItem: (id, context) => contexts[id] = context);
+        Assert.Empty(diagnostics);
+        var rows = expanded.Nodes.Single(n => n.Id == owner).ChildIds;
+        Assert.Equal(2, rows.Count);
+        var cards = rows.Select(id => expanded.Nodes.Single(n => n.Id == id).ChildIds.Single()).ToArray();
+        Assert.NotEqual(cards[0], cards[1]);
+        Assert.Equal(new[] { "s:a", "s:b" }, cards.Select(id => contexts[id].Parent!.Key));
+        Assert.Equal(new[] { "Alpha", "Beta" }, cards.Select(id => Assert.IsType<NodeStringValue>(expanded.Nodes.Single(n => n.Id == id).Properties["text"]).Value));
+        Assert.Equal(5, document.Nodes.Count);
+    }
+
+    [Fact]
+    public void RuntimeIndexProjectsTheSameBoundRecordOccurrencesAsLayout()
+    {
+        var config = Config() with { ItemKey = "id" };
+        var document = Document("""{"rows":[{"id":101,"person":{"name":"Alice"}},{"id":102,"person":{"name":"Bob"}}]}""");
+        document = document with { Nodes = document.Nodes.Select(n => n.Id == owner ? n with { Repeater = config } : n).ToArray() };
+        var diagnostics = new List<FigVam.Domain.Layout.LayoutDiagnostic>();
+        var runtimeSources = new Dictionary<Guid, Guid>();
+        var runtime = FigVam.Domain.Layout.PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, diagnostics,
+            runtimeOccurrence: (_, source, id) => runtimeSources[id] = source);
+        var layout = FigVam.Domain.Layout.PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, diagnostics);
+        Assert.Empty(diagnostics);
+        var ids = layout.Nodes.Single(n => n.Id == owner).ChildIds;
+        Assert.Equal(ids, runtime.Nodes.Single(n => n.Id == owner).ChildIds);
+        Assert.DoesNotContain(runtime.Nodes, n => n.Id == template || n.Id == empty);
+        Assert.All(ids, id =>
+        {
+            Assert.Equal(template, runtimeSources[id]);
+            Assert.Equal(layout.Nodes.Single(n => n.Id == id).Properties["text"], runtime.Nodes.Single(n => n.Id == id).Properties["text"]);
+        });
+        Assert.Equal(3, document.Nodes.Count);
+    }
+
+    [Fact]
+    public void KeyedOccurrencesFollowRecordsAcrossReorder()
+    {
+        var config = Config() with { ItemKey = "id" };
+        var first = Document("""{"rows":[{"id":101,"person":{"name":"Alice"}},{"id":102,"person":{"name":"Bob"}}]}""");
+        var second = Document("""{"rows":[{"id":102,"person":{"name":"Bob"}},{"id":101,"person":{"name":"Alice"}}]}""");
+        Guid[] Project(DocumentStructure document)
+        {
+            document = document with { Nodes = document.Nodes.Select(n => n.Id == owner ? n with { Repeater = config } : n).ToArray() };
+            var diagnostics = new List<FigVam.Domain.Layout.LayoutDiagnostic>();
+            var projected = FigVam.Domain.Layout.PreviewTreeProjection.Expand(document, screen, new Profile(), null,
+                default, diagnostics);
+            Assert.Empty(diagnostics);
+            return projected.Nodes.Single(n => n.Id == owner).ChildIds.ToArray();
+        }
+        var original = Project(first);
+        Assert.Equal(original.Reverse(), Project(second));
+        Assert.NotEqual(original[0], original[1]);
+    }
+
+    [Theory]
+    [InlineData("[{\"id\":1},{\"id\":1.0}]", "DUPLICATE_ITEM_KEY")]
+    [InlineData("[{\"id\":\"a\"},{\"id\":\"a\"}]", "DUPLICATE_ITEM_KEY")]
+    [InlineData("[{\"id\":null}]", "INVALID_ITEM_KEY")]
+    [InlineData("[{\"id\":true}]", "INVALID_ITEM_KEY")]
+    [InlineData("[{\"id\":\"\"}]", "INVALID_ITEM_KEY")]
+    [InlineData("[{}]", "INVALID_ITEM_KEY")]
+    public void KeyErrorsAreExplicit(string rows, string code)
+    {
+        var document = Document("{\"rows\":" + rows + "}");
+        var config = Config() with { ItemKey = "id", Bindings = [] };
+        Assert.Equal(code, NodeRepeaterEvaluator.Evaluate(document, document.Nodes[0], config, new Profile()).Diagnostic!.Code);
+    }
+
+    [Fact]
+    public async Task KeyDiscoveryRespectsPaginationAndPreservesKeyTypes()
+    {
+        await Seed("""{"rows":[{"id":1},{"id":"1"}]}""");
+        Assert.True((await Handler().HandleAsync(Command(config: Config() with { ItemKey = "id", Bindings = [] }), actor)).Accepted);
+        var page = (await Queries().EvaluateAsync(doc, owner, 1, 1, 1, actor)).Response!;
+        Assert.Equal(2, page.Total);
+        Assert.Equal("s:1", Assert.Single(page.ItemKeys));
+    }
+
+    [Fact]
+    public void CollectionViewFiltersSearchesSortsGroupsAndPagesWithoutMutatingFixture()
+    {
+        const string fixture = """{"rows":[{"id":1,"name":"Alpha","active":true,"group":"A"},{"id":2,"name":"Beta","active":false,"group":"B"},{"id":3,"name":"Alfred","active":true,"group":"B"},{"id":4,"name":"Alfred","active":true,"group":"A"}]}""";
+        var document = Document(fixture);
+        var name = new DataBinding([new DataProperty("name")], ExpectedType: DataExpectedType.String);
+        var config = Config() with { ItemKey = "id", Bindings = [], View = new()
+        {
+            Filter = new FigVam.Domain.Preview.BehaviorItemReference(new([new DataProperty("active")], ExpectedType: DataExpectedType.Boolean)),
+            SearchText = "AL", SearchFields = [name], Sort = [new(name)],
+            GroupBy = new([new DataProperty("group")], ExpectedType: DataExpectedType.String),
+            PageSize = 2
+        }};
+        var result = NodeRepeaterEvaluator.Evaluate(document, document.Nodes[0], config, new Profile());
+        Assert.Null(result.Diagnostic);
+        Assert.Equal(4, result.SourceCount);
+        Assert.Equal(3, result.FilteredCount);
+        Assert.Equal(new[] { "n:3", "n:4" }, result.ItemKeys);
+        Assert.Equal(new[] { "s:B", "s:A" }, result.ItemContexts.Select(i => i.GroupKey));
+        var page2 = NodeRepeaterEvaluator.Evaluate(document, document.Nodes[0], config with { View = config.View with { PageIndex = 1 } }, new Profile());
+        Assert.Equal("n:1", Assert.Single(page2.ItemKeys));
+        Assert.Equal(2, Assert.Single(page2.ItemContexts).Index);
+        Assert.Equal(3, Assert.Single(page2.ItemContexts).Count);
+        Assert.Equal(fixture, document.Datasets.Single().FixtureJson);
+        Assert.Equal("INVALID_ITEM_KEY", NodeRepeaterEvaluator.Evaluate(document, document.Nodes[0], config with { ItemKey = null }, new Profile()).Diagnostic!.Code);
+    }
+
+    [Fact]
     public void SharedBudgetCoversExpansionPathsAndOwnership()
     {
         var config = Config() with { Bindings = [] };

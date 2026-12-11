@@ -1,14 +1,58 @@
 using System.Text.Json;
+using System.Globalization;
 using FigVam.Domain.Components;
+using FigVam.Domain.Preview;
 
 namespace FigVam.Domain.Documents;
 
 public sealed record RepeaterItemBinding(Guid NodeId, string Property, DataBinding Binding);
 public sealed record NodeRepeater(Guid DatasetId, DataBinding Items, Guid TemplateNodeId, Guid EmptyViewNodeId,
-    IReadOnlyList<RepeaterItemBinding> Bindings);
+    IReadOnlyList<RepeaterItemBinding> Bindings)
+{
+    // Null retains positional identity for existing documents.
+    public string? ItemKey { get; init; }
+    public CollectionView? View { get; init; }
+    public bool UseParentItem { get; init; }
+}
+// A read-only occurrence context, never persisted as a document node.
+public sealed record RepeaterItemContext(JsonElement Item, string Key, int Index, int Count, RepeaterItemContext? Parent = null)
+{
+    public string? GroupKey { get; init; }
+    public Guid RepeaterId { get; init; }
+}
+
+// Compact discovery metadata. Keys are canonical and never contain entire records.
+public sealed record RepeaterCollectionInfo(Guid SourceNodeId, bool Keyed, CollectionSelectionMode SelectionMode,
+    int SourceCount, int FilteredCount, int VisibleCount, int PageIndex, int? PageSize, DataDiagnostic? Diagnostic)
+{
+    public IReadOnlyList<string> SourceKeys { get; init; } = [];
+    public IReadOnlyList<string> FilteredKeys { get; init; } = [];
+    public IReadOnlyList<string> VisibleKeys { get; init; } = [];
+
+    public static RepeaterCollectionInfo From(Guid source, NodeRepeater config, NodeRepeaterResult evaluation) =>
+        new(source, config.ItemKey is not null, config.View?.Selection ?? CollectionSelectionMode.None,
+            evaluation.SourceCount, evaluation.FilteredCount, evaluation.ItemContexts.Count,
+            config.View?.PageIndex ?? 0, config.View?.PageSize, evaluation.Diagnostic)
+        {
+            SourceKeys = evaluation.SourceKeys, FilteredKeys = evaluation.FilteredKeys,
+            VisibleKeys = evaluation.ItemContexts.Select(item => item.Key).ToArray()
+        };
+}
+
 public sealed record RepeaterPropertyValue(Guid NodeId, string Property, NodePropertyValue Value);
 public sealed record NodeRepeaterResult(Guid? EmptyViewNodeId, IReadOnlyList<IReadOnlyList<RepeaterPropertyValue>>? Items, DataDiagnostic? Diagnostic)
 {
+    public IReadOnlyList<string> ItemKeys { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public long Work { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> SourceKeys { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> FilteredKeys { get; init; } = [];
+    public int SourceCount { get; init; }
+    public int FilteredCount { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<RepeaterItemContext> ItemContexts { get; init; } = [];
     public IReadOnlyList<ExpandedRepeaterNode> TemplateNodes { get; init; } = [];
     public IReadOnlyList<ExpandedRepeaterNode> EmptyViewNodes { get; init; } = [];
 }
@@ -16,7 +60,12 @@ public sealed record NodeRepeaterResult(Guid? EmptyViewNodeId, IReadOnlyList<IRe
 public static class NodeRepeaterEvaluator
 {
     public static DataDiagnostic? Validate(DocumentStructure document, NodeStructure owner, NodeRepeater config, INodeProfile profile)
+        => ValidateCore(document, owner, config, profile, new HashSet<Guid>(), 0);
+
+    private static DataDiagnostic? ValidateCore(DocumentStructure document, NodeStructure owner, NodeRepeater config, INodeProfile profile,
+        HashSet<Guid> ancestors, int depth)
     {
+        if (depth >= 8 || !ancestors.Add(owner.Id)) return new("INVALID_REPEATER", "Cyclic or excessively deep nested repeater.");
         DataDiagnostic Invalid(string message) => new("INVALID_REPEATER", message);
         if (!profile.IsKnownKind(owner.Kind)) return new("UNSUPPORTED_NODE_KIND", "The current profile does not support the repeater container kind.");
         if (!profile.CanContainChildren(owner.Kind)) return Invalid("A repeater requires a container.");
@@ -27,6 +76,11 @@ public static class NodeRepeaterEvaluator
         if (config.Items is null || config.Items.Operation != DataOperation.Value || config.Items.ExpectedType != DataExpectedType.Array ||
             DataBindingEvaluator.Validate(config.Items) is not null || config.Bindings is null || config.Bindings.Count > DataBindingEvaluator.MaxRepeaterBindings)
             return Invalid("A bounded array path and bounded relative bindings are required.");
+        if (config.ItemKey is { } key && (string.IsNullOrWhiteSpace(key) || key.Length > DataBindingEvaluator.MaxPropertyLength || key.Any(char.IsControl)))
+            return new("INVALID_ITEM_KEY", "An item key must name a nonempty property.");
+        if (config.View is not null && config.ItemKey is null)
+            return new("INVALID_ITEM_KEY", "Collection views require stable item keys.");
+        if (CollectionViewEvaluator.Validate(config.View, document.PrototypeVariables) is { } viewError) return viewError;
         var nodes = document.Nodes.GroupBy(n => n.Id).ToDictionary(g => g.Key, g => g.First());
         HashSet<Guid>? Subtree(Guid root)
         {
@@ -47,7 +101,6 @@ public static class NodeRepeaterEvaluator
         foreach (var id in owned)
         {
             if (parents.GetValueOrDefault(id) != 1) return Invalid("Repeater subtrees must have exactly one structural parent.");
-            if (nodes[id].Repeater is not null) return Invalid("Nested repeaters exceed the supported structural evaluation limits.");
         }
         if (document.ComponentDefinitions?.Any(d => d is not null && owned.Contains(d.RootNodeId)) == true)
             return Invalid("Component definitions must live outside repeater subtrees; insert instances for reuse.");
@@ -71,6 +124,11 @@ public static class NodeRepeaterEvaluator
         {
             var expanded = RepeaterComponentExpansion.Expand(document, root);
             if (expanded.Diagnostic is { } expansionError) return expansionError;
+            foreach (var nested in expanded.Nodes.Select(n => nodes[n.SourceNodeId]).Where(n => n.Repeater is not null).DistinctBy(n => n.Id))
+            {
+                if (ValidateCore(document, nested, nested.Repeater!, profile, new HashSet<Guid>(ancestors), depth + 1) is { } nestedError)
+                    return nestedError;
+            }
             if (root != config.TemplateNodeId) continue;
             foreach (var binding in config.Bindings)
             {
@@ -83,31 +141,55 @@ public static class NodeRepeaterEvaluator
         return null;
     }
 
-    public static NodeRepeaterResult Evaluate(DocumentStructure document, NodeStructure owner, NodeRepeater config, INodeProfile profile)
+    public static NodeRepeaterResult Evaluate(DocumentStructure document, NodeStructure owner, NodeRepeater config, INodeProfile profile,
+        Func<Guid, PrototypeValue>? variableValue = null, long budget = DataBindingEvaluator.MaxRepeaterWork, RepeaterItemContext? parent = null)
     {
         NodeRepeaterResult Error(DataDiagnostic error) => new(null, null, error);
         if (Validate(document, owner, config, profile) is { } invalid) return Error(invalid);
+        if (config.UseParentItem) return Error(new("PARENT_ITEM_REQUIRED", "Evaluate the nested repeater in a parent record occurrence."));
         using var json = JsonDocument.Parse(document.Datasets.Single(d => d.Id == config.DatasetId).FixtureJson);
-        return Evaluate(document, owner, config, profile, json.RootElement);
+        return Evaluate(document, owner, config, profile, json.RootElement, parent, budget, variableValue);
     }
 
     public static NodeRepeaterResult Evaluate(DocumentStructure document, NodeStructure owner, NodeRepeater config,
-        INodeProfile profile, JsonElement data)
+        INodeProfile profile, JsonElement data, RepeaterItemContext? parent = null, long budget = DataBindingEvaluator.MaxRepeaterWork, Func<Guid, PrototypeValue>? variableValue = null)
     {
         NodeRepeaterResult Error(DataDiagnostic error) => new(null, null, error);
         if (Validate(document, owner, config, profile) is { } invalid) return Error(invalid);
-        var array = DataBindingEvaluator.Evaluate(data, config.Items);
+        if (config.UseParentItem && parent is null) return Error(new("PARENT_ITEM_REQUIRED", "A parent record occurrence is required."));
+        var array = DataBindingEvaluator.Evaluate(config.UseParentItem ? parent!.Item : data, config.Items);
         if (array.Diagnostic is { } error) return Error(DataError(error));
         var count = array.Value!.Value.GetArrayLength();
         var template = RepeaterComponentExpansion.Expand(document, config.TemplateNodeId).Nodes;
         var empty = RepeaterComponentExpansion.Expand(document, config.EmptyViewNodeId).Nodes;
-        var work = (long)config.Items.Path.Count + 1 + (count == 0 ? empty.Count : (long)count *
-            (template.Count + config.Bindings.Sum(b => (long)b.Binding.Path.Count + 1)));
-        if (count > DataBindingEvaluator.MaxRepeaterItems || work > DataBindingEvaluator.MaxRepeaterWork)
-            return Error(new("DATA_REPEATER_LIMIT", "Expanded template nodes and all relative paths exceed the shared work budget."));
-        var output = new List<IReadOnlyList<RepeaterPropertyValue>>(count);
+        var work = (long)config.Items.Path.Count + 1 + (config.ItemKey is null ? 0 : count);
+        if (count > DataBindingEvaluator.MaxRepeaterItems || work > budget)
+            return Error(new("DATA_REPEATER_LIMIT", "Repeater source exceeds the shared work budget."));
+        var keys = new List<string>(count);
+        var contexts = new List<RepeaterItemContext>(count);
+        var uniqueKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in array.Value.Value.EnumerateArray())
         {
+            if (config.ItemKey is { } field)
+            {
+                if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty(field, out var raw) || CanonicalKey(raw) is not { } key)
+                    return Error(new("INVALID_ITEM_KEY", "Each record must have a nonempty string or decimal number in its key field."));
+                if (!uniqueKeys.Add(key))
+                    return Error(new("DUPLICATE_ITEM_KEY", "Record keys must be unique within the repeater."));
+                keys.Add(key);
+            }
+            contexts.Add(new(item.Clone(), config.ItemKey is null ? "i:" + contexts.Count.ToString(CultureInfo.InvariantCulture) : keys[^1], contexts.Count, count, parent));
+        }
+        var view = CollectionViewEvaluator.Evaluate(contexts, config.View, document.PrototypeVariables, budget - work, variableValue);
+        if (view.Diagnostic is { } viewError) return Error(viewError);
+        work += view.Work + (view.Items.Count == 0 ? empty.Count : (long)view.Items.Count *
+            (template.Count + config.Bindings.Sum(b => (long)b.Binding.Path.Count + 1)));
+        if (work > budget)
+            return Error(new("DATA_REPEATER_LIMIT", "Expanded template nodes and all relative paths exceed the shared work budget."));
+        var output = new List<IReadOnlyList<RepeaterPropertyValue>>(view.Items.Count);
+        foreach (var context in view.Items)
+        {
+            var item = context.Item;
             var values = new List<RepeaterPropertyValue>();
             foreach (var binding in config.Bindings)
             {
@@ -120,12 +202,27 @@ public static class NodeRepeaterEvaluator
             }
             output.Add(values);
         }
-        return new(count == 0 ? config.EmptyViewNodeId : null, output, null)
+        return new(view.Items.Count == 0 ? config.EmptyViewNodeId : null, output, null)
         {
-            TemplateNodes = count == 0 ? [] : template,
-            EmptyViewNodes = count == 0 ? empty : []
+            Work = work,
+            ItemKeys = config.ItemKey is null ? [] : view.Items.Select(item => item.Key).ToArray(),
+            ItemContexts = view.Items,
+            SourceKeys = contexts.Select(item => item.Key).ToArray(),
+            FilteredKeys = view.FilteredKeys,
+            SourceCount = count,
+            FilteredCount = view.FilteredCount,
+            TemplateNodes = view.Items.Count == 0 ? [] : template,
+            EmptyViewNodes = view.Items.Count == 0 ? empty : []
         };
     }
+
+    private static string? CanonicalKey(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.String when value.GetString() is { } text && !string.IsNullOrWhiteSpace(text) &&
+            text.Length <= DataBindingEvaluator.MaxPropertyLength && !text.Any(char.IsControl) => "s:" + text,
+        JsonValueKind.Number when value.TryGetDecimal(out var number) => "n:" + number.ToString("G29", CultureInfo.InvariantCulture),
+        _ => null
+    };
 
     private static DataDiagnostic DataError(DataDiagnostic error) => new("DATA_" + error.Code.Replace('-', '_').ToUpperInvariant(), error.Message);
 
