@@ -30,7 +30,7 @@ public sealed record ControlPartStateOverride(Guid NodeId, string? Role = null, 
         TabId != Guid.Empty && PartKey?.Length is not > 256 && (PartKey is null || TabId is null && PartKey.Length > 0) && TryFlags(out _);
 
     public static IReadOnlyList<ControlPartStateOverride>? ForSurface(IReadOnlyList<ControlPartStateOverride>? states, Guid surfaceId)
-        => states?.Where(s => s.SurfaceId is null || s.SurfaceId == surfaceId).ToArray();
+        => states?.Where(s => s.SurfaceId.GetValueOrDefault() == surfaceId).ToArray();
 
     public bool MatchesRole(ControlTemplateContract contract, string role) =>
         (Role ?? contract.PrimaryVisualRole) == role;
