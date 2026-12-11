@@ -105,7 +105,7 @@ public sealed class PreviewSessionStore : IDisposable
         if (command is null || command.OperationId == Guid.Empty || command.ExpectedVersion < 0 ||
             !Enum.IsDefined(command.Operation) ||
             command.Operation == PreviewSessionOperation.Interact && (command.Interactions is not { Count: > 0 and <= 128 } ||
-                command.Interactions.Any(i => i is null || i.NodeId == Guid.Empty && i.Event is not ("Escape" or "OutsideClick" or "BackdropClick" or "CloseOverlay") || string.IsNullOrEmpty(i.Event) ||
+                command.Interactions.Any(i => i is null || i.NodeId == Guid.Empty && i.CollectionAddress is null && i.Event is not ("Escape" or "OutsideClick" or "BackdropClick" or "CloseOverlay") || string.IsNullOrEmpty(i.Event) ||
                     i.Event.Length > 32 || i.Value?.Length > 4096 || i.Role?.Length > 32 || i.PartKey?.Length > 256 || i.TabId == Guid.Empty)) ||
             command.Operation != PreviewSessionOperation.Interact && command.Interactions is { Count: > 0 } ||
             (command.Operation == PreviewSessionOperation.AdvanceRevision) != (command.Revision is not null) || command.Revision < 0 ||

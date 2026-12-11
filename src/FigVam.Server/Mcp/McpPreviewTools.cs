@@ -9,23 +9,29 @@ using ModelContextProtocol.Server;
 
 namespace FigVam.Server.Mcp;
 
-public sealed record McpPreviewEvent(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null, bool HasValue = false, double? PointX = null, double? PointY = null, Guid? TargetSurfaceId = null, string? PartKey = null);
+public sealed record McpPreviewEvent(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null, bool HasValue = false, double? PointX = null, double? PointY = null, Guid? TargetSurfaceId = null, string? PartKey = null)
+{
+    public PreviewCollectionAddress? CollectionAddress { get; init; }
+}
 
 [McpServerToolType]
 public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStructureQueries queries,
     PreviewSessionStore sessions, IDocumentStateReader reader, INodeProfile profile, HeadlessPreviewCapture capture)
 {
     [McpServerTool(Name = "simulate_preview", ReadOnly = true),
-     Description("Apply up to 128 events per request on an isolated Preview session. The response includes sessionId and sessionVersion. On a new session, optionally select variantId and datasetId. Continue with sessionId, sessionVersion and a fresh operationId; reuse the same operationId and version for retries. Split sets the temporary ratio of a split Frame (value from 0 to 1). Click, Change and Submit target controls; role addresses a functional part (including Trigger, InputEditor, OptionItem, CalendarDay, HourOption, MinuteOption, TimeOption, ColorField, HexEditor, HueSlider, AlphaSlider, PresetSwatch, Apply and Cancel). Dynamic roles accept partKey (or the value as an alias) to identify an item. KeyDown accepts a key name in value and performs keyboard navigation for disclosure controls. Hover, Pressed, Focused, Default or SetState set transient part states without actions. ScenarioHover, Leave, Focus and ContextMenu execute authored scenarios. ContextMenu accepts pointX and pointY in viewport logical units for event-point placement. Omit role for Button (equivalent to ClickSurface). SetState takes a comma-separated flag list in value. Escape and BackdropClick use the empty UUID as nodeId; targetSurfaceId identifies the surface containing the event target for control and scenario events (empty UUID identifies the base screen); OutsideClick uses it to route dismissal and pass-through. CloseOverlay accepts a runtime overlay ID (empty UUID for the top overlay). Returns overlayInstances and interactiveScreenIds. Empty events discovers functional parts; functionalPartOffset and functionalPartLimit page the result (maximum 128). Returns trace, values, availability and diagnostics. includeBehaviorTrace includes the actual selected branches and changed variable IDs. effectiveNodeIds requests computed properties, up to 32 nodes per surface. previewSurfaceId selects the surface for effective properties (base by default) and functional parts (all interactive surfaces by default). surfaceValues contains per-surface values without password entries. includeImage renders the final state. Does not modify the document; password values are not returned.")]
+     Description("Apply up to 128 events per request on an isolated Preview session. The response includes sessionId and sessionVersion. On a new session, optionally select variantId and datasetId. Continue with sessionId, sessionVersion and a fresh operationId; reuse the same operationId and version for retries. Split sets the temporary ratio of a split Frame (value from 0 to 1). Click, Change and Submit target controls; role addresses a functional part (including Trigger, InputEditor, OptionItem, CalendarDay, HourOption, MinuteOption, TimeOption, ColorField, HexEditor, HueSlider, AlphaSlider, PresetSwatch, Apply and Cancel). Dynamic roles accept partKey (or the value as an alias) to identify an item. KeyDown accepts a key name in value and performs keyboard navigation for disclosure controls. Hover, Pressed, Focused, Default or SetState set transient part states without actions. ScenarioHover, Leave, Focus and ContextMenu execute authored scenarios. ContextMenu accepts pointX and pointY in viewport logical units for event-point placement. Omit role for Button (equivalent to ClickSurface). SetState takes a comma-separated flag list in value. Escape and BackdropClick use the empty UUID as nodeId; targetSurfaceId identifies the surface containing the event target for control and scenario events (empty UUID identifies the base screen); OutsideClick uses it to route dismissal and pass-through. CloseOverlay accepts a runtime overlay ID (empty UUID for the top overlay). Returns overlayInstances and interactiveScreenIds. Use collectionRepeaterId, collectionItemKey, collectionOffset and collectionLimit to discover record occurrences and their stable keys. Events may specify collectionAddress (repeaterId, itemKey, nodeId) instead of a nonempty nodeId. Use the discovered occurrenceId to disambiguate reused component parts. Nested collections are addressed by their discovered runtime repeater ID. Empty events discovers functional parts; functionalPartOffset and functionalPartLimit page the result (maximum 128). Returns trace, values, availability and diagnostics. includeBehaviorTrace includes the actual selected branches and changed variable IDs. effectiveNodeIds requests computed properties, up to 32 nodes per surface. previewSurfaceId selects the surface for effective properties (base by default) and functional parts (all interactive surfaces by default). surfaceValues contains per-surface values without password entries. includeImage renders the final state. Does not modify the document; password values are not returned.")]
     public async Task<CallToolResult> SimulatePreview(Guid screenId, IReadOnlyList<McpPreviewEvent> events,
         string theme = "Light", bool includeImage = false, long? revision = null, CancellationToken ct = default,
         Guid? sessionId = null, long? sessionVersion = null, Guid? operationId = null,
         Guid? variantId = null, Guid? datasetId = null, int functionalPartOffset = 0, int functionalPartLimit = 128,
-        bool includeBehaviorTrace = false, IReadOnlyList<Guid>? effectiveNodeIds = null, Guid? previewSurfaceId = null)
+        bool includeBehaviorTrace = false, IReadOnlyList<Guid>? effectiveNodeIds = null, Guid? previewSurfaceId = null,
+        Guid? collectionRepeaterId = null, string? collectionItemKey = null, int collectionOffset = 0, int collectionLimit = 64)
     {
         if (theme is not ("Light" or "Dark")) return McpReadTools.Result("INVALID_THEME", null);
+        if (collectionOffset < 0 || collectionLimit is < 1 or > 128 || collectionRepeaterId == Guid.Empty || collectionItemKey?.Length > 258 ||
+            collectionItemKey is not null && collectionRepeaterId is null) return McpReadTools.Result("INVALID_PREVIEW_REQUEST", null);
         if (effectiveNodeIds is { Count: > 32 } || effectiveNodeIds?.Any(id => id == Guid.Empty) == true || functionalPartOffset < 0 || functionalPartLimit is < 1 or > 128 || events is null || events.Count > 128 ||
-            events.Any(e => e is null || e.NodeId == Guid.Empty && e.Event is not ("Escape" or "OutsideClick" or "BackdropClick" or "CloseOverlay") || string.IsNullOrEmpty(e.Event) || e.Event.Length > 32 || e.Role?.Length > 32 || e.PartKey?.Length > 256 || e.TabId == Guid.Empty || e.Value?.Length > 4096))
+            events.Any(e => e is null || e.NodeId == Guid.Empty && e.CollectionAddress is null && e.Event is not ("Escape" or "OutsideClick" or "BackdropClick" or "CloseOverlay") || string.IsNullOrEmpty(e.Event) || e.Event.Length > 32 || e.Role?.Length > 32 || e.PartKey?.Length > 256 || e.TabId == Guid.Empty || e.Value?.Length > 4096))
             return McpReadTools.Result("INVALID_PREVIEW_REQUEST", null);
 
         var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
@@ -69,7 +75,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         {
             var executed = await sessions.ExecuteAsync(grant.DocumentId, snapshot.SessionId, owner,
                 new(operationId ?? Guid.NewGuid(), sessionVersion ?? snapshot.Version, PreviewSessionOperation.Interact,
-                    events.Select(e => new ControlInteraction(e.NodeId, e.Event, e.Value, e.Role, e.TabId, e.HasValue, e.PointX, e.PointY, e.TargetSurfaceId, e.PartKey)).ToArray()), ct);
+                    events.Select(e => new ControlInteraction(e.NodeId, e.Event, e.Value, e.Role, e.TabId, e.HasValue, e.PointX, e.PointY, e.TargetSurfaceId, e.PartKey) { CollectionAddress = e.CollectionAddress }).ToArray()), ct);
             if (executed.State is not { } next || executed.Steps is null)
                 return McpReadTools.Result(executed.Code, null);
             snapshot = next;
@@ -157,6 +163,18 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 diagnostics.Add(new { code = "BEHAVIOR_PROJECTION_FAILED", message = "Effective properties are unavailable on the selected surface." });
             }
         }
+        object? collection = null;
+        if (collectionRepeaterId is Guid repeater)
+        {
+            var surface = previewSurfaceId ?? Guid.Empty;
+            var occurrences = session.CollectionOccurrences(surface, repeater, collectionItemKey);
+            collection = new { repeaterId = repeater, total = occurrences.Count, offset = collectionOffset, limit = collectionLimit,
+                items = occurrences.Skip(collectionOffset).Take(collectionLimit).Select(item => new
+                {
+                    item.RepeaterId, item.ItemKey, item.NodeId, item.OccurrenceId, item.Index, item.Count, item.GroupKey,
+                    value = Password(item.OccurrenceId) ? null : session.PublicValuesForSurface(surface).GetValueOrDefault(item.OccurrenceId)
+                }).ToArray() };
+        }
         var simulationStatus = failed ? "Rejected" : "Completed";
         ScreenCaptureResult? image = null;
         if (includeImage && !failed)
@@ -179,7 +197,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             sessionId = snapshot.SessionId, sessionVersion = snapshot.Version, splitRatios = session.SplitRatios,
             initialScreenId = screenId, activeScreenId = session.Selection.ScreenId, theme = session.Selection.Theme,
             session.Selection.VariantId, session.Selection.DatasetId, session.Overlays, session.OverlayInstances, session.InteractiveScreenIds, snapshot.Preview.OverlaySurfaces, steps, diagnostics,
-            variables = session.VariableValues, surfaceValues = session.SurfaceValues.ToDictionary(p => p.Key, p => p.Value.Where(v => !Password(v.Key)).ToDictionary()), effectiveProperties, partStates = partStates.Values.ToArray(), functionalParts, functionalPartsTotal, functionalPartOffset, functionalPartLimit,
+            collection, variables = session.VariableValues, surfaceValues = session.SurfaceValues.ToDictionary(p => p.Key, p => p.Value.Where(v => !Password(v.Key)).ToDictionary()), effectiveProperties, partStates = partStates.Values.ToArray(), functionalParts, functionalPartsTotal, functionalPartOffset, functionalPartLimit,
             demoValues = session.Values.Where(pair => !Password(pair.Key)).Concat(disclosureValues)
                 .GroupBy(pair => pair.Key).ToDictionary(group => group.Key, group => group.Last().Value) };
         var result = McpReadTools.Result("OK", response);

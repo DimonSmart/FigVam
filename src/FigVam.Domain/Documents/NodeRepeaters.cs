@@ -17,6 +17,7 @@ public sealed record NodeRepeater(Guid DatasetId, DataBinding Items, Guid Templa
 public sealed record RepeaterItemContext(JsonElement Item, string Key, int Index, int Count, RepeaterItemContext? Parent = null)
 {
     public string? GroupKey { get; init; }
+    public Guid RepeaterId { get; init; }
 }
 
 public sealed record RepeaterPropertyValue(Guid NodeId, string Property, NodePropertyValue Value);

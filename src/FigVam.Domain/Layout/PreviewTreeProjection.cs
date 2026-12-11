@@ -1192,6 +1192,7 @@ public static class PreviewTreeProjection
         Guid CopyOccurrence(Guid owner, int index, IReadOnlyList<ExpandedRepeaterNode> nodes,
             IReadOnlyList<RepeaterPropertyValue> bindings, int depth, string? itemKey = null, RepeaterItemContext? itemContext = null)
         {
+            if (itemContext is not null) itemContext = itemContext with { RepeaterId = owner };
             var byId = nodes.ToDictionary(n => n.Id);
             var scope = itemKey is null ? Derived(owner, owner, index + 1) : KeyedScope(owner, itemKey);
             Guid ComponentScope(IEnumerable<Guid> path)

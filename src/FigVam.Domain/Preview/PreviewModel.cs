@@ -328,6 +328,9 @@ public readonly record struct PreviewControlAddress(Guid SurfaceId, Guid NodeId)
 
 public sealed record PreviewBehaviorActionTrace(string Type, Guid? VariableId = null, string? Branch = null);
 
+public sealed record PreviewCollectionAddress(Guid RepeaterId, string ItemKey, Guid NodeId);
+public sealed record PreviewCollectionOccurrence(Guid RepeaterId, string ItemKey, Guid NodeId, Guid OccurrenceId, int Index, int Count, string? GroupKey);
+
 public sealed class PreviewSession
 {
     private sealed record Snapshot(PreviewSelection Selection, IReadOnlyDictionary<PreviewControlAddress, PreviewDemoValue?> Values, IReadOnlyList<PreviewOverlayInstance> OverlayInstances)
@@ -394,6 +397,28 @@ public sealed class PreviewSession
     }
 
     public Guid ResolveControlSurface(Guid nodeId) => Address(current, nodeId).SurfaceId;
+
+    public IReadOnlyList<PreviewCollectionOccurrence> CollectionOccurrences(Guid surfaceId, Guid repeaterId, string? itemKey = null)
+    {
+        if (!IsKnownSurface(surfaceId)) throw new InvalidOperationException("Unknown runtime surface.");
+        return definition.ItemContexts.Where(p => p.Value.RepeaterId == repeaterId &&
+                (itemKey is null || p.Value.Key == itemKey) && IsNodeOnSurface(current, surfaceId, p.Key))
+            .OrderBy(p => p.Value.Index).ThenBy(p => p.Key)
+            .Select(p => new PreviewCollectionOccurrence(repeaterId, p.Value.Key, SourceNodeId(p.Key), p.Key,
+                p.Value.Index, p.Value.Count, p.Value.GroupKey)).ToArray();
+    }
+
+    public Guid ResolveCollectionNode(PreviewCollectionAddress address, Guid surfaceId)
+    {
+        if (address.RepeaterId == Guid.Empty || address.NodeId == Guid.Empty ||
+            string.IsNullOrEmpty(address.ItemKey) || address.ItemKey.Length > DataBindingEvaluator.MaxPropertyLength + 2)
+            throw new InvalidOperationException("Invalid collection occurrence address.");
+        var matches = CollectionOccurrences(surfaceId, address.RepeaterId, address.ItemKey)
+            .Where(item => item.NodeId == address.NodeId || item.OccurrenceId == address.NodeId).Take(2).ToArray();
+        if (matches.Length != 1) throw new InvalidOperationException(matches.Length == 0
+            ? "Collection occurrence is not available." : "Ambiguous component occurrence; use its discovered occurrenceId.");
+        return matches[0].OccurrenceId;
+    }
 
     public long RuntimeControlStateBytes() =>
         current.Variables.Sum(p => 64L + 2L * (p.Value.String?.Length ?? 0)) +

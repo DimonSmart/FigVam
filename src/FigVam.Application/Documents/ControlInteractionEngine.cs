@@ -4,7 +4,10 @@ using FigVam.Domain.Preview;
 
 namespace FigVam.Application.Documents;
 
-public sealed record ControlInteraction(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null, bool HasValue = false, double? PointX = null, double? PointY = null, Guid? TargetSurfaceId = null, string? PartKey = null);
+public sealed record ControlInteraction(Guid NodeId, string Event, string? Value = null, string? Role = null, Guid? TabId = null, bool HasValue = false, double? PointX = null, double? PointY = null, Guid? TargetSurfaceId = null, string? PartKey = null)
+{
+    public PreviewCollectionAddress? CollectionAddress { get; init; }
+}
 
 public sealed record ControlInteractionResult(PreviewSession Session, IReadOnlyList<ControlPartStateOverride> PartStates,
     string? Role, Guid? TabId, IReadOnlyList<PreviewScenario> Scenarios);
@@ -26,6 +29,15 @@ public static class ControlInteractionEngine
     private static ControlInteractionResult ExecuteCore(DocumentPreview preview, ControlInteraction interaction,
         IReadOnlyList<ControlPartStateOverride>? states, PreviewTrigger? legacy, bool routeOutsideClick = true)
     {
+        if (interaction.CollectionAddress is { } address)
+        {
+            if (interaction.NodeId != Guid.Empty)
+                throw new PreviewInteractionException("INVALID_PREVIEW_TARGET", "Use either nodeId or collectionAddress.");
+            Guid resolved;
+            try { resolved = preview.Session.ResolveCollectionNode(address, interaction.TargetSurfaceId ?? Guid.Empty); }
+            catch (InvalidOperationException error) { throw new PreviewInteractionException("INVALID_PREVIEW_TARGET", error.Message); }
+            interaction = interaction with { NodeId = resolved, CollectionAddress = null };
+        }
         if (legacy is null && !SupportedEvents.Contains(interaction.Event))
             throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "The requested event is not supported.");
         if ((interaction.PointX is not null || interaction.PointY is not null) &&
