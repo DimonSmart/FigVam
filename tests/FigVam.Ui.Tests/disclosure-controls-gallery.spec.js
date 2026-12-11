@@ -46,6 +46,7 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
     previewSessionVersion:opened.structuredContent.sessionVersion,previewSurfaceId:popupId
   });
   expect(layout.structuredContent.renderNodes.some(node=>node.disclosurePart?.role==='OptionItem')).toBeTruthy();
+  expect(selectSurface.bounds.height).toBeLessThan(160);
 
   // HTTP sessions have a different authorization scope from MCP grants.
   const httpBase=new URL('/api/v1/documents/'+g.documentId+'/preview/sessions',server.url);
@@ -153,6 +154,41 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   const hour=await simulate([click(g.controls.timePicker,'HourOption','16')],time.structuredContent);
   const timeSelected=await simulate([click(g.controls.timePicker,'MinuteOption','45')],hour.structuredContent);
   expect(timeSelected.structuredContent.demoValues[g.controls.timePicker]).toBe('16:45');
+  // Compare actual PNG output and runtime geometry before and after scrolling.
+  const scrollOpen=await simulate([click(g.controls.timePicker,'InputEditor')],undefined,{includeImage:true});
+  assertCompleted(scrollOpen);
+  const scrollSurface=scrollOpen.structuredContent.overlaySurfaces[1];
+  const scrollSid=scrollOpen.structuredContent.overlayInstances[0].id;
+  const scrollLayout=async session=>(await mcp.call('get_screen_layout',{
+    screenId:g.screenId,revision:g.revision,previewSessionId:session.sessionId,
+    previewSessionVersion:session.sessionVersion,previewSurfaceId:scrollSid,limit:100
+  })).structuredContent;
+  const initial=await scrollLayout(scrollOpen.structuredContent);
+  const hourId=initial.renderNodes.find(n=>n.disclosureVisualPart?.role==='HourColumn').id;
+  const minuteId=initial.renderNodes.find(n=>n.disclosureVisualPart?.role==='MinuteColumn').id;
+  const state=(r,id)=>r.structuredContent.scrollStates.find(s=>s.nodeId===id&&s.surfaceId===scrollSid).state;
+  expect(state(scrollOpen,hourId).y).toBeGreaterThan(0);
+  const top=await simulate([{nodeId:hourId,event:'ScrollTo',pointX:0,pointY:0,targetSurfaceId:scrollSid}],scrollOpen.structuredContent,{includeImage:true});
+  assertCompleted(top);
+  expect(state(top,hourId).y).toBe(0);
+  expect(state(top,minuteId).y).toBe(state(scrollOpen,minuteId).y);
+  const firstPng=scrollOpen.content.find(p=>p.type==='image')?.data;
+  const topPng=top.content.find(p=>p.type==='image')?.data;
+  expect(firstPng).toBeTruthy();
+  expect(topPng).toBeTruthy();
+  expect(topPng).not.toBe(firstPng);
+  await fs.writeFile(testInfo.outputPath('wave7a1-time-selected.png'),Buffer.from(firstPng,'base64'));
+  await fs.writeFile(testInfo.outputPath('wave7a1-time-scrolled.png'),Buffer.from(topPng,'base64'));
+  const by=await simulate([{nodeId:hourId,event:'ScrollBy',pointX:0,pointY:50}],top.structuredContent);
+  assertCompleted(by);
+  expect(state(by,hourId).y).toBe(50);
+  const selectedId=scrollSurface.dynamicParts.find(p=>p.key==='18').id;
+  const into=await simulate([{nodeId:selectedId,event:'ScrollIntoView',targetSurfaceId:scrollSid}],by.structuredContent);
+  assertCompleted(into);
+  expect(state(into,hourId).y).toBeGreaterThan(50);
+  const closed=await simulate([{nodeId:empty,event:'Escape'}],into.structuredContent);
+  const stale=await simulate([{nodeId:hourId,event:'ScrollTo',pointX:0,pointY:0,targetSurfaceId:scrollSid}],closed.structuredContent);
+  expect(stale.structuredContent.simulationStatus).not.toBe('Completed');
   const time12=await simulate([click(g.controls.timePicker12,'InputEditor')]);
   expect(time12.structuredContent.overlaySurfaces[1].dynamicParts.map(p=>p.label)).toContain('02 PM');
 
@@ -289,6 +325,9 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   await owner(g.controls.timePicker).locator('[data-control-role="InputEditor"] input').click();
   await expect(popup.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="HourOption"]')).toHaveCount(24);
   await expect(popup.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="MinuteOption"]')).toHaveCount(4);
+  const browserHour=popup.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="HourOption"][data-control-part-key="18"] > button');
+  await expect(browserHour).toBeInViewport();
+  await root.screenshot({path:testInfo.outputPath('wave7a1-time-browser.png')});
   await popup.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="HourOption"][data-control-part-key="16"] > button').click({timeout:10_000});
   await popup.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="MinuteOption"][data-control-part-key="45"] > button').click({timeout:10_000});
   await expect(owner(g.controls.timePicker).locator('[data-control-role="InputEditor"] input')).toHaveValue('16:45');

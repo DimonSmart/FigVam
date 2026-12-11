@@ -113,7 +113,7 @@ export async function createDisclosureControlsGallery(url,bearer,fetcher=fetch){
     value:t('2026-12-10'),placeholder:t('Choose a date'),minimumDate:t('2026-12-05'),maximumDate:t('2026-12-20'),weekStartsOn:e('Sunday')
   }));
   controls.timePicker=await add(cards.timePicker,'TimePicker','TimePicker 24-hour',props(16,78,190,36,{
-    value:t('14:30'),placeholder:t('Choose a time'),minimumTime:t('08:00'),maximumTime:t('20:00'),minuteStep:n(15),hourCycle:e('24')
+    value:t('18:45'),placeholder:t('Choose a time'),minimumTime:t('08:00'),maximumTime:t('20:00'),minuteStep:n(15),hourCycle:e('24')
   }));
   controls.timePicker12=await add(cards.timePicker,'TimePicker','TimePicker 12-hour',props(228,78,190,36,{
     value:t('14:30'),placeholder:t('Choose a time'),minimumTime:t('08:00'),maximumTime:t('20:00'),minuteStep:n(5),hourCycle:e('12')

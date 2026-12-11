@@ -373,6 +373,32 @@ public sealed class UniversalControlTemplateTests
         }
     }
 
+    [Theory]
+    [InlineData("Select")]
+    [InlineData("ComboBox")]
+    public void StandardListPopupHasContentHeight(string kind)
+    {
+        var template = DefaultDisclosureTemplate.Create(Guid.NewGuid(), new NodeStructure(Guid.NewGuid(), kind, []), new VisualNodeProfile());
+        var id = template.Definition.ControlTemplate!.Roles.Single(r => r.Value == "Popup").Key;
+        Assert.Equal("Content", Assert.IsType<NodeEnumValue>(template.Nodes.Single(n => n.Id == id).Properties["heightMode"]).Value);
+    }
+
+    [Fact]
+    public void ColorTemplateUsesGridFillAndIndependentActionArea()
+    {
+        var template = DefaultDisclosureTemplate.Create(Guid.NewGuid(), new NodeStructure(Guid.NewGuid(), "ColorPicker", []), new VisualNodeProfile());
+        var roles = template.Definition.ControlTemplate!.Roles;
+        NodeStructure Role(string role) => template.Nodes.Single(n => n.Id == roles.Single(r => r.Value == role).Key);
+        Assert.Equal("Fill", Assert.IsType<NodeEnumValue>(Role("PresetSwatch").Properties["widthMode"]).Value);
+        var content = template.Nodes.Single(n => n.Name == "ColorContent");
+        var actions = template.Nodes.Single(n => n.Name == "ColorActions");
+        Assert.Equal("ScrollVertical", Assert.IsType<NodeEnumValue>(content.Properties["overflow"]).Value);
+        Assert.Contains(Role("Apply").Id, actions.ChildIds);
+        Assert.Contains(Role("Cancel").Id, actions.ChildIds);
+        Assert.Contains(content.Id, Role("Popup").ChildIds);
+        Assert.Contains(actions.Id, Role("Popup").ChildIds);
+    }
+
     [Fact]
     public void SelectTemplateAllocatesOneRegionForBothLabels()
     {

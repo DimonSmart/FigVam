@@ -70,6 +70,157 @@ public sealed class DocumentPreviewTests
             .CreateAsync(Document.Id, 7, selection ?? Selection, new("viewer"));
     }
 
+    private static async Task<(DocumentPreview Preview, DocumentStructure Document, Guid Owner)> DisclosureFixture(
+        string kind, string optionsOrValue, int viewportHeight = 600, double y = 20, bool fixedTemplate = false, TokenTheme theme = TokenTheme.Light)
+    {
+        var screen = Guid.NewGuid(); var owner = Guid.NewGuid(); var page = Guid.NewGuid();
+        var doc = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, viewportHeight))], []);
+        doc = DocumentStructureEditor.AddNode(doc, screen, owner, kind);
+        doc = doc with { Nodes = doc.Nodes.Select(n => n.Id != owner ? n : n with
+        {
+            Properties = n.Properties.SetItem("x", new NodeNumberValue(20))
+                .SetItem("y", new NodeNumberValue(y)).SetItem("width", new NodeNumberValue(220))
+                .SetItem(kind is "Select" or "ComboBox" ? "options" : "value", new NodeStringValue(optionsOrValue))
+        }).ToArray() };
+        var profile = new VisualNodeProfile();
+        if (fixedTemplate)
+        {
+            doc = DefaultDisclosureTemplate.CreateEditableCopy(doc, owner, Guid.NewGuid(), profile);
+            var popupId = doc.ComponentDefinitions.Single().ControlTemplate!.Roles.Single(r => r.Value == "Popup").Key;
+            doc = doc with { Nodes = doc.Nodes.Select(n => n.Id != popupId ? n : n with
+            { Properties = n.Properties.SetItem("heightMode", new NodeEnumValue("Fixed")).SetItem("height", new NodeNumberValue(180)) }).ToArray() };
+        }
+        var result = await new DocumentPreviewFactory(new Authorization(), new Reader(doc), profile, new NoRemoteReader())
+            .CreateAsync(doc.Id, 7, new(screen, null, null, theme, new(800, viewportHeight)), new("viewer"));
+        Assert.Equal("OK", result.Code);
+        return (result.Preview!, doc, owner);
+    }
+
+    private static DocumentPreview Interact(DocumentPreview preview, ControlInteraction interaction) =>
+        preview with { Session = ControlInteractionEngine.Execute(preview, interaction).Session };
+
+    private static OverlaySurfaceLayout DisclosureSurface(DocumentPreview preview) =>
+        Assert.Single(preview.OverlaySurfaces.Where(s => s.ContentSource == "ControlTemplatePart"));
+
+    private static ControlPopupLayoutProjection DisclosureLayout(DocumentPreview preview) =>
+        Assert.IsType<ControlPopupLayoutProjection>(preview.Data.ProjectControlPopup(preview.Session,
+            DisclosureSurface(preview).InstanceId!.Value));
+
+    private static LayoutBox PartBox(ControlPopupLayoutProjection layout, string role) =>
+        layout.Layout.Boxes.Single(b => b.ObjectId == layout.Nodes.Single(n =>
+            n.DisclosureVisualPart?.Role == role || n.DisclosurePart?.Role == role).Id);
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(3, false)]
+    [InlineData(100, false)]
+    [InlineData(1, true)]
+    public async Task SelectMeasuresActualItemsBeforePlacement(int count, bool fixedTemplate)
+    {
+        var (preview, document, owner) = await DisclosureFixture("Select",
+            string.Join("\n", Enumerable.Range(1, count).Select(i => $"item{i}=Option {i}")), fixedTemplate: fixedTemplate);
+        var original = JsonSerializer.Serialize(document);
+        preview = Interact(preview, new(owner, "Click", Role: "Trigger"));
+        var surface = DisclosureSurface(preview);
+        var layout = DisclosureLayout(preview);
+        Assert.Empty(layout.Layout.Diagnostics);
+        Assert.Equal(count, layout.Nodes.Count(n => n.DisclosurePart?.Role == "OptionItem"));
+        if (fixedTemplate) Assert.Equal(180d, surface.Bounds.Height);
+        else if (count < 4) Assert.InRange(surface.Bounds.Height, count * 32d, count * 32d + 40);
+        else
+        {
+            Assert.InRange(surface.Bounds.Height, 200d, 420d);
+            Assert.True(PartBox(layout, "Popup").ScrollState!.MaximumY > 0);
+        }
+        Assert.Equal(original, JsonSerializer.Serialize(document));
+        Assert.Equal(7, preview.Revision);
+    }
+
+    [Fact]
+    public async Task ComboBoxRemeasuresFilteringAndEmptyState()
+    {
+        var (preview, _, owner) = await DisclosureFixture("ComboBox",
+            string.Join("\n", Enumerable.Range(1, 20).Select(i => $"item{i}=Option {i:00}")));
+        double Filter(string value)
+        {
+            preview = Interact(preview, new(owner, "Change", value, "InputEditor"));
+            return DisclosureSurface(preview).Bounds.Height;
+        }
+        var many = Filter("Option");
+        var one = Filter("Option 01");
+        Assert.True(one < many);
+        Assert.Equal(many, Filter("Option"));
+        var empty = Filter("not-found");
+        Assert.InRange(empty, 1, one + 10);
+        Assert.Equal(one, Filter("Option 02"));
+        Assert.Equal(many, Filter("Option"));
+    }
+
+    [Fact]
+    public async Task TimePopupScrollsMaterializedColumnsAndRejectsClosedSurface()
+    {
+        var (preview, document, owner) = await DisclosureFixture("TimePicker", "18:45");
+        var original = JsonSerializer.Serialize(document);
+        preview = Interact(preview, new(owner, "Click", Role: "InputEditor"));
+        var surface = DisclosureSurface(preview);
+        var sid = surface.InstanceId!.Value;
+        var layout = DisclosureLayout(preview);
+        var hour = PartBox(layout, "HourColumn");
+        var minute = PartBox(layout, "MinuteColumn");
+        Assert.True(hour.ScrollState!.Y > 0);
+        var selectedHour = layout.Nodes.Single(n => n.DisclosurePart?.Role == "HourOption" && n.DisclosurePart.Key == "18");
+        var selected = layout.Layout.Boxes.Single(b => b.ObjectId == selectedHour.Id).ViewportBounds!.Value;
+        var viewport = hour.ViewportBounds!.Value;
+        Assert.InRange(selected.Y, viewport.Y, viewport.Y + viewport.Height - selected.Height + 0.01);
+        Assert.Contains(preview.Data.GetScrollStates(preview.Session, sid), s => s.NodeId == hour.ObjectId);
+        Assert.DoesNotContain(preview.Data.GetScrollStates(preview.Session, Guid.Empty), s => s.NodeId == hour.ObjectId);
+        preview = Interact(preview, new(hour.ObjectId, "ScrollTo", PointX: 0, PointY: 0, TargetSurfaceId: sid));
+        Assert.Equal(0d, PartBox(DisclosureLayout(preview), "HourColumn").ScrollState!.Y);
+        preview = Interact(preview, new(hour.ObjectId, "ScrollBy", PointX: 0, PointY: 50));
+        Assert.Equal(50d, PartBox(DisclosureLayout(preview), "HourColumn").ScrollState!.Y);
+        Assert.Equal(minute.ScrollState!.Y, PartBox(DisclosureLayout(preview), "MinuteColumn").ScrollState!.Y);
+        preview = Interact(preview, new(selectedHour.Id, "ScrollIntoView", TargetSurfaceId: sid));
+        Assert.True(PartBox(DisclosureLayout(preview), "HourColumn").ScrollState!.Y > 50);
+        preview = Interact(preview, new(Guid.Empty, "Escape"));
+        Assert.Throws<PreviewInteractionException>(() => Interact(preview,
+            new(hour.ObjectId, "ScrollTo", PointX: 0, PointY: 0, TargetSurfaceId: sid)));
+        preview = Interact(preview, new(owner, "Click", Role: "InputEditor"));
+        Assert.NotEqual(sid, DisclosureSurface(preview).InstanceId);
+        Assert.Equal(hour.ScrollState.Y, PartBox(DisclosureLayout(preview), "HourColumn").ScrollState!.Y);
+        Assert.Equal(original, JsonSerializer.Serialize(document));
+        Assert.Equal(7, preview.Revision);
+    }
+
+    [Theory]
+    [InlineData(TokenTheme.Light)]
+    [InlineData(TokenTheme.Dark)]
+    public async Task ColorPopupSwatchesFitAndActionsRemainAccessible(TokenTheme theme)
+    {
+        var (preview, _, owner) = await DisclosureFixture("ColorPicker", "#2F57BFFF", viewportHeight: 360, theme: theme);
+        preview = Interact(preview, new(owner, "Click", Role: "Trigger"));
+        var layout = DisclosureLayout(preview);
+        Assert.Empty(layout.Layout.Diagnostics);
+        var swatches = layout.Nodes.Where(n => n.DisclosurePart?.Role == "PresetSwatch")
+            .Select(n => layout.Layout.Boxes.Single(b => b.ObjectId == n.Id).Bounds).ToArray();
+        Assert.NotEmpty(swatches);
+        for (var i = 0; i < swatches.Length; i++)
+            for (var j = i + 1; j < swatches.Length; j++)
+            {
+                var a = swatches[i]; var b = swatches[j];
+                Assert.True(a.X + a.Width <= b.X + 0.01 || b.X + b.Width <= a.X + 0.01 ||
+                    a.Y + a.Height <= b.Y + 0.01 || b.Y + b.Height <= a.Y + 0.01);
+            }
+        var popup = PartBox(layout, "Popup").Bounds;
+        foreach (var role in new[] { "Apply", "Cancel" })
+        {
+            var action = PartBox(layout, role).Bounds;
+            Assert.InRange(action.Y, popup.Y, popup.Y + popup.Height - action.Height + 0.01);
+        }
+        preview = Interact(preview, new(owner, "Change", "#FF0000FF", "HexEditor"));
+        preview = Interact(preview, new(owner, "Click", Role: "Cancel"));
+        Assert.Empty(preview.Session.OverlayInstances);
+    }
+
     [Fact]
     public async Task KeyedCollectionInteractionRetainsPerRecordInputsAcrossPagesAndUsesCurrentItem()
     {
