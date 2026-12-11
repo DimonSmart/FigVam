@@ -10,14 +10,20 @@ public sealed record NodeRepeater(Guid DatasetId, DataBinding Items, Guid Templa
 {
     // Null retains positional identity for existing documents.
     public string? ItemKey { get; init; }
+    public CollectionView? View { get; init; }
 }
 // A read-only occurrence context, never persisted as a document node.
-public sealed record RepeaterItemContext(JsonElement Item, string Key, int Index, int Count, RepeaterItemContext? Parent = null);
+public sealed record RepeaterItemContext(JsonElement Item, string Key, int Index, int Count, RepeaterItemContext? Parent = null)
+{
+    public string? GroupKey { get; init; }
+}
 
 public sealed record RepeaterPropertyValue(Guid NodeId, string Property, NodePropertyValue Value);
 public sealed record NodeRepeaterResult(Guid? EmptyViewNodeId, IReadOnlyList<IReadOnlyList<RepeaterPropertyValue>>? Items, DataDiagnostic? Diagnostic)
 {
     public IReadOnlyList<string> ItemKeys { get; init; } = [];
+    public int SourceCount { get; init; }
+    public int FilteredCount { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<RepeaterItemContext> ItemContexts { get; init; } = [];
     public IReadOnlyList<ExpandedRepeaterNode> TemplateNodes { get; init; } = [];
@@ -40,6 +46,9 @@ public static class NodeRepeaterEvaluator
             return Invalid("A bounded array path and bounded relative bindings are required.");
         if (config.ItemKey is { } key && (string.IsNullOrWhiteSpace(key) || key.Length > DataBindingEvaluator.MaxPropertyLength || key.Any(char.IsControl)))
             return new("INVALID_ITEM_KEY", "An item key must name a nonempty property.");
+        if (config.View is not null && config.ItemKey is null)
+            return new("INVALID_ITEM_KEY", "Collection views require stable item keys.");
+        if (CollectionViewEvaluator.Validate(config.View, document.PrototypeVariables) is { } viewError) return viewError;
         var nodes = document.Nodes.GroupBy(n => n.Id).ToDictionary(g => g.Key, g => g.First());
         HashSet<Guid>? Subtree(Guid root)
         {
@@ -114,11 +123,9 @@ public static class NodeRepeaterEvaluator
         var count = array.Value!.Value.GetArrayLength();
         var template = RepeaterComponentExpansion.Expand(document, config.TemplateNodeId).Nodes;
         var empty = RepeaterComponentExpansion.Expand(document, config.EmptyViewNodeId).Nodes;
-        var work = (long)config.Items.Path.Count + 1 + (count == 0 ? empty.Count : (long)count *
-            (template.Count + (config.ItemKey is null ? 0 : 1) + config.Bindings.Sum(b => (long)b.Binding.Path.Count + 1)));
+        var work = (long)config.Items.Path.Count + 1 + (config.ItemKey is null ? 0 : count);
         if (count > DataBindingEvaluator.MaxRepeaterItems || work > DataBindingEvaluator.MaxRepeaterWork)
-            return Error(new("DATA_REPEATER_LIMIT", "Expanded template nodes and all relative paths exceed the shared work budget."));
-        var output = new List<IReadOnlyList<RepeaterPropertyValue>>(count);
+            return Error(new("DATA_REPEATER_LIMIT", "Repeater source exceeds the shared work budget."));
         var keys = new List<string>(count);
         var contexts = new List<RepeaterItemContext>(count);
         var uniqueKeys = new HashSet<string>(StringComparer.Ordinal);
@@ -132,6 +139,18 @@ public static class NodeRepeaterEvaluator
                     return Error(new("DUPLICATE_ITEM_KEY", "Record keys must be unique within the repeater."));
                 keys.Add(key);
             }
+            contexts.Add(new(item.Clone(), config.ItemKey is null ? "i:" + contexts.Count.ToString(CultureInfo.InvariantCulture) : keys[^1], contexts.Count, count));
+        }
+        var view = CollectionViewEvaluator.Evaluate(contexts, config.View, document.PrototypeVariables, DataBindingEvaluator.MaxRepeaterWork - work);
+        if (view.Diagnostic is { } viewError) return Error(viewError);
+        work += view.Work + (view.Items.Count == 0 ? empty.Count : (long)view.Items.Count *
+            (template.Count + config.Bindings.Sum(b => (long)b.Binding.Path.Count + 1)));
+        if (work > DataBindingEvaluator.MaxRepeaterWork)
+            return Error(new("DATA_REPEATER_LIMIT", "Expanded template nodes and all relative paths exceed the shared work budget."));
+        var output = new List<IReadOnlyList<RepeaterPropertyValue>>(view.Items.Count);
+        foreach (var context in view.Items)
+        {
+            var item = context.Item;
             var values = new List<RepeaterPropertyValue>();
             foreach (var binding in config.Bindings)
             {
@@ -142,15 +161,16 @@ public static class NodeRepeaterEvaluator
                     return Error(new(propertyError.Code, propertyError.Reason));
                 values.Add(new(binding.NodeId, binding.Property, scalar!));
             }
-            contexts.Add(new(item.Clone(), config.ItemKey is null ? "i:" + contexts.Count.ToString(CultureInfo.InvariantCulture) : keys[^1], contexts.Count, count));
             output.Add(values);
         }
-        return new(count == 0 ? config.EmptyViewNodeId : null, output, null)
+        return new(view.Items.Count == 0 ? config.EmptyViewNodeId : null, output, null)
         {
-            ItemKeys = keys,
-            ItemContexts = contexts,
-            TemplateNodes = count == 0 ? [] : template,
-            EmptyViewNodes = count == 0 ? empty : []
+            ItemKeys = config.ItemKey is null ? [] : view.Items.Select(item => item.Key).ToArray(),
+            ItemContexts = view.Items,
+            SourceCount = count,
+            FilteredCount = view.FilteredCount,
+            TemplateNodes = view.Items.Count == 0 ? [] : template,
+            EmptyViewNodes = view.Items.Count == 0 ? empty : []
         };
     }
 

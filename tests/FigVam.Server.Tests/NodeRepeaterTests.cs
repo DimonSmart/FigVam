@@ -196,6 +196,33 @@ public sealed partial class NodeRepeaterTests : IDisposable
     }
 
     [Fact]
+    public void CollectionViewFiltersSearchesSortsGroupsAndPagesWithoutMutatingFixture()
+    {
+        const string fixture = """{"rows":[{"id":1,"name":"Alpha","active":true,"group":"A"},{"id":2,"name":"Beta","active":false,"group":"B"},{"id":3,"name":"Alfred","active":true,"group":"B"},{"id":4,"name":"Alfred","active":true,"group":"A"}]}""";
+        var document = Document(fixture);
+        var name = new DataBinding([new DataProperty("name")], ExpectedType: DataExpectedType.String);
+        var config = Config() with { ItemKey = "id", Bindings = [], View = new()
+        {
+            Filter = new FigVam.Domain.Preview.BehaviorItemReference(new([new DataProperty("active")], ExpectedType: DataExpectedType.Boolean)),
+            SearchText = "AL", SearchFields = [name], Sort = [new(name)],
+            GroupBy = new([new DataProperty("group")], ExpectedType: DataExpectedType.String),
+            PageSize = 2
+        }};
+        var result = NodeRepeaterEvaluator.Evaluate(document, document.Nodes[0], config, new Profile());
+        Assert.Null(result.Diagnostic);
+        Assert.Equal(4, result.SourceCount);
+        Assert.Equal(3, result.FilteredCount);
+        Assert.Equal(new[] { "n:3", "n:4" }, result.ItemKeys);
+        Assert.Equal(new[] { "s:B", "s:A" }, result.ItemContexts.Select(i => i.GroupKey));
+        var page2 = NodeRepeaterEvaluator.Evaluate(document, document.Nodes[0], config with { View = config.View with { PageIndex = 1 } }, new Profile());
+        Assert.Equal("n:1", Assert.Single(page2.ItemKeys));
+        Assert.Equal(2, Assert.Single(page2.ItemContexts).Index);
+        Assert.Equal(3, Assert.Single(page2.ItemContexts).Count);
+        Assert.Equal(fixture, document.Datasets.Single().FixtureJson);
+        Assert.Equal("INVALID_ITEM_KEY", NodeRepeaterEvaluator.Evaluate(document, document.Nodes[0], config with { ItemKey = null }, new Profile()).Diagnostic!.Code);
+    }
+
+    [Fact]
     public void SharedBudgetCoversExpansionPathsAndOwnership()
     {
         var config = Config() with { Bindings = [] };

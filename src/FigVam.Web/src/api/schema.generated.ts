@@ -14661,6 +14661,23 @@ export interface components {
             source?: string;
             type: string;
         };
+        CollectionSelectionMode: number;
+        CollectionSort: {
+            binding: components["schemas"]["DataBinding"];
+            descending?: boolean;
+        };
+        CollectionView: {
+            filter?: null | components["schemas"]["BehaviorExpression"];
+            groupBy?: null | components["schemas"]["DataBinding"];
+            /** Format: int32 */
+            pageIndex?: number | string;
+            /** Format: int32 */
+            pageSize?: null | number | string;
+            searchFields?: components["schemas"]["DataBinding"][];
+            searchText?: null | string;
+            selection?: components["schemas"]["CollectionSelectionMode"];
+            sort?: components["schemas"]["CollectionSort"][];
+        };
         ComponentDefinition: {
             bindings?: components["schemas"]["ComponentParameterBinding"][];
             controlTemplate?: null | components["schemas"]["ControlTemplateMetadata"];
@@ -16189,6 +16206,7 @@ export interface components {
             items: components["schemas"]["DataBinding"];
             /** Format: uuid */
             templateNodeId: string;
+            view?: null | components["schemas"]["CollectionView"];
         };
         /** @enum {unknown} */
         NodeSemanticRole: "Container" | "Text" | "Button" | "TextInput" | "Image" | "Ellipse" | "Line" | "Icon";
@@ -16773,6 +16791,9 @@ export interface components {
             /** Format: uuid */
             emptyViewNodeId: null | string;
             emptyViewNodes?: components["schemas"]["ExpandedRepeaterNode"][];
+            /** Format: int32 */
+            filteredCount?: number | string;
+            groupKeys?: (null | string)[];
             itemKeys?: string[];
             items: components["schemas"]["RepeaterPropertyValue"][][];
             /** Format: int32 */
@@ -16783,6 +16804,8 @@ export interface components {
             offset: number | string;
             /** Format: int64 */
             revision: number | string;
+            /** Format: int32 */
+            sourceCount?: number | string;
             templateNodes?: components["schemas"]["ExpandedRepeaterNode"][];
             /** Format: int32 */
             total: number | string;
