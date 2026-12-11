@@ -99,6 +99,10 @@ export async function createOverlayGallery(url,bearer,fetcher=fetch){
   const tip=await panel('tooltip','Toolbar tooltip',230,56,{title:'Keyboard shortcuts',closeButton:false});
   const nested=await panel('nested','Nested modal',420,230,{body:'The popup must not unlock the original screen.'});
   const nestedTrigger=await button(nested.root,'Open nested menu',16,118,180);
+  const nestedScroll=await frame(nested.root,'Nested scroll viewport',212,50,192,132,{overflow:e('ScrollVertical'),cornerRadius:n(0)});
+  const nestedSelect=await add(nestedScroll,'Select','Nested select',{...geom(8,150,170,36),
+    options:t('first=First\nsecond=Second\nthird=Third'),value:t('second')});
+  await label(nestedScroll,'Scroll extent','End of list',8,290,170,30);
   const child=await panel('child','Nested popup',190,100,{title:'Nested actions',closeButton:false});
   await close(child.id,await button(child.root,'Done',14,52,162));
   const edge=await panel('edge','Edge popup',250,150,{body:'This surface flips above the anchor and shifts left.'});
@@ -120,7 +124,7 @@ export async function createOverlayGallery(url,bearer,fetcher=fetch){
   await open(nested.id,nestedTrigger,0,child.id,anchored);
   await open(main,triggers.edge,0,edge.id,anchored);
   await open(main,triggers.scroll,0,scroll.id,{...modalConfig,maxHeight:260});
-  return {documentId,revision,main,panels,triggers,controls:{cancel,confirm,input,nestedTrigger,scrollContainer},backdrop};
+  return {documentId,revision,main,panels,triggers,controls:{cancel,confirm,input,nestedTrigger,nestedScroll,nestedSelect,scrollContainer},backdrop};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const url=process.env.FIGVAM_URL,bearer=process.env.FIGVAM_TOKEN;

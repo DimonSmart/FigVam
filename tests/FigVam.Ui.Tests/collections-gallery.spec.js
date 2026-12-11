@@ -118,5 +118,52 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   await expect(firstInput).toHaveValue('first draft');
   await page.locator('#preview-state-inspector > summary').click();
   await root.screenshot({path:testInfo.outputPath('collections-gallery.png')});
+  // Sticky must be painted at the same viewport coordinates in both renderers.
+  const stickyArgs={screenId:g.screens.scroll,revision:g.revision,
+    events:[{nodeId:c.scroll.host,event:'ScrollTo',pointX:0,pointY:180}],includeImage:true};
+  const stickyCapture=await mcp.call('simulate_preview',stickyArgs);
+  const stickySession=stickyCapture.structuredContent;
+  expect(stickySession.simulationStatus,JSON.stringify(stickySession.diagnostics)).toBe('Completed');
+  const stickyLayout=(await mcp.call('get_screen_layout',{
+    screenId:g.screens.scroll,revision:g.revision,
+    previewSessionId:stickySession.sessionId,previewSessionVersion:stickySession.sessionVersion
+  })).structuredContent;
+  const stickyBox=stickyLayout.boxes.find(box=>box.objectId===c.scroll.sticky);
+  expect(stickyBox).toBeTruthy();
+  expect(stickyBox.stickyOffsetY).toBeGreaterThan(0);
+  const expected=stickyBox.viewportBounds;
+  expect(expected).toBeTruthy();
+  const png=stickyCapture.content.find(part=>part.type==='image');
+  expect(png?.data).toBeTruthy();
+  const rgba=await page.evaluate(async({data,x,y})=>{
+    const image=new Image();image.src='data:image/png;base64,'+data;await image.decode();
+    const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;
+    const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);
+    return Array.from(ctx.getImageData(x,y,1,1).data);
+  },{data:png.data,x:Math.floor(expected.x+4),y:Math.floor(expected.y+4)});
+  expect(rgba).toEqual([220,231,245,255]);
+  await require('node:fs/promises').writeFile(testInfo.outputPath('sticky-scrolled-mcp.png'),Buffer.from(png.data,'base64'));
+  // Keep the authenticated editor session and navigate through Design mode.
+  await page.locator('#close-preview').click({timeout:10_000});
+  const scrollScreen=page.locator('#screens .screen-select[data-screen-id="'+g.screens.scroll+'"]');
+  await scrollScreen.click({timeout:10_000});
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
+  const scrollRoot=page.locator('#preview-viewport .preview-screen[data-preview-instance=""]');
+  const scrollHost=scrollRoot.locator('[data-visual-node="'+c.scroll.host+'"] > .visual-children[data-scroll-container]');
+  const sticky=scrollRoot.locator('[data-visual-node="'+c.scroll.sticky+'"]');
+  await expect(sticky).toBeVisible();
+  await scrollRoot.screenshot({path:testInfo.outputPath('sticky-before-browser.png')});
+  await scrollHost.evaluate(el=>{el.scrollTop=180;});
+  await expect.poll(()=>scrollHost.evaluate(el=>Number(el.dataset.scrollOffsetY))).toBe(180);
+  await expect.poll(()=>sticky.evaluate(el=>{
+    const a=el.getBoundingClientRect(),b=el.closest('.preview-screen').getBoundingClientRect();
+    return {x:Math.round(a.x-b.x),y:Math.round(a.y-b.y)};
+  })).toEqual({x:Math.round(expected.x),y:Math.round(expected.y)});
+  await expect.poll(()=>sticky.evaluate(el=>{
+    const b=el.getBoundingClientRect();
+    const hit=document.elementFromPoint(b.x+4,b.y+4);
+    return !!hit&&el.contains(hit);
+  })).toBe(true);
+  await scrollRoot.screenshot({path:testInfo.outputPath('sticky-scrolled-browser.png')});
   expect((await mcp.call('get_document')).structuredContent.revision).toBe(g.revision);
 });

@@ -246,14 +246,29 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   }
   const selectTrigger=owner(g.controls.select).locator('[data-control-role="Trigger"] > button');
   await expect(selectTrigger).toBeEnabled();
+  const selectedLabel=owner(g.controls.select).locator('[data-control-role="Value"] > .visual-surface');
+  const placeholderLabel=owner(g.controls.select).locator('[data-control-role="Placeholder"] > .visual-surface');
+  await expect(selectedLabel).toHaveText('Professional');
+  await expect(selectedLabel).toBeVisible();
+  await expect(placeholderLabel).toBeHidden();
+  await expect.poll(()=>selectedLabel.evaluate(el=>{
+    const a=el.getBoundingClientRect();
+    const b=el.closest('[data-control-role="Trigger"]').getBoundingClientRect();
+    return a.width>0&&a.height>0&&a.left>=b.left-1&&a.right<=b.right+1&&a.top>=b.top-1&&a.bottom<=b.bottom+1;
+  })).toBe(true);
   await expect.poll(()=>selectTrigger.evaluate(el=>!!el.closest('[inert]'))).toBe(false);
   await selectTrigger.click({timeout:10_000});
   const option=popup.locator('[data-control-owner="'+g.controls.select+'"][data-control-role="OptionItem"][data-control-part-key="basic"]');
   await expect(option).toBeVisible();
+  const popupSurface=popup.locator('[data-control-owner="'+g.controls.select+'"][data-control-role="Popup"] > .visual-surface');
+  await expect(popupSurface).toBeVisible();
+  await expect(popupSurface).toHaveCSS('background-color','rgb(255, 255, 255)');
   const optionButton=option.locator('> button');
   await expect.poll(()=>optionButton.evaluate(el=>!!el.closest('[inert]'))).toBe(false);
   await optionButton.click({timeout:10_000});
   await expect(selectTrigger).toHaveAttribute('aria-label','Basic');
+  await expect(selectedLabel).toHaveText('Basic');
+  await expect(selectedLabel).toBeVisible();
   await expect(popup.locator('[data-control-owner="'+g.controls.select+'"][data-control-role="OptionItem"]')).toHaveCount(0);
 
   const comboInput=owner(g.controls.comboBox).locator('[data-control-role="InputEditor"] input');

@@ -124,7 +124,8 @@ internal static class OverlaySurfaceProjection
             width = Math.Clamp(width, configuration.MinWidth, configuration.MaxWidth ?? double.MaxValue);
             height = Math.Clamp(height, configuration.MinHeight, configuration.MaxHeight ?? double.MaxValue);
             var position = OverlayPlacementEngine.Calculate(viewport, new(width, height), configuration.PlacementMode,
-                configuration.Placement, configuration.OverflowStrategy, anchor, configuration.OffsetX, configuration.OffsetY);
+                configuration.Placement, configuration.OverflowStrategy, anchor, configuration.OffsetX, configuration.OffsetY,
+                constrainToAvailable: instance.ControlPopup is not null);
             surfaces.Add(new(instance.Id, instance.ScreenId, position.Bounds, interactive, configuration.Modal,
                 position.RequestedPlacement, position.ActualPlacement, ResolveBackdrop(configuration))
             {

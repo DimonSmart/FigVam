@@ -351,4 +351,48 @@ public sealed class UniversalControlTemplateTests
         Assert.Empty(DocumentStructureValidator.Validate(copy, profile));
     }
 
+    [Theory]
+    [InlineData("Select")]
+    [InlineData("ComboBox")]
+    [InlineData("DatePicker")]
+    [InlineData("TimePicker")]
+    [InlineData("ColorPicker")]
+    public void StandardDisclosurePopupHasAnOpaqueSurfaceInBothThemes(string kind)
+    {
+        var owner = new NodeStructure(Guid.NewGuid(), kind, []);
+        var profile = new VisualNodeProfile();
+        foreach (var theme in new[] { TokenTheme.Light, TokenTheme.Dark })
+        {
+            var template = DefaultDisclosureTemplate.Create(Guid.NewGuid(), owner, profile, theme);
+            var role = kind == "DatePicker" ? "CalendarPopup" : "Popup";
+            var id = template.Definition.ControlTemplate!.Roles.Single(item => item.Value == role).Key;
+            var popup = template.Nodes.Single(node => node.Id == id);
+            Assert.Equal(255, (int)Assert.IsType<NodeColorValue>(popup.Properties["backgroundColor"]).Alpha);
+            Assert.True(Assert.IsType<NodeNumberValue>(popup.Properties["paddingTop"]).Value > 0);
+            Assert.Equal("ScrollVertical", Assert.IsType<NodeEnumValue>(popup.Properties["overflow"]).Value);
+        }
+    }
+
+    [Fact]
+    public void SelectTemplateAllocatesOneRegionForBothLabels()
+    {
+        var owner = new NodeStructure(Guid.NewGuid(), "Select", []);
+        var template = DefaultDisclosureTemplate.Create(Guid.NewGuid(), owner, new VisualNodeProfile());
+        var roles = template.Definition.ControlTemplate!.Roles;
+        NodeStructure Role(string role) => template.Nodes.Single(node => node.Id == roles.Single(item => item.Value == role).Key);
+        var value = Role("Value");
+        var placeholder = Role("Placeholder");
+        var trigger = Role("Trigger");
+        var container = Assert.Single(template.Nodes.Where(node => node.ChildIds.Contains(value.Id)));
+        Assert.Contains(placeholder.Id, container.ChildIds);
+        Assert.Contains(container.Id, trigger.ChildIds);
+        Assert.Contains(Role("Chevron").Id, trigger.ChildIds);
+        foreach (var label in new[] { value, placeholder })
+        {
+            Assert.Equal("Fill", Assert.IsType<NodeEnumValue>(label.Properties["widthMode"]).Value);
+            Assert.Equal("Center", Assert.IsType<NodeEnumValue>(label.Properties["verticalConstraint"]).Value);
+            Assert.False(Assert.IsType<NodeBooleanValue>(label.Properties["wrap"]).Value);
+        }
+    }
+
 }

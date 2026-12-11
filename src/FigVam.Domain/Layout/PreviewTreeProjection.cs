@@ -961,7 +961,7 @@ public static class PreviewTreeProjection
                     var seed = DefaultNumericTemplate.StableId(source.Id, "implicit-disclosure");
                     while (model.Definitions.Any(d => d.Id == seed))
                         seed = DefaultNumericTemplate.StableId(seed, "implicit-disclosure");
-                    var standard = DefaultDisclosureTemplate.Create(seed, effective, profile);
+                    var standard = DefaultDisclosureTemplate.Create(seed, effective, profile, theme);
                     configuration = standard.Configuration;
                     definitions[standard.Definition.Id] = standard.Definition;
                     templateModel = model with
@@ -1045,7 +1045,7 @@ public static class PreviewTreeProjection
                         {
                             Properties = visualProperties,
                             DisclosureVisualPart = new(id, source.Kind, part.Role, PartId(part.Role)),
-                            DisclosureOwner = part.Role == (source.Kind == "DatePicker" ? "CalendarPopup" : "Popup")
+                            DisclosureOwner = part.Role == (source.Kind == "DatePicker" ? "CalendarPopup" : "Popup") || part.Role == "PreviewSwatch"
                                 ? occurrence : visualNode.DisclosureOwner
                         };
                     }
@@ -1056,6 +1056,7 @@ public static class PreviewTreeProjection
                     result[popupId] = popup with
                     {
                         Properties = popup.Properties.SetItem("visible", new NodeBooleanValue(false))
+                            .SetItem("positionMode", new NodeEnumValue("Absolute"))
                             .SetItem("width", new NodeNumberValue(0)).SetItem("height", new NodeNumberValue(0))
                             .SetItem("widthMode", new NodeEnumValue("Fixed")).SetItem("heightMode", new NodeEnumValue("Fixed"))
                     };
