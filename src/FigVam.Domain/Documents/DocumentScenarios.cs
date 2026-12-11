@@ -134,6 +134,10 @@ public static class DocumentScenarioValidator
                         break;
                     case SelectDataset { DatasetId: Guid id }:
                         if (!document.Datasets.Any(d => d.Id == id)) Error(id, "Dataset must exist."); break;
+                    case CollectionAction collection:
+                        if (!nodes.TryGetValue(collection.RepeaterId, out var collectionNode) || collectionNode.Repeater?.ItemKey is null)
+                            Error(collection.RepeaterId, "Collection action requires an existing keyed repeater.");
+                        break;
                     case CloseOverlay or ResetPreview or SetVariable or ResetVariable: break;
                     case ShowVariant or SelectDataset: break;
                     default: Error(null, "Unknown action."); break;

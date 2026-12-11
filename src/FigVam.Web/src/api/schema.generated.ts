@@ -14722,7 +14722,9 @@ export interface components {
             nodeId: string;
             property: string;
         };
+        CollectionActionOperation: number;
         CollectionSelectionMode: number;
+        CollectionSelectionScope: number;
         CollectionSort: {
             binding: components["schemas"]["DataBinding"];
             descending?: boolean;
@@ -16511,10 +16513,21 @@ export interface components {
         PresenceUpdateResponse: {
             code: string;
         };
-        PreviewAction: components["schemas"]["PreviewActionNavigate"] | components["schemas"]["PreviewActionShowVariant"] | components["schemas"]["PreviewActionSetDemoValue"] | components["schemas"]["PreviewActionSelectDataset"] | components["schemas"]["PreviewActionOpenOverlay"] | components["schemas"]["PreviewActionCloseOverlay"] | components["schemas"]["PreviewActionResetPreview"] | components["schemas"]["PreviewActionSetVariable"] | components["schemas"]["PreviewActionResetVariable"] | components["schemas"]["PreviewActionConditionalAction"];
+        PreviewAction: components["schemas"]["PreviewActionNavigate"] | components["schemas"]["PreviewActionShowVariant"] | components["schemas"]["PreviewActionSetDemoValue"] | components["schemas"]["PreviewActionSelectDataset"] | components["schemas"]["PreviewActionOpenOverlay"] | components["schemas"]["PreviewActionCloseOverlay"] | components["schemas"]["PreviewActionResetPreview"] | components["schemas"]["PreviewActionSetVariable"] | components["schemas"]["PreviewActionResetVariable"] | components["schemas"]["PreviewActionConditionalAction"] | components["schemas"]["PreviewActionCollectionAction"];
         PreviewActionCloseOverlay: {
             /** @enum {string} */
             type?: "closeOverlay";
+        };
+        PreviewActionCollectionAction: {
+            expression?: null | components["schemas"]["BehaviorExpression"];
+            operation: components["schemas"]["CollectionActionOperation"];
+            /** Format: uuid */
+            repeaterId: string;
+            scope?: null | components["schemas"]["CollectionSelectionScope"];
+            sort?: null | components["schemas"]["CollectionSort"][];
+            /** @enum {string} */
+            type?: "collectionAction";
+            view?: null | components["schemas"]["CollectionView"];
         };
         PreviewActionConditionalAction: {
             condition: components["schemas"]["BehaviorExpression"];

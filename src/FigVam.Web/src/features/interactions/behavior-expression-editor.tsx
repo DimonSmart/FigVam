@@ -127,6 +127,15 @@ export function BehaviorActionEditor({action,onChange,catalog,sourceScreenId,eve
     <Button type="button" disabled={actions.length>=32} onClick={()=>set([...actions,emptyAction('')])}>+ {label}</Button>
   </div>;
   switch(action.type){
+    case 'collectionAction':return <>
+      {choice(catalog?.nodes??[],action.repeaterId??'',repeaterId=>onChange({...action,repeaterId}),'Target repeater')}
+      <label>Operation <select value={action.operation??1} onChange={e=>{const operation=Number(e.target.value);onChange({type:'collectionAction',repeaterId:action.repeaterId,operation,...(operation===0?{view:{}}:operation===3?{sort:[]}:operation===10?{scope:0}:[2,4,7].includes(operation)?{expression:literal(operation===2?1:2)}:{})});}}>{['Set view','Reset view','Set search','Set sort','Set page','Next page','Previous page','Set page size','Select item','Toggle item','Select all','Clear selection'].map((name,i)=><option key={i} value={i}>{name}</option>)}</select></label>
+      {[2,4,7].includes(action.operation??-1)&&<ExpressionEditor catalog={catalog} eventNode={eventNode} expected={action.operation===2?1:2} value={action.expression??literal(action.operation===2?1:2)} onChange={expression=>onChange({...action,expression})}/>}
+      {[8,9].includes(action.operation??-1)&&<><label>Use current item <input type="checkbox" checked={!action.expression} onChange={e=>onChange({...action,expression:e.target.checked?undefined:literal(1)})}/></label>{action.expression&&<ExpressionEditor catalog={catalog} eventNode={eventNode} expected={1} value={action.expression} onChange={expression=>onChange({...action,expression})}/>}</>}
+      {[10,11].includes(action.operation??-1)&&<label>Scope <select value={action.scope??2} onChange={e=>onChange({...action,scope:Number(e.target.value)})}>{['Visible page','Filtered','All'].map((name,i)=><option key={i} value={i}>{name}</option>)}</select></label>}
+      {action.operation===0&&<small>Full view configuration is authored through the collection API.</small>}
+      {action.operation===3&&<small>Sort fields are authored through the collection API; an empty list clears sorting.</small>}
+    </>;
     case 'setVariable':case 'resetVariable':return <>
       {choice((catalog?.variables??[]).map(v=>({id:v.id,label:v.name+' · '+valueTypes[v.type]})),action.variableId??'',id=>onChange({...action,variableId:id,...(action.type==='setVariable'?{expression:literal(catalog?.variables?.find(v=>v.id===id)?.type??0)}:{})}),'Target variable')}
       {action.type==='setVariable'&&<ExpressionEditor catalog={catalog} eventNode={eventNode} expected={variable?.type??0} value={action.expression??literal(variable?.type??0)} onChange={expression=>onChange({...action,expression})}/>}

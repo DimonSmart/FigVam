@@ -79,7 +79,7 @@ function InteractionRows({actions,rows,catalog,sourceScreenId,eventNode,replaceA
               <ChoiceOptions items={options} value={value}/>
             </select></label>
           </>}
-          {['setVariable','resetVariable','if'].includes(action.type)&&<BehaviorActionEditor action={action} onChange={next=>replaceAction(index,next)} catalog={catalog} sourceScreenId={sourceScreenId} eventNode={eventNode}/>}
+          {['setVariable','resetVariable','if','collectionAction'].includes(action.type)&&<BehaviorActionEditor action={action} onChange={next=>replaceAction(index,next)} catalog={catalog} sourceScreenId={sourceScreenId} eventNode={eventNode}/>}
           {action.type==='openOverlay'&&<OverlayConfigurationEditor value={action.configuration} onChange={next=>set('configuration',next)} anchors={catalog?.nodes.filter(n=>n.screenId===sourceScreenId)??[]} colorTokens={catalog?.colorTokens??[]} />}
           {action.type==='setDemoValue'&&<>
             <label className="ui-checkbox-row"><span>Значение null</span><Checkbox aria-label="Значение null" checked={action.value===null}
@@ -273,7 +273,7 @@ export function createInteractionEditor({ model, element, request, current, cata
         else if (action.type==='openOverlay' && action.configuration?.useEventPoint && d.scenario.event!==6) error='Координаты события доступны только для ContextMenu.';
         else if (action.type==='openOverlay' && action.configuration?.backdropTokenId && !objects.colorTokens?.some(t=>t.id===action.configuration?.backdropTokenId)) error='Цветовой токен недоступен.';
         else if (pickerLabel(action.type) && !options.some(o => o.id === parameter(action))) error = 'Цель недоступна в текущем контексте.';
-        else if(['setVariable','resetVariable','if'].includes(action.type)) {
+        else if(['setVariable','resetVariable','if','collectionAction'].includes(action.type)) {
           if(action.variableId&&!objects.variables?.some(v=>v.id===action.variableId))error='Variable unavailable.';
           // The server validates nested expressions and branches at command commit.
         }
@@ -290,7 +290,7 @@ export function createInteractionEditor({ model, element, request, current, cata
       }
       if (!live()) return;
       let behaviorError='';
-      if(valid&&d.scenario.actions.some(a=>['setVariable','resetVariable','if'].includes(a.type))){
+      if(valid&&d.scenario.actions.some(a=>['setVariable','resetVariable','if','collectionAction'].includes(a.type))){
         const key=JSON.stringify(d.scenario);
         if(d.behaviorValidation?.key===key)behaviorError=d.behaviorValidation.error;
         else{

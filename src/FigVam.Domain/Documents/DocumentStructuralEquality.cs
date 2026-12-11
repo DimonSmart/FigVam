@@ -57,6 +57,9 @@ public static class DocumentStructuralEquality
             (PreviewScenario a, PreviewScenario b) =>
                 a.Id == b.Id && a.ScreenId == b.ScreenId && a.NodeId == b.NodeId && a.Event == b.Event && Seq(a.Actions, b.Actions),
             (SetVariable a, SetVariable b) => a.VariableId == b.VariableId && Equal(a.Expression, b.Expression),
+            (CollectionAction a, CollectionAction b) => a.RepeaterId == b.RepeaterId && a.Operation == b.Operation && a.Scope == b.Scope && Equal(a.Expression, b.Expression) && Equal(a.View, b.View) && (a.Sort is null || b.Sort is null ? a.Sort is null && b.Sort is null : Seq(a.Sort, b.Sort)),
+            (CollectionView a, CollectionView b) => Equal(a.Filter, b.Filter) && a.SearchText == b.SearchText && Seq(a.SearchFields, b.SearchFields) && Seq(a.Sort, b.Sort) && Equal(a.GroupBy, b.GroupBy) && a.PageIndex == b.PageIndex && a.PageSize == b.PageSize && a.Selection == b.Selection,
+            (CollectionSort a, CollectionSort b) => a.Descending == b.Descending && Equal(a.Binding, b.Binding),
             (ConditionalAction a, ConditionalAction b) => Equal(a.Condition, b.Condition) && Seq(a.ThenActions, b.ThenActions) && Seq(a.ElseActions, b.ElseActions),
             (BehaviorDatasetReference a, BehaviorDatasetReference b) => a.DatasetId == b.DatasetId && Equal(a.Binding, b.Binding),
             (BehaviorUnary a, BehaviorUnary b) => a.Operation == b.Operation && Equal(a.Operand, b.Operand),

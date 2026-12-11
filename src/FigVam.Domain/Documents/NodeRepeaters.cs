@@ -32,7 +32,7 @@ public sealed record RepeaterCollectionInfo(Guid SourceNodeId, bool Keyed, Colle
     public static RepeaterCollectionInfo From(Guid source, NodeRepeater config, NodeRepeaterResult evaluation) =>
         new(source, config.ItemKey is not null, config.View?.Selection ?? CollectionSelectionMode.None,
             evaluation.SourceCount, evaluation.FilteredCount, evaluation.ItemContexts.Count,
-            config.View?.PageIndex ?? 0, config.View?.PageSize, evaluation.Diagnostic)
+            evaluation.EffectivePageIndex, config.View?.PageSize, evaluation.Diagnostic)
         {
             SourceKeys = evaluation.SourceKeys, FilteredKeys = evaluation.FilteredKeys,
             VisibleKeys = evaluation.ItemContexts.Select(item => item.Key).ToArray()
@@ -51,6 +51,8 @@ public sealed record NodeRepeaterResult(Guid? EmptyViewNodeId, IReadOnlyList<IRe
     public IReadOnlyList<string> FilteredKeys { get; init; } = [];
     public int SourceCount { get; init; }
     public int FilteredCount { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int EffectivePageIndex { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<RepeaterItemContext> ItemContexts { get; init; } = [];
     public IReadOnlyList<ExpandedRepeaterNode> TemplateNodes { get; init; } = [];
@@ -211,6 +213,7 @@ public static class NodeRepeaterEvaluator
             FilteredKeys = view.FilteredKeys,
             SourceCount = count,
             FilteredCount = view.FilteredCount,
+            EffectivePageIndex = view.PageIndex,
             TemplateNodes = view.Items.Count == 0 ? [] : template,
             EmptyViewNodes = view.Items.Count == 0 ? empty : []
         };

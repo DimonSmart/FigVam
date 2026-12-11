@@ -26,10 +26,13 @@ public sealed record CollectionView
 internal sealed record CollectionViewResult(IReadOnlyList<RepeaterItemContext> Items, int FilteredCount, long Work, DataDiagnostic? Diagnostic = null)
 {
     public IReadOnlyList<string> FilteredKeys { get; init; } = [];
+    public int PageIndex { get; init; }
 }
 
 internal static class CollectionViewEvaluator
 {
+    internal static int ClampPageIndex(int index, int? size, int count) => size is int pageSize && pageSize > 0 && count > 0 ? Math.Clamp(index, 0, (count - 1) / pageSize) : 0;
+
     private const int MaxFields = 8;
     private const int MaxSearchLength = 256;
 
@@ -129,9 +132,10 @@ internal static class CollectionViewEvaluator
             var count = rows.Count;
             var ordered = rows.Select((row, index) => row.Item with
             { Index = index, Count = count, GroupKey = row.Group is null ? null : GroupKey(row.Group) });
+            var pageIndex = ClampPageIndex(view.PageIndex, view.PageSize, count);
             if (view.PageSize is int size)
-                ordered = ordered.Skip((int)Math.Min(int.MaxValue, (long)view.PageIndex * size)).Take(size);
-            return new(ordered.ToArray(), count, work) { FilteredKeys = rows.Select(row => row.Item.Key).ToArray() };
+                ordered = ordered.Skip(pageIndex * size).Take(size);
+            return new(ordered.ToArray(), count, work) { PageIndex = pageIndex, FilteredKeys = rows.Select(row => row.Item.Key).ToArray() };
         }
         catch (BehaviorEvaluationException error)
         {

@@ -24,6 +24,7 @@ public sealed record PreviewScenario(
 [System.Text.Json.Serialization.JsonDerivedType(typeof(SetVariable), "setVariable")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(ResetVariable), "resetVariable")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(ConditionalAction), "if")]
+[System.Text.Json.Serialization.JsonDerivedType(typeof(CollectionAction), "collectionAction")]
 public abstract record PreviewAction;
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record Navigate([property: System.Text.Json.Serialization.JsonRequired] Guid ScreenId) : PreviewAction;
@@ -165,6 +166,8 @@ public sealed record PreviewDefinition(IReadOnlyList<PreviewScreen> Screens, IRe
     public IReadOnlyDictionary<Guid, RepeaterItemContext> ItemContexts { get; init; } = new Dictionary<Guid, RepeaterItemContext>();
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<PreviewControlAddress, RepeaterCollectionInfo> CollectionContexts { get; init; } = new Dictionary<PreviewControlAddress, RepeaterCollectionInfo>();
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, CollectionView?> AuthoredCollectionViews { get; init; } = new Dictionary<Guid, CollectionView?>();
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, RepeaterItemContext>> SurfaceItemContexts { get; init; } = new Dictionary<Guid, IReadOnlyDictionary<Guid, RepeaterItemContext>>();
     [System.Text.Json.Serialization.JsonIgnore]
@@ -320,6 +323,12 @@ public static class PreviewValidator
                         if (variables.TryGetValue(reset.VariableId, out var resetVariable))
                             try { _ = resetVariable.TypeForContext(hasItem); }
                             catch (BehaviorEvaluationException error) { errors.Add(new(error.Code, scenario.Id, null, error.Message)); }
+                        break;
+                    case CollectionAction collection:
+                        if (!definition.AuthoredCollectionViews.ContainsKey(collection.RepeaterId))
+                            errors.Add(new("INVALID_COLLECTION_ACTION", scenario.Id, null, "Collection target does not exist or is not keyed."));
+                        try { collection.Validate(context, definition.Variables); }
+                        catch (BehaviorEvaluationException error) { errors.Add(new(error.Code, scenario.Id, null, error.Message)); }
                         break;
                     case ConditionalAction conditional: CheckExpression(conditional.Condition, PrototypeValueType.Boolean); break;
                     case ShowVariant or SelectDataset or CloseOverlay or ResetPreview: break;
@@ -533,13 +542,17 @@ public sealed class PreviewSession
     public CollectionView? ResolveCollectionView(Guid surfaceId, Guid repeaterId, CollectionView? authored) =>
         current.CollectionViews.GetValueOrDefault(new(surfaceId, repeaterId)) ?? authored;
     public PreviewSession WithCollectionView(Guid repeaterId, CollectionView? view)
+        => Commit(SetCollectionView(current, Address(current, repeaterId), view));
+
+    private Snapshot SetCollectionView(Snapshot state, PreviewControlAddress address, CollectionView? view)
     {
-        var address = Address(current, repeaterId);
-        var views = new Dictionary<PreviewControlAddress, CollectionView>(current.CollectionViews);
+        if (CollectionViewEvaluator.Validate(view, definition.Variables) is { } error)
+            throw new BehaviorEvaluationException(error.Code, error.Message);
+        var views = new Dictionary<PreviewControlAddress, CollectionView>(state.CollectionViews);
         if (view is null) views.Remove(address);
-        else views[address] = view;
+        else views[address] = CollectionAction.FreezeView(view);
         if (views.Count > 64) throw new InvalidOperationException("Collection view state limit exceeded.");
-        return Commit(current with { CollectionViews = views });
+        return state with { CollectionViews = views };
     }
     private IReadOnlyDictionary<Guid, RepeaterItemContext> SurfaceItems(Guid surfaceId) =>
         definition.SurfaceItemContexts.GetValueOrDefault(surfaceId) ?? definition.ItemContexts;
@@ -562,24 +575,103 @@ public sealed class PreviewSession
         current.CollectionSelections.GetValueOrDefault(new(surfaceId, repeaterId)) ?? new HashSet<string>();
     public PreviewSession WithCollectionSelection(Guid repeaterId, CollectionSelectionMode mode, string? key, bool all = false)
     {
-        if (mode == CollectionSelectionMode.None || all && mode != CollectionSelectionMode.Multiple)
-            throw new InvalidOperationException("The collection selection mode does not support this operation.");
         var address = Address(current, repeaterId);
-        var visible = CollectionOccurrences(address.SurfaceId, repeaterId).Select(i => i.ItemKey).ToHashSet(StringComparer.Ordinal);
-        if (key is not null && !visible.Contains(key)) throw new InvalidOperationException("Record key is not visible in the current collection page.");
-        var selected = new HashSet<string>(SelectedCollectionKeys(address.SurfaceId, repeaterId), StringComparer.Ordinal);
-        if (all) selected.UnionWith(CollectionInfo(address.SurfaceId, repeaterId)?.FilteredKeys ?? visible.ToArray());
-        else if (key is null) selected.Clear();
-        else if (!selected.Remove(key))
+        var info = CollectionInfo(address.SurfaceId, repeaterId)
+            ?? throw new InvalidOperationException("Collection is not available.");
+        return Commit(ChangeCollectionSelection(current, address, info, mode,
+            all ? CollectionActionOperation.SelectAll : key is null ? CollectionActionOperation.ClearSelection : CollectionActionOperation.ToggleItem,
+            key, all ? CollectionSelectionScope.Filtered : CollectionSelectionScope.All));
+    }
+
+    private static IReadOnlyList<string> ScopeKeys(RepeaterCollectionInfo info, CollectionSelectionScope scope) => scope switch
+    {
+        CollectionSelectionScope.VisiblePage => info.VisibleKeys,
+        CollectionSelectionScope.Filtered => info.FilteredKeys,
+        CollectionSelectionScope.All => info.SourceKeys,
+        _ => throw CollectionAction.Invalid()
+    };
+
+    private static Snapshot ChangeCollectionSelection(Snapshot state, PreviewControlAddress address, RepeaterCollectionInfo info,
+        CollectionSelectionMode mode, CollectionActionOperation operation, string? key, CollectionSelectionScope scope)
+    {
+        if (mode == CollectionSelectionMode.None || operation == CollectionActionOperation.SelectAll && mode != CollectionSelectionMode.Multiple)
+            throw new BehaviorEvaluationException("INVALID_COLLECTION_SELECTION", "The collection selection mode does not support this operation.");
+        if (key is not null && !info.VisibleKeys.Contains(key, StringComparer.Ordinal))
+            throw new BehaviorEvaluationException("INVALID_COLLECTION_SELECTION", "Record key is not visible in the current collection page.");
+        var selected = new HashSet<string>(state.CollectionSelections.GetValueOrDefault(address) ?? new HashSet<string>(), StringComparer.Ordinal);
+        switch (operation)
         {
-            if (mode == CollectionSelectionMode.Single) selected.Clear();
-            selected.Add(key);
+            case CollectionActionOperation.SelectAll: selected.UnionWith(ScopeKeys(info, scope)); break;
+            case CollectionActionOperation.ClearSelection: selected.ExceptWith(ScopeKeys(info, scope)); break;
+            case CollectionActionOperation.ToggleItem when key is not null && selected.Remove(key): break;
+            case CollectionActionOperation.SelectItem or CollectionActionOperation.ToggleItem when key is not null:
+                if (mode == CollectionSelectionMode.Single) selected.Clear();
+                selected.Add(key);
+                break;
+            default: throw CollectionAction.Invalid();
         }
-        var selections = new Dictionary<PreviewControlAddress, IReadOnlySet<string>>(current.CollectionSelections);
+        var selections = new Dictionary<PreviewControlAddress, IReadOnlySet<string>>(state.CollectionSelections);
         if (selected.Count == 0) selections.Remove(address); else selections[address] = selected;
         if (selections.Count > 64 || selections.Sum(p => p.Value.Count) > DataBindingEvaluator.MaxRepeaterItems)
             throw new InvalidOperationException("Collection selection state limit exceeded.");
-        return Commit(current with { CollectionSelections = selections });
+        return state with { CollectionSelections = selections };
+    }
+
+    private (PreviewControlAddress Address, RepeaterCollectionInfo Info) CollectionTarget(Snapshot state, Guid repeaterId, Guid? owner, Guid? origin)
+    {
+        var surface = owner ?? runtimeSurfaceId ?? Guid.Empty;
+        var id = repeaterId;
+        if (origin is Guid node)
+        {
+            for (var item = SurfaceItems(surface).GetValueOrDefault(node); item is not null; item = item.Parent)
+                if (item.RepeaterId == repeaterId || SourceNodeId(item.RepeaterId) == repeaterId)
+                { id = item.RepeaterId; break; }
+            if (id == repeaterId && definition.ControlReferenceScopes.TryGetValue(node, out var references))
+                id = references.GetValueOrDefault(repeaterId, repeaterId);
+        }
+        var address = Address(state, id, surface);
+        var info = definition.CollectionContexts.GetValueOrDefault(address) ??
+            (!definition.SurfaceMembers.ContainsKey(surface) ? definition.CollectionContexts.GetValueOrDefault(new(Guid.Empty, id)) : null);
+        if (info is null || !info.Keyed || info.Diagnostic is not null)
+            throw new BehaviorEvaluationException("INVALID_COLLECTION_ACTION", "Target must be a live keyed collection occurrence.");
+        return (address, info);
+    }
+
+    private Snapshot ApplyCollectionAction(Snapshot state, CollectionAction action, Guid origin, Guid? owner, PrototypeValue? eventValue)
+    {
+        var (address, info) = CollectionTarget(state, action.RepeaterId, owner, origin);
+        var view = state.CollectionViews.GetValueOrDefault(address) ?? definition.AuthoredCollectionViews.GetValueOrDefault(info.SourceNodeId) ?? new CollectionView();
+        var value = action.Expression is null ? null : Evaluate(state, action.Expression, owner, eventValue, origin);
+        int Integer(int min, int max)
+        {
+            var number = value?.RequireNumber() ?? throw CollectionAction.Invalid();
+            if (number < min || number > max || number != Math.Truncate(number)) throw CollectionAction.Invalid();
+            return (int)number;
+        }
+        int Clamp(int page) => CollectionViewEvaluator.ClampPageIndex(page, view.PageSize, info.FilteredCount);
+        string ItemKey()
+        {
+            if (value is not null) return value.RequireString();
+            for (var item = SurfaceItems(address.SurfaceId).GetValueOrDefault(origin); item is not null; item = item.Parent)
+                if (item.RepeaterId == address.NodeId) return item.Key;
+            throw CollectionAction.Invalid();
+        }
+        return action.Operation switch
+        {
+            CollectionActionOperation.SetView => SetCollectionView(state, address, action.View ?? throw CollectionAction.Invalid()),
+            CollectionActionOperation.ResetView => SetCollectionView(state, address, null),
+            CollectionActionOperation.SetSearch => SetCollectionView(state, address, view with { SearchText = value?.RequireString() ?? throw CollectionAction.Invalid(), PageIndex = 0 }),
+            CollectionActionOperation.SetSort => SetCollectionView(state, address, view with { Sort = action.Sort ?? throw CollectionAction.Invalid(), PageIndex = 0 }),
+            CollectionActionOperation.SetPage => SetCollectionView(state, address, view with { PageIndex = Clamp(Integer(0, int.MaxValue)) }),
+            CollectionActionOperation.NextPage => SetCollectionView(state, address, view with { PageIndex = Clamp(Clamp(view.PageIndex) + 1) }),
+            CollectionActionOperation.PreviousPage => SetCollectionView(state, address, view with { PageIndex = Clamp(Math.Max(0, Clamp(view.PageIndex) - 1)) }),
+            CollectionActionOperation.SetPageSize => SetCollectionView(state, address, view with { PageSize = Integer(1, DataBindingEvaluator.MaxRepeaterItems), PageIndex = 0 }),
+            CollectionActionOperation.SelectItem or CollectionActionOperation.ToggleItem =>
+                ChangeCollectionSelection(state, address, info, view.Selection, action.Operation, ItemKey(), CollectionSelectionScope.VisiblePage),
+            CollectionActionOperation.SelectAll or CollectionActionOperation.ClearSelection =>
+                ChangeCollectionSelection(state, address, info, view.Selection, action.Operation, null, action.Scope ?? CollectionSelectionScope.All),
+            _ => throw CollectionAction.Invalid()
+        };
     }
 
     public IReadOnlyList<PreviewCollectionOccurrence> CollectionOccurrences(Guid surfaceId, Guid repeaterId, string? itemKey = null)
@@ -955,6 +1047,7 @@ public sealed class PreviewSession
             DatasetFixtures = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, string>(new Dictionary<Guid, string>(definition.DatasetFixtures)),
             ItemContexts = new Dictionary<Guid, RepeaterItemContext>(definition.ItemContexts),
             CollectionContexts = new Dictionary<PreviewControlAddress, RepeaterCollectionInfo>(definition.CollectionContexts),
+            AuthoredCollectionViews = new Dictionary<Guid, CollectionView?>(definition.AuthoredCollectionViews),
             ItemSourceNodeIds = definition.ItemSourceNodeIds.ToHashSet(),
             BoundValues = definition.BoundValues.ToDictionary(p => p.Key, p => PrototypeBehavior.FreezeExpression(p.Value)),
             ControlReferenceScopes = definition.ControlReferenceScopes.ToDictionary(p => p.Key, p => (IReadOnlyDictionary<Guid, Guid>)new Dictionary<Guid, Guid>(p.Value)),
@@ -1243,6 +1336,7 @@ public sealed class PreviewSession
                 {
                     SetVariable set => AssignVariable(state, set.VariableId, Evaluate(state, set.Expression, ownerId, eventValue, triggerNodeId), ownerId, triggerNodeId),
                     ResetVariable reset => AssignVariable(state, reset.VariableId, Variable(reset.VariableId).InitialValue, ownerId, triggerNodeId),
+                    CollectionAction collection => ApplyCollectionAction(state, collection, triggerNodeId, ownerId, eventValue),
                     _ => Apply(state, action, triggerNodeId, ownerId, pointX, pointY)
                 };
             }

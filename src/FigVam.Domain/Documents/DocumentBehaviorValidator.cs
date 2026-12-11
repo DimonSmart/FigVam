@@ -93,7 +93,7 @@ public static class DocumentBehaviorValidator
             return [new("BEHAVIOR_BINDING_LIMIT", document.Id, null, "Too many prototype property bindings.")];
 
         var hasBehavior = document.PrototypeVariables.Count > 0 || document.Nodes.Any(n => n.PrototypeBindings.Count > 0) ||
-            document.Scenarios.Any(s => s.Actions.Any(a => a is SetVariable or ResetVariable or ConditionalAction));
+            document.Scenarios.Any(s => s.Actions.Any(a => a is SetVariable or ResetVariable or ConditionalAction or CollectionAction));
         if (!hasBehavior) return errors;
 
         var nodes = document.Nodes.ToDictionary(n => n.Id);
@@ -159,6 +159,7 @@ public static class DocumentBehaviorValidator
                             PrototypeBehavior.RequireType(BehaviorExpressions.Infer(set.Expression, context), context.Variable(set.VariableId));
                             break;
                         case ResetVariable reset: _ = context.Variable(reset.VariableId); break;
+                        case CollectionAction collection: collection.Validate(context, document.PrototypeVariables); break;
                         case ConditionalAction conditional:
                             PrototypeBehavior.RequireType(BehaviorExpressions.Infer(conditional.Condition, context), PrototypeValueType.Boolean);
                             break;
