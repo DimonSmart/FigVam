@@ -260,7 +260,8 @@ public sealed class PreviewRuntimeProjection
         };
         var viewport = session.Selection.Viewport;
         var layout = DocumentScreenLayout.Calculate(document, projectedScreen, profile,
-            new ScreenDimensions(viewport.Width, viewport.Height), session.Selection.Theme, projectControls: false);
+            new ScreenDimensions(viewport.Width, viewport.Height), session.Selection.Theme, projectControls: false,
+            collapseBehaviorHidden: session.HasBehaviorBindings);
         var box = layout.Boxes.FirstOrDefault(b => b.ObjectId == id);
         if (box?.SplitActualRatio is null)
             throw new PreviewInteractionException("INVALID_SPLIT_RATIO", "The active split has no valid layout.");

@@ -312,7 +312,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             }
             if (renderNodes is not null) renderNodes = document.Nodes.ToDictionary(n => n.Id);
         }
-        var layout = DocumentScreenLayout.Calculate(document, query.ScreenId, profile, query.Viewport, query.Theme, projectControls: needsControlProjection);
+        var layout = DocumentScreenLayout.Calculate(document, query.ScreenId, profile, query.Viewport, query.Theme, projectControls: needsControlProjection,
+            collapseBehaviorHidden: query.PreviewSession?.HasBehaviorBindings == true);
         if (layout.Diagnostics is [{ Code: "SCREEN_NOT_FOUND" }]) return new("SCREEN_NOT_FOUND");
         var rows = layout.Boxes.Select(box =>
         {
