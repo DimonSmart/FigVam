@@ -85,6 +85,12 @@ public sealed class PreviewInteractionBenchmark(ITestOutputHelper output)
         const string mode = "incremental";
         var limit = many ? 1000 : 10000;
 #endif
+        if (int.TryParse(Environment.GetEnvironmentVariable("FIGVAM_PREVIEW_BENCHMARK_LIMIT"), out var requestedLimit))
+        {
+            Assert.InRange(requestedLimit, 128, limit);
+            limit = requestedLimit;
+        }
+        checkpoints = checkpoints.Append(limit).Distinct().Order().ToArray();
         // Warm both execution paths with identical work before measuring.
         Assert.Equal("OK", (await factory.ReplayAsync(document.Id, 7, selection, [new(button, PreviewEvent.Click)], actor)).Code);
         var readsBefore = reader.Reads;

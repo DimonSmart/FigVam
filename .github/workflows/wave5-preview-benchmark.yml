@@ -1,0 +1,99 @@
+name: Wave 5 preview benchmark
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+    paths:
+      - '.github/workflows/wave5-preview-benchmark.yml'
+      - 'tests/FigVam.Server.Tests/Wave5BehaviorBenchmark.cs'
+      - 'tests/FigVam.Server.Tests/PreviewInteractionBenchmark.cs'
+      - 'src/FigVam.Domain/Preview/**'
+      - 'src/FigVam.Application/Documents/ControlInteractionEngine.cs'
+      - 'src/FigVam.Application/Documents/PreviewRuntimeProjection.cs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wave5-preview-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Configure npm 11
+        run: npm install --global npm@11
+      - name: Compare legacy preview workloads and measure behavior under load
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $baseline = 'fe6ff4c1a9cc1e74027b2516d17f290868b6c0e0'
+          $candidate = (git rev-parse HEAD).Trim()
+          $root = (Get-Location).Path
+          $old = Join-Path $env:RUNNER_TEMP 'wave5-baseline'
+          $results = Join-Path $root 'wave5-benchmark-results'
+          New-Item -ItemType Directory -Force $results | Out-Null
+          git worktree add --detach $old $baseline
+          $test = 'tests/FigVam.Server.Tests/PreviewInteractionBenchmark.cs'
+          $project = 'tests/FigVam.Server.Tests/FigVam.Server.Tests.csproj'
+          Copy-Item (Join-Path $root $test) (Join-Path $old $test) -Force
+          $env:FIGVAM_PREVIEW_BENCHMARK = '1'
+          $env:FIGVAM_PREVIEW_BENCHMARK_LIMIT = '250'
+          foreach ($case in @(@{Name='baseline';Root=$old},@{Name='candidate';Root=$root})) {
+            Push-Location $case.Root
+            try {
+              dotnet restore FigVam.sln --locked-mode
+              dotnet build $project --no-restore -c Release
+              foreach ($workload in @('original','many-controls')) {
+                $env:FIGVAM_PREVIEW_BENCHMARK_MANY = if ($workload -eq 'many-controls') {'1'} else {'0'}
+                $env:FIGVAM_PREVIEW_BENCHMARK_OUTPUT = Join-Path $results ($case.Name + '-' + $workload + '.json')
+                dotnet test $project --no-build -c Release --filter FullyQualifiedName~PreviewInteractionBenchmark --logger 'console;verbosity=detailed'
+                if (!(Test-Path $env:FIGVAM_PREVIEW_BENCHMARK_OUTPUT)) { throw 'Legacy benchmark produced no JSON' }
+              }
+              if ($case.Name -eq 'candidate') {
+                $env:FIGVAM_WAVE5_BEHAVIOR_BENCHMARK = '1'
+                $env:FIGVAM_WAVE5_BEHAVIOR_OUTPUT = Join-Path $results 'behavior.json'
+                dotnet test $project --no-build -c Release --filter FullyQualifiedName~Wave5BehaviorBenchmark --logger 'console;verbosity=detailed'
+                if (!(Test-Path $env:FIGVAM_WAVE5_BEHAVIOR_OUTPUT)) { throw 'Behavior benchmark produced no JSON' }
+              }
+            } finally { Pop-Location }
+          }
+          $lines = @('# Wave 5 preview benchmark', '', "Wave 4 baseline: $baseline", "Candidate: $candidate", '', 'Windows runner; Release. Same pinned interaction workload; milliseconds.', '', '| Workload | Actions | Before p50 | After p50 | Before p95 | After p95 | p95 ratio |', '|---|---:|---:|---:|---:|---:|---:|')
+          $regressions = @()
+          foreach ($workload in @('original','many-controls')) {
+            $before = Get-Content (Join-Path $results ('baseline-' + $workload + '.json')) -Raw | ConvertFrom-Json
+            $after = Get-Content (Join-Path $results ('candidate-' + $workload + '.json')) -Raw | ConvertFrom-Json
+            foreach ($point in $after.report) {
+              $b = $before.report | Where-Object count -eq $point.count
+              $ratio = if ($b.p95Ms -gt 0) { $point.p95Ms / $b.p95Ms } else { 0 }
+              $lines += '| {0} | {1} | {2:F3} | {3:F3} | {4:F3} | {5:F3} | {6:F2} |' -f $workload,$point.count,$b.medianMs,$point.medianMs,$b.p95Ms,$point.p95Ms,$ratio
+              if ($point.count -eq 250 -and $point.p95Ms -gt ($b.p95Ms * 1.5 + 5)) {
+                $regressions += "$workload p95 exceeds baseline by 50% plus 5 ms noise allowance"
+              }
+            }
+          }
+          $behavior = Get-Content (Join-Path $results 'behavior.json') -Raw | ConvertFrom-Json
+          $lines += @('', '## 128 bindings / 1,000 interactions', '', ('p50: {0:F3} ms; p95: {1:F3} ms; first/last quarter p95: {2:F3}/{3:F3} ms; document reads: {4}.' -f $behavior.p50Ms,$behavior.p95Ms,$behavior.firstP95Ms,$behavior.lastP95Ms,$behavior.documentReadsDuringInteractions))
+          $lines | Set-Content (Join-Path $results 'comparison.md')
+          $lines | Add-Content $env:GITHUB_STEP_SUMMARY
+          if ($regressions.Count) { throw ($regressions -join '; ') }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wave5-preview-benchmark
+          path: wave5-benchmark-results/
+          retention-days: 14
