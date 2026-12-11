@@ -86,6 +86,7 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   const renderedImage=rendered.content.find(part=>part.type==='image');
   expect(renderedImage?.data).toBeTruthy();
   await fs.writeFile(testInfo.outputPath('disclosure-controls-gallery-mcp.png'),Buffer.from(renderedImage.data,'base64'));
+  await fs.writeFile(testInfo.outputPath('wave7a1-select-mcp.png'),Buffer.from(renderedImage.data,'base64'));
   const selected=await simulate([click(g.controls.select,'OptionItem','enterprise')],opened.structuredContent);
   assertCompleted(selected);
   expect(selected.structuredContent.demoValues[g.controls.select]).toBe('enterprise');
@@ -199,7 +200,7 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   const colorSid=color.structuredContent.overlayInstances[0].id;
   const colorLayout=async session=>(await mcp.call('get_screen_layout',{
     screenId:g.screenId,revision:g.revision,previewSessionId:session.sessionId,
-    previewSessionVersion:session.sessionVersion,previewSurfaceId:colorSid,limit:100
+    previewSessionVersion:session.sessionVersion,previewSurfaceId:colorSid,limit:12
   })).structuredContent;
   const colorGeometry=await colorLayout(color.structuredContent);
   const contentHost=colorGeometry.renderNodes.find(n=>n.name==='ColorContent').id;
@@ -323,6 +324,7 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   const popupSurface=popup.locator('[data-control-owner="'+g.controls.select+'"][data-control-role="Popup"] > .visual-surface');
   await expect(popupSurface).toBeVisible();
   await expect(popupSurface).toHaveCSS('background-color','rgb(255, 255, 255)');
+  await root.screenshot({path:testInfo.outputPath('wave7a1-select-browser.png')});
   const optionButton=option.locator('> button');
   await expect.poll(()=>optionButton.evaluate(el=>!!el.closest('[inert]'))).toBe(false);
   await optionButton.click({timeout:10_000});
