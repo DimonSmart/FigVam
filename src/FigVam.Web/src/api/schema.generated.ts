@@ -15086,7 +15086,7 @@ export interface components {
             component: components["schemas"]["ComponentDefinition"];
             /** Format: uuid */
             documentId: string;
-            effectiveParameters: {
+            effectiveParameters?: {
                 [key: string]: components["schemas"]["EffectiveComponentParameter"];
             };
             /** Format: int64 */

@@ -136,7 +136,7 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
   const [open,setOpen]=useState(false),[definitions,setDefinitions]=useState<Definition[]>([]),[loaded,setLoaded]=useState(false),[error,setError]=useState('');
   const [contracts,setContracts]=useState<S['ControlTemplateContract'][]>([]);
   const [slotName,setSlotName]=useState('');
-  const [resolved,setResolved]=useState<{key:string;parameters:S['ComponentResponse']['effectiveParameters']}|null>(null);
+  const [resolved,setResolved]=useState<{key:string;parameters:NonNullable<S['ComponentResponse']['effectiveParameters']>}|null>(null);
   const [resolutionError,setResolutionError]=useState<{key:string;message:string}|null>(null);
   const [name,setName]=useState(p.node.name||p.node.kind),[property,setProperty]=useState(''),[parameterName,setParameterName]=useState(''),[variantName,setVariantName]=useState(''),[variantKind,setVariantKind]=useState(4),[baseVariant,setBaseVariant]=useState(''),[variantId,setVariantId]=useState('');
   useEffect(()=>{
@@ -179,7 +179,7 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
         if(controller.signal.aborted)return;
         const response=requiredRecord(raw);
         if(response.revision!==p.revision||requiredRecord(response.component).id!==definitionId)throw new Error('Устаревшие значения параметров');
-        setResolved({key:resolutionKey,parameters:requiredRecord(response.effectiveParameters) as S['ComponentResponse']['effectiveParameters']});
+        setResolved({key:resolutionKey,parameters:requiredRecord(response.effectiveParameters) as NonNullable<S['ComponentResponse']['effectiveParameters']>});
         setResolutionError(null);
       }).catch(e=>{if(!controller.signal.aborted)setResolutionError({key:resolutionKey,message:errorMessage(e)});});
     return()=>controller.abort();
