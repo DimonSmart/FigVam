@@ -158,8 +158,8 @@ test('the inspector and Design/Preview share themed spacing without changing the
   const designDark = designThemes.getByRole('button', { name: 'Тёмная тема' });
   const designLight = designThemes.getByRole('button', { name: 'Светлая тема' });
   await expect(designLight).toHaveAttribute('aria-pressed', 'true');
-  const appTheme = page.locator('.document-menu').getByLabel('Тема приложения');
-  const appMenu = page.locator('.document-menu > summary');
+  const appTheme = page.locator('.settings-menu').getByLabel('Тема приложения');
+  const appMenu = page.locator('.settings-menu > summary');
   async function setAppTheme(theme) {
     await appMenu.click();
     await appTheme.selectOption(theme);
@@ -239,10 +239,10 @@ test('the inspector and Design/Preview share themed spacing without changing the
   await expect(designLight).toHaveAttribute('aria-pressed', 'true');
   await expect(design.locator(visual(input))).toHaveCSS('top', '39px');
   await expect(gap.locator('.token-value-resolved')).toContainText('14 px · Light');
-  await show(page, 'document');
+  await show(page, 'version');
   await page.getByLabel('Имя версии (необязательно)').fill('Spacing reference');
   const saving = page.waitForResponse(response => response.url().endsWith('/commands/save'));
-  await show(page, 'document'); await page.getByRole('button', { name: 'Создать версию', exact: true }).click();
+  await show(page, 'version'); await page.getByRole('button', { name: 'Создать версию', exact: true }).click();
   const response = await saving;
   expect(response.ok(), await response.text()).toBeTruthy();
   const { versionId } = await response.json();

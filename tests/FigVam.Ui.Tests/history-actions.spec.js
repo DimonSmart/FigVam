@@ -44,7 +44,6 @@ test('retries a lost acknowledgement with the same command ID', async ({ page, r
     if (bodies.length === 1) { await route.fetch(); await route.abort(); } else await route.continue();
   });
   await page.locator('#undo').click();
-  await show(page, 'document');
   await expect(page.locator('#history-action-retry')).toBeVisible();
   await page.locator('#history-action-retry').click();
   await expect(page.locator('#history-action-retry')).toBeHidden();
@@ -58,7 +57,7 @@ test('shortcuts avoid text fields and work on the editor', async ({ page, reques
   await expect(pages).toHaveCount(1);
   await expect(undo).toBeEnabled();
   await page.route('**/commands/undo', async route => { calls++; await route.continue(); });
-  await show(page, 'document'); await page.locator('#version-name').focus(); await page.keyboard.press('Control+z'); expect(calls).toBe(0);
+  await show(page, 'version'); await page.locator('#version-name').focus(); await page.keyboard.press('Control+z'); expect(calls).toBe(0);
   await page.locator('#content').focus();
   await page.keyboard.press('Control+z');
   await expect(pages).toHaveCount(0);
@@ -108,7 +107,7 @@ test('delayed response after logout cannot restore operation state', async ({ pa
   let release, entered; const gate = new Promise(r => release = r), held = new Promise(r => entered = r);
   await page.route('**/commands/undo', async route => { const response = await route.fetch(); entered(); await gate; await route.fulfill({ response }).catch(() => {}); });
   await page.locator('#undo').click(); await held;
-  await page.locator('#editor-signout').click(); release();
+  await show(page, 'account'); await page.locator('#editor-signout').click(); release();
   await expect(page.locator('#authentication')).toBeVisible();
   await open(page, id); await expect(page.locator('#pages > li > .page-select')).toHaveCount(0);
   await expect(page.locator('#history-action-retry')).toBeHidden();

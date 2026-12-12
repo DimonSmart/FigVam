@@ -15,7 +15,9 @@ import type { CanvasChrome } from '../../app/canvas-chrome';
 import type { PreviewChrome } from '../../app/preview-chrome';
 import type { Theme } from '../../core/tokens/token-model';
 import { TextInput, NumberInput } from '../../ui/Inputs';
+import { Menu } from '@base-ui/react/menu';
 import { inlineRenameEvents } from '../../ui/inline-rename';
+import { History, Settings, Pencil, Download, LogOut, X, ChevronDown, UserRound } from 'lucide-react';
 
 interface ShellActions {
   previewChrome:PreviewChrome;
@@ -28,7 +30,7 @@ interface ShellActions {
   document:DocumentShellModel;
   deletion:DeletionViewModel;
   renameDocument(retry?:boolean):void;
-  deleteDocument():void;
+  closeDocument():void;
   retryDeletion():void;
   createScreen():void;
   refreshPages():void;
@@ -36,8 +38,8 @@ interface ShellActions {
 export function createEditorShell(actions:ShellActions) {
   const drawingTools=createPanelStore<readonly string[]>([]);
   const signoutLabel=createPanelStore('Выйти');
-  const mode=createPanelStore(false),rightTab=createPanelStore<RightTab>('design'),menu=createEditorMenu();
-  return {...actions, drawingTools, signoutLabel, mode,rightTab,menu, showEditor:()=>mode.publish(false),
+  const mode=createPanelStore(false),rightTab=createPanelStore<RightTab>('design'),menu=createEditorMenu(),documentPanel=createPanelStore<'rename'|'history'|null>(null);
+  return {...actions, drawingTools, signoutLabel, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish(false),
     setSignoutLabel(label:string){signoutLabel.publish(label);},
     setDrawingTools(available:readonly string[]){
       const current=drawingTools.getSnapshot();
@@ -101,7 +103,12 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   const activeMenu=useSyncExternalStore(shell.menu.subscribe,shell.menu.getSnapshot);
   function menuClick(id:MenuId){return (event:React.MouseEvent)=>{event.preventDefault();shell.menu.toggle(id);};}
   const preview=useSyncExternalStore(shell.previewChrome.subscribe,shell.previewChrome.getSnapshot);
-  const deletion=useSyncExternalStore(shell.deletion.subscribe,shell.deletion.getSnapshot);
+  const documentPanel=useSyncExternalStore(shell.documentPanel.subscribe,shell.documentPanel.getSnapshot);
+  function openDocumentPanel(panel:'rename'|'history'){shell.menu.publish(null);shell.documentPanel.publish(panel);}
+  function closeDocumentPanel(){shell.documentPanel.publish(null);requestAnimationFrame(()=>document.getElementById(documentPanel==='history'?'open-version-history':'file-menu-trigger')?.focus());}
+  function cancelRename(){const current=shell.document.getSnapshot();if(!current.renameBusy&&!current.renameRetry)shell.document.patch({renameName:current.title,renameError:''});closeDocumentPanel();}
+  useEffect(()=>{const id=documentPanel==='rename'?'rename-document-name':documentPanel==='history'?'close-version-history':null;if(!id)return;const frame=requestAnimationFrame(()=>document.getElementById(id)?.focus());return()=>cancelAnimationFrame(frame);},[documentPanel]);
+  useEffect(()=>{if(documentPanel==='rename'&&!canEditDocument(state.role))shell.documentPanel.publish(null);},[documentPanel,state.role,shell]);
   const canEdit=canEditDocument(state.role);
   const availableTools=useSyncExternalStore(shell.drawingTools.subscribe,shell.drawingTools.getSnapshot);
   const signoutLabel=useSyncExternalStore(shell.signoutLabel.subscribe,shell.signoutLabel.getSnapshot);
@@ -167,8 +174,9 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
       if(clicked?.getAttribute('data-editor-menu')!==shell.menu.getSnapshot())shell.menu.publish(null);
     };
     const key=(event:KeyboardEvent)=>{
-      if(event.key!=='Escape')return;
-      const id=shell.menu.getSnapshot();if(!id)return;
+      if(event.key!=='Escape'||event.defaultPrevented||(event.target instanceof Element&&event.target.closest('[role="menu"]')))return;
+      const id=shell.menu.getSnapshot();if(id==='file')return;
+      if(!id){const panel=shell.documentPanel.getSnapshot();if(!panel)return;const current=shell.document.getSnapshot();if(panel==='rename'&&!current.renameBusy&&!current.renameRetry)shell.document.patch({renameName:current.title,renameError:''});shell.documentPanel.publish(null);document.getElementById(panel==='history'?'open-version-history':'file-menu-trigger')?.focus();event.preventDefault();return;}
       shell.menu.publish(null);document.querySelector<HTMLElement>('[data-editor-menu="'+CSS.escape(id)+'"] > summary')?.focus();event.preventDefault();
     };
     document.addEventListener('pointerdown',pointer);document.addEventListener('keydown',key);
@@ -178,7 +186,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
     <div id="editor-design" className="app-shell" hidden={preview.active}>
       <header className="document-panel app-toolbar" aria-label="Панель документа">
         <span className="editor-brand">{"FigVam"}</span>
-        <a href="/" data-navigation="">{"← Документы"}</a>
+        <a href="/" data-navigation="" title="Вернуться к списку документов">{"← Документы"}</a>
         <h1 id="document-title">{state.title}</h1>
         <span id="revision">{state.revisionLabel}</span>
         <div className="app-header-actions">
@@ -206,48 +214,54 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
             <summary className="menu-trigger" onClick={menuClick('mcp')}>{"MCP-доступ"}</summary>
             <div className="menu-body" id="mcp-access-body"><views.mcp.Component/></div>
           </details>
-          <details className="editor-menu document-menu" data-editor-menu="file" open={activeMenu==='file'}>
-            <summary className="menu-trigger" onClick={menuClick('file')}>{"Файл"}</summary>
-            <div className="menu-body">
-              <section className="editor-group">
-                <h3 className="editor-group-title">{"Документ"}</h3>
-                <form id="document-rename" hidden={!canEdit} onSubmit={event=>{event.preventDefault();shell.renameDocument(state.renameRetry);}}>
-                  <label htmlFor="rename-document-name">{"Имя документа"}</label>
-                  <TextInput id="rename-document-name" value={state.renameName} onChange={event=>shell.document.patch({renameName:event.currentTarget.value,renameError:''})} readOnly={state.renameBusy||state.renameRetry} required maxLength={256} autoComplete="off"
-                    {...inlineRenameEvents(()=>{if(!state.renameRetry)shell.renameDocument();},()=>{if(!state.renameBusy&&!state.renameRetry)shell.document.patch({renameName:state.title,renameError:''});})}/>
-                  <Button type="submit" hidden={!state.renameRetry} disabled={state.renameBusy}>{"Повторить переименование"}</Button>
-                  <p id="document-rename-status" role="status" aria-live="polite">{state.renameStatus}</p>
-                  <p id="document-rename-error" role="alert">{state.renameError}</p>
-                </form>
-                <Button id="delete-document" type="button" hidden={state.role!=='Owner'} disabled={deletion.status!=='idle'} onClick={shell.deleteDocument}>{"Удалить документ"}</Button>
-              </section>
-              <section className="editor-group">
-                <h3 className="editor-group-title">{"Экспорт"}</h3>
-                <views.documentExport.Component/>
-              </section>
-              <section className="editor-group">
-                <h3 className="editor-group-title">{"Версии"}</h3>
-                <views.history.form.Component/>
-                <section aria-labelledby="versions-title"><views.history.list.Component/></section>
-              </section>
-              <section className="editor-group">
-                <h3 className="editor-group-title">{"История команд"}</h3>
-                <views.history.feedback.Component/>
-              </section>
-              <section className="editor-group">
-                <h3 className="editor-group-title">{"Приложение"}</h3>
-                <ApplicationThemeSelect/>
-                <Button id="editor-signout-menu" type="button" className="mobile-signout" onClick={shell.signOut}>
-                  {signoutLabel}
-                </Button>
-              </section>
-            </div>
+          <IconButton id="open-version-history" className="icon-action" icon={History} label="История версий" aria-expanded={documentPanel==='history'} aria-controls="version-history-panel" onClick={()=>documentPanel==='history'?closeDocumentPanel():openDocumentPanel('history')}/>
+          <div className="editor-menu document-menu" data-editor-menu="file">
+            <Menu.Root modal={false} open={activeMenu==='file'} onOpenChange={open=>open?shell.menu.publish('file'):shell.menu.close('file')}>
+              <Menu.Trigger id="file-menu-trigger" className="file-command-trigger">Файл <ChevronDown size={12} aria-hidden="true"/></Menu.Trigger>
+              <Menu.Portal>
+                <Menu.Positioner align="end" sideOffset={6} className="file-command-positioner" data-editor-menu="file">
+                  <Menu.Popup className="file-command-menu">
+                    <Menu.Item disabled={!canEdit} onClick={()=>openDocumentPanel('rename')}><Pencil size={15} aria-hidden="true"/>Переименовать…</Menu.Item>
+                    <Menu.SubmenuRoot>
+                      <Menu.SubmenuTrigger><Download size={15} aria-hidden="true"/>Экспорт <ChevronRight className="command-chevron" size={14} aria-hidden="true"/></Menu.SubmenuTrigger>
+                      <Menu.Portal>
+                        <Menu.Positioner side="left" align="start" sideOffset={4} className="file-command-positioner" data-editor-menu="file">
+                          <Menu.Popup className="file-command-menu"><views.documentExport.Component/></Menu.Popup>
+                        </Menu.Positioner>
+                      </Menu.Portal>
+                    </Menu.SubmenuRoot>
+                    <Menu.Separator className="file-command-separator"/>
+                    <Menu.Item onClick={shell.closeDocument}><LogOut size={15} aria-hidden="true"/>Закрыть документ</Menu.Item>
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+          </div>
+          <details className="editor-menu settings-menu" data-editor-menu="settings" open={activeMenu==='settings'}>
+            <summary title="Настройки приложения" aria-label="Настройки приложения" onClick={menuClick('settings')}><Settings size={17} aria-hidden="true"/></summary>
+            <div className="menu-body"><h2>Настройки приложения</h2><ApplicationThemeSelect/></div>
           </details>
-          <Button id="editor-signout" type="button" className="subtle-action" onClick={shell.signOut}>
-            {signoutLabel}
-          </Button>
+          <details className="editor-menu account-menu" data-editor-menu="account" open={activeMenu==='account'}>
+            <summary title="Учётная запись" aria-label="Учётная запись" onClick={menuClick('account')}><UserRound size={17} aria-hidden="true"/></summary>
+            <div className="menu-body"><Button id="editor-signout" type="button" onClick={shell.signOut}>{signoutLabel}</Button></div>
+          </details>
         </div>
       </header>
+      <section id="document-rename-dialog" className="document-operation-panel rename-document-panel" role="dialog" aria-labelledby="rename-dialog-title" hidden={documentPanel!=='rename'||!canEdit}>
+        <div className="operation-panel-header"><h2 id="rename-dialog-title">Переименовать документ</h2><IconButton icon={X} label="Закрыть переименование" onClick={closeDocumentPanel}/></div>
+        <form id="document-rename" onSubmit={event=>{event.preventDefault();shell.renameDocument(state.renameRetry);}}>
+          <label htmlFor="rename-document-name">Имя документа</label>
+          <TextInput id="rename-document-name" value={state.renameName} onChange={event=>shell.document.patch({renameName:event.currentTarget.value,renameError:''})} readOnly={state.renameBusy||state.renameRetry} required maxLength={256} autoComplete="off" {...inlineRenameEvents(()=>{if(!shell.document.getSnapshot().renameRetry)shell.renameDocument();},cancelRename)}/>
+          <p id="document-rename-error" role="alert">{state.renameError}</p>
+          <Button type="submit" hidden={!state.renameRetry} disabled={state.renameBusy}>Повторить переименование</Button>
+        </form>
+      </section>
+      <aside id="version-history-panel" className="document-operation-panel version-history-panel" aria-label="История версий" hidden={documentPanel!=='history'}>
+        <div className="operation-panel-header"><h2>История версий</h2><IconButton id="close-version-history" icon={X} label="Закрыть историю версий" onClick={closeDocumentPanel}/></div>
+        <div className="version-current"><strong>Текущий черновик</strong><span>{state.revisionLabel} · {state.connectionStatus}</span></div>
+        <views.history.form.Component/>
+        <views.history.list.Component/>
+      </aside>
       <div className="document-mode-switch" role="group" aria-label="Режим документа">
         <Button id="document-mode-editor" type="button" className="editor-tab" aria-pressed={!tokensMode} onClick={()=>selectMode(false)}>{"Редактор"}</Button>
         <Button id="document-mode-tokens" type="button" className="editor-tab" aria-pressed={tokensMode} onClick={()=>selectMode(true)}>{"Токены"}</Button>

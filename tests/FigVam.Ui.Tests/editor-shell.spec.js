@@ -43,8 +43,13 @@ test('editor shell gives the canvas first-screen priority and retains existing t
   await expect(page.getByRole('tab', { name: 'Слои' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#canvas-empty')).toBeVisible();
   await expect(page.locator('#export-json')).toBeHidden();
-  await page.locator('.document-menu > summary').click();
+  await page.locator('#file-menu-trigger').click();
+  await expect(page.getByRole('menuitem',{name:'Закрыть документ'})).toBeVisible();
+  await expect(page.locator('#version-history-panel')).toBeHidden();
+  await expect(page.getByRole('menuitem',{name:'Удалить документ'})).toHaveCount(0);
+  await page.getByRole('menuitem',{name:'Экспорт',exact:true}).hover();
   await expect(page.locator('#export-json')).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await expect(page.locator('#export-json')).toBeHidden();
   await page.screenshot({ path: testInfo.outputPath('editor-shell-empty.png') });
@@ -197,6 +202,30 @@ test('narrow editor keeps full page unscrolled and panels accessible', async ({ 
   await page.screenshot({ path: testInfo.outputPath('editor-shell-mobile.png') });
 });
 
+test('document toolbar keeps all actions inside narrow viewports', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openEditor(page);
+  for (const width of [320, 390, 480, 640]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => page.locator('.app-toolbar').evaluate(toolbar => {
+      const actions = toolbar.querySelectorAll('.app-header-actions > button, .app-header-actions > details > summary, #file-menu-trigger');
+      return document.documentElement.scrollWidth <= innerWidth &&
+        [...actions].filter(action => action.getClientRects().length > 0).every(action => {
+          const rect = action.getBoundingClientRect();
+          return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth;
+        });
+    })).toBe(true);
+    await page.locator('#file-menu-trigger').click();
+    await expect(page.getByRole('menuitem', { name: 'Закрыть документ' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitem', { name: 'Закрыть документ' })).toBeHidden();
+    await page.locator('#open-version-history').click();
+    await expect(page.locator('#version-history-panel')).toBeVisible();
+    await page.locator('#close-version-history').click();
+    await expect(page.locator('#version-history-panel')).toBeHidden();
+  }
+});
+
 test('navigation and selected-screen layers are separate, resizable and keyboard accessible', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openEditor(page);
@@ -245,8 +274,8 @@ test('application theme is global, follows the system only in System mode and pe
     }
     await expect(page.locator('.properties-sidebar')).toHaveCSS('color-scheme', scheme);
   }
-  const menu = page.locator('.document-menu > summary');
-  const preference = page.locator('.document-menu').getByLabel('Тема приложения');
+  const menu = page.locator('.settings-menu > summary');
+  const preference = page.locator('.settings-menu').getByLabel('Тема приложения');
   async function selectTheme(theme) {
     await menu.click();
     await preference.selectOption(theme);
@@ -289,4 +318,20 @@ test('application theme is global, follows the system only in System mode and pe
   await expect(page.locator('.brand')).toHaveCSS('background-color', dark);
   await homeTheme.selectOption('Light');
   expect(await page.evaluate(() => localStorage.getItem('figvam.applicationTheme'))).toBe('Light');
+});
+
+test('File closes to the catalog and history stays separate', async ({page})=>{
+  await openEditor(page);
+  await page.locator('#file-menu-trigger').click();
+  await expect(page.getByRole('menuitem')).toHaveCount(3);
+  await expect(page.getByLabel('Имя документа',{exact:true})).toBeHidden();
+  await expect(page.locator('#version-history-panel')).toBeHidden();
+  await page.getByRole('menuitem',{name:'Закрыть документ'}).click();
+  await expect(page.locator('#documents-view')).toBeVisible();
+  await page.getByRole('link',{name:'Editor shell test',exact:true}).click();
+  await expect(page.locator('#editor-view')).toBeVisible();
+  await page.locator('#open-version-history').click();
+  await expect(page.locator('#version-history-panel')).toBeVisible();
+  await page.locator('#close-version-history').click();
+  await expect(page.locator('#version-history-panel')).toBeHidden();
 });

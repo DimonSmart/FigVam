@@ -313,7 +313,7 @@ test('designs two linked login screens and previews invalid password through UI'
     { nodeId: password, event: 'Submit', actions: [{ type: 'navigate', screenId: errorScreen }] }
   ]);
   expect(finished.screens.every(screen => screen.variants.length === 0)).toBe(true);
-  await show(page, 'document');
+  await show(page, 'version');
   await page.getByLabel('Имя версии (необязательно)').fill('Login and invalid password');
   const saving = page.waitForResponse(response => response.url().endsWith('/commands/save'));
   await page.getByRole('button', { name: 'Создать версию', exact: true }).click();

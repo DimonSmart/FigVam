@@ -15,8 +15,24 @@ async function show(page, panel) {
     layers: 'tab-layers', components: 'tab-components', assets: 'tab-assets',
     design: 'tab-design', prototype: 'tab-prototype', diagnostics: 'tab-diagnostics'
   };
+  if (panel === 'file' || panel === 'export' || panel === 'rename') {
+    const trigger=page.locator('#file-menu-trigger');
+    if(panel==='rename'&&await page.locator('#document-rename-dialog').isVisible())return;
+    if(panel==='export'&&await page.locator('#export-json').isVisible())return;
+    if(await trigger.getAttribute('aria-expanded')!=='true')await trigger.click();
+    if(panel==='rename'){const item=page.getByRole('menuitem',{name:'Переименовать…'});if(await item.isEnabled())await item.click();}
+    if(panel==='export'){await page.getByRole('menuitem',{name:'Экспорт',exact:true}).hover();await expect(page.locator('#export-json')).toBeVisible();}
+    return;
+  }
+  if(panel==='history'||panel==='version'){
+    const history=page.locator('#version-history-panel');
+    if(!await history.isVisible())await page.locator('#open-version-history').click();
+    await expect(history).toBeVisible();
+    if(panel==='version'&&await page.locator('#open-version-form').isVisible()&&!await page.locator('#version-save').isVisible())await page.locator('#open-version-form').click();
+    return;
+  }
   const menus = {
-    document: '.document-menu', share: '.share-menu',
+    settings: '.settings-menu', account: '.account-menu', share: '.share-menu',
     palette: '.palette-options', screen: '.screen-options',
     page: '#pages > li:has(> .page-select[aria-pressed="true"]) > .navigator-context-menu'
   };
