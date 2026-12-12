@@ -178,7 +178,19 @@ public sealed class TypedRepeaterBindingTests(ITestOutputHelper output)
     [InlineData(1000)]
     public void CatalogProjectionAndLayoutStayWithinExistingCollectionBudgets(int count)
     {
-        var (document, owner, _, config, _, _) = Catalog(count);
+        var (document, owner, image, config, a, b) = Catalog(2);
+        // Keep the 1000-record fixture under the existing 64 KiB Dataset limit.
+        // Enum conversion is covered independently by the functional catalog test.
+        var fixture = JsonSerializer.Serialize(new { rows = Enumerable.Range(0, count)
+            .Select(i => new { i, a = new { assetId = i % 2 == 0 ? a : b } }) });
+        Assert.True(DatasetValidator.IsValidFixture(fixture));
+        config = config with { ItemKey = "i", Bindings = [new(image.Id, "asset", Path("a", DataExpectedType.Object))] };
+        owner = owner with { Repeater = config };
+        document = document with
+        {
+            Nodes = document.Nodes.Select(n => n.Id == owner.Id ? owner : n).ToArray(),
+            Datasets = [document.Datasets[0] with { FixtureJson = fixture }]
+        };
         var screen = document.Screens[0].Id;
         var samples = new List<double>();
         for (var i = 0; i < 6; i++)

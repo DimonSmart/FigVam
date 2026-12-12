@@ -64,7 +64,7 @@ internal static class McpNodeSchemaDiscovery
         var formats = new JsonObject();
         foreach (var (name, property) in definition.Properties)
         {
-            if (compact) properties[name]!.AsObject().Remove("dataBindingExpectedTypes");
+            properties[name]!.AsObject().Remove("dataBindingExpectedTypes");
             if (!compact)
                 properties[name]!.AsObject()["inputSchema"] = McpPropertyContracts.InputSchema(property);
             else if (Complex(property))
@@ -114,6 +114,7 @@ internal static class McpNodeSchemaDiscovery
                 {
                     if (!Selected(name)) continue;
                     var metadata = JsonSerializer.SerializeToNode(property, Options)!.AsObject();
+                    metadata.Remove("dataBindingExpectedTypes");
                     metadata["inputSchema"] = McpPropertyContracts.InputSchema(property);
                     if (property.DiscoveryHint is not null) metadata["hint"] = property.DiscoveryHint;
                     properties[name] = metadata;

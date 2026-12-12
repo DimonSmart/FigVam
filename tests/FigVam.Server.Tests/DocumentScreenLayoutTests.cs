@@ -63,7 +63,9 @@ public sealed class DocumentScreenLayoutTests
         var actual = DocumentScreenLayout.Calculate(original, original.Screens[0].Id, Profile, collapseBehaviorHidden:true);
         Assert.Empty(expected.Diagnostics);
         Assert.Empty(actual.Diagnostics);
-        Assert.Equal(expected.Boxes.ToArray(), actual.Boxes.ToArray());
+        // LayoutBox includes collection-valued grid metadata; compare its contents, not list identity.
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(expected.Boxes),
+            System.Text.Json.JsonSerializer.Serialize(actual.Boxes));
     }
 
     [Fact]
