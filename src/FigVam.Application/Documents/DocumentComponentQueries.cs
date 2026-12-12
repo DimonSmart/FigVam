@@ -1,20 +1,26 @@
 using FigVam.Domain.Components;
+using FigVam.Domain.Documents;
+using FigVam.Domain.Tokens;
 
 namespace FigVam.Application.Documents;
 
 public sealed record ComponentListResponse(Guid DocumentId, long Revision, IReadOnlyList<ComponentDefinition> Items, int Offset, int Limit, int Total);
 public sealed record ComponentResponse(Guid DocumentId, long Revision, ComponentDefinition Component);
 public sealed record ComponentUsagesResponse(Guid DocumentId, long Revision, Guid ComponentId, IReadOnlyList<ComponentInstance> Items, int Offset, int Limit, int Total);
+public sealed record ComponentVisualResponse(ScreenLayoutResponse Layout,
+    IReadOnlyDictionary<Guid, EffectiveComponentParameter> Parameters,
+    IReadOnlyDictionary<Guid, string> SlotNames);
 public sealed record ComponentQueryResult<T>(string Code, T? Response = default) where T : class;
 
 public interface IDocumentComponentQueries
 {
     Task<ComponentQueryResult<ComponentListResponse>> ListAsync(Guid documentId, long? revision, string? search, int offset, int limit, DocumentActor actor, CancellationToken ct = default);
     Task<ComponentQueryResult<ComponentResponse>> ReadAsync(Guid documentId, Guid componentId, long? revision, DocumentActor actor, CancellationToken ct = default);
+    Task<ComponentQueryResult<ComponentVisualResponse>> VisualAsync(Guid documentId, Guid componentId, long? revision, Guid? variantId, TokenTheme theme, DocumentActor actor, CancellationToken ct = default);
     Task<ComponentQueryResult<ComponentUsagesResponse>> UsagesAsync(Guid documentId, Guid componentId, long? revision, int offset, int limit, DocumentActor actor, CancellationToken ct = default);
 }
 
-public sealed class DocumentComponentQueries(IDocumentAuthorization authorization, IDocumentStateReader reader) : IDocumentComponentQueries
+public sealed class DocumentComponentQueries(IDocumentAuthorization authorization, IDocumentStateReader reader, INodeProfile? profile = null) : IDocumentComponentQueries
 {
     private async Task<DocumentStateReadResult> StateAsync(Guid documentId, Guid? componentId, long? revision, int offset, int limit, DocumentActor actor, CancellationToken ct)
     {
@@ -39,6 +45,18 @@ public sealed class DocumentComponentQueries(IDocumentAuthorization authorizatio
         if (read.State is not { } state) return new(read.Code);
         return read.Model!.ComponentsById.TryGetValue(componentId, out var component)
             ? new("OK", new(documentId, state.Revision, component)) : new("COMPONENT_NOT_FOUND");
+    }
+    public async Task<ComponentQueryResult<ComponentVisualResponse>> VisualAsync(Guid documentId, Guid componentId, long? revision,
+        Guid? variantId, TokenTheme theme, DocumentActor actor, CancellationToken ct = default)
+    {
+        if (!Enum.IsDefined(theme) || variantId == Guid.Empty) return new("INVALID_QUERY");
+        var read = await StateAsync(documentId, componentId, revision, 0, 1, actor, ct);
+        if (read.State is not { } state) return new(read.Code);
+        if (!read.Model!.ComponentsById.TryGetValue(componentId, out var definition)) return new("COMPONENT_NOT_FOUND");
+        if (variantId.HasValue && !definition.Variants.Any(v => v.Id == variantId)) return new("INVALID_QUERY");
+        if (profile is null) return new("PROFILE_UNAVAILABLE");
+        ct.ThrowIfCancellationRequested();
+        return ComponentVisualProjection.Calculate(state.Document, definition, state.Revision, variantId, theme, profile, ct);
     }
     public async Task<ComponentQueryResult<ComponentUsagesResponse>> UsagesAsync(Guid documentId, Guid componentId, long? revision, int offset, int limit, DocumentActor actor, CancellationToken ct = default)
     {

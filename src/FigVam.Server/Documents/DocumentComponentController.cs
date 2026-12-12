@@ -1,4 +1,5 @@
 using FigVam.Application.Documents;
+using FigVam.Domain.Tokens;
 using FigVam.Server.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -29,6 +30,14 @@ public sealed class DocumentComponentController(IDocumentComponentQueries querie
     {
         if (!ValidQuery("revision", "offset", "limit")) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
         var result = await queries.UsagesAsync(documentId, componentId, revision, offset, limit, User.GetDocumentActor(), ct);
+        return Result(result.Code, result.Response);
+    }
+    [HttpGet("{componentId}/visual"), EndpointSummary("Resolve an isolated component visual"), ProducesResponseType<ComponentVisualResponse>(200)]
+    public async Task<IActionResult> Visual(Guid documentId, Guid componentId, [FromQuery] long? revision,
+        [FromQuery] Guid? variantId, [FromQuery] TokenTheme theme = TokenTheme.Light, CancellationToken ct = default)
+    {
+        if (!ValidQuery("revision", "variantId", "theme")) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+        var result = await queries.VisualAsync(documentId, componentId, revision, variantId, theme, User.GetDocumentActor(), ct);
         return Result(result.Code, result.Response);
     }
     private bool ValidQuery(params string[] names) => Request.Query.All(k => names.Contains(k.Key, StringComparer.OrdinalIgnoreCase) && k.Value.Count == 1);
