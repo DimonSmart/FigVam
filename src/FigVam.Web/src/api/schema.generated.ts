@@ -16707,7 +16707,7 @@ export interface components {
             view: null | components["schemas"]["CollectionView"];
         };
         PreviewCollectionRecord: {
-            fields?: null | unknown;
+            fields?: null | components["schemas"]["JsonElement"];
             groupKey?: null | string;
             key: string;
             selected: boolean;
