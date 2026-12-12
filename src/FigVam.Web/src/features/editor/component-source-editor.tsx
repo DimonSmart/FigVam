@@ -1,5 +1,7 @@
-import { useEffect,useState } from 'react';
+import { useEffect,useMemo,useState } from 'react';
 import type { NodeEdit } from './node-command';
+import { ComponentVisual } from '../components/component-visual';
+import { createComponentVisualLoader } from '../../canvas/component-visual';
 import { Button } from '../../ui/Button';
 import { page, requiredRecord, errorMessage } from '../../api/decode';
 import { createDocumentCommand, type DocumentCommandOperation } from '../../api/document-commands';
@@ -19,6 +21,7 @@ type GeometryBinding=S['NormalizedGeometryBinding'];
 type RangeBinding=S['RangeTextBinding'];
 type AddParameter=Omit<S['AddComponentParameterRequest'],'commandId'|'definitionId'|'parameterId'|'name'|'nodeId'|'property'>;
 export interface ComponentSourceProps extends PropertyModel {
+  authoringRoot?:string|null;selectLayer?(id:string):void;
   node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;properties:PropertyDefinitions;
   documentId:string;revision:number;request:ApiClient;blocked:boolean;apply?(operations:NodeEdit[]):boolean;submit(operation:DocumentCommandOperation):boolean;
 }
@@ -170,7 +173,10 @@ function TemplateGeometryEditor({definition,contract,node,save}:{definition:Defi
 }
 
 export function ComponentSourceEditor(p:ComponentSourceProps){
-  const [open,setOpen]=useState(false),[definitions,setDefinitions]=useState<Definition[]>([]),[loaded,setLoaded]=useState(false),[error,setError]=useState('');
+  const [open,setOpen]=useState(!!p.authoringRoot),[definitions,setDefinitions]=useState<Definition[]>([]),[loaded,setLoaded]=useState(false),[error,setError]=useState('');
+  const loader=useMemo(()=>createComponentVisualLoader(p.request),[p.request]);
+  useEffect(()=>()=>loader.reset(),[loader]);
+  const [highlight,setHighlight]=useState<string|null>(null);
   const [contracts,setContracts]=useState<S['ControlTemplateContract'][]>([]);
   const [slotName,setSlotName]=useState('');
   const [bindingParameterId,setBindingParameterId]=useState('');
@@ -197,6 +203,20 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
   for(let n:CanvasNode|undefined=p.node;n&&!ancestors.has(n.id);n=p.nodes.get(n.parentId)){
     ancestors.add(n.id);definition??=definitions.find(d=>d.rootNodeId===n!.id);
   }
+  if(p.authoringRoot)definition=definitions.find(d=>d.rootNodeId===p.authoringRoot);
+  const highlightedNodes=definition?.bindings?.filter(b=>b.parameterId===highlight).map(b=>b.nodeId)??[];
+  const highlightKey=highlightedNodes.join(':');
+  const slotsKey=(definition?.slots??[]).map(s=>s.containerNodeId+':'+s.name).join('|');
+  useEffect(()=>{
+    const root=document.getElementById('screen-boundary');if(!root||!p.authoringRoot)return;
+    const decorate=()=>{for(const element of root.querySelectorAll<HTMLElement>('[data-visual-node]')){
+      const id=element.dataset.visualNode;const slot=definition?.slots.find(s=>s.containerNodeId===id);
+      element.toggleAttribute('data-component-binding-highlight',highlightedNodes.includes(id??''));
+      if(slot)element.setAttribute('data-component-slot',slot.name);else element.removeAttribute('data-component-slot');
+    }};
+    decorate();const observer=new MutationObserver(decorate);observer.observe(root,{childList:true,subtree:true});
+    return()=>{observer.disconnect();for(const element of root.querySelectorAll('[data-component-binding-highlight],[data-component-slot]')){element.removeAttribute('data-component-binding-highlight');element.removeAttribute('data-component-slot');}};
+  },[p.authoringRoot,p.revision,highlightKey,slotsKey]);
   const metadata=definition?.controlTemplate;
   const contract=contracts.find(c=>c.controlKind===metadata?.controlKind);
   const role=metadata?.roles[p.node.id]??'';
@@ -244,7 +264,7 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
         <p>Редактирование исходного определения · {variant?.name??'Base'}</p>
         {!variant&&<DefinitionMetadataEditor key={definition.id} definition={definition} save={editContract}/>}
         <fieldset><legend>Области содержимого ({definition.slots.length})</legend>
-          {definition.slots.map(slot=><div key={slot.id}><strong>{slot.name}</strong> · {p.nodes.get(slot.containerNodeId)?.name||p.nodes.get(slot.containerNodeId)?.kind||'Контейнер недоступен'}{slot.containerNodeId===p.node.id&&' (выбранный слой)'}
+          {definition.slots.map(slot=><div key={slot.id}><strong>{slot.name}</strong> · {p.nodes.get(slot.containerNodeId)?.name||p.nodes.get(slot.containerNodeId)?.kind||'Контейнер недоступен'}{slot.containerNodeId===p.node.id&&' (выбранный слой)'} <Button type="button" onClick={()=>p.selectLayer?.(slot.containerNodeId)}>Перейти к контейнеру</Button>
           {!variant&&<><NameEditor label="Имя области" value={slot.name} save={name=>editContract({action:'edit-slot',targetId:slot.id,name,nodeId:slot.containerNodeId})}/>
             <Button type="button" disabled={slot.containerNodeId===p.node.id||definition.slots.some(s=>s.containerNodeId===p.node.id)||!(p.node.kind==='Frame'||p.node.kind==='Button'||p.node.canContainChildren===true)} onClick={()=>editContract({action:'edit-slot',targetId:slot.id,name:slot.name,nodeId:p.node.id})}>Переназначить выбранному слою</Button>
             <Button type="button" onClick={()=>editContract({action:'delete-slot',targetId:slot.id})}>Удалить область</Button></>}
@@ -270,6 +290,14 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
         <Button type="button" disabled={!parameter||!selected||!!variant} onClick={()=>{if(parameter)submit(createDocumentCommand(p.documentId,'add-component-parameter',{...parameter,definitionId:definition.id,parameterId:crypto.randomUUID(),nodeId:p.node.id,property:selected,name:parameterName.trim()||selected}))}}>Связать параметр</Button>
         {!variant&&bindingParameter&&<div className="node-property"><label>Существующий совместимый параметр <select value={bindingParameter.id} onChange={e=>setBindingParameterId(e.target.value)}>{compatible.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
           <Button type="button" onClick={()=>editContract({action:'set-binding',targetId:bindingParameter.id,nodeId:p.node.id,property:selected})}>Добавить привязку</Button></div>}
+        {p.authoringRoot&&<fieldset><legend>Варианты оформления</legend>
+          <div className="component-authoring-variants">
+            {[{id:'',name:'Base'},...definition.variants].map(v=><button type="button" className="component-variant-tile" key={v.id} aria-pressed={(variant?.id??'')===v.id} onClick={()=>setVariantId(v.id)}>
+              <ComponentVisual loader={loader} context={{documentId:p.documentId,revision:p.revision,theme:p.theme??'Light'}} id={definition.id} variant={v.id||null}/>
+              <span>{v.name}</span></button>)}
+          </div>
+          {variant&&<ComponentVisual loader={loader} context={{documentId:p.documentId,revision:p.revision,theme:p.theme??'Light'}} id={definition.id} variant={variant.id} large/>}
+        </fieldset>}
         <label>Вариант <select value={variant?.id??''} onChange={e=>setVariantId(e.target.value)}><option value="">Base</option>{definition.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
         {variant&&<VariantContractEditor key={variant.id} variant={variant} variants={definition.variants} save={editContract}/>}
         {variant&&!effective&&<p role={resolutionError?.key===resolutionKey?'alert':'status'}>{resolutionError?.key===resolutionKey?resolutionError.message:'Загрузка эффективных значений…'}</p>}
@@ -280,13 +308,13 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
           const local=!!variant&&Object.hasOwn(variant.parameterChanges,param.id);
           const source=!variant?'Base':local?'Переопределено':inherited?.variantId?'Унаследовано: '+(definition.variants.find(v=>v.id===inherited.variantId)?.name??'базовый вариант'):'Унаследовано: Base';
           const bindings=(definition.bindings??[]).filter(b=>b.parameterId===param.id).map(b=>(p.nodes.get(b.nodeId)?.name||p.nodes.get(b.nodeId)?.kind||'Недоступный слой')+' → '+propertyLabel(b.property));
-          return <div key={resolutionKey+param.id}><ValueEditor parameter={param} value={inherited?.value??param.defaultValue} resources={p} source={source} bindings={bindings} allowExplicitOverride={!!variant&&!local}
+          return <div key={resolutionKey+param.id}>{p.authoringRoot&&<Button type="button" aria-pressed={highlight===param.id} onClick={()=>setHighlight(highlight===param.id?null:param.id)}>Показать связанные слои: {param.name}</Button>}<ValueEditor parameter={param} value={inherited?.value??param.defaultValue} resources={p} source={source} bindings={bindings} allowExplicitOverride={!!variant&&!local}
           save={value=>submit(variant?createDocumentCommand(p.documentId,'set-component-variant-parameter-change',{definitionId:definition.id,variantId:variant.id,parameterId:param.id,value}):createDocumentCommand(p.documentId,'set-component-parameter-default',{definitionId:definition.id,parameterId:param.id,value}))}
           clear={local&&variant?()=>submit(createDocumentCommand(p.documentId,'remove-component-variant-parameter-change',{definitionId:definition.id,variantId:variant.id,parameterId:param.id})):undefined}/>
           {!variant&&<><NameEditor label="Имя параметра" value={param.name} save={name=>editContract({action:'rename-parameter',targetId:param.id,name})}/>
             {param.type===5&&<EnumValuesEditor parameter={param} save={editContract}/>}
             {(definition.bindings??[]).filter(b=>b.parameterId===param.id).map(b=><div key={b.nodeId+':'+b.property}>
-              <span>{p.nodes.get(b.nodeId)?.name||p.nodes.get(b.nodeId)?.kind||'Недоступный слой'} · {propertyLabel(b.property)}</span>
+              <Button type="button" onClick={()=>p.selectLayer?.(b.nodeId)}>{p.nodes.get(b.nodeId)?.name||p.nodes.get(b.nodeId)?.kind||'Недоступный слой'} · {propertyLabel(b.property)}</Button>
               <Button type="button" onClick={()=>editContract({action:'remove-binding',targetId:param.id,nodeId:b.nodeId,property:b.property})}>Разорвать связь</Button></div>)}
             <Button type="button" disabled={bindings.length>0} onClick={()=>editContract({action:'delete-parameter',targetId:param.id})}>Удалить параметр</Button>
           </>}</div>;

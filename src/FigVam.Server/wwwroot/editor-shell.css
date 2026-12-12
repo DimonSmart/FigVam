@@ -1242,3 +1242,10 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .component-detail-actions button {height:auto;white-space:normal;}
 .component-drop-marker {position:absolute;z-index:20;border:2px solid var(--ui-accent);background:var(--ui-selected);opacity:.55;pointer-events:none;box-sizing:border-box;}
 .component-drop-marker[hidden] {display:none;}
+
+.component-authoring-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 10px;border-bottom:1px solid currentColor;font-size:.85rem}
+.component-authoring-variants{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.component-variant-tile{background:transparent;color:inherit;border:1px solid currentColor;border-radius:4px;padding:4px;min-width:0;cursor:pointer}
+.component-variant-tile[aria-pressed=true]{outline:2px solid #6366f1;outline-offset:-2px}
+[data-component-binding-highlight]{outline:2px solid #6366f1!important;outline-offset:2px}
+[data-component-slot]::after{content:attr(data-component-slot);position:absolute;top:0;right:0;font:10px sans-serif;background:#6366f1;color:white;padding:2px 4px;pointer-events:none;z-index:5}

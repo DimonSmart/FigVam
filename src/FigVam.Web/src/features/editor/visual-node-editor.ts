@@ -507,7 +507,7 @@ export function createVisualNodeEditor({
       apply:operations=>editBatch(operations,context.revision!),
     }:undefined;
     const componentSource:ComponentSourceProps|undefined=node&&model&&context.documentId&&context.revision!==null&&!context.variantId?{
-      node, nodes:model.nodes, properties:model.kinds.get(node.kind)?.properties??{}, tokens:model.tokens, assets:model.assets,styles:model.styles,theme:context.theme,
+      node, authoringRoot:context.authoringRoot, selectLayer:id=>selectCommandResult([id]), nodes:model.nodes, properties:model.kinds.get(node.kind)?.properties??{}, tokens:model.tokens, assets:model.assets,styles:model.styles,theme:context.theme,
       documentId:context.documentId,revision:context.revision,request,blocked:blocked||inheritedLock(model,node.id),
       apply:operations=>editBatch(operations,context.revision!),
       submit:mutation=>{if([...automatic.values()].some(entry=>entry.target.documentId===context.documentId&&entry.fields.size))return false;return begin('component-authoring',{nodeId:node!.id,expectedRevision:context.revision},inspector,null,mutation);}
@@ -845,7 +845,7 @@ export function createVisualNodeEditor({
   function editBatch(operations:NodeEdit[], expectedRevision:number, settle:(confirmed:boolean)=>void=()=>{}) {
     const root=getContext().authoringRoot;
     if(root){const inside=(id:string)=>{const seen=new Set<string>();let n=model?.nodes.get(id);while(n&&!seen.has(n.id)){if(n.id===root)return true;seen.add(n.id);n=model?.nodes.get(n.parentId);}return false;};
-      if(operations.some(op=>{if(op.action==='edit-component-contract'||op.action==='set-control-template-roles')return false;if(op.action==='add')return !op.parentId||!inside(op.parentId);if(op.action==='group')return !op.nodeIds?.length||op.nodeIds.some(id=>id===root||!inside(id));return !inside(op.nodeId)||(op.nodeId===root&&['delete','move','ungroup','duplicate-group','convert-group'].includes(op.action))||!!op.parentId&&!inside(op.parentId);}))return false;
+      if(operations.some(op=>{if(op.action==='edit-component-contract'||op.action==='set-control-template-roles')return false;if(op.action==='add')return !op.parentId||!inside(op.parentId);if(op.action==='group'||op.action==='duplicate-group')return !op.nodeIds?.length||op.nodeIds.some(id=>id===root||!inside(id))||!!op.parentId&&!inside(op.parentId);return !inside(op.nodeId)||(op.nodeId===root&&['delete','move','ungroup','duplicate-group','convert-group'].includes(op.action))||!!op.parentId&&!inside(op.parentId);}))return false;
     }
     const current=getContext(),key=scopeKey(current);
     if(!key||!canEdit(current.documentRole)||current.revision!==expectedRevision||operations.length===0||operations.length>128||!current.screen||[...automatic.values()].some(entry=>entry.target.documentId===current.documentId&&entry.fields.size>0)||uploads.has(current.documentId??''))return false;

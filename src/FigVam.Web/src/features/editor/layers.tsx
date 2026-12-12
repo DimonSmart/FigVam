@@ -88,7 +88,7 @@ export function createLayers({
     let op = nodeDeletions.get(`${workspace.documentId}:${workspace.selectedScreen}`);
     const editable = ['Owner', 'Editor'].includes(workspace.documentRole??'');
     model.deletion.publish({hidden:!layerSelection||!editable,
-      disabled:[...selectedIds].some(id=>locked(id)) || !!op && op.state !== 'rejected' || !!(layerSelection && nodeOperations.get(nodeOperationKey(workspace.documentId, layerSelection.id))),
+      disabled:[...selectedIds].some(id=>locked(id)||id===authoringRoot) || !!op && op.state !== 'rejected' || !!(layerSelection && nodeOperations.get(nodeOperationKey(workspace.documentId, layerSelection.id))),
       retryHidden:!editable || !retryable(op),
       status:op?.state === 'pending' ? 'Удаление слоя…' : op?.state === 'sync' ? 'Удаление подтверждено. Повторите обновление.' : op?.state === 'uncertain' ? `Результат удаления слоя «${op.name}» неизвестен. Повторите ту же команду.` : op?.error || '',
       remove:deleteNode,retry:retryNodeDeletion});
@@ -282,7 +282,7 @@ export function createLayers({
     },
     commit: (id, plan) => {
       const item = findLayer(id);
-      if (!item || !canMove()||locked(item.id)||locked(plan.targetParentId)) return;
+      if (!item || !canMove()||locked(item.id)||locked(plan.targetParentId)||authoringRoot&&(id===authoringRoot||!findLayer(plan.targetParentId))) return;
       // A dirty inspector draft must be resolved before moving, never during a gesture.
       if (layerSelection?.id !== id && !beforeSelectionChange(() => { onSelectionIntent(); selectLayer(item); })) return;
       onSelectionIntent();

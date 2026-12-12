@@ -142,7 +142,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(ratio===null){
       splitDesignTarget=null;splitDesignRequest?.abort();splitDesignRequest=null;
       if(!isPreview&&design.model&&design.model.revision===context?.revision){
-        const drawing=renderScreen(projected(design.model),{preview:false,report:()=>{}});
+        const drawing=renderScreen(isolateDrawing(projected(design.model),context?.authoringRoot),{preview:false,report:()=>{}});
         reconcileScreen(design.host,drawing.root);
       }
       return;
@@ -161,7 +161,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const model=await readScreen(ctx.screen.id,parameters,activeTheme,active.signal);
       if(active.signal.aborted||context!==ctx||design.model!==baseline||isPreview||!splitDesignTarget)return;
       if(model.boxes.has(model.screen)){
-        const drawing=renderScreen(projected(model),{preview:false,report:()=>{}});
+        const drawing=renderScreen(isolateDrawing(projected(model),context?.authoringRoot),{preview:false,report:()=>{}});
         reconcileScreen(design.host,drawing.root);
       }
     } catch { /* The committed command and normal layout refresh remain authoritative. */ }
@@ -306,7 +306,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     previewFrame = requestAnimationFrame(() => {
       previewFrame = 0;
       if (!context || isPreview || !design.model || design.model.revision !== context.revision || design.model.theme !== activeTheme) return;
-      const drawing = renderScreen({ ...projected(design.model), theme: design.model.theme }, { preview: false, report: () => {} });
+      const drawing = renderScreen(isolateDrawing(projected(design.model),context.authoringRoot), { preview: false, report: () => {} });
       reconcileScreen(design.host, drawing.root);
     });
   }
