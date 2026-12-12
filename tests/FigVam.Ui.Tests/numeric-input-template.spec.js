@@ -45,6 +45,51 @@ test('NumericInput uses a user-defined component and independent role interactio
   const first=preview.locator(visual(owner)),other=preview.locator(visual(second));
   const field=first.getByRole('spinbutton'),increment=first.getByRole('button',{name:'Increment',exact:true}),decrement=first.getByRole('button',{name:'Decrement',exact:true});
   await expect(field).toHaveValue('1');
+  const viewport=page.locator('#preview-viewport');
+  const sessionId=await viewport.getAttribute('data-preview-session-id');
+  expect(sessionId).toBeTruthy();
+  const version=async()=>Number(await viewport.getAttribute('data-preview-session-version'));
+  const error=page.getByText('Не удалось выполнить взаимодействие Preview.',{exact:false}).first();
+  // Reproduce an ambiguous interaction failure followed by a failed reconciliation GET.
+  // The next pointer event must reconcile the same session, not start a new one.
+  let failInteraction=true,failRead=true;
+  await page.route('**/preview/sessions/*/interact',async route=>{
+    const command=route.request().postDataJSON();
+    if(failInteraction&&command.interactions?.some(i=>i.event==='SetState')){
+      failInteraction=false;
+      await route.fulfill({status:503,json:{code:'TEST_TRANSIENT_FAILURE'}});
+    }else await route.continue();
+  });
+  await page.route('**/preview/sessions/*',async route=>{
+    if(failRead&&route.request().method()==='GET'){
+      failRead=false;
+      await route.fulfill({status:503,json:{code:'TEST_TRANSIENT_FAILURE'}});
+    }else await route.continue();
+  });
+  await increment.hover();
+  await expect(error).toBeVisible();
+  expect(failInteraction).toBe(false);
+  expect(failRead).toBe(false);
+  const beforeRecovery=await version();
+  await decrement.hover();
+  await expect.poll(version).toBeGreaterThan(beforeRecovery);
+  await expect(error).not.toBeVisible();
+  await expect(viewport).toHaveAttribute('data-preview-session-id',sessionId);
+  await expect(field).toHaveValue('1');
+
+  // Use real pointer events, not direct HTTP interaction calls.
+  const upBox=await increment.boundingBox(),downBox=await decrement.boundingBox();
+  expect(upBox).toBeTruthy();expect(downBox).toBeTruthy();
+  const beforeBurst=await version();
+  for(let i=0;i<24;i++){
+    await page.mouse.move(upBox.x+upBox.width/2,upBox.y+upBox.height/2);
+    await page.mouse.move(downBox.x+downBox.width/2,downBox.y+downBox.height/2);
+    await page.mouse.move(1,1);
+  }
+  await expect.poll(version).toBeGreaterThan(beforeBurst);
+  await expect(viewport).toHaveAttribute('data-preview-session-id',sessionId);
+  await expect(field).toHaveValue('1');
+  await expect(error).not.toBeVisible();
   await increment.click();
   await expect(field).toHaveValue('2');
   await expect(increment).toHaveAttribute('aria-disabled','true');
