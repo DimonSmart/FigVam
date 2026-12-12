@@ -133,8 +133,9 @@ test('CV-01 CV-10 CV-13 CV-32: library renders authored variant without modifyin
   await expect(page.locator('#component-parameters')).toContainText('Hover title');
   await expect(page.locator('#component-parameters')).toContainText('Задано вариантом');
   await preview.screenshot({path:testInfo.outputPath('component-gallery-hover.png'),animations:'disabled'});
-  await page.getByRole('button',{name:'Увеличить',exact:true}).click();await expect(preview).toHaveClass(/component-visual-expanded/);
-  await page.getByRole('button',{name:'100%',exact:true}).click();await expect(preview.locator('.component-visual-content')).toHaveCSS('transform','matrix(1, 0, 0, 1, 0, 0)');
-  await page.getByRole('button',{name:'Fit',exact:true}).click();
+  const toolbar=page.locator('#component-detail .component-preview-toolbar');
+  await toolbar.getByRole('button',{name:'Увеличить',exact:true}).click();await expect(preview).toHaveClass(/component-visual-expanded/);
+  await toolbar.getByRole('button',{name:'100%',exact:true}).click();await expect(preview.locator('.component-visual-content')).toHaveCSS('transform','matrix(1, 0, 0, 1, 0, 0)');
+  await toolbar.getByRole('button',{name:'Fit',exact:true}).click();
   const after=await (await request.get(base+'/components/'+definitionId,{headers})).json();expect(after).toEqual(before);
 });

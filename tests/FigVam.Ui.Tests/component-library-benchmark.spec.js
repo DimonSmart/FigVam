@@ -52,6 +52,7 @@ for(const count of [10,100,500])test('real library benchmark: '+count,async({pag
   page.on('requestfinished',done);page.on('requestfailed',done);
   await page.goto('/documents/'+doc.id);await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);await page.getByRole('button',{name:'Продолжить',exact:true}).click();
   await expect(page.locator('#screen-boundary [data-visual-node="'+doc.probe+'"]')).toBeVisible({timeout:30000});
+  const previewSurface=page.locator('#component-detail .component-visual-large [data-visual-node] > .visual-surface');
   const result={count,browser:browser.version(),platform:process.platform,cpu:os.cpus()[0]?.model,ram:os.totalmem(),viewport:page.viewportSize()};
   const phase=async(name,action)=>{
     const start=performance.now(),index=events.length;await action();
@@ -61,20 +62,26 @@ for(const count of [10,100,500])test('real library benchmark: '+count,async({pag
   await phase('firstThumbnail',()=>expect(page.locator('#components-list .component-visual-host [data-visual-node]').first()).toBeVisible({timeout:30000}));
   await phase('selectedPreview',async()=>{
     await page.getByRole('button',{name:'Sample 0000',exact:true}).click();
-    await expect(page.locator('#component-detail .component-visual-large [data-visual-node]').first()).toBeVisible({timeout:30000});
+    await expect(previewSurface).toBeVisible({timeout:30000});
+    await expect(previewSurface).toHaveCSS('background-color','rgb(40, 100, 160)',{timeout:30000});
   });
   const list=page.locator('#components-list');
   await phase('rapidScroll',async()=>{for(let i=0;i<5;i++){await list.evaluate(el=>el.scrollTop=el.scrollHeight);await list.evaluate(el=>el.scrollTop=0);}});
   await phase('grid',async()=>{await page.getByRole('button',{name:'Сетка компонентов'}).click();await expect(page.locator('.component-items-grid').first()).toBeVisible();await page.getByRole('button',{name:'Список компонентов'}).click();});
   const change=async(nodeId,red)=>{
-    const response=page.waitForResponse(r=>r.url().includes(base+'/components/catalog')&&r.ok());
+    const currentRevision=Number((await page.locator('#revision').textContent()).match(/\d+$/)[0]);
+    const response=page.waitForResponse(r=>{
+      const url=new URL(r.url());
+      return url.pathname===base+'/components/catalog'&&Number(url.searchParams.get('revision'))>currentRevision&&r.ok();
+    });
     const res=await request.post(base+'/commands/set-node-properties',{headers,data:{commandId:randomUUID(),nodeId,properties:{backgroundColor:color(red,100,160)}}});
     expect(res.ok(),await res.text()).toBeTruthy();const {revision}=await res.json();
     await expect(page.locator('#revision')).toContainText(String(revision),{timeout:30000});
     await response;
     await expect(list).toHaveAttribute('aria-busy','false',{timeout:30000});
-    await expect(page.locator('#component-detail .component-visual-large [data-visual-node]').first()).toBeVisible({timeout:30000});
-    if(nodeId===doc.root)await expect(page.locator('#component-detail .component-visual-large [data-visual-node]').first()).toHaveCSS('background-color','rgb('+red+', 100, 160)',{timeout:30000});
+    await expect(previewSurface).toBeVisible({timeout:30000});
+    const expectedRed=nodeId===doc.root?red:40;
+    await expect(previewSurface).toHaveCSS('background-color','rgb('+expectedRed+', 100, 160)',{timeout:30000});
   };
   await phase('independentChange',()=>change(doc.probe,70));
   await phase('componentChange',()=>change(doc.root,90));
