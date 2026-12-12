@@ -1,0 +1,47 @@
+name: Runtime collection editing verification
+on:
+  push:
+    branches: [runtime-collection-editing]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: runtime-collection-editing-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  focused:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --global npm@11
+      - run: dotnet restore tests/FigVam.Server.Tests/FigVam.Server.Tests.csproj --locked-mode
+      - run: dotnet build tests/FigVam.Server.Tests/FigVam.Server.Tests.csproj --no-restore
+      - run: pwsh src/FigVam.Server/bin/Debug/net10.0/playwright.ps1 install chromium
+      - name: Related server tests
+        run: dotnet test tests/FigVam.Server.Tests/FigVam.Server.Tests.csproj --no-build --filter "FullyQualifiedName~RuntimeDatasetStateTests|FullyQualifiedName~BehaviorExpressionTests|FullyQualifiedName~PrototypeBehaviorSessionTests|FullyQualifiedName~NodeRepeaterTests|FullyQualifiedName~DocumentPreviewTests|FullyQualifiedName~McpPreviewResultConsistencyTests|FullyQualifiedName~McpPrototypeBehaviorTests" --logger "trx;LogFileName=runtime-collection-tests.trx" --results-directory TestResults
+      - name: Verify generated API contract
+        working-directory: src/FigVam.Web
+        run: npm run generate:api -- --no-build --check
+      - name: Install Playwright test dependencies
+        working-directory: tests/FigVam.Ui.Tests
+        run: npm ci
+      - name: Install browser
+        working-directory: tests/FigVam.Ui.Tests
+        run: npx playwright install chromium
+      - name: Related gallery and benchmark
+        working-directory: tests/FigVam.Ui.Tests
+        run: npx playwright test runtime-collection-editing.spec.js collections-gallery.spec.js --trace retain-on-failure --output=test-results/runtime-collection-editing
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-collection-editing-results
+          path: |
+            TestResults
+            tests/FigVam.Ui.Tests/test-results/runtime-collection-editing
