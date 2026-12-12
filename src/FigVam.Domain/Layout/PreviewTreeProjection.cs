@@ -949,6 +949,11 @@ public static class PreviewTreeProjection
             var partStates = contract.Parts.Where(p => p.IsFunctional).ToDictionary(p => p.Name,
                 p => occurrence.Enabled ? ownerState | Flags(p.Name) : ControlVisualState.Disabled |
                     (occurrence.Invalid ? ControlVisualState.Invalid : ControlVisualState.Default));
+            var canClear = (occurrence.HasValue || source.Kind == "ComboBox" && !string.IsNullOrEmpty(occurrence.Query)) &&
+                (source.Kind != "Select" || occurrence.AllowEmpty);
+            if (source.Kind == "ComboBox" && !canClear && partStates.ContainsKey("ClearButton"))
+                partStates["ClearButton"] = ControlVisualState.Disabled |
+                    (occurrence.Invalid ? ControlVisualState.Invalid : ControlVisualState.Default);
             var fullState = ownerState;
             foreach (var state in partStates.Values)
                 fullState |= state & (ControlVisualState.Hover | ControlVisualState.Pressed | ControlVisualState.Focused);
@@ -1009,8 +1014,7 @@ public static class PreviewTreeProjection
                     var usesTimeColumns = source.Kind == "TimePicker" && projected.Roles.ContainsKey("HourOption") && projected.Roles.ContainsKey("MinuteOption");
                     var partEnabled = occurrence.Enabled && !state.HasFlag(ControlVisualState.Disabled) &&
                         !(part.Role == "TimeOption" && usesTimeColumns);
-                    if (part.Role == "ClearButton" && (!occurrence.HasValue ||
-                        source.Kind == "Select" && !occurrence.AllowEmpty)) partEnabled = false;
+                    if (part.Role == "ClearButton" && !canClear) partEnabled = false;
                     if (part.Role == "AlphaSlider" && !occurrence.ShowAlpha) partEnabled = false;
                     result[roleId] = roleNode with
                     {

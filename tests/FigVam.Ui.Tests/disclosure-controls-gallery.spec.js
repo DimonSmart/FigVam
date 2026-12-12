@@ -340,6 +340,33 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   await germany.locator('> button').click({timeout:10_000});
   await expect(comboInput).toHaveValue('Germany');
 
+  // Issue #105: clearing must work through the actual browser control in both modes.
+  for(const id of [g.controls.comboBox,g.controls.comboBoxNoCustom]){
+    const input=owner(id).locator('[data-control-role="InputEditor"] input');
+    const clear=owner(id).locator('[data-control-role="ClearButton"] > button');
+    const options=popup.locator('[data-control-owner="'+id+'"][data-control-role="OptionItem"]');
+    await input.fill('ger');
+    await popup.locator('[data-control-owner="'+id+'"][data-control-role="OptionItem"][data-control-part-key="de"] > button').click();
+    await expect(input).toHaveValue('Germany');
+    await expect(clear).toBeEnabled();
+    await clear.click();
+    await expect(input).toHaveValue('');
+    await expect(input).toHaveAttribute('placeholder',id===g.controls.comboBox?'Search a country':'Choose a country');
+    await expect(input).toHaveAttribute('aria-expanded','false');
+    await expect(options).toHaveCount(0);
+    await expect(clear).toBeDisabled();
+
+    await input.fill('ger');
+    await expect(options).toHaveCount(1);
+    await expect(clear).toBeEnabled();
+    await clear.click();
+    await expect(input).toHaveValue('');
+    await expect(input).toHaveAttribute('aria-expanded','false');
+    await expect(options).toHaveCount(0);
+    await expect(clear).toBeDisabled();
+  }
+  await expect(owner(g.controls.disabled.comboBox).locator('[data-control-role="ClearButton"] > button')).toBeDisabled();
+
   await owner(g.controls.datePicker).locator('[data-control-role="InputEditor"] input').click();
   await expect(popup.locator('[data-control-owner="'+g.controls.datePicker+'"][data-control-role="CalendarDay"]')).toHaveCount(42);
   await root.screenshot({path:testInfo.outputPath('disclosure-controls-gallery-browser.png')});

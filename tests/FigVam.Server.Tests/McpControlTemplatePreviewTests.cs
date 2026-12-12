@@ -545,6 +545,73 @@ public sealed class McpControlTemplatePreviewTests
         var cleared = await Sim(textScreen, Role(passwordOwner, "InputEditor", "Change", privateValue), Role(passwordOwner, "ClearButton"));
         Assert.False(Part(cleared, passwordOwner, "InputEditor").GetProperty("hasValue").GetBoolean());
 
+        // Issue #105: implicit ComboBox templates, including an authored Change scenario.
+        var comboScreen = await Screen(page, "ComboBox clear", 440, 220);
+        foreach (var allowCustom in new[] { false, true })
+        {
+            var combo = await Create(comboScreen, "ComboBox", new
+            {
+                x = 20, y = allowCustom ? 80 : 20, width = 300, height = 40,
+                options = "mal=Málaga\nmad=Madrid", value = "", placeholder = "Search cities", allowCustom
+            });
+            var emptyCombo = await Sim(comboScreen);
+            Assert.False(Part(emptyCombo, combo, "ClearButton").GetProperty("enabled").GetBoolean());
+            Assert.DoesNotContain(Part(emptyCombo, combo, "ClearButton").GetProperty("availableActions").EnumerateArray(),
+                action => action.GetString() == "Click");
+            await Reject(comboScreen, "PREVIEW_CONTROL_DISABLED", Role(combo, "ClearButton"));
+
+            var committed = await Sim(comboScreen, Role(combo, "InputEditor"), new { nodeId = combo, @event = "Click", role = "OptionItem", partKey = "mal" });
+            Assert.Equal("mal", Value(committed, combo));
+            Assert.True(Part(committed, combo, "ClearButton").GetProperty("enabled").GetBoolean());
+            var selectedCleared = await Sim(comboScreen, Role(combo, "InputEditor"),
+                new { nodeId = combo, @event = "Click", role = "OptionItem", partKey = "mal" }, Role(combo, "ClearButton"));
+            Assert.Equal("Completed", selectedCleared.GetProperty("simulationStatus").GetString());
+            Assert.Equal("", Value(selectedCleared, combo));
+            Assert.Equal("", Part(selectedCleared, combo, "InputEditor").GetProperty("label").GetString());
+            Assert.Empty(selectedCleared.GetProperty("overlayInstances").EnumerateArray());
+            Assert.False(Part(selectedCleared, combo, "ClearButton").GetProperty("enabled").GetBoolean());
+
+            var typed = await Sim(comboScreen, Role(combo, "InputEditor", "Change", "M"));
+            Assert.Equal("", Value(typed, combo));
+            Assert.True(Part(typed, combo, "ClearButton").GetProperty("enabled").GetBoolean());
+            Assert.Contains(Part(typed, combo, "ClearButton").GetProperty("availableActions").EnumerateArray(),
+                action => action.GetString() == "Click");
+
+            var changeScenario = await Call("create_scenario", new { screenId = comboScreen, nodeId = combo, @event = "Change",
+                actions = new[] { new { type = "navigate", screenId = scenarioTarget } } });
+            var queryCleared = await Sim(comboScreen, Role(combo, "InputEditor", "Change", "M"), Role(combo, "ClearButton"));
+            Assert.Equal("Completed", queryCleared.GetProperty("simulationStatus").GetString());
+            Assert.Equal("", Value(queryCleared, combo));
+            var editor = Part(queryCleared, combo, "InputEditor");
+            Assert.Equal("", editor.GetProperty("value").GetString());
+            Assert.Equal("", editor.GetProperty("label").GetString());
+            Assert.Empty(queryCleared.GetProperty("overlayInstances").EnumerateArray());
+            Assert.False(Part(queryCleared, combo, "ClearButton").GetProperty("enabled").GetBoolean());
+            Assert.Empty(queryCleared.GetProperty("steps")[1].GetProperty("executedActions").EnumerateArray());
+            Assert.Equal(comboScreen, queryCleared.GetProperty("activeScreenId").GetGuid());
+            await Call("delete_scenario", new { scenarioId = changeScenario.GetProperty("scenarioId").GetGuid(), expectedRevision = await Revision() });
+            
+            var selectedCombo = await Create(comboScreen, "ComboBox", new
+            {
+                x = 20, y = allowCustom ? 160 : 120, width = 300, height = 40,
+                options = "mal=Málaga\nmad=Madrid", value = "mal", allowCustom
+            });
+            var selectedChange = await Call("create_scenario", new { screenId = comboScreen, nodeId = selectedCombo, @event = "Change",
+                actions = new[] { new { type = "navigate", screenId = scenarioTarget } } });
+            var changedSelection = await Sim(comboScreen, Role(selectedCombo, "ClearButton"));
+            Assert.Equal("Completed", changedSelection.GetProperty("simulationStatus").GetString());
+            Assert.Single(changedSelection.GetProperty("steps")[0].GetProperty("executedActions").EnumerateArray());
+            Assert.Equal(scenarioTarget, changedSelection.GetProperty("activeScreenId").GetGuid());
+            await Call("delete_scenario", new { scenarioId = selectedChange.GetProperty("scenarioId").GetGuid(), expectedRevision = await Revision() });
+        }
+        var disabledCombo = await Create(comboScreen, "ComboBox", new
+        {
+            x = 340, y = 20, width = 90, height = 40, options = "mal=Málaga", value = "mal", enabled = false
+        });
+        var disabledClear = await Reject(comboScreen, "PREVIEW_CONTROL_DISABLED", Role(disabledCombo, "ClearButton"));
+        Assert.Equal("mal", Value(disabledClear, disabledCombo));
+        Assert.False(Part(disabledClear, disabledCombo, "ClearButton").GetProperty("enabled").GetBoolean());
+
         var rangeScreen = await Screen(page, "Range templates", 440, 220);
         var sliderOwner = await Create(rangeScreen, "Slider", new { x = 20, y = 20, width = 240, height = 50, minimum = 0, maximum = 10, step = 0.5, value = 0 });
         var progressOwner = await Create(rangeScreen, "ProgressBar", new { x = 20, y = 90, width = 240, height = 16, minimum = 0, maximum = 100, value = 0 });
