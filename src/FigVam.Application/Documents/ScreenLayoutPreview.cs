@@ -18,6 +18,11 @@ internal static class ScreenLayoutPreview
             .ToDictionary(group => group.Key, group => (IReadOnlyDictionary<string, NodePropertyValue>)group.ToDictionary(
                 change => change.Property, change => change.Value, StringComparer.Ordinal));
 
+        var styleBindingTargets = document.Nodes.Where(n => n.Repeater is not null)
+            .SelectMany(n => n.Repeater!.Bindings)
+            .Where(b => b.Property is "textStyle" or "borderStyle" or "typography")
+            .Select(b => b.NodeId).ToHashSet();
+
         while (pending.TryPop(out var id))
         {
             if (!visited.Add(id) || nodes[id].FirstOrDefault() is not { } node)
@@ -26,8 +31,7 @@ internal static class ScreenLayoutPreview
                 pending.Push(child);
             var variantFields = variants.GetValueOrDefault(id);
             // Keep authored values in occurrence templates until relative bindings are applied.
-            var boundStyle = document.Nodes.Any(owner => owner.Repeater?.Bindings.Any(b =>
-                b.NodeId == id && b.Property is "textStyle" or "borderStyle" or "typography") == true);
+            var boundStyle = styleBindingTargets.Contains(id);
             foreach (var (property, binding) in node.DataBindings)
             {
                 var evaluated = NodeDataBindingEvaluator.Evaluate(document, node, property,
