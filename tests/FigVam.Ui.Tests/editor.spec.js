@@ -393,7 +393,7 @@ test('version success, refusal and safe retry', async ({ page }) => {
   await page.getByLabel('Имя нового документа').fill('Versions');
   await page.getByRole('button', { name: 'Создать документ' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Versions');
-  await show(page, 'document');
+  await show(page, 'version');
   const name = page.getByLabel('Имя версии (необязательно)');
   await name.fill('Первая'); await name.press('Enter');
   await expect(page.locator('#version-result')).toContainText('Версия создана:');
@@ -428,7 +428,7 @@ test('viewer cannot create a version', async ({ page }) => {
   await page.route('**/api/v1/documents?*', async route => { const response = await route.fetch(); const body = await response.json(); body.items = body.items.map(item => ({ ...item, role: 'Viewer' })); await route.fulfill({ response, json: body }); });
   await page.goto(url); await login(page);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Viewer');
-  await expect(page.getByRole('button', { name: 'Создать версию' })).toBeHidden();
+  await show(page,'history'); await expect(page.locator('#open-version-form')).toBeHidden();
 });
 
 
@@ -442,8 +442,8 @@ test('late version response stays with its document', async ({ page }) => {
   let received;
   const sent = new Promise(resolve => { received = resolve; });
   await page.route('**/commands/save', async route => { const response = await route.fetch(); received(); await gate; await route.fulfill({ response }); });
-  await show(page, 'document'); await page.getByLabel('Имя версии (необязательно)').fill('Снимок');
-  await show(page, 'document'); await page.getByRole('button', { name: 'Создать версию' }).click();
+  await show(page, 'version'); await page.getByLabel('Имя версии (необязательно)').fill('Снимок');
+  await show(page, 'version'); await page.getByRole('button', { name: 'Создать версию', exact:true }).click();
   await sent;
   await page.getByRole('link', { name: '← Документы' }).click();
   await page.getByLabel('Имя нового документа').fill('Второй');
@@ -462,36 +462,36 @@ test('history pagination, viewer access and errors', async ({ page }) => {
   await page.goto('/'); await login(page);
   await page.getByLabel('Имя нового документа').fill('History'); await page.getByRole('button', { name: 'Создать документ' }).click();
   await expect(page.locator('#versions-status')).toContainText('нет');
-  await show(page, 'document'); await page.getByLabel('Имя версии (необязательно)').fill('Первая'); await show(page, 'document'); await page.getByRole('button', { name: 'Создать версию' }).click();
+  await show(page, 'version'); await page.getByLabel('Имя версии (необязательно)').fill('Первая'); await show(page, 'version'); await page.getByRole('button', { name: 'Создать версию', exact:true }).click();
   await expect(page.locator('#versions-list')).toContainText('Первая'); await expect(page.locator('#versions-list')).toContainText('Автор:');
   await page.route('**/versions?*', async route => {
     const second = new URL(route.request().url()).searchParams.has('beforeRevision');
-    await route.fulfill({ json: { versions: [{ id: '00000000-0000-0000-0000-000000000001', name: second ? 'Старая' : 'Новая', authorId: 'Автор', timestamp: '2025-01-01T00:00:00Z', revision: second ? 1 : 2 }], nextBeforeRevision: second ? null : 2 } });
+    await route.fulfill({ json: { versions: [{ id: second?'00000000-0000-0000-0000-000000000002':'00000000-0000-0000-0000-000000000001', name: second ? 'Старая' : 'Новая', authorId: 'Автор', timestamp: '2025-01-01T00:00:00Z', revision: second ? 1 : 2 }], nextBeforeRevision: second ? null : 2 } });
   });
-  await show(page, 'document'); await page.getByRole('button', { name: 'Обновить историю' }).click(); await expect(page.locator('#versions-list')).toContainText('Новая');
-  await show(page, 'document'); await page.getByRole('button', { name: 'Следующие версии' }).click(); await expect(page.locator('#versions-list')).toContainText('Старая');
-  await show(page, 'document'); await page.getByRole('button', { name: 'Предыдущие версии' }).click(); await expect(page.locator('#versions-list')).toContainText('Новая');
+  await show(page, 'version'); await page.getByRole('button', { name: 'Обновить историю' }).click(); await expect(page.locator('#versions-list')).toContainText('Новая');
+  await show(page, 'history'); await page.getByRole('button', { name: 'Загрузить ещё' }).click(); await expect(page.locator('#versions-list')).toContainText('Старая'); await expect(page.locator('#versions-list')).toContainText('Новая');
+  await page.getByRole('button', { name: 'Обновить историю' }).click(); await expect(page.locator('#versions-list')).not.toContainText('Старая');
   const url = page.url();
   await page.route('**/api/v1/documents?*', async route => { const response = await route.fetch(); const body = await response.json(); body.items = body.items.map(item => ({ ...item, role: 'Viewer' })); await route.fulfill({ response, json: body }); });
   await page.goto(url); await login(page); await expect(page.locator('#versions-list')).toContainText('Новая'); await expect(page.locator('#versions-list button')).toHaveCount(0);
   await page.route('**/versions?*', route => route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } }), { times: 1 });
-  await show(page, 'document'); await page.getByRole('button', { name: 'Обновить историю' }).click(); await expect(page.locator('#versions-error')).toContainText('Нет доступа');
+  await show(page, 'version'); await page.getByRole('button', { name: 'Обновить историю' }).click(); await expect(page.locator('#versions-error')).toContainText('Нет доступа');
 });
 
 test('restore confirmation, conflict and idempotent retry', async ({ page }) => {
   await page.goto('/'); await login(page);
   await page.getByLabel('Имя нового документа').fill('Restore'); await page.getByRole('button', { name: 'Создать документ' }).click();
-  await show(page, 'document'); await page.getByLabel('Имя версии (необязательно)').fill('Исходная'); await show(page, 'document'); await page.getByRole('button', { name: 'Создать версию' }).click();
-  const restore = page.getByRole('button', { name: /Восстановить версию Исходная/ }); await expect(restore).toBeVisible();
-  page.once('dialog', dialog => dialog.dismiss()); await restore.click(); await expect(page.locator('#restore-status')).toBeEmpty();
+  await show(page, 'version'); await page.getByLabel('Имя версии (необязательно)').fill('Исходная'); await show(page, 'version'); await page.getByRole('button', { name: 'Создать версию', exact:true }).click();
+  const restore = async()=>{await page.getByRole('button',{name:'Действия с версией Исходная'}).click();await page.getByRole('menuitem',{name:/Восстановить версию Исходная/}).click();};
+  page.once('dialog', dialog => dialog.dismiss()); await restore(); await expect(page.locator('#restore-status')).toBeEmpty();
   await page.route('**/commands/restore', route => route.fulfill({ status: 409, json: { code: 'REVISION_CONFLICT' } }), { times: 1 });
-  page.once('dialog', dialog => dialog.accept()); await restore.click(); await expect(page.locator('#restore-error')).toContainText('конфликтует');
+  page.once('dialog', dialog => dialog.accept()); await restore(); await expect(page.locator('#restore-error')).toContainText('конфликтует');
   await page.route('**/commands/restore', route => route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } }), { times: 1 });
-  page.once('dialog', dialog => dialog.accept()); await restore.click(); await expect(page.locator('#restore-error')).toContainText('Нет доступа');
+  page.once('dialog', dialog => dialog.accept()); await restore(); await expect(page.locator('#restore-error')).toContainText('Нет доступа');
   const priorRevision = await page.locator('#revision').textContent();
   const commands = [];
   await page.route('**/commands/restore', async route => { commands.push(route.request().postDataJSON()); if (commands.length === 1) { await route.fetch(); await route.abort(); } else await route.continue(); });
-  let confirmation; page.once('dialog', dialog => { confirmation = dialog.message(); return dialog.accept(); }); await restore.click();
+  let confirmation; page.once('dialog', dialog => { confirmation = dialog.message(); return dialog.accept(); }); await restore();
   await expect(page.locator('#restore-error')).toContainText('могла выполниться'); expect(confirmation).toContain('новая ревизия'); expect(confirmation).toContain('не удалится');
   await page.getByRole('button', { name: 'Повторить восстановление' }).click(); await expect(page.locator('#restore-status')).toContainText('восстановлена');
   await expect(page.locator('#revision')).toContainText('Общий черновик'); await expect(page.locator('#revision')).not.toHaveText(priorRevision); expect(commands).toHaveLength(2); expect(commands[1]).toEqual(commands[0]);
@@ -501,11 +501,11 @@ test('restore confirmation, conflict and idempotent retry', async ({ page }) => 
 test('late restore response does not alter another document', async ({ page }) => {
   await page.goto('/'); await login(page);
   await page.getByLabel('Имя нового документа').fill('Первый restore'); await page.getByRole('button', { name: 'Создать документ' }).click();
-  await show(page, 'document'); await page.getByLabel('Имя версии (необязательно)').fill('Версия'); await show(page, 'document'); await page.getByRole('button', { name: 'Создать версию' }).click();
-  await expect(page.getByRole('button', { name: /Восстановить версию Версия/ })).toBeVisible();
+  await show(page, 'version'); await page.getByLabel('Имя версии (необязательно)').fill('Версия'); await show(page, 'version'); await page.getByRole('button', { name: 'Создать версию', exact:true }).click();
+  await expect(page.getByRole('button', { name: 'Действия с версией Версия' })).toBeVisible();
   let release, received; const gate = new Promise(resolve => release = resolve), sent = new Promise(resolve => received = resolve);
   await page.route('**/commands/restore', async route => { const response = await route.fetch(); received(); await gate; await route.fulfill({ response }); });
-  page.once('dialog', dialog => dialog.accept()); await page.getByRole('button', { name: /Восстановить версию Версия/ }).click(); await sent;
+  await page.getByRole('button',{name:'Действия с версией Версия'}).click(); page.once('dialog', dialog => dialog.accept()); await page.getByRole('menuitem', { name: /Восстановить версию Версия/ }).click(); await sent;
   await page.getByRole('link', { name: '← Документы' }).click(); await page.getByLabel('Имя нового документа').fill('Второй restore'); await page.getByRole('button', { name: 'Создать документ' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Второй restore'); release();
   await expect(page.locator('#restore-status')).toBeEmpty(); await expect(page.locator('#versions-status')).toContainText('нет');

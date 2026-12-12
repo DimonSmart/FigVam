@@ -1141,3 +1141,5 @@ label.ui-checkbox-row:has(input:disabled) { cursor: default; }
 .version-history-panel .version-pagination { flex-wrap:wrap; gap:5px; }
 .version-history-panel .version-pagination[hidden] { display:none; }
 @media(max-width:640px) { .app-toolbar .mcp-menu > summary { font-size:0; padding-inline:4px; } .app-toolbar .mcp-menu > summary::before { content:'MCP'; font-size:11px; } .app-toolbar .mcp-menu > summary::after { display:none; } .app-toolbar .settings-menu > summary, .app-toolbar .account-menu > summary { padding:3px; } .app-toolbar .file-command-trigger { padding-inline:4px; font-size:11px; } }
+
+.version-history-panel #versions-list .version-day { border:0; padding: 12px 0 4px; font-size:11px; font-weight:600; color:var(--ui-muted); }

@@ -105,7 +105,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   const documentPanel=useSyncExternalStore(shell.documentPanel.subscribe,shell.documentPanel.getSnapshot);
   function openDocumentPanel(panel:'rename'|'history'){shell.menu.publish(null);shell.documentPanel.publish(panel);}
   function closeDocumentPanel(){if(documentPanel==='rename'&&!state.renameBusy&&!state.renameRetry)shell.document.patch({renameName:state.title,renameError:''});shell.documentPanel.publish(null);}
-  useEffect(()=>{if(documentPanel==='rename')document.getElementById('rename-document-name')?.focus();else if(documentPanel==='history')document.getElementById('close-version-history')?.focus();},[documentPanel]);
+  useEffect(()=>{const id=documentPanel==='rename'?'rename-document-name':documentPanel==='history'?'close-version-history':null;if(!id)return;const frame=requestAnimationFrame(()=>document.getElementById(id)?.focus());return()=>cancelAnimationFrame(frame);},[documentPanel]);
   useEffect(()=>{if(documentPanel==='rename'&&!canEditDocument(state.role))shell.documentPanel.publish(null);},[documentPanel,state.role,shell]);
   const canEdit=canEditDocument(state.role);
   const availableTools=useSyncExternalStore(shell.drawingTools.subscribe,shell.drawingTools.getSnapshot);
@@ -172,7 +172,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
       if(clicked?.getAttribute('data-editor-menu')!==shell.menu.getSnapshot())shell.menu.publish(null);
     };
     const key=(event:KeyboardEvent)=>{
-      if(event.key!=='Escape'||event.defaultPrevented)return;
+      if(event.key!=='Escape'||event.defaultPrevented||(event.target instanceof Element&&event.target.closest('[role="menu"]')))return;
       const id=shell.menu.getSnapshot();if(id==='file')return;
       if(!id){const panel=shell.documentPanel.getSnapshot();if(!panel)return;const current=shell.document.getSnapshot();if(panel==='rename'&&!current.renameBusy&&!current.renameRetry)shell.document.patch({renameName:current.title,renameError:''});shell.documentPanel.publish(null);document.getElementById(panel==='history'?'open-version-history':'file-menu-trigger')?.focus();event.preventDefault();return;}
       shell.menu.publish(null);document.querySelector<HTMLElement>('[data-editor-menu="'+CSS.escape(id)+'"] > summary')?.focus();event.preventDefault();

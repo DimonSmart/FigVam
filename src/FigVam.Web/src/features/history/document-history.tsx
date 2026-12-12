@@ -1,5 +1,5 @@
 import { prepareDocumentCommand, type DocumentCommandOperation, type CommandState } from '../../api/document-commands';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Undo2, Redo2, Ellipsis } from 'lucide-react';
 import { IconButton } from '../../ui/IconButton';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
@@ -20,8 +20,8 @@ interface HistoryOperation extends Operation {action:Action;commandId:string;sen
 interface Workspace { isEditorVisible(): boolean; documentId:string|null;documentRole:string|null;navigationEpoch:number;token:string|null;revision:number|null}
 interface Options {models:ReturnType<typeof createDocumentHistoryModels>;request:ApiClient;pageSize:number;refreshPages(revision?: number):Promise<boolean>;workspace:Workspace}
 interface Version {id:string;name:string|null;authorId:string;timestamp:string;revision:number}
-interface ListState {versions:Version[];status:string;error:string;index:number;next:number|null;loading:boolean;loaded:boolean}
-const initial=():ListState=>({versions:[],status:'',error:'',index:0,next:null,loading:false,loaded:false});
+interface ListState {versions:Version[];status:string;error:string;next:number|null;loading:boolean;loaded:boolean}
+const initial=():ListState=>({versions:[],status:'',error:'',next:null,loading:false,loaded:false});
 const retryable=(op:Operation|undefined)=>op?.state==='uncertain'||op?.state==='sync';
 const blocked=(op:Operation|undefined)=>op?.state==='pending'||retryable(op);
 function updateOperation(op:Operation,result:CommandState){
@@ -39,26 +39,25 @@ function VersionForm({operation,draft,setDraft}:{operation:SaveOperation|undefin
     <InlineError id="version-error">{operation?.error??''}</InlineError>
   </>;
 }
-function VersionList({state,operation,canEdit,restore,refresh,previous,next,retry}:{state:ListState;operation:RestoreOperation|undefined;canEdit:boolean;restore(v:Version):void;refresh():void;previous():void;next():void;retry():void}){
+function VersionList({state,operation,canEdit,restore,refresh,next,retry}:{state:ListState;operation:RestoreOperation|undefined;canEdit:boolean;restore(v:Version):void;refresh():void;next():void;retry():void}){
   return <>
     <div className="operation-panel-header"><h3 id="versions-title">Сохранённые версии</h3><Button id="versions-refresh" onClick={refresh}>Обновить историю</Button></div>
     <StatusMessage id="versions-status">{state.status}</StatusMessage><InlineError id="versions-error">{state.error}</InlineError>
-    <ul id="versions-list" aria-label="История сохранённых версий">{state.versions.map(v=>{
+    <ul id="versions-list" aria-label="История сохранённых версий">{state.versions.map((v,index)=>{
       const date=new Date(v.timestamp),name=v.name?.trim()||'Без имени';
-      return <li key={v.id}><div className="version-entry"><strong>{name}</strong><span>{(Number.isNaN(date.valueOf())?v.timestamp:date.toLocaleString())+' · Ревизия '+v.revision}</span><span className="version-author" title={v.authorId}>Автор: {v.authorId.startsWith('google:')?'Пользователь Google':v.authorId}</span></div>
-        {canEdit&&<Menu.Root modal={false}><Menu.Trigger className="version-row-menu" aria-label={'Действия с версией '+name}><Ellipsis size={18}/></Menu.Trigger><Menu.Portal><Menu.Positioner className="file-command-positioner" align="end" sideOffset={4}><Menu.Popup className="file-command-menu"><Menu.Item disabled={blocked(operation)} aria-label={'Восстановить версию '+(v.name?.trim()||'без имени')+', ревизия '+v.revision} onClick={()=>restore(v)}>Восстановить</Menu.Item></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>}</li>;
+      const day=Number.isNaN(date.valueOf())?v.timestamp:date.toLocaleDateString();
+      const previous=index>0?new Date(state.versions[index-1]!.timestamp).toLocaleDateString():null;
+      return <Fragment key={v.id}>{day!==previous&&<li className="version-day">{day}</li>}<li><div className="version-entry"><strong>{name}</strong><span>{(Number.isNaN(date.valueOf())?v.timestamp:date.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}))+' · Ревизия '+v.revision}</span><span className="version-author" title={v.authorId}>Автор: {v.authorId.startsWith('google:')?'Пользователь Google':v.authorId}</span></div>
+        {canEdit&&<Menu.Root modal={false}><Menu.Trigger className="version-row-menu" aria-label={'Действия с версией '+name}><Ellipsis size={18}/></Menu.Trigger><Menu.Portal><Menu.Positioner className="file-command-positioner" align="end" sideOffset={4}><Menu.Popup className="file-command-menu"><Menu.Item disabled={blocked(operation)} aria-label={'Восстановить версию '+(v.name?.trim()||'без имени')+', ревизия '+v.revision} onClick={()=>restore(v)}>Восстановить</Menu.Item></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>}</li></Fragment>;
     })}</ul>
-    <nav className="pagination version-pagination" aria-label="Навигация по истории версий" hidden={!state.loaded||(state.index===0&&state.next===null)}>
-      <Button id="versions-previous" disabled={!state.loaded||state.loading||state.index===0} onClick={previous}>Назад</Button>
-      <span id="versions-number">{state.loaded?'Страница '+(state.index+1):''}</span>
-      <Button id="versions-next" disabled={!state.loaded||state.loading||state.next===null} onClick={next}>Загрузить ещё</Button>
-    </nav>
+    <Button id="versions-next" hidden={state.next===null} disabled={state.loading} onClick={next}>Загрузить ещё</Button>
     <StatusMessage id="restore-status">{operation?.state==='pending'?'Восстановление версии…':operation?.state==='success'||operation?.state==='sync'?'Версия восстановлена в общий черновик.':''}</StatusMessage>
     <InlineError id="restore-error">{operation?.error??''}</InlineError>
     <Button id="restore-retry" hidden={!canEdit||!retryable(operation)} onClick={retry}>Повторить восстановление</Button>
   </>;
 }
-function VersionSaveView({visible,save,...props}:{visible:boolean;save():void}&Parameters<typeof VersionForm>[0]){
+function VersionSaveView({documentId,...props}:{documentId:string|null;visible:boolean;save():void}&Parameters<typeof VersionForm>[0]){return <VersionSavePanel key={documentId??''} {...props}/>;}
+function VersionSavePanel({visible,save,...props}:{visible:boolean;save():void}&Parameters<typeof VersionForm>[0]){
   const [expanded,setExpanded]=useState(false);
   const open=expanded||blocked(props.operation);
   return <div hidden={!visible}><Button id="open-version-form" type="button" aria-expanded={open} onClick={()=>setExpanded(!open)} disabled={blocked(props.operation)}>Создать версию…</Button><form id="version-save" hidden={!open} onSubmit={event=>{event.preventDefault();save();}}><VersionForm {...props}/></form></div>;
@@ -74,21 +73,21 @@ export function createDocumentHistoryModels(){return {form:createViewModel(Versi
 export function createDocumentHistory({models,request,pageSize,refreshPages,workspace}:Options){
   const versionOperations=new Map<string,SaveOperation>(),restoreOperations=new Map<string,RestoreOperation>(),historyActions=new Map<string,HistoryOperation>();
   let visible=false;
-  let state=initial(),draft='',generation=0,controller:AbortController|null=null,cursors:(number|null)[]=[null];
+  let state=initial(),draft='',generation=0,controller:AbortController|null=null;
   let versionRefresh: {revision:number; result:Promise<boolean>} | undefined;
   const canEdit=()=>['Owner','Editor'].includes(workspace.documentRole??'');
   const get=<T,>(map:Map<string,T>):T|undefined=>workspace.documentId?map.get(workspace.documentId):undefined;
   const active=(id:string,token:string|null,epoch:number)=>workspace.documentId===id&&workspace.token===token&&workspace.navigationEpoch===epoch;
   function renderForm(){
     const operation=get(versionOperations);
-    models.form.publish({visible,operation,draft,setDraft:value=>{draft=value;renderForm();},save:()=>void save()});
+    models.form.publish({documentId:visible?workspace.documentId:null,visible,operation,draft,setDraft:value=>{draft=value;renderForm();},save:()=>void save()});
   }
   function renderList(patch:Partial<ListState>={}){
     state={...state,...patch};
     const operation=get(restoreOperations);
     models.list.publish({state,operation,canEdit:canEdit(),restore:beginRestore,
-      refresh:()=>void loadVersions(),previous:()=>{if(state.index>0)void loadVersions(state.index-1,cursors[state.index-1]??null);},
-      next:()=>{if(state.next!==null)void loadVersions(state.index+1,state.next);},
+      refresh:()=>void loadVersions(),
+      next:()=>{if(!state.loading&&state.next!==null)void loadVersions(state.next);},
       retry:()=>{if(workspace.documentId&&operation&&retryable(operation)&&canEdit())void submitRestore(workspace.documentId,operation);}});
   }
   async function save(){
@@ -150,7 +149,7 @@ export function createDocumentHistory({models,request,pageSize,refreshPages,work
     event.preventDefault();beginAction(action);
   },{signal:lifetime.signal});
   function reset(){
-    controller?.abort();controller=null;versionRefresh=undefined;generation++;visible=false;cursors=[null];state=initial();draft='';renderForm();renderList();renderAction();
+    controller?.abort();controller=null;versionRefresh=undefined;generation++;visible=false;state=initial();draft='';renderForm();renderList();renderAction();
   }
   function refreshVersions(revision:number):Promise<boolean>{
     if(versionRefresh&&versionRefresh.revision>=revision)return versionRefresh.result;
@@ -159,7 +158,7 @@ export function createDocumentHistory({models,request,pageSize,refreshPages,work
     void result.then(loaded=>{if(!loaded&&versionRefresh?.result===result)versionRefresh=undefined;});
     return result;
   }
-  async function loadVersions(index=0,cursor:number|null=null){
+  async function loadVersions(cursor:number|null=null){
     const id=workspace.documentId,token=workspace.token,epoch=workspace.navigationEpoch;if(!id||!token)return false;
     controller?.abort();const operation=new AbortController();controller=operation;
     const current=++generation,valid=()=>current===generation&&active(id,token,epoch)&&!operation.signal.aborted;
@@ -169,10 +168,10 @@ export function createDocumentHistory({models,request,pageSize,refreshPages,work
       const result=requiredRecord(await request('/api/v1/documents/'+encodeURIComponent(id)+'/versions?'+query,{},operation.signal));
       if(!valid())return false;
       const versions=array(result.versions,decodeVersion),next=result.nextBeforeRevision==null?null:number(result.nextBeforeRevision);
-      cursors[index]=cursor;cursors.length=index+1;
-      renderList({versions,index,next,loaded:true,loading:false,status:versions.length?'Версий на странице: '+versions.length:'Сохранённых версий нет.'});
+      const combined=cursor===null?versions:[...state.versions,...versions.filter(v=>!state.versions.some(existing=>existing.id===v.id))];
+      renderList({versions:combined,next,loaded:true,loading:false,status:combined.length?'Загружено версий: '+combined.length:'Сохранённых версий нет.'});
       return true;
-    }catch(error){if(valid()&&!aborted(error))renderList({versions:[],status:'',loading:false,loaded:false,error:error instanceof TypeError?'Не удалось загрузить историю. Проверьте соединение и обновите историю.':errorMessage(error)});return false;}
+    }catch(error){if(valid()&&!aborted(error))renderList({...(cursor===null?{versions:[],next:null,loaded:false}:{}),status:'',loading:false,error:error instanceof TypeError?'Не удалось загрузить историю. Проверьте соединение и обновите историю.':errorMessage(error)});return false;}
   }
   function beginRestore(version:Version){
     const id=workspace.documentId;if(!id||!canEdit()||blocked(restoreOperations.get(id)))return;
