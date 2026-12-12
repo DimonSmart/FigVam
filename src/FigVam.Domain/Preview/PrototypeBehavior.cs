@@ -208,6 +208,7 @@ public static class PrototypeBehavior
                 ThenActions = FreezeActions(conditional.ThenActions), ElseActions = FreezeActions(conditional.ElseActions)
             },
             SetVariable set => set with { Expression = FreezeExpression(set.Expression) },
+            SetDemoValue { Expression: { } expression } set => set with { Expression = FreezeExpression(expression) },
             CollectionAction collection => collection.Freeze(),
             _ => action
         }).ToArray());

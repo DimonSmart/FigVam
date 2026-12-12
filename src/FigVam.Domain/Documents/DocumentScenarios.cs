@@ -114,7 +114,11 @@ public static class DocumentScenarioValidator
                             Error(a.NodeId, "Demo value target must be an eligible node on the active screen.");
                             break;
                         }
-                        if (a.Value?.Length > 4096) Error(a.NodeId, "Demo values are limited to 4096 characters.");
+                        if (a.Expression is not null)
+                        {
+                            if (a.Value is not null) Error(a.NodeId, "A computed demo value cannot also specify a literal.");
+                        }
+                        else if (a.Value?.Length > 4096) Error(a.NodeId, "Demo values are limited to 4096 characters.");
                         else
                         {
                             try
@@ -137,6 +141,9 @@ public static class DocumentScenarioValidator
                     case CollectionAction collection:
                         if (!nodes.TryGetValue(collection.RepeaterId, out var collectionNode) || collectionNode.Repeater?.ItemKey is null)
                             Error(collection.RepeaterId, "Collection action requires an existing keyed repeater.");
+                        if (collection.DestinationRepeaterId is Guid destination &&
+                            (!nodes.TryGetValue(destination, out var destinationNode) || destinationNode.Repeater?.ItemKey is null))
+                            Error(destination, "The move destination must be an existing keyed repeater.");
                         break;
                     case CloseOverlay or ResetPreview or SetVariable or ResetVariable: break;
                     case ShowVariant or SelectDataset: break;

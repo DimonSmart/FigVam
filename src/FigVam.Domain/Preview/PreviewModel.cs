@@ -31,7 +31,11 @@ public sealed record Navigate([property: System.Text.Json.Serialization.JsonRequ
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record ShowVariant([property: System.Text.Json.Serialization.JsonRequired] Guid? VariantId) : PreviewAction;
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
-public sealed record SetDemoValue([property: System.Text.Json.Serialization.JsonRequired] Guid NodeId, [property: System.Text.Json.Serialization.JsonRequired] string? Value) : PreviewAction;
+public sealed record SetDemoValue([property: System.Text.Json.Serialization.JsonRequired] Guid NodeId, [property: System.Text.Json.Serialization.JsonRequired] string? Value) : PreviewAction
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BehaviorExpression? Expression { get; init; }
+}
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record SelectDataset([property: System.Text.Json.Serialization.JsonRequired] Guid? DatasetId) : PreviewAction;
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
@@ -200,6 +204,10 @@ public sealed record PreviewDefinition(IReadOnlyList<PreviewScreen> Screens, IRe
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, BehaviorExpression> BoundValues { get; init; } = new Dictionary<Guid, BehaviorExpression>();
     [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlySet<Guid> EditableBoundValueIds { get; init; } = new HashSet<Guid>();
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, BehaviorExpression> DefaultCheckedBindings { get; init; } = new Dictionary<Guid, BehaviorExpression>();
+    [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, BehaviorExpression> CheckedBindings { get; init; } = new Dictionary<Guid, BehaviorExpression>();
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, BehaviorExpression> IndeterminateBindings { get; init; } = new Dictionary<Guid, BehaviorExpression>();
@@ -311,7 +319,18 @@ public static class PreviewValidator
                 {
                     case Navigate a: Reference(scenario.Id, a.ScreenId, "screen"); break;
                     case ShowVariant { VariantId: Guid id }: Reference(scenario.Id, id, "variant"); break;
-                    case SetDemoValue a: Reference(scenario.Id, a.NodeId, "node"); break;
+                    case SetDemoValue a:
+                        Reference(scenario.Id, a.NodeId, "node");
+                        if (a.Expression is { } expression)
+                        {
+                            try
+                            {
+                                if (a.Value is not null) throw new BehaviorEvaluationException("INVALID_BEHAVIOR_ACTION", "A computed demo value cannot also specify a literal.");
+                                CheckExpression(expression, ControlType(a.NodeId));
+                            }
+                            catch (BehaviorEvaluationException error) { errors.Add(new(error.Code, scenario.Id, null, error.Message)); }
+                        }
+                        break;
                     case SelectDataset { DatasetId: Guid id }: Reference(scenario.Id, id, "dataset"); break;
                     case OpenOverlay a:
                         Reference(scenario.Id, a.ScreenId, "screen");
@@ -905,7 +924,10 @@ public sealed class PreviewSession
             foreach (var captured in state.CapturedItems)
                 if (captured.Value.RuntimeAddress is { } address && !datasets.Exists(address))
                     next = RemoveSurface(next, captured.Key);
-        var after = datasets.Count(collection);
+        int after;
+        try { after = datasets.Count(collection); }
+        catch (BehaviorEvaluationException error) when (action.Operation == CollectionActionOperation.ResetDataset &&
+            error.Code is "ITEM_NOT_FOUND" or "INVALID_COLLECTION_TARGET" or "INVALID_ITEM_PATH") { after = 0; }
         trace.Add(new(char.ToLowerInvariant(action.Operation.ToString()[0]) + action.Operation.ToString()[1..])
         { ItemKey = itemKey, AffectedCount = affected, SourceCountBefore = before, SourceCountAfter = after });
         return next;
@@ -1044,12 +1066,16 @@ public sealed class PreviewSession
                 ? new(StateSurface(state, surface), nodeId) : ActionAddress(state, nodeId, owner);
         }
         catch (InvalidOperationException) { throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_UNAVAILABLE", "Control value is unavailable on the active surface."); }
-        if (definition.BoundValues.TryGetValue(nodeId, out var binding))
+        if ((definition.EditableBoundValueIds.Contains(nodeId) || definition.DefaultCheckedBindings.ContainsKey(nodeId)) &&
+            state.Values.TryGetValue(address, out var draft))
+            return PrototypeBehavior.FromControl(kind, draft);
+        if (definition.BoundValues.TryGetValue(nodeId, out var binding) || definition.DefaultCheckedBindings.TryGetValue(nodeId, out binding))
         {
             evaluating ??= [];
             if (evaluating.Count >= BehaviorExpressions.MaxDepth || !evaluating.Add(address))
                 throw new BehaviorEvaluationException("BEHAVIOR_BINDING_CYCLE", "Cyclic or excessively deep functional value dependency.");
-            try { return EvaluateBinding(state, binding, address.SurfaceId, nodeId, "value", evaluating); }
+            try { return EvaluateBinding(state, binding, address.SurfaceId, nodeId,
+                definition.DefaultCheckedBindings.ContainsKey(nodeId) ? "checked" : "value", evaluating); }
             finally { evaluating.Remove(address); }
         }
         if (kind == PreviewValueKind.Checkbox && IsBoundCheckbox(nodeId))
@@ -1120,6 +1146,10 @@ public sealed class PreviewSession
         var properties = node.Properties;
         foreach (var (property, expression) in node.PrototypeBindings)
         {
+            if ((property == "value" && definition.EditableBoundValueIds.Contains(runtimeNodeId) ||
+                 property == "checked" && definition.DefaultCheckedBindings.ContainsKey(runtimeNodeId)) &&
+                current.Values.ContainsKey(new(runtimeSurfaceId ?? Guid.Empty, runtimeNodeId)))
+                continue;
             try
             {
                 var value = PrototypeBehavior.ToPropertyValue(EvaluateBinding(current, expression, runtimeSurfaceId, runtimeNodeId, property));
@@ -1366,6 +1396,8 @@ public sealed class PreviewSession
             GroupHeaderRepeaters = definition.GroupHeaderRepeaters.ToHashSet(),
             ItemSourceNodeIds = definition.ItemSourceNodeIds.ToHashSet(),
             BoundValues = definition.BoundValues.ToDictionary(p => p.Key, p => PrototypeBehavior.FreezeExpression(p.Value)),
+            EditableBoundValueIds = definition.EditableBoundValueIds.ToHashSet(),
+            DefaultCheckedBindings = definition.DefaultCheckedBindings.ToDictionary(p => p.Key, p => PrototypeBehavior.FreezeExpression(p.Value)),
             CheckedBindings = definition.CheckedBindings.ToDictionary(p => p.Key, p => PrototypeBehavior.FreezeExpression(p.Value)),
             IndeterminateBindings = definition.IndeterminateBindings.ToDictionary(p => p.Key, p => PrototypeBehavior.FreezeExpression(p.Value)),
             ControlReferenceScopes = definition.ControlReferenceScopes.ToDictionary(p => p.Key, p => (IReadOnlyDictionary<Guid, Guid>)new Dictionary<Guid, Guid>(p.Value)),
@@ -1665,11 +1697,30 @@ public sealed class PreviewSession
                     SetVariable set => AssignVariable(state, set.VariableId, Evaluate(state, set.Expression, ownerId, eventValue, triggerNodeId), ownerId, triggerNodeId),
                     ResetVariable reset => AssignVariable(state, reset.VariableId, Variable(reset.VariableId).InitialValue, ownerId, triggerNodeId),
                     CollectionAction collection => ApplyCollectionAction(state, collection, triggerNodeId, ownerId, eventValue),
+                    SetDemoValue { Expression: { } expression } set => ApplyComputedControlValue(state, set, expression, triggerNodeId, ownerId, eventValue),
                     _ => Apply(state, action, triggerNodeId, ownerId, pointX, pointY)
                 };
             }
         }
         return state;
+    }
+
+    private Snapshot ApplyComputedControlValue(Snapshot state, SetDemoValue action, BehaviorExpression expression,
+        Guid origin, Guid? owner, PrototypeValue? eventValue)
+    {
+        var value = Evaluate(state, expression, owner, eventValue, origin);
+        if (!definition.ValueKinds.TryGetValue(action.NodeId, out var kind) || definition.SensitiveTextInputs.Contains(action.NodeId))
+            throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_UNAVAILABLE", "The target control does not expose a writable value.");
+        PrototypeBehavior.RequireType(value.Type, PrototypeBehavior.ControlType(kind));
+        var serialized = value.IsNull ? null : value.Type switch
+        {
+            PrototypeValueType.String => value.String,
+            PrototypeValueType.Boolean => value.Boolean == true ? "true" : "false",
+            PrototypeValueType.Number => value.Number!.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+            _ => throw new BehaviorEvaluationException("BEHAVIOR_TYPE_MISMATCH", "Unsupported control value.")
+        };
+        var address = ActionAddress(state, action.NodeId, owner);
+        return SetDemoValue(state, address, ParseDemoValue(state, action.NodeId, serialized, address.SurfaceId));
     }
 
     private Snapshot Apply(Snapshot state, PreviewAction action, Guid triggerNodeId, Guid? ownerId, double? pointX = null, double? pointY = null) => action switch
@@ -1813,7 +1864,8 @@ public sealed class PreviewSession
             if (AvailableScreenFor(state, value.NodeId) is null)
                 throw new InvalidOperationException("Demo value target must belong to the active screen at this action.");
             if (value.Value?.Length > 4096) throw new InvalidOperationException("Demo values are limited to 4096 characters.");
-            _ = ParseDemoValue(state, value.NodeId, value.Value, ActionAddress(state, value.NodeId, ownerId).SurfaceId);
+            if (value.Expression is null)
+                _ = ParseDemoValue(state, value.NodeId, value.Value, ActionAddress(state, value.NodeId, ownerId).SurfaceId);
         }
     }
     private PreviewControlAddress ActionAddress(Snapshot state, Guid nodeId, Guid? source)

@@ -85,8 +85,9 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         return new("OK", new(documentId, state.Revision, session, data));
     }
 
-    internal static PreviewDefinition BuildDefinition(DocumentStructure document, INodeProfile profile, PreviewSelection selection, PreviewTabRuntimeIndex runtime)
+    internal static PreviewDefinition BuildDefinition(DocumentStructure document, INodeProfile profile, PreviewSelection selection, PreviewTabRuntimeIndex runtime, RuntimeDatasetState? datasets = null)
     {
+        var effectiveData = datasets?.Project(document) ?? document;
         PreviewScreen Screen(ScreenStructure screen) => runtime.Screens.Single(s => s.Id == screen.Id);
         var valueConstraints = runtime.Nodes.Values
             .Select(node => (node.Id, Constraint: VisualNodeProfile.DemoValueConstraint(profile, node)))
@@ -146,7 +147,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             {
                 if (node.DataBindings.TryGetValue(property, out var binding))
                 {
-                    var value = NodeDataBindingEvaluator.Evaluate(document, node, property,
+                    var value = NodeDataBindingEvaluator.Evaluate(effectiveData, node, property,
                         datasetId is Guid dataset ? binding with { DatasetId = dataset } : binding, effectiveProfile);
                     if (value.Value is not null) return value.Value;
                 }
@@ -196,6 +197,9 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             DatasetFixtures = document.Datasets.ToDictionary(d => d.Id, d => d.FixtureJson),
             ControlDefaultResolver = ResolveDefault,
             BoundValues = boundValues,
+            EditableBoundValueIds = runtime.Nodes.Values.Where(n => n.Kind != "ProgressBar" && n.PrototypeBindings.ContainsKey("value")).Select(n => n.Id).ToHashSet(),
+            DefaultCheckedBindings = runtime.Nodes.Values.Where(n => n.Kind is "RadioButton" or "Switch" && n.PrototypeBindings.ContainsKey("checked"))
+                .ToDictionary(n => n.Id, n => n.PrototypeBindings["checked"]),
             CheckedBindings = runtime.Nodes.Values.Where(n => n.Kind == "Checkbox" && n.PrototypeBindings.ContainsKey("checked")).ToDictionary(n => n.Id, n => n.PrototypeBindings["checked"]),
             IndeterminateBindings = runtime.Nodes.Values.Where(n => n.Kind == "Checkbox" && n.PrototypeBindings.ContainsKey("indeterminate")).ToDictionary(n => n.Id, n => n.PrototypeBindings["indeterminate"]),
             HasBehaviorBindings = hasBindings,

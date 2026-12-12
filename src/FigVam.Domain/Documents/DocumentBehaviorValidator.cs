@@ -13,8 +13,9 @@ public static class DocumentBehaviorValidator
     public static PrototypeValueType? PropertyType(string kind, string property, NodePropertyDefinition? definition)
     {
         if (property is not ("visible" or "enabled" or "text" or "invalid") &&
-            !(property == "value" && kind == "ProgressBar") &&
-            !(kind == "Checkbox" && property is ("checked" or "indeterminate"))) return null;
+            !(property == "value" && PreviewDemoValues.KindForNode(kind) is not null) &&
+            !(kind == "Checkbox" && property is ("checked" or "indeterminate")) &&
+            !(property == "checked" && kind is ("RadioButton" or "Switch"))) return null;
         return definition?.Type switch
         {
             NodePropertyType.Boolean => PrototypeValueType.Boolean,
@@ -58,6 +59,27 @@ public static class DocumentBehaviorValidator
                 if (instances.TryGetValue(id, out var instance) && definitions.TryGetValue(instance.DefinitionId, out var definition))
                     pending.Push(definition.RootNodeId);
             }
+        // An overlay opened from a record carries the stable item context.
+        // Discover transitively so authored overlay expressions can be type checked.
+        var screens = document.Screens.ToDictionary(screen => screen.Id);
+        var capturedScreens = new HashSet<Guid>();
+        bool changed;
+        do
+        {
+            changed = false;
+            foreach (var scenario in document.Scenarios.Where(scenario => result.Contains(scenario.NodeId)))
+            foreach (var overlay in PrototypeBehavior.AllActions(scenario.Actions).OfType<OpenOverlay>())
+                if (capturedScreens.Add(overlay.ScreenId) && screens.TryGetValue(overlay.ScreenId, out var screen))
+                    foreach (var root in screen.ChildIds) pending.Push(root);
+            while (pending.TryPop(out var id))
+                if (result.Add(id) && nodes.TryGetValue(id, out var node))
+                {
+                    changed = true;
+                    foreach (var child in node.ChildIds) pending.Push(child);
+                    if (instances.TryGetValue(id, out var instance) && definitions.TryGetValue(instance.DefinitionId, out var definition))
+                        pending.Push(definition.RootNodeId);
+                }
+        } while (changed);
         return result;
     }
 
@@ -112,7 +134,7 @@ public static class DocumentBehaviorValidator
             return [new("BEHAVIOR_BINDING_LIMIT", document.Id, null, "Too many prototype property bindings.")];
 
         var hasBehavior = document.PrototypeVariables.Count > 0 || document.Nodes.Any(n => n.PrototypeBindings.Count > 0) ||
-            document.Scenarios.Any(s => s.Actions.Any(a => a is SetVariable or ResetVariable or ConditionalAction or CollectionAction));
+            document.Scenarios.Any(s => s.Actions.Any(a => a is SetVariable or ResetVariable or ConditionalAction or CollectionAction or SetDemoValue { Expression: not null }));
         if (!hasBehavior) return errors;
 
         var nodes = document.Nodes.ToDictionary(n => n.Id);
@@ -179,6 +201,9 @@ public static class DocumentBehaviorValidator
                             PrototypeBehavior.RequireType(BehaviorExpressions.Infer(set.Expression, context), context.Variable(set.VariableId));
                             break;
                         case ResetVariable reset: _ = context.Variable(reset.VariableId); break;
+                        case SetDemoValue { Expression: { } expression } set:
+                            PrototypeBehavior.RequireType(BehaviorExpressions.Infer(expression, context), context.Control(set.NodeId));
+                            break;
                         case CollectionAction collection: collection.Validate(context, document.PrototypeVariables); break;
                         case ConditionalAction conditional:
                             PrototypeBehavior.RequireType(BehaviorExpressions.Infer(conditional.Condition, context), PrototypeValueType.Boolean);

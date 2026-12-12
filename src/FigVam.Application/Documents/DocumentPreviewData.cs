@@ -28,7 +28,11 @@ public sealed record PreviewCollectionSummary(Guid RepeaterId, Guid SourceNodeId
     public int PageCount { get; init; }
 }
 public sealed record PreviewCollectionGroup(string Key, string Label, int Index, int ItemCount, int PageItemCount, int VisibleItemCount, int SelectedCount, bool IsExpanded, bool IsContinuation);
-public sealed record PreviewCollectionRecord(string Key, bool Selected);
+public sealed record PreviewCollectionRecord(string Key, bool Selected)
+{
+    public JsonElement? Fields { get; init; }
+    public string? GroupKey { get; init; }
+}
 public sealed record PreviewCollectionControl(Guid NodeId, Guid OccurrenceId, string Name, string? Value, bool Expanded);
 public sealed record PreviewCollectionInspection(long Version, Guid SurfaceId, IReadOnlyList<PreviewCollectionSummary> Collections,
     PreviewCollectionSummary? Collection, CollectionView? View, IReadOnlyList<PreviewCollectionRecord> Records,
@@ -79,10 +83,10 @@ public sealed class DocumentPreviewData
             document.Nodes.Any(n => n.Repeater?.View?.Filter is not null) || session.HasCollectionViewOverrides))
         {
             var runtime = PreviewTabRuntimeIndex.Build(document, profile, session.Selection.Theme, session.Selection.DatasetId, session);
-            var definition = DocumentPreviewFactory.BuildDefinition(session.EffectiveDocument(document), profile, session.Selection, runtime)
-                with { DatasetFixtures = document.Datasets.ToDictionary(dataset => dataset.Id, dataset => dataset.FixtureJson) };
+            var definition = DocumentPreviewFactory.BuildDefinition(document, profile, session.Selection, runtime, session.RuntimeDatasets);
             foreach (var (address, info) in definition.CollectionContexts)
-                if (session.HasCollectionViewOverride(address.SurfaceId, address.NodeId) && info.Diagnostic is { } diagnostic)
+                if (info.Diagnostic is { } diagnostic && (session.HasCollectionViewOverride(address.SurfaceId, address.NodeId) ||
+                    session.RuntimeDatasets.HasChanges && session.CollectionInfo(address.SurfaceId, address.NodeId)?.Diagnostic is null))
                     throw new PreviewInteractionException(diagnostic.Code, diagnostic.Message);
             session = session.WithCollectionProjection(definition);
         }
@@ -197,12 +201,22 @@ public sealed class DocumentPreviewData
             return new(version, surfaceId, [], Summary(repeater), view,
                 collection.VisibleKeys.Skip(offset).Take(limit).Select(key => new PreviewCollectionRecord(key, selected.Contains(key))).ToArray(),
                 [], emptyVariables, collection.VisibleKeys.Count, offset, limit);
-        if (!collection.VisibleKeys.Contains(itemKey, StringComparer.Ordinal))
-            throw new PreviewInteractionException("PREVIEW_RECORD_NOT_FOUND", "Record is unavailable on the current page.");
+        if (!collection.SourceKeys.Contains(itemKey, StringComparer.Ordinal))
+            throw new PreviewInteractionException("ITEM_NOT_FOUND", "Record does not exist in the runtime collection.");
+        JsonElement? fields = null;
+        if (collection.RuntimeAddress is not null)
+        {
+            try { fields = session.ReadCollectionRecord(surfaceId, repeater, itemKey); }
+            catch (BehaviorEvaluationException error) { throw new PreviewInteractionException(error.Code, error.Message); }
+        }
+        var record = new PreviewCollectionRecord(itemKey, selected.Contains(itemKey))
+        {
+            Fields = fields, GroupKey = collection.Groups.FirstOrDefault(group => group.FilteredKeys.Contains(itemKey, StringComparer.Ordinal))?.Key
+        };
         var scoped = session.ForSurface(surfaceId);
         var values = scoped.PublicValues;
         var occurrences = session.CollectionOccurrences(surfaceId, repeater, itemKey);
-        return new(version, surfaceId, [], Summary(repeater), view, [new(itemKey, selected.Contains(itemKey))],
+        return new(version, surfaceId, [], Summary(repeater), view, [record],
             occurrences.Skip(offset).Take(limit).Select(item => new PreviewCollectionControl(
                 item.NodeId, item.OccurrenceId, Name(item.NodeId),
                 session.IsSensitiveTextInput(item.OccurrenceId) ? null : values.GetValueOrDefault(item.OccurrenceId),
