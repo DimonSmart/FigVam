@@ -160,7 +160,10 @@ export function createComponentVisualLoader(request:ApiClient) {
     const names=(items:Record<string,unknown>[])=>new Map(items.map(item=>[text(item.id),typeof item.name==='string'?item.name:undefined]));
     return {tokens:new Map(records(tokens).map(item=>{const t=token(item);return [t.id,t] as const;})),assets:names(records(assets)),styles:names(records(styles)),partial:[tokens,assets,styles].some(item=>item.status==='rejected')};
   }
-  return {load,reset,readParameters,readResourceInfo};
+  function readAsset(ctx:VisualContext,id:string,signal:AbortSignal){
+    return request.readPng('/api/v1/documents/'+encodeURIComponent(ctx.documentId)+'/assets/'+encodeURIComponent(id)+'?revision='+ctx.revision,{},signal);
+  }
+  return {load,reset,readParameters,readResourceInfo,readAsset};
 }
 export type ComponentVisualLoader=ReturnType<typeof createComponentVisualLoader>;
 

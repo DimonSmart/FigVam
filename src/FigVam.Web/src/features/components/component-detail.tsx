@@ -3,6 +3,7 @@ import { templateTargets, type LibraryEditorContext, type TemplateTarget } from 
 import { ComponentVisual } from './component-visual';
 import type { ComponentVisualData, ComponentVisualLoader, VisualContext } from '../../canvas/component-visual';
 import { resolveTokenValue, tokenValueText, tokenColorHex } from '../../core/tokens/token-resolution';
+import { record } from '../../api/decode';
 import { Button } from '../../ui/Button';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
 import { Pagination } from '../../ui/Pagination';
@@ -32,7 +33,7 @@ function SelectedDetail(p: DetailProps) {
   type Parameters=Awaited<ReturnType<ComponentVisualLoader['readParameters']>>;
   type ResourceInfo=Awaited<ReturnType<ComponentVisualLoader['readResourceInfo']>>;
   const [parameterResult,setParameterResult]=useState<{key:string;values?:Parameters;error?:boolean}|null>(null);
-  const [resourceResult,setResourceResult]=useState<{key:string;info:ResourceInfo}|null>(null);
+  const [resourceResult,setResourceResult]=useState<{key:string;info?:ResourceInfo;error?:boolean}|null>(null);
   const [retryCount,setRetryCount]=useState(0);
   const resourceKey=JSON.stringify([documentId,revision]);
   useEffect(()=>{
@@ -44,7 +45,7 @@ function SelectedDetail(p: DetailProps) {
   useEffect(()=>{
     if(!documentId||revision===undefined||!theme)return;
     const controller=new AbortController();
-    void p.loader.readResourceInfo({documentId,revision,theme},controller.signal).then(info=>{if(!controller.signal.aborted)setResourceResult({key:resourceKey,info});},()=>{});
+    void p.loader.readResourceInfo({documentId,revision,theme},controller.signal).then(info=>{if(!controller.signal.aborted)setResourceResult({key:resourceKey,info});},()=>{if(!controller.signal.aborted)setResourceResult({key:resourceKey,error:true});});
     return()=>controller.abort();
   },[p.loader,documentId,revision,theme,resourceKey,retryCount]);
   const parameterInfo=parameterResult?.key===parameterKey?parameterResult:null;
@@ -74,16 +75,17 @@ function SelectedDetail(p: DetailProps) {
           const tokens=visual?.model.tokens??resourceInfo?.tokens;
           const token='tokenId' in value&&tokens?resolveTokenValue({type:'token',tokenId:value.tokenId},tokens,theme??'Light').value:null;
           const asset='assetId' in value?visual?.model.assets.get(value.assetId):undefined;
-          const name=displayValue(value,(kind,id)=>(kind==='asset'?resourceInfo?.assets.get(id)??(typeof asset?.name==='string'?asset.name:undefined):kind==='token'?tokens?.get(id)?.name:resourceInfo?.styles.get(id))??p.resourceName(kind,id)??(kind==='asset'&&asset?'Изображение':undefined));
+          const name=displayValue(value,(kind,id)=>(kind==='asset'?resourceInfo?.assets.get(id)??(record(asset)&&typeof asset.name==='string'?asset.name:undefined):kind==='token'?tokens?.get(id)?.name:resourceInfo?.styles.get(id))??p.resourceName(kind,id)??(kind==='asset'&&(asset||resourceInfo?.assets.has(id))?'Изображение':undefined));
           const pending=!!variant&&!effective&&!parameterInfo?.error;
           return <div key={parameter.id}>
             <dt>{parameter.name} <small>{enumLabel(parameter.type, parameterTypes)}</small></dt>
             <dd>{pending?'Загрузка значения…':variant&&!effective?'Значение варианта недоступно':name}{token&&<> · {token.type==='color'&&<span className="component-color-sample" style={{background:tokenColorHex(token)}}/>}{tokenValueText(token)}</>}
+              {!pending&&'assetId' in value&&p.visualContext&&<ParameterAsset loader={p.loader} context={p.visualContext} id={value.assetId}/>}
               {parameter.enumValues?.length ? <small>Допустимо: {parameter.enumValues.join(', ')}</small> : null}
               <small>{variant&&!effective?'':effective?.source==='context'?'Демонстрационный контекст':effective?.source==='variant'?(effective.variantId===variant?'Задано вариантом':'Унаследовано от '+(c.variants.find(v=>v.id===effective.variantId)?.name??'базового варианта')):'По умолчанию'}</small>
             </dd>
           </div>;})}
-        </dl>{(parameterInfo?.error||resourceInfo?.partial)&&<><small>Не удалось загрузить часть сведений.</small><Button onClick={()=>{setParameterResult(null);setRetryCount(v=>v+1);}}>Повторить загрузку сведений</Button></>}{!c.parameters.length && <p>Параметров нет.</p>}
+        </dl>{(parameterInfo?.error||resourceInfo?.partial||resourceResult?.key===resourceKey&&resourceResult.error)&&<><small>Не удалось загрузить часть сведений.</small><Button onClick={()=>{setParameterResult(null);setRetryCount(v=>v+1);}}>Повторить загрузку сведений</Button></>}{!c.parameters.length && <p>Параметров нет.</p>}
       </details>
       <details open><summary>Области содержимого ({c.slots.length})</summary>
         <ul id="component-slots">{c.slots.map(slot => <li key={slot.id}><Button onClick={() => p.openSource(slot.containerNodeId)}>{slot.name}</Button>{visual?.slotNames[slot.id]&&<small>{visual.slotNames[slot.id]}</small>}</li>)}</ul>
@@ -107,4 +109,19 @@ function SelectedDetail(p: DetailProps) {
       </section>}
     </>}
   </section>;
+}
+
+function ParameterAsset({loader,context,id}:{loader:ComponentVisualLoader;context:VisualContext;id:string}){
+  const {documentId,revision,theme}=context;
+  const [sample,setSample]=useState<{key:string;url:string}|null>(null);
+  const key=JSON.stringify([documentId,revision,id]);
+  useEffect(()=>{
+    const controller=new AbortController();let url:string|undefined;
+    void loader.readAsset({documentId,revision,theme},id,controller.signal).then(blob=>{
+      if(controller.signal.aborted)return;
+      url=URL.createObjectURL(blob);setSample({key,url});
+    },()=>{});
+    return()=>{controller.abort();if(url)URL.revokeObjectURL(url);};
+  },[loader,documentId,revision,theme,id,key]);
+  return sample?.key===key?<img src={sample.url} alt="Образец изображения" width={48} height={36} style={{objectFit:'contain',verticalAlign:'middle'}}/>:null;
 }
