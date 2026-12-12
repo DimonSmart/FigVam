@@ -19,13 +19,14 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
   const [opened,setOpened]=useState(false);
   const [datasets,setDatasets]=useState<{id:string;name:string}[]>([]),[error,setError]=useState('');
   const [dataset,setDataset]=useState(old?.datasetId??''),[template,setTemplate]=useState(old?.templateNodeId??children[0]?.id??''),[empty,setEmpty]=useState(old?.emptyViewNodeId??children[1]?.id??'');
+  const [groupHeader,setGroupHeader]=useState(old?.groupHeaderTemplateNodeId??(children.length===3?children[2]?.id??'':''));
   const [items,setItems]=useState(pathText(old?.items)),[key,setKey]=useState(old?.itemKey??''),[parent,setParent]=useState(old?.useParentItem??false);
   const [view,setView]=useState(!!old?.view),[search,setSearch]=useState(old?.view?.searchText??''),[fields,setFields]=useState(JSON.stringify(old?.view?.searchFields??[])),[sort,setSort]=useState(JSON.stringify(old?.view?.sort??[])),[filter,setFilter]=useState(JSON.stringify(old?.view?.filter??null)),[group,setGroup]=useState(JSON.stringify(old?.view?.groupBy??null));
   const [size,setSize]=useState(old?.view?.pageSize==null?'':String(old.view.pageSize)),[selection,setSelection]=useState(old?.view?.selection??0),[bindings,setBindings]=useState(JSON.stringify(old?.bindings??[],null,2));
   const [sample,setSample]=useState(0),[evaluation,setEvaluation]=useState<S['RepeaterEvaluationResponse']|null>(null);
   const base='/api/v1/documents/'+encodeURIComponent(p.documentId);
   useEffect(()=>{
-    if(!opened||!old&&children.length!==2)return;
+    if(!opened||!old&&children.length!==2&&children.length!==3)return;
     const abort=new AbortController();let cancelled=false;
     async function load(){const result:{id:string;name:string}[]=[];let offset=0;
       do{const response=page(await p.request(base+'/datasets?'+new URLSearchParams({revision:String(p.revision),offset:String(offset),limit:'100'}),{},abort.signal),v=>requiredRecord(v) as unknown as {id:string;name:string});
@@ -44,12 +45,15 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
     }).catch(e=>{if(!abort.signal.aborted)setError(errorMessage(e));});
     return()=>abort.abort();
   },[p.documentId,p.node.id,p.revision,p.request,sample,!!old,old?.useParentItem,opened]);
-  if(!old&&children.length!==2)return null;
+  if(!old&&children.length!==2&&children.length!==3)return null;
   const save=(clear=false)=>{
     try{
-      const config:Repeater|null=clear?null:{datasetId:dataset,templateNodeId:template,emptyViewNodeId:empty,items:path(items,5),itemKey:key.trim()||null,useParentItem:parent,bindings:JSON.parse(bindings),
+      const config:Repeater|null=clear?null:{datasetId:dataset,templateNodeId:template,emptyViewNodeId:empty,groupHeaderTemplateNodeId:groupHeader||null,items:path(items,5),itemKey:key.trim()||null,useParentItem:parent,bindings:JSON.parse(bindings),
         view:view?{searchText:search,searchFields:JSON.parse(fields),sort:JSON.parse(sort),filter:JSON.parse(filter),groupBy:JSON.parse(group),pageIndex:0,pageSize:size?Number(size):null,selection} as View:null};
       if(config&&(!dataset||template===empty||!template||!empty||view&&!key.trim()||size&&(Number(size)<1||Number(size)>1000||!Number.isInteger(Number(size)))))throw Error('Choose a dataset, distinct template and empty view, stable item key for a view, and page size 1–1000.');
+      if(config&&groupHeader&&(!view||!config.view?.groupBy||!key.trim()||groupHeader===template||groupHeader===empty))
+        throw Error('A group header requires a distinct child template, stable item key and group binding.');
+      if(config&&children.length!==(groupHeader?3:2))throw Error('The repeater must exclusively own its two or three distinct templates.');
       if(!p.apply([{action:'set-node-repeater',nodeId:p.node.id,repeater:config}]))throw Error('Finish pending edits first.');
       setError('');
     }catch(e){setError(errorMessage(e));}
@@ -61,6 +65,7 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
     <label>Stable key field <input maxLength={256} value={key} onChange={e=>setKey(e.target.value)}/></label>
     <label>Template <select value={template} onChange={e=>setTemplate(e.target.value)}>{children.map(n=><option key={n.id} value={n.id}>{n.name??n.kind}</option>)}</select></label>
     <label>Empty view <select value={empty} onChange={e=>setEmpty(e.target.value)}>{children.map(n=><option key={n.id} value={n.id}>{n.name??n.kind}</option>)}</select></label>
+    <label>Group header template <select value={groupHeader} onChange={e=>setGroupHeader(e.target.value)}><option value="">None</option>{children.map(n=><option key={n.id} value={n.id} disabled={n.id===template||n.id===empty}>{n.name??n.kind}</option>)}</select></label>
     <details><summary>Item bindings</summary><label>Typed bindings JSON <textarea rows={5} value={bindings} onChange={e=>setBindings(e.target.value)}/></label>
     <small>Each binding contains nodeId, property and a relative typed binding.</small></details>
     <label><input type="checkbox" checked={view} onChange={e=>setView(e.target.checked)}/> Collection view</label>

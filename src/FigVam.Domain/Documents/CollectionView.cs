@@ -176,7 +176,7 @@ internal static class CollectionViewEvaluator
     private static string GroupKey(PrototypeValue value) => value.IsNull ? "null:" + value.Type : value.Type switch
     {
         PrototypeValueType.String => "s:" + value.String,
-        PrototypeValueType.Number => "n:" + value.Number?.ToString("R", CultureInfo.InvariantCulture),
+        PrototypeValueType.Number => "n:" + (value.Number == 0 ? "0" : value.Number?.ToString("R", CultureInfo.InvariantCulture)),
         _ => value.Boolean == true ? "b:true" : "b:false"
     };
 

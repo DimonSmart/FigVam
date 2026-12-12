@@ -73,6 +73,32 @@ public sealed partial class NodeRepeaterTests : IDisposable
         Assert.NotNull(NodeRepeaterEvaluator.Evaluate(document, node, config with { GroupHeaderTemplateNodeId = template }, evaluator).Diagnostic);
     }
 
+    [Fact]
+    public void LargeGroupedCollectionChargesSharedBudgetAndOnlyMaterializesCurrentPage()
+    {
+        var header = Guid.NewGuid();
+        var original = Document(JsonSerializer.Serialize(new
+        {
+            rows = Enumerable.Range(0, DataBindingEvaluator.MaxRepeaterItems)
+                .Select(i => new { id = i, status = "Group " + (i / 100), person = new { name = "Record " + i } })
+        }));
+        var document = original with { Nodes = original.Nodes.Select(n => n.Id == owner
+            ? n with { ChildIds = [template, empty, header] } : n).Append(new NodeStructure(header, "text", [])).ToArray() };
+        var config = Config() with { ItemKey = "id", GroupHeaderTemplateNodeId = header,
+            View = new CollectionView { GroupBy = new([new DataProperty("status")], ExpectedType: DataExpectedType.String), PageSize = 25, PageIndex = 5 } };
+        var node = document.Nodes.Single(n => n.Id == owner);
+        var page = NodeRepeaterEvaluator.Evaluate(document, node, config, new Profile());
+        Assert.Null(page.Diagnostic);
+        Assert.Equal(DataBindingEvaluator.MaxRepeaterItems, page.FilteredCount);
+        Assert.Equal(25, page.Items!.Count);
+        Assert.Equal(10, page.Groups.Count);
+        Assert.Single(page.Groups, group => group.PageKeys.Count > 0);
+        Assert.True(page.Groups[1].IsContinuation);
+        Assert.InRange(page.Work, 1, (long)DataBindingEvaluator.MaxRepeaterWork);
+        var limited = NodeRepeaterEvaluator.Evaluate(document, node, config, new Profile(), budget: 100);
+        Assert.Equal("DATA_REPEATER_LIMIT", limited.Diagnostic!.Code);
+    }
+
     [Theory]
     [InlineData("{\"rows\":[]}", 0)]
     [InlineData("{\"rows\":[{\"person\":{\"name\":\"Alice\"}}]}", 1)]
