@@ -15018,12 +15018,17 @@ export interface components {
             definitionId: string;
             description?: null | string;
             enumValues?: null | string[];
+            /** Format: double */
+            height?: null | number | string;
             name?: null | string;
             /** Format: uuid */
             nodeId?: null | string;
+            nodeIds?: null | string[];
             property?: null | string;
             /** Format: uuid */
             targetId?: null | string;
+            /** Format: double */
+            width?: null | number | string;
         };
         ComponentDefinition: {
             bindings?: components["schemas"]["ComponentParameterBinding"][];

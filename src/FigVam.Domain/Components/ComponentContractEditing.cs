@@ -15,6 +15,9 @@ public sealed class ComponentContractEdit
     public string? Property { get; init; }
     public Guid? BaseVariantId { get; init; }
     public string[]? EnumValues { get; init; }
+    public Guid[]? NodeIds { get; init; }
+    public double? Width { get; init; }
+    public double? Height { get; init; }
 }
 
 public static class ComponentContractEditing

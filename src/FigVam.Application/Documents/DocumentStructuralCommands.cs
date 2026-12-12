@@ -98,6 +98,7 @@ internal sealed partial class DocumentCommandOperations
     public Task<CommandResult> HandleAsync(EditComponentContractCommand command, DocumentActor actor, CancellationToken ct)
         => Structural(command.DocumentId, command.CommandId, actor, (document, selected) =>
         {
+            if (command.Edit.Action is "create-empty" or "create-selection") return ComponentCreation.Apply(document, selected, command.Edit);
             var result = ComponentContractEditing.Apply(document, selected, command.Edit);
             return result.Error is { } error ? new(error.Code, Diagnostic: error) : new("ACCEPTED", result.Document);
         }, ct);
