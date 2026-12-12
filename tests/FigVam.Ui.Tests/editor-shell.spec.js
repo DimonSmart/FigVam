@@ -208,7 +208,7 @@ test('document toolbar keeps all actions inside narrow viewports', async ({ page
   for (const width of [320, 390, 480, 640]) {
     await page.setViewportSize({ width, height: 844 });
     await expect.poll(() => page.locator('.app-toolbar').evaluate(toolbar => {
-      const actions = toolbar.querySelectorAll('.app-header-actions button, .app-header-actions summary');
+      const actions = toolbar.querySelectorAll('.app-header-actions > button, .app-header-actions > details > summary, #file-menu-trigger');
       return document.documentElement.scrollWidth <= innerWidth &&
         [...actions].filter(action => action.getClientRects().length > 0).every(action => {
           const rect = action.getBoundingClientRect();

@@ -1144,24 +1144,29 @@ label.ui-checkbox-row:has(input:disabled) { cursor: default; }
 .app-shell .file-command-trigger[data-popup-open] { background:var(--ui-selected); }
 .app-toolbar .settings-menu .menu-body .application-theme-select { display:grid; }
 .app-toolbar .settings-menu .menu-body select { width:100%; }
-/* A second row gives the title and every command their own space on narrow screens. */
+/* Keep the original workspace height at phone widths where commands fit.
+   The title yields space before commands; only the smallest screens wrap. */
 @media (max-width: 640px) {
+  .app-shell > .app-toolbar { gap: 3px; min-width: 0; }
+  .app-toolbar #document-title { min-width: 0; max-width: 21vw; flex: 1 1 0; }
+  .app-header-actions { flex: 0 0 auto; gap: 2px; }
+  .app-toolbar .icon-action { flex: 0 0 23px; width: 23px; }
+  .app-toolbar .editor-menu > summary { min-height: 28px; gap: 2px; }
+  .app-toolbar .settings-menu > summary, .app-toolbar .account-menu > summary { padding-inline: 1px; }
+  .app-toolbar .settings-menu > summary::after, .app-toolbar .account-menu > summary::after { display: none; }
+  .app-toolbar .file-command-trigger { gap: 2px; }
+}
+@media (max-width: 360px) {
   .app-shell > .app-toolbar {
     position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr);
-    flex: 0 0 auto; min-width: 0; min-height: 0;
-    padding: 4px 8px !important; gap: 4px;
+    flex: 0 0 auto; min-height: 0; padding: 4px 8px !important; gap: 4px;
   }
-  .app-toolbar #document-title { min-width: 0; max-width: none; }
-  .app-header-actions {
-    grid-column: 1 / -1; min-width: 0; flex-wrap: wrap;
-    justify-content: flex-start; gap: 4px;
-  }
-  .app-toolbar .icon-action { flex: 0 0 25px; }
+  .app-toolbar #document-title { max-width: none; }
+  .app-header-actions { grid-column: 1 / -1; flex-wrap: wrap; justify-content: flex-start; }
   .app-toolbar .editor-menu { position: static; }
   .app-toolbar .editor-menu > .menu-body {
-    top: calc(100% + 4px); right: 8px;
-    max-width: calc(100vw - 16px); max-height: calc(100dvh - 120px);
-    box-sizing: border-box;
+    top: calc(100% + 4px); right: 8px; max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 120px);
   }
   .version-history-panel { top: 0; }
   .rename-document-panel { top: 12px; }
