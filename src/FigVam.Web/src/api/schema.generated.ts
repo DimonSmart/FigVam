@@ -9982,6 +9982,7 @@ export interface paths {
             parameters: {
                 query?: {
                     revision?: number | string;
+                    variantId?: string;
                 };
                 header?: never;
                 path: {
@@ -15085,6 +15086,9 @@ export interface components {
             component: components["schemas"]["ComponentDefinition"];
             /** Format: uuid */
             documentId: string;
+            effectiveParameters: {
+                [key: string]: components["schemas"]["EffectiveComponentParameter"];
+            };
             /** Format: int64 */
             revision: number | string;
         };

@@ -27,10 +27,10 @@ public sealed class DocumentComponentController(IDocumentComponentQueries querie
         return Result(result.Code, result.Response);
     }
     [HttpGet("{componentId}"), EndpointSummary("Read a component definition at a document revision"), ProducesResponseType<ComponentResponse>(200)]
-    public async Task<IActionResult> Read(Guid documentId, Guid componentId, [FromQuery] long? revision, CancellationToken ct)
+    public async Task<IActionResult> Read(Guid documentId, Guid componentId, [FromQuery] long? revision, CancellationToken ct, [FromQuery] Guid? variantId = null)
     {
-        if (!ValidQuery("revision")) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
-        var result = await queries.ReadAsync(documentId, componentId, revision, User.GetDocumentActor(), ct);
+        if (!ValidQuery("revision", "variantId")) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+        var result = await queries.ReadAsync(documentId, componentId, revision, User.GetDocumentActor(), ct, variantId);
         return Result(result.Code, result.Response);
     }
     [HttpGet("{componentId}/usages"), EndpointSummary("List component instances at a document revision"), ProducesResponseType<ComponentUsagesResponse>(200)]

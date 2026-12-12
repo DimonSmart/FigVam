@@ -111,6 +111,11 @@ public sealed class ComponentQueryTests
             Assert.Equal(parent, result.Response.Parameters[parameter].VariantId);
             Assert.Equal(2, result.Response.Layout.Revision);
         }
+        var authoring = (await service.ReadAsync(doc, component, 2, new("reader"), variantId: child)).Response!;
+        Assert.Equal(new ComponentText("Inherited"), authoring.EffectiveParameters[parameter].Value);
+        Assert.Equal(parent, authoring.EffectiveParameters[parameter].VariantId);
+        Assert.Equal(new ComponentText("Default"), (await service.ReadAsync(doc, component, 2, new("reader"))).Response!.EffectiveParameters[parameter].Value);
+        Assert.Equal("INVALID_QUERY", (await service.ReadAsync(doc, component, 2, new("reader"), variantId: Guid.NewGuid())).Code);
         Assert.Equal(before, JsonSerializer.Serialize(document));
         var calls = reader.Calls;
         Assert.Equal("FORBIDDEN", (await service.VisualAsync(doc, component, 2, null, TokenTheme.Light, new("stranger"))).Code);
