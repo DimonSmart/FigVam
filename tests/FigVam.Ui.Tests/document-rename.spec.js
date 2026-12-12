@@ -8,7 +8,7 @@ async function openDocument(page) {
   await page.getByLabel('Имя нового документа').fill('Original');
   await page.getByRole('button', { name: 'Создать документ' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Original');
-  await show(page, 'document');
+  await show(page, 'rename');
 }
 
 test('renames through the command after acceptance and prevents duplicate submissions', async ({ page }) => {
@@ -40,7 +40,7 @@ test('hides rename for Viewer and permits Editor', async ({ page }) => {
     });
     await page.getByRole('link', { name: '← Документы' }).click();
     await page.getByRole('link', { name: 'Original', exact: true }).click();
-    await show(page, 'document'); await expect(page.locator('#document-rename')).toBeVisible({ visible: role === 'Editor' });
+    await show(page, 'rename'); if(role==='Editor')await expect(page.locator('#document-rename')).toBeVisible();else await expect(page.getByRole('menuitem',{name:'Переименовать…'})).toBeDisabled();
     await page.unrouteAll({ behavior: 'wait' });
   }
 });
@@ -66,22 +66,26 @@ test('ignores an in-flight response after logout', async ({ page }) => {
   await page.route('**/commands/rename-document', async route => { await gate; await route.fulfill({ status: 200, json: {} }).catch(() => {}); });
   await page.getByLabel('Имя документа', { exact: true }).fill('Late');
   await page.getByLabel('Имя документа', {exact:true}).press('Enter');
-  await page.locator('#editor-signout').click();
+  await show(page, 'account'); await page.locator('#editor-signout').click();
   release();
   await expect(page).toHaveTitle('FigVam — документы');
   await expect(page.getByRole('heading', { name: 'Открыть рабочее пространство' })).toBeVisible();
 });
 
 
-test('blur commits a changed document name and Escape discards a draft', async ({page}) => {
+test('rename requires explicit submission and Escape discards a draft', async ({page}) => {
   await openDocument(page);
   const name=page.getByLabel('Имя документа',{exact:true});
-  await name.fill('Discarded'); await name.press('Escape'); await name.press('Tab');
+  await name.fill('Discarded'); await name.press('Escape');
+  await expect(page.locator('#document-rename-dialog')).toBeHidden();
+  await show(page,'rename');
   await expect(name).toHaveValue('Original');
   await expect(page.getByRole('heading',{level:1})).toHaveText('Original');
-  await name.fill('Blur rename'); await name.press('Tab');
-  await expect(page.getByRole('heading',{level:1})).toHaveText('Blur rename');
-  await expect(name).toHaveValue('Blur rename');
+  await name.fill('Explicit rename'); await name.press('Tab');
+  await expect(page.getByRole('heading',{level:1})).toHaveText('Original');
+  await page.getByRole('button',{name:'Переименовать',exact:true}).click();
+  await expect(page.getByRole('heading',{level:1})).toHaveText('Explicit rename');
+  await expect(name).toHaveValue('Explicit rename');
 });
 
 test('an uncertain document rename is retried only explicitly with the original payload',async ({page})=>{

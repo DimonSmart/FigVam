@@ -65,7 +65,7 @@ test('logout cancels pending presence and its timer before the next session', as
   });
   await open(page, id);
   await expect.poll(() => !!release).toBeTruthy();
-  await page.locator('#editor-signout').click();
+  await show(page, 'account'); await page.locator('#editor-signout').click();
   const requestsAtLogout = requests;
   await page.waitForTimeout(700);
   expect(requests).toBe(requestsAtLogout);
