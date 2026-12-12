@@ -3,8 +3,9 @@ import { array, page, requiredRecord, text } from '../api/decode';
 import type { components } from '../api/schema.generated';
 import { DocumentFontRegistry } from './document-font-registry';
 import { loadPreviewFonts } from './preview-fonts';
-import { readRenderModel, token } from './render-model';
+import { readRenderModel, token, nodeProperty } from './render-model';
 import { renderScreen, type RenderModel } from './screen-renderer';
+import type { DesignStyle } from '../features/styles/style-values';
 import type { Theme } from '../core/tokens/token-model';
 
 type Schema=components['schemas'];
@@ -160,7 +161,7 @@ export function createComponentVisualLoader(request:ApiClient) {
     signal.throwIfAborted();
     const records=(result:PromiseSettledResult<Record<string,unknown>[]>)=>result.status==='fulfilled'?result.value:[];
     const names=(items:Record<string,unknown>[])=>new Map(items.map(item=>[text(item.id),typeof item.name==='string'?item.name:undefined]));
-    return {tokens:new Map(records(tokens).map(item=>{const t=token(item);return [t.id,t] as const;})),assets:names(records(assets)),styles:names(records(styles)),partial:[tokens,assets,styles].some(item=>item.status==='rejected')};
+    return {tokens:new Map(records(tokens).map(item=>{const t=token(item);return [t.id,t] as const;})),assets:names(records(assets)),styles:new Map(records(styles).map(item=>{const style:DesignStyle={id:text(item.id),name:text(item.name),type:typeof item.type==='number'?item.type:text(item.type),fields:Object.fromEntries(Object.entries(requiredRecord(item.fields)).map(([k,v])=>[k,nodeProperty(v)])),basedOnStyleId:item.basedOnStyleId==null?null:text(item.basedOnStyleId)};return [style.id,style] as const;})),partial:[tokens,assets,styles].some(item=>item.status==='rejected')};
   }
   function readAsset(ctx:VisualContext,id:string,signal:AbortSignal){
     return request.readPng('/api/v1/documents/'+encodeURIComponent(ctx.documentId)+'/assets/'+encodeURIComponent(id)+'?revision='+ctx.revision,{},signal);

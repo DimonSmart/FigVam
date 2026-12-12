@@ -1,4 +1,4 @@
-import { definitions, typographyParts, palette, styleType, literalOf, literalText, makeTypographyDraft, typographyValue, type StyleType, type DesignStyle, type ValueDraft, type TypographyDraft, type FieldDraft, createStyleDraft, rebaseStyleDraft, sameStyleDraft, type StyleDraft } from './style-values';
+import { resolveStyleSample, definitions, typographyParts, palette, styleType, literalOf, literalText, makeTypographyDraft, typographyValue, type StyleType, type DesignStyle, type ValueDraft, type TypographyDraft, type FieldDraft, createStyleDraft, rebaseStyleDraft, sameStyleDraft, type StyleDraft } from './style-values';
 import type { ComponentType } from 'react';
 import { Button } from '../../ui/Button';
 import { Checkbox, TextInput } from '../../ui/Inputs';
@@ -286,22 +286,9 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
     models.usage.publish({usages:styleUsages,name:id=>items.find(item=>item.id===id)?.name??id,selectLayer});
   }
 
-  function resolvePreview(style:DesignStyle|null|undefined,theme:Theme,seen=new Set<string>()):Record<string,string> {
-    if(!style)return {};if(seen.has(style.id))return {error:'Цикл наследования'};seen.add(style.id);
-    const result = style.basedOnStyleId ? resolvePreview(items.find(i => i.id === style.basedOnStyleId), theme, seen) : {};
-    for (const [field, value] of Object.entries(style.fields ?? {})) {
-      if (field === 'typography') {
-        const catalog = new Map(tokens().map(item => [item.id, item]));
-        const resolved = value?.type === 'token'
-          ? resolveTokenValue(value, catalog, theme, 'Typography')
-          : resolveInlineTypography(value?.type==='typography'?value.value:null,catalog,theme);
-        result.typography = resolved.error ?? tokenValueText(resolved.value);
-      } else if (value?.type === 'token') {
-        const token = resolveTokenValue(value, new Map(tokens().map(t => [t.id, t])), theme);
-        result[field] = token.error ?? tokenValueText(token.value);
-      } else result[field] = literalText(field, value);
-    }
-    return result;
+  function resolvePreview(style:DesignStyle|null|undefined,theme:Theme):Record<string,string> {
+    const result=resolveStyleSample(style,new Map(items.map(item=>[item.id,item])),new Map(tokens().map(item=>[item.id,item])),theme);
+    return Object.fromEntries(Object.entries(result).map(([field,resolved])=>[field,resolved.error??(field==='typography'||resolved.value?.type==='color'||resolved.value?.type==='dimension'||resolved.value?.type==='geometry'||resolved.value?.type==='spacing'?tokenValueText(resolved.value):resolved.value&&'value' in resolved.value?String(resolved.value.value):tokenValueText(resolved.value))]));
   }
 
   function previewText(style:DesignStyle|null|undefined) {

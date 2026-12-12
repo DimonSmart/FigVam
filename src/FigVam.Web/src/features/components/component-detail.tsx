@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react';
 import { templateTargets, type LibraryEditorContext, type TemplateTarget } from './component-actions';
 import { ComponentVisual } from './component-visual';
 import type { ComponentVisualData, ComponentVisualLoader, VisualContext } from '../../canvas/component-visual';
-import { resolveTokenValue, tokenValueText, tokenColorHex } from '../../core/tokens/token-resolution';
+import { resolveTokenValue, tokenValueText, normalizedTokenCategory } from '../../core/tokens/token-resolution';
+import type { CSSProperties } from 'react';
+import type { ResolvableValue, Theme, TokenMap } from '../../core/tokens/token-model';
+import { resolveStyleSample, styleType, type DesignStyle } from '../styles/style-values';
 import { record } from '../../api/decode';
 import { Button } from '../../ui/Button';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
@@ -76,11 +79,12 @@ function SelectedDetail(p: DetailProps) {
           const tokens=visual?.model.tokens??resourceInfo?.tokens;
           const token='tokenId' in value&&tokens?resolveTokenValue({type:'token',tokenId:value.tokenId},tokens,theme??'Light').value:null;
           const asset='assetId' in value?visual?.model.assets.get(value.assetId):undefined;
-          const name=displayValue(value,(kind,id)=>(kind==='asset'?resourceInfo?.assets.get(id)??(record(asset)&&typeof asset.name==='string'?asset.name:undefined):kind==='token'?tokens?.get(id)?.name:resourceInfo?.styles.get(id))??p.resourceName(kind,id)??(kind==='asset'&&(asset||resourceInfo?.assets.has(id))?'Изображение':undefined));
+          const name=displayValue(value,(kind,id)=>(kind==='asset'?resourceInfo?.assets.get(id)??(record(asset)&&typeof asset.name==='string'?asset.name:undefined):kind==='token'?tokens?.get(id)?.name:resourceInfo?.styles.get(id)?.name)??p.resourceName(kind,id)??(kind==='asset'&&(asset||resourceInfo?.assets.has(id))?'Изображение':undefined));
           const pending=!!variant&&!effective&&!parameterInfo?.error;
           return <div key={parameter.id}>
             <dt>{parameter.name} <small>{enumLabel(parameter.type, parameterTypes)}</small></dt>
-            <dd>{pending?'Загрузка значения…':variant&&!effective?'Значение варианта недоступно':name}{token&&<> · {token.type==='color'&&<span className="component-color-sample" style={{background:tokenColorHex(token)}}/>}{tokenValueText(token)}</>}
+            <dd>{pending?'Загрузка значения…':variant&&!effective?'Значение варианта недоступно':name}{token&&<> · <ValueSample value={token}/>{tokenValueText(token)}{'tokenId' in value&&normalizedTokenCategory(tokens?.get(value.tokenId)?.category)&&<small>{normalizedTokenCategory(tokens?.get(value.tokenId)?.category)}</small>}</>}
+              {!pending&&'styleId' in value&&resourceInfo&&<StyleSample id={value.styleId} styles={resourceInfo.styles} tokens={resourceInfo.tokens} theme={theme??'Light'}/>}
               {!pending&&'assetId' in value&&p.visualContext&&<ParameterAsset loader={p.loader} context={p.visualContext} id={value.assetId}/>}
               {parameter.enumValues?.length ? <small>Допустимо: {parameter.enumValues.join(', ')}</small> : null}
               <small>{variant&&!effective?'':effective?.source==='context'?'Демонстрационный контекст':effective?.source==='variant'?(effective.variantId===variant?'Задано вариантом':'Унаследовано от '+(c.variants.find(v=>v.id===effective.variantId)?.name??'базового варианта')):'По умолчанию'}</small>
@@ -125,4 +129,23 @@ function ParameterAsset({loader,context,id}:{loader:ComponentVisualLoader;contex
     return()=>{controller.abort();if(url)URL.revokeObjectURL(url);};
   },[loader,documentId,revision,theme,id,key]);
   return sample?.key===key?<img src={sample.url} alt="Образец изображения" width={48} height={36} style={{objectFit:'contain',verticalAlign:'middle'}}/>:null;
+}
+
+function rgba(value:ResolvableValue|null|undefined){return value?.type==='color'?'rgba('+value.red+','+value.green+','+value.blue+','+value.alpha/255+')':undefined;}
+function typographyCss(value:ResolvableValue|null|undefined):CSSProperties{
+  return value?.type==='typography'&&'fontFamily' in value?{fontFamily:value.fontFamily,fontSize:Math.min(value.fontSize,32),fontWeight:value.fontWeight,lineHeight:value.lineHeight,letterSpacing:value.letterSpacing}:{};
+}
+function ValueSample({value}:{value:ResolvableValue}){
+  if(value.type==='color')return <span className="component-color-sample" style={{background:rgba(value)}}/>;
+  if(value.type==='typography'&&'fontFamily' in value)return <span style={typographyCss(value)}>Aa </span>;
+  return null;
+}
+function StyleSample({id,styles,tokens,theme}:{id:string;styles:ReadonlyMap<string,DesignStyle>;tokens:TokenMap;theme:Theme}){
+  const style=styles.get(id);if(!style)return null;
+  const fields=resolveStyleSample(style,styles,tokens,theme),get=(key:string)=>fields[key]?.value;
+  const scalar=(key:string)=>{const v=get(key);return v&&'value' in v?v.value:undefined;};
+  const number=(key:string)=>{const v=scalar(key);return typeof v==='number'?v:undefined;};
+  const errors=Object.values(fields).flatMap(f=>f.error?[f.error]:[]);
+  const css:CSSProperties=styleType(style)==='TextStyle'?{...typographyCss(get('typography')),color:rgba(get('textColor')),fontStyle:scalar('fontStyle')==='Italic'?'italic':'normal'}:{display:'inline-block',padding:'4px 8px',borderStyle:scalar('borderPattern')==='Dashed'?'dashed':scalar('borderPattern')==='Dotted'?'dotted':'solid',borderColor:rgba(get('borderColor')),borderWidth:Math.min(number('borderWidth')??1,12),borderRadius:number('cornerRadius'),borderTopLeftRadius:number('radiusTopLeft'),borderTopRightRadius:number('radiusTopRight'),borderBottomRightRadius:number('radiusBottomRight'),borderBottomLeftRadius:number('radiusBottomLeft')};
+  return <><span style={css}>Aa</span>{errors.length>0&&<small>{errors.join('; ')}</small>}</>;
 }

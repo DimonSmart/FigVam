@@ -1,4 +1,5 @@
-import type { NodePropertyValue, TokenType, TokenCategory, TokenValue, TypographyFieldsValue, TypographyField } from '../../core/tokens/token-model';
+import { resolveTokenValue, resolveInlineTypography } from '../../core/tokens/token-resolution';
+import type { Theme, TokenMap, ResolvableValue, NodePropertyValue, TokenType, TokenCategory, TokenValue, TypographyFieldsValue, TypographyField } from '../../core/tokens/token-model';
 export type StyleType='TextStyle'|'BorderStyle';
 export interface DesignStyle {id:string;name:string;type:number|string;fields:Record<string,NodePropertyValue>;basedOnStyleId:string|null}
 export const definitions:Record<StyleType,Record<string,[string,TokenType|null,TokenCategory|null]>> = {
@@ -129,4 +130,19 @@ export function rebaseStyleDraft(base:StyleDraft,local:StyleDraft,remote:StyleDr
     return {...row,...value(previous,edited,row),active:mergeValue(previous.active,edited.active,row.active),inline};
   });
   return {name:mergeValue(base.name,local.name,remote.name),type:remote.type,parent:mergeValue(base.parent,local.parent,remote.parent),rows};
+}
+
+// Shared inspector presentation resolution; actual document styles continue to be
+// resolved by the server before layout. Preserve errors instead of guessing.
+export function resolveStyleSample(style:DesignStyle|null|undefined,styles:ReadonlyMap<string,DesignStyle>,tokens:TokenMap,theme:Theme,seen=new Set<string>()):Record<string,{value:ResolvableValue|null;error:string|null}>{
+  if(!style)return {};
+  if(seen.has(style.id))return {error:{value:null,error:'Цикл наследования'}};
+  seen.add(style.id);
+  const result=style.basedOnStyleId?resolveStyleSample(styles.get(style.basedOnStyleId),styles,tokens,theme,seen):{};
+  for(const [field,value] of Object.entries(style.fields??{})){
+    result[field]=field==='typography'
+      ? value?.type==='token'?resolveTokenValue(value,tokens,theme,'Typography'):resolveInlineTypography(value?.type==='typography'?value.value:null,tokens,theme)
+      : resolveTokenValue(value,tokens,theme);
+  }
+  return result;
 }
