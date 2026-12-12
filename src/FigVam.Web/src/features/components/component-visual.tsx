@@ -1,0 +1,58 @@
+import { useEffect, useRef, useState } from 'react';
+import { ImageOff } from 'lucide-react';
+import { mountComponentVisual, type ComponentVisualData, type ComponentVisualLoader, type VisualContext } from '../../canvas/component-visual';
+
+export interface VisualProps {
+  loader:ComponentVisualLoader; context:VisualContext|null; id:string; variant?:string|null;
+  actual?:boolean; large?:boolean; onData?(data:ComponentVisualData|null):void;
+}
+export function ComponentVisual({loader,context,id,variant=null,actual=false,large=false,onData}:VisualProps){
+  const host=useRef<HTMLDivElement>(null),viewport=useRef<HTMLDivElement>(null);
+  const [visible,setVisible]=useState(false),[status,setStatus]=useState<'loading'|'ready'|'error'>('loading');
+  const [size,setSize]=useState<{width:number;height:number}|null>(null);
+  const callback=useRef(onData);callback.current=onData;
+  const documentId=context?.documentId,revision=context?.revision,theme=context?.theme;
+  useEffect(()=>{
+    if(large){setVisible(true);return;}
+    const target=viewport.current;if(!target)return;
+    const observer=new IntersectionObserver(entries=>setVisible(entries.some(e=>e.isIntersecting)),{rootMargin:'60px'});
+    observer.observe(target);return()=>observer.disconnect();
+  },[large]);
+  const geometry=useRef<{width:number;height:number;content:HTMLElement}|null>(null);
+  const actualRef=useRef(actual);actualRef.current=actual;
+  function fit(){
+    const result=geometry.current,view=viewport.current,node=host.current;
+    if(!result||!view||!node)return;
+    const scale=actualRef.current?1:Math.min(1,Math.max(1,view.clientWidth-8)/result.width,Math.max(1,view.clientHeight-8)/result.height);
+    result.content.style.transform='scale('+scale+')';
+    node.style.width=result.width*scale+'px';node.style.height=result.height*scale+'px';
+  }
+  useEffect(()=>{
+    const target=viewport.current;if(!target)return;
+    const observer=new ResizeObserver(fit);observer.observe(target);return()=>observer.disconnect();
+  },[]);
+  useEffect(()=>{fit();},[actual,size]);
+  useEffect(()=>{
+    const target=host.current;if(!target)return;
+    const controller=new AbortController();
+    setStatus('loading');setSize(null);geometry.current=null;callback.current?.(null);target.replaceChildren();
+    if(visible&&documentId&&revision!==undefined&&theme){
+      void loader.load({documentId,revision,theme},id,variant,controller.signal,large)
+        .then(async data=>{
+          controller.signal.throwIfAborted();
+          const result=await mountComponentVisual(target,data,controller.signal);
+          if(controller.signal.aborted)return;
+          geometry.current=result;setSize({width:result.width,height:result.height});setStatus('ready');callback.current?.(data);fit();
+        }).catch(()=>{if(!controller.signal.aborted){target.replaceChildren();setStatus('error');}});
+    }
+    return()=>{controller.abort();target.replaceChildren();geometry.current=null;};
+  },[loader,documentId,revision,theme,id,variant,visible,large]);
+  return <div className={'component-visual'+(large?' component-visual-large':'')}>
+    <div ref={viewport} className={'component-visual-viewport'+(actual?' component-visual-actual':'')} aria-label={status==='error'?'Не удалось отобразить компонент':'Визуальное представление компонента'}>
+      <div ref={host} className="component-visual-host" aria-hidden="true"/>
+      {status==='loading'&&<span className="component-visual-loading" aria-label="Загрузка миниатюры"/>}
+      {status==='error'&&<span className="component-visual-error" title="Не удалось отобразить компонент"><ImageOff size={16}/>{large&&' Не удалось отобразить компонент'}</span>}
+    </div>
+    {large&&size&&<small>{Math.round(size.width*100)/100} × {Math.round(size.height*100)/100}</small>}
+  </div>;
+}

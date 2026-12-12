@@ -1209,3 +1209,24 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .component-detail small { display: block; }
 .component-detail ul { margin: 4px 0; padding: 0; list-style: none; }
 .component-detail li { padding: 3px 0; }
+
+.component-library .component-row { padding: 3px; }
+.component-row[data-selected=true] { background:var(--ui-selected); border-color:var(--ui-accent); }
+.component-library .component-row-action { flex:1; min-width:0; width:100%; padding:3px; text-align:left; height:auto; background:transparent; color:inherit; border:0; }
+.component-row-action:focus-visible { outline:2px solid var(--ui-focus); outline-offset:-2px; }
+.component-visual { flex:0 0 42px; min-width:0; }
+.component-visual-viewport { position:relative; height:36px; width:42px; overflow:hidden; display:grid; place-items:center; background-color:var(--ui-surface); background-image:conic-gradient(var(--ui-border) 25%,transparent 0 50%,var(--ui-border) 0 75%,transparent 0); background-size:12px 12px; border-radius:4px; }
+.component-visual-host { position:relative; pointer-events:none; }
+.component-visual-content { position:relative; transform-origin:0 0; pointer-events:none; }
+.component-visual-surface { position:absolute; pointer-events:none; }
+.component-visual-loading,.component-visual-error { position:absolute; color:var(--ui-muted); text-align:center; font-size:11px; }
+.component-visual-loading { width:13px;height:13px;border:2px solid var(--ui-border);border-top-color:var(--ui-accent);border-radius:50%;animation:component-visual-spin 1s linear infinite; }
+@keyframes component-visual-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) {.component-visual-loading {animation:none;}}
+.component-items-grid .component-visual { flex:auto; width:100%; }
+.component-items-grid .component-visual-viewport { width:100%; height:70px; }
+.component-visual-large .component-visual-viewport { width:100%; height:140px; }
+.component-visual-actual { overflow:auto; place-items:start; }
+.component-preview-toolbar { display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin:4px 0; }
+.component-preview-toolbar label { min-width:0; flex:1; display:grid; }
+.component-color-sample { display:inline-block; width:12px;height:12px;border:1px solid var(--ui-border);vertical-align:middle; }
