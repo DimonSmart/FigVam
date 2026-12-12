@@ -26,7 +26,7 @@ import { createInteractionEditor, createInteractionModel, eventLabels, actionLab
 interface ScenarioListProps {
   items:(ScenarioDraft|[string,ScenarioDraft[]])[];c:EditorContext;catalog:Catalog|null;
   collapsedGroups:ReadonlySet<string>;blocked:boolean;
-  name(kind:keyof Catalog,id:string|null|undefined):string;sourceName(id:string):string;description(scenario:ScenarioDraft):string;actionText(action:ActionDraft):string;
+  name(kind:Exclude<keyof Catalog,'readDatasetFixture'>,id:string|null|undefined):string;sourceName(id:string):string;description(scenario:ScenarioDraft):string;actionText(action:ActionDraft):string;
   selectSource(id:string):void;edit(scenario:ScenarioDraft,opener:HTMLElement):void;remove(scenario:ScenarioDraft):void;toggle(id:string,open:boolean):void;
 }
 function ScenarioList({items,c,catalog,collapsedGroups,blocked,name,sourceName,description,actionText,selectSource,edit,remove,toggle}:ScenarioListProps){

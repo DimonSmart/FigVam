@@ -129,7 +129,7 @@ function discoverFields(catalog:Catalog, repeaterId:string, fixture:unknown, inc
   if(!node?.repeater)return [];
   const follow=(value:unknown,path:Path[])=>path.reduce<unknown>((current,part)=>{
     if(current===null||typeof current!=='object')return undefined;
-    return part.type==='property'?(current as Record<string,unknown>)[part.name]:Array.isArray(current)?current[Number(part.index)]:undefined;
+    return 'name' in part?(current as Record<string,unknown>)[part.name]:'index' in part&&Array.isArray(current)?current[Number(part.index)]:undefined;
   },value);
   const collection=(id:string,seen=new Set<string>()):unknown[]=>{
     if(seen.has(id)||seen.size>=8)return [];

@@ -238,9 +238,9 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                     bool? recordExists = collectionItemKey is null ? null : info.SourceKeys.Contains(collectionItemKey, StringComparer.Ordinal);
                     System.Text.Json.JsonElement? recordFields = recordExists == true && info.RuntimeAddress is not null
                         ? session.ReadCollectionRecord(surface, repeater, collectionItemKey!) : null;
-                    if (recordExists == false)
+                    if (collectionItemKey is not null && occurrences.Count == 0)
                         inspectionDiagnostics.Add(new { code = "PREVIEW_COLLECTION_ITEM_NOT_FOUND", repeaterId = repeater,
-                            message = "The requested collection item does not exist in the source dataset." });
+                            message = recordExists == true ? "The requested collection item exists but is not materialized on the selected surface." : "The requested collection item does not exist in the source dataset." });
                     var selectedKeys = session.SelectedCollectionKeys(surface, repeater);
                     var scoped = session.ForSurface(surface);
                     var view = session.ResolveCollectionView(surface, repeater, nodes.GetValueOrDefault(info.SourceNodeId)?.Repeater?.View);
