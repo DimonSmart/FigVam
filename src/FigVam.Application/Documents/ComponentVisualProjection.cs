@@ -85,7 +85,7 @@ internal static class ComponentVisualProjection
             var query = new ScreenLayoutQuery(screenId, revision, Viewport: viewport, Theme: theme);
             var calculated = DocumentStructureQueries.CalculateScreenLayout(temporary, temporary.Screens[0], query, installedProfile);
             if (calculated.Layout is not { } layout) return new(calculated.Code);
-            if (layout.Rows.Count <= 1 || layout.Rows.Any(r => r.Box.ObjectId != screenId && r.RenderNode is null))
+            if (layout.Rows.Any(r => r.Box.ObjectId != screenId && r.RenderNode is null))
                 return new("COMPONENT_VISUAL_UNAVAILABLE");
             // Do not return incomplete drawings: the browser needs the whole
             // projected tree and its layout in parent-first order.

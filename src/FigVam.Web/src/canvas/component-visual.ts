@@ -14,6 +14,7 @@ export interface ComponentVisualData {
   parameters: Schema['ComponentVisualResponse']['parameters'];
   slotNames: Readonly<Record<string,string>>;
   contracts: readonly Schema['ControlTemplateContract'][];
+  diagnostics: readonly string[];
   assetUrl(id:string):Promise<string>;
 }
 interface Job {
@@ -27,7 +28,7 @@ const cancelError=()=>new DOMException('Cancelled','AbortError');
 export function createComponentVisualLoader(request:ApiClient) {
   let stamp='', currentDocument='', lifetime=new AbortController();
   let fonts:DocumentFontRegistry|undefined;
-  let shared:Promise<{kinds:unknown[];assets:unknown[];tokens:unknown[];fontFamilies:ReadonlyMap<string,string>;contracts:readonly Schema['ControlTemplateContract'][]}>|undefined;
+  let shared:Promise<{kinds:unknown[];assets:unknown[];tokens:unknown[];fontFamilies:ReadonlyMap<string,string>;contracts:readonly Schema['ControlTemplateContract'][];diagnostics:string[]}>|undefined;
   const images=new Map<string,Promise<string>>();
   const urls=new Set<string>();
   const cache=new Map<string,ComponentVisualData>();
@@ -72,12 +73,13 @@ export function createComponentVisualLoader(request:ApiClient) {
         signal.throwIfAborted();
         const profile=requiredRecord(rawProfile),manifest=requiredRecord(rawAssets),assets=array(manifest.assets,requiredRecord);
         fonts??=new DocumentFontRegistry(async()=>{throw new Error('Font loader unavailable');});
+        const diagnostics:string[]=[];
         const fontFamilies=await loadPreviewFonts(fonts,ctx.documentId,manifest.fonts,assets,async(face,fontSignal)=>{
           if(!request.readFont)throw new Error('Font loader unavailable');
           return request.readFont(base+'/assets/'+encodeURIComponent(face.assetId)+query,face.contentType,fontSignal);
-        });
+        },(name)=>diagnostics.push('Не удалось загрузить шрифт: '+name));
         signal.throwIfAborted();
-        return {kinds:array(profile.kinds,requiredRecord),assets,tokens,fontFamilies,contracts:array(profile.controlTemplates??[],requiredRecord) as unknown as Schema['ControlTemplateContract'][]};
+        return {diagnostics,kinds:array(profile.kinds,requiredRecord),assets,tokens,fontFamilies,contracts:array(profile.controlTemplates??[],requiredRecord) as unknown as Schema['ControlTemplateContract'][]};
       }).catch(error=>{if(shared===pending)shared=undefined;throw error;});
     shared=pending;return pending;
   }
@@ -120,6 +122,7 @@ export function createComponentVisualLoader(request:ApiClient) {
           overrides:layout.overrides,...sharedData});
         const result:ComponentVisualData={model:{...model,fontFamilies:sharedData.fontFamilies},
           parameters:requiredRecord(data.parameters) as Schema['ComponentVisualResponse']['parameters'],contracts:sharedData.contracts,
+          diagnostics:[...sharedData.diagnostics,...array(layout.diagnostics??[],requiredRecord).map(d=>typeof d.message==='string'?d.message:String(d.code??'Ошибка layout'))],
           slotNames:Object.fromEntries(Object.entries(requiredRecord(data.slotNames)).map(([k,v])=>[k,text(v)])),
           assetUrl:assetId=>assetUrl(ctx,assetId,scope)};
         cache.set(key,result);
@@ -164,22 +167,66 @@ export type ComponentVisualLoader=ReturnType<typeof createComponentVisualLoader>
 // React owns the empty host only. All document DOM is produced and owned by
 // the same renderer as the editor; no document-specific controls are recreated.
 export async function mountComponentVisual(host:HTMLElement,data:ComponentVisualData,signal:AbortSignal){
-  const drawing=renderScreen(data.model,{preview:false,report:()=>{}});
+  signal.throwIfAborted();
+  const diagnostics=new Set(data.diagnostics);
+  const drawing=renderScreen(data.model,{preview:false,staticPresentation:true,report:(node,name,message)=>diagnostics.add((node.name||node.kind)+' · '+name+': '+message)});
   const surface=document.createElement('div');
   surface.className='component-visual-surface';surface.inert=true;surface.append(drawing.root);
-  host.replaceChildren(surface);
-  const boxes=[...data.model.boxes.entries()].filter(([id])=>id!==data.model.screen).map(([,box])=>box.bounds);
-  if(!boxes.length)throw new Error('Компонент не содержит видимых элементов');
-  const left=Math.min(...boxes.map(b=>b.x)),top=Math.min(...boxes.map(b=>b.y));
-  const right=Math.max(...boxes.map(b=>b.x+b.width)),bottom=Math.max(...boxes.map(b=>b.y+b.height));
-  const width=Math.max(1,right-left),height=Math.max(1,bottom-top);
+  surface.style.left='0px';surface.style.top='0px';
   const content=document.createElement('div');content.className='component-visual-content';
-  content.style.width=width+'px';content.style.height=height+'px';
-  surface.style.left=-left+'px';surface.style.top=-top+'px';
   content.append(surface);host.replaceChildren(content);
-  await Promise.all(drawing.images.map(async({assetId,surface})=>{surface.src=await data.assetUrl(assetId);signal.throwIfAborted();await surface.decode();}));
+  await Promise.all(drawing.images.map(async image=>{
+    try{const url=await data.assetUrl(image.assetId);signal.throwIfAborted();image.surface.src=url;await image.surface.decode();}
+    catch(error){if(signal.aborted)throw error;image.surface.removeAttribute('src');image.report('asset','Не удалось загрузить изображение.');}
+  }));
   signal.throwIfAborted();
-  return {width,height,content};
+  const bounds=visualBounds(surface);
+  const width=Math.max(1,bounds?bounds.right-bounds.left:1),height=Math.max(1,bounds?bounds.bottom-bounds.top:1);
+  content.style.width=width+'px';content.style.height=height+'px';
+  surface.style.left=-(bounds?.left??0)+'px';surface.style.top=-(bounds?.top??0)+'px';
+  return {width,height,content,empty:!bounds,diagnostics:[...diagnostics]};
+}
+
+// Measure the actual DOM produced by the common renderer. DOM rectangles include
+// nested transforms; CSS box shadows extend the paint bounds beyond those rectangles.
+// AABB intersections are conservative for rotated clipping ancestors: clipping itself
+// is still performed by the renderer and never removed for the library.
+interface PaintBounds {left:number;top:number;right:number;bottom:number}
+function visualBounds(surface:HTMLElement):PaintBounds|null {
+  const origin=surface.getBoundingClientRect();
+  let union:PaintBounds|null=null;
+  for(const node of surface.querySelectorAll<HTMLElement>('[data-visual-node]')){
+    const rect=node.getBoundingClientRect(),style=getComputedStyle(node);
+    if(style.visibility==='hidden'||style.display==='none'||rect.width<=0||rect.height<=0)continue;
+    let visible=true;
+    let bounds:PaintBounds={left:rect.left,top:rect.top,right:rect.right,bottom:rect.bottom};
+    let matrix=new DOMMatrix();
+    for(let ancestor:HTMLElement|null=node;ancestor&&ancestor!==surface;ancestor=ancestor.parentElement){
+      const computed=getComputedStyle(ancestor);
+      if(computed.display==='none'||Number(computed.opacity)===0){visible=false;break;}
+      if(computed.transform!=='none')matrix=new DOMMatrix(computed.transform).multiply(matrix);
+    }
+    if(!visible)continue;
+    const shadow=node.style.boxShadow;
+    if(shadow&&shadow!=='none'){
+      const [x=0,y=0,blur=0,spread=0]=[...shadow.matchAll(/(-?[\d.]+)px/g)].map(match=>Number(match[1]));
+      const padding=Math.max(0,blur*1.5+spread);
+      const dx=matrix.a*x+matrix.c*y,dy=matrix.b*x+matrix.d*y;
+      const ex=padding*(Math.abs(matrix.a)+Math.abs(matrix.c)),ey=padding*(Math.abs(matrix.b)+Math.abs(matrix.d));
+      bounds={left:Math.min(bounds.left,rect.left+dx-ex),right:Math.max(bounds.right,rect.right+dx+ex),
+        top:Math.min(bounds.top,rect.top+dy-ey),bottom:Math.max(bounds.bottom,rect.bottom+dy+ey)};
+    }else if(node.hasAttribute('data-group'))continue;
+    for(let ancestor=node.parentElement;ancestor&&ancestor!==surface;ancestor=ancestor.parentElement){
+      if(!ancestor.classList.contains('visual-children'))continue;
+      const computed=getComputedStyle(ancestor),clip=ancestor.getBoundingClientRect();
+      if(computed.overflowX!=='visible'){bounds.left=Math.max(bounds.left,clip.left);bounds.right=Math.min(bounds.right,clip.right);}
+      if(computed.overflowY!=='visible'){bounds.top=Math.max(bounds.top,clip.top);bounds.bottom=Math.min(bounds.bottom,clip.bottom);}
+    }
+    if(bounds.right<=bounds.left||bounds.bottom<=bounds.top)continue;
+    const relative={left:bounds.left-origin.left,top:bounds.top-origin.top,right:bounds.right-origin.left,bottom:bounds.bottom-origin.top};
+    union=union?{left:Math.min(union.left,relative.left),top:Math.min(union.top,relative.top),right:Math.max(union.right,relative.right),bottom:Math.max(union.bottom,relative.bottom)}:relative;
+  }
+  return union;
 }
 
 export function clearComponentVisual(host:HTMLElement){host.replaceChildren();}

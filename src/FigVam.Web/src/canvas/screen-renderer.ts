@@ -16,6 +16,8 @@ export interface RenderModel {
 export type DemoValue = string | number | boolean | null;
 export interface RenderOptions {
   preview: boolean;
+  // Read-only library rendering uses the same native overflow clipping without runtime events.
+  staticPresentation?:boolean;
   report(node: CanvasNode, name: string, message: string): void;
   trigger?(id: string, event: number, role?: string, value?: string | number | null, partKey?: string): void;
   triggerNumeric?(id:string,event:number,role?:string,value?:number):void;
@@ -369,7 +371,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
   // hosts form their own independent scroll ranges.
   const minima = new Map<string, {x:number;y:number}>();
   const origins = new Map<string, {x:number;y:number}>();
-  if (options.preview) for (const [id, node] of [...nodes].reverse()) {
+  if (options.preview||options.staticPresentation) for (const [id, node] of [...nodes].reverse()) {
     const box = boxes.get(id);
     if (!box) continue;
     const definition = kinds.get(node.kind)?.properties.overflow;
@@ -430,7 +432,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       wrapper.style.left = px(box.bounds.x - parentBox.bounds.x + origin.x);
       wrapper.style.top = px(box.bounds.y - parentBox.bounds.y + origin.y);
     }
-    if (options.preview && (box.stickyOffsetX || box.stickyOffsetY)) {
+    if ((options.preview||options.staticPresentation) && (box.stickyOffsetX || box.stickyOffsetY)) {
       // The reference layout already computed the displacement relative to the
       // confirmed native scroll state. Do not apply viewport coordinates again.
       wrapper.style.translate = `${px(box.stickyOffsetX ?? 0)} ${px(box.stickyOffsetY ?? 0)}`;
@@ -858,7 +860,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       // Design intentionally leaves scroll contents exposed and editable; geometry
       // is unchanged. Preview (including server capture) uses native scrolling.
       childHost.style.overflow = overflow === 'Clip' ? 'clip' : 'visible';
-      if ((options.preview || node.tabHeaderPanel) && (horizontal || vertical)) {
+      if ((options.preview || options.staticPresentation || node.tabHeaderPanel) && (horizontal || vertical)) {
         const visibility = value('scrollbarVisibility');
         const axisOverflow = visibility === 'Always' ? 'scroll' : 'auto';
         childHost.dataset.scrollContainer = String(overflow);

@@ -1254,3 +1254,5 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .component-variant-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:4px;}
 .component-variant-list button {display:flex;flex-direction:column;align-items:center;width:100%;height:auto;white-space:normal;gap:4px;}
 .component-variant-list button[aria-pressed=true] {border-color:var(--ui-accent);background:var(--ui-selected);color:var(--ui-selected-text);}
+
+.component-visual-diagnostics {overflow-wrap:anywhere;}

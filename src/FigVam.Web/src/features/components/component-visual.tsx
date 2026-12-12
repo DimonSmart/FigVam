@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ImageOff } from 'lucide-react';
+import { Button } from '../../ui/Button';
 import { clearComponentVisual, fitComponentVisual, mountComponentVisual, type ComponentVisualData, type ComponentVisualLoader, type VisualContext } from '../../canvas/component-visual';
 
 export interface VisualProps {
@@ -8,7 +9,8 @@ export interface VisualProps {
 }
 export function ComponentVisual({loader,context,id,visualKey='',variant=null,actual=false,large=false,expanded=false,onData}:VisualProps){
   const host=useRef<HTMLDivElement>(null),viewport=useRef<HTMLDivElement>(null);
-  const [visible,setVisible]=useState(false),[status,setStatus]=useState<'loading'|'ready'|'error'>('loading');
+  const [visible,setVisible]=useState(false),[status,setStatus]=useState<'loading'|'ready'|'empty'|'error'>('loading');
+  const [diagnostics,setDiagnostics]=useState<string[]>([]),[retry,setRetry]=useState(0);
   const [size,setSize]=useState<{width:number;height:number}|null>(null);
   const callback=useRef(onData);callback.current=onData;
   const documentId=context?.documentId,revision=context?.revision,theme=context?.theme;
@@ -33,7 +35,7 @@ export function ComponentVisual({loader,context,id,visualKey='',variant=null,act
   useLayoutEffect(()=>{
     const target=host.current;if(!target)return;
     const controller=new AbortController();
-    setStatus('loading');setSize(null);geometry.current=null;callback.current?.(null);clearComponentVisual(target);
+    setStatus('loading');setDiagnostics([]);setSize(null);geometry.current=null;callback.current?.(null);clearComponentVisual(target);
     if(visible&&documentId&&revision!==undefined&&theme){
       void loader.load({documentId,revision,theme},id,variant,controller.signal,large,visualKey)
         .then(async data=>{
@@ -41,17 +43,20 @@ export function ComponentVisual({loader,context,id,visualKey='',variant=null,act
           const result=await mountComponentVisual(target,data,controller.signal);
           if(controller.signal.aborted)return;
           callback.current?.(data);
-          geometry.current=result;setSize({width:result.width,height:result.height});setStatus('ready');fit();
-        }).catch(()=>{if(!controller.signal.aborted){clearComponentVisual(target);setStatus('error');}});
+          geometry.current=result;setSize({width:result.width,height:result.height});setDiagnostics(result.diagnostics);setStatus(result.empty?'empty':'ready');fit();
+        }).catch(error=>{if(!controller.signal.aborted){clearComponentVisual(target);setDiagnostics([error instanceof Error?error.message:String(error)]);setStatus('error');}});
     }
     return()=>{controller.abort();clearComponentVisual(target);geometry.current=null;};
-  },[loader,documentId,revision,theme,id,variant,visible,large,visualKey]);
+  },[loader,documentId,revision,theme,id,variant,visible,large,visualKey,retry]);
   return <div className={'component-visual'+(large?' component-visual-large':'')+(expanded?' component-visual-expanded':'')}>
     <div ref={viewport} className={'component-visual-viewport'+(actual?' component-visual-actual':'')} aria-label={status==='error'?'Не удалось отобразить компонент':'Визуальное представление компонента'}>
       <div ref={host} className="component-visual-host" aria-hidden="true"/>
       {status==='loading'&&<span className="component-visual-loading" aria-label="Загрузка миниатюры"/>}
+      {status==='empty'&&<span className="component-visual-error">{large?'Нет видимого содержимого':'—'}</span>}
       {status==='error'&&<span className="component-visual-error" title="Не удалось отобразить компонент"><ImageOff size={16}/>{large&&' Не удалось отобразить компонент'}</span>}
     </div>
-    {large&&size&&<small>{Math.round(size.width*100)/100} × {Math.round(size.height*100)/100}</small>}
+    {large&&diagnostics.length>0&&<details className="component-visual-diagnostics"><summary>Диагностика ({diagnostics.length})</summary><ul>{diagnostics.map(message=><li key={message}>{message}</li>)}</ul></details>}
+    {large&&(status==='error'||diagnostics.length>0)&&<Button onClick={()=>setRetry(v=>v+1)}>Повторить визуализацию</Button>}
+    {large&&size&&status!=='empty'&&<small>{Math.round(size.width*100)/100} × {Math.round(size.height*100)/100}</small>}
   </div>;
 }
