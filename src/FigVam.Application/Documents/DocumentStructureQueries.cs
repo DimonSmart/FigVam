@@ -327,7 +327,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             if (renderNodes is not null) renderNodes = document.Nodes.ToDictionary(n => n.Id);
         }
         var layout = DocumentScreenLayout.Calculate(document, query.ScreenId, profile, query.Viewport, query.Theme, projectControls: needsControlProjection,
-            collapseBehaviorHidden: query.PreviewSession?.HasBehaviorBindings == true);
+            collapseBehaviorHidden: query.Viewport is not null || query.PreviewSession is not null);
         if (layout.Diagnostics is [{ Code: "SCREEN_NOT_FOUND" }]) return new("SCREEN_NOT_FOUND");
         var runtimeBoxes = query.PreviewSession is { } session ? PreviewScrollGeometry.Project(layout.Boxes, document.Nodes, query.ScreenId, profile, session.ScrollOffsetsForSurface()) : layout.Boxes;
         var rows = runtimeBoxes.Select(box =>

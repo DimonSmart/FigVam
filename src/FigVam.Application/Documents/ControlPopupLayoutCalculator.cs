@@ -72,7 +72,7 @@ public static class ControlPopupLayoutCalculator
         var popupDocument = document with { Screens = [syntheticScreen], Nodes = nodes.Values.ToArray() };
         var layout = DocumentScreenLayout.Calculate(popupDocument, screenId, profile, dimensions,
             session.Selection.Theme, projectControls: false,
-            collapseBehaviorHidden: session.HasBehaviorBindings);
+            collapseBehaviorHidden: true);
 
         var descendants = new List<NodeStructure>();
         var visited = new HashSet<Guid>();

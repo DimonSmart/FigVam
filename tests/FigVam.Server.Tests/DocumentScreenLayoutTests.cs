@@ -10,15 +10,18 @@ public sealed class DocumentScreenLayoutTests
 {
     private static readonly VisualNodeProfile Profile = new();
 
-    [Fact]
-    public void RuntimeVisibilityCollapsesBoundSubtreeAndGapWithoutMutatingDesign()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RuntimeVisibilityCollapsesSubtreeAndGapWithoutMutatingDesign(bool behaviorBound)
     {
         var child = Node("Text");
         var hidden = Node("Frame", [child.Id], ("height", new NodeNumberValue(60)),
             ("visible", new NodeBooleanValue(false))) with
         {
-            PrototypeBindings = ImmutableSortedDictionary<string, BehaviorExpression>.Empty
-                .Add("visible", new BehaviorLiteral(PrototypeValue.From(false)))
+            PrototypeBindings = behaviorBound
+                ? ImmutableSortedDictionary<string, BehaviorExpression>.Empty.Add("visible", new BehaviorLiteral(PrototypeValue.From(false)))
+                : ImmutableSortedDictionary<string, BehaviorExpression>.Empty
         };
         var footer = Node("Text", properties: [("height", new NodeNumberValue(20))]);
         var parent = Node("Frame", [hidden.Id, footer.Id],

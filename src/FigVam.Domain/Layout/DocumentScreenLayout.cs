@@ -11,12 +11,11 @@ public static class DocumentScreenLayout
         bool collapseBehaviorHidden = false)
     {
         // The runtime projection already contains evaluated properties. Exclude
-        // hidden bound subtrees from layout without changing the saved tree or
+        // hidden subtrees from layout without changing the saved tree or
         // the legacy design-time visibility contract.
         if (collapseBehaviorHidden)
         {
-            var hidden = document.Nodes.Where(n => n.PrototypeBindings.ContainsKey("visible") &&
-                n.Properties.GetValueOrDefault("visible") is NodeBooleanValue { Value: false })
+            var hidden = document.Nodes.Where(n => n.Properties.GetValueOrDefault("visible") is NodeBooleanValue { Value: false })
                 .Select(n => n.Id).ToHashSet();
             if (hidden.Count > 0)
             {
