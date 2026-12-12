@@ -179,6 +179,7 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   expect((await liveLayout(g.screens.catalog,catalogFiltered)).renderNodes.filter(n=>n.kind==='Image').map(actualAsset)).toEqual([c.catalog.assets.p1]);
 
   // Both item-bound and behavior-bound visibility collapse geometry.
+  {
   const accordion=await discover('settings');
   const accordionLayout=await liveLayout(g.screens.settings,accordion);
   const sectionRows=layout=>layout.renderNodes.filter(n=>n.name==='settings record template')
@@ -199,6 +200,7 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   const reopened=await simulate(g.screens.settings,[interact(toggleAddress,'Click')],folded,{collectionRepeaterId:g.owners.settings});
   expect(occurrence(reopened,'s:account',c.settings.sectionInput)).toBe(occurrence(expanded,'s:account',c.settings.sectionInput));
   expect(reopened.functionalParts.find(p=>p.nodeId===occurrence(reopened,'s:account',c.settings.sectionInput)&&p.role==='InputEditor').hasValue).toBe(true);
+  }
 
   const forms=await discover('forms'),a=address(g.owners.forms,'s:a',c.forms.input),b=address(g.owners.forms,'s:b',c.forms.input);
   const aId=occurrence(forms,'s:a',c.forms.input),bId=occurrence(forms,'s:b',c.forms.input);
