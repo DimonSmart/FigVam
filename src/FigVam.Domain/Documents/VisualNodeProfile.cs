@@ -39,7 +39,8 @@ public sealed class VisualNodeProfile : INodeProfile
         [typeof(ResetPreview)] = "resetPreview",
         [typeof(SetVariable)] = "setVariable",
         [typeof(ResetVariable)] = "resetVariable",
-        [typeof(ConditionalAction)] = "if"
+        [typeof(ConditionalAction)] = "if",
+        [typeof(CollectionAction)] = "collectionAction"
     }.ToFrozenDictionary();
 
     private const double MaxGeometry = 1_000_000;

@@ -72,6 +72,7 @@ public sealed class ScenarioCapabilitiesQuery(IDocumentAuthorization authorizati
         if (profile.SupportsPreviewAction(new CloseOverlay())) actions.Add("closeOverlay");
         if (profile.SupportsPreviewAction(new ResetPreview())) actions.Add("resetPreview");
         if (profile.PreviewActions.Contains("if")) actions.Add("if");
+        if (profile.PreviewActions.Contains("collectionAction") && state.Document.Nodes.Any(n => n.Repeater?.ItemKey is not null)) actions.Add("collectionAction");
         if (state.Document.PrototypeVariables.Count > 0)
         {
             if (profile.PreviewActions.Contains("setVariable")) actions.Add("setVariable");

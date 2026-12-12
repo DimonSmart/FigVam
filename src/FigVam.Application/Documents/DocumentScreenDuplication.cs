@@ -85,6 +85,7 @@ internal static class ScreenDuplication
                 {
                     TemplateNodeId = Local(node.Repeater.TemplateNodeId),
                     EmptyViewNodeId = Local(node.Repeater.EmptyViewNodeId),
+                    GroupHeaderTemplateNodeId = node.Repeater.GroupHeaderTemplateNodeId is Guid groupHeader ? Local(groupHeader) : null,
                     Bindings = node.Repeater.Bindings.Select(binding =>
                         binding with { NodeId = Local(binding.NodeId) }).ToArray()
                 };

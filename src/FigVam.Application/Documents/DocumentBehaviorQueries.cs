@@ -25,6 +25,7 @@ public static class DocumentBehaviorQueries
                 SetVariable s => s.VariableId == variableId || Reads(s.Expression),
                 ResetVariable r => r.VariableId == variableId,
                 ConditionalAction c => Reads(c.Condition),
+                CollectionAction c => c.Expression is { } expression && Reads(expression) || c.View?.Filter is { } filter && Reads(filter),
                 _ => false
             })) results.Add(new(scenario.Id, "scenario"));
         return results;
@@ -59,7 +60,7 @@ public static class DocumentBehaviorQueries
         while (pending.TryPop(out var part))
             if (parts.Add(part) && nodes.TryGetValue(part, out var templateNode))
                 foreach (var child in templateNode.ChildIds) pending.Push(child);
-        foreach (var property in new[] { "visible", "enabled", "text", "invalid", "value" })
+        foreach (var property in new[] { "visible", "enabled", "text", "invalid", "value", "checked", "indeterminate" })
             if (!parts.Contains(nodeId) && !node.DataBindings.ContainsKey(property) && !conflicts.Contains(property) &&
                 DocumentBehaviorValidator.PropertyType(selected, node.Kind, property) is { } type)
                 properties.Add(property, type);

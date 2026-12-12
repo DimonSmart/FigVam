@@ -22,13 +22,22 @@ public sealed record PreviewBehaviorInspection(long Version, Guid SurfaceId, IRe
 
 public sealed record PreviewCollectionSummary(Guid RepeaterId, Guid SourceNodeId, string Name, bool Keyed,
     CollectionSelectionMode SelectionMode, int SourceCount, int FilteredCount, int VisibleCount,
-    int PageIndex, int? PageSize, int SelectedCount, DataDiagnostic? Diagnostic);
+    int PageIndex, int? PageSize, int SelectedCount, DataDiagnostic? Diagnostic)
+{
+    public int GroupCount { get; init; }
+    public int PageCount { get; init; }
+}
+public sealed record PreviewCollectionGroup(string Key, string Label, int Index, int ItemCount, int PageItemCount, int VisibleItemCount, int SelectedCount, bool IsExpanded, bool IsContinuation);
 public sealed record PreviewCollectionRecord(string Key, bool Selected);
 public sealed record PreviewCollectionControl(Guid NodeId, Guid OccurrenceId, string Name, string? Value, bool Expanded);
 public sealed record PreviewCollectionInspection(long Version, Guid SurfaceId, IReadOnlyList<PreviewCollectionSummary> Collections,
     PreviewCollectionSummary? Collection, CollectionView? View, IReadOnlyList<PreviewCollectionRecord> Records,
     IReadOnlyList<PreviewCollectionControl> Controls, IReadOnlyDictionary<Guid, PrototypeValue> ItemVariables,
-    int Total, int Offset, int Limit);
+    int Total, int Offset, int Limit)
+{
+    public IReadOnlyList<PreviewCollectionGroup> Groups { get; init; } = [];
+    public PreviewCollectionGroup? Group { get; init; }
+}
 
 public sealed record ControlPopupLayoutProjection(Guid SurfaceId, Guid OwnerNodeId, Guid ContentRootNodeId,
     OverlaySurfaceLayout Surface, LayoutResult Layout, IReadOnlyList<NodeStructure> Nodes);
@@ -70,7 +79,11 @@ public sealed class DocumentPreviewData
             document.Nodes.Any(n => n.Repeater?.View?.Filter is not null) || session.HasCollectionViewOverrides))
         {
             var runtime = PreviewTabRuntimeIndex.Build(document, profile, session.Selection.Theme, session.Selection.DatasetId, session);
-            session = session.WithCollectionProjection(DocumentPreviewFactory.BuildDefinition(document, profile, session.Selection, runtime));
+            var definition = DocumentPreviewFactory.BuildDefinition(document, profile, session.Selection, runtime);
+            foreach (var (address, info) in definition.CollectionContexts)
+                if (session.HasCollectionViewOverride(address.SurfaceId, address.NodeId) && info.Diagnostic is { } diagnostic)
+                    throw new PreviewInteractionException(diagnostic.Code, diagnostic.Message);
+            session = session.WithCollectionProjection(definition);
         }
         if (session.HasBehaviorBindings || document.Nodes.Any(n => n.Repeater is not null))
         {
@@ -95,6 +108,12 @@ public sealed class DocumentPreviewData
     }
 
 
+    // Match the MCP discovery wire format, while retaining numeric enum input for existing clients.
+    private static readonly JsonSerializerOptions CollectionViewJsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+    };
+
     internal PreviewSession ChangeCollection(PreviewSession session, ControlInteraction interaction)
     {
         var source = document.Nodes.FirstOrDefault(n => n.Id == session.SourceNodeId(interaction.NodeId));
@@ -104,7 +123,7 @@ public sealed class DocumentPreviewData
         {
             if (interaction.Event == "SetCollectionView")
             {
-                var view = interaction.Value is null ? null : JsonSerializer.Deserialize<CollectionView>(interaction.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                var view = interaction.Value is null ? null : JsonSerializer.Deserialize<CollectionView>(interaction.Value, CollectionViewJsonOptions);
                 if (NodeRepeaterEvaluator.Validate(document, source, config with { View = view ?? config.View }, profile) is { } invalid)
                     throw new PreviewInteractionException(invalid.Code, invalid.Message);
                 return session.WithCollectionView(interaction.NodeId, view);
@@ -119,10 +138,12 @@ public sealed class DocumentPreviewData
     }
 
     public PreviewCollectionInspection InspectCollections(PreviewSession session, long version, Guid surfaceId,
-        Guid? repeaterId, string? itemKey, int offset, int limit)
+        Guid? repeaterId, string? itemKey, int offset, int limit, string? groupKey = null, bool groupsOnly = false)
     {
         if (!session.IsKnownSurface(surfaceId) || offset < 0 || limit is < 1 or > 64 ||
-            itemKey?.Length > DataBindingEvaluator.MaxPropertyLength + 2 || itemKey is not null && repeaterId is null)
+            itemKey?.Length > DataBindingEvaluator.MaxPropertyLength + 2 || groupKey?.Length > 4096 ||
+            (itemKey is not null || groupKey is not null || groupsOnly) && repeaterId is null ||
+            (groupKey is not null || groupsOnly) && itemKey is not null || groupsOnly && groupKey is not null)
             throw new PreviewInteractionException("INVALID_QUERY", "Invalid collection inspection query.");
         var sources = document.Nodes.ToDictionary(n => n.Id);
         string Name(Guid id) => sources.TryGetValue(id, out var node) ?
@@ -132,7 +153,8 @@ public sealed class DocumentPreviewData
             var info = session.CollectionInfo(surfaceId, id)!;
             return new(id, info.SourceNodeId, Name(info.SourceNodeId), info.Keyed, info.SelectionMode,
                 info.SourceCount, info.FilteredCount, info.VisibleCount, info.PageIndex, info.PageSize,
-                session.SelectedCollectionKeys(surfaceId, id).Count, info.Diagnostic);
+                session.SelectedCollectionKeys(surfaceId, id).Count, info.Diagnostic)
+            { GroupCount = info.Groups.Count, PageCount = info.PageSize is int size ? (info.FilteredCount + size - 1) / size : info.FilteredCount == 0 ? 0 : 1 };
         }
         var emptyVariables = new Dictionary<Guid, PrototypeValue>();
         if (repeaterId is not Guid repeater)
@@ -144,7 +166,30 @@ public sealed class DocumentPreviewData
         var collection = session.CollectionInfo(surfaceId, repeater) ??
             throw new PreviewInteractionException("PREVIEW_COLLECTION_NOT_FOUND", "Collection is unavailable.");
         var view = session.ResolveCollectionView(surfaceId, repeater, sources.GetValueOrDefault(collection.SourceNodeId)?.Repeater?.View);
+        if (view is not null) view = view with { PageIndex = collection.PageIndex };
         var selected = session.SelectedCollectionKeys(surfaceId, repeater);
+        PreviewCollectionGroup GroupSummary(RepeaterGroupInfo group)
+        {
+            var expanded = session.IsGroupExpanded(surfaceId, repeater, group.Key);
+            return new(group.Key, group.Label, group.Index, group.FilteredKeys.Count, group.PageKeys.Count,
+                expanded ? group.PageKeys.Count : 0, group.FilteredKeys.Count(selected.Contains), expanded, group.IsContinuation);
+        }
+        if (groupsOnly)
+            return new(version, surfaceId, [], Summary(repeater), view, [], [], emptyVariables,
+                collection.Groups.Count, offset, limit) { Groups = collection.Groups.Skip(offset).Take(limit).Select(GroupSummary).ToArray() };
+        if (groupKey is not null)
+        {
+            var group = collection.Groups.FirstOrDefault(g => g.Key == groupKey) ??
+                throw new PreviewInteractionException("PREVIEW_GROUP_NOT_FOUND", "Group is unavailable in this collection.");
+            var headers = session.GroupOccurrences(surfaceId, repeater, groupKey);
+            var scopedGroup = session.ForSurface(surfaceId);
+            var groupValues = scopedGroup.PublicValues;
+            return new(version, surfaceId, [], Summary(repeater), view,
+                group.PageKeys.Skip(offset).Take(limit).Select(key => new PreviewCollectionRecord(key, selected.Contains(key))).ToArray(),
+                headers.Skip(offset).Take(limit).Select(id => new PreviewCollectionControl(session.SourceNodeId(id), id, Name(session.SourceNodeId(id)),
+                    session.IsSensitiveTextInput(id) ? null : groupValues.GetValueOrDefault(id), scopedGroup.DisclosureState(id).Expanded)).ToArray(),
+                emptyVariables, Math.Max(headers.Count, group.PageKeys.Count), offset, limit) { Group = GroupSummary(group) };
+        }
         if (itemKey is null)
             return new(version, surfaceId, [], Summary(repeater), view,
                 collection.VisibleKeys.Skip(offset).Take(limit).Select(key => new PreviewCollectionRecord(key, selected.Contains(key))).ToArray(),

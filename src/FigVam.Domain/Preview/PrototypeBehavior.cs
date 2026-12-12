@@ -95,6 +95,8 @@ public enum BehaviorBinaryOperation { And, Or, Equal, NotEqual, GreaterThan, Gre
 [JsonDerivedType(typeof(BehaviorUnary), "unary")]
 [JsonDerivedType(typeof(BehaviorBinary), "binary")]
 [JsonDerivedType(typeof(BehaviorIf), "if")]
+[JsonDerivedType(typeof(BehaviorCollectionReference), "collectionState")]
+[JsonDerivedType(typeof(BehaviorGroupReference), "groupState")]
 public abstract record BehaviorExpression;
 
 public sealed record BehaviorLiteral([property: JsonRequired] PrototypeValue Value) : BehaviorExpression;
@@ -105,12 +107,57 @@ public sealed record BehaviorDatasetReference([property: JsonRequired] Guid Data
 public sealed record BehaviorItemReference([property: JsonRequired] DataBinding Binding, bool Parent = false) : BehaviorExpression;
 public enum BehaviorItemField { Key, Index, Count, IsFirst, IsLast }
 public sealed record BehaviorItemMetadataReference([property: JsonRequired] BehaviorItemField Field) : BehaviorExpression;
+public enum CollectionStateField
+{
+    SourceCount, FilteredCount, VisibleCount, SelectedCount, PageIndex, PageCount, PageSize,
+    HasNextPage, HasPreviousPage, IsEmpty, IsItemSelected, IsAllSelected, IsPartiallySelected, SearchText, SortDirection
+}
+public sealed record BehaviorCollectionReference([property: JsonRequired] Guid RepeaterId,
+    [property: JsonRequired] CollectionStateField Field) : BehaviorExpression
+{
+    public CollectionSelectionScope? Scope { get; init; }
+    public DataBinding? SortField { get; init; }
+
+    internal PrototypeValueType ValueType(bool hasItem)
+    {
+        if (RepeaterId == Guid.Empty || !Enum.IsDefined(Field) || Scope is { } scope && !Enum.IsDefined(scope) ||
+            Scope is not null && Field is not (CollectionStateField.SelectedCount or CollectionStateField.IsAllSelected or CollectionStateField.IsPartiallySelected) ||
+            Field is (CollectionStateField.SelectedCount or CollectionStateField.IsAllSelected or CollectionStateField.IsPartiallySelected) && Scope is null ||
+            Field == CollectionStateField.IsItemSelected && !hasItem ||
+            SortField is not null && (Field != CollectionStateField.SortDirection || SortField.Operation != DataOperation.Value))
+            throw new BehaviorEvaluationException("INVALID_COLLECTION_STATE", "Collection state arguments do not match the field.");
+        if (SortField is not null) _ = PrototypeBehavior.DatasetType(SortField);
+        return Field switch
+        {
+            CollectionStateField.SearchText or CollectionStateField.SortDirection => PrototypeValueType.String,
+            CollectionStateField.HasNextPage or CollectionStateField.HasPreviousPage or CollectionStateField.IsEmpty or
+                CollectionStateField.IsItemSelected or CollectionStateField.IsAllSelected or CollectionStateField.IsPartiallySelected => PrototypeValueType.Boolean,
+            _ => PrototypeValueType.Number
+        };
+    }
+}
 public sealed record BehaviorUnary([property: JsonRequired] BehaviorUnaryOperation Operation,
     [property: JsonRequired] BehaviorExpression Operand) : BehaviorExpression;
 public sealed record BehaviorBinary([property: JsonRequired] BehaviorBinaryOperation Operation,
     [property: JsonRequired] BehaviorExpression Left, [property: JsonRequired] BehaviorExpression Right) : BehaviorExpression;
 public sealed record BehaviorIf([property: JsonRequired] BehaviorExpression Condition,
     [property: JsonRequired] BehaviorExpression Then, [property: JsonRequired] BehaviorExpression Else) : BehaviorExpression;
+
+public enum GroupStateField
+{
+    GroupKey, GroupLabel, GroupIndex, GroupItemCount, GroupVisibleItemCount, GroupSelectedCount,
+    IsExpanded, IsContinuation, IsFirstGroup, IsLastGroup
+}
+public sealed record BehaviorGroupReference([property: JsonRequired] GroupStateField Field) : BehaviorExpression
+{
+    internal PrototypeValueType ValueType() => Field switch
+    {
+        GroupStateField.GroupKey or GroupStateField.GroupLabel => PrototypeValueType.String,
+        GroupStateField.GroupIndex or GroupStateField.GroupItemCount or GroupStateField.GroupVisibleItemCount or GroupStateField.GroupSelectedCount => PrototypeValueType.Number,
+        GroupStateField.IsExpanded or GroupStateField.IsContinuation or GroupStateField.IsFirstGroup or GroupStateField.IsLastGroup => PrototypeValueType.Boolean,
+        _ => throw new BehaviorEvaluationException("INVALID_GROUP_STATE", "Unknown group state field.")
+    };
+}
 
 public sealed record PrototypePropertyBinding(Guid NodeId, string Property, BehaviorExpression Expression);
 
@@ -161,12 +208,14 @@ public static class PrototypeBehavior
                 ThenActions = FreezeActions(conditional.ThenActions), ElseActions = FreezeActions(conditional.ElseActions)
             },
             SetVariable set => set with { Expression = FreezeExpression(set.Expression) },
+            CollectionAction collection => collection.Freeze(),
             _ => action
         }).ToArray());
 
     public static BehaviorExpression RemapControlReferences(BehaviorExpression expression, Func<Guid, Guid> map) => expression switch
     {
         BehaviorControlReference reference => reference with { NodeId = map(reference.NodeId) },
+        BehaviorCollectionReference reference => reference with { RepeaterId = map(reference.RepeaterId) },
         BehaviorUnary unary => unary with { Operand = RemapControlReferences(unary.Operand, map) },
         BehaviorBinary binary => binary with { Left = RemapControlReferences(binary.Left, map), Right = RemapControlReferences(binary.Right, map) },
         BehaviorIf conditional => conditional with { Condition = RemapControlReferences(conditional.Condition, map),
@@ -182,6 +231,7 @@ public static class PrototypeBehavior
             Then = FreezeExpression(conditional.Then), Else = FreezeExpression(conditional.Else) },
         BehaviorDatasetReference data => data with { Binding = data.Binding with { Path = Array.AsReadOnly(data.Binding.Path.ToArray()) } },
         BehaviorItemReference item => item with { Binding = item.Binding with { Path = Array.AsReadOnly(item.Binding.Path.ToArray()) } },
+        BehaviorCollectionReference { SortField: { } sort } collection => collection with { SortField = sort with { Path = Array.AsReadOnly(sort.Path.ToArray()) } },
         _ => expression
     };
 
@@ -263,13 +313,14 @@ public sealed record BehaviorTypeContext(
     Func<Guid, PrototypeValueType> Variable,
     Func<Guid, PrototypeValueType> Control,
     Func<Guid, DataBinding, PrototypeValueType> Dataset,
-    PrototypeValueType? Event = null, bool HasItemContext = false);
+    PrototypeValueType? Event = null, bool HasItemContext = false, Func<Guid, bool>? Collection = null, bool HasGroupContext = false);
 
 public sealed record BehaviorValueContext(
     Func<Guid, PrototypeValue> Variable,
     Func<Guid, PrototypeValue> Control,
     Func<Guid, DataBinding, PrototypeValue> Dataset,
-    PrototypeValue? Event = null, RepeaterItemContext? Item = null);
+    PrototypeValue? Event = null, RepeaterItemContext? Item = null, Func<BehaviorCollectionReference, PrototypeValue>? Collection = null,
+    Func<BehaviorGroupReference, PrototypeValue>? Group = null);
 
 public static class BehaviorExpressions
 {
@@ -291,6 +342,8 @@ public static class BehaviorExpressions
                 BehaviorDatasetReference data when data.DatasetId != Guid.Empty && DataBindingEvaluator.Validate(data.Binding) is null => context.Dataset(data.DatasetId, data.Binding),
                 BehaviorItemReference item => context.HasItemContext ? PrototypeBehavior.DatasetType(item.Binding) : throw MissingItem(),
                 BehaviorItemMetadataReference metadata => context.HasItemContext ? MetadataType(metadata.Field) : throw MissingItem(),
+                BehaviorCollectionReference collection when context.Collection?.Invoke(collection.RepeaterId) == true => collection.ValueType(context.HasItemContext),
+                BehaviorGroupReference group when context.HasGroupContext => group.ValueType(),
                 BehaviorUnary unary => UnaryType(unary.Operation, Visit(unary.Operand, depth + 1)),
                 BehaviorBinary binary => BinaryType(binary.Operation, Visit(binary.Left, depth + 1), Visit(binary.Right, depth + 1)),
                 BehaviorIf conditional => ConditionalType(Visit(conditional.Condition, depth + 1),
@@ -331,6 +384,10 @@ public static class BehaviorExpressions
                         BehaviorItemField.IsLast => PrototypeValue.From(current.Index == current.Count - 1),
                         _ => throw InvalidExpression()
                     }; break;
+                case BehaviorCollectionReference collection:
+                    result = context.Collection?.Invoke(collection) ?? throw new BehaviorEvaluationException("INVALID_COLLECTION_STATE", "Collection state is unavailable in this context."); break;
+                case BehaviorGroupReference group:
+                    result = context.Group?.Invoke(group) ?? throw new BehaviorEvaluationException("INVALID_GROUP_STATE", "Group state is unavailable in this context."); break;
                 case BehaviorEventReference:
                     result = context.Event ?? throw new BehaviorEvaluationException("BEHAVIOR_EVENT_CONTEXT", "Event value is not available in this context."); break;
                 case BehaviorUnary unary: result = EvaluateUnary(unary.Operation, Visit(unary.Operand, depth + 1)); break;

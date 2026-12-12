@@ -923,7 +923,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       wrapper.dataset.controlPart='ClickSurface';wrapper.dataset.controlOwner=p.controlId;
       wrapper.dataset.controlKind=p.kind;wrapper.dataset.radioGroup=p.group;
       wrapper.setAttribute('role',p.kind==='RadioButton'?'radio':p.kind==='Switch'?'switch':'checkbox');
-      wrapper.setAttribute('aria-label',p.text||node.name||p.kind);
+      wrapper.setAttribute('aria-label',p.text||nodes.get(p.controlId)?.name||node.name||p.kind);
       wrapper.setAttribute('aria-checked',p.indeterminate?'mixed':String(p.checked));
       wrapper.setAttribute('aria-disabled',String(!p.enabled));
       if(options.preview){
@@ -1119,6 +1119,12 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
     }
   }
 
+  // Read every native offset before any ancestor is changed. Moving an ancestor
+  // or temporarily shrinking its extent can reset descendant scroll positions.
+  const scrollPositions = new Map([...host.querySelectorAll<HTMLElement>('[data-scroll-container]')].map(el =>
+    [el, {left: el.scrollLeft - scrollOrigin(el, 'X'), top: el.scrollTop - scrollOrigin(el, 'Y')}] as const));
+  const restoreScroll: {host:HTMLElement;left:number;top:number}[] = [];
+
   function update(current: HTMLElement, target: HTMLElement) {
     if (interactions.has(target) || interactions.has(current)) bindInteraction(current, interactions.get(target));
     bindTab(current,tabInteraction(target));
@@ -1164,20 +1170,24 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
     const afterChildren = target.querySelector<HTMLElement>(':scope > .visual-children');
     if (beforeChildren && afterChildren) {
       const wasScrolling = beforeChildren.hasAttribute('data-scroll-container');
-      const left = beforeChildren.scrollLeft - scrollOrigin(beforeChildren, 'X');
-      const top = beforeChildren.scrollTop - scrollOrigin(beforeChildren, 'Y');
+      const saved = scrollPositions.get(beforeChildren);
+      const left = saved?.left ?? beforeChildren.scrollLeft - scrollOrigin(beforeChildren, 'X');
+      const top = saved?.top ?? beforeChildren.scrollTop - scrollOrigin(beforeChildren, 'Y');
       const desiredLeft=scrollOffset(beforeChildren,'X')===scrollOffset(afterChildren,'X')?left:scrollOffset(afterChildren,'X');
       const desiredTop=scrollOffset(beforeChildren,'Y')===scrollOffset(afterChildren,'Y')?top:scrollOffset(afterChildren,'Y');
       const scrollInteraction=scrollInteractions.get(afterChildren);
       if(scrollInteraction)scrollInteractions.set(beforeChildren,scrollInteraction);else scrollInteractions.delete(beforeChildren);
       attributes(beforeChildren, afterChildren);
-      beforeChildren.querySelector(':scope > [data-scroll-extent]')?.remove();
-      const extent=afterChildren.querySelector(':scope > [data-scroll-extent]');
-      if(extent)beforeChildren.append(extent.cloneNode(true));
+      const oldExtent=beforeChildren.querySelector<HTMLElement>(':scope > [data-scroll-extent]');
+      const extent=afterChildren.querySelector<HTMLElement>(':scope > [data-scroll-extent]');
+      if(oldExtent && extent) attributes(oldExtent,extent);
+      else if(oldExtent) oldExtent.remove();
+      else if(extent) beforeChildren.prepend(extent.cloneNode(true));
       children(beforeChildren, afterChildren);
       if (afterChildren.hasAttribute('data-scroll-container') && wasScrolling) {
-        beforeChildren.scrollLeft = afterChildren.dataset.scrollContainer === 'ScrollVertical' ? 0 : desiredLeft + scrollOrigin(beforeChildren, 'X');
-        beforeChildren.scrollTop = afterChildren.dataset.scrollContainer === 'ScrollHorizontal' ? 0 : desiredTop + scrollOrigin(beforeChildren, 'Y');
+        restoreScroll.push({host:beforeChildren,
+          left:afterChildren.dataset.scrollContainer === 'ScrollVertical' ? 0 : desiredLeft + scrollOrigin(beforeChildren, 'X'),
+          top:afterChildren.dataset.scrollContainer === 'ScrollHorizontal' ? 0 : desiredTop + scrollOrigin(beforeChildren, 'Y')});
       } else if (!wasScrolling || !afterChildren.hasAttribute('data-scroll-container')) {
         initializedScrollHosts.delete(beforeChildren);
       }
@@ -1231,4 +1241,9 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
   }
 
   children(host, next);
+  // Restore after the entire tree is attached, outer hosts before inner hosts.
+  for (const entry of restoreScroll.reverse()) {
+    if (entry.host.scrollLeft !== entry.left) entry.host.scrollLeft = entry.left;
+    if (entry.host.scrollTop !== entry.top) entry.host.scrollTop = entry.top;
+  }
 }

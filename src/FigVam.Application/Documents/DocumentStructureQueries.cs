@@ -224,7 +224,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 applyBehavior: query.PreviewSession is { HasBehaviorBindings: true } behaviorSession
                     ? (node, id) => behaviorSession.ApplyBehaviorProperties(node, id, profile) : null,
                  collectionView: query.PreviewSession is { } collectionSession ? (id, view) => collectionSession.ResolveCollectionView(collectionSession.RuntimeSurfaceId ?? Guid.Empty, id, view) : null,
-                 collectionVariable: query.PreviewSession is { } variableSession ? id => variableSession.VariableValues[id] : null);
+                 collectionVariable: query.PreviewSession is { } variableSession ? id => variableSession.VariableValues[id] : null,
+                 groupExpanded: query.PreviewSession is { } groupSession ? (id, key) => groupSession.IsGroupExpanded(groupSession.RuntimeSurfaceId ?? Guid.Empty, id, key) : null);
             }
             catch (BehaviorEvaluationException error)
             {

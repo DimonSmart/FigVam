@@ -12399,6 +12399,8 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    groupKey?: string;
+                    groupsOnly?: boolean;
                     itemKey?: string;
                     limit?: number | string;
                     offset?: number | string;
@@ -14615,13 +14617,22 @@ export interface components {
                 [key: string]: components["schemas"]["PrototypeValueType"];
             };
         };
-        BehaviorExpression: components["schemas"]["BehaviorExpressionBehaviorLiteral"] | components["schemas"]["BehaviorExpressionBehaviorVariableReference"] | components["schemas"]["BehaviorExpressionBehaviorControlReference"] | components["schemas"]["BehaviorExpressionBehaviorEventReference"] | components["schemas"]["BehaviorExpressionBehaviorDatasetReference"] | components["schemas"]["BehaviorExpressionBehaviorItemReference"] | components["schemas"]["BehaviorExpressionBehaviorItemMetadataReference"] | components["schemas"]["BehaviorExpressionBehaviorUnary"] | components["schemas"]["BehaviorExpressionBehaviorBinary"] | components["schemas"]["BehaviorExpressionBehaviorIf"];
+        BehaviorExpression: components["schemas"]["BehaviorExpressionBehaviorLiteral"] | components["schemas"]["BehaviorExpressionBehaviorVariableReference"] | components["schemas"]["BehaviorExpressionBehaviorControlReference"] | components["schemas"]["BehaviorExpressionBehaviorEventReference"] | components["schemas"]["BehaviorExpressionBehaviorDatasetReference"] | components["schemas"]["BehaviorExpressionBehaviorItemReference"] | components["schemas"]["BehaviorExpressionBehaviorItemMetadataReference"] | components["schemas"]["BehaviorExpressionBehaviorUnary"] | components["schemas"]["BehaviorExpressionBehaviorBinary"] | components["schemas"]["BehaviorExpressionBehaviorIf"] | components["schemas"]["BehaviorExpressionBehaviorCollectionReference"] | components["schemas"]["BehaviorExpressionBehaviorGroupReference"];
         BehaviorExpressionBehaviorBinary: {
             left: components["schemas"]["BehaviorExpression"];
             operation: components["schemas"]["BehaviorBinaryOperation"];
             right: components["schemas"]["BehaviorExpression"];
             /** @enum {string} */
             type?: "binary";
+        };
+        BehaviorExpressionBehaviorCollectionReference: {
+            field: components["schemas"]["CollectionStateField"];
+            /** Format: uuid */
+            repeaterId: string;
+            scope?: null | components["schemas"]["CollectionSelectionScope"];
+            sortField?: null | components["schemas"]["DataBinding"];
+            /** @enum {string} */
+            type?: "collectionState";
         };
         BehaviorExpressionBehaviorControlReference: {
             /** Format: uuid */
@@ -14639,6 +14650,11 @@ export interface components {
         BehaviorExpressionBehaviorEventReference: {
             /** @enum {string} */
             type?: "eventValue";
+        };
+        BehaviorExpressionBehaviorGroupReference: {
+            field: components["schemas"]["GroupStateField"];
+            /** @enum {string} */
+            type?: "groupState";
         };
         BehaviorExpressionBehaviorIf: {
             condition: components["schemas"]["BehaviorExpression"];
@@ -14722,11 +14738,14 @@ export interface components {
             nodeId: string;
             property: string;
         };
+        CollectionActionOperation: number;
         CollectionSelectionMode: number;
+        CollectionSelectionScope: number;
         CollectionSort: {
             binding: components["schemas"]["DataBinding"];
             descending?: boolean;
         };
+        CollectionStateField: number;
         CollectionView: {
             filter?: null | components["schemas"]["BehaviorExpression"];
             groupBy?: null | components["schemas"]["DataBinding"];
@@ -16033,6 +16052,7 @@ export interface components {
             /** Format: date-time */
             lastModified?: null | string;
         };
+        GroupStateField: number;
         HistoryCommandRequest: {
             /** Format: uuid */
             commandId: string;
@@ -16303,6 +16323,8 @@ export interface components {
             datasetId: string;
             /** Format: uuid */
             emptyViewNodeId: string;
+            /** Format: uuid */
+            groupHeaderTemplateNodeId?: null | string;
             itemKey?: null | string;
             items: components["schemas"]["DataBinding"];
             /** Format: uuid */
@@ -16511,10 +16533,21 @@ export interface components {
         PresenceUpdateResponse: {
             code: string;
         };
-        PreviewAction: components["schemas"]["PreviewActionNavigate"] | components["schemas"]["PreviewActionShowVariant"] | components["schemas"]["PreviewActionSetDemoValue"] | components["schemas"]["PreviewActionSelectDataset"] | components["schemas"]["PreviewActionOpenOverlay"] | components["schemas"]["PreviewActionCloseOverlay"] | components["schemas"]["PreviewActionResetPreview"] | components["schemas"]["PreviewActionSetVariable"] | components["schemas"]["PreviewActionResetVariable"] | components["schemas"]["PreviewActionConditionalAction"];
+        PreviewAction: components["schemas"]["PreviewActionNavigate"] | components["schemas"]["PreviewActionShowVariant"] | components["schemas"]["PreviewActionSetDemoValue"] | components["schemas"]["PreviewActionSelectDataset"] | components["schemas"]["PreviewActionOpenOverlay"] | components["schemas"]["PreviewActionCloseOverlay"] | components["schemas"]["PreviewActionResetPreview"] | components["schemas"]["PreviewActionSetVariable"] | components["schemas"]["PreviewActionResetVariable"] | components["schemas"]["PreviewActionConditionalAction"] | components["schemas"]["PreviewActionCollectionAction"];
         PreviewActionCloseOverlay: {
             /** @enum {string} */
             type?: "closeOverlay";
+        };
+        PreviewActionCollectionAction: {
+            expression?: null | components["schemas"]["BehaviorExpression"];
+            operation: components["schemas"]["CollectionActionOperation"];
+            /** Format: uuid */
+            repeaterId: string;
+            scope?: null | components["schemas"]["CollectionSelectionScope"];
+            sort?: null | components["schemas"]["CollectionSort"][];
+            /** @enum {string} */
+            type?: "collectionAction";
+            view?: null | components["schemas"]["CollectionView"];
         };
         PreviewActionConditionalAction: {
             condition: components["schemas"]["BehaviorExpression"];
@@ -16615,10 +16648,28 @@ export interface components {
             occurrenceId: string;
             value: null | string;
         };
+        PreviewCollectionGroup: {
+            /** Format: int32 */
+            index: number | string;
+            isContinuation: boolean;
+            isExpanded: boolean;
+            /** Format: int32 */
+            itemCount: number | string;
+            key: string;
+            label: string;
+            /** Format: int32 */
+            pageItemCount: number | string;
+            /** Format: int32 */
+            selectedCount: number | string;
+            /** Format: int32 */
+            visibleItemCount: number | string;
+        };
         PreviewCollectionInspection: {
             collection: null | components["schemas"]["PreviewCollectionSummary"];
             collections: components["schemas"]["PreviewCollectionSummary"][];
             controls: components["schemas"]["PreviewCollectionControl"][];
+            group?: null | components["schemas"]["PreviewCollectionGroup"];
+            groups?: components["schemas"]["PreviewCollectionGroup"][];
             itemVariables: {
                 [key: string]: components["schemas"]["PrototypeValue"];
             };
@@ -16643,8 +16694,12 @@ export interface components {
             diagnostic: null | components["schemas"]["DataDiagnostic"];
             /** Format: int32 */
             filteredCount: number | string;
+            /** Format: int32 */
+            groupCount?: number | string;
             keyed: boolean;
             name: string;
+            /** Format: int32 */
+            pageCount?: number | string;
             /** Format: int32 */
             pageIndex: number | string;
             /** Format: int32 */

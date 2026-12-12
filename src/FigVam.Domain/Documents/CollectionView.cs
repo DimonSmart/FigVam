@@ -26,10 +26,14 @@ public sealed record CollectionView
 internal sealed record CollectionViewResult(IReadOnlyList<RepeaterItemContext> Items, int FilteredCount, long Work, DataDiagnostic? Diagnostic = null)
 {
     public IReadOnlyList<string> FilteredKeys { get; init; } = [];
+    public int PageIndex { get; init; }
+    public IReadOnlyList<RepeaterGroupInfo> Groups { get; init; } = [];
 }
 
 internal static class CollectionViewEvaluator
 {
+    internal static int ClampPageIndex(int index, int? size, int count) => size is int pageSize && pageSize > 0 && count > 0 ? Math.Clamp(index, 0, (count - 1) / pageSize) : 0;
+
     private const int MaxFields = 8;
     private const int MaxSearchLength = 256;
 
@@ -129,9 +133,32 @@ internal static class CollectionViewEvaluator
             var count = rows.Count;
             var ordered = rows.Select((row, index) => row.Item with
             { Index = index, Count = count, GroupKey = row.Group is null ? null : GroupKey(row.Group) });
+            var pageIndex = ClampPageIndex(view.PageIndex, view.PageSize, count);
             if (view.PageSize is int size)
-                ordered = ordered.Skip((int)Math.Min(int.MaxValue, (long)view.PageIndex * size)).Take(size);
-            return new(ordered.ToArray(), count, work) { FilteredKeys = rows.Select(row => row.Item.Key).ToArray() };
+                ordered = ordered.Skip(pageIndex * size).Take(size);
+            var page = ordered.ToArray();
+            IReadOnlyList<RepeaterGroupInfo> groups = [];
+            if (view.GroupBy is not null)
+            {
+                Spend(count + page.Length);
+                var pageGroups = page.ToLookup(item => item.GroupKey);
+                var firstPageIndex = page.FirstOrDefault()?.Index ?? 0;
+                var grouped = rows.GroupBy(row => row.Group!).ToArray();
+                var start = 0;
+                var list = new List<RepeaterGroupInfo>(grouped.Length);
+                for (var index = 0; index < grouped.Length; index++)
+                {
+                    var group = grouped[index];
+                    var key = GroupKey(group.Key);
+                    var keys = group.Select(row => row.Item.Key).ToArray();
+                    var visible = pageGroups[key].Select(item => item.Key).ToArray();
+                    list.Add(new(key, GroupLabel(group.Key), index, grouped.Length, keys, visible,
+                        visible.Length != 0 && start < firstPageIndex));
+                    start += keys.Length;
+                }
+                groups = list;
+            }
+            return new(page, count, work) { PageIndex = pageIndex, FilteredKeys = rows.Select(row => row.Item.Key).ToArray(), Groups = groups };
         }
         catch (BehaviorEvaluationException error)
         {
@@ -146,11 +173,18 @@ internal static class CollectionViewEvaluator
         _ => Nullable.Compare(left.Number, right.Number)
     };
 
-    private static string GroupKey(PrototypeValue value) => value.Type switch
+    private static string GroupKey(PrototypeValue value) => value.IsNull ? "null:" + value.Type : value.Type switch
     {
         PrototypeValueType.String => "s:" + value.String,
-        PrototypeValueType.Number => "n:" + value.Number?.ToString("R", CultureInfo.InvariantCulture),
+        PrototypeValueType.Number => "n:" + (value.Number == 0 ? "0" : value.Number?.ToString("R", CultureInfo.InvariantCulture)),
         _ => value.Boolean == true ? "b:true" : "b:false"
+    };
+
+    private static string GroupLabel(PrototypeValue value) => value.IsNull ? "(empty)" : value.Type switch
+    {
+        PrototypeValueType.String => value.String!,
+        PrototypeValueType.Number => value.Number!.Value.ToString("R", CultureInfo.InvariantCulture),
+        _ => value.Boolean == true ? "true" : "false"
     };
 
     private static DataDiagnostic Invalid(string message) => new("INVALID_COLLECTION_VIEW", message);

@@ -15,6 +15,7 @@ internal sealed class PreviewTabRuntimeIndex
     public Dictionary<Guid, IReadOnlySet<Guid>> SurfaceMembers { get; } = [];
     public Dictionary<Guid, IReadOnlySet<Guid>> DefaultMembers { get; } = [];
     public Dictionary<PreviewControlAddress, RepeaterCollectionInfo> Collections { get; } = [];
+    public Dictionary<PreviewControlAddress, RepeaterGroupContext> Groups { get; } = [];
     public Dictionary<Guid, Guid> SourceIds { get; } = [];
     public Dictionary<Guid, IReadOnlyDictionary<Guid, Guid>> ReferenceScopes { get; } = [];
     public Dictionary<Guid, IReadOnlyDictionary<Guid, Guid>> TabAliases { get; } = [];
@@ -53,7 +54,9 @@ internal sealed class PreviewTabRuntimeIndex
                 }, runtimeItem: (target, item) => { itemContexts[target] = item; index.ItemContexts.TryAdd(target, item); },
                 collectionView: session is null ? null : (id, view) => session.ResolveCollectionView(surface, id, view),
                 collectionVariable: session is null ? null : id => session.VariableValues[id],
-                runtimeCollection: (id, info) => index.Collections[new(surface, id)] = info) : document;
+                runtimeCollection: (id, info) => index.Collections[new(surface, id)] = info,
+                groupExpanded: session is null ? null : (id, key) => session.IsGroupExpanded(surface, id, key),
+                runtimeGroup: (id, group) => index.Groups[new(surface, id)] = group) : document;
             if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
                 throw new InvalidOperationException("The tab session tree exceeds the preview expansion limit.");
 

@@ -13,10 +13,19 @@ on:
           - frontend
           - server
           - playwright
+          - playwright-focused
           - aspire-tunnel
           - benchmark
-  # Intermediate working-branch pushes do not trigger CI.
-  # Draft PRs consume no runners; marking ready triggers the full suite.
+      playwright_file:
+        description: Exact *.spec.js filename (playwright-focused only)
+        type: string
+        required: false
+      playwright_grep:
+        description: Optional Playwright title regex (playwright-focused only)
+        type: string
+        required: false
+  # Draft PRs run no full suites. Opt into the separate focused job with
+  # ci:playwright:<file.spec.js>; marking ready always runs the full suite.
   pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, ready_for_review]
@@ -147,6 +156,14 @@ jobs:
         # Run every spec once; keep screenshots and failure traces in a single output tree.
         working-directory: tests/FigVam.Ui.Tests
         run: npx playwright test --trace retain-on-failure --output=test-results/full-suite
+      - name: Upload Wave 7B collection PNG evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wave7b-collections-png
+          path: tests/FigVam.Ui.Tests/test-results/**/wave7b-*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Upload Wave 7A.1 popup PNG evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -218,6 +235,82 @@ jobs:
           & $aspire --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./tests/FigVam.Ui.Tests/aspire-tunnel-smoke.ps1 -AspireExecutable $aspire
+
+  # Deliberately separate check name: a focused success is not a full Playwright pass.
+  playwright-focused:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.suite == 'playwright-focused') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.draft &&
+      contains(join(github.event.pull_request.labels.*.name, ','), 'ci:playwright:'))
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve focused selection
+        id: selection
+        env:
+          REQUESTED_FILE: ${{ inputs.playwright_file }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        shell: pwsh
+        run: |
+          $files = @()
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            $files = @($env:REQUESTED_FILE)
+          } else {
+            $files = @($env:PR_LABELS | ConvertFrom-Json | Where-Object { $_ -clike 'ci:playwright:*' } |
+              ForEach-Object { $_.Substring('ci:playwright:'.Length) })
+          }
+          if ($files.Count -ne 1 -or $files[0] -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]*\.spec\.js$') {
+            throw 'Select exactly one *.spec.js file for focused Playwright.'
+          }
+          if (!(Test-Path -LiteralPath (Join-Path 'tests/FigVam.Ui.Tests' $files[0]) -PathType Leaf)) {
+            throw "Unknown Playwright spec: $($files[0])"
+          }
+          "file=$($files[0])" >> $env:GITHUB_OUTPUT
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/FigVam.Ui.Tests/package-lock.json
+      - name: Configure npm 11
+        run: npm install --global npm@11
+      - name: Restore server dependencies
+        run: dotnet restore src/FigVam.Server/FigVam.Server.csproj --locked-mode
+      - name: Build server and frontend
+        run: dotnet build src/FigVam.Server/FigVam.Server.csproj --no-restore
+      - name: Install server Chromium
+        run: pwsh src/FigVam.Server/bin/Debug/net10.0/playwright.ps1 install chromium
+      - name: Install UI dependencies
+        working-directory: tests/FigVam.Ui.Tests
+        run: npm ci
+      - name: Install Chromium
+        working-directory: tests/FigVam.Ui.Tests
+        run: npx playwright install chromium
+      - name: Focused Playwright tests
+        working-directory: tests/FigVam.Ui.Tests
+        shell: pwsh
+        env:
+          SPEC_FILE: ${{ steps.selection.outputs.file }}
+          TEST_GREP: ${{ inputs.playwright_grep }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $selection = @([regex]::Escape($env:SPEC_FILE) + '$')
+          if (![string]::IsNullOrWhiteSpace($env:TEST_GREP)) {
+            $selection += @('--grep', $env:TEST_GREP)
+          }
+          npx playwright test @selection --trace retain-on-failure --output=test-results/focused
+      - name: Upload focused evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-focused-diagnostics
+          path: tests/FigVam.Ui.Tests/test-results/focused/
+          if-no-files-found: ignore
+          retention-days: 7
 
   # CI already exists on the default branch, so this explicit dispatch path
   # also supports the new benchmark before its standalone workflow is merged.

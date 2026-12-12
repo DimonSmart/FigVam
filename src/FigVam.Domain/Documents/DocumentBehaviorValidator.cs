@@ -13,7 +13,8 @@ public static class DocumentBehaviorValidator
     public static PrototypeValueType? PropertyType(string kind, string property, NodePropertyDefinition? definition)
     {
         if (property is not ("visible" or "enabled" or "text" or "invalid") &&
-            !(property == "value" && kind == "ProgressBar")) return null;
+            !(property == "value" && kind == "ProgressBar") &&
+            !(kind == "Checkbox" && property is ("checked" or "indeterminate"))) return null;
         return definition?.Type switch
         {
             NodePropertyType.Boolean => PrototypeValueType.Boolean,
@@ -60,6 +61,24 @@ public static class DocumentBehaviorValidator
         return result;
     }
 
+    public static IReadOnlySet<Guid> GroupContextSources(DocumentStructure document)
+    {
+        var nodes = document.Nodes.ToDictionary(n => n.Id);
+        var instances = document.ComponentInstances.ToDictionary(i => i.NodeId);
+        var definitions = document.ComponentDefinitions.ToDictionary(d => d.Id);
+        var result = new HashSet<Guid>();
+        var pending = new Stack<Guid>(document.Nodes.Where(n => n.Repeater?.View?.GroupBy is not null)
+            .SelectMany(n => n.Repeater!.GroupHeaderTemplateNodeId is Guid header ? new[] { n.Repeater.TemplateNodeId, header } : [n.Repeater.TemplateNodeId]));
+        while (pending.TryPop(out var id))
+            if (result.Add(id) && nodes.TryGetValue(id, out var node))
+            {
+                if (node.Repeater is null) foreach (var child in node.ChildIds) pending.Push(child);
+                if (instances.TryGetValue(id, out var instance) && definitions.TryGetValue(instance.DefinitionId, out var definition))
+                    pending.Push(definition.RootNodeId);
+            }
+        return result;
+    }
+
     public static IReadOnlySet<Guid> ProtectedSources(DocumentStructure document)
     {
         var ids = document.Nodes.Where(n => n.Kind == "TextInput" &&
@@ -93,7 +112,7 @@ public static class DocumentBehaviorValidator
             return [new("BEHAVIOR_BINDING_LIMIT", document.Id, null, "Too many prototype property bindings.")];
 
         var hasBehavior = document.PrototypeVariables.Count > 0 || document.Nodes.Any(n => n.PrototypeBindings.Count > 0) ||
-            document.Scenarios.Any(s => s.Actions.Any(a => a is SetVariable or ResetVariable or ConditionalAction));
+            document.Scenarios.Any(s => s.Actions.Any(a => a is SetVariable or ResetVariable or ConditionalAction or CollectionAction));
         if (!hasBehavior) return errors;
 
         var nodes = document.Nodes.ToDictionary(n => n.Id);
@@ -102,6 +121,7 @@ public static class DocumentBehaviorValidator
         var datasets = document.Datasets.Select(d => d.Id).ToHashSet();
         var owners = OwningScreens(document);
         var itemSources = ItemContextSources(document);
+        var groupSources = GroupContextSources(document);
 
         PrototypeValueType VariableType(Guid id, bool hasItem) => variables.TryGetValue(id, out var variable) ? variable.TypeForContext(hasItem)
             : throw new BehaviorEvaluationException("BEHAVIOR_VARIABLE_NOT_FOUND", "Variable does not exist.");
@@ -137,7 +157,7 @@ public static class DocumentBehaviorValidator
                         throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_SCOPE", "A property binding must reference a control in its own screen or component occurrence.");
                     return ControlType(id);
                 }
-                var context = new BehaviorTypeContext(id => VariableType(id, itemSources.Contains(node.Id)), LocalControl, DatasetType, HasItemContext: itemSources.Contains(node.Id));
+                var context = new BehaviorTypeContext(id => VariableType(id, itemSources.Contains(node.Id)), LocalControl, DatasetType, HasItemContext: itemSources.Contains(node.Id), Collection: id => nodes.GetValueOrDefault(id)?.Repeater?.ItemKey is not null, HasGroupContext: groupSources.Contains(node.Id));
                 PrototypeBehavior.RequireType(BehaviorExpressions.Infer(expression, context), expected);
             }
             catch (BehaviorEvaluationException error)
@@ -151,7 +171,7 @@ public static class DocumentBehaviorValidator
                 var eventType = PrototypeBehavior.EventHasValue(scenario.Event) && !protectedIds.Contains(scenario.NodeId) &&
                     nodes.TryGetValue(scenario.NodeId, out var source) && ControlValueType(source.Kind) is { } type
                     ? type : (PrototypeValueType?)null;
-                var context = new BehaviorTypeContext(id => VariableType(id, itemSources.Contains(scenario.NodeId)), ControlType, DatasetType, eventType, itemSources.Contains(scenario.NodeId));
+                var context = new BehaviorTypeContext(id => VariableType(id, itemSources.Contains(scenario.NodeId)), ControlType, DatasetType, eventType, itemSources.Contains(scenario.NodeId), id => nodes.GetValueOrDefault(id)?.Repeater?.ItemKey is not null, groupSources.Contains(scenario.NodeId));
                 foreach (var action in PrototypeBehavior.AllActions(scenario.Actions))
                     switch (action)
                     {
@@ -159,6 +179,7 @@ public static class DocumentBehaviorValidator
                             PrototypeBehavior.RequireType(BehaviorExpressions.Infer(set.Expression, context), context.Variable(set.VariableId));
                             break;
                         case ResetVariable reset: _ = context.Variable(reset.VariableId); break;
+                        case CollectionAction collection: collection.Validate(context, document.PrototypeVariables); break;
                         case ConditionalAction conditional:
                             PrototypeBehavior.RequireType(BehaviorExpressions.Infer(conditional.Condition, context), PrototypeValueType.Boolean);
                             break;
@@ -171,9 +192,9 @@ public static class DocumentBehaviorValidator
         if (errors.Count != 0) return errors;
         // Only bound functional values can feed another expression. Other bound
         // properties (text, visible, enabled, invalid) are not readable sources.
-        var valueBindings = document.Nodes.Where(n => n.PrototypeBindings.ContainsKey("value"))
-            .ToDictionary(n => n.Id, n => n.PrototypeBindings["value"]);
-        var dependencies = valueBindings.ToDictionary(p => p.Key, p => BehaviorExpressions.Descendants(p.Value)
+        var valueBindings = document.Nodes.Where(n => n.PrototypeBindings.Keys.Any(key => key is "value" or "checked" or "indeterminate"))
+            .ToDictionary(n => n.Id, n => n.PrototypeBindings.Where(p => p.Key is "value" or "checked" or "indeterminate").Select(p => p.Value).ToArray());
+        var dependencies = valueBindings.ToDictionary(p => p.Key, p => p.Value.SelectMany(BehaviorExpressions.Descendants)
             .OfType<BehaviorControlReference>().Select(r => r.NodeId).Where(valueBindings.ContainsKey).Distinct().ToArray());
         var visiting = new HashSet<Guid>(); var visited = new HashSet<Guid>();
         bool Cycle(Guid id)
