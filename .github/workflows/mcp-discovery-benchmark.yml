@@ -1,0 +1,75 @@
+name: MCP discovery benchmark
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+    paths:
+      - '.github/workflows/mcp-discovery-benchmark.yml'
+      - 'tests/FigVam.Ui.Tests/mcp-discovery-performance.spec.js'
+      - 'tests/FigVam.Ui.Tests/report-discovery-benchmark.py'
+      - 'src/FigVam.Server/Mcp/McpPreviewTools.cs'
+      - 'src/FigVam.Application/Documents/PreviewRuntimeProjection.cs'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mcp-discovery-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm install --global npm@11
+      - run: python -m pip install tiktoken==0.12.0
+      - name: Measure pinned baseline and candidate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $baseline = '954e247f42536c961abec2621be0f57d26a1d766'
+          $root = (Get-Location).Path
+          $old = Join-Path $env:RUNNER_TEMP 'mcp-discovery-baseline'
+          $results = Join-Path $root 'mcp-discovery-results'
+          New-Item -ItemType Directory -Force $results | Out-Null
+          git worktree add --detach $old $baseline
+          Copy-Item (Join-Path $root 'tests/FigVam.Ui.Tests/mcp-discovery-performance.spec.js') (Join-Path $old 'tests/FigVam.Ui.Tests/mcp-discovery-performance.spec.js') -Force
+          $env:FIGVAM_DISCOVERY_BENCHMARK = '1'
+          $env:FIGVAM_TEST_CONFIGURATION = 'Release'
+          $env:RateLimiting__McpPermitLimit = '3000'
+          foreach ($case in @(@{Name='baseline';Root=$old;Candidate='0'},@{Name='candidate';Root=$root;Candidate='1'})) {
+            Push-Location $case.Root
+            try {
+              dotnet restore src/FigVam.Server/FigVam.Server.csproj --locked-mode
+              dotnet build src/FigVam.Server/FigVam.Server.csproj --no-restore -c Release
+              pwsh src/FigVam.Server/bin/Release/net10.0/playwright.ps1 install chromium
+              Push-Location tests/FigVam.Ui.Tests
+              try {
+                npm ci
+                $env:FIGVAM_DISCOVERY_CANDIDATE = $case.Candidate
+                $env:FIGVAM_DISCOVERY_OUTPUT = Join-Path $results ($case.Name+'.json')
+                npx playwright test mcp-discovery-performance.spec.js --workers=1
+              } finally { Pop-Location }
+            } finally { Pop-Location }
+          }
+          python tests/FigVam.Ui.Tests/report-discovery-benchmark.py $results
+          Get-Content (Join-Path $results 'comparison.md') | Add-Content $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mcp-discovery-benchmark
+          path: mcp-discovery-results/
+          retention-days: 14
