@@ -87,6 +87,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         var executionDiagnostics = operationSteps.Where(step => step.Code is not null)
             .Select(step => new { code = step.Code, step.NodeId, step.Event, step.Role, step.TabId, message = step.Message }).ToArray();
         var inspectionDiagnostics = new List<object>();
+        ScreenCaptureResult? image = null;
         var compactSteps = operationSteps.Select(step => new
         {
             step.NodeId, step.Event, step.Role, step.TabId,
@@ -109,7 +110,11 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 historyDepth = session.HistoryDepth(), canGoBack = session.CanGoBack, overlayCount = session.OverlayInstances.Count,
                 steps = compactSteps, diagnostics = executionDiagnostics.Select(d => new { d.code, d.NodeId, d.Event, d.Role, d.TabId }),
                 projectionStatus = "Unavailable", inspectionDiagnostics,
-                render = new { status = includeImage ? "Skipped" : "NotRequested" }, suggestedArguments
+                render = new { status = !includeImage ? "NotRequested" : image is { Png: null } ? "Failed" : "Skipped",
+                    code = image is { Png: null } ? image.Code : null },
+                requestedLimit = functionalPartLimit, suggestedLimit = Math.Max(1, functionalPartLimit / 2),
+                availableFilters = new[] { "functionalPartOffset", "functionalPartLimit", "collectionOffset", "collectionLimit", "effectiveNodeIds", "previewSurfaceId", "includeBehaviorTrace" },
+                suggestedArguments
             });
         }
 
@@ -229,25 +234,25 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 }
                 else
                 {
-                var occurrences = session.CollectionOccurrences(surface, repeater, collectionItemKey);
-                if (collectionItemKey is not null && occurrences.Count == 0)
-                    inspectionDiagnostics.Add(new { code = "PREVIEW_COLLECTION_ITEM_NOT_FOUND", repeaterId = repeater,
-                        message = "The requested collection item is not materialized on the selected surface." });
-                var selectedKeys = session.SelectedCollectionKeys(surface, repeater);
-                var scoped = session.ForSurface(surface);
-                var view = session.ResolveCollectionView(surface, repeater, nodes.GetValueOrDefault(info.SourceNodeId)?.Repeater?.View);
-                var values = scoped.PublicValues;
-                collection = new { repeaterId = repeater, info.SourceNodeId, name = nodes.GetValueOrDefault(info.SourceNodeId)?.Name, view, info.Keyed, info.SelectionMode, info.SourceCount, info.FilteredCount,
-                    info.VisibleCount, info.PageIndex, info.PageSize, info.Diagnostic, selectedCount = selectedKeys.Count,
-                    groupCount = info.Groups.Count, pageCount = info.PageSize is int size ? (info.FilteredCount + size - 1) / size : info.FilteredCount == 0 ? 0 : 1,
-                    itemVariables = collectionItemKey is null ? null : session.CollectionVariableValues(surface, repeater, collectionItemKey), total = occurrences.Count, offset = collectionOffset, limit = collectionLimit,
-                    items = occurrences.Skip(collectionOffset).Take(collectionLimit).Select(item => new
-                    {
-                        item.RepeaterId, item.ItemKey, item.NodeId, item.OccurrenceId, item.Index, item.Count, item.GroupKey, selected = selectedKeys.Contains(item.ItemKey),
-                        name = nodes.GetValueOrDefault(item.NodeId)?.Name,
-                        expanded = scoped.DisclosureState(item.OccurrenceId).Expanded,
-                        value = session.IsSensitiveTextInput(item.OccurrenceId) ? null : values.GetValueOrDefault(item.OccurrenceId)
-                    }).ToArray() };
+                    var occurrences = session.CollectionOccurrences(surface, repeater, collectionItemKey);
+                    if (collectionItemKey is not null && occurrences.Count == 0)
+                        inspectionDiagnostics.Add(new { code = "PREVIEW_COLLECTION_ITEM_NOT_FOUND", repeaterId = repeater,
+                            message = "The requested collection item is not materialized on the selected surface." });
+                    var selectedKeys = session.SelectedCollectionKeys(surface, repeater);
+                    var scoped = session.ForSurface(surface);
+                    var view = session.ResolveCollectionView(surface, repeater, nodes.GetValueOrDefault(info.SourceNodeId)?.Repeater?.View);
+                    var values = scoped.PublicValues;
+                    collection = new { repeaterId = repeater, info.SourceNodeId, name = nodes.GetValueOrDefault(info.SourceNodeId)?.Name, view, info.Keyed, info.SelectionMode, info.SourceCount, info.FilteredCount,
+                        info.VisibleCount, info.PageIndex, info.PageSize, info.Diagnostic, selectedCount = selectedKeys.Count,
+                        groupCount = info.Groups.Count, pageCount = info.PageSize is int size ? (info.FilteredCount + size - 1) / size : info.FilteredCount == 0 ? 0 : 1,
+                        itemVariables = collectionItemKey is null ? null : session.CollectionVariableValues(surface, repeater, collectionItemKey), total = occurrences.Count, offset = collectionOffset, limit = collectionLimit,
+                        items = occurrences.Skip(collectionOffset).Take(collectionLimit).Select(item => new
+                        {
+                            item.RepeaterId, item.ItemKey, item.NodeId, item.OccurrenceId, item.Index, item.Count, item.GroupKey, selected = selectedKeys.Contains(item.ItemKey),
+                            name = nodes.GetValueOrDefault(item.NodeId)?.Name,
+                            expanded = scoped.DisclosureState(item.OccurrenceId).Expanded,
+                            value = session.IsSensitiveTextInput(item.OccurrenceId) ? null : values.GetValueOrDefault(item.OccurrenceId)
+                        }).ToArray() };
                 }
             }
             var scrollStates = new List<object>();
@@ -265,7 +270,6 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             {
                 inspectionDiagnostics.Add(new { code = "PREVIEW_SCROLL_PROJECTION_FAILED", message = "Scroll state is unavailable." });
             }
-            ScreenCaptureResult? image = null;
             if (includeImage && !failed)
             {
                 var values = session.Values.ToDictionary(pair => pair.Key, pair => Password(pair.Key) && pair.Value is not null
@@ -274,12 +278,16 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 {
                     image = await capture.CaptureAsync(grant, pinned, session, values, ct, new(PartStates: partStates.Values.ToArray()), snapshot.Preview.OverlaySurfaces);
                 }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested && !grant.CaptureRevoked.IsCancellationRequested)
+                {
+                    image = new("CAPTURE_TIMEOUT");
+                }
                 catch (Exception error) when (error is not (OperationCanceledException or OutOfMemoryException))
                 {
                     LogProjectionFailure(error);
                     image = new("CAPTURE_FAILED");
                 }
-                if (image.Png is null)
+                if (image is { Png: null })
                     inspectionDiagnostics.Add(new { code = image.Code, message = RenderMessage(image.Code) });
             }
             var render = new { status = !includeImage ? "NotRequested" : image is null ? "Skipped" : image.Png is null ? "Failed" : "Completed",
@@ -294,16 +302,16 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 collections, collectionsTotal = collectionIds.Count, collection, scrollStates, variables = session.VariableValues, surfaceValues = session.SurfaceValues.ToDictionary(p => p.Key, p => p.Value.Where(v => !Password(v.Key)).ToDictionary()), effectiveProperties, partStates = partStates.Values.ToArray(), functionalParts, functionalPartsTotal, functionalPartOffset, functionalPartLimit,
                 demoValues = session.Values.Where(pair => !Password(pair.Key)).Concat(disclosureValues)
                     .GroupBy(pair => pair.Key).ToDictionary(group => group.Key, group => group.Last().Value) };
-            var result = McpReadTools.Result("OK", response, requestedLimit: functionalPartLimit,
+            var projectionResult = McpReadTools.Result("OK", response, requestedLimit: functionalPartLimit,
                 availableFilters: ["functionalPartOffset", "functionalPartLimit", "collectionOffset", "collectionLimit", "effectiveNodeIds", "previewSurfaceId", "includeBehaviorTrace"],
                 suggestedArguments: suggestedArguments);
-            if (result.IsError == true && events.Count > 0)
+            if (projectionResult.IsError == true && events.Count > 0)
                 return CompactResult("RESULT_TOO_LARGE", "The detailed projection exceeds the 256 KiB response limit; events were not repeated or rolled back.");
-            if (image?.Png is { } png && !failed && result.IsError != true)
-                return new CallToolResult { StructuredContent = result.StructuredContent,
-                    Content = [ImageContentBlock.FromBytes(png, "image/png"), .. result.Content] };
-            return new CallToolResult { StructuredContent = result.StructuredContent, Content = result.Content,
-                IsError = (events.Count == 0 && image is { Png: null }) || result.IsError == true };
+            if (image?.Png is { } png && !failed && projectionResult.IsError != true)
+                return new CallToolResult { StructuredContent = projectionResult.StructuredContent,
+                    Content = [ImageContentBlock.FromBytes(png, "image/png"), .. projectionResult.Content] };
+            return new CallToolResult { StructuredContent = projectionResult.StructuredContent, Content = projectionResult.Content,
+                IsError = (events.Count == 0 && image is { Png: null }) || projectionResult.IsError == true };
         }
 
         void LogProjectionFailure(Exception error)
@@ -313,15 +321,15 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 .LogWarning("Preview projection failed: {ExceptionType}", error.GetType().Name);
         }
 
-        CallToolResult result;
+        CallToolResult finalResult;
         try
         {
-            result = await ProjectAsync();
+            finalResult = await ProjectAsync();
         }
         catch (Exception error) when (events.Count > 0 && error is not (OperationCanceledException or OutOfMemoryException))
         {
             LogProjectionFailure(error);
-            result = CompactResult("PREVIEW_PROJECTION_FAILED", "The detailed inspection could not be produced. The execution result is preserved.");
+            finalResult = CompactResult("PREVIEW_PROJECTION_FAILED", "The detailed inspection could not be produced. The execution result is preserved.");
         }
         ct.ThrowIfCancellationRequested();
         // Recheck the grant on every response path, including compact fallbacks.
@@ -329,7 +337,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             !await McpServiceRegistration.CanEditAsync(accessor.HttpContext!.RequestServices, grant.DocumentId, grant.UserId, ct) ||
             grant.CaptureRevoked.IsCancellationRequested)
             return McpReadTools.Result("ACCESS_DENIED", null);
-        return result;
+        return finalResult;
     }
 
     [McpServerTool(Name = "manage_preview_session", ReadOnly = true),

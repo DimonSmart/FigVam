@@ -1,0 +1,225 @@
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+
+namespace FigVam.Server.Tests;
+
+[Collection(ProcessTestCollection.Name)]
+public sealed class McpPreviewResultConsistencyTests
+{
+    [Fact]
+    public async Task CommittedEventsSurviveUnavailableInspectionAndResponseBudget()
+    {
+        using var key = RSA.Create(2048);
+        var config = ServerTestIdentity.Production(key);
+        config["Storage__Directory"] = Path.Combine(Path.GetTempPath(), "figvam-fv712-" + Guid.NewGuid().ToString("N"));
+        config["RateLimiting__McpPermitLimit"] = "300";
+        await using var server = new ServerProcess(config);
+        await server.WaitUntilReadyAsync();
+        using var user = server.CreateClient();
+        user.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key, subject: "owner"));
+        var documentId = Guid.NewGuid();
+        (await user.PostAsJsonAsync("/api/v1/documents", new { documentId, name = "FV-712" })).EnsureSuccessStatusCode();
+        using var grant = await user.PostAsync($"/api/v1/documents/{documentId}/mcp-access", null);
+        grant.EnsureSuccessStatusCode();
+        var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
+        await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
+        {
+            Endpoint = new Uri(access.GetProperty("endpoint").GetString()!),
+            TransportMode = HttpTransportMode.StreamableHttp,
+            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + access.GetProperty("token").GetString() }
+        }));
+
+        async Task<JsonElement> Call(string name, object? args = null, bool error = false)
+        {
+            var values = JsonSerializer.SerializeToElement(args ?? new { }).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
+            var result = await mcp.CallToolAsync(name, values);
+            Assert.True((result.IsError == true) == error, name + ": " + result.StructuredContent?.GetRawText());
+            return result.StructuredContent!.Value;
+        }
+        async Task<long> Revision() => (await Call("get_document")).GetProperty("revision").GetInt64();
+        async Task<Guid> Node(Guid parentId, string kind, object properties) =>
+            (await Call("create_node", new { parentId, kind, properties })).GetProperty("nodeId").GetGuid();
+        async Task<Guid> Screen(Guid pageId, string name, int width = 800, int height = 600) =>
+            (await Call("create_screen", new { pageId, name, width, height })).GetProperty("screenId").GetGuid();
+        async Task Scenario(Guid screenId, Guid nodeId, params object[] actions) =>
+            _ = await Call("create_scenario", new { screenId, nodeId, @event = "Click", actions });
+        static object Binding(string name, string expectedType) =>
+            new { path = new[] { new { type = "property", name } }, operation = "Value", expectedType };
+        static object Click(Guid nodeId) => new { nodeId, @event = "Click" };
+        static Guid Id(JsonElement state) => state.GetProperty("sessionId").GetGuid();
+        static long Version(JsonElement state) => state.GetProperty("sessionVersion").GetInt64();
+        static void Diagnostic(JsonElement state, string code) => Assert.Contains(
+            state.GetProperty("inspectionDiagnostics").EnumerateArray(), diagnostic => diagnostic.GetProperty("code").GetString() == code);
+
+        var pageId = (await Call("create_page", new { name = "FV-712" })).GetProperty("pageId").GetGuid();
+        var main = await Screen(pageId, "Source");
+        var target = await Screen(pageId, "Destination");
+        var overlay = await Screen(pageId, "Overlay", 240, 160);
+        var large = await Screen(pageId, "Large");
+        var navigate = await Node(main, "Button", new { text = "Navigate" });
+        var open = await Node(main, "Button", new { text = "Overlay", y = 40 });
+        var reset = await Node(main, "Button", new { text = "Reset", y = 80 });
+        var disabled = await Node(main, "Button", new { text = "Disabled", enabled = false, y = 120 });
+        var hide = await Node(main, "Button", new { text = "Hide", y = 160 });
+        var hidden = await Node(main, "Text", new { text = "Visible", y = 200 });
+        var collapse = await Node(main, "Button", new { text = "Collapse", y = 240 });
+        var largeButton = await Node(main, "Button", new { text = "Large", y = 280 });
+        var overlayText = await Node(overlay, "Text", new { text = "Overlay content" });
+        var repeater = await Node(main, "Frame", new { x = 200, width = 400, height = 400, layout = "Vertical" });
+        var template = await Node(repeater, "Text", new { text = "Item" });
+        var empty = await Node(repeater, "Text", new { text = "Empty" });
+        var header = await Node(repeater, "Text", new { text = "Group" });
+        var dataset = (await Call("create_dataset", new { name = "Rows",
+            fixtureJson = """{"rows":[{"id":"a","title":"Alpha","group":"A","active":false},{"id":"b","title":"Beta","group":"B","active":true}]}""" }))
+            .GetProperty("datasetId").GetGuid();
+        await Call("set_repeater", new { nodeId = repeater, repeater = new
+        {
+            datasetId = dataset, items = Binding("rows", "Array"), templateNodeId = template, emptyViewNodeId = empty,
+            groupHeaderTemplateNodeId = header,
+            bindings = new[] { new { nodeId = template, property = "text", binding = Binding("title", "String") } },
+            itemKey = "id", view = new { groupBy = Binding("group", "String"), pageSize = 1 }
+        } });
+        var variableId = Guid.NewGuid();
+        await Call("create_variable", new { variable = new { id = variableId, name = "show", type = "Boolean",
+            initialValue = new { type = "Boolean", boolean = true } } });
+        await Call("set_property_binding", new { nodeId = hidden, property = "visible", expression = new { type = "variable", variableId } });
+        await Scenario(main, navigate, new { type = "navigate", screenId = target });
+        await Scenario(main, open, new { type = "openOverlay", screenId = overlay, configuration = new { modal = false, dismissOnEscape = true } });
+        await Scenario(main, reset, new { type = "resetPreview" });
+        await Scenario(main, hide, new { type = "setVariable", variableId,
+            expression = new { type = "literal", value = new { type = "Boolean", boolean = false } } });
+        await Scenario(main, collapse, new { type = "collectionAction", repeaterId = repeater, operation = "CollapseGroup",
+            expression = new { type = "literal", value = new { type = "String", @string = "s:A" } } });
+        await Scenario(main, largeButton, new { type = "navigate", screenId = large });
+        // Default MCP JSON escapes non-ASCII text. These 16 valid text properties
+        // exceed the actual response budget when explicitly inspected together.
+        var largeNodes = new List<Guid>();
+        for (var i = 0; i < 16; i++)
+            largeNodes.Add(await Node(large, "Text", new { text = new string('\u00e9', 3800), y = i * 20 }));
+        var revision = await Revision();
+
+        async Task<JsonElement> Start() => await Call("simulate_preview", new { screenId = main, datasetId = dataset,
+            collectionRepeaterId = repeater, collectionItemKey = "s:a", effectiveNodeIds = new[] { hidden }, events = Array.Empty<object>() });
+
+        async Task CheckState(JsonElement result)
+        {
+            var inspect = await Call("manage_preview_session", new { sessionId = Id(result) });
+            Assert.Equal(Version(result), Version(inspect));
+            Assert.Equal(result.GetProperty("activeScreenId").GetGuid(), inspect.GetProperty("activeScreenId").GetGuid());
+            Assert.Equal(result.GetProperty("historyDepth").GetInt32(), inspect.GetProperty("historyDepth").GetInt32());
+            Assert.Equal(result.GetProperty("overlayCount").GetInt32(), inspect.GetProperty("overlayCount").GetInt32());
+            Assert.Equal(revision, await Revision());
+        }
+
+        Dictionary<string, object?> Args(JsonElement start, object[] events, object? inspection = null)
+        {
+            var args = new Dictionary<string, object?>
+            {
+                ["screenId"] = main, ["sessionId"] = Id(start), ["sessionVersion"] = Version(start),
+                ["operationId"] = Guid.NewGuid(), ["events"] = events
+            };
+            if (inspection is not null)
+                foreach (var property in JsonSerializer.SerializeToElement(inspection).EnumerateObject())
+                    args.Add(property.Name, property.Value);
+            return args;
+        }
+
+        async Task<JsonElement> Apply(JsonElement start, object[] events, object? inspection = null,
+            string status = "Completed", int completed = 1, bool retry = false)
+        {
+            var args = Args(start, events, inspection);
+            var result = await Call("simulate_preview", args);
+            Assert.Equal(status, result.GetProperty("status").GetString());
+            Assert.Equal(status, result.GetProperty("simulationStatus").GetString());
+            Assert.Equal(completed, result.GetProperty("completedEventCount").GetInt32());
+            Assert.Equal(events.Length, result.GetProperty("requestedEventCount").GetInt32());
+            Assert.Equal(Version(start) + (completed == 0 ? 0 : 1), Version(result));
+            await CheckState(result);
+            if (retry)
+            {
+                var repeated = await Call("simulate_preview", args);
+                Assert.Equal(result.GetProperty("status").GetString(), repeated.GetProperty("status").GetString());
+                Assert.Equal(Version(result), Version(repeated));
+                Assert.Equal(result.GetProperty("steps").GetRawText(), repeated.GetProperty("steps").GetRawText());
+                await CheckState(repeated);
+            }
+            return result;
+        }
+
+        // T01/T02: real collection exists on source; navigation removes it.
+        var start = await Start();
+        Assert.NotEmpty(start.GetProperty("collection").GetProperty("items").EnumerateArray());
+        Assert.Single(start.GetProperty("effectiveProperties").EnumerateArray());
+        var navigated = await Apply(start, [Click(navigate)], new { collectionRepeaterId = repeater, effectiveNodeIds = new[] { hidden } }, retry: true);
+        Assert.Equal(target, navigated.GetProperty("activeScreenId").GetGuid());
+        Diagnostic(navigated, "PREVIEW_COLLECTION_NOT_FOUND");
+        Diagnostic(navigated, "PREVIEW_NODE_UNAVAILABLE");
+        Assert.Empty(navigated.GetProperty("diagnostics").EnumerateArray());
+
+        // T12: a new operation must still obey optimistic concurrency.
+        var stale = await Call("simulate_preview", Args(start, [Click(navigate)]), error: true);
+        Assert.Equal("PREVIEW_VERSION_CONFLICT", stale.GetProperty("code").GetString());
+        await CheckState(navigated);
+
+        // T03: close the selected runtime surface by explicit close, Escape or Reset.
+        foreach (var closeEvent in new[] { "CloseOverlay", "Escape", "Reset" })
+        {
+            var opened = await Apply(await Start(), [Click(open)]);
+            var surface = opened.GetProperty("overlayInstances")[0].GetProperty("id").GetGuid();
+            var closing = closeEvent == "Reset" ? Click(reset) :
+                new { nodeId = closeEvent == "Escape" ? Guid.Empty : surface, @event = closeEvent };
+            var closed = await Apply(opened, [closing], new { previewSurfaceId = surface, effectiveNodeIds = new[] { overlayText } }, retry: true);
+            Assert.Equal(0, closed.GetProperty("overlayCount").GetInt32());
+            Diagnostic(closed, "INVALID_OVERLAY_INSTANCE");
+        }
+
+        // T04/T05: changing search, filter or page removes the requested record.
+        foreach (var view in new object[]
+        {
+            new { searchText = "Beta", searchFields = new[] { Binding("title", "String") }, pageSize = 1 },
+            new { filter = new { type = "itemValue", binding = Binding("active", "Boolean") }, pageSize = 1 },
+            new { pageSize = 1, pageIndex = 1 }
+        })
+        {
+            var before = await Start();
+            var changed = await Apply(before, [new { nodeId = repeater, @event = "SetCollectionView", value = JsonSerializer.Serialize(view) }],
+                new { collectionRepeaterId = repeater, collectionItemKey = "s:a" }, retry: true);
+            Diagnostic(changed, "PREVIEW_COLLECTION_ITEM_NOT_FOUND");
+            Assert.Empty(changed.GetProperty("collection").GetProperty("items").EnumerateArray());
+        }
+
+        // T06/T07: group collapse and visibility binding.
+        var collapsed = await Apply(await Start(), [Click(collapse)], new { collectionRepeaterId = repeater, collectionItemKey = "s:a" });
+        Diagnostic(collapsed, "PREVIEW_COLLECTION_ITEM_NOT_FOUND");
+        var hiddenResult = await Apply(await Start(), [Click(hide)], new { effectiveNodeIds = new[] { hidden } });
+        Diagnostic(hiddenResult, "PREVIEW_NODE_UNAVAILABLE");
+        Assert.Empty(hiddenResult.GetProperty("effectiveProperties").EnumerateArray());
+
+        // T08: no partial silent truncation, no repeat of the navigation.
+        var oversized = await Apply(await Start(), [Click(largeButton)], new { effectiveNodeIds = largeNodes }, retry: true);
+        Assert.Equal(large, oversized.GetProperty("activeScreenId").GetGuid());
+        Assert.Equal("Unavailable", oversized.GetProperty("projectionStatus").GetString());
+        Diagnostic(oversized, "RESULT_TOO_LARGE");
+        Assert.False(oversized.TryGetProperty("effectiveProperties", out _));
+        Assert.Empty(oversized.GetProperty("suggestedArguments").GetProperty("events").EnumerateArray());
+        var smaller = await Call("simulate_preview", new { screenId = main, sessionId = Id(oversized),
+            sessionVersion = Version(oversized), events = Array.Empty<object>(), effectiveNodeIds = new[] { largeNodes[0] } });
+        Assert.Single(smaller.GetProperty("effectiveProperties").EnumerateArray());
+        Assert.Equal(Version(oversized), Version(smaller));
+        await CheckState(smaller);
+
+        // T10/T11: a rejected first event does not advance; a completed prefix does.
+        var rejected = await Apply(await Start(), [Click(disabled)], status: "Rejected", completed: 0, retry: true);
+        Assert.NotEmpty(rejected.GetProperty("diagnostics").EnumerateArray());
+        Assert.Equal(main, rejected.GetProperty("activeScreenId").GetGuid());
+        var partial = await Apply(await Start(), [Click(navigate), Click(disabled)],
+            new { collectionRepeaterId = repeater }, status: "Rejected", completed: 1, retry: true);
+        Assert.Equal(target, partial.GetProperty("activeScreenId").GetGuid());
+        Assert.Equal("Completed", partial.GetProperty("steps")[0].GetProperty("status").GetString());
+        Assert.Equal("Rejected", partial.GetProperty("steps")[1].GetProperty("status").GetString());
+        Diagnostic(partial, "PREVIEW_COLLECTION_NOT_FOUND");
+    }
+}
