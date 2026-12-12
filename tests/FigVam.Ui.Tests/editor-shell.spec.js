@@ -202,6 +202,30 @@ test('narrow editor keeps full page unscrolled and panels accessible', async ({ 
   await page.screenshot({ path: testInfo.outputPath('editor-shell-mobile.png') });
 });
 
+test('document toolbar keeps all actions inside narrow viewports', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openEditor(page);
+  for (const width of [320, 390, 480, 640]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => page.locator('.app-toolbar').evaluate(toolbar => {
+      const actions = toolbar.querySelectorAll('.app-header-actions button, .app-header-actions summary');
+      return document.documentElement.scrollWidth <= innerWidth &&
+        [...actions].filter(action => action.getClientRects().length > 0).every(action => {
+          const rect = action.getBoundingClientRect();
+          return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth;
+        });
+    })).toBe(true);
+    await page.locator('#file-menu-trigger').click();
+    await expect(page.getByRole('menuitem', { name: 'Закрыть документ' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitem', { name: 'Закрыть документ' })).toBeHidden();
+    await page.locator('#open-version-history').click();
+    await expect(page.locator('#version-history-panel')).toBeVisible();
+    await page.locator('#close-version-history').click();
+    await expect(page.locator('#version-history-panel')).toBeHidden();
+  }
+});
+
 test('navigation and selected-screen layers are separate, resizable and keyboard accessible', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openEditor(page);
