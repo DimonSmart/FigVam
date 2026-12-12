@@ -507,7 +507,7 @@ export function createVisualNodeEditor({
       apply:operations=>editBatch(operations,context.revision!),
     }:undefined;
     const componentSource:ComponentSourceProps|undefined=node&&model&&context.documentId&&context.revision!==null&&!context.variantId?{
-      node, nodes:model.nodes, properties:model.kinds.get(node.kind)?.properties??{}, tokens:model.tokens, assets:model.assets,styles:model.styles,
+      node, nodes:model.nodes, properties:model.kinds.get(node.kind)?.properties??{}, tokens:model.tokens, assets:model.assets,styles:model.styles,theme:context.theme,
       documentId:context.documentId,revision:context.revision,request,blocked:blocked||inheritedLock(model,node.id),
       apply:operations=>editBatch(operations,context.revision!),
       submit:mutation=>{if([...automatic.values()].some(entry=>entry.target.documentId===context.documentId&&entry.fields.size))return false;return begin('component-authoring',{nodeId:node!.id,expectedRevision:context.revision},inspector,null,mutation);}

@@ -6,7 +6,11 @@ import { createDocumentCommand, type DocumentCommandOperation } from '../../api/
 import type { ApiClient } from '../../api/api-client';
 import type { components } from '../../api/schema.generated';
 import type { CanvasNode, PropertyDefinitions } from '../../canvas/canvas-model';
-import { tokenTypes,tokenCategories,type TokenMap } from '../../core/tokens/token-model';
+import { tokenTypes,tokenCategories } from '../../core/tokens/token-model';
+import { resolveTokenValue, tokenColorHex, tokenValueText } from '../../core/tokens/token-resolution';
+import type { PropertyModel } from '../../ui/property-control-contract';
+import { propertyLabel } from '../../ui/property-value';
+import { parameterTypes } from '../components/catalog';
 type S=components['schemas'];
 type Definition=S['ComponentDefinition'];
 type Parameter=S['ComponentParameter'];
@@ -14,9 +18,8 @@ type Value=S['ComponentValue'];
 type GeometryBinding=S['NormalizedGeometryBinding'];
 type RangeBinding=S['RangeTextBinding'];
 type AddParameter=Omit<S['AddComponentParameterRequest'],'commandId'|'definitionId'|'parameterId'|'name'|'nodeId'|'property'>;
-export interface ComponentSourceProps {
-  node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;properties:PropertyDefinitions;tokens:TokenMap;
-  assets:ReadonlyMap<string,{id:string}>;styles?:ReadonlyMap<string,{id:string;name:string;type:number|string}>;
+export interface ComponentSourceProps extends PropertyModel {
+  node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;properties:PropertyDefinitions;
   documentId:string;revision:number;request:ApiClient;blocked:boolean;apply?(operations:NodeEdit[]):boolean;submit(operation:DocumentCommandOperation):boolean;
 }
 function numericEnum(value:string|number|null|undefined, names:readonly string[]):number|undefined {
@@ -64,19 +67,26 @@ function parse(p:Parameter,v:string):Value|null{
     default:return null;
   }
 }
-function ValueEditor({parameter,value,save,clear,resources}:{parameter:Parameter;value:Value;save(value:Value):void;clear?:()=>void;resources:ComponentSourceProps}){
+function ValueEditor({parameter,value,save,clear,resources,source,bindings,allowExplicitOverride=false}:{parameter:Parameter;value:Value;save(value:Value):void;clear?:()=>void;resources:PropertyModel;source:string;bindings:readonly string[];allowExplicitOverride?:boolean}){
   const [input,setInput]=useState(raw(value));
   useEffect(()=>setInput(raw(value)),[value]);
   const options=parameter.type===2?[{id:'false',name:'false'},{id:'true',name:'true'}]:
     parameter.type===5?(parameter.enumValues??[]).map(v=>({id:v,name:v})):
-    parameter.type===1?[...resources.assets.values()].map(a=>({id:a.id,name:a.id})):
-    parameter.type===4?[...resources.tokens.values()].filter(t=>numericEnum(t.type,tokenTypes)===parameter.tokenType&&(numericEnum(t.category,tokenCategories)??null)===(parameter.tokenCategory??null)).map(t=>({id:t.id,name:t.name})):
+    parameter.type===1?[...resources.assets.values()].filter(a=>a.width>0&&a.height>0).map((a,i)=>({id:a.id,name:`Изображение ${i+1} · ${a.contentType?.split('/')[1]?.toUpperCase()??'Image'} ${a.width} × ${a.height}`})):
+    parameter.type===4?[...resources.tokens.values()].filter(t=>numericEnum(t.type,tokenTypes)===parameter.tokenType&&(numericEnum(t.category,tokenCategories)??null)===(parameter.tokenCategory??null)).map(t=>({id:t.id,name:t.name+' · '+tokenValueText(resolveTokenValue({type:'token',tokenId:t.id},resources.tokens,resources.theme).value)})):
     parameter.type===6?[...resources.styles?.values()??[]].filter(s=>s.type===parameter.styleType).map(s=>({id:s.id,name:s.name})):null;
   const next=parse(parameter,input);
-  return <div className="node-property"><label>{parameter.name}
-    {options?<select value={input} onChange={e=>setInput(e.target.value)}>{!options.some(o=>o.id===input)&&<option value={input}>{input||'—'}</option>}{options.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select>:
+  const token=parameter.type===4?resolveTokenValue({type:'token',tokenId:input},resources.tokens,resources.theme).value:null;
+  const missing=options!==null&&!options.some(o=>o.id===input);
+  return <div className="node-property"><label>{parameter.name} <small>{parameterTypes[parameter.type]} · {source}</small>
+    {parameter.type===2?<input type="checkbox" checked={input==='true'} onChange={e=>setInput(String(e.target.checked))}/>:options?<select value={input} onChange={e=>setInput(e.target.value)}>{missing&&<option value={input} disabled>Значение недоступно</option>}{options.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select>:
     <input type={parameter.type===3?'number':'text'} value={input} onChange={e=>setInput(e.target.value)}/>}
-    </label><Button type="button" disabled={!next||raw(value)===input} onClick={()=>{if(next)save(next)}}>Применить</Button>{clear&&<Button type="button" onClick={clear}>Наследовать</Button>}</div>;
+    </label>
+    {token?.type==='color'&&<span className="component-color-sample" style={{background:tokenColorHex(token)}} aria-label={tokenValueText(token)}/>}
+    {missing&&<small role="status">Выберите доступное совместимое значение.</small>}
+    <Button type="button" disabled={!next||missing||raw(value)===input&&!allowExplicitOverride} onClick={()=>{if(next)save(next)}}>Применить</Button>{clear&&<Button type="button" onClick={clear}>Наследовать</Button>}
+    <details><summary>Привязки ({bindings.length})</summary>{bindings.length?<ul>{bindings.map((binding,i)=><li key={i}>{binding}</li>)}</ul>:<small>Нет привязок</small>}</details>
+    </div>;
 }
 function TemplateGeometryEditor({definition,contract,node,save}:{definition:Definition;contract:S['ControlTemplateContract'];node:CanvasNode;save(metadata:S['ControlTemplateMetadata']):void}){
   const metadata=definition.controlTemplate!;
@@ -125,6 +135,9 @@ function TemplateGeometryEditor({definition,contract,node,save}:{definition:Defi
 export function ComponentSourceEditor(p:ComponentSourceProps){
   const [open,setOpen]=useState(false),[definitions,setDefinitions]=useState<Definition[]>([]),[loaded,setLoaded]=useState(false),[error,setError]=useState('');
   const [contracts,setContracts]=useState<S['ControlTemplateContract'][]>([]);
+  const [slotName,setSlotName]=useState('');
+  const [resolved,setResolved]=useState<{key:string;parameters:S['ComponentResponse']['effectiveParameters']}|null>(null);
+  const [resolutionError,setResolutionError]=useState<{key:string;message:string}|null>(null);
   const [name,setName]=useState(p.node.name||p.node.kind),[property,setProperty]=useState(''),[parameterName,setParameterName]=useState(''),[variantName,setVariantName]=useState(''),[variantKind,setVariantKind]=useState(4),[baseVariant,setBaseVariant]=useState(''),[variantId,setVariantId]=useState('');
   useEffect(()=>{
     if(!open)return;
@@ -154,6 +167,24 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
   const selected=available.includes(property)?property:available[0]??'';
   const parameter=candidate(p,selected);
   const variant=definition?.variants.find(v=>v.id===variantId);
+  const definitionId=definition?.id;
+  const selectedVariantId=variant?.id;
+  const resolutionKey=JSON.stringify([p.documentId,p.revision,definitionId,selectedVariantId]);
+  useEffect(()=>{
+    if(!open||!loaded||!definitionId||!selectedVariantId)return;
+    const controller=new AbortController();
+    const query=new URLSearchParams({revision:String(p.revision),variantId:selectedVariantId});
+    void p.request('/api/v1/documents/'+encodeURIComponent(p.documentId)+'/components/'+encodeURIComponent(definitionId)+'?'+query,{},controller.signal)
+      .then(raw=>{
+        if(controller.signal.aborted)return;
+        const response=requiredRecord(raw);
+        if(response.revision!==p.revision||requiredRecord(response.component).id!==definitionId)throw new Error('Устаревшие значения параметров');
+        setResolved({key:resolutionKey,parameters:requiredRecord(response.effectiveParameters) as S['ComponentResponse']['effectiveParameters']});
+        setResolutionError(null);
+      }).catch(e=>{if(!controller.signal.aborted)setResolutionError({key:resolutionKey,message:errorMessage(e)});});
+    return()=>controller.abort();
+  },[open,loaded,definitionId,selectedVariantId,p.documentId,p.revision,p.request,resolutionKey]);
+  const effective=resolved?.key===resolutionKey?resolved.parameters:null;
   const kindLabels=['Default','Hover','Disabled','Selected','Custom'];
   const blocked=p.blocked||!loaded;
   const submit=(op:DocumentCommandOperation)=>{if(!p.submit(op))setError('Сначала завершите сохранение текущих изменений.');else setError('');};
@@ -163,6 +194,14 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
       {!definition?<><label>Название <input value={name} onChange={e=>setName(e.target.value)} maxLength={256}/></label>
         <Button type="button" disabled={!name.trim()} onClick={()=>submit(createDocumentCommand(p.documentId,'add-component-definition',{componentId:crypto.randomUUID(),rootNodeId:p.node.id,name:name.trim(),description:''}))}>Создать компонент из слоя</Button></>:<>
         <strong>{definition.name}</strong>
+        <p>Редактирование исходного определения · {variant?.name??'Base'}</p>
+        <fieldset><legend>Области содержимого ({definition.slots.length})</legend>
+          {definition.slots.map(slot=><div key={slot.id}><strong>{slot.name}</strong> · {p.nodes.get(slot.containerNodeId)?.name||p.nodes.get(slot.containerNodeId)?.kind||'Контейнер недоступен'}{slot.containerNodeId===p.node.id&&' (выбранный слой)'}</div>)}
+          {!definition.slots.some(s=>s.containerNodeId===p.node.id)&&(p.node.kind==='Frame'||p.node.kind==='Button'||p.node.canContainChildren===true)&&!variant&&<>
+            <label>Имя области <input maxLength={256} value={slotName} onChange={e=>setSlotName(e.target.value)}/></label>
+            <Button type="button" disabled={!slotName.trim()||definition.slots.some(s=>s.name===slotName.trim())} onClick={()=>submit(createDocumentCommand(p.documentId,'add-component-slot',{definitionId:definition.id,slotId:crypto.randomUUID(),containerNodeId:p.node.id,name:slotName.trim()}))}>Сделать областью содержимого</Button>
+          </>}
+        </fieldset>
         <label>Control Template <select value={metadata?.controlKind??''} onChange={e=>saveRoles(e.target.value?{controlKind:e.target.value,roles:{}}:null)}>
           <option value="">Обычный компонент</option>{contracts.filter(c=>c.controlKind!=='TabControl').map(c=><option key={c.controlKind}>{c.controlKind}</option>)}</select></label>
         {contract&&metadata&&<><label>Control Role <select value={role} onChange={e=>{const roles={...metadata.roles};if(e.target.value)roles[p.node.id]=e.target.value;else delete roles[p.node.id];saveRoles({...metadata,roles,geometryBindings:metadata.geometryBindings?.filter(b=>b.targetNodeId!==p.node.id&&b.referenceNodeId!==p.node.id),textBindings:metadata.textBindings?.filter(b=>b.targetNodeId!==p.node.id),omitEmptyLabel:role==='Label'&&e.target.value!=='Label'?false:metadata.omitEmptyLabel});}}>
@@ -174,13 +213,23 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
           {!definition.slots.some(s=>s.name===slot.name)&&(p.node.kind==='Frame'||p.node.kind==='Button'||p.node.canContainChildren===true)&&<Button type="button" onClick={()=>submit(createDocumentCommand(p.documentId,'add-component-slot',{definitionId:definition.id,slotId:crypto.randomUUID(),containerNodeId:p.node.id,name:slot.name}))}>Назначить {slot.name}</Button>}
         </div>)}
         <p>Параметр связывает свойство выбранного слоя с оформлением экземпляров и вкладок. Цвет можно связать через цветовой токен.</p>
-        <label>Свойство <select value={selected} onChange={e=>{setProperty(e.target.value);setParameterName('')}}>{available.map(k=><option key={k}>{k}</option>)}</select></label>
+        <label>Свойство <select value={selected} onChange={e=>{setProperty(e.target.value);setParameterName('')}}>{available.map(k=><option key={k} value={k}>{propertyLabel(k)}</option>)}</select></label>
         <label>Имя параметра <input value={parameterName||selected} onChange={e=>setParameterName(e.target.value)} maxLength={256}/></label>
-        <Button type="button" disabled={!parameter||!selected} onClick={()=>{if(parameter)submit(createDocumentCommand(p.documentId,'add-component-parameter',{...parameter,definitionId:definition.id,parameterId:crypto.randomUUID(),nodeId:p.node.id,property:selected,name:parameterName.trim()||selected}))}}>Связать параметр</Button>
-        <label>Вариант <select value={variant?.id??''} onChange={e=>setVariantId(e.target.value)}><option value="">Базовые значения</option>{definition.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
-        {definition.parameters.map(param=><ValueEditor key={(variant?.id??'base')+param.id} parameter={param} value={variant?.parameterChanges[param.id]??param.defaultValue} resources={p}
+        <Button type="button" disabled={!parameter||!selected||!!variant} onClick={()=>{if(parameter)submit(createDocumentCommand(p.documentId,'add-component-parameter',{...parameter,definitionId:definition.id,parameterId:crypto.randomUUID(),nodeId:p.node.id,property:selected,name:parameterName.trim()||selected}))}}>Связать параметр</Button>
+        <label>Вариант <select value={variant?.id??''} onChange={e=>setVariantId(e.target.value)}><option value="">Base</option>{definition.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
+        {variant&&!effective&&<p role={resolutionError?.key===resolutionKey?'alert':'status'}>{resolutionError?.key===resolutionKey?resolutionError.message:'Загрузка эффективных значений…'}</p>}
+        <fieldset><legend>Публичные параметры ({definition.parameters.length})</legend>
+        {definition.parameters.map(param=>{
+          const inherited=effective?.[param.id];
+          if(variant&&!inherited)return null;
+          const local=!!variant&&Object.hasOwn(variant.parameterChanges,param.id);
+          const source=!variant?'Base':local?'Переопределено':inherited?.variantId?'Унаследовано: '+(definition.variants.find(v=>v.id===inherited.variantId)?.name??'базовый вариант'):'Унаследовано: Base';
+          const bindings=(definition.bindings??[]).filter(b=>b.parameterId===param.id).map(b=>(p.nodes.get(b.nodeId)?.name||p.nodes.get(b.nodeId)?.kind||'Недоступный слой')+' → '+propertyLabel(b.property));
+          return <ValueEditor key={resolutionKey+param.id} parameter={param} value={inherited?.value??param.defaultValue} resources={p} source={source} bindings={bindings} allowExplicitOverride={!!variant&&!local}
           save={value=>submit(variant?createDocumentCommand(p.documentId,'set-component-variant-parameter-change',{definitionId:definition.id,variantId:variant.id,parameterId:param.id,value}):createDocumentCommand(p.documentId,'set-component-parameter-default',{definitionId:definition.id,parameterId:param.id,value}))}
-          clear={variant&&Object.hasOwn(variant.parameterChanges,param.id)?()=>submit(createDocumentCommand(p.documentId,'remove-component-variant-parameter-change',{definitionId:definition.id,variantId:variant.id,parameterId:param.id})):undefined}/>)}
+          clear={local&&variant?()=>submit(createDocumentCommand(p.documentId,'remove-component-variant-parameter-change',{definitionId:definition.id,variantId:variant.id,parameterId:param.id})):undefined}/>;
+        })}
+        </fieldset>
         <label>Название нового варианта <input value={variantName} onChange={e=>setVariantName(e.target.value)} maxLength={256}/></label>
         <label>Тип <select value={variantKind} onChange={e=>setVariantKind(Number(e.target.value))}>{kindLabels.map((label,i)=><option key={i} value={i} disabled={i!==4&&definition.variants.some(v=>v.kind===i)}>{label}</option>)}</select></label>
         <label>Наследовать <select value={baseVariant} onChange={e=>setBaseVariant(e.target.value)}><option value="">Базовые значения</option>{definition.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>

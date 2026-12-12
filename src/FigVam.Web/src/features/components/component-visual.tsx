@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ImageOff } from 'lucide-react';
 import { clearComponentVisual, fitComponentVisual, mountComponentVisual, type ComponentVisualData, type ComponentVisualLoader, type VisualContext } from '../../canvas/component-visual';
 
@@ -30,7 +30,7 @@ export function ComponentVisual({loader,context,id,visualKey='',variant=null,act
     const observer=new ResizeObserver(fit);observer.observe(target);return()=>observer.disconnect();
   },[]);
   useEffect(()=>{fit();},[actual,size]);
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     const target=host.current;if(!target)return;
     const controller=new AbortController();
     setStatus('loading');setSize(null);geometry.current=null;callback.current?.(null);clearComponentVisual(target);
@@ -38,9 +38,9 @@ export function ComponentVisual({loader,context,id,visualKey='',variant=null,act
       void loader.load({documentId,revision,theme},id,variant,controller.signal,large,visualKey)
         .then(async data=>{
           controller.signal.throwIfAborted();
-          callback.current?.(data);
           const result=await mountComponentVisual(target,data,controller.signal);
           if(controller.signal.aborted)return;
+          callback.current?.(data);
           geometry.current=result;setSize({width:result.width,height:result.height});setStatus('ready');fit();
         }).catch(()=>{if(!controller.signal.aborted){clearComponentVisual(target);setStatus('error');}});
     }
