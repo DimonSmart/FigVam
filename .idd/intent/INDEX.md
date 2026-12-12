@@ -62,4 +62,4 @@ opened.
 | IDD-0030 | Spec | Прототип / Overlay | Модальные и немодальные поверхности, позиционирование, стек и события Preview |
 | IDD-0031 | Spec | Контролы / раскрываемые | Select, ComboBox, DatePicker, TimePicker, ColorPicker; динамические части, Control Popup, MCP и Preview |
 | IDD-0032 | Spec | Прототип / Поведение | Типизированные переменные, выражения, привязки свойств, условные действия и Preview State Inspector |
-| IDD-0033 | Spec | Прототип / Коллекции | Стабильная идентичность записей, Collection View, вложенные коллекции, типизированные привязки, fallback, runtime-состояние, прокрутка и discovery |
+| IDD-0033 | Spec | Прототип / Коллекции | Стабильная идентичность записей, Collection View, вложенные коллекции, типизированные привязки, fallback, runtime-состояние, редактирование Dataset, прокрутка и discovery |
