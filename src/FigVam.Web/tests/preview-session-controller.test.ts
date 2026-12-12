@@ -10,8 +10,8 @@ const visual = (value: string, role = 'Increment'): ControlInteraction =>
 const click: ControlInteraction = { nodeId: 'numeric', role: 'Increment', event: 'Click', hasValue: false };
 const unavailable = () => new ApiError(503, {});
 const setup = () => {
-  const request = vi.fn<ApiClient>();
-  const controller = new PreviewSessionController(request);
+  const request = vi.fn<(...args: Parameters<ApiClient>) => Promise<unknown>>();
+  const controller = new PreviewSessionController(Object.assign(request, { readPng: vi.fn<ApiClient['readPng']>() }));
   return { request, controller };
 };
 
@@ -45,7 +45,7 @@ describe('Preview session recovery and ordering (FV-713)', () => {
     expect(controller.confirmed?.version).toBe(0);
     await controller.execute(0, [visual('Default')]);
     await expect(controller.execute(0, [visual('Hover')])).rejects.toMatchObject({ status: 429 });
-    expect(request.mock.calls[3][1]?.body).toBe(request.mock.calls[4][1]?.body);
+    expect(request.mock.calls[3]?.[1]?.body).toBe(request.mock.calls[4]?.[1]?.body);
     expect(controller.confirmed?.version).toBe(2);
     await expect(controller.execute(0, [click])).resolves.toMatchObject({ version: 3 });
   });

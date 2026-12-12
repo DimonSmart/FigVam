@@ -106,9 +106,9 @@ export class PreviewSessionController {
     // SetState replaces the visual flags for a single address. Supersede only
     // unsent states for that address within a contiguous visual segment. A
     // functional action or transition is a barrier and keeps its ordering.
+    const interaction = command.interactions?.[0];
     const visual = command.operation === 0 && command.interactions?.length === 1 &&
-      command.interactions[0].event === 'SetState' && !command.interactions[0].collectionAddress
-      ? command.interactions[0] : undefined;
+      interaction?.event === 'SetState' && !interaction.collectionAddress ? interaction : undefined;
     const visualKey = visual ? JSON.stringify([visual.nodeId, visual.role ?? null, visual.tabId ?? null,
       visual.partKey ?? null, visual.targetSurfaceId ?? null]) : null;
     if (visualKey === null) scope.visualQueue = new Map();
@@ -126,6 +126,7 @@ export class PreviewSessionController {
       if (!scope.state) throw new Error('Preview session could not be started.');
       const path = `${this.path(scope)}/${scope.state.sessionId}`;
       if (scope.needsReconcile) await this.reconcile(scope, path);
+      if (this.scope !== scope || scope.abort.signal.aborted) throw cancelled();
       if (visualKey !== null) {
         if (visualQueue.get(visualKey) !== operationId) return scope.state;
         visualQueue.delete(visualKey);

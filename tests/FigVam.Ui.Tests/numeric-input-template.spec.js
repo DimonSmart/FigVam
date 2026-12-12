@@ -50,7 +50,7 @@ test('NumericInput uses a user-defined component and independent role interactio
   expect(sessionId).toBeTruthy();
   const version=async()=>Number(await viewport.getAttribute('data-preview-session-version'));
   const error=page.getByText('Не удалось выполнить взаимодействие Preview.',{exact:false}).first();
-  // Reproduce a lost interaction response followed by a failed reconciliation GET.
+  // Reproduce an ambiguous interaction failure followed by a failed reconciliation GET.
   // The next pointer event must reconcile the same session, not start a new one.
   let failInteraction=true,failRead=true;
   await page.route('**/preview/sessions/*/interact',async route=>{
