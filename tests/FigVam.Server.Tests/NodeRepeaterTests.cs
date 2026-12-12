@@ -139,7 +139,17 @@ public sealed partial class NodeRepeaterTests : IDisposable
         Assert.True((await Handler().HandleAsync(Command(1), actor)).Accepted);
         Assert.True((await Handler().HandleAsync(new ReplaceDatasetFixtureCommand(doc, Guid.NewGuid(), dataset, 2, fixture), actor)).Accepted);
         var evaluation = (await Queries().EvaluateAsync(doc, owner, null, 0, 10, actor)).Response!;
-        Assert.Equal(code, evaluation.Diagnostic!.Code); Assert.Empty(evaluation.Items);
+        if (evaluation.Diagnostic is { } fatal)
+        {
+            Assert.Equal(code, fatal.Code);
+            Assert.Empty(evaluation.Items);
+        }
+        else
+        {
+            Assert.Equal(code, Assert.Single(evaluation.ItemDiagnostics).Code);
+            Assert.Empty(Assert.Single(evaluation.Items));
+            Assert.Equal(1, evaluation.Total);
+        }
         var diagnostics = (await new DocumentDiagnostics(new Authorization(), Journal(), new Profile()).ReadAsync(doc, screen, null, 0, 100, actor)).Response!;
         Assert.Contains(diagnostics.Items, d => d.Code == code && d.ReferenceId == dataset);
     }

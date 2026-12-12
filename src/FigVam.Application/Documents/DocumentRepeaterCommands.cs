@@ -20,8 +20,21 @@ internal sealed partial class DocumentCommandOperations
             var changed = DocumentStructureEditor.SetNodeRepeater(state.Document, node.Id, command.Repeater);
             if (DocumentStructureValidator.Validate(changed, profile).FirstOrDefault() is { } invalid)
                 return new(Result(invalid.Code, explanation: invalid.Message, property: invalid.Property), null);
-            if (command.Repeater is { UseParentItem: false } config && NodeRepeaterEvaluator.Evaluate(changed, changed.Nodes.Single(n => n.Id == node.Id), config, ProfileFor(changed)).Diagnostic is { } error)
-                return new(Result(error.Code, explanation: error.Message), null);
+            if (command.Repeater is { UseParentItem: false } config)
+            {
+                var evaluation = NodeRepeaterEvaluator.Evaluate(changed, changed.Nodes.Single(n => n.Id == node.Id), config, ProfileFor(changed));
+                if (evaluation.Diagnostic is { } error)
+                    return new(Result(error.Code, explanation: error.Message), null);
+                // Reject an apparently invalid binding at authoring time when no sampled
+                // record can supply its value. Mixed records retain per-item fallback.
+                var failed = evaluation.ItemDiagnostics.GroupBy(d => (d.NodeId, d.Property))
+                    .FirstOrDefault(group => group.Count() == evaluation.Items?.Count);
+                if (failed is not null)
+                {
+                    var first = failed.First();
+                    return new(Result(first.Code, explanation: first.Message, property: first.Property), null);
+                }
+            }
             var next = new DocumentState(changed, checked(state.Revision + 1));
             return new(Result("ACCEPTED", next.Revision), next, new NodeRepeaterSet(node.Id, command.Repeater));
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));

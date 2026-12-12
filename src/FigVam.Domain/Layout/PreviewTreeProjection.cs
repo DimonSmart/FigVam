@@ -1201,6 +1201,14 @@ public static class PreviewTreeProjection
 
         IReadOnlyList<Guid> ProjectCollectionItems(Guid owner, NodeRepeaterResult evaluation, RepeaterCollectionInfo collection, int depth)
         {
+            // Item errors are nonfatal; keep the rest of the collection and the
+            // original template property for each failed override.
+            foreach (var error in evaluation.ItemDiagnostics.Take(100))
+                diagnostics.Add(new(error.Code, owner, error.Property,
+                    $"Record {error.ItemKey}, node {error.NodeId}: {error.Message}"));
+            if (evaluation.ItemDiagnostics.Count > 100)
+                diagnostics.Add(new("DATA_ITEM_DIAGNOSTICS_TRUNCATED", owner, "repeater",
+                    $"{evaluation.ItemDiagnostics.Count - 100} further item binding diagnostics; inspect evaluate_repeater by page."));
             var resultIds = new List<Guid>();
             var groups = collection.Groups.ToDictionary(group => group.Key, StringComparer.Ordinal);
             var headers = new HashSet<string>(StringComparer.Ordinal);
