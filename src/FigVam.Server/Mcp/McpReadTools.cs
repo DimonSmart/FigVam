@@ -53,6 +53,20 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         return new CallToolResult { IsError = true, StructuredContent = data, Content = [new TextContentBlock { Text = data.GetRawText() }] };
     }
 
+    internal static CallToolResult? ValidatePage(int offset, int limit, int maximum = 100,
+        string offsetName = "offset", string limitName = "limit")
+    {
+        if (offset >= 0 && limit >= 1 && limit <= maximum) return null;
+        var data = JsonSerializer.SerializeToElement(new
+        {
+            status = "REJECTED", code = "INVALID_QUERY",
+            propertyPath = offset < 0 ? offsetName : limitName,
+            expected = new { minimum = offset < 0 ? 0 : 1, maximum = offset < 0 ? (int?)null : maximum },
+            actual = offset < 0 ? offset : limit
+        }, ResponseOptions);
+        return new CallToolResult { IsError = true, StructuredContent = data, Content = [new TextContentBlock { Text = data.GetRawText() }] };
+    }
+
     internal static CallToolResult? ValidatePartStates(IReadOnlyList<ControlPartStateOverride>? states)
     {
         if (ControlPartStateOverride.ValidList(states)) return null;
@@ -64,6 +78,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
 
     private async Task<CallToolResult> Read(StructureQuery query, CancellationToken ct)
     {
+        if (ValidatePage(query.Offset, query.Limit) is { } invalid) return invalid;
         var r = await queries.QueryAsync(Grant.DocumentId, query, Actor, ct);
         return query.Resource switch
         {
@@ -84,13 +99,15 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
             : Task.FromResult(Result("INVALID_THEME", null, "Theme must be Light or Dark."));
 
     [McpServerTool(Name = "get_document"), Description("Read document name, revision and first pages. Use list_pages for more.")]
-    public async Task<CallToolResult> GetDocument(CancellationToken ct)
+    public async Task<CallToolResult> GetDocument(CancellationToken ct, int offset = 0, int limit = 50, long? revision = null)
     {
-        var doc = await queries.QueryAsync(Grant.DocumentId, new("document", Fields: "name,childCount"), Actor, ct);
+        if (ValidatePage(offset, limit) is { } invalid) return invalid;
+        var doc = await queries.QueryAsync(Grant.DocumentId, new("document", Fields: "name,childCount", Revision: revision), Actor, ct);
         if (doc.Response is null) return Result(doc.Code, null);
-        var pages = await queries.QueryAsync(Grant.DocumentId, new("pages", Fields: "name,childCount", Revision: doc.Response.Revision), Actor, ct);
+        var pages = await queries.QueryAsync(Grant.DocumentId, new("pages", Offset: offset, Limit: limit, Fields: "name,childCount", Revision: doc.Response.Revision), Actor, ct);
         return Result(pages.Code, pages.Response is null ? null : new { doc.Response.DocumentId, doc.Response.Revision,
-            name = doc.Response.Items[0].Name, pages = pages.Response.Items, pages.Response.Total });
+            name = doc.Response.Items[0].Name, pages = pages.Response.Items, pages.Response.Total, offset, limit,
+            hasMore = (long)offset + limit < pages.Response.Total });
     }
 
     [McpServerTool(Name = "list_pages"), Description("List pages at a document revision.")]
@@ -238,7 +255,8 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         Guid? previewSessionId = null, long? previewSessionVersion = null, Guid? previewSurfaceId = null,
         bool includeRenderNodes = true, Guid? nodeId = null)
     {
-        if (offset < 0 || limit is < 1 or > 100 || nodeId == Guid.Empty) return Result("INVALID_QUERY", null);
+        if (ValidatePage(offset, limit) is { } invalidPage) return invalidPage;
+        if (nodeId == Guid.Empty) return Result("INVALID_QUERY", null);
         CallToolResult LayoutResult(string code, JsonObject response)
         {
             if (!includeRenderNodes)

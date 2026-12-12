@@ -77,7 +77,11 @@ public static class McpServiceRegistration
                     schema["allOf"] = System.Text.Json.Nodes.JsonNode.Parse("""[{"if":{"required":["operation"],"properties":{"operation":{"enum":["Back","Restart","SetTheme"]}}},"then":{"required":["sessionVersion","operationId"],"properties":{"sessionVersion":{"type":"integer","minimum":0},"operationId":{"type":"string","format":"uuid"}}},"else":{"properties":{"operationId":{"type":"null"}}}},{"if":{"required":["operation"],"properties":{"operation":{"const":"SetTheme"}}},"then":{"required":["theme"],"properties":{"theme":{"enum":["Light","Dark"]}}},"else":{"properties":{"theme":{"type":"null"}}}}]""");
                     tool.InputSchema = JsonSerializer.SerializeToElement(schema);
                 }
-                foreach (var tool in result.Tools.Where(t => t.Name is "simulate_preview" or "discover_preview_collections" or "get_screen_layout"))
+                foreach (var tool in result.Tools.Where(t => t.Name is "simulate_preview" or "discover_preview_collections" or "get_screen_layout"
+                    or "get_document" or "list_pages" or "list_screens" or "list_children" or "get_screen_tree"
+                    or "list_components" or "list_tokens" or "get_token_usages" or "list_scenarios" or "list_icons"
+                    or "list_datasets" or "evaluate_repeater" or "get_component_usages" or "list_variables"
+                    or "get_variable_usages" or "get_property_binding" or "list_assets"))
                 {
                     var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
                     var properties = schema["properties"]!;
@@ -98,6 +102,7 @@ public static class McpServiceRegistration
                         Range("offset", 0); Range("limit", 1, 64);
                         Range("functionalPartOffset", 0); Range("functionalPartLimit", 1, 64);
                     }
+                    else if (tool.Name == "get_property_binding") { Range("sourceOffset", 0); Range("sourceLimit", 1, 100); }
                     else { Range("offset", 0); Range("limit", 1, 100); }
                     tool.InputSchema = JsonSerializer.SerializeToElement(schema);
                 }
