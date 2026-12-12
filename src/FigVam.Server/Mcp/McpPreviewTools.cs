@@ -250,20 +250,13 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 if (!session.IsKnownSurface(surfaceId)) return MissingSurface();
                 try
                 {
-                    var scoped = session.ForSurface(surfaceId);
-                    var projection = PreviewRuntimeProjection.Create(state.Document, selected, scoped, partStates.Values.ToArray());
                     var requested = effectiveNodeIds.ToHashSet();
-                    var available = projection.Nodes.Where(n => !n.TemplateVisual && requested.Contains(n.Id)).ToArray();
-                    var missing = requested.Except(available.Select(n => n.Id)).Order().ToArray();
+                    var available = PreviewRuntimeProjection.InspectEffectiveNodes(state.Document, selected, session, surfaceId, requested, partStates.Values.ToArray());
+                    var missing = requested.Except(available.Select(n => (Guid)n["occurrenceId"]!)).Order().ToArray();
                     if (missing.Length > 0)
                         inspectionDiagnostics.Add(new { code = "PREVIEW_NODE_UNAVAILABLE", nodeIds = missing,
                             message = "Requested effective properties are not present on the selected surface." });
-                    effectiveProperties = available.Select(n => new
-                    {
-                        nodeId = n.Id,
-                        properties = n.Properties.Where(p => p.Key is "visible" or "enabled" or "text" or "invalid" ||
-                            p.Key == "value" && n.Kind == "ProgressBar").ToDictionary()
-                    }).ToArray();
+                    effectiveProperties = available;
                 }
                 catch (InvalidOperationException)
                 {
@@ -482,6 +475,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             var inspection = snapshot.Preview.Data.InspectCollections(session, snapshot.Version, surface,
                 repeaterId, itemKey, offset, limit, groupKey, groupsOnly);
             object[] parts = [];
+            IReadOnlyList<Dictionary<string, object?>>? effectiveControls = null;
             var total = 0;
             if (repeaterId is Guid repeater && (itemKey is not null || groupKey is not null))
             {
@@ -497,13 +491,26 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 var scopedStates = ControlPartStateOverride.ForSurface(snapshot.PartStates, surface);
                 parts = matches.Skip(functionalPartOffset).Take(functionalPartLimit)
                     .Select(node => DescribePart(node, scopedStates)).ToArray();
+                var effective = PreviewRuntimeProjection.InspectEffectiveNodes(state.Document, selected, session, surface,
+                    inspection.Controls.Select(control => control.OccurrenceId).ToHashSet(), snapshot.PartStates)
+                    .ToDictionary(control => (Guid)control["occurrenceId"]!);
+                effectiveControls = inspection.Controls.Select(control =>
+                {
+                    if (effective.TryGetValue(control.OccurrenceId, out var projected)) return projected;
+                    return new Dictionary<string, object?> { ["nodeId"] = control.NodeId, ["occurrenceId"] = control.OccurrenceId,
+                        ["name"] = control.Name, ["visible"] = false };
+                }).ToArray();
             }
             if (grant.CaptureRevoked.IsCancellationRequested ||
                 !await McpServiceRegistration.CanEditAsync(accessor.HttpContext!.RequestServices, grant.DocumentId, grant.UserId, ct) ||
                 grant.CaptureRevoked.IsCancellationRequested)
                 return McpReadTools.Result("ACCESS_DENIED", null);
             return McpReadTools.Result("OK", new { sessionId, sessionVersion, revision = snapshot.Preview.Revision,
-                inspection, functionalParts = parts, functionalPartsTotal = total, functionalPartOffset, functionalPartLimit },
+                inspection = new { inspection.Version, inspection.SurfaceId, inspection.Collections, inspection.Collection, inspection.View,
+                    inspection.Records, controls = effectiveControls ?? [], inspection.ItemVariables, inspection.Total, inspection.Offset,
+                    inspection.Limit, inspection.Groups, inspection.Group, hasMore = (long)offset + limit < inspection.Total },
+                functionalParts = parts, functionalPartsTotal = total, functionalPartOffset, functionalPartLimit,
+                functionalPartsHasMore = (long)functionalPartOffset + functionalPartLimit < total },
                 requestedLimit: limit, availableFilters: ["repeaterId", "itemKey", "groupKey", "groupsOnly", "offset", "limit", "functionalPartOffset", "functionalPartLimit"],
                 suggestedArguments: new { limit = Math.Max(1, limit / 2), functionalPartLimit = Math.Max(1, functionalPartLimit / 2) });
         }
