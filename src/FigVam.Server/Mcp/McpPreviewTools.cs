@@ -235,9 +235,12 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 else
                 {
                     var occurrences = session.CollectionOccurrences(surface, repeater, collectionItemKey);
-                    if (collectionItemKey is not null && occurrences.Count == 0)
+                    bool? recordExists = collectionItemKey is null ? null : info.SourceKeys.Contains(collectionItemKey, StringComparer.Ordinal);
+                    System.Text.Json.JsonElement? recordFields = recordExists == true && info.RuntimeAddress is not null
+                        ? session.ReadCollectionRecord(surface, repeater, collectionItemKey!) : null;
+                    if (recordExists == false)
                         inspectionDiagnostics.Add(new { code = "PREVIEW_COLLECTION_ITEM_NOT_FOUND", repeaterId = repeater,
-                            message = "The requested collection item is not materialized on the selected surface." });
+                            message = "The requested collection item does not exist in the source dataset." });
                     var selectedKeys = session.SelectedCollectionKeys(surface, repeater);
                     var scoped = session.ForSurface(surface);
                     var view = session.ResolveCollectionView(surface, repeater, nodes.GetValueOrDefault(info.SourceNodeId)?.Repeater?.View);
@@ -245,6 +248,8 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                     collection = new { repeaterId = repeater, info.SourceNodeId, name = nodes.GetValueOrDefault(info.SourceNodeId)?.Name, view, info.Keyed, info.SelectionMode, info.SourceCount, info.FilteredCount,
                         info.VisibleCount, info.PageIndex, info.PageSize, info.Diagnostic, selectedCount = selectedKeys.Count,
                         groupCount = info.Groups.Count, pageCount = info.PageSize is int size ? (info.FilteredCount + size - 1) / size : info.FilteredCount == 0 ? 0 : 1,
+                        recordExists, recordFields,
+                        recordGroupKey = collectionItemKey is null ? null : info.Groups.FirstOrDefault(group => group.FilteredKeys.Contains(collectionItemKey, StringComparer.Ordinal))?.Key,
                         itemVariables = collectionItemKey is null ? null : session.CollectionVariableValues(surface, repeater, collectionItemKey), total = occurrences.Count, offset = collectionOffset, limit = collectionLimit,
                         items = occurrences.Skip(collectionOffset).Take(collectionLimit).Select(item => new
                         {
@@ -398,7 +403,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
     }
 
     [McpServerTool(Name = "discover_preview_collections", ReadOnly = true),
-     Description("Inspect an existing revision-pinned Preview session without executing events. Use sessionId and sessionVersion returned by simulate_preview. First omit repeaterId for a paginated collection overview. Then supply repeaterId for configuration, counts and a page of unique record keys. Supply groupsOnly=true with repeaterId for a paginated group overview, then groupKey for the group's current-page item keys, header occurrences and functional parts. Supply itemKey for that record's occurrence state, local variables and functional parts only. Nested collection IDs are discoverable from record controls. offset/limit page the current discovery level; functionalPartOffset/functionalPartLimit independently page the selected record's interactive parts. No raw fixtures or password values are returned.")]
+     Description("Inspect an existing revision-pinned Preview session without executing events. Use sessionId and sessionVersion returned by simulate_preview. First omit repeaterId for a paginated collection overview. Then supply repeaterId for configuration, counts and a page of unique record keys. Supply groupsOnly=true with repeaterId for a paginated group overview, then groupKey for the group's current-page item keys, header occurrences and functional parts. Supply itemKey for the current record fields (including filtered or off-page records), group key, occurrence state, local variables and functional parts. Unknown stable keys return ITEM_NOT_FOUND. Nested collection IDs are discoverable from record controls. offset/limit page the current discovery level; functionalPartOffset/functionalPartLimit independently page the selected record's interactive parts. No whole raw fixtures or password control values are returned.")]
     public async Task<CallToolResult> DiscoverPreviewCollections(Guid sessionId, long sessionVersion,
         Guid? surfaceId = null, Guid? repeaterId = null, string? itemKey = null,
         int offset = 0, int limit = 32, int functionalPartOffset = 0, int functionalPartLimit = 32,

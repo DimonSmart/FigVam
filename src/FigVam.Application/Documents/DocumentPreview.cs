@@ -198,7 +198,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             ControlDefaultResolver = ResolveDefault,
             BoundValues = boundValues,
             EditableBoundValueIds = runtime.Nodes.Values.Where(n => n.Kind != "ProgressBar" && n.PrototypeBindings.ContainsKey("value")).Select(n => n.Id).ToHashSet(),
-            DefaultCheckedBindings = runtime.Nodes.Values.Where(n => n.Kind is "RadioButton" or "Switch" && n.PrototypeBindings.ContainsKey("checked"))
+            DefaultCheckedBindings = runtime.Nodes.Values.Where(n => (n.Kind is "RadioButton" or "Switch") && n.PrototypeBindings.ContainsKey("checked"))
                 .ToDictionary(n => n.Id, n => n.PrototypeBindings["checked"]),
             CheckedBindings = runtime.Nodes.Values.Where(n => n.Kind == "Checkbox" && n.PrototypeBindings.ContainsKey("checked")).ToDictionary(n => n.Id, n => n.PrototypeBindings["checked"]),
             IndeterminateBindings = runtime.Nodes.Values.Where(n => n.Kind == "Checkbox" && n.PrototypeBindings.ContainsKey("indeterminate")).ToDictionary(n => n.Id, n => n.PrototypeBindings["indeterminate"]),
