@@ -1106,3 +1106,38 @@ label.ui-checkbox-row:has(input:disabled) { cursor: default; }
   .app-shell input.ui-checkbox, #documents-view input.ui-checkbox { appearance: auto; }
   input.ui-checkbox::before { display: none; }
 }
+
+/* Document commands, workspace panels, and operation feedback. */
+.file-command-positioner { z-index: 80; }
+.file-command-menu { min-width: 190px; max-width: calc(100vw - 16px); padding: 4px; background: var(--ui-surface); color: var(--ui-text); border: 1px solid var(--ui-border); border-radius: 7px; box-shadow: 0 8px 24px var(--ui-shadow-color); }
+.file-command-menu [role="menuitem"] { display: flex; align-items: center; gap: 8px; padding: 7px 9px; font-size: 13px; border-radius: 4px; cursor: default; outline: none; white-space: nowrap; }
+.file-command-menu [data-highlighted] { background: var(--ui-selected); color: var(--ui-selected-text); }
+.file-command-menu [data-disabled] { color: var(--ui-muted); opacity: .65; }
+.file-command-separator { height: 1px; background: var(--ui-border); margin: 4px 0; }
+.command-chevron { margin-left: auto; }
+.file-command-trigger { display: flex; align-items: center; gap: 4px; border-color: transparent; background: transparent; }
+.settings-menu > summary::after, .account-menu > summary::after { display:none; }
+.app-toolbar .settings-menu > summary, .app-toolbar .account-menu > summary { padding: 5px; }
+.app-toolbar .settings-menu > .menu-body, .app-toolbar .account-menu > .menu-body { width: min(250px, calc(100vw - 24px)); }
+.editor-operation-feedback { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 45; max-width: min(500px, calc(100vw - 24px)); display: grid; gap: 4px; pointer-events: none; }
+.editor-operation-feedback > :empty { display: none; }
+.editor-operation-feedback > :not(:empty):not([hidden]), .editor-operation-feedback > button:not([hidden]) { background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: 5px; padding: 5px 9px; margin: 0; pointer-events: auto; }
+.editor-operation-feedback > button[hidden] { display:none; }
+.document-operation-panel { position: fixed; z-index: 40; background: var(--ui-surface); color: var(--ui-text); border: 1px solid var(--ui-border); box-shadow: 0 8px 26px var(--ui-shadow-color); padding: 14px; display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; }
+.document-operation-panel[hidden] { display:none; }
+.rename-document-panel { top: 72px; left: 50%; transform: translateX(-50%); width: min(370px, calc(100vw - 20px)); border-radius: 9px; }
+.version-history-panel { top: 52px; right: 0; bottom: 0; width: min(360px, calc(100vw - 12px)); overflow: auto; }
+.operation-panel-header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.operation-panel-header h2, .operation-panel-header h3 { margin:0; font-size:14px; }
+.operation-panel-actions { display:flex; justify-content:flex-end; gap:6px; }
+.document-operation-panel form { display:grid; gap:8px; }
+.document-operation-panel form[hidden] { display:none; }
+.version-current { display:grid; gap:4px; padding:10px; border:1px solid var(--ui-border); border-radius:6px; }
+.version-current span, .version-entry span { font-size:12px; color:var(--ui-muted); overflow-wrap:anywhere; }
+.version-history-panel #versions-list { list-style:none; margin:0; padding:0; }
+.version-history-panel #versions-list li { display:flex; gap:8px; align-items:flex-start; justify-content:space-between; border-top:1px solid var(--ui-border); padding:10px 0; }
+.version-entry { display:grid; gap:4px; min-width:0; overflow-wrap:anywhere; }
+.version-row-menu { flex-shrink:0; background:transparent; border-color:transparent; }
+.version-history-panel .version-pagination { flex-wrap:wrap; gap:5px; }
+.version-history-panel .version-pagination[hidden] { display:none; }
+@media(max-width:640px) { .app-toolbar .mcp-menu > summary { font-size:0; padding-inline:4px; } .app-toolbar .mcp-menu > summary::before { content:'MCP'; font-size:11px; } .app-toolbar .mcp-menu > summary::after { display:none; } .app-toolbar .settings-menu > summary, .app-toolbar .account-menu > summary { padding:3px; } .app-toolbar .file-command-trigger { padding-inline:4px; font-size:11px; } }

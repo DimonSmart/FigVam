@@ -1,16 +1,21 @@
 import { createViewModel } from '../../app/view-model';
-import { Button } from '../../ui/Button';
+import { Menu } from '@base-ui/react/menu';
+import { FileArchive, FileJson } from 'lucide-react';
 import { StatusMessage, InlineError } from '../../ui/Feedback';
 
 export type ExportFormat = 'document.json' | 'container.figvam';
-function ExportView({ access, disabled, status, error, download }: { access: string; disabled: boolean; status: string; error: string; download(format: ExportFormat): void }) {
-  return <section aria-labelledby="export-title">
-    <h2 id="export-title">Экспорт документа</h2>
-    <p id="export-access">{access}</p>
-    <Button id="export-json" disabled={disabled} onClick={() => download('document.json')}>Скачать document.json</Button>
-    <Button id="export-container" disabled={disabled} onClick={() => download('container.figvam')}>Скачать container.figvam</Button>
-    <StatusMessage id="export-status">{status}</StatusMessage>
-    <InlineError id="export-error">{error}</InlineError>
-  </section>;
+interface ExportProps { access: string; disabled: boolean; status: string; error: string; download(format: ExportFormat): void }
+function ExportCommands({ access, disabled, download }: ExportProps) {
+  return <>
+    <Menu.Item id="export-container" disabled={disabled} title={access} onClick={() => download('container.figvam')}><FileArchive size={15} aria-hidden="true"/>Контейнер (.figvam)</Menu.Item>
+    <Menu.Item id="export-json" disabled={disabled} title={access} onClick={() => download('document.json')}><FileJson size={15} aria-hidden="true"/>JSON (.json)</Menu.Item>
+    <span id="export-access" className="visually-hidden">{access}</span>
+  </>;
 }
-export function createExportModel() { return createViewModel(ExportView); }
+function ExportFeedback({ status, error }:ExportProps) {
+  return <><StatusMessage id="export-status">{status}</StatusMessage><InlineError id="export-error">{error}</InlineError></>;
+}
+export function createExportModel() {
+  const commands=createViewModel(ExportCommands),feedback=createViewModel(ExportFeedback);
+  return {Component:commands.Component,Feedback:feedback.Component,publish(props:ExportProps){commands.publish(props);feedback.publish(props);},clear(){commands.clear();feedback.clear();}};
+}

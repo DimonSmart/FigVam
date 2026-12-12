@@ -1,9 +1,11 @@
 import { prepareDocumentCommand, type DocumentCommandOperation, type CommandState } from '../../api/document-commands';
-import { Undo2, Redo2 } from 'lucide-react';
+import { useState } from 'react';
+import { Undo2, Redo2, Ellipsis } from 'lucide-react';
 import { IconButton } from '../../ui/IconButton';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
 import { createViewModel } from '../../app/view-model';
 import { Button } from '../../ui/Button';
+import { Menu } from '@base-ui/react/menu';
 import { ApiError, type ApiClient } from '../../api/api-client';
 import { requiredRecord, text, array, errorMessage, aborted } from '../../api/decode';
 import type { components } from '../../api/schema.generated';
@@ -39,18 +41,17 @@ function VersionForm({operation,draft,setDraft}:{operation:SaveOperation|undefin
 }
 function VersionList({state,operation,canEdit,restore,refresh,previous,next,retry}:{state:ListState;operation:RestoreOperation|undefined;canEdit:boolean;restore(v:Version):void;refresh():void;previous():void;next():void;retry():void}){
   return <>
-    <h2 id="versions-title">Сохранённые версии</h2><p>Текущий общий черновик показан в редакторе; сохранённые версии остаются неизменными.</p>
-    <Button id="versions-refresh" onClick={refresh}>Обновить историю</Button>
+    <div className="operation-panel-header"><h3 id="versions-title">Сохранённые версии</h3><Button id="versions-refresh" onClick={refresh}>Обновить историю</Button></div>
     <StatusMessage id="versions-status">{state.status}</StatusMessage><InlineError id="versions-error">{state.error}</InlineError>
     <ul id="versions-list" aria-label="История сохранённых версий">{state.versions.map(v=>{
       const date=new Date(v.timestamp),name=v.name?.trim()||'Без имени';
-      return <li key={v.id}><span>{name+' · Автор: '+v.authorId+' · '+(Number.isNaN(date.valueOf())?v.timestamp:date.toLocaleString())+' · Ревизия '+v.revision}</span>
-        {canEdit&&<>{' '}<Button disabled={blocked(operation)} aria-label={'Восстановить версию '+(v.name?.trim()||'без имени')+', ревизия '+v.revision} onClick={()=>restore(v)}>Восстановить</Button></>}</li>;
+      return <li key={v.id}><div className="version-entry"><strong>{name}</strong><span>{(Number.isNaN(date.valueOf())?v.timestamp:date.toLocaleString())+' · Ревизия '+v.revision}</span><span className="version-author" title={v.authorId}>Автор: {v.authorId.startsWith('google:')?'Пользователь Google':v.authorId}</span></div>
+        {canEdit&&<Menu.Root modal={false}><Menu.Trigger className="version-row-menu" aria-label={'Действия с версией '+name}><Ellipsis size={18}/></Menu.Trigger><Menu.Portal><Menu.Positioner className="file-command-positioner" align="end" sideOffset={4}><Menu.Popup className="file-command-menu"><Menu.Item disabled={blocked(operation)} aria-label={'Восстановить версию '+(v.name?.trim()||'без имени')+', ревизия '+v.revision} onClick={()=>restore(v)}>Восстановить</Menu.Item></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>}</li>;
     })}</ul>
-    <nav className="pagination" aria-label="Навигация по истории версий">
-      <Button id="versions-previous" disabled={!state.loaded||state.loading||state.index===0} onClick={previous}>Предыдущие версии</Button>
+    <nav className="pagination version-pagination" aria-label="Навигация по истории версий" hidden={!state.loaded||(state.index===0&&state.next===null)}>
+      <Button id="versions-previous" disabled={!state.loaded||state.loading||state.index===0} onClick={previous}>Назад</Button>
       <span id="versions-number">{state.loaded?'Страница '+(state.index+1):''}</span>
-      <Button id="versions-next" disabled={!state.loaded||state.loading||state.next===null} onClick={next}>Следующие версии</Button>
+      <Button id="versions-next" disabled={!state.loaded||state.loading||state.next===null} onClick={next}>Загрузить ещё</Button>
     </nav>
     <StatusMessage id="restore-status">{operation?.state==='pending'?'Восстановление версии…':operation?.state==='success'||operation?.state==='sync'?'Версия восстановлена в общий черновик.':''}</StatusMessage>
     <InlineError id="restore-error">{operation?.error??''}</InlineError>
@@ -58,11 +59,13 @@ function VersionList({state,operation,canEdit,restore,refresh,previous,next,retr
   </>;
 }
 function VersionSaveView({visible,save,...props}:{visible:boolean;save():void}&Parameters<typeof VersionForm>[0]){
-  return <form id="version-save" hidden={!visible} onSubmit={event=>{event.preventDefault();save();}}><VersionForm {...props}/></form>;
+  const [expanded,setExpanded]=useState(false);
+  const open=expanded||blocked(props.operation);
+  return <div hidden={!visible}><Button id="open-version-form" type="button" aria-expanded={open} onClick={()=>setExpanded(!open)} disabled={blocked(props.operation)}>Создать версию…</Button><form id="version-save" hidden={!open} onSubmit={event=>{event.preventDefault();save();}}><VersionForm {...props}/></form></div>;
 }
 interface HistoryActionsViewProps {disabled:boolean;access:string;status:string;error:string;retryVisible:boolean;begin(action:Action):void;retry():void}
 function HistoryToolbar({disabled,begin}:Pick<HistoryActionsViewProps,'disabled'|'begin'>){
-  return <><IconButton id="undo" className="icon-action" icon={Undo2} iconSize={18} label="Отменить действие" disabled={disabled} onClick={()=>begin('undo')}/><IconButton id="redo" className="icon-action" icon={Redo2} iconSize={18} label="Повторить действие" disabled={disabled} onClick={()=>begin('redo')}/></>;
+  return <><IconButton id="undo" className="icon-action" icon={Undo2} iconSize={18} label="Отменить действие" title="Отменить действие (Ctrl/⌘+Z)" disabled={disabled} onClick={()=>begin('undo')}/><IconButton id="redo" className="icon-action" icon={Redo2} iconSize={18} label="Повторить действие" title="Повторить действие (Ctrl/⌘+Shift+Z или Ctrl+Y)" disabled={disabled} onClick={()=>begin('redo')}/></>;
 }
 function HistoryFeedback({access,status,error,retryVisible,retry}:Omit<HistoryActionsViewProps,'disabled'|'begin'>){
   return <><span id="history-access">{access}</span><StatusMessage id="history-action-status">{status}</StatusMessage><InlineError id="history-action-error">{error}</InlineError><Button id="history-action-retry" hidden={!retryVisible} onClick={retry}>Повторить операцию</Button></>;
@@ -112,7 +115,7 @@ export function createDocumentHistory({models,request,pageSize,refreshPages,work
   function renderAction(){
     const op=get(historyActions),writable=canEdit();
     models.toolbar.publish({disabled:!writable||blocked(op),begin:beginAction});
-    models.feedback.publish({access:writable?'Сочетания: Ctrl/⌘+Z, Ctrl/⌘+Shift+Z или Ctrl+Y.':'Только просмотр: отмена и повтор недоступны.',
+    models.feedback.publish({access:writable?'':'Только просмотр: отмена и повтор недоступны.',
       status:op?.state==='pending'?'Ожидание подтверждения…':op?.state==='success'?'Действие подтверждено.':'',error:op?.error??'',
       retryVisible:writable&&retryable(op),retry:retryAction});
   }
