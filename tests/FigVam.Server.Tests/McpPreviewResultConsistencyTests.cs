@@ -179,9 +179,9 @@ public sealed class McpPreviewResultConsistencyTests
         // T04/T05: changing search, filter or page removes the requested record.
         foreach (var view in new object[]
         {
-            new { searchText = "Beta", searchFields = new[] { Binding("title", "String") }, pageSize = 1 },
-            new { filter = new { type = "itemValue", binding = Binding("active", "Boolean") }, pageSize = 1 },
-            new { pageSize = 1, pageIndex = 1 }
+            new { searchText = "Beta", searchFields = new[] { Binding("title", "String") }, groupBy = Binding("group", "String"), pageSize = 1 },
+            new { filter = new { type = "itemValue", binding = Binding("active", "Boolean") }, groupBy = Binding("group", "String"), pageSize = 1 },
+            new { groupBy = Binding("group", "String"), pageSize = 1, pageIndex = 1 }
         })
         {
             var before = await Start();

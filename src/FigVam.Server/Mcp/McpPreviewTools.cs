@@ -317,8 +317,8 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         void LogProjectionFailure(Exception error)
         {
             // Do not log projection values or exception text, which may contain user data.
-            accessor.HttpContext!.RequestServices.GetService<ILogger<McpPreviewTools>>()?
-                .LogWarning("Preview projection failed: {ExceptionType}", error.GetType().Name);
+            var logger = accessor.HttpContext!.RequestServices.GetService<ILogger<McpPreviewTools>>();
+            logger?.LogWarning("Preview projection failed: {ExceptionType}", error.GetType().Name);
         }
 
         CallToolResult finalResult;
