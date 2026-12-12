@@ -16202,10 +16202,15 @@ export interface components {
             commandId: string;
             /** Format: uuid */
             definitionId: string;
+            /** Format: int64 */
+            expectedRevision?: null | number | string;
             /** Format: uuid */
             nodeId: string;
             /** Format: uuid */
             parentId: string;
+            placement?: null | {
+                [key: string]: components["schemas"]["NodePropertyValue"];
+            };
             /** Format: int32 */
             position: number | string;
         };

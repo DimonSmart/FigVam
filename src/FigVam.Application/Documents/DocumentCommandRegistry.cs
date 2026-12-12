@@ -98,7 +98,7 @@ public static class DocumentCommandRegistry
         Register<DetachComponentInstanceCommand>("DetachComponentInstance", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<InsertComponentInstanceCommand>("InsertComponentInstance", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
-            CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+            CommandRevisionPolicy.Optional, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<SetComponentParameterOverrideCommand>("SetComponentParameterOverride", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<RemoveComponentParameterOverrideCommand>("RemoveComponentParameterOverride", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,

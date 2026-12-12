@@ -1,7 +1,9 @@
 import { anchor, automaticParent, positioned, planConstraintChange, type ConstraintField } from '../../canvas/parent-constraints';
 import { gridValue, gridPlacementFits, planTrackChange, type GridAxis, type TrackChange } from '../../canvas/grid-edit';
 import { prepareNodeOperation, type Command, type Body, type NodeEdit } from './node-command';
-import { prepareAssetUpload, prepareAssetImport, classifyCommandFailure, type DocumentCommandOperation, type AssetUploadOperation } from '../../api/document-commands';
+import { createDocumentCommand, prepareAssetUpload, prepareAssetImport, classifyCommandFailure, type DocumentCommandOperation, type AssetUploadOperation } from '../../api/document-commands';
+import { toApiNodeProperties } from '../../api/command-value-contracts';
+import type { ComponentPlacement } from '../../canvas/component-placement';
 import type { ApiClient } from '../../api/api-client';
 import { ApiError } from '../../api/api-client';
 import { aborted, errorMessage } from '../../api/decode';
@@ -655,14 +657,14 @@ export function createVisualNodeEditor({
     else if(inspectorRetry&&inspector){const entry=automatic.get(inspector);if(entry?.rejected){entry.rejected=false;finishApply(inspector);}}
   }
 
-  function begin(command:Operation['command'],body:Body,state:Draft|undefined,canvas:((confirmed:boolean)=>void)|null=null,mutation?:DocumentCommandOperation) {
+  function begin(command:Operation['command'],body:Body,state:Draft|undefined,canvas:((confirmed:boolean)=>void)|null=null,mutation?:DocumentCommandOperation,selectCreated=false) {
     const current = getContext(), key = scopeKey(current);
     if(!state||!key||!current.documentId||!current.screen||scopeKey(context)!==key || context.revision !== current.revision ||
       context.selection?.id !== current.selection?.id || operations.has(key) ||
       resolvedModelKey !== modelKey) return false;
     const group = body.operations?.find(item => item.action === 'group' || item.action === 'duplicate-group');
     const ungroup = body.operations?.find(item => item.action === 'ungroup');
-    let nodeIds = command === 'add-node' ? [body.nodeId] : group ? [group.nodeId] : [];
+    let nodeIds = command === 'add-node' || selectCreated ? [body.nodeId] : group ? [group.nodeId] : [];
     if (ungroup) {
       const drawing = getCanvasModel();
       if (drawing?.screen === current.screen && drawing.revision === current.revision)
@@ -847,8 +849,18 @@ export function createVisualNodeEditor({
     return begin('edit-nodes',{nodeId:current.selection?.id??current.screen,expectedRevision,operations},canvasDrafts.get(key),settle);
   }
 
+  function insertComponent(definitionId:string,placement:ComponentPlacement,expectedRevision:number):boolean {
+    const current=getContext(),key=scopeKey(current);
+    if(!key||!current.documentId||!canEdit(current.documentRole)||current.revision!==expectedRevision||current.variantId||
+      [...automatic.values()].some(entry=>entry.target.documentId===current.documentId&&entry.fields.size>0)||uploads.has(current.documentId))return false;
+    if(!canvasDrafts.has(key))canvasDrafts.set(key,draft());
+    const nodeId=crypto.randomUUID();
+    const mutation=createDocumentCommand(current.documentId,'insert-component-instance',{nodeId,definitionId,parentId:placement.parentId,
+      position:placement.position,expectedRevision,placement:toApiNodeProperties(placement.properties)});
+    return begin('component-authoring',{nodeId,expectedRevision},canvasDrafts.get(key),()=>{},mutation,true);
+  }
   return {
-    refresh, editGeometry, editBatch, addFromToolbar,
+    refresh, editGeometry, editBatch, addFromToolbar, insertComponent,
     get editPending() { return operations.has(scopeKey(getContext())??''); },
     clearDocument(id:string) {
       clearTimeout(applyTimer);
