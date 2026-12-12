@@ -3,7 +3,7 @@ const {randomUUID}=require('node:crypto');
 const EMPTY='00000000-0000-0000-0000-000000000000';
 
 test('Collection gallery is authored through MCP and preserves keyed state across transports',async({server,page},testInfo)=>{
-  test.setTimeout(480_000);
+  test.setTimeout(600_000);
   const {createCollectionsGallery}=await import('../../docs/examples/create-collections-gallery.mjs');
   const g=await createCollectionsGallery(server.url,bearer);
   const mcp=g.mcp,c=g.controls;
@@ -73,7 +73,11 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   expect(emptyGrid.collection.visibleCount).toBe(0);
   const resetSearch=await gridEvents([{nodeId:c.grid.search,event:'Change',value:'',hasValue:true}],emptyGrid);
   expect(resetSearch.collection.filteredCount).toBe(4);
-  const resized=await gridEvents([{nodeId:c.grid.pageSize,event:'Change',value:'2',hasValue:true}],resetSearch);
+  const activeFiltered=await gridEvents([{nodeId:c.grid.activeOnly,event:'Click'}],resetSearch);
+  expect(activeFiltered.collection.filteredCount).toBe(3);
+  const activeRestored=await gridEvents([{nodeId:c.grid.activeOnly,event:'Click'}],activeFiltered);
+  expect(activeRestored.collection.filteredCount).toBe(4);
+  const resized=await gridEvents([{nodeId:c.grid.pageSize,event:'Change',value:'2',hasValue:true}],activeRestored);
   expect(resized.collection.visibleCount).toBe(2);
   const cleared=await gridEvents([{nodeId:c.grid.clear,event:'Click'}],resized);
   expect(cleared.collection.selectedCount).toBe(0);
@@ -125,6 +129,15 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   expect(filtered.collection.selectedCount).toBe(4);
   const groupReset=await groupedEvents([{nodeId:c.grouped.search,event:'Change',value:'',hasValue:true}],filtered);
   expect(groupReset.collection.filteredCount).toBe(6);
+  const hiddenGroup=await groupedEvents([{nodeId:expandId,event:'Click'}],groupReset);
+  const hiddenByFilter=await groupedEvents([{nodeId:c.grouped.search,event:'Change',value:'Publish',hasValue:true}],hiddenGroup);
+  expect(hiddenByFilter.collection.filteredCount).toBe(1);
+  const hiddenRestored=await groupedEvents([{nodeId:c.grouped.search,event:'Change',value:'',hasValue:true}],hiddenByFilter);
+  expect((await groupDetails(hiddenRestored)).inspection.group.isExpanded).toBe(false);
+  const groupOpened=await groupedEvents([{nodeId:c.grouped.expandAll,event:'Click'}],hiddenRestored);
+  expect(groupOpened.collection.visibleCount).toBe(3);
+  const groupCleared=await groupedEvents([{nodeId:selectId,event:'Click'}],groupOpened);
+  expect(groupCleared.collection.selectedCount).toBe(0);
   const nested=await discover('nested');
   const childA=occurrence(nested,'s:alpha',c.nested.child.owner);
   const childB=occurrence(nested,'s:beta',c.nested.child.owner);
@@ -196,6 +209,45 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   expect(inspection.controls.find(x=>x.occurrenceId===aId).value).toBe('first draft');
   expect(inspection.collection.sourceCount).toBe(3);
   await fetch(base+'/'+session.sessionId,{method:'DELETE',headers});
+  // Replay authored collection operations via HTTP, including duplicate operation IDs.
+  async function httpSession(screenId) {
+    const response=await fetch(base,{method:'POST',headers,body:JSON.stringify({revision:g.revision,selection:{
+      screenId,variantId:null,datasetId:null,theme:0,viewport:{width:960,height:640}}})});
+    expect(response.ok,await response.clone().text()).toBe(true);
+    return response.json();
+  }
+  async function httpApply(current,interactions,operation=0,replay=false){
+    const command={operationId:randomUUID(),expectedVersion:current.version,operation,interactions};
+    const request=()=>fetch(base+'/'+current.sessionId+'/interact',{method:'POST',headers,body:JSON.stringify(command)});
+    const response=await request();expect(response.ok,await response.clone().text()).toBe(true);
+    const next=await response.json();
+    if(replay){const again=await request();expect(again.ok,await again.clone().text()).toBe(true);expect((await again.json()).version).toBe(next.version);}
+    return next;
+  }
+  async function httpInspect(current,repeaterId,extra={}){
+    const query=new URLSearchParams({version:String(current.version),repeaterId,...extra});
+    const response=await fetch(base+'/'+current.sessionId+'/collections?'+query,{headers});
+    expect(response.ok,await response.clone().text()).toBe(true);
+    return response.json();
+  }
+  let httpGrid=await httpSession(g.screens.grid);
+  httpGrid=await httpApply(httpGrid,[interact(rowCheck,'Click')],0,true);
+  expect((await httpInspect(httpGrid,g.owners.grid)).collection.selectedCount).toBe(one.collection.selectedCount);
+  httpGrid=await httpApply(httpGrid,[{nodeId:c.grid.all,event:'Click'}]);
+  expect((await httpInspect(httpGrid,g.owners.grid)).collection.selectedCount).toBe(pageSelected.collection.selectedCount);
+  httpGrid=await httpApply(httpGrid,[{nodeId:c.grid.next,event:'Click'}],0,true);
+  expect((await httpInspect(httpGrid,g.owners.grid)).collection.pageIndex).toBe(page2.collection.pageIndex);
+  httpGrid=await httpApply(httpGrid,[],2);
+  const httpReset=await httpInspect(httpGrid,g.owners.grid);
+  expect(httpReset.collection.pageIndex).toBe(0);
+  expect(httpReset.collection.selectedCount).toBe(0);
+  await fetch(base+'/'+httpGrid.sessionId,{method:'DELETE',headers});
+  let httpGroup=await httpSession(g.screens.grouped);
+  httpGroup=await httpApply(httpGroup,[{nodeId:expandId,event:'Click'}],0,true);
+  const httpCollapsed=await httpInspect(httpGroup,groupOwner,{groupKey:openKey});
+  expect(httpCollapsed.group.isExpanded).toBe(false);
+  expect(httpCollapsed.collection.visibleCount).toBe(collapsed.collection.visibleCount);
+  await fetch(base+'/'+httpGroup.sessionId,{method:'DELETE',headers});
 
   // Browser preview renders the same deterministic occurrence IDs and keeps local values separate.
   await page.setViewportSize({width:1500,height:1000});
@@ -236,13 +288,43 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   }
   await showScreen(g.screens.grid);
   await expect(root.getByText('Alice Rivera',{exact:true})).toBeVisible();
+  const headerCheck=root.getByRole('checkbox',{name:'Select page',exact:true});
+  const rowChecks=root.getByRole('checkbox',{name:'Select record',exact:true});
+  await expect(headerCheck).toHaveAttribute('aria-checked','false');
+  await rowChecks.nth(1).click();
+  await expect(headerCheck).toHaveAttribute('aria-checked','mixed');
+  await expect(root.getByText('1 selected · 4 records',{exact:true})).toBeVisible();
+  await root.screenshot({path:testInfo.outputPath('wave7b-grid-partial-selection.png')});
+  await headerCheck.click();
+  await expect(headerCheck).toHaveAttribute('aria-checked','true');
+  await expect(root.getByText('3 selected · 4 records',{exact:true})).toBeVisible();
   await root.getByRole('button',{name:'Next',exact:true}).click();
   await expect(root.getByText('Daniel Soto',{exact:true})).toBeVisible();
   await expect(root.getByText('Alice Rivera',{exact:true})).toHaveCount(0);
   await root.screenshot({path:testInfo.outputPath('wave7b-grid-page.png')});
+  await root.getByRole('button',{name:'Previous',exact:true}).click();
+  await expect(root.getByText('Alice Rivera',{exact:true})).toBeVisible();
+  await root.getByRole('button',{name:'Name · Ascending',exact:true}).click();
+  await expect(root.getByRole('button',{name:'Name · Descending',exact:true})).toBeVisible();
+  const gridSearch=root.getByRole('textbox',{name:'Search users'});
+  await gridSearch.fill('not found');await gridSearch.press('Tab');
+  await expect(root.getByText('No matching records',{exact:true})).toBeVisible();
+  await root.screenshot({path:testInfo.outputPath('wave7b-grid-empty.png')});
+  await gridSearch.fill('Bob');await gridSearch.press('Tab');
+  await expect(root.getByText('Bob Martin',{exact:true})).toBeVisible();
+  await expect(root.getByText('Alice Rivera',{exact:true})).toHaveCount(0);
+  await root.getByRole('button',{name:'Clear selection',exact:true}).click();
+  await expect(root.getByText('0 selected · 1 records',{exact:true})).toBeVisible();
   await showScreen(g.screens.grouped);
   await expect(root.getByText('Review requirements',{exact:true})).toBeVisible();
   await root.screenshot({path:testInfo.outputPath('wave7b-groups-expanded.png')});
+  const groupCheckbox=root.getByRole('checkbox',{name:'Select group',exact:true});
+  await root.getByRole('checkbox',{name:'Select issue',exact:true}).first().click();
+  await expect(groupCheckbox).toHaveAttribute('aria-checked','mixed');
+  await groupCheckbox.click();
+  await expect(groupCheckbox).toHaveAttribute('aria-checked','true');
+  await expect(root.getByText('4 / 4',{exact:true})).toBeVisible();
+  await root.screenshot({path:testInfo.outputPath('wave7b-groups-selected.png')});
   await root.getByRole('button',{name:'Collapse',exact:true}).click();
   await expect(root.getByText('Review requirements',{exact:true})).toHaveCount(0);
   await root.screenshot({path:testInfo.outputPath('wave7b-groups-collapsed.png')});
@@ -250,11 +332,21 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   await expect(root.getByText('Review requirements',{exact:true})).toBeVisible();
   await showScreen(g.screens.catalog);
   await expect(root.getByText('Compact keyboard',{exact:true})).toBeVisible();
+  const favoriteId=occurrence(catalog,'s:p1',c.catalog.favorite);
+  const favorite=root.locator('[data-visual-node="'+favoriteId+'"]').getByRole('checkbox',{name:'Favorite'});
+  await favorite.click();await expect(favorite).toHaveAttribute('aria-checked','true');
+  await root.getByRole('button',{name:'Sort name',exact:true}).click();
+  await root.getByRole('button',{name:'Next',exact:true}).click();
+  await expect(favorite).toHaveAttribute('aria-checked','true');
   await root.screenshot({path:testInfo.outputPath('wave7b-catalog.png')});
   await showScreen(g.screens.nested);
   await expect(root.getByText('Alpha issue',{exact:true})).toBeVisible();
   await expect(root.getByText('Beta issue',{exact:true})).toBeVisible();
   await root.screenshot({path:testInfo.outputPath('wave7b-nested.png')});
+  await root.getByRole('button',{name:'Collapse',exact:true}).first().click();
+  await expect(root.getByText('Alpha issue',{exact:true})).toHaveCount(0);
+  await expect(root.getByText('Beta issue',{exact:true})).toBeVisible();
+  await root.screenshot({path:testInfo.outputPath('wave7b-nested-independent.png')});
 
   // Sticky must be painted at the same viewport coordinates in both renderers.
   const stickyArgs={screenId:g.screens.scroll,revision:g.revision,
