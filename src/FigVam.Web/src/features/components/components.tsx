@@ -164,12 +164,16 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
   let catalog: AbortController|null=null, details: AbortController|null=null, usages: AbortController|null=null, navigation: AbortController|null=null;
   let debounce: ReturnType<typeof setTimeout>|undefined;
   let dragged:{id:string;documentId:string;revision:number}|null=null;
+  let snapshot: {documentId:string;revision:number}|null=null;
+  const isFresh=()=>snapshot?.documentId===getContext().documentId&&snapshot?.revision===getContext().revision;
   const stop = ()=>{catalog?.abort();details?.abort();usages?.abort();navigation?.abort();clearTimeout(debounce);};
   function render(patch: Partial<State> = {}) {
     state={...state,...patch};
     const ctx=getContext();
-    const visualContext=ctx.documentId&&ctx.revision!==null?{documentId:ctx.documentId,revision:ctx.revision,theme:ctx.theme??'Light' as const}:null;
-    model.publish({state,pageSize,resetKey,creationIntent,loader,visualContext,editor:getEditor(),create:createComponent,insert,apply:target=>{if(!applyTemplate(target))render({detailError:'Не удалось применить шаблон. Проверьте выбранный контрол и завершите другие изменения.'});},findUsages,startDrag,endDrag:()=>{dragged=null;},search,filter,select,load:()=>void load(),more:()=>void more(),
+    const visualContext=snapshot&&snapshot.documentId===ctx.documentId?{...snapshot,theme:ctx.theme??'Light' as const}:null;
+    const editor=getEditor();
+    const currentEditor=isFresh()?editor:{...editor,canEdit:false,canInsert:false,reason:'Каталог обновляется.'};
+    model.publish({state,pageSize,resetKey,creationIntent,loader,visualContext,editor:currentEditor,create:createComponent,insert,apply:target=>{if(!isFresh()||!applyTemplate(target))render({detailError:'Не удалось применить шаблон. Проверьте выбранный контрол и завершите другие изменения.'});},findUsages,startDrag,endDrag:()=>{dragged=null;},search,filter,select,load:()=>void (snapshot&&!isFresh()?synchronize():load()),more:()=>void more(),
       loadDetail:()=>void readDetail(),showUsages:()=>{render({usageVisible:true});void readUsages();},
       moveUsage:delta=>{render({usageOffset:Math.max(0,state.usageOffset+delta*pageSize)});void readUsages();},
       openSource: id=>{if(state.items.some(i=>i.id===id)){void openDefinition(id);}else openSource(id);},resourceName});
@@ -190,7 +194,7 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
     } catch { if(ctx.valid())render({error:'Не удалось открыть исходный компонент.'}); }
   }
   function startCreateFromSelection(){creationIntent++;render();}
-  function reset(){creationIntent=0;stop();loader.reset();dragged=null;resetKey++;loaded=false;offset=0;state=initial();render();}
+  function reset(){creationIntent=0;stop();loader.reset();snapshot=null;dragged=null;resetKey++;loaded=false;offset=0;state=initial();render();}
   function search(query:string){
     stop();
     render({query,component:null,detailTitle:'Загрузка…',usages:[],items:[],total:0,loading:true,status:'Поиск компонентов…',error:'',retry:false});
@@ -202,8 +206,8 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
     else render({filter:value});
     void load();
   }
-  function insert(id:string){if(!insertInstance(id))render({error:'Не удалось вставить компонент. Выберите доступный контейнер.'});}
-  function startDrag(id:string){const ctx=getContext();if(!ctx.documentId||ctx.revision===null||!getEditor().canInsert||!state.items.some(i=>i.id===id))return false;dragged={id,documentId:ctx.documentId,revision:ctx.revision};return true;}
+  function insert(id:string){if(!isFresh()||!insertInstance(id))render({error:'Не удалось вставить компонент. Выберите доступный контейнер.'});}
+  function startDrag(id:string){const ctx=getContext();if(!isFresh()||!ctx.documentId||ctx.revision===null||!getEditor().canInsert||!state.items.some(i=>i.id===id))return false;dragged={id,documentId:ctx.documentId,revision:ctx.revision};return true;}
   function getDrag(){const ctx=getContext();return dragged&&dragged.documentId===ctx.documentId&&dragged.revision===ctx.revision?dragged.id:null;}
   function findUsages(id:string){if(state.selection===id){render({usageVisible:true});void readUsages();}else select(id,true);}
   function select(id:string,show=false){
@@ -235,6 +239,8 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
         if(!result.items.length&&offset<result.total)throw new Error('Не удалось загрузить полный каталог.');
         offset+=result.items.length;
         const items=mergeCatalog(state.items,result.items);
+        const documentId=getContext().documentId;
+        if(documentId)snapshot={documentId,revision:ctx.revision};
         render({items,total:result.total,status:result.total?'Компонентов: '+result.total:'Компоненты не найдены.'});
         // Small catalogs are fetched automatically; large catalogs are fetched
         // progressively, including enough pages to restore an existing selection.
@@ -249,12 +255,12 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
       render({loading:false});
     }catch(error){if(ctx.valid()&&!aborted(error))render({loading:false,status:'',error:errorMessage(error),retry:true});}
   }
-  async function readDetail():Promise<void>{
+  async function readDetail(preserve=false):Promise<void>{
     details?.abort();usages?.abort();const controller=new AbortController();details=controller;
     const id=state.selection,ctx=context(controller);
     if(!id||!ctx)return;
     const active=()=>ctx.valid()&&state.selection===id;
-    render({detailTitle:'Загрузка…',detailError:'',component:null});
+    render(preserve?{detailError:''}:{detailTitle:'Загрузка…',detailError:'',component:null});
     try {
       const c=detail(await request(ctx.base+'/'+encodeURIComponent(id)+'?revision='+ctx.revision,{},controller.signal,active));
       if(!active())return;
@@ -276,6 +282,32 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
       render({usages:result.items,usageTotal:result.total,usageStatus:'Обычных экземпляров: '+result.total});
     }catch(error){if(active()&&!aborted(error))render({usageStatus:'',usageError:errorMessage(error)});}
   }
-  function refresh(){if(loaded)void load();}
+  async function synchronize():Promise<void>{
+    if(!loaded)return;
+    stop();const controller=new AbortController();catalog=controller;
+    const ctx=context(controller);if(!ctx)return;
+    const wanted=Math.max(pageSize,state.items.length);
+    let items:Summary[]=[],total=0;
+    render({loading:true,status:'Обновление компонентов…',error:'',retry:false});
+    try{
+      do{
+        const params=new URLSearchParams({revision:String(ctx.revision),offset:String(items.length),limit:String(pageSize),search:state.query.trim(),kind:state.filter});
+        const result=readCatalog(await request(ctx.base+'/catalog?'+params,{},controller.signal,ctx.valid));
+        if(!ctx.valid())return;
+        total=result.total;
+        if(!result.items.length&&items.length<total)throw new Error('Не удалось загрузить полный каталог.');
+        items=mergeCatalog(items,result.items);
+      }while(items.length<total&&(items.length<wanted||!!state.selection&&!items.some(i=>i.id===state.selection)));
+      if(!ctx.valid())return;
+      offset=items.length;
+      const documentId=getContext().documentId;
+      if(documentId)snapshot={documentId,revision:ctx.revision};
+      const selection=state.selection&&items.some(i=>i.id===state.selection)?state.selection:null;
+      render({items,total,selection,loading:false,status:total?'Компонентов: '+total:'Компоненты не найдены.',
+        ...(!selection?{component:null,usageVisible:false,usageOffset:0,usageTotal:0,usages:[]}: {})});
+      if(selection)void readDetail(true);
+    }catch(error){if(ctx.valid()&&!aborted(error))render({loading:false,status:'',error:errorMessage(error),retry:true});}
+  }
+  function refresh(){if(loaded)void synchronize();}
   render();return {startCreateFromSelection,reset,load,refresh,refreshView:()=>render(),getDrag,endDrag:()=>{dragged=null;}};
 }
