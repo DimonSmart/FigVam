@@ -235,7 +235,9 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             collections, collectionsTotal = collectionIds.Count, collection, scrollStates, variables = session.VariableValues, surfaceValues = session.SurfaceValues.ToDictionary(p => p.Key, p => p.Value.Where(v => !Password(v.Key)).ToDictionary()), effectiveProperties, partStates = partStates.Values.ToArray(), functionalParts, functionalPartsTotal, functionalPartOffset, functionalPartLimit,
             demoValues = session.Values.Where(pair => !Password(pair.Key)).Concat(disclosureValues)
                 .GroupBy(pair => pair.Key).ToDictionary(group => group.Key, group => group.Last().Value) };
-        var result = McpReadTools.Result("OK", response);
+        var result = McpReadTools.Result("OK", response, requestedLimit: functionalPartLimit,
+            availableFilters: ["functionalPartOffset", "functionalPartLimit", "collectionOffset", "collectionLimit", "effectiveNodeIds", "previewSurfaceId", "includeBehaviorTrace"],
+            suggestedArguments: new { sessionId = snapshot.SessionId, sessionVersion = snapshot.Version, events = Array.Empty<object>(), functionalPartLimit = Math.Max(1, functionalPartLimit / 2), collectionLimit = Math.Max(1, collectionLimit / 2), includeBehaviorTrace = false });
         if (image?.Png is { } png && !failed && result.IsError != true)
             return new CallToolResult { StructuredContent = result.StructuredContent,
                 Content = [ImageContentBlock.FromBytes(png, "image/png"), .. result.Content] };
@@ -348,7 +350,9 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 grant.CaptureRevoked.IsCancellationRequested)
                 return McpReadTools.Result("ACCESS_DENIED", null);
             return McpReadTools.Result("OK", new { sessionId, sessionVersion, revision = snapshot.Preview.Revision,
-                inspection, functionalParts = parts, functionalPartsTotal = total, functionalPartOffset, functionalPartLimit });
+                inspection, functionalParts = parts, functionalPartsTotal = total, functionalPartOffset, functionalPartLimit },
+                requestedLimit: limit, availableFilters: ["repeaterId", "itemKey", "groupKey", "groupsOnly", "offset", "limit", "functionalPartOffset", "functionalPartLimit"],
+                suggestedArguments: new { limit = Math.Max(1, limit / 2), functionalPartLimit = Math.Max(1, functionalPartLimit / 2) });
         }
         catch (PreviewInteractionException error)
         {

@@ -26,14 +26,21 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         Converters = { new JsonStringEnumConverter() }
     };
 
-    internal static CallToolResult Result(string code, object? response, string? message = null)
+    internal static CallToolResult Result(string code, object? response, string? message = null,
+        int? requestedLimit = null, string[]? availableFilters = null, object? suggestedArguments = null)
     {
         var failed = response is null;
         var value = JsonSerializer.SerializeToElement(response ?? new { status = "REJECTED", code, message = message ?? "The document operation was rejected." },
             ResponseOptions);
         if (value.GetRawText().Length > 256 * 1024)
             {
-            var small = JsonSerializer.SerializeToElement(new { status = "REJECTED", code = "RESULT_TOO_LARGE", message = "Request a smaller page." });
+            var small = JsonSerializer.SerializeToElement(new
+            {
+                status = "REJECTED", code = "RESULT_TOO_LARGE",
+                message = "Response exceeds the 256 KiB text limit. Retry with fewer details or a smaller page; no partial data was returned.",
+                requestedLimit, suggestedLimit = requestedLimit is > 1 ? Math.Max(1, requestedLimit.Value / 2) : (int?)null,
+                availableFilters, suggestedArguments
+            }, ResponseOptions);
             return new CallToolResult { Content = [new TextContentBlock { Text = small.GetRawText() }], StructuredContent = small, IsError = true };
         }
         return new CallToolResult { Content = [new TextContentBlock { Text = value.GetRawText() }], StructuredContent = value, IsError = failed };
@@ -58,7 +65,17 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
     private async Task<CallToolResult> Read(StructureQuery query, CancellationToken ct)
     {
         var r = await queries.QueryAsync(Grant.DocumentId, query, Actor, ct);
-        return Result(r.Code, r.Response);
+        return query.Resource switch
+        {
+            "nodes" => Result(r.Code, r.Response, requestedLimit: query.Limit,
+                availableFilters: ["rootNodeId", "depth", "offset", "limit", "includeProperties", "includeResolvedProperties", "propertyNames"],
+                suggestedArguments: new { limit = Math.Max(1, query.Limit / 2), includeProperties = false, includeResolvedProperties = false }),
+            "node" => Result(r.Code, r.Response, availableFilters: ["depth", "fields", "propertyNames", "includeResolvedProperties"],
+                suggestedArguments: new { depth = 0, fields = "name,kind,childCount,parentId", includeResolvedProperties = false }),
+            "pages" or "page-screens" or "children" => Result(r.Code, r.Response, requestedLimit: query.Limit,
+                availableFilters: ["offset", "limit"]),
+            _ => Result(r.Code, r.Response)
+        };
     }
 
     private Task<CallToolResult> ReadThemed(StructureQuery query, string theme, CancellationToken ct) =>
@@ -92,17 +109,17 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
     public Task<CallToolResult> GetScreen(Guid screenId, long? revision = null, CancellationToken ct = default) =>
         Read(new("screen", screenId, Depth: 1, Fields: "name,dimensions,kind,childCount,parentId", Revision: revision), ct);
 
-    [McpServerTool(Name = "get_node", ReadOnly = true), Description("Read node kind, explicitly assigned properties and child IDs. Set includeResolvedProperties for effective properties and defaults in Light or Dark; this is read-only.")]
-    public Task<CallToolResult> GetNode(Guid nodeId, long? revision = null, bool includeResolvedProperties = false, string theme = "Light", CancellationToken ct = default) =>
-        ReadThemed(new("node", nodeId, Depth: 1, Fields: "name,kind,properties,childCount,parentId,tabControl,controlTemplate", Revision: revision, IncludeResolvedProperties: includeResolvedProperties), theme, ct);
+    [McpServerTool(Name = "get_node", ReadOnly = true), Description("Read node kind, explicitly assigned properties and child IDs. Use depth=0 for one node, fields (comma-separated name, kind, properties, childCount, parentId, tabControl, controlTemplate, semanticKey, dataBindings, repeater) and propertyNames to narrow output. Set includeResolvedProperties for effective properties and defaults.")]
+    public Task<CallToolResult> GetNode(Guid nodeId, long? revision = null, bool includeResolvedProperties = false, string theme = "Light", CancellationToken ct = default, int depth = 1, string? fields = null, string[]? propertyNames = null) =>
+        ReadThemed(new("node", nodeId, Depth: depth, Fields: fields ?? "name,kind,properties,childCount,parentId,tabControl,controlTemplate", Revision: revision, IncludeResolvedProperties: includeResolvedProperties) { PropertyNames = propertyNames }, theme, ct);
 
     [McpServerTool(Name = "list_children"), Description("List ordered children of a screen or container.")]
     public Task<CallToolResult> ListChildren(Guid parentId, int offset = 0, int limit = 50, long? revision = null, CancellationToken ct = default) =>
         Read(new("children", parentId, offset, limit, Fields: "name,kind,childCount,parentId", Revision: revision), ct);
 
-    [McpServerTool(Name = "get_screen_tree", ReadOnly = true), Description("Read a paginated flat list of screen descendants with parent IDs. Set includeProperties to return explicitly assigned properties in the same format as get_node. Set includeResolvedProperties independently to return effective properties and defaults for the selected theme. This does not modify the document.")]
-    public Task<CallToolResult> GetScreenTree(Guid screenId, int depth = 3, int offset = 0, int limit = 50, long? revision = null, bool includeProperties = false, bool includeResolvedProperties = false, string theme = "Light", CancellationToken ct = default) =>
-        ReadThemed(new("nodes", Offset: offset, Limit: limit, Fields: includeProperties ? "name,kind,childCount,parentId,properties,tabControl,controlTemplate" : "name,kind,childCount,parentId", ScreenId: screenId, Revision: revision, MaxDepth: depth, IncludeResolvedProperties: includeResolvedProperties), theme, ct);
+    [McpServerTool(Name = "get_screen_tree", ReadOnly = true), Description("Read a paginated flat list of screen descendants with parent IDs. rootNodeId restricts the result to that subtree (including the root); depth is relative to that root. propertyNames filters explicit and resolved properties. Set includeProperties to return explicitly assigned properties in the same format as get_node. Set includeResolvedProperties independently to return effective properties and defaults for the selected theme. This does not modify the document.")]
+    public Task<CallToolResult> GetScreenTree(Guid screenId, int depth = 3, int offset = 0, int limit = 50, long? revision = null, bool includeProperties = false, bool includeResolvedProperties = false, string theme = "Light", CancellationToken ct = default, Guid? rootNodeId = null, string[]? propertyNames = null) =>
+        ReadThemed(new("nodes", rootNodeId, Offset: offset, Limit: limit, Fields: includeProperties ? "name,kind,childCount,parentId,properties,tabControl,controlTemplate" : "name,kind,childCount,parentId", ScreenId: screenId, Revision: revision, MaxDepth: depth, IncludeResolvedProperties: includeResolvedProperties) { PropertyNames = propertyNames }, theme, ct);
 
     [McpServerTool(Name = "list_node_types"), Description("List node kinds supported by the document profile.")]
     public async Task<CallToolResult> ListNodeTypes(CancellationToken ct)
@@ -148,7 +165,8 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
             ? McpNodeSchemaDiscovery.Legacy(selected[0], r.Response.ControlTemplates, compact.Value)
             : McpNodeSchemaDiscovery.Describe(selected, r.Response.ControlTemplates, detail ?? "summary",
                 fields, properties, batch: kinds is not null);
-        var result = Result("OK", response);
+        var result = Result("OK", response, availableFilters: ["kind", "kinds", "detail", "fields", "properties"],
+            suggestedArguments: new { detail = "summary" });
         if (result.IsError == true || responseFormat == "both") return result;
         return responseFormat == "text"
             ? new CallToolResult { Content = result.Content, IsError = false }
@@ -162,11 +180,20 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         return Result(response.Code, response.Response);
     }
 
-    [McpServerTool(Name = "get_component", ReadOnly = true), Description("Read an ordinary component definition and its functional role metadata, parameters and variants.")]
-    public async Task<CallToolResult> GetComponent(Guid componentId, long? revision = null, CancellationToken ct = default)
+    [McpServerTool(Name = "get_component", ReadOnly = true), Description("Read an ordinary component definition and its functional role metadata, parameters and variants. includeDetails=false returns only identity and counts.")]
+    public async Task<CallToolResult> GetComponent(Guid componentId, long? revision = null, CancellationToken ct = default, bool includeDetails = true)
     {
         var response = await components.ReadAsync(Grant.DocumentId, componentId, revision, Actor, ct);
-        return Result(response.Code, response.Response);
+        if (!includeDetails && response.Response is { } item)
+        {
+            var c = item.Component;
+            return Result(response.Code, new { item.DocumentId, item.Revision, component = new
+            {
+                c.Id, c.Name, c.RootNodeId, parameterCount = c.Parameters.Count, variantCount = c.Variants.Count,
+                slotCount = c.Slots.Count, bindingCount = c.Bindings.Count, controlKind = c.ControlTemplate?.ControlKind
+            } });
+        }
+        return Result(response.Code, response.Response, availableFilters: ["includeDetails"], suggestedArguments: new { includeDetails = false });
     }
 
     [McpServerTool(Name = "list_token_types", ReadOnly = true), Description("List design token types accepted by create_token. Use get_token_schema for each type.")]
@@ -203,13 +230,24 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         return Result(r.Code, r.Response);
     }
 
-    [McpServerTool(Name = "get_screen_layout"), Description("Read computed bounds, projected functional parts and diagnostics for Light (default) or Dark. preview=true or runtime overrides use the full Preview projection. To read a live Preview stack, pass previewSessionId and previewSessionVersion from simulate_preview; omit previewSurfaceId for the base screen or pass an overlay instance ID for that surface. The session theme and viewport are authoritative. The response includes all overlaySurfaces and overlayInstances. partStates addresses transient states by nodeId, optional role for Button (ClickSurface), and tabId for Header; raw state-key maps remain supported.")]
+    [McpServerTool(Name = "get_screen_layout"), Description("Read computed bounds, projected functional parts and diagnostics for Light (default) or Dark. Set includeRenderNodes=false for bounds only; nodeId selects one authored or runtime layout occurrence before pagination. preview=true or runtime overrides use the full Preview projection. To read a live Preview stack, pass previewSessionId and previewSessionVersion from simulate_preview; omit previewSurfaceId for the base screen or pass an overlay instance ID for that surface. The session theme and viewport are authoritative. The response includes all overlaySurfaces and overlayInstances. partStates addresses transient states by nodeId, optional role for Button (ClickSurface), and tabId for Header; raw state-key maps remain supported.")]
     public async Task<CallToolResult> GetScreenLayout(Guid screenId, int offset = 0, int limit = 50, long? revision = null, string theme = "Light", Dictionary<Guid, double>? numericValues = null,
         Dictionary<Guid, ControlVisualState>? controlPartStates = null, CancellationToken ct = default,
         Dictionary<Guid, Guid?>? tabSelections = null, Dictionary<Guid, ControlVisualState>? tabHeaderStates = null,
         IReadOnlyList<ControlPartStateOverride>? partStates = null, bool preview = false,
-        Guid? previewSessionId = null, long? previewSessionVersion = null, Guid? previewSurfaceId = null)
+        Guid? previewSessionId = null, long? previewSessionVersion = null, Guid? previewSurfaceId = null,
+        bool includeRenderNodes = true, Guid? nodeId = null)
     {
+        if (offset < 0 || limit is < 1 or > 100 || nodeId == Guid.Empty) return Result("INVALID_QUERY", null);
+        CallToolResult LayoutResult(string code, JsonObject response)
+        {
+            if (!includeRenderNodes)
+            {
+                foreach (var key in new[] { "renderNodes", "overrides", "overlayInstances", "dynamicParts", "secondaryDynamicParts" }) response.Remove(key);
+            }
+            return Result(code, response, requestedLimit: limit, availableFilters: ["nodeId", "offset", "limit", "includeRenderNodes"],
+                suggestedArguments: new { limit = Math.Max(1, limit / 2), includeRenderNodes = false });
+        }
         if (theme is not ("Light" or "Dark")) return Result("INVALID_THEME", null, "Theme must be Light or Dark.");
         if (ValidatePartStates(partStates) is { } invalid) return invalid;
         var hasSession = previewSessionId is not null;
@@ -247,6 +285,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
                 if (popup.Layout.Boxes.FirstOrDefault(box => !nodeIds.Contains(box.ObjectId)) is { } screenBox)
                     boxes.Add(screenBox with { ObjectId = screenId });
                 boxes.AddRange(popup.Layout.Boxes.Where(box => nodeIds.Contains(box.ObjectId)));
+                if (nodeId is Guid target) boxes = boxes.Where(box => box.ObjectId == target).ToList();
                 var page = boxes.Skip(offset).Take(limit).ToArray();
                 var byId = popup.Nodes.ToDictionary(node => node.Id);
                 var parents = popup.Nodes.SelectMany(parent => parent.ChildIds.Select(child => (child, parent.Id)))
@@ -283,7 +322,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
                 popupResponse["dynamicParts"] = JsonSerializer.SerializeToNode(surface.DynamicParts, ResponseOptions);
                 popupResponse["secondaryDynamicRole"] = JsonValue.Create(surface.SecondaryDynamicRole);
                 popupResponse["secondaryDynamicParts"] = JsonSerializer.SerializeToNode(surface.SecondaryDynamicParts, ResponseOptions);
-                return Result("OK", popupResponse);
+                return LayoutResult("OK", popupResponse);
             }
             session = session.ForSurface(surface.InstanceId ?? Guid.Empty);
             var variantId = surface.InstanceId is null ? session.Selection.VariantId : null;
@@ -303,7 +342,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
                     ToggleValues = sessionToggleValues,
                     TextValues = sessionTextValues,
                     SemanticPartStates = partStatesForSurface,
-                    PreviewSession = session
+                    PreviewSession = session, NodeId = nodeId, IncludeRenderNodes = includeRenderNodes
                 }, Actor, ct);
             if (layout.StateDiagnostic is { } stateDiagnostic) return StateError(stateDiagnostic);
             if (layout.Response is null) return Result(layout.Code, null);
@@ -316,7 +355,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
             runtimeResponse["overlaySurfaces"] = JsonSerializer.SerializeToNode(surfaces, ResponseOptions);
             runtimeResponse["overlayInstances"] = JsonSerializer.SerializeToNode(session.OverlayInstances, ResponseOptions);
             runtimeResponse["interactiveScreenIds"] = JsonSerializer.SerializeToNode(session.InteractiveScreenIds, ResponseOptions);
-            return Result(layout.Code, runtimeResponse);
+            return LayoutResult(layout.Code, runtimeResponse);
         }
         ScreenDimensions? viewport = null;
         if (preview || numericValues is not null || controlPartStates is not null || tabSelections is not null || tabHeaderStates is not null || partStates is not null)
@@ -330,12 +369,13 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
             new(screenId, revision, offset, limit, Viewport: viewport, Theme: Enum.Parse<TokenTheme>(theme))
             {
                 NumericValues = numericValues, ControlPartStates = controlPartStates,
-                TabSelections = tabSelections, TabHeaderStates = tabHeaderStates, SemanticPartStates = partStates
+                TabSelections = tabSelections, TabHeaderStates = tabHeaderStates, SemanticPartStates = partStates,
+                NodeId = nodeId, IncludeRenderNodes = includeRenderNodes
             }, Actor, ct);
         if (r.StateDiagnostic is { } diagnostic) return StateError(diagnostic);
         if (r.Response is null) return Result(r.Code, null);
         var response = JsonSerializer.SerializeToNode(r.Response, ResponseOptions)!.AsObject();
         response["theme"] = theme;
-        return Result(r.Code, response);
+        return LayoutResult(r.Code, response);
     }
 }

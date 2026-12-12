@@ -86,6 +86,15 @@ public sealed class McpPrototypeBehaviorTests
         Assert.Equal(1d, result.GetProperty("variables").GetProperty(variableId.ToString()).GetProperty("number").GetDouble());
         Assert.Equal("1", result.GetProperty("effectiveProperties")[0].GetProperty("properties").GetProperty("text").GetProperty("value").GetString());
         Assert.Equal(revision, await Revision());
+        var geometry = await Call("get_screen_layout", new { screenId, revision, preview = true, includeRenderNodes = false, nodeId = label });
+        Assert.Equal(1, geometry.GetProperty("total").GetInt32());
+        Assert.Equal(label, geometry.GetProperty("boxes")[0].GetProperty("objectId").GetGuid());
+        Assert.False(geometry.TryGetProperty("renderNodes", out _));
+        var node = await Call("get_node", new { nodeId = label, depth = 0, propertyNames = new[] { "text" } });
+        Assert.Single(node.GetProperty("items")[0].GetProperty("properties").EnumerateObject());
+        var subtree = await Call("get_screen_tree", new { screenId, rootNodeId = label, depth = 1 });
+        Assert.Equal(1, subtree.GetProperty("total").GetInt32());
+        Assert.Equal(label, subtree.GetProperty("items")[0].GetProperty("id").GetGuid());
         var sessionId = result.GetProperty("sessionId").GetGuid();
         var version = result.GetProperty("sessionVersion").GetInt64();
         var inspect = await Call("manage_preview_session", new { sessionId });

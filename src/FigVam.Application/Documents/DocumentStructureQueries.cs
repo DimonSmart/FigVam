@@ -32,7 +32,10 @@ public sealed class DocumentStateReadResult(string code, DocumentState? state = 
 }
 
 public sealed record StructureQuery(string Resource, Guid? ObjectId = null, int Offset = 0, int Limit = 50,
-    int Depth = 0, string? Fields = null, Guid? ScreenId = null, string? Kind = null, string? SemanticKey = null, string? NamePrefix = null, long? Revision = null, int? MaxDepth = null, bool IncludeResolvedProperties = false, TokenTheme Theme = TokenTheme.Light);
+    int Depth = 0, string? Fields = null, Guid? ScreenId = null, string? Kind = null, string? SemanticKey = null, string? NamePrefix = null, long? Revision = null, int? MaxDepth = null, bool IncludeResolvedProperties = false, TokenTheme Theme = TokenTheme.Light)
+{
+    public IReadOnlyList<string>? PropertyNames { get; init; }
+}
 public sealed record StructureItem(Guid Id, string Type,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, NodePropertyValue>? Properties = null,
@@ -84,6 +87,8 @@ public sealed record ScreenLayoutQuery(Guid ScreenId, long? Revision = null, int
     public IReadOnlyList<ControlPartStateOverride>? SemanticPartStates { get; init; }
     public PreviewSession? PreviewSession { get; init; }
     public Guid? PreviewSurfaceId { get; init; }
+    public Guid? NodeId { get; init; }
+    public bool IncludeRenderNodes { get; init; } = true;
 }
 public sealed record ScreenLayoutOverride(Guid NodeId, IReadOnlyDictionary<string, NodePropertyValue> Properties);
 public sealed record ScreenLayoutResponse(Guid DocumentId, long Revision, Guid ScreenId,
@@ -115,7 +120,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         if (query.Revision < 0) return new("INVALID_REVISION");
         if (query.PreviewSurfaceId == Guid.Empty || query.PreviewSurfaceId is not null && query.PreviewSession is null)
             return new("INVALID_QUERY");
-        if (query.Offset < 0 || query.Limit is < 1 or > 100 || !Enum.IsDefined(query.Theme) ||
+        if (query.Offset < 0 || query.Limit is < 1 or > 100 || query.NodeId == Guid.Empty || !Enum.IsDefined(query.Theme) ||
             (query.Viewport is null ? query.DatasetId is not null : !ScreenDimensions.IsValid(query.Viewport)))
             return new("INVALID_QUERY");
         if (query.SplitRatios is { } ratios && (ratios.Count > 64 || ratios.Any(pair => pair.Key == Guid.Empty || !double.IsFinite(pair.Value) || pair.Value is < 0 or > 1)))
@@ -383,6 +388,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         if (!Enum.IsDefined(query.Theme) || query.Offset < 0 || query.Limit is < 1 or > 100 || query.Depth is < 0 or > 2 || query.MaxDepth is < 1 or > 100 || fields.Any(f => f is not ("kind" or "properties" or "childCount" or "name" or "semanticKey" or "dataBindings" or "repeater" or "dimensions" or "parentId" or "canContainChildren" or "guides" or "tabControl" or "controlTemplate")) || query.Kind?.Length > 256 || query.SemanticKey?.Length > 256 || query.NamePrefix?.Length > 256)
             return new("INVALID_QUERY");
         if (query.ScreenId is not null && query.Resource != "nodes" || (query.Kind is not null || query.SemanticKey is not null || query.NamePrefix is not null) && query.Resource is not ("nodes" or "children")) return new("INVALID_QUERY");
+        if (query.PropertyNames is { } names && (names.Count is < 1 or > 128 ||
+            names.Any(name => string.IsNullOrWhiteSpace(name) || name.Length > 256))) return new("INVALID_QUERY");
         if (query.Revision < 0) return new("INVALID_REVISION");
         var read = await reader.ReadAsync(documentId, query.Revision, cancellationToken);
         if (read.State is not { } state) return new(read.Code);
@@ -409,9 +416,22 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             case "screens": items = doc.Screens.Select(s => (s.Id, "screen")); break;
             case "screen": if (!screens.ContainsKey(query.ObjectId!.Value)) return new("SCREEN_NOT_FOUND"); items = [(query.ObjectId.Value, "screen")]; break;
             case "nodes":
-                var candidates = query.ScreenId is { } sid
-                    ? model.NodesByScreenId[sid].Where(row => query.MaxDepth is null || row.Depth <= query.MaxDepth).Select(row => row.Node)
-                    : doc.Nodes;
+                IEnumerable<NodeStructure> candidates;
+                if (query.ScreenId is { } sid)
+                {
+                    var screenRows = model.NodesByScreenId[sid];
+                    if (query.ObjectId is Guid rootId)
+                    {
+                        var root = screenRows.FirstOrDefault(row => row.Node.Id == rootId);
+                        if (root.Node is null) return new("NODE_NOT_FOUND");
+                        candidates = screenRows.SkipWhile(row => row.Node.Id != rootId)
+                            .TakeWhile(row => row.Node.Id == rootId || row.Depth > root.Depth)
+                            .Where(row => query.MaxDepth is null || row.Depth - root.Depth <= query.MaxDepth)
+                            .Select(row => row.Node);
+                    }
+                    else candidates = screenRows.Where(row => query.MaxDepth is null || row.Depth <= query.MaxDepth).Select(row => row.Node);
+                }
+                else candidates = doc.Nodes;
                 items = candidates.Where(Matches).Select(n => (n.Id, "node"));
                 break;
             case "node": if (!nodes.ContainsKey(query.ObjectId!.Value)) return new("NODE_NOT_FOUND"); items = [(query.ObjectId.Value, "node")]; break;
@@ -431,6 +451,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         var budget = 100 - resultPage.Count;
         var includeParent = fields.Contains("parentId");
         var resolver = query.IncludeResolvedProperties ? new DesignStyleResolver(doc, selected!) : null;
+        IReadOnlyDictionary<string, NodePropertyValue>? FilterProperties(IReadOnlyDictionary<string, NodePropertyValue>? values) =>
+            query.PropertyNames is null || values is null ? values : values.Where(pair => query.PropertyNames.Contains(pair.Key, StringComparer.Ordinal)).ToDictionary();
         StructureItem Project((Guid Id, string Type) item, int depth)
         {
 
@@ -476,9 +498,9 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 if (bindingDiagnostics.Count != 0)
                     resolutionDiagnostics = [.. resolutionDiagnostics ?? [], .. bindingDiagnostics];
             }
-            return new(item.Id, item.Type, fields.Contains("kind") ? node?.Kind : null, fields.Contains("properties") ? node?.Properties : null, children, fields.Contains("childCount") ? ids.Count : null, children is not null && children.Count < ids.Count ? true : null, fields.Contains("name") ? (item.Type == "document" ? doc.Name : item.Type == "page" ? pages[item.Id].Name : item.Type == "screen" ? screens[item.Id].Name : node?.Name) : null, fields.Contains("semanticKey") ? node?.SemanticKey : null, fields.Contains("dataBindings") ? node?.DataBindings : null, fields.Contains("repeater") ? node?.Repeater : null, fields.Contains("dimensions") && item.Type == "screen" ? screens[item.Id].Dimensions : null,
+            return new(item.Id, item.Type, fields.Contains("kind") ? node?.Kind : null, fields.Contains("properties") ? FilterProperties(node?.Properties) : null, children, fields.Contains("childCount") ? ids.Count : null, children is not null && children.Count < ids.Count ? true : null, fields.Contains("name") ? (item.Type == "document" ? doc.Name : item.Type == "page" ? pages[item.Id].Name : item.Type == "screen" ? screens[item.Id].Name : node?.Name) : null, fields.Contains("semanticKey") ? node?.SemanticKey : null, fields.Contains("dataBindings") ? node?.DataBindings : null, fields.Contains("repeater") ? node?.Repeater : null, fields.Contains("dimensions") && item.Type == "screen" ? screens[item.Id].Dimensions : null,
                 node is not null && includeParent && model.ParentByNodeId.TryGetValue(node.Id, out var parent) ? parent : null,
-                node is not null && fields.Contains("canContainChildren") ? selected!.CanContainChildren(node.Kind) : null, resolved, resolutionDiagnostics,
+                node is not null && fields.Contains("canContainChildren") ? selected!.CanContainChildren(node.Kind) : null, FilterProperties(resolved), resolutionDiagnostics,
                 fields.Contains("guides") && item.Type == "screen" ? screens[item.Id].Guides : null,
                 TabControl: fields.Contains("tabControl") ? node?.TabControl : null,
                 ControlTemplate: fields.Contains("controlTemplate") ? node?.ControlTemplate : null);

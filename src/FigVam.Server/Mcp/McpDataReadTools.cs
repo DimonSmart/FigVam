@@ -93,8 +93,8 @@ public sealed class McpDataReadTools(IHttpContextAccessor accessor, IDocumentDat
         return McpReadTools.Result(result.Code, result.Response);
     }
 
-    [McpServerTool(Name = "get_component_instance", ReadOnly = true), Description("Read component identity, explicit overrides, effective parameter values and sources, slots and structural position at a revision.")]
-    public async Task<CallToolResult> GetComponentInstance(Guid nodeId, long? revision = null, CancellationToken ct = default)
+    [McpServerTool(Name = "get_component_instance", ReadOnly = true), Description("Read component identity, explicit overrides, effective parameter values and sources, slots and structural position at a revision. Set includeDetails=false for identity and counts.")]
+    public async Task<CallToolResult> GetComponentInstance(Guid nodeId, long? revision = null, CancellationToken ct = default, bool includeDetails = true)
     {
         if (!await authorization.CanReadAsync(Actor, Grant.DocumentId, ct))
             return McpReadTools.Result("FORBIDDEN", null);
@@ -110,12 +110,15 @@ public sealed class McpDataReadTools(IHttpContextAccessor accessor, IDocumentDat
         var definition = document.ComponentDefinitions.Single(d => d.Id == instance.DefinitionId);
         var parent = document.Screens.Select(s => (s.Id, s.ChildIds))
             .Concat(document.Nodes.Select(n => (n.Id, n.ChildIds))).Single(p => p.ChildIds.Contains(nodeId));
+        if (!includeDetails) return McpReadTools.Result("OK", new { documentId = document.Id, state.Revision, nodeId,
+            componentId = instance.DefinitionId, instance.VariantId, parentId = parent.Id, anchor.Name,
+            parameterCount = definition.Parameters.Count, slotCount = definition.Slots.Count });
         var effective = ComponentOperations.ResolveParameterSources(definition, instance.VariantId, instance.ParameterOverrides);
         return McpReadTools.Result("OK", new { documentId = document.Id, state.Revision, nodeId,
             componentId = instance.DefinitionId,
             variantId = JsonSerializer.SerializeToElement(instance.VariantId),
             instance.ParameterOverrides, effectiveParameters = effective, instance.SlotContent,
             slots = definition.Slots, parentId = parent.Id, position = Array.IndexOf(parent.ChildIds.ToArray(), nodeId),
-            anchor.Name });
+            anchor.Name }, availableFilters: ["includeDetails"], suggestedArguments: new { includeDetails = false });
     }
 }

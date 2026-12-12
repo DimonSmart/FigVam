@@ -921,22 +921,24 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             .OrderBy(p => p.Key, StringComparer.Ordinal).ToArray();
         return McpReadTools.Result("OK", new { offset, limit, total = matches.Length,
             items = matches.Skip(offset).Take(limit).Select(p => new { name = p.Key, p.Value.Description, p.Value.Category,
-                p.Value.SupportsStandalone, p.Value.SupportsBatch, mutatesDocument = true, revisionPolicy = p.Value.Application.Revision }).ToArray() });
+                p.Value.SupportsStandalone, p.Value.SupportsBatch, mutatesDocument = true, revisionPolicy = p.Value.Application.Revision }).ToArray() },
+            requestedLimit: limit, availableFilters: ["search", "category", "offset", "limit"]);
     }
 
-    [McpServerTool(Name = "get_command_schema", ReadOnly = true), Description("Read the typed wire contract and reference fields of one document mutation. Batch arguments are shown after reference resolution and exclude commandId and expectedRevision. Use relatedDiscovery for context-dependent property and token contracts.")]
-    public CallToolResult GetCommandSchema(string command)
+    [McpServerTool(Name = "get_command_schema", ReadOnly = true), Description("Read the typed wire contract and reference fields of one document mutation. Batch arguments are shown after reference resolution and exclude commandId and expectedRevision. Use relatedDiscovery for context-dependent property and token contracts. Set section to summary, input or result for smaller responses.")]
+    public CallToolResult GetCommandSchema(string command, string section = "all")
     {
+        if (section is not ("all" or "summary" or "input" or "result")) return McpReadTools.Result("INVALID_QUERY", null);
         if (string.IsNullOrEmpty(command) || !Bindings.TryGetValue(command, out var binding))
             return McpReadTools.Result("COMMAND_NOT_FOUND", null);
         return McpReadTools.Result("OK", new { command, binding.Category, binding.SupportsStandalone, binding.SupportsBatch,
-            standaloneInputSchema = StandaloneSchema(command),
-            batchInputSchema = binding.SupportsBatch ? ArgumentSchema(binding, false) : null,
-            resultSchema = ResultSchema(binding),
-            batchResultSchema = binding.SupportsBatch ? BatchStepSchema(binding) : null,
+            standaloneInputSchema = section is "all" or "input" ? StandaloneSchema(command) : null,
+            batchInputSchema = (section is "all" or "input") && binding.SupportsBatch ? ArgumentSchema(binding, false) : null,
+            resultSchema = section is "all" or "result" ? ResultSchema(binding) : null,
+            batchResultSchema = (section is "all" or "result") && binding.SupportsBatch ? BatchStepSchema(binding) : null,
             referenceFields = binding.SupportsBatch ? binding.ReferenceFields : [],
             referenceSyntax = binding.SupportsBatch ? new { syntax = "{\"$ref\":\"operationId.field\"}", resolution = "Before typed argument parsing; only fields declared by a previous successful operation are available." } : null,
-            relatedDiscovery = binding.RelatedDiscovery });
+            relatedDiscovery = binding.RelatedDiscovery }, availableFilters: ["section"], suggestedArguments: new { section = "summary" });
     }
 
     private static JsonObject BatchStepSchema(Binding binding)
