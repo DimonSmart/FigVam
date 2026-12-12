@@ -64,6 +64,9 @@ public sealed class McpPrototypeBehaviorTests
         object Variable(string name) => new { id = variableId, name, type = "Number", initialValue = new { type = "Number", number = 0 } };
         var reference = new { type = "variable", variableId };
         var expression = new { type = "unary", operation = "FormatNumber", operand = reference };
+        var other = (await Call("create_screen", new { pageId, name = "Details", width = 400, height = 300 })).GetProperty("screenId").GetGuid();
+        var navigate = (await Call("create_node", new { parentId = screenId, kind = "Button", properties = new { text = "Details", y = 120 } })).GetProperty("nodeId").GetGuid();
+        await Call("create_scenario", new { screenId, nodeId = navigate, @event = "Click", actions = new[] { new { type = "navigate", screenId = other } } });
         var initial = await Revision();
         var created = await Call("execute_batch", new { expectedRevision = initial, operations = new[]
         {
@@ -112,10 +115,16 @@ public sealed class McpPrototypeBehaviorTests
         Assert.Equal("PREVIEW_VERSION_CONFLICT", stale.GetProperty("code").GetString());
         var light = await Call("manage_preview_session", new { sessionId, sessionVersion = version + 1, operationId = Guid.NewGuid(), operation = "SetTheme", theme = "Light" });
         Assert.Equal("Light", light.GetProperty("theme").GetString());
-        var restarted = await Call("manage_preview_session", new { sessionId, sessionVersion = version + 2, operationId = Guid.NewGuid(), operation = "Restart" });
+        var navigated = await Call("simulate_preview", new { screenId, sessionId, sessionVersion = version + 2, operationId = Guid.NewGuid(), events = new[] { new { nodeId = navigate, @event = "Click" } } });
+        Assert.Equal(other, navigated.GetProperty("activeScreenId").GetGuid());
+        var returned = await Call("manage_preview_session", new { sessionId, sessionVersion = version + 3, operationId = Guid.NewGuid(), operation = "Back" });
+        Assert.Equal(screenId, returned.GetProperty("activeScreenId").GetGuid());
+        var returnedState = await Call("simulate_preview", new { screenId, sessionId, events = Array.Empty<object>() });
+        Assert.Equal(1d, returnedState.GetProperty("variables").GetProperty(variableId.ToString()).GetProperty("number").GetDouble());
+        var restarted = await Call("manage_preview_session", new { sessionId, sessionVersion = version + 4, operationId = Guid.NewGuid(), operation = "Restart" });
         Assert.Equal(screenId, restarted.GetProperty("activeScreenId").GetGuid());
         Assert.False(restarted.GetProperty("canGoBack").GetBoolean());
-        var back = await Call("manage_preview_session", new { sessionId, sessionVersion = version + 3, operationId = Guid.NewGuid(), operation = "Back" });
+        var back = await Call("manage_preview_session", new { sessionId, sessionVersion = version + 5, operationId = Guid.NewGuid(), operation = "Back" });
         Assert.False(back.GetProperty("canGoBack").GetBoolean());
         var resetState = await Call("simulate_preview", new { screenId, sessionId, events = Array.Empty<object>() });
         Assert.Equal(0d, resetState.GetProperty("variables").GetProperty(variableId.ToString()).GetProperty("number").GetDouble());

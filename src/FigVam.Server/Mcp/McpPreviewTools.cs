@@ -237,7 +237,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 .GroupBy(pair => pair.Key).ToDictionary(group => group.Key, group => group.Last().Value) };
         var result = McpReadTools.Result("OK", response, requestedLimit: functionalPartLimit,
             availableFilters: ["functionalPartOffset", "functionalPartLimit", "collectionOffset", "collectionLimit", "effectiveNodeIds", "previewSurfaceId", "includeBehaviorTrace"],
-            suggestedArguments: new { sessionId = snapshot.SessionId, sessionVersion = snapshot.Version, events = Array.Empty<object>(), functionalPartLimit = Math.Max(1, functionalPartLimit / 2), collectionLimit = Math.Max(1, collectionLimit / 2), includeBehaviorTrace = false });
+            suggestedArguments: new { screenId, sessionId = snapshot.SessionId, sessionVersion = snapshot.Version, events = Array.Empty<object>(), functionalPartLimit = Math.Max(1, functionalPartLimit / 2), collectionLimit = Math.Max(1, collectionLimit / 2), includeBehaviorTrace = false });
         if (image?.Png is { } png && !failed && result.IsError != true)
             return new CallToolResult { StructuredContent = result.StructuredContent,
                 Content = [ImageContentBlock.FromBytes(png, "image/png"), .. result.Content] };
@@ -246,7 +246,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
     }
 
     [McpServerTool(Name = "manage_preview_session", ReadOnly = true),
-     Description("Inspect or manage an existing isolated Preview session. Inspect reads compact session metadata. Back restores the preceding engine history snapshot (not necessarily a different screen); empty history is a no-op on state. Restart restores the initial flow and clears history and transient states; Reset is its legacy alias. SetTheme changes presentation only, retaining the viewport, values and history. Mutations require sessionVersion and a fresh operationId; retry the last operation with the original arguments. Use simulate_preview for authored navigation and detailed interaction state. No document changes.")]
+     Description("Inspect or manage an existing isolated Preview session. Inspect reads compact session metadata. Back restores the preceding engine history snapshot (not necessarily a different screen); empty history leaves the domain snapshot unchanged; Back still clears transient part states and advances the version. Restart restores the initial flow and clears history and transient states; Reset is its legacy alias. SetTheme changes presentation only, retaining the viewport, values and history. Mutations require sessionVersion and a fresh operationId; retry the last operation with the original arguments. Use simulate_preview for authored navigation and detailed interaction state. No document changes.")]
     public async Task<CallToolResult> ManagePreviewSession(Guid sessionId, string operation = "Inspect",
         long? sessionVersion = null, Guid? operationId = null, string? theme = null, CancellationToken ct = default)
     {

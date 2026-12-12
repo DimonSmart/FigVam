@@ -286,6 +286,14 @@ public sealed class DocumentPreviewTests
         Assert.True(host.ScrollState!.MaximumY > 0);
         preview = Interact(preview, new(host.ObjectId, "ScrollTo", PointX: 0, PointY: 80, TargetSurfaceId: layout.SurfaceId));
         Assert.Equal(80d, PartBox(DisclosureLayout(preview), "Popup").ScrollState!.Y);
+        foreach (var theme in new[] { TokenTheme.Dark, TokenTheme.Light })
+        {
+            preview = preview with { Session = preview.Session.WithPresentation(theme, preview.Session.Selection.Viewport) };
+            Assert.Equal(theme, preview.Session.Selection.Theme);
+            Assert.Equal(modalId, preview.OverlaySurfaces.Single(surface => surface.Modal).InstanceId);
+            Assert.Equal(layout.SurfaceId, DisclosureLayout(preview).SurfaceId);
+            Assert.Equal(80d, PartBox(DisclosureLayout(preview), "Popup").ScrollState!.Y);
+        }
         Assert.Throws<PreviewInteractionException>(() => Interact(preview,
             new(host.ObjectId, "ScrollTo", PointX: 0, PointY: 0, TargetSurfaceId: modalId)));
         Assert.False(preview.OverlaySurfaces[0].Interactive);
@@ -330,6 +338,14 @@ public sealed class DocumentPreviewTests
         var rootA = PartBox(layoutA, "Popup");
         preview = Interact(preview, new(rootA.ObjectId, "ScrollTo", PointX: 0, PointY: 80, TargetSurfaceId: layoutA.SurfaceId));
         Assert.Equal(80d, PartBox(DisclosureLayout(preview), "Popup").ScrollState!.Y);
+        foreach (var theme in new[] { TokenTheme.Dark, TokenTheme.Light })
+        {
+            preview = preview with { Session = preview.Session.WithPresentation(theme, preview.Session.Selection.Viewport) };
+            Assert.Equal(layoutA.SurfaceId, DisclosureLayout(preview).SurfaceId);
+            Assert.Equal(a, preview.Session.ResolveCollectionNode(new(repeater, "s:a", select), Guid.Empty));
+            Assert.Equal(b, preview.Session.ResolveCollectionNode(new(repeater, "s:b", select), Guid.Empty));
+            Assert.Equal(80d, PartBox(DisclosureLayout(preview), "Popup").ScrollState!.Y);
+        }
         preview = Interact(preview, new(Guid.Empty, "Escape"));
         preview = Interact(preview, new(b, "Click", Role: "Trigger"));
         var layoutB = DisclosureLayout(preview);
@@ -406,6 +422,13 @@ public sealed class DocumentPreviewTests
         Assert.Equal(new[] { "s:b", "s:a" }, preview.Session.CollectionOccurrences(Guid.Empty, owner).Select(o => o.ItemKey).Distinct());
         Assert.Equal("Alice draft", preview.Session.PublicValues[aId]);
         Assert.Equal("Bob draft", preview.Session.PublicValues[bId]);
+        foreach (var theme in new[] { TokenTheme.Dark, TokenTheme.Light })
+        {
+            preview = preview with { Session = preview.Session.WithPresentation(theme, preview.Session.Selection.Viewport) };
+            Assert.Equal("Alice draft", preview.Session.PublicValues[aId]);
+            Assert.Equal("Bob draft", preview.Session.PublicValues[bId]);
+            Assert.Equal(new[] { "s:b", "s:a" }, preview.Session.CollectionOccurrences(Guid.Empty, owner).Select(o => o.ItemKey).Distinct());
+        }
         Assert.Equal(7, preview.Revision);
         Assert.Equal(5, document.Nodes.Count);
         var revisedDocument = document with { Datasets = [new(dataset, "Users", """{"rows":[{"id":"a","name":"Alice"}]}""")] };
