@@ -326,6 +326,9 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   const gridSearch=root.getByRole('textbox',{name:'Search users'});
   await gridSearch.fill('not found');await gridSearch.press('Tab');
   await expect(root.getByText('No matching records',{exact:true})).toBeVisible();
+  await expect(root.getByText('0 / 0',{exact:true})).toBeVisible();
+  await expect(root.getByRole('button',{name:'Next',exact:true})).toBeDisabled();
+  await expect(root.getByRole('button',{name:'Previous',exact:true})).toBeDisabled();
   await root.screenshot({path:testInfo.outputPath('wave7b-grid-empty.png')});
   await gridSearch.fill('Bob');await gridSearch.press('Tab');
   await expect(root.getByText('Bob Martin',{exact:true})).toBeVisible();
@@ -353,7 +356,12 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   const favorite=root.locator('[data-visual-node="'+favoriteId+'"]').getByRole('checkbox',{name:'Favorite'});
   await favorite.click();await expect(favorite).toHaveAttribute('aria-checked','true');
   await root.getByRole('button',{name:'Sort name',exact:true}).click();
+  await expect(root.getByText('USB-C hub',{exact:true})).toBeVisible();
+  await expect(root.getByText('Compact keyboard',{exact:true})).toHaveCount(0);
   await root.getByRole('button',{name:'Next',exact:true}).click();
+  await expect(root.getByText('Compact keyboard',{exact:true})).toBeVisible();
+  await expect(root.getByText('USB-C hub',{exact:true})).toHaveCount(0);
+  await expect(root.getByRole('button',{name:'Next',exact:true})).toBeDisabled();
   await expect(favorite).toHaveAttribute('aria-checked','true');
   await root.screenshot({path:testInfo.outputPath('wave7b-catalog.png')});
   await showScreen(g.screens.nested);

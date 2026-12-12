@@ -154,7 +154,8 @@ export async function authorCollectionsGallery(mcp){
   const format=operand=>({type:'unary',operation:'FormatNumber',operand});
   const concat=(left,right)=>({type:'binary',operation:'Concat',left,right});
   binding(counter,'text',concat(concat(format(state('SelectedCount',{scope:'All'})),literal('String',' selected · ')),concat(format(state('FilteredCount')),literal('String',' records'))));
-  binding(pageLabel,'text',concat(concat(format({type:'binary',operation:'Add',left:state('PageIndex'),right:literal('Number',1)}),literal('String',' / ')),format(state('PageCount'))));
+  binding(pageLabel,'text',{type:'if',condition:state('IsEmpty'),then:literal('String','0 / 0'),
+    else:concat(concat(format({type:'binary',operation:'Add',left:state('PageIndex'),right:literal('Number',1)}),literal('String',' / ')),format(state('PageCount')))});
   const chosen=randomUUID();
   op('create_variable',{variable:{id:chosen,name:'editedUser',type:'String',initialValue:{type:'String',string:''}}});
   const overlay=screen('editOverlay','Edit selected user',380,240);
