@@ -67,11 +67,14 @@ for(const count of [10,100,500])test('real library benchmark: '+count,async({pag
   await phase('rapidScroll',async()=>{for(let i=0;i<5;i++){await list.evaluate(el=>el.scrollTop=el.scrollHeight);await list.evaluate(el=>el.scrollTop=0);}});
   await phase('grid',async()=>{await page.getByRole('button',{name:'Сетка компонентов'}).click();await expect(page.locator('.component-items-grid').first()).toBeVisible();await page.getByRole('button',{name:'Список компонентов'}).click();});
   const change=async(nodeId,red)=>{
-    const res=await request.post(base+'/commands/edit-nodes',{headers,data:{commandId:randomUUID(),operations:[{action:'set-property',nodeId,property:'backgroundColor',value:color(red,100,160)}]}});
+    const response=page.waitForResponse(r=>r.url().includes(base+'/components/catalog')&&r.ok());
+    const res=await request.post(base+'/commands/set-node-properties',{headers,data:{commandId:randomUUID(),nodeId,properties:{backgroundColor:color(red,100,160)}}});
     expect(res.ok(),await res.text()).toBeTruthy();const {revision}=await res.json();
     await expect(page.locator('#revision')).toContainText(String(revision),{timeout:30000});
+    await response;
     await expect(list).toHaveAttribute('aria-busy','false',{timeout:30000});
     await expect(page.locator('#component-detail .component-visual-large [data-visual-node]').first()).toBeVisible({timeout:30000});
+    if(nodeId===doc.root)await expect(page.locator('#component-detail .component-visual-large [data-visual-node]').first()).toHaveCSS('background-color','rgb('+red+', 100, 160)',{timeout:30000});
   };
   await phase('independentChange',()=>change(doc.probe,70));
   await phase('componentChange',()=>change(doc.root,90));

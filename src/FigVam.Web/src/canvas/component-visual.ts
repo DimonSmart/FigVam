@@ -1,3 +1,4 @@
+import { VisualWorkQueue } from './component-visual-queue';
 import type { ApiClient } from '../api/api-client';
 import { array, page, requiredRecord, text } from '../api/decode';
 import type { components } from '../api/schema.generated';
@@ -17,45 +18,27 @@ export interface ComponentVisualData {
   slotVisualNodes: Readonly<Record<string,readonly string[]>>;
   contracts: readonly Schema['ControlTemplateContract'][];
   diagnostics: readonly string[];
-  assetUrl(id:string):Promise<string>;
-}
-interface Job {
-  run():Promise<ComponentVisualData>;
-  resolve(value:ComponentVisualData):void;
-  reject(error:unknown):void;
-  signal:AbortSignal;
-  priority:boolean;
+  assetBlob(id:string,signal:AbortSignal):Promise<Blob>;
 }
 const cancelError=()=>new DOMException('Cancelled','AbortError');
 export function createComponentVisualLoader(request:ApiClient) {
   let stamp='', currentDocument='', lifetime=new AbortController();
   let fonts:DocumentFontRegistry|undefined;
   let shared:Promise<{kinds:unknown[];assets:unknown[];tokens:unknown[];fontFamilies:ReadonlyMap<string,string>;contracts:readonly Schema['ControlTemplateContract'][];diagnostics:string[]}>|undefined;
-  const images=new Map<string,Promise<string>>();
-  const urls=new Set<string>();
+  const images=new Map<string,{blob:Blob;size:number}>();
+  const pendingImages=new Map<string,Promise<Blob>>();
+  let imageBytes=0;
   const cache=new Map<string,ComponentVisualData>();
   const projections=new Map<string,Record<string,unknown>>();
-  const queue:Job[]=[];
-  let running=0;
+  const queue=new VisualWorkQueue<ComponentVisualData>(2);
   function reset(keepProjections=false){
     lifetime.abort();lifetime=new AbortController();
-    for(const job of queue.splice(0))job.reject(cancelError());
-    for(const url of urls)URL.revokeObjectURL(url);
-    urls.clear();images.clear();cache.clear();shared=undefined;stamp='';
-    fonts?.dispose();fonts=undefined;
-    if(!keepProjections){projections.clear();currentDocument='';}
+    pendingImages.clear();cache.clear();shared=undefined;stamp='';
+    if(!keepProjections){images.clear();imageBytes=0;fonts?.dispose();fonts=undefined;projections.clear();currentDocument='';}
   }
   function ensureContext(ctx:VisualContext){
     const next=ctx.documentId+':'+ctx.revision;
     if(next!==stamp){reset(currentDocument===ctx.documentId);stamp=next;currentDocument=ctx.documentId;}
-  }
-  function pump(){
-    while(running<2&&queue.length){
-      const job=queue.shift()!;
-      if(job.signal.aborted){job.reject(cancelError());continue;}
-      running++;
-      void job.run().then(job.resolve,job.reject).finally(()=>{running--;pump();});
-    }
   }
   function resources(ctx:VisualContext,signal:AbortSignal){
     if(shared)return shared;
@@ -85,27 +68,38 @@ export function createComponentVisualLoader(request:ApiClient) {
       }).catch(error=>{if(shared===pending)shared=undefined;throw error;});
     shared=pending;return pending;
   }
-  function assetUrl(ctx:VisualContext,id:string,signal:AbortSignal):Promise<string>{
-    const existing=images.get(id);if(existing)return existing;
-    const pending=request.readPng('/api/v1/documents/'+encodeURIComponent(ctx.documentId)+'/assets/'+encodeURIComponent(id)+'?revision='+ctx.revision,{},signal)
-      .then(async blob=>{
-        signal.throwIfAborted();
-        if(blob.type==='image/svg+xml')return await new Promise<string>((resolve,reject)=>{
-          const reader=new FileReader();reader.onerror=()=>reject(reader.error);
-          reader.onload=()=>signal.aborted?reject(cancelError()):resolve(String(reader.result));reader.readAsDataURL(blob);
-        });
-        const url=URL.createObjectURL(blob);urls.add(url);return url;
-      }).catch(error=>{if(images.get(id)===pending)images.delete(id);throw error;});
-    images.set(id,pending);return pending;
+  function assetBlob(ctx:VisualContext,id:string,assets:unknown[],signal:AbortSignal):Promise<Blob>{
+    signal.throwIfAborted();
+    const meta=assets.map(requiredRecord).find(a=>a.id===id);
+    const key=ctx.documentId+':'+id+':'+(typeof meta?.sha256==='string'?meta.sha256:ctx.revision);
+    const hit=images.get(key);if(hit){images.delete(key);images.set(key,hit);return Promise.resolve(hit.blob);}
+    const scope=lifetime.signal;
+    let pending=pendingImages.get(key);
+    if(!pending){
+      pending=request.readPng('/api/v1/documents/'+encodeURIComponent(ctx.documentId)+'/assets/'+encodeURIComponent(id)+'?revision='+ctx.revision,{},scope)
+        .then(blob=>{
+          scope.throwIfAborted();
+          if(blob.size<=32*1024*1024){
+            images.set(key,{blob,size:blob.size});imageBytes+=blob.size;
+            while(images.size>128||imageBytes>32*1024*1024){const oldest=images.keys().next().value;if(oldest===undefined)break;imageBytes-=images.get(oldest)!.size;images.delete(oldest);}
+          }
+          return blob;
+        }).finally(()=>{if(pendingImages.get(key)===pending)pendingImages.delete(key);});
+      pendingImages.set(key,pending);
+    }
+    return new Promise((resolve,reject)=>{
+      const abort=()=>reject(cancelError());signal.addEventListener('abort',abort,{once:true});
+      pending!.then(blob=>{signal.removeEventListener('abort',abort);if(signal.aborted)reject(cancelError());else resolve(blob);},
+        error=>{signal.removeEventListener('abort',abort);reject(error);});
+    });
   }
-  function load(ctx:VisualContext,id:string,variant:string|null,signal:AbortSignal,priority=false,visualKey=''):Promise<ComponentVisualData>{
+  function load(ctx:VisualContext,id:string,variant:string|null,signal:AbortSignal,priority:number|boolean=1,visualKey=''):Promise<ComponentVisualData>{
     ensureContext(ctx);
-    const scope=lifetime.signal,key=[ctx.theme,id,variant??''].join(':');
+    const scope=lifetime.signal,key=JSON.stringify([ctx.theme,id,variant,visualKey||ctx.revision]);
     const found=cache.get(key);
     if(found){cache.delete(key);cache.set(key,found);return Promise.resolve(found);}
-    const combined=AbortSignal.any([signal,scope]);
-    return new Promise((resolve,reject)=>{
-      const job:Job={signal:combined,priority,resolve,reject,run:async()=>{
+    return queue.enqueue(stamp+':'+key,typeof priority==='boolean'?(priority?3:1):priority,AbortSignal.any([signal,scope]),async jobSignal=>{
+        const combined=AbortSignal.any([jobSignal,scope]);
         combined.throwIfAborted();
         const hit=cache.get(key);if(hit)return hit;
         const params=new URLSearchParams({revision:String(ctx.revision),theme:ctx.theme});
@@ -127,18 +121,10 @@ export function createComponentVisualLoader(request:ApiClient) {
           diagnostics:[...sharedData.diagnostics,...array(layout.diagnostics??[],requiredRecord).map(d=>typeof d.message==='string'?d.message:String(d.code??'Ошибка layout'))],
           slotNames:Object.fromEntries(Object.entries(requiredRecord(data.slotNames)).map(([k,v])=>[k,text(v)])),
           slotVisualNodes:Object.fromEntries(Object.entries(requiredRecord(data.slotVisualNodes??{})).map(([k,v])=>[k,array(v,text)])),
-          assetUrl:assetId=>assetUrl(ctx,assetId,scope)};
-        cache.set(key,result);
+          assetBlob:(assetId,consumer)=>assetBlob(ctx,assetId,sharedData.assets,consumer)};
+        if(!sharedData.diagnostics.length)cache.set(key,result);
         while(cache.size>64){const oldest=cache.keys().next().value;if(oldest===undefined)break;cache.delete(oldest);}
         return result;
-      }};
-      const onAbort=()=>{const index=queue.indexOf(job);if(index>=0){queue.splice(index,1);reject(cancelError());}};
-      combined.addEventListener('abort',onAbort,{once:true});
-      const originalResolve=job.resolve,originalReject=job.reject;
-      job.resolve=value=>{combined.removeEventListener('abort',onAbort);originalResolve(value);};
-      job.reject=error=>{combined.removeEventListener('abort',onAbort);originalReject(error);};
-      if(priority)queue.unshift(job);else queue.push(job);
-      pump();
     });
   }
   async function readParameters(ctx:VisualContext,id:string,variant:string|null,signal:AbortSignal){
@@ -182,8 +168,17 @@ export async function mountComponentVisual(host:HTMLElement,data:ComponentVisual
   const content=document.createElement('div');content.className='component-visual-content';
   content.append(surface);host.replaceChildren(content);
   await Promise.all(drawing.images.map(async image=>{
-    try{const url=await data.assetUrl(image.assetId);signal.throwIfAborted();image.surface.src=url;await image.surface.decode();}
+    let url:string|undefined;
+    try{
+      const blob=await data.assetBlob(image.assetId,signal);signal.throwIfAborted();
+      if(blob.type==='image/svg+xml'){
+        image.surface.src=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(reader.error);reader.onload=()=>resolve(String(reader.result));reader.readAsDataURL(blob);});
+        signal.throwIfAborted();
+      }else{url=URL.createObjectURL(blob);image.surface.src=url;}
+      await image.surface.decode();
+    }
     catch(error){if(signal.aborted)throw error;image.surface.removeAttribute('src');image.report('asset','Не удалось загрузить изображение.');}
+    finally{if(url)URL.revokeObjectURL(url);}
   }));
   signal.throwIfAborted();
   const bounds=visualBounds(surface);

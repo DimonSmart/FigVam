@@ -54,7 +54,7 @@ function SelectedDetail(p: DetailProps) {
   },[p.loader,documentId,revision,theme,resourceKey,retryCount]);
   const parameterInfo=parameterResult?.key===parameterKey?parameterResult:null;
   const resourceInfo=resourceResult?.key===resourceKey?resourceResult.info:null;
-  const visualStamp=JSON.stringify([p.visualContext?.documentId,p.visualContext?.revision,p.visualContext?.theme,c?.id,variant,p.visualKey]);
+  const visualStamp=JSON.stringify([p.visualContext?.documentId,p.visualContext?.theme,c?.id,variant,p.visualKey||p.visualContext?.revision]);
   const visual=visualResult?.key===visualStamp?visualResult.data:null;
   const targets=c&&visual?templateTargets(c,p.editor.selected,visual.contracts,p.templateKind):[];
   const chosen=targets.find(t=>t.id===target)??targets[0];
@@ -97,7 +97,7 @@ function SelectedDetail(p: DetailProps) {
         {!c.slots.length && <p>Областей содержимого нет.</p>}
       </details>
       <details open><summary>Варианты ({c.variants.length})</summary>
-        <ul id="component-variants" className="component-variant-list"><li><Button aria-pressed={variant===null} onClick={()=>chooseVariant(null)}><ComponentVisual loader={p.loader} context={p.visualContext} id={c.id} visualKey={p.visualKey}/>Base</Button></li>{c.variants.map(item => <li key={item.id}><Button aria-pressed={variant===item.id} onClick={()=>chooseVariant(item.id)}><ComponentVisual loader={p.loader} context={p.visualContext} id={c.id} visualKey={p.visualKey} variant={item.id}/>{item.name}</Button> <small>{enumLabel(item.kind, variantKinds)}</small>
+        <ul id="component-variants" className="component-variant-list"><li><Button aria-pressed={variant===null} onClick={()=>chooseVariant(null)}><ComponentVisual loader={p.loader} context={p.visualContext} id={c.id} visualKey={p.visualKey}/>Base</Button></li>{c.variants.map(item => <li key={item.id}><Button aria-pressed={variant===item.id} onClick={()=>chooseVariant(item.id)}><ComponentVisual loader={p.loader} context={p.visualContext} id={c.id} visualKey={p.visualKey} priority={variant===item.id?2:1} variant={item.id}/>{item.name}</Button> <small>{enumLabel(item.kind, variantKinds)}</small>
           {item.baseVariantId && <small>Базовый: {c.variants.find(v => v.id === item.baseVariantId)?.name ?? 'Недоступен'}</small>}
         </li>)}</ul>{!c.variants.length && <p>Вариантов нет.</p>}
       </details>

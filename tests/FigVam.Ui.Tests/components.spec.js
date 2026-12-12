@@ -110,7 +110,7 @@ test('authoring isolates source nodes, resolves variants and restores the former
 });
 
 // A real document: no catalog or visual endpoint is intercepted.
-test('CV-01 CV-02 CV-10 CV-13 CV-27 CV-29: library renders authored variant without modifying the document', async ({page,request},testInfo)=>{
+test('CV-01 CV-10 CV-13 CV-32: library renders authored variant without modifying the document', async ({page,request},testInfo)=>{
   const id=randomUUID(),pageId=randomUUID(),screenId=randomUUID(),rootId=randomUUID(),childId=randomUUID(),definitionId=randomUUID(),parameterId=randomUUID(),variantId=randomUUID();
   const headers={Authorization:`Bearer ${bearer}`},base='/api/v1/documents/'+id;
   async function command(name,data){const res=await request.post(base+'/commands/'+name,{headers,data:{commandId:randomUUID(),...data}});expect(res.ok(),await res.text()).toBeTruthy();return res.json();}
