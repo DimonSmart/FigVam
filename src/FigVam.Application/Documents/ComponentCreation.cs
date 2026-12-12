@@ -70,7 +70,7 @@ internal static class ComponentCreation
                     return Reject("A selected layer has dynamic placement.");
                 if (nodes.TryGetValue(owner.Id, out var container) && container.Kind != "Group" &&
                     (container.Properties.GetValueOrDefault("layout") ?? profile.GetProperty(container.Kind, "layout")?.DefaultValue)
-                        is NodeEnumValue { Value: not "Absolute" })
+                        is NodeEnumValue { Value: not "Free" and not "Absolute" })
                     return Reject("Select layers in a free-layout container to preserve their layout.");
                 var screenId = owner.Id;
                 while (parents.FirstOrDefault(p => p.ChildIds.Contains(screenId)).ChildIds is not null)

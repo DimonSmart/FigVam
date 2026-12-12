@@ -4,7 +4,7 @@ import type { NodeEdit } from '../editor/node-command';
 import { createTemplateUse } from '../editor/control-template-inspector';
 import type { Detail } from './catalog';
 type S=components['schemas'];
-export interface LibraryEditorContext { canEdit:boolean; canInsert:boolean; selected:CanvasNode|null; reason:string }
+export interface LibraryEditorContext { canEdit:boolean; canInsert:boolean; canCreate?:boolean; selectionCount?:number; selected:CanvasNode|null; reason:string }
 export interface TemplateTarget { id:string; label:string; edit:NodeEdit }
 export function templateTargets(definition:Detail,selected:CanvasNode|null,contracts:readonly S['ControlTemplateContract'][],templateKind=definition.controlTemplate?.controlKind??null):TemplateTarget[]{
   const metadata=definition.controlTemplate;

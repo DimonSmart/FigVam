@@ -1,3 +1,5 @@
+import { createDocumentCommand } from '../api/document-commands';
+import type { ComponentCreationInput } from '../features/components/components';
 import { planComponentPlacement } from '../canvas/component-placement';
 import type { LibraryEditorContext } from '../features/components/component-actions';
 import { createAuthContext } from '../api/auth-client';
@@ -175,6 +177,7 @@ const components: ReturnType<typeof createComponents> = createComponents({
   model: views.components, request, pageSize,
   openSource: rootId => { void openTemplateSource(rootId); },
   getEditor: componentEditorContext,
+  createComponent: createLibraryComponent,
   insertInstance: id => {
     const model=visualScreens.designModel,placement=componentInsertPlacement();
     return !!model&&!!placement&&componentEditorContext().canInsert&&visualNodeEditor.insertComponent(id,placement,model.revision);
@@ -581,13 +584,34 @@ function componentInsertPlacement(){
     return planComponentPlacement(model,selected.id);
   return planComponentPlacement(model,model.screen);
 }
+async function createLibraryComponent(input:ComponentCreationInput):Promise<boolean>{
+  const id=workspace.documentId,revision=revisions.revision;
+  if(!id||revision===null||!canEditDocument(getDocumentRole())||visualNodeEditor.editPending||screenVariants.selectedVariantId)return false;
+  const nodeIds=input.fromSelection?[...layers.selectedIds]:[];
+  if(input.fromSelection&&!nodeIds.length)return false;
+  const root=nodeIds.length===1?nodeIds[0]!:crypto.randomUUID(),definitionId=crypto.randomUUID();
+  const operation=createDocumentCommand(id,'edit-nodes',{expectedRevision:revision,operations:[{
+    action:'edit-component-contract',nodeId:definitionId,componentEdit:{action:input.fromSelection?'create-selection':'create-empty',
+      definitionId,nodeId:root,nodeIds,name:input.name,description:input.description,width:input.width,height:input.height}}]});
+  let confirmed=false;
+  await run(null,async(signal,current)=>{
+    const valid=()=>current()&&workspace.documentId===id;
+    const outcome=await operation.execute({request,signal,isCurrent:valid,synchronize:ack=>synchronizeConfirmation(signal,ack.revision,valid,[],true)});
+    if(outcome.kind==='rejected'||outcome.kind==='conflict'||outcome.kind==='uncertain')throw outcome.error;
+    if(outcome.kind!=='confirmed'||outcome.synchronization!=='synced')throw new Error('Создание не подтверждено. Обновите документ перед повторной попыткой.');
+    confirmed=valid();
+  });
+  if(confirmed)await openTemplateSource(root);
+  return confirmed;
+}
 function componentEditorContext():LibraryEditorContext {
-  if(!workspace.documentId||!selectionState.selectedScreen)return {canEdit:false,canInsert:false,selected:null,reason:'Выберите экран'};
+  const canCreate=!!workspace.documentId&&revisions.revision!==null&&canEditDocument(getDocumentRole())&&!previewChrome.getSnapshot().active&&!screenVariants.selectedVariantId&&!visualNodeEditor.editPending;
+  if(!workspace.documentId||!selectionState.selectedScreen)return {canEdit:false,canInsert:false,canCreate,selectionCount:0,selected:null,reason:'Выберите экран'};
   const model=visualScreens.designModel;
   const selected=model&&layers.selection?model.nodes.get(layers.selection.id)??null:null;
   const canEdit=canEditDocument(getDocumentRole())&&!!model&&model.revision===revisions.revision&&
     !previewChrome.getSnapshot().active&&!screenVariants.selectedVariantId&&!visualNodeEditor.editPending;
-  return {canEdit,canInsert:canEdit&&!!componentInsertPlacement(),selected,reason:canEdit?'':'Редактирование недоступно'};
+  return {canEdit,canCreate,selectionCount:layers.selectedIds.length,canInsert:canEdit&&!!componentInsertPlacement(),selected,reason:canEdit?'':'Редактирование недоступно'};
 }
 function renderCanvas(nodeEdit = false) {
   canvasViewport.render();
