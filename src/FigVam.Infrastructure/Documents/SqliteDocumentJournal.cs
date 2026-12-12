@@ -29,6 +29,11 @@ public sealed partial class SqliteDocumentJournal
         LEFT JOIN payload_events d ON d.revision=e.revision
         LEFT JOIN results command_result ON command_result.command_id=e.command_id
         """;
+    private static readonly JsonSerializerOptions SavedVersionReadOptions = new()
+    {
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+        AllowDuplicateProperties = false
+    };
     private const int SnapshotInterval = 32;
     private const int MaxReconnectEvents = 100;
     private const int MaxReconnectPayloadBytes = 1024 * 1024;
@@ -531,7 +536,7 @@ public sealed partial class SqliteDocumentJournal
                         throw new InvalidOperationException("Invalid saved version transaction.");
                     var payload = JsonSerializer.Serialize(version);
                     var hash = SHA256.HashData(Encoding.UTF8.GetBytes(payload));
-                    VerifyVersion(payload, hash, documentId, version.Id);
+                    VerifyNewVersion(payload, hash, documentId, version.Id);
                     command.CommandText = $"INSERT INTO user_versions(version_id,revision,payload,sha256,storage_schema_version) VALUES($version,$versionRevision,$payload,$hash,{StorageSchemaVersion})";
                     command.Parameters.AddWithValue("$version", version.Id.ToString());
                     command.Parameters.AddWithValue("$versionRevision", version.Snapshot.Revision);
@@ -543,7 +548,7 @@ public sealed partial class SqliteDocumentJournal
                     using var stored = command.ExecuteReader();
                     if (!stored.Read()) throw new InvalidDataException("Saved version was not stored.");
                     RequireStorageSchemaVersion(stored.GetInt64(2));
-                    VerifyVersion(stored.GetString(0), (byte[])stored[1], documentId, version.Id);
+                    VerifyNewVersion(stored.GetString(0), (byte[])stored[1], documentId, version.Id);
                 }
                 else if (change.Version is not null || (change.Result.VersionId is not null && change.Event is not VersionRestored))
                     throw new InvalidOperationException("Unexpected saved version payload.");
@@ -811,7 +816,7 @@ public sealed partial class SqliteDocumentJournal
         SavedDocumentVersion version;
         try
         {
-            version = JsonSerializer.Deserialize<SavedDocumentVersion>(payload)
+            version = JsonSerializer.Deserialize<SavedDocumentVersion>(payload, SavedVersionReadOptions)
                 ?? throw new InvalidDataException("Saved version is empty.");
         }
         catch (JsonException error)
@@ -823,9 +828,16 @@ public sealed partial class SqliteDocumentJournal
             version.Snapshot.Revision < 1 || string.IsNullOrWhiteSpace(version.AuthorId))
             throw new InvalidDataException("Saved version identity is invalid.");
         Validate(version.Snapshot.Document);
+        return version;
+    }
+
+    private void VerifyNewVersion(string payload, byte[] hash, Guid documentId, Guid versionId)
+    {
+        var version = VerifyVersion(payload, hash, documentId, versionId);
+        // Only newly written snapshots must round-trip to identical JSON. A valid
+        // historical snapshot may omit optional properties added to the model.
         if (JsonSerializer.Serialize(version) != payload)
             throw new InvalidDataException("Saved version serialization is not deterministic.");
-        return version;
     }
 
     private static bool IsDeleted(SqliteConnection connection, SqliteTransaction? transaction)
