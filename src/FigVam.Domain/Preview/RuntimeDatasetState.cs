@@ -69,6 +69,13 @@ public sealed class RuntimeDatasetState
 
     public int Count(RuntimeCollectionAddress address) => Resolve(Parse(address.DatasetId), address).Count;
 
+    internal IReadOnlySet<string> Keys(RuntimeCollectionAddress address)
+    {
+        try { return Resolve(Parse(address.DatasetId), address).Select(item => Key(item, address.KeyField)).ToHashSet(StringComparer.Ordinal); }
+        catch (BehaviorEvaluationException error) when (error.Code is "ITEM_NOT_FOUND" or "INVALID_COLLECTION_TARGET" or "INVALID_ITEM_PATH")
+        { return new HashSet<string>(StringComparer.Ordinal); }
+    }
+
     public RepeaterItemContext ReadContext(RuntimeItemAddress address)
     {
         var collection = address.Collection;

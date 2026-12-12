@@ -411,7 +411,8 @@ public sealed record PreviewCollectionOccurrence(Guid RepeaterId, string ItemKey
 public sealed class PreviewSession
 {
     private readonly record struct ItemVariableAddress(Guid SurfaceId, Guid RepeaterId, string ItemKey, Guid VariableId);
-    private sealed record ItemVariableEntry(PrototypeValue Value, IReadOnlyList<(Guid RepeaterId, string Key)> Path);
+    private sealed record ItemPathPart(Guid RepeaterId, string Key, RuntimeItemAddress? Address);
+    private sealed record ItemVariableEntry(PrototypeValue Value, IReadOnlyList<ItemPathPart> Path);
     private sealed record Snapshot(PreviewSelection Selection, IReadOnlyDictionary<PreviewControlAddress, PreviewDemoValue?> Values, IReadOnlyList<PreviewOverlayInstance> OverlayInstances)
     {
         public IReadOnlyList<PreviewBehaviorActionTrace> ActionTrace { get; init; } = [];
@@ -419,7 +420,7 @@ public sealed class PreviewSession
         public IReadOnlyDictionary<Guid, RepeaterItemContext> CapturedItems { get; init; } = new Dictionary<Guid, RepeaterItemContext>();
         public IReadOnlyDictionary<Guid, PrototypeValue> Variables { get; init; } =
             new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PrototypeValue>(new Dictionary<Guid, PrototypeValue>());
-        public IReadOnlyDictionary<PreviewControlAddress, IReadOnlyList<(Guid RepeaterId, string Key)>> ItemStatePaths { get; init; } = new Dictionary<PreviewControlAddress, IReadOnlyList<(Guid RepeaterId, string Key)>>();
+        public IReadOnlyDictionary<PreviewControlAddress, IReadOnlyList<ItemPathPart>> ItemStatePaths { get; init; } = new Dictionary<PreviewControlAddress, IReadOnlyList<ItemPathPart>>();
         public IReadOnlyDictionary<ItemVariableAddress, ItemVariableEntry> ItemVariables { get; init; } = new Dictionary<ItemVariableAddress, ItemVariableEntry>();
         public IReadOnlyDictionary<PreviewControlAddress, CollectionView> CollectionViews { get; init; } = new Dictionary<PreviewControlAddress, CollectionView>();
         public IReadOnlyDictionary<PreviewControlAddress, IReadOnlySet<string>> CollectionSelections { get; init; } = new Dictionary<PreviewControlAddress, IReadOnlySet<string>>();
@@ -500,18 +501,25 @@ public sealed class PreviewSession
             !ReferenceEquals(stamp.Views, current.CollectionViews) || !ReferenceEquals(stamp.CollapsedGroups, current.CollapsedGroups) || liveFilters && !ReferenceEquals(stamp.Variables, current.Variables) ||
             (HasCollectionViewOverrides || current.Datasets.HasChanges) && !stamp.Surfaces.SequenceEqual(ProjectionStamp().Surfaces);
     }
-    private static IReadOnlyList<(Guid RepeaterId, string Key)> ItemPath(RepeaterItemContext item)
+    private static IReadOnlyList<ItemPathPart> ItemPath(RepeaterItemContext item)
     {
-        var path = new Stack<(Guid, string)>();
+        var path = new Stack<ItemPathPart>();
         for (var context = item; context is not null; context = context.Parent)
-            path.Push((context.RepeaterId, context.Key));
+            path.Push(new(context.RepeaterId, context.Key, context.RuntimeAddress));
         return path.ToArray();
     }
-    private static bool RetainsRecord(PreviewDefinition replacement, Guid surfaceId, IReadOnlyList<(Guid RepeaterId, string Key)> path)
+    private static bool RetainsRecord(PreviewDefinition replacement, Guid surfaceId, IReadOnlyList<ItemPathPart> path,
+        Func<RuntimeCollectionAddress, IReadOnlySet<string>>? runtimeKeys = null, bool runtimeOnly = false)
     {
         var first = true;
-        foreach (var (repeater, key) in path)
+        foreach (var (repeater, key, address) in path)
         {
+            if (runtimeKeys is not null && address is not null)
+            {
+                if (!runtimeKeys(address.Collection).Contains(address.Key)) return false;
+                if (runtimeOnly) { first = false; continue; }
+            }
+            if (runtimeOnly) { first = false; continue; }
             var info = replacement.CollectionContexts.GetValueOrDefault(new(surfaceId, repeater)) ??
                 (!replacement.SurfaceMembers.ContainsKey(surfaceId) ? replacement.CollectionContexts.GetValueOrDefault(new(Guid.Empty, repeater)) : null);
             // A missing root means the authored collection is gone. A filtered or paged
@@ -534,7 +542,7 @@ public sealed class PreviewSession
         var addresses = snapshot.Values.Keys.Concat(snapshot.DisclosureStates.Keys).Concat(snapshot.ScrollOffsets.Keys)
             .Concat(snapshot.CollectionViews.Keys).Concat(snapshot.CollectionSelections.Keys).Concat(snapshot.CollapsedGroups.Keys)
             .Concat(snapshot.SplitRatios.Keys.Select(SplitAddress).OfType<PreviewControlAddress>()).Distinct();
-        var paths = new Dictionary<PreviewControlAddress, IReadOnlyList<(Guid RepeaterId, string Key)>>();
+        var paths = new Dictionary<PreviewControlAddress, IReadOnlyList<ItemPathPart>>();
         foreach (var address in addresses)
             if (SurfaceItems(address.SurfaceId).TryGetValue(address.NodeId, out var item))
                 paths[address] = ItemPath(item);
@@ -543,10 +551,17 @@ public sealed class PreviewSession
         return snapshot with { ItemStatePaths = paths };
     }
 
-    private Snapshot PruneRecords(Snapshot snapshot, PreviewDefinition replacement)
+    private Snapshot PruneRecords(Snapshot snapshot, PreviewDefinition replacement, bool runtimeOnly = false)
     {
         snapshot = TrackItemPaths(snapshot);
-        var removed = snapshot.ItemStatePaths.Where(p => !RetainsRecord(replacement, p.Key.SurfaceId, p.Value))
+        var keyCache = new Dictionary<RuntimeCollectionAddress, IReadOnlySet<string>>();
+        IReadOnlySet<string> RuntimeKeys(RuntimeCollectionAddress address)
+        {
+            if (!keyCache.TryGetValue(address, out var keys)) keyCache[address] = keys = snapshot.Datasets.Keys(address);
+            return keys;
+        }
+        Func<RuntimeCollectionAddress, IReadOnlySet<string>>? lookup = runtimeOnly || snapshot.Datasets.HasChanges ? RuntimeKeys : null;
+        var removed = snapshot.ItemStatePaths.Where(p => !RetainsRecord(replacement, p.Key.SurfaceId, p.Value, lookup, runtimeOnly))
             .Select(p => p.Key).ToHashSet();
         IReadOnlyDictionary<PreviewControlAddress, T> Keep<T>(IReadOnlyDictionary<PreviewControlAddress, T> source) =>
             removed.Count == 0 ? source : source.Where(p => !removed.Contains(p.Key)).ToDictionary();
@@ -561,7 +576,8 @@ public sealed class PreviewSession
                 continue;
             }
             if (info.SelectionMode == CollectionSelectionMode.None) continue;
-            var retained = info.SourceKeys.Where(keys.Contains);
+            var retained = runtimeOnly && info.RuntimeAddress is { } collection
+                ? RuntimeKeys(collection).Where(keys.Contains) : info.SourceKeys.Where(keys.Contains);
             if (info.SelectionMode == CollectionSelectionMode.Single) retained = retained.Take(1);
             var set = retained.ToHashSet(StringComparer.Ordinal);
             if (set.Count > 0) selections[address] = set;
@@ -579,7 +595,7 @@ public sealed class PreviewSession
             SplitRatios = removed.Count == 0 ? snapshot.SplitRatios : snapshot.SplitRatios.Where(p =>
                 SplitAddress(p.Key) is not { } address || !removed.Contains(address)).ToDictionary(),
             ItemVariables = snapshot.ItemVariables.Where(p => variableIds.Contains(p.Key.VariableId) &&
-                RetainsRecord(replacement, p.Key.SurfaceId, p.Value.Path)).ToDictionary()
+                RetainsRecord(replacement, p.Key.SurfaceId, p.Value.Path, lookup, runtimeOnly)).ToDictionary()
         };
     }
 
@@ -940,6 +956,8 @@ public sealed class PreviewSession
             foreach (var captured in state.CapturedItems)
                 if (captured.Value.RuntimeAddress is { } address && !datasets.Exists(address))
                     next = RemoveSurface(next, captured.Key);
+        if (action.Operation is CollectionActionOperation.RemoveItem or CollectionActionOperation.MoveItem or CollectionActionOperation.ResetDataset)
+            next = PruneRecords(next, definition, runtimeOnly: true);
         int after;
         try { after = datasets.Count(collection); }
         catch (BehaviorEvaluationException error) when (action.Operation == CollectionActionOperation.ResetDataset &&
@@ -1669,8 +1687,28 @@ public sealed class PreviewSession
     // Bound the retained demonstration Back history independently of interaction count.
     private const int MaxBackEntries = 256;
     public const int MaxOpenOverlays = 32;
-    private PreviewSession Commit(Snapshot next) => new(definition, initial, next,
-        [.. history.Skip(Math.Max(0, history.Count - MaxBackEntries + 1)), current], runtimeSurfaceId);
+    private PreviewSession Commit(Snapshot next)
+    {
+        // Bound retained changed fixture strings, including snapshots used by Back.
+        const long maxHistoryBytes = 32L * 1024 * 1024;
+        var retained = new HashSet<string>(ReferenceEqualityComparer.Instance);
+        long bytes = 0;
+        void Charge(Snapshot snapshot)
+        {
+            foreach (var fixture in snapshot.Datasets.ChangedFixtures.Values)
+                if (retained.Add(fixture)) bytes += 2L * fixture.Length;
+        }
+        Charge(next);
+        var entries = new List<Snapshot>();
+        foreach (var snapshot in history.Append(current).Reverse().Take(MaxBackEntries))
+        {
+            Charge(snapshot);
+            if (bytes > maxHistoryBytes) break;
+            entries.Add(snapshot);
+        }
+        entries.Reverse();
+        return new(definition, initial, next, entries, runtimeSurfaceId);
+    }
     private Snapshot ApplyActions(Snapshot state, IReadOnlyList<PreviewAction> actions, Guid triggerNodeId,
         Guid? ownerId, PrototypeValue? eventValue, double? pointX, double? pointY, List<PreviewBehaviorActionTrace> trace)
     {

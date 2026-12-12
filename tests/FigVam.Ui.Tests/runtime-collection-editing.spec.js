@@ -124,7 +124,7 @@ test('Runtime collection editing benchmark at 100 and 1000 records',async({serve
     const call=async(name,args)=>(await mcp.call(name,args)).structuredContent;
     const revision=(await call('get_document',{})).revision;
     const pageId=randomUUID(),screenId=randomUUID(),owner=randomUUID(),template=randomUUID(),empty=randomUUID(),datasetId=randomUUID(),single=randomUUID(),bulk=randomUUID();
-    const rows=Array.from({length:count},(_,i)=>({id:i,name:'Record '+i}));
+    const rows=Array.from({length:count},(_,i)=>({id:i,name:'Record '+i,category:i%10===0?'match':'other'}));
     const mutation=(nodeId,target)=>['create_scenario',{screenId,nodeId,event:'Click',actions:[{type:'collectionAction',repeaterId:owner,operation:'UpdateItem',target,...(target==='ExplicitKey'?{expression:lit('n:0')}:{ }),changes:[{path:[{type:'property',name:'name'}],expression:lit('Updated')}]}]}];
     const commands=[
       ['create_page',{pageId,name:'Benchmark'}],
@@ -136,7 +136,7 @@ test('Runtime collection editing benchmark at 100 and 1000 records',async({serve
       ['create_node',{parentId:screenId,nodeId:bulk,kind:'Button',name:'Update selected',properties:{x:190,y:540,width:160,height:36,text:'Update selected'}}],
       ['create_dataset',{datasetId,name:'Records',fixtureJson:JSON.stringify({rows})}],
       ['set_repeater',{nodeId:owner,repeater:{datasetId,items:path('rows','Array'),templateNodeId:template,emptyViewNodeId:empty,itemKey:'id',
-        bindings:[{nodeId:template,property:'text',binding:path('name','String')}],view:{sort:[{binding:path('name','String')}],searchFields:[path('name','String')],pageSize:20,selection:'Multiple'}}}],
+        bindings:[{nodeId:template,property:'text',binding:path('name','String')}],view:{sort:[{binding:path('name','String')}],searchFields:[path('category','String')],searchText:'match',pageSize:20,selection:'Multiple'}}}],
       mutation(single,'ExplicitKey'),mutation(bulk,'SelectedItems')
     ];
     const saved=await call('execute_batch',{expectedRevision:revision,operations:commands.map(([command,args],i)=>({id:'s'+i,command,arguments:args}))});
@@ -151,12 +151,13 @@ test('Runtime collection editing benchmark at 100 and 1000 records',async({serve
     const args=()=>({screenId,revision:r,previewSessionId:state.sessionId,previewSessionVersion:state.sessionVersion});
     const layout=()=>call('get_screen_layout',{...args(),limit:1,includeRenderNodes:false});
     const png=async()=>expect((await mcp.call('render_screen',args())).content.some(p=>p.type==='image'&&p.data.length>0)).toBe(true);
+    expect(state.collection.filteredCount).toBe(count/10);
     const before={layout:await sample(layout),png:await sample(png)};
     const singleUpdate=await sample(()=>apply([{nodeId:single,event:'Click'}]));
     await apply([{nodeId:owner,event:'SelectAllCollectionItems'}]);
     const bulkUpdate=await sample(()=>apply([{nodeId:bulk,event:'Click'}]));
     const after={layout:await sample(layout),png:await sample(png)};
-    reports.push({count,before,singleUpdate,bulkUpdate,after});
+    reports.push({count,filteredCount:count/10,before,singleUpdate,bulkUpdate,after});
   }
   const report={method:'MCP round-trip, 1 warm-up and 4 samples; baseline before runtime mutation, layout and PNG measured independently',reports};
   console.log(JSON.stringify(report));
