@@ -1,3 +1,4 @@
+import { planComponentDrop, type ComponentPlacement } from './component-placement';
 import { resolvePropertyToken } from '../core/tokens/token-resolution.js';
 import { anchor, positioned, offsetsForBounds } from './parent-constraints';
 import type { CanvasModel, CanvasNode, Bounds, PropertyDefinitions } from './canvas-model';
@@ -24,6 +25,9 @@ interface NodeEditorOptions {
   previewSplit?(id:string,ratio:number|null):void;
   setHint(hint:string):void;
   deleteSelected():void;
+  componentDrag?():string|null;
+  insertComponent?(id:string,placement:ComponentPlacement,revision:number):boolean;
+  finishComponentDrag?():void;
 }
 interface Target { model: CanvasModel; node: CanvasNode; bounds: Bounds; parentBounds: Bounds; definitions: PropertyDefinitions; inStack: boolean }
 interface Edit extends Target {
@@ -41,7 +45,7 @@ const arrows: Record<string, [number, number] | undefined> = {
 const geometryStyles: Record<Axis, GeometryStyle> = { x: 'left', y: 'top', width: 'width', height: 'height' };
 
 export function createCanvasNodeEditor({
-  element, getContext, getModel, getScale, getGrid, selectLayer, selectRegion, editGeometry, editBatch, isEditPending, previewSplit=()=>{}, setHint, deleteSelected
+  element, getContext, getModel, getScale, getGrid, selectLayer, selectRegion, editGeometry, editBatch, isEditPending, previewSplit=()=>{}, setHint, deleteSelected, componentDrag=()=>null, insertComponent=()=>false, finishComponentDrag=()=>{}
 }: NodeEditorOptions) {
   const listeners = new AbortController();
   const signal = listeners.signal;
@@ -448,6 +452,38 @@ export function createCanvasNodeEditor({
       if(parent.hasAttribute('data-group'))path.push(parent);
     return path;
   }
+  const componentDropMarker=document.createElement('div');
+  componentDropMarker.className='component-drop-marker';componentDropMarker.hidden=true;
+  viewport.append(componentDropMarker);
+  function clearComponentDrop(){componentDropMarker.hidden=true;setHint('');}
+  function componentDropPlan(event:DragEvent){
+    const id=componentDrag(),model=getModel(),scale=getScale();
+    if(!id||!model||!writable()||isEditPending()||model.revision!==getContext().revision||scale<=0)return null;
+    const rect=boundary.getBoundingClientRect();
+    const placement=planComponentDrop(model,(event.clientX-rect.left)/scale,(event.clientY-rect.top)/scale);
+    return placement?{id,model,placement,scale,rect}:null;
+  }
+  viewport.addEventListener('dragover',event=>{
+    if(!componentDrag()||!event.dataTransfer?.types.includes('application/x-figvam-component'))return;
+    event.preventDefault();
+    const plan=componentDropPlan(event);
+    event.dataTransfer.dropEffect=plan?'copy':'none';
+    if(!plan){componentDropMarker.hidden=true;setHint('Вставка в эту область недоступна.');return;}
+    const b=plan.placement.bounds;
+    const origin=viewport.getBoundingClientRect();
+    Object.assign(componentDropMarker.style,{left:(plan.rect.left-origin.left+b.x*plan.scale)+'px',
+      top:(plan.rect.top-origin.top+b.y*plan.scale)+'px',width:Math.max(3,b.width*plan.scale)+'px',height:Math.max(3,b.height*plan.scale)+'px'});
+    componentDropMarker.hidden=false;
+    setHint('Вставка: '+(plan.model.nodes.get(plan.placement.parentId)?.name||'Экран'));
+  },{signal});
+  viewport.addEventListener('dragleave',event=>{if(!(event.relatedTarget instanceof Node)||!viewport.contains(event.relatedTarget))clearComponentDrop();},{signal});
+  viewport.addEventListener('drop',event=>{
+    if(!componentDrag()||!event.dataTransfer?.types.includes('application/x-figvam-component'))return;
+    event.preventDefault();const plan=componentDropPlan(event);
+    clearComponentDrop();finishComponentDrag();
+    if(!plan||!insertComponent(plan.id,plan.placement,plan.model.revision))setHint('Не удалось вставить компонент в выбранную область.');
+  },{signal});
+  window.addEventListener('dragend',()=>{if(!componentDropMarker.hidden)clearComponentDrop();finishComponentDrag();},{signal});
   viewport.addEventListener('dblclick',event=>{
     const wrapper=document.elementFromPoint(event.clientX,event.clientY)?.closest<HTMLElement>('[data-visual-node]')??null;
     if(!wrapper||!boundary.contains(wrapper)||wrapper.hasAttribute('data-template-visual'))return;
@@ -579,5 +615,5 @@ export function createCanvasNodeEditor({
     commit(edit);
   }, { capture: true, signal });
 
-  return { sync, dispose() { cancel();cancelRegion();finishGrid(false);finishSplit(false); listeners.abort(); resizeHandle.remove();marquee.remove();gridOverlay.remove(); } };
+  return { sync, dispose() { cancel();cancelRegion();finishGrid(false);finishSplit(false); listeners.abort(); resizeHandle.remove();marquee.remove();gridOverlay.remove();componentDropMarker.remove(); } };
 }

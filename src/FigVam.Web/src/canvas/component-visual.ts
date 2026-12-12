@@ -1,0 +1,169 @@
+import type { ApiClient } from '../api/api-client';
+import { array, page, requiredRecord, text } from '../api/decode';
+import type { components } from '../api/schema.generated';
+import { DocumentFontRegistry } from './document-font-registry';
+import { loadPreviewFonts } from './preview-fonts';
+import { readRenderModel } from './render-model';
+import { renderScreen, type RenderModel } from './screen-renderer';
+import type { Theme } from '../core/tokens/token-model';
+
+type Schema=components['schemas'];
+export interface VisualContext { documentId: string; revision: number; theme: Theme }
+export interface ComponentVisualData {
+  model: RenderModel;
+  parameters: Schema['ComponentVisualResponse']['parameters'];
+  slotNames: Readonly<Record<string,string>>;
+  contracts: readonly Schema['ControlTemplateContract'][];
+  assetUrl(id:string):Promise<string>;
+}
+interface Job {
+  run():Promise<ComponentVisualData>;
+  resolve(value:ComponentVisualData):void;
+  reject(error:unknown):void;
+  signal:AbortSignal;
+  priority:boolean;
+}
+const cancelError=()=>new DOMException('Cancelled','AbortError');
+export function createComponentVisualLoader(request:ApiClient) {
+  let stamp='', currentDocument='', lifetime=new AbortController();
+  let fonts:DocumentFontRegistry|undefined;
+  let shared:Promise<{kinds:unknown[];assets:unknown[];tokens:unknown[];fontFamilies:ReadonlyMap<string,string>;contracts:readonly Schema['ControlTemplateContract'][]}>|undefined;
+  const images=new Map<string,Promise<string>>();
+  const urls=new Set<string>();
+  const cache=new Map<string,ComponentVisualData>();
+  const projections=new Map<string,Record<string,unknown>>();
+  const queue:Job[]=[];
+  let running=0;
+  function reset(keepProjections=false){
+    lifetime.abort();lifetime=new AbortController();
+    for(const job of queue.splice(0))job.reject(cancelError());
+    for(const url of urls)URL.revokeObjectURL(url);
+    urls.clear();images.clear();cache.clear();shared=undefined;stamp='';
+    fonts?.dispose();fonts=undefined;
+    if(!keepProjections){projections.clear();currentDocument='';}
+  }
+  function ensureContext(ctx:VisualContext){
+    const next=ctx.documentId+':'+ctx.revision;
+    if(next!==stamp){reset(currentDocument===ctx.documentId);stamp=next;currentDocument=ctx.documentId;}
+  }
+  function pump(){
+    while(running<2&&queue.length){
+      const job=queue.shift()!;
+      if(job.signal.aborted){job.reject(cancelError());continue;}
+      running++;
+      void job.run().then(job.resolve,job.reject).finally(()=>{running--;pump();});
+    }
+  }
+  function resources(ctx:VisualContext,signal:AbortSignal){
+    if(shared)return shared;
+    const base='/api/v1/documents/'+encodeURIComponent(ctx.documentId);
+    const query='?revision='+ctx.revision;
+    const readTokens=async()=>{
+      const items:unknown[]=[];let total=0;
+      do{
+        const result=page(await request(base+'/tokens'+query+'&limit=100&offset='+items.length,{},signal),requiredRecord);
+        if(!result.items.length&&items.length<result.total)throw new Error('Неполный каталог токенов');
+        items.push(...result.items);total=result.total;
+      }while(items.length<total);
+      return items;
+    };
+    const pending=Promise.all([request(base+'/profile'+query,{},signal),request(base+'/assets'+query,{},signal),readTokens()])
+      .then(async([rawProfile,rawAssets,tokens])=>{
+        signal.throwIfAborted();
+        const profile=requiredRecord(rawProfile),manifest=requiredRecord(rawAssets),assets=array(manifest.assets,requiredRecord);
+        fonts??=new DocumentFontRegistry(async()=>{throw new Error('Font loader unavailable');});
+        const fontFamilies=await loadPreviewFonts(fonts,ctx.documentId,manifest.fonts,assets,async(face,fontSignal)=>{
+          if(!request.readFont)throw new Error('Font loader unavailable');
+          return request.readFont(base+'/assets/'+encodeURIComponent(face.assetId)+query,face.contentType,fontSignal);
+        });
+        signal.throwIfAborted();
+        return {kinds:array(profile.kinds,requiredRecord),assets,tokens,fontFamilies,contracts:array(profile.controlTemplates??[],requiredRecord) as unknown as Schema['ControlTemplateContract'][]};
+      }).catch(error=>{if(shared===pending)shared=undefined;throw error;});
+    shared=pending;return pending;
+  }
+  function assetUrl(ctx:VisualContext,id:string,signal:AbortSignal):Promise<string>{
+    const existing=images.get(id);if(existing)return existing;
+    const pending=request.readPng('/api/v1/documents/'+encodeURIComponent(ctx.documentId)+'/assets/'+encodeURIComponent(id)+'?revision='+ctx.revision,{},signal)
+      .then(async blob=>{
+        signal.throwIfAborted();
+        if(blob.type==='image/svg+xml')return await new Promise<string>((resolve,reject)=>{
+          const reader=new FileReader();reader.onerror=()=>reject(reader.error);
+          reader.onload=()=>signal.aborted?reject(cancelError()):resolve(String(reader.result));reader.readAsDataURL(blob);
+        });
+        const url=URL.createObjectURL(blob);urls.add(url);return url;
+      }).catch(error=>{if(images.get(id)===pending)images.delete(id);throw error;});
+    images.set(id,pending);return pending;
+  }
+  function load(ctx:VisualContext,id:string,variant:string|null,signal:AbortSignal,priority=false,visualKey=''):Promise<ComponentVisualData>{
+    ensureContext(ctx);
+    const scope=lifetime.signal,key=[ctx.theme,id,variant??''].join(':');
+    const found=cache.get(key);
+    if(found){cache.delete(key);cache.set(key,found);return Promise.resolve(found);}
+    const combined=AbortSignal.any([signal,scope]);
+    return new Promise((resolve,reject)=>{
+      const job:Job={signal:combined,priority,resolve,reject,run:async()=>{
+        combined.throwIfAborted();
+        const hit=cache.get(key);if(hit)return hit;
+        const params=new URLSearchParams({revision:String(ctx.revision),theme:ctx.theme});
+        if(variant)params.set('variantId',variant);
+        const projectionKey=visualKey?[ctx.theme,id,variant??'',visualKey].join(':'):'';
+        const cachedProjection=projectionKey?projections.get(projectionKey):undefined;
+        const [raw,sharedData]=await Promise.all([
+          cachedProjection??request('/api/v1/documents/'+encodeURIComponent(ctx.documentId)+'/components/'+encodeURIComponent(id)+'/visual?'+params,{},combined),
+          resources(ctx,scope)
+        ]);
+        combined.throwIfAborted();
+        const data=requiredRecord(raw),layout=requiredRecord(data.layout);
+        if((!cachedProjection&&layout.revision!==ctx.revision)||layout.documentId!==ctx.documentId)throw new Error('Устаревшее представление компонента');
+        if(projectionKey){projections.delete(projectionKey);projections.set(projectionKey,data);while(projections.size>64){const oldest=projections.keys().next().value;if(oldest===undefined)break;projections.delete(oldest);}}
+        const model=readRenderModel({screen:layout.screenId,theme:ctx.theme,nodes:layout.renderNodes,boxes:layout.boxes,
+          overrides:layout.overrides,...sharedData});
+        const result:ComponentVisualData={model:{...model,fontFamilies:sharedData.fontFamilies},
+          parameters:requiredRecord(data.parameters) as Schema['ComponentVisualResponse']['parameters'],contracts:sharedData.contracts,
+          slotNames:Object.fromEntries(Object.entries(requiredRecord(data.slotNames)).map(([k,v])=>[k,text(v)])),
+          assetUrl:assetId=>assetUrl(ctx,assetId,scope)};
+        cache.set(key,result);
+        while(cache.size>64){const oldest=cache.keys().next().value;if(oldest===undefined)break;cache.delete(oldest);}
+        return result;
+      }};
+      const onAbort=()=>{const index=queue.indexOf(job);if(index>=0){queue.splice(index,1);reject(cancelError());}};
+      combined.addEventListener('abort',onAbort,{once:true});
+      const originalResolve=job.resolve,originalReject=job.reject;
+      job.resolve=value=>{combined.removeEventListener('abort',onAbort);originalResolve(value);};
+      job.reject=error=>{combined.removeEventListener('abort',onAbort);originalReject(error);};
+      if(priority)queue.unshift(job);else queue.push(job);
+      pump();
+    });
+  }
+  return {load,reset};
+}
+export type ComponentVisualLoader=ReturnType<typeof createComponentVisualLoader>;
+
+// React owns the empty host only. All document DOM is produced and owned by
+// the same renderer as the editor; no document-specific controls are recreated.
+export async function mountComponentVisual(host:HTMLElement,data:ComponentVisualData,signal:AbortSignal){
+  const drawing=renderScreen(data.model,{preview:false,report:()=>{}});
+  const surface=document.createElement('div');
+  surface.className='component-visual-surface';surface.inert=true;surface.append(drawing.root);
+  host.replaceChildren(surface);
+  const boxes=[...data.model.boxes.entries()].filter(([id])=>id!==data.model.screen).map(([,box])=>box.bounds);
+  if(!boxes.length)throw new Error('Компонент не содержит видимых элементов');
+  const left=Math.min(...boxes.map(b=>b.x)),top=Math.min(...boxes.map(b=>b.y));
+  const right=Math.max(...boxes.map(b=>b.x+b.width)),bottom=Math.max(...boxes.map(b=>b.y+b.height));
+  const width=Math.max(1,right-left),height=Math.max(1,bottom-top);
+  const content=document.createElement('div');content.className='component-visual-content';
+  content.style.width=width+'px';content.style.height=height+'px';
+  surface.style.left=-left+'px';surface.style.top=-top+'px';
+  content.append(surface);host.replaceChildren(content);
+  await Promise.all(drawing.images.map(async({assetId,surface})=>{surface.src=await data.assetUrl(assetId);signal.throwIfAborted();await surface.decode();}));
+  signal.throwIfAborted();
+  return {width,height,content};
+}
+
+export function clearComponentVisual(host:HTMLElement){host.replaceChildren();}
+export function fitComponentVisual(host:HTMLElement,viewport:HTMLElement,geometry:{width:number;height:number;content:HTMLElement},actual:boolean){
+  const scale=actual?1:Math.min(1,Math.max(1,viewport.clientWidth-8)/geometry.width,Math.max(1,viewport.clientHeight-8)/geometry.height);
+  geometry.content.style.transform='scale('+scale+')';
+  host.style.width=geometry.width*scale+'px';
+  host.style.height=geometry.height*scale+'px';
+}

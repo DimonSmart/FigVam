@@ -44,18 +44,21 @@ describe('independent panel lifetimes',()=>{
     const request=client(async path=>{
       paths.push(path);
       if(path.includes('/usages?'))return {items:[{nodeId:`node-${ctx.revision}`}],total:20};
-      if(path.includes('/components/chosen?'))return {component:{id:'chosen',name:'Chosen',description:'',parameters:[],slots:[],variants:[]}};
+      if(path.includes('/components/chosen?'))return {component:{id:'chosen',name:'Chosen',description:'',rootNodeId:'root',parameters:[],slots:[],variants:[]}};
       return {items:[{id:'chosen',name:'Chosen'}],total:1};
     });
     const components=createComponents({model,request,pageSize:10,getContext:()=>ctx});
     await components.load();
     publish.mock.lastCall?.[0]?.select('chosen');
-    await vi.waitFor(()=>expect(publish.mock.lastCall?.[0]?.state.usages).toEqual(['Узел node-1']));
+      await vi.waitFor(()=>expect(publish.mock.lastCall?.[0]?.state.component?.id).toBe('chosen'));
+      expect(publish.mock.lastCall?.[0]?.state.usages).toEqual([]);
+      publish.mock.lastCall?.[0]?.showUsages();
+    await vi.waitFor(()=>expect(publish.mock.lastCall?.[0]?.state.usages).toEqual([{nodeId:'node-1',variantId:null}]));
     publish.mock.lastCall?.[0]?.moveUsage(1);
     await vi.waitFor(()=>expect(paths.some(path=>path.includes('/usages?')&&path.includes('offset=10'))).toBe(true));
     ctx.revision=2;
     components.refresh();
-    await vi.waitFor(()=>expect(publish.mock.lastCall?.[0]?.state).toMatchObject({selection:'chosen',usageOffset:10,usages:['Узел node-2']}));
+    await vi.waitFor(()=>expect(publish.mock.lastCall?.[0]?.state).toMatchObject({selection:'chosen',usageOffset:10,usages:[{nodeId:'node-2',variantId:null}]}));
     expect(paths.some(path=>path.includes('/usages?')&&path.includes('revision=2')&&path.includes('offset=10'))).toBe(true);
   });
   it('discards component reads after revision, selection, or document changes',async()=>{
@@ -63,7 +66,7 @@ describe('independent panel lifetimes',()=>{
     let finish:((value:unknown)=>void)|undefined;
     const request=client(async path=>{
       if(path.includes('/usages?'))return new Promise(resolve=>{finish=resolve;});
-      if(path.includes('/components/chosen?'))return {component:{id:'chosen',name:'Chosen',description:'',parameters:[],slots:[],variants:[]}};
+      if(path.includes('/components/chosen?'))return {component:{id:'chosen',name:'Chosen',description:'',rootNodeId:'root',parameters:[],slots:[],variants:[]}};
       return {items:[{id:'chosen',name:'Chosen'}],total:1};
     });
     const components=createComponents({model,request,pageSize:10,getContext:()=>ctx});
@@ -71,11 +74,14 @@ describe('independent panel lifetimes',()=>{
       components.reset();
       await components.load();
       publish.mock.lastCall?.[0]?.select('chosen');
+      await vi.waitFor(()=>expect(publish.mock.lastCall?.[0]?.state.component?.id).toBe('chosen'));
+      expect(publish.mock.lastCall?.[0]?.state.usages).toEqual([]);
+      publish.mock.lastCall?.[0]?.showUsages();
       await vi.waitFor(()=>expect(finish).toBeTypeOf('function'));
       const resolve=finish; finish=undefined;
       change(); resolve?.({items:[{nodeId:'stale'}],total:1});
       await new Promise(resolve=>setTimeout(resolve,0));
-      expect(publish.mock.lastCall?.[0]?.state.usages).not.toContain('Узел stale');
+      expect(publish.mock.lastCall?.[0]?.state.usages).not.toContainEqual({nodeId:'stale',variantId:null});
     }
   });
   it('cancels only superseded panel reads, and aborts both on document reset',async()=>{

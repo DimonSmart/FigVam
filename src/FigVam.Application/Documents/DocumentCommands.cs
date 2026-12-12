@@ -37,7 +37,8 @@ public sealed record AddComponentVariantCommand(Guid DocumentId, Guid CommandId,
 public sealed record SetComponentInstanceVariantCommand(Guid DocumentId, Guid CommandId, Guid NodeId, Guid? VariantId);
 public sealed record DeleteComponentDefinitionCommand(Guid DocumentId, Guid CommandId, Guid DefinitionId, long ExpectedRevision, ComponentReplacement? Replacement = null);
 public sealed record DetachComponentInstanceCommand(Guid DocumentId, Guid CommandId, Guid NodeId, long ExpectedRevision);
-public sealed record InsertComponentInstanceCommand(Guid DocumentId, Guid CommandId, Guid NodeId, Guid DefinitionId, Guid ParentId, int Position);
+public sealed record InsertComponentInstanceCommand(Guid DocumentId, Guid CommandId, Guid NodeId, Guid DefinitionId, Guid ParentId, int Position,
+    long? ExpectedRevision = null, IReadOnlyDictionary<string, NodePropertyValue>? Placement = null);
 public sealed record SetComponentParameterOverrideCommand(Guid DocumentId, Guid CommandId, Guid NodeId, Guid ParameterId, ComponentValue Value);
 public sealed record RemoveComponentParameterOverrideCommand(Guid DocumentId, Guid CommandId, Guid NodeId, Guid ParameterId);
 public sealed record SetComponentVariantParameterChangeCommand(Guid DocumentId, Guid CommandId, Guid DefinitionId, Guid VariantId, Guid ParameterId, ComponentValue Value);
@@ -589,6 +590,8 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
         return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
+            if (command.ExpectedRevision is < 0) return new(Result("INVALID_REVISION"), null);
+            if (command.ExpectedRevision is long expected && expected != state.Revision) return new(Result("REVISION_CONFLICT", state.Revision), null);
             var document = state.Document;
             var definition = document.ComponentDefinitions.FirstOrDefault(d => d.Id == command.DefinitionId);
             if (definition is null) return new(Result("COMPONENT_NOT_FOUND"), null);
@@ -598,7 +601,22 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
             if (parent is not null && !ProfileFor(state.Document).CanContainChildren(parent.Kind)) return new(Result("CHILDREN_NOT_ALLOWED"), null);
             if (command.Position < 0 || command.Position > (screen?.ChildIds ?? parent!.ChildIds).Count) return new(Result("INVALID_POSITION"), null);
             var root = document.Nodes.Single(n => n.Id == definition.RootNodeId);
-            var anchor = new NodeStructure(command.NodeId, root.Kind, []);
+            if (command.Placement is { } placement && placement.Keys.Any(key => key is not ("x" or "y" or "positionMode" or "gridRow" or "gridColumn" or "gridRowSpan" or "gridColumnSpan")))
+                return new(Result("INVALID_COMPONENT", explanation: "Only component placement properties are accepted."), null);
+            if (command.Placement is not null)
+            {
+                var byId = document.Nodes.ToDictionary(n => n.Id);
+                var parents = document.Nodes.SelectMany(n => n.ChildIds.Select(child => (Child: child, Parent: n.Id)))
+                    .ToDictionary(pair => pair.Child, pair => pair.Parent);
+                for (var current = parent; current is not null; current = parents.TryGetValue(current.Id, out var ancestor) ? byId.GetValueOrDefault(ancestor) : null)
+                    if (current.Properties.GetValueOrDefault("editorLocked") is NodeBooleanValue { Value: true })
+                        return new(Result("INVALID_PARENT_TYPE", explanation: "The target is locked."), null);
+            }
+            var anchor = new NodeStructure(command.NodeId, root.Kind, [])
+            {
+                Properties = command.Placement?.ToImmutableSortedDictionary(StringComparer.Ordinal)
+                    ?? ImmutableSortedDictionary<string, NodePropertyValue>.Empty.WithComparers(StringComparer.Ordinal)
+            };
             var instance = new ComponentInstance(command.NodeId, definition.Id, null, new Dictionary<Guid, ComponentValue>(), new Dictionary<Guid, IReadOnlyList<Guid>>());
             var changed = DocumentStructureEditor.InsertComponentInstance(document, command.ParentId, command.Position, anchor, instance);
             var errors = DocumentStructureValidator.Validate(changed, profile);

@@ -1,4 +1,5 @@
 using FigVam.Application.Documents;
+using FigVam.Domain.Tokens;
 using FigVam.Server.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -17,6 +18,14 @@ public sealed class DocumentComponentController(IDocumentComponentQueries querie
         var result = await queries.ListAsync(documentId, revision, search, offset, limit, User.GetDocumentActor(), ct);
         return Result(result.Code, result.Response);
     }
+    [HttpGet("catalog"), EndpointSummary("Search lightweight component catalog entries at a document revision"), ProducesResponseType<ComponentCatalogResponse>(200)]
+    public async Task<IActionResult> Catalog(Guid documentId, [FromQuery] long? revision, [FromQuery] string? search, [FromQuery] string? kind,
+        int offset = 0, int limit = 50, CancellationToken ct = default)
+    {
+        if (!ValidQuery("revision", "search", "kind", "offset", "limit")) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+        var result = await queries.CatalogAsync(documentId, revision, search, kind, offset, limit, User.GetDocumentActor(), ct);
+        return Result(result.Code, result.Response);
+    }
     [HttpGet("{componentId}"), EndpointSummary("Read a component definition at a document revision"), ProducesResponseType<ComponentResponse>(200)]
     public async Task<IActionResult> Read(Guid documentId, Guid componentId, [FromQuery] long? revision, CancellationToken ct)
     {
@@ -29,6 +38,14 @@ public sealed class DocumentComponentController(IDocumentComponentQueries querie
     {
         if (!ValidQuery("revision", "offset", "limit")) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
         var result = await queries.UsagesAsync(documentId, componentId, revision, offset, limit, User.GetDocumentActor(), ct);
+        return Result(result.Code, result.Response);
+    }
+    [HttpGet("{componentId}/visual"), EndpointSummary("Resolve an isolated component visual"), ProducesResponseType<ComponentVisualResponse>(200)]
+    public async Task<IActionResult> Visual(Guid documentId, Guid componentId, [FromQuery] long? revision,
+        [FromQuery] Guid? variantId, [FromQuery] TokenTheme theme = TokenTheme.Light, CancellationToken ct = default)
+    {
+        if (!ValidQuery("revision", "variantId", "theme")) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+        var result = await queries.VisualAsync(documentId, componentId, revision, variantId, theme, User.GetDocumentActor(), ct);
         return Result(result.Code, result.Response);
     }
     private bool ValidQuery(params string[] names) => Request.Query.All(k => names.Contains(k.Key, StringComparer.OrdinalIgnoreCase) && k.Value.Count == 1);

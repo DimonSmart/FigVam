@@ -6,22 +6,29 @@ test('catalog searches, pages and reads detail and usages at the editor revision
   const id = randomUUID(), headers = { Authorization: `Bearer ${bearer}` };
   expect((await page.request.post('/api/v1/documents', { headers, data: { documentId: id, name: 'Catalog' } })).ok()).toBeTruthy();
   const componentId = randomUUID(), revisions = [];
-  const component = { id: componentId, name: 'Button', description: '<script>description</script>', parameters: [{ name: 'Label', type: 0, defaultValue: { valueType: 'text', value: 'OK' } }], slots: [{ name: 'Content', containerNodeId: 'container' }], variants: [{ name: 'Hover', kind: 1 }] };
+  const component = { id: componentId, name: 'Buttons / Primary', rootNodeId: randomUUID(), description: '<script>description</script>', parameters: [{ id: randomUUID(), name: 'Label', type: 0, defaultValue: { valueType: 'text', value: 'OK' } }], slots: [{ id: randomUUID(), name: 'Content', containerNodeId: 'container' }], variants: [{ id: randomUUID(), name: 'Hover', kind: 1 }] };
+  const items = [component, ...Array.from({ length: 19 }, (_, i) => ({ id: randomUUID(), name: 'Items / Item ' + i })), { id: randomUUID(), name: 'Second page' }];
   await page.route('**/api/v1/documents/*/components**', async route => {
     const url = new URL(route.request().url()); revisions.push(url.searchParams.get('revision'));
     const offset = Number(url.searchParams.get('offset') || 0);
+    if (url.pathname.endsWith('/visual')) return route.fulfill({ status: 400, json: { code: 'COMPONENT_VISUAL_UNAVAILABLE' } });
     if (url.pathname.endsWith('/usages')) return route.fulfill({ json: { items: Array.from({ length: offset ? 1 : 20 }, (_, i) => ({ nodeId: `node-${offset + i}` })), total: 21 } });
     if (url.pathname.endsWith(componentId)) return route.fulfill({ json: { component } });
     const search = url.searchParams.get('search');
-    return route.fulfill({ json: { items: search === 'missing' ? [] : offset ? [{ ...component, name: 'Second page' }] : [component], total: search === 'missing' ? 0 : 21 } });
+    return route.fulfill({ json: { items: search === 'missing' ? [] : items.slice(offset, offset + Number(url.searchParams.get('limit') || 20)), total: search === 'missing' ? 0 : 21 } });
   });
   await page.goto(`/documents/${id}`); await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer); await page.getByRole('button', { name: 'Продолжить', exact: true }).click(); await show(page, 'components');
-  await page.getByRole('button', { name: 'Button', exact: true }).click();
+  await page.getByRole('button', { name: 'Buttons / Primary', exact: true }).click();
   await expect(page.locator('#component-description')).toHaveText('<script>description</script>');
-  await expect(page.locator('#component-parameters')).toContainText('Label · Text'); await expect(page.locator('#component-slots')).toContainText('Content'); await expect(page.locator('#component-variants')).toContainText('Hover');
-  await expect(page.locator('#component-usages')).toContainText('node-0'); await page.getByRole('button', { name: 'Следующие использования' }).click(); await expect(page.locator('#component-usages')).toContainText('node-20');
-  await page.getByRole('button', { name: 'Следующие компоненты' }).click(); await expect(page.locator('#components-list')).toContainText('Second page');
-  await page.getByLabel('Поиск компонентов').fill('missing'); await page.getByRole('button', { name: 'Найти компоненты' }).click(); await expect(page.locator('#components-status')).toHaveText('Компоненты не найдены.');
+  await expect(page.locator('#component-parameters')).toContainText('Label'); await expect(page.locator('#component-slots')).toContainText('Content'); await expect(page.locator('#component-variants')).toContainText('Hover');
+  await page.getByRole('button', { name: 'Найти использования', exact: true }).click();
+  await expect(page.locator('#component-usages')).toContainText('Экземпляр 1'); await page.getByRole('button', { name: 'Следующие использования' }).click(); await expect(page.locator('#component-usages')).toContainText('Экземпляр 21');
+  await expect(page.locator('#components-list')).toContainText('Second page');
+  await page.getByRole('button', { name: 'Сетка компонентов' }).click();
+  await expect(page.locator('.component-items-grid').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Список компонентов' }).click();
+  await expect(page.locator('.component-items-list').first()).toBeVisible();
+  await page.getByLabel('Поиск компонентов').fill('missing'); await expect(page.locator('#components-status')).toHaveText('Компоненты не найдены.');
   expect(revisions.length).toBeGreaterThan(3); expect(new Set(revisions).size).toBe(1); expect(revisions[0]).not.toBeNull();
 });
 
@@ -42,18 +49,21 @@ test('catalog cancels a superseded search and preserves the current result', asy
   const slow = new Promise(resolve => { releaseSlow = resolve; });
   const started = new Promise(resolve => { slowStarted = resolve; });
   await page.route('**/api/v1/documents/*/components**', async route => {
-    const search = new URL(route.request().url()).searchParams.get('search');
+    const url = new URL(route.request().url());
+    if (!url.pathname.endsWith('/catalog')) return route.fulfill({ status: 400, json: { code: 'COMPONENT_VISUAL_UNAVAILABLE' } });
+    const search = url.searchParams.get('search');
     if (search === 'slow') { slowStarted(); await slow; }
     const name = search === 'slow' ? 'Old result' : search === 'fast' ? 'Current result' : 'Initial result';
     try { await route.fulfill({ json: { items: [{ id: randomUUID(), name }], total: 1 } }); } catch (error) { if (search !== 'slow') throw error; }
   });
   await page.goto(`/documents/${id}`); await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer); await page.getByRole('button', { name: 'Продолжить', exact: true }).click(); await show(page, 'components');
   await expect(page.locator('#components-list')).toContainText('Initial result');
-  await page.getByLabel('Поиск компонентов').fill('slow'); await page.getByRole('button', { name: 'Найти компоненты' }).click(); await started;
+  await page.getByLabel('Поиск компонентов').fill('slow'); await started;
   const cancelled = page.waitForEvent('requestfailed', { predicate: req => new URL(req.url()).searchParams.get('search') === 'slow' });
-  await page.getByLabel('Поиск компонентов').fill('fast'); await page.getByRole('button', { name: 'Найти компоненты' }).click();
+  await page.getByLabel('Поиск компонентов').fill('fast');
   await expect(page.locator('#components-list')).toContainText('Current result');
   expect((await cancelled).failure()?.errorText).toMatch(/abort|cancel/i);
   releaseSlow();
-  await expect(page.locator('#components-list')).toHaveText('Current result');
+  await expect(page.getByRole('button', { name: 'Current result', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Old result', exact: true })).toHaveCount(0);
 });

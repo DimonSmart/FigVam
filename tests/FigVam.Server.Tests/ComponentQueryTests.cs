@@ -1,4 +1,6 @@
 using System.Net.Http.Json;
+using System.Collections.Immutable;
+using FigVam.Domain.Tokens;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -58,6 +60,63 @@ public sealed class ComponentQueryTests
         Assert.Equal("FORBIDDEN", (await service.UsagesAsync(doc, a, null, 0, 1, new("stranger"))).Code);
         Assert.Equal(calls, reader.Calls);
     }
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(100)]
+    [InlineData(500)]
+    public async Task CatalogEnumeratesLargeLibrariesWithoutDuplicates(int count)
+    {
+        var doc = Guid.NewGuid(); var page = Guid.NewGuid(); var screen = Guid.NewGuid();
+        var nodes = Enumerable.Range(0, count).Select(i => new NodeStructure(Guid.NewGuid(), "Frame", []) { Name = $"Component {i:D4}" }).ToArray();
+        var defs = nodes.Select(n => new ComponentDefinition(Guid.NewGuid(), "Library / " + n.Name, "Demo", n.Id, [], [], [])).ToArray();
+        var document = new DocumentStructure(doc, [new PageStructure(page, [screen])], [new ScreenStructure(screen, nodes.Select(n=>n.Id).ToArray(), new(1000, 1000))], nodes) { ComponentDefinitions = defs };
+        var service = new DocumentComponentQueries(new Access(), new Reader(document, document));
+        var ids = new HashSet<Guid>();
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        for (var offset = 0; offset < count; offset += 20)
+        {
+            var result = (await service.CatalogAsync(doc, 2, null, "ordinary", offset, 20, new("reader"))).Response!;
+            Assert.Equal(count, result.Total);
+            Assert.Equal(2, result.Revision);
+            foreach (var item in result.Items) { Assert.True(ids.Add(item.Id)); Assert.NotEmpty(item.VisualKey); }
+        }
+        Assert.Equal(count, ids.Count);
+        Console.WriteLine($"COMPONENT_LIBRARY_BENCHMARK count={count} catalogMs={timer.ElapsedMilliseconds}");
+        var last = (await service.CatalogAsync(doc, 2, $"Component {count-1:D4}", "all", 0, 20, new("reader"))).Response!;
+        Assert.Single(last.Items);
+    }
+
+    [Fact]
+    public async Task VisualUsesInheritedParametersAndDoesNotMutateSource()
+    {
+        var doc = Guid.NewGuid(); var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid();
+        var component = Guid.NewGuid(); var parameter = Guid.NewGuid(); var parent = Guid.NewGuid(); var child = Guid.NewGuid();
+        var node = new NodeStructure(root, "Text", []) { Name = "Label", Properties = ImmutableSortedDictionary<string, NodePropertyValue>.Empty
+            .Add("text", new NodeStringValue("Default")).Add("width", new NodeNumberValue(120)).Add("height", new NodeNumberValue(32)) };
+        var def = new ComponentDefinition(component, "Labels / Sample", "Demo", root,
+            [new(parameter, "Label", ComponentParameterType.Text, new ComponentText("Default"))], [],
+            [new(parent, "Parent", ComponentVariantKind.Custom, null, new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentText("Inherited") }),
+             new(child, "Child", ComponentVariantKind.Custom, parent, new Dictionary<Guid, ComponentValue>())])
+            { Bindings = [new(parameter, root, "text")] };
+        var document = new DocumentStructure(doc, [new PageStructure(page, [screen])], [new ScreenStructure(screen, [root], new(800, 600))], [node]) { ComponentDefinitions = [def] };
+        var reader = new Reader(document, document);
+        var service = new DocumentComponentQueries(new Access(), reader, new VisualNodeProfile());
+        var before = JsonSerializer.Serialize(document);
+        foreach (var theme in new[] { TokenTheme.Light, TokenTheme.Dark })
+        {
+            var result = await service.VisualAsync(doc, component, 2, child, theme, new("reader"));
+            Assert.Equal("OK", result.Code);
+            Assert.Equal(new ComponentText("Inherited"), result.Response!.Parameters[parameter].Value);
+            Assert.Equal(parent, result.Response.Parameters[parameter].VariantId);
+            Assert.Equal(2, result.Response.Layout.Revision);
+        }
+        Assert.Equal(before, JsonSerializer.Serialize(document));
+        var calls = reader.Calls;
+        Assert.Equal("FORBIDDEN", (await service.VisualAsync(doc, component, 2, null, TokenTheme.Light, new("stranger"))).Code);
+        Assert.Equal(calls, reader.Calls);
+    }
+
     [Fact]
     public async Task HttpPublishesContractsAndEnforcesIsolation()
     {

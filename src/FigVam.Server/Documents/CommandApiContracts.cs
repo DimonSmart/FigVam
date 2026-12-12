@@ -179,6 +179,8 @@ public sealed class InsertComponentInstanceRequest
     public required Guid DefinitionId { get; init; }
     public required Guid ParentId { get; init; }
     [Range(0, int.MaxValue)] public required int Position { get; init; }
+    [Range(0, long.MaxValue)] public long? ExpectedRevision { get; init; }
+    public IReadOnlyDictionary<string, NodePropertyValue>? Placement { get; init; }
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

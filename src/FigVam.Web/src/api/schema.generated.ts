@@ -10162,6 +10162,201 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/components/{componentId}/visual": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolve an isolated component visual */
+        get: {
+            parameters: {
+                query?: {
+                    revision?: number | string;
+                    theme?: components["schemas"]["TokenTheme"];
+                    variantId?: string;
+                };
+                header?: never;
+                path: {
+                    componentId: string;
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ComponentVisualResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/components/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search lightweight component catalog entries at a document revision */
+        get: {
+            parameters: {
+                query?: {
+                    kind?: string;
+                    limit?: number | string;
+                    offset?: number | string;
+                    revision?: number | string;
+                    search?: string;
+                };
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ComponentCatalogResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/container.figvam": {
         parameters: {
             query?: never;
@@ -14794,6 +14989,26 @@ export interface components {
             source?: string;
             type: string;
         };
+        ComponentCatalogItem: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            templateKind: null | string;
+            visualKey: string;
+        };
+        ComponentCatalogResponse: {
+            /** Format: uuid */
+            documentId: string;
+            items: components["schemas"]["ComponentCatalogItem"][];
+            /** Format: int32 */
+            limit: number | string;
+            /** Format: int32 */
+            offset: number | string;
+            /** Format: int64 */
+            revision: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
         ComponentDefinition: {
             bindings?: components["schemas"]["ComponentParameterBinding"][];
             controlTemplate?: null | components["schemas"]["ControlTemplateMetadata"];
@@ -14947,6 +15162,15 @@ export interface components {
             };
         };
         ComponentVariantKind: number;
+        ComponentVisualResponse: {
+            layout: components["schemas"]["ScreenLayoutResponse"];
+            parameters: {
+                [key: string]: components["schemas"]["EffectiveComponentParameter"];
+            };
+            slotNames: {
+                [key: string]: string;
+            };
+        };
         ControlContentSlotDefinition: {
             /** Format: int32 */
             maximumCount: number | string;
@@ -15885,6 +16109,12 @@ export interface components {
             /** Format: uuid */
             screenId: string;
         };
+        EffectiveComponentParameter: {
+            source: string;
+            value: components["schemas"]["ComponentValue"];
+            /** Format: uuid */
+            variantId?: null | string;
+        };
         EntityChangeOfComponentDefinition: {
             after: null | components["schemas"]["ComponentDefinition"];
             /** Format: int32 */
@@ -16090,10 +16320,15 @@ export interface components {
             commandId: string;
             /** Format: uuid */
             definitionId: string;
+            /** Format: int64 */
+            expectedRevision?: null | number | string;
             /** Format: uuid */
             nodeId: string;
             /** Format: uuid */
             parentId: string;
+            placement?: null | {
+                [key: string]: components["schemas"]["NodePropertyValue"];
+            };
             /** Format: int32 */
             position: number | string;
         };
