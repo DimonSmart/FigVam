@@ -160,7 +160,8 @@ public sealed class McpWaveOneStorefrontTests
             Op("repeater", "set_repeater", new { nodeId = list, repeater = new
             {
                 datasetId = Ref("products.datasetId"), items = BindingPath("products", "Array"), templateNodeId = template, emptyViewNodeId = empty,
-                bindings = new[] { new { nodeId = template, property = "text", binding = BindingPath("title", "String") } }
+                bindings = new[] { new { nodeId = template, property = "text", binding = BindingPath("title", "String") } },
+                itemKey = "title", view = new { sort = new[] { new { binding = BindingPath("title", "String"), descending = false } }, selection = "Multiple" }
             }}));
         var datasetId = datasetBatch.GetProperty("results")[0].GetProperty("datasetId").GetGuid();
         Assert.Equal(1, (await Call("list_datasets")).GetProperty("total").GetInt32());
@@ -175,6 +176,46 @@ public sealed class McpWaveOneStorefrontTests
         await Call("replace_dataset_fixture_from_csv", new { datasetId = csvId, expectedRevision = await Revision(), csv = "title,price\nMonitor,299" });
         await Call("get_dataset_fixture", new { datasetId = csvId });
         await Call("delete_dataset", new { datasetId = csvId, expectedRevision = await Revision() });
+
+        // A component validation error discovered while validating a repeater must keep its actual field.
+        var invalidRoot = await Node(library, "Frame", new { width = 60, height = 40 });
+        var invalidComponent = Guid.NewGuid();
+        await Batch(Op("component", "create_component", new { componentId = invalidComponent, rootNodeId = invalidRoot, name = "Invalid label test", description = "" }));
+        var beforeInvalid = await Revision();
+        var invalidRoles = await Call("execute_batch", new { expectedRevision = beforeInvalid, operations = new[]
+        {
+            Op("badRoles", "set_control_template_roles", new { componentId = invalidComponent, controlTemplateRoles = new
+                { controlKind = "NumericInput", roles = new Dictionary<Guid, string>(), omitEmptyLabel = true } })
+        } }, rejected: true);
+        Assert.Equal("INVALID_EMPTY_LABEL", invalidRoles.GetProperty("code").GetString());
+        Assert.Equal("omitEmptyLabel", invalidRoles.GetProperty("property").GetString());
+        Assert.Equal("arguments.controlTemplateRoles.omitEmptyLabel", invalidRoles.GetProperty("propertyPath").GetString());
+        Assert.Equal("badRoles", invalidRoles.GetProperty("failedOperation").GetString());
+        Assert.True(invalidRoles.GetProperty("rolledBack").GetBoolean());
+        Assert.Equal(beforeInvalid, await Revision());
+
+        var collectionPreview = await Call("simulate_preview", new { screenId, datasetId, events = Array.Empty<object>() });
+        var collectionSessionId = collectionPreview.GetProperty("sessionId").GetGuid();
+        var collectionVersion = collectionPreview.GetProperty("sessionVersion").GetInt64();
+        var view = (await Call("discover_preview_collections", new { sessionId = collectionSessionId, sessionVersion = collectionVersion, repeaterId = list }))
+            .GetProperty("inspection").GetProperty("view");
+        Assert.Equal("Multiple", view.GetProperty("selection").GetString());
+        var changedView = JsonNode.Parse(view.GetRawText())!.AsObject();
+        changedView["sort"]![0]!["descending"] = true;
+        changedView["pageSize"] = 2;
+        changedView["pageIndex"] = 1;
+        var updatedView = await Call("simulate_preview", new { screenId, sessionId = collectionSessionId,
+            sessionVersion = collectionVersion, operationId = Guid.NewGuid(),
+            events = new[] { new { nodeId = list, @event = "SetCollectionView", value = changedView.ToJsonString() } } });
+        Assert.Equal("Completed", updatedView.GetProperty("simulationStatus").GetString());
+        var roundTrip = (await Call("discover_preview_collections", new { sessionId = collectionSessionId,
+            sessionVersion = updatedView.GetProperty("sessionVersion").GetInt64(), repeaterId = list }))
+            .GetProperty("inspection").GetProperty("view");
+        Assert.Equal("Multiple", roundTrip.GetProperty("selection").GetString());
+        Assert.True(roundTrip.GetProperty("sort")[0].GetProperty("descending").GetBoolean());
+        Assert.Equal(1, roundTrip.GetProperty("pageIndex").GetInt32());
+        Assert.Equal(2, roundTrip.GetProperty("pageSize").GetInt32());
+        Assert.Equal(beforeInvalid, await Revision());
 
         var screenVariant = Guid.NewGuid();
         await Call("create_screen_variant", new { screenId, variantId = screenVariant, name = "Filtered" });

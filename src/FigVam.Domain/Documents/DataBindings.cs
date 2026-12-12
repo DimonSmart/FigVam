@@ -13,7 +13,15 @@ public enum DataOperation { Value, Count, IsEmpty, IsPresent, IsNull }
 public enum DataExpectedType { Any, String, Number, Boolean, Object, Array }
 public sealed record DataBinding(IReadOnlyList<DataPathSegment> Path, DataOperation Operation = DataOperation.Value,
     DataExpectedType ExpectedType = DataExpectedType.Any);
-public sealed record DataDiagnostic(string Code, string Message);
+public sealed record DataDiagnostic(string Code, string Message)
+{
+    internal FigVam.Domain.Components.ComponentDiagnostic? ComponentError { get; init; }
+
+    public StructureError ToStructureError(Guid ownerId, Guid? referenceId, string property) =>
+        ComponentError is { } error
+            ? new(error.Code, error.ObjectId, error.ReferenceId, error.Message, error.Property)
+            : new(Code, ownerId, referenceId, Message, property);
+}
 public sealed record DataResult(JsonElement? Value, DataDiagnostic? Diagnostic)
 {
     public bool Success => Diagnostic is null;

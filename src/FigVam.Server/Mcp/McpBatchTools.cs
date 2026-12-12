@@ -304,7 +304,10 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         Register<EditControlTemplateRolesCommand, SetControlTemplateRolesArguments>("set_control_template_roles", "ControlTemplate", "Set Control Template Roles. Uses the existing application command.", false, StandaloneRevision.None, ["componentId"], ["get_node_schema"], static async (context, args, ct) =>
         {
             var step = await context.Scope.Handler.ExecuteAsync(new EditControlTemplateRolesCommand(context.DocumentId, Guid.NewGuid(), args.ComponentId, args.ControlTemplateRoles), context.Actor, ct);
-            return Outcome(step, "Invalid control template configuration.", new Dictionary<string, Guid> { ["componentId"] = args.ComponentId });
+            var outcome = Outcome(step, "Invalid control template configuration.", new Dictionary<string, Guid> { ["componentId"] = args.ComponentId });
+            return outcome.Property is "omitEmptyLabel" or "geometryBindings" or "textBindings"
+                ? outcome with { PropertyPath = "arguments.controlTemplateRoles." + outcome.Property }
+                : outcome;
         });
         Register<EditTabControlCommand, SetTabControlArguments>("set_tab_control", "ControlTemplate", "Set Tab Control. Uses the existing application command.", false, StandaloneRevision.None, ["nodeId"], ["get_node_schema"], static async (context, args, ct) =>
         {

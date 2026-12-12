@@ -20,7 +20,13 @@ public static class NormalizedGeometry
     {
         if (definition.ControlTemplate is not { } metadata) return [];
         var errors = new List<ComponentDiagnostic>();
-        void Error(string code, Guid? target, string message) => errors.Add(new(code, definition.Id, target, message));
+        void Error(string code, Guid? target, string message) => errors.Add(new(code, definition.Id, target, message,
+            code switch
+            {
+                "INVALID_EMPTY_LABEL" => "omitEmptyLabel",
+                "INVALID_RANGE_TEXT_BINDING" => "textBindings",
+                _ => "geometryBindings"
+            }));
         var members = ComponentValidator.Descendants(nodes, definition.RootNodeId);
         if (metadata.OmitEmptyLabel)
         {
