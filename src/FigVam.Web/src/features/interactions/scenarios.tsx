@@ -133,7 +133,7 @@ export function createScenarios({
   const opPending = () => ['pending', 'uncertain','sync'].includes(currentOperation()?.state??'');
   const sameScreen = (c:EditorContext) => c.doc === workspace.documentId && c.screen === workspace.selectedScreen && c.token === workspace.token &&
     c.epoch === workspace.navigationEpoch && workspace.isEditorVisible();
-  const name = (kind:keyof Catalog,id:string|null|undefined)=>interactionObjectName(catalog,kind,id??'');
+  const name = (kind:Exclude<keyof Catalog,'readDatasetFixture'>,id:string|null|undefined)=>interactionObjectName(catalog,kind,id??'');
   function sourceName(id:string) {
     const node = catalog?.nodes.find(n => n.id === id) ?? findLayer(id);
     if (!node) return 'Элемент недоступен';
