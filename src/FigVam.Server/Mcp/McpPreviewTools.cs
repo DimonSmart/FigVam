@@ -216,9 +216,9 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                     diagnostics = executionDiagnostics, inspectionStatus = "NotRequested", inspectionDiagnostics,
                     render = new { status = !includeImage ? "NotRequested" : image is null ? "Skipped" : image.Png is null ? "Failed" : "Completed", code = image?.Code }
                 });
-                if (image?.Png is { } png && result.IsError != true)
+                if (image?.Png is { } compactPng && result.IsError != true)
                     return new CallToolResult { StructuredContent = result.StructuredContent,
-                        Content = [ImageContentBlock.FromBytes(png, "image/png"), .. result.Content] };
+                        Content = [ImageContentBlock.FromBytes(compactPng, "image/png"), .. result.Content] };
                 if (result.IsError == true && changes is not null)
                     return CompactResult("RESULT_TOO_LARGE", "The change list exceeds the response limit; inspect the committed session.");
                 return result;
