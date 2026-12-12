@@ -11,7 +11,7 @@ test('Runtime collection editing uses shared session datasets and stable keys',a
   const apply=async(screen,events=[],previous=null,extra={})=>{
     const args={screenId:g.screens[screen],revision:g.revision,events,
       ...(previous?{sessionId:previous.sessionId,sessionVersion:previous.sessionVersion,operationId:randomUUID()}:{}),...extra};
-    const result=await call('simulate_preview',args);
+    const result=await call('simulate_preview',{...args,responseMode:'Full'});
     expect(result.simulationStatus,JSON.stringify(result.diagnostics)).toBe('Completed');
     return result;
   };
@@ -44,10 +44,10 @@ test('Runtime collection editing uses shared session datasets and stable keys',a
   expect(layout.renderNodes.some(n=>n.id===bobId&&n.properties.text.value==='Aaron Martin')).toBe(true);
   // Add, retry identical operation, select across all pages, delete, reset.
   const args={screenId:g.screens.grid,revision:g.revision,sessionId:grid.sessionId,sessionVersion:grid.sessionVersion,operationId:randomUUID(),events:[click(c.grid.add)],collectionRepeaterId:gridOwner};
-  grid=await call('simulate_preview',args);
+  grid=await call('simulate_preview',{...args,responseMode:'Full'});
   expect(grid.simulationStatus).toBe('Completed');
   expect(grid.collection.sourceCount).toBe(5);
-  const replay=await call('simulate_preview',args);
+  const replay=await call('simulate_preview',{...args,responseMode:'Full'});
   expect(replay.sessionVersion).toBe(grid.sessionVersion);
   expect(replay.collection.sourceCount).toBe(5);
   grid=await apply('grid',[{nodeId:gridOwner,event:'SelectAllCollectionItems'}],grid,{collectionRepeaterId:gridOwner});
@@ -143,10 +143,10 @@ test('Runtime collection editing benchmark at 100 and 1000 records',async({serve
     ];
     const saved=await call('execute_batch',{expectedRevision:revision,operations:commands.map(([command,args],i)=>({id:'s'+i,command,arguments:args}))});
     const r=saved.revision;
-    let state=await call('simulate_preview',{screenId,revision:r,events:[],collectionRepeaterId:owner});
+    let state=await call('simulate_preview',{responseMode:'Full',screenId,revision:r,events:[],collectionRepeaterId:owner});
     expect(state.simulationStatus).toBe('Completed');
     const apply=async(events)=>{
-      state=await call('simulate_preview',{screenId,revision:r,sessionId:state.sessionId,sessionVersion:state.sessionVersion,operationId:randomUUID(),events,collectionRepeaterId:owner,collectionLimit:1});
+      state=await call('simulate_preview',{responseMode:'Full',screenId,revision:r,sessionId:state.sessionId,sessionVersion:state.sessionVersion,operationId:randomUUID(),events,collectionRepeaterId:owner,collectionLimit:1});
       expect(state.simulationStatus).toBe('Completed');
       expect(state.collection.sourceCount).toBe(count);
     };
