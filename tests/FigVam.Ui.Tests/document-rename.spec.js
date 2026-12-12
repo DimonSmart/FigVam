@@ -73,7 +73,7 @@ test('ignores an in-flight response after logout', async ({ page }) => {
 });
 
 
-test('rename requires explicit submission and Escape discards a draft', async ({page}) => {
+test('blur commits a changed document name and Escape discards a draft', async ({page}) => {
   await openDocument(page);
   const name=page.getByLabel('Имя документа',{exact:true});
   await name.fill('Discarded'); await name.press('Escape');
@@ -81,11 +81,9 @@ test('rename requires explicit submission and Escape discards a draft', async ({
   await show(page,'rename');
   await expect(name).toHaveValue('Original');
   await expect(page.getByRole('heading',{level:1})).toHaveText('Original');
-  await name.fill('Explicit rename'); await name.press('Tab');
-  await expect(page.getByRole('heading',{level:1})).toHaveText('Original');
-  await page.getByRole('button',{name:'Переименовать',exact:true}).click();
-  await expect(page.getByRole('heading',{level:1})).toHaveText('Explicit rename');
-  await expect(name).toHaveValue('Explicit rename');
+  await name.fill('Blur rename'); await name.press('Tab');
+  await expect(page.getByRole('heading',{level:1})).toHaveText('Blur rename');
+  await expect(name).toHaveValue('Blur rename');
 });
 
 test('an uncertain document rename is retried only explicitly with the original payload',async ({page})=>{

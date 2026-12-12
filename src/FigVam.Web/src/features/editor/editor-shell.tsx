@@ -16,6 +16,7 @@ import type { PreviewChrome } from '../../app/preview-chrome';
 import type { Theme } from '../../core/tokens/token-model';
 import { TextInput, NumberInput } from '../../ui/Inputs';
 import { Menu } from '@base-ui/react/menu';
+import { inlineRenameEvents } from '../../ui/inline-rename';
 import { History, Settings, Pencil, Download, LogOut, X, ChevronDown, UserRound } from 'lucide-react';
 
 interface ShellActions {
@@ -103,8 +104,9 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   function menuClick(id:MenuId){return (event:React.MouseEvent)=>{event.preventDefault();shell.menu.toggle(id);};}
   const preview=useSyncExternalStore(shell.previewChrome.subscribe,shell.previewChrome.getSnapshot);
   const documentPanel=useSyncExternalStore(shell.documentPanel.subscribe,shell.documentPanel.getSnapshot);
-  function openDocumentPanel(panel:'rename'|'history'){if(documentPanel==='rename'&&panel!=='rename'&&!state.renameBusy&&!state.renameRetry)shell.document.patch({renameName:state.title,renameError:''});shell.menu.publish(null);shell.documentPanel.publish(panel);}
-  function closeDocumentPanel(){if(documentPanel==='rename'&&!state.renameBusy&&!state.renameRetry)shell.document.patch({renameName:state.title,renameError:''});shell.documentPanel.publish(null);requestAnimationFrame(()=>document.getElementById(documentPanel==='history'?'open-version-history':'file-menu-trigger')?.focus());}
+  function openDocumentPanel(panel:'rename'|'history'){shell.menu.publish(null);shell.documentPanel.publish(panel);}
+  function closeDocumentPanel(){shell.documentPanel.publish(null);requestAnimationFrame(()=>document.getElementById(documentPanel==='history'?'open-version-history':'file-menu-trigger')?.focus());}
+  function cancelRename(){const current=shell.document.getSnapshot();if(!current.renameBusy&&!current.renameRetry)shell.document.patch({renameName:current.title,renameError:''});closeDocumentPanel();}
   useEffect(()=>{const id=documentPanel==='rename'?'rename-document-name':documentPanel==='history'?'close-version-history':null;if(!id)return;const frame=requestAnimationFrame(()=>document.getElementById(id)?.focus());return()=>cancelAnimationFrame(frame);},[documentPanel]);
   useEffect(()=>{if(documentPanel==='rename'&&!canEditDocument(state.role))shell.documentPanel.publish(null);},[documentPanel,state.role,shell]);
   const canEdit=canEditDocument(state.role);
@@ -249,9 +251,9 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
         <div className="operation-panel-header"><h2 id="rename-dialog-title">Переименовать документ</h2><IconButton icon={X} label="Закрыть переименование" onClick={closeDocumentPanel}/></div>
         <form id="document-rename" onSubmit={event=>{event.preventDefault();shell.renameDocument(state.renameRetry);}}>
           <label htmlFor="rename-document-name">Имя документа</label>
-          <TextInput id="rename-document-name" value={state.renameName} onChange={event=>shell.document.patch({renameName:event.currentTarget.value,renameError:''})} readOnly={state.renameBusy||state.renameRetry} required maxLength={256} autoComplete="off"/>
+          <TextInput id="rename-document-name" value={state.renameName} onChange={event=>shell.document.patch({renameName:event.currentTarget.value,renameError:''})} readOnly={state.renameBusy||state.renameRetry} required maxLength={256} autoComplete="off" {...inlineRenameEvents(()=>{if(!shell.document.getSnapshot().renameRetry)shell.renameDocument();},cancelRename)}/>
           <p id="document-rename-error" role="alert">{state.renameError}</p>
-          <div className="operation-panel-actions"><Button type="button" onClick={closeDocumentPanel}>Закрыть</Button><Button type="submit" disabled={state.renameBusy}>{state.renameRetry?'Повторить переименование':'Переименовать'}</Button></div>
+          <Button type="submit" hidden={!state.renameRetry} disabled={state.renameBusy}>Повторить переименование</Button>
         </form>
       </section>
       <aside id="version-history-panel" className="document-operation-panel version-history-panel" aria-label="История версий" hidden={documentPanel!=='history'}>

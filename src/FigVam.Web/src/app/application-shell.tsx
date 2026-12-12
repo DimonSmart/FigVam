@@ -73,7 +73,8 @@ function CollectionInspector({shell,preview}:{shell:EditorShellController;previe
 const StableEditorShell = memo(EditorShell);
 const RenameFeedback = memo(function RenameFeedback({shell}:{shell:EditorShellController}){
   const state=useSyncExternalStore(shell.document.subscribe,shell.document.getSnapshot);
-  return <p id="document-rename-status" role="status">{state.renameStatus}</p>;
+  const panel=useSyncExternalStore(shell.documentPanel.subscribe,shell.documentPanel.getSnapshot);
+  return <><p id="document-rename-status" role="status">{state.renameStatus}</p>{panel!=='rename'&&state.renameError&&<><p role="alert">{state.renameError}</p><Button onClick={()=>shell.documentPanel.publish('rename')}>Открыть переименование</Button></>}</>;
 });
 export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellController;views:ApplicationViews;model:ApplicationShellModel;actions:ApplicationShellActions}){
   const state=useSyncExternalStore(model.subscribe,model.getSnapshot);
