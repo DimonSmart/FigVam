@@ -75,7 +75,7 @@ public sealed class McpPreviewResultConsistencyTests
         var dataset = (await Call("create_dataset", new { name = "Rows",
             fixtureJson = """{"rows":[{"id":"a","title":"Alpha","group":"A","active":false},{"id":"b","title":"Beta","group":"B","active":true}]}""" }))
             .GetProperty("datasetId").GetGuid();
-        await Call("set_repeater", new { nodeId = repeater, repeater = new
+        await Call("set_repeater", new { nodeId = repeater, expectedRevision = await Revision(), repeater = new
         {
             datasetId = dataset, items = Binding("rows", "Array"), templateNodeId = template, emptyViewNodeId = empty,
             groupHeaderTemplateNodeId = header,
@@ -83,9 +83,9 @@ public sealed class McpPreviewResultConsistencyTests
             itemKey = "id", view = new { groupBy = Binding("group", "String"), pageSize = 1 }
         } });
         var variableId = Guid.NewGuid();
-        await Call("create_variable", new { variable = new { id = variableId, name = "show", type = "Boolean",
+        await Call("create_variable", new { expectedRevision = await Revision(), variable = new { id = variableId, name = "show", type = "Boolean",
             initialValue = new { type = "Boolean", boolean = true } } });
-        await Call("set_property_binding", new { nodeId = hidden, property = "visible", expression = new { type = "variable", variableId } });
+        await Call("set_property_binding", new { expectedRevision = await Revision(), nodeId = hidden, property = "visible", expression = new { type = "variable", variableId } });
         await Scenario(main, navigate, new { type = "navigate", screenId = target });
         await Scenario(main, open, new { type = "openOverlay", screenId = overlay, configuration = new { modal = false, dismissOnEscape = true } });
         await Scenario(main, reset, new { type = "resetPreview" });
