@@ -17,7 +17,7 @@ import type { CanvasModel, CanvasNode, CanvasKind, NodeProperties, PropertyDefin
 import type { NodePropertyValue, ResolvableValue, Theme } from '../../core/tokens/token-model';
 import type { RawValue, PropertyModel, ControlDefinition } from '../../ui/property-control-contract';
 
-interface Context {documentId:string|null;documentRole:string|null;revision:number|null;screen:string|null;variantId:string|null;selection?:{id:string;name?:string|null;kind:string}|null;selectedIds?:readonly string[];selectionIntent:number;navigationEpoch:number;token:string|null;theme:Theme}
+interface Context {authoringRoot?:string|null;documentId:string|null;documentRole:string|null;revision:number|null;screen:string|null;variantId:string|null;selection?:{id:string;name?:string|null;kind:string}|null;selectedIds?:readonly string[];selectionIntent:number;navigationEpoch:number;token:string|null;theme:Theme}
 interface Target extends Context {documentId:string;screen:string;revision:number;nodeId:string}
 interface Model extends PropertyModel {nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind & {kind:string}>;overridden?:ReadonlyMap<string,ReadonlySet<string>>}
 interface CommandSelection {intent:number;nodeIds:readonly string[]}
@@ -437,7 +437,7 @@ export function createVisualNodeEditor({
     return fields;
   }
 
-  function currentParent(){return node&&palette?.parent===node.id?node.id:context.screen??'';}
+  function currentParent(){return node&&palette?.parent===node.id?node.id:context.authoringRoot??context.screen??'';}
   function eligibleParent() {
     const id = currentParent();
     if(id===context.screen)return true;
@@ -489,8 +489,8 @@ export function createVisualNodeEditor({
     const paletteStatus = !validParent && model?.kinds.size ?
       'Выбранный слой не допускает дочерние элементы. Укажите экран или выберите контейнер.' :
       model && !model.kinds.size ? 'Профиль документа не содержит визуальных видов.' : geometryHint;
-    const kinds=[...model?.kinds.keys()??[]],parents=context.screen?[{value:context.screen,text:'Выбранный экран'}]:[];
-    if(node&&context.selection)parents.push({value:node.id,text:`Выбранный слой · ${context.selection.name?.trim()||context.selection.kind}`});
+    const kinds=[...model?.kinds.keys()??[]],parents=context.screen?[{value:context.authoringRoot??context.screen,text:context.authoringRoot?'Корень компонента':'Выбранный экран'}]:[];
+    if(node&&context.selection&&node.id!==context.authoringRoot)parents.push({value:node.id,text:`Выбранный слой · ${context.selection.name?.trim()||context.selection.kind}`});
     const hidden=!scopeKey(context)||!editable,formHidden=!model?.kinds.size;
     models.palette.publish({hidden,formHidden,blocked,addDisabled,kind:palette?.kind??'',kinds,parent:currentParent(),parents,optionalHidden,optionalOpen,
       Required:models.required.Component,Optional:models.optional.Component,changeKind,changeParent,toggleOptional:open=>{optionalOpen=open;},submit:submitPalette,
@@ -635,7 +635,7 @@ export function createVisualNodeEditor({
   function addFromToolbar(kind:string):boolean {
     if(paletteBlocked||!scopeKey(context)||!canEdit(context.documentRole)||!model?.kinds.has(kind))return true;
     changeKind(kind);
-    if(addDisabled&&context.screen)changeParent(context.screen);
+    if(addDisabled&&context.screen)changeParent(context.authoringRoot??context.screen);
     if(addDisabled)return false;
     submitPalette();return true;
   }
@@ -843,6 +843,10 @@ export function createVisualNodeEditor({
   }
 
   function editBatch(operations:NodeEdit[], expectedRevision:number, settle:(confirmed:boolean)=>void=()=>{}) {
+    const root=getContext().authoringRoot;
+    if(root){const inside=(id:string)=>{const seen=new Set<string>();let n=model?.nodes.get(id);while(n&&!seen.has(n.id)){if(n.id===root)return true;seen.add(n.id);n=model?.nodes.get(n.parentId);}return false;};
+      if(operations.some(op=>{if(op.action==='edit-component-contract'||op.action==='set-control-template-roles')return false;if(op.action==='add')return !op.parentId||!inside(op.parentId);if(op.action==='group')return !op.nodeIds?.length||op.nodeIds.some(id=>id===root||!inside(id));return !inside(op.nodeId)||(op.nodeId===root&&['delete','move','ungroup','duplicate-group','convert-group'].includes(op.action))||!!op.parentId&&!inside(op.parentId);}))return false;
+    }
     const current=getContext(),key=scopeKey(current);
     if(!key||!canEdit(current.documentRole)||current.revision!==expectedRevision||operations.length===0||operations.length>128||!current.screen||[...automatic.values()].some(entry=>entry.target.documentId===current.documentId&&entry.fields.size>0)||uploads.has(current.documentId??''))return false;
     if(!canvasDrafts.has(key))canvasDrafts.set(key,draft());
@@ -854,6 +858,7 @@ export function createVisualNodeEditor({
     if(!key||!current.documentId||!canEdit(current.documentRole)||current.revision!==expectedRevision||current.variantId||
       [...automatic.values()].some(entry=>entry.target.documentId===current.documentId&&entry.fields.size>0)||uploads.has(current.documentId))return false;
     if(!canvasDrafts.has(key))canvasDrafts.set(key,draft());
+    if(current.authoringRoot){let n=model?.nodes.get(placement.parentId);const seen=new Set<string>();while(n&&n.id!==current.authoringRoot&&!seen.has(n.id)){seen.add(n.id);n=model?.nodes.get(n.parentId);}if(n?.id!==current.authoringRoot)return false;}
     const nodeId=crypto.randomUUID();
     const mutation=createDocumentCommand(current.documentId,'insert-component-instance',{nodeId,definitionId,parentId:placement.parentId,
       position:placement.position,expectedRevision,placement:toApiNodeProperties(placement.properties)});

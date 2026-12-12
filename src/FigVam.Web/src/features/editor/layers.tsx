@@ -29,6 +29,7 @@ export function createLayers({
   closeInaccessibleDocument, message, onSelectionIntent, onSelectionCleared, onLayerSelected, cachedSourceNodes, beforeSelectionChange = () => true
 }:Options) {
   let layerGeneration=0,layerSelection:LayerItem|null=null;
+  let authoringRoot:string|null=null;
   const setLayerStatus=(text:string)=>model.status.publish({text});
   const setCaption=(text:string)=>model.caption.publish({text});
   let selectedIds=new Set<string>();
@@ -208,7 +209,7 @@ export function createLayers({
     return (includeSelf&&item.properties?.editorLocked?.value===true)||locked(item.parentId);
   }
   function deleteNode() {
-    if([...selectedIds].some(id=>locked(id)))return;
+    if([...selectedIds].some(id=>locked(id)||id===authoringRoot))return;
     if(selectedIds.size>1){if(confirm('Удалить выбранные слои и их поддеревья?'))deleteMultiple([...selectedIds]);return;}
     const node = layerSelection, doc = workspace.documentId, screen = workspace.selectedScreen, key = `${doc}:${screen}`;
     if (!doc || !screen || !node || !['Owner', 'Editor'].includes(workspace.documentRole??'') || (nodeDeletions.has(key) && nodeDeletions.get(key)?.state !== 'rejected') || nodeOperations.has(nodeOperationKey(doc, node.id))) return;
@@ -265,7 +266,7 @@ export function createLayers({
     const editable = ['Owner', 'Editor'].includes(workspace.documentRole??'');
     setMoveEnabled(canMove());
     const context=siblingContext(layerSelection?.id),free=!!context&&(context.parent===workspace.selectedScreen||(findLayer(context.parent)?.properties?.layout?.value??'Free')==='Free');
-    const enabled=canMove()&&free&&selectedIds.size===1&&!locked(layerSelection?.id);
+    const enabled=canMove()&&free&&selectedIds.size===1&&layerSelection?.id!==authoringRoot&&!locked(layerSelection?.id);
     model.order.publish({up:!!(enabled&&context&&context.index>0),down:!!(enabled&&context&&context.index<context.count-1),move:(delta,extreme)=>{if(enabled)beginNodeMove(delta,extreme);},retryHidden:!editable||!retryable(op),retry:retryNodeOrder,status:!editable ? '' : op?.state === 'pending' ? 'Перемещение слоя…' : op?.state === 'sync' ? 'Перемещение подтверждено. Повторите обновление.' : op?.state === 'uncertain' ? `Результат перемещения неизвестен. Повторите ту же команду для слоя «${op.name}».` : nodeMoveNotices.get(moveKey()) || ''});
   }
 
@@ -306,6 +307,7 @@ export function createLayers({
   }
   function startNodeMove(expectedParentId:string,targetParentId:string,position:number,reveal:string[]=[]) {
     const key = `${workspace.documentId}:${workspace.selectedScreen}`;
+    if (authoringRoot&&(layerSelection?.id===authoringRoot||!findLayer(targetParentId)))return;
     if (!workspace.documentId || !workspace.selectedScreen || workspace.revision===null || !layerSelection || !['Owner', 'Editor'].includes(workspace.documentRole??'') || nodeMoves.has(key)) return;
     const body = { commandId: crypto.randomUUID(), nodeId: layerSelection.id, expectedParentId, targetParentId, position, expectedRevision: workspace.revision };
     const op:MoveOperation = { doc: workspace.documentId, screen: workspace.selectedScreen, name: layerSelection.name?.trim() || layerSelection.kind, reveal, body, state: 'ready' };
@@ -506,14 +508,16 @@ export function createLayers({
     const { documentId, screen, nodes, reveal } = next;
     const expanded = snapshot?.screen === screen && snapshot?.documentId === documentId ? layerExpanded : [];
     snapshot = next;
-    layersById = new Map(nodes.map(node => [node.id, node]));
+    const byId=new Map(nodes.map(n=>[n.id,n]));
+    const visibleNodes=authoringRoot?nodes.filter(node=>{const seen=new Set<string>();let id:string|undefined=node.id;while(id&&!seen.has(id)){if(id===authoringRoot)return true;seen.add(id);id=byId.get(id)?.parentId;}return false;}):nodes;
+    layersById = new Map(visibleNodes.map(node => [node.id, node]));
     layerChildren = new Map();
-    for (const item of nodes) {
+    for (const item of visibleNodes) {
       const siblings = layerChildren.get(item.parentId);
       if (siblings) siblings.push(item);
       else layerChildren.set(item.parentId, [item]);
     }
-    layerRoots = screen ? layerChildren.get(screen) ?? [] : [];
+    layerRoots = authoringRoot ? (layersById.has(authoringRoot)?[layersById.get(authoringRoot)!]:[]) : screen ? layerChildren.get(screen) ?? [] : [];
     layerExpanded = new Set([...expanded, ...reveal].filter(id => layersById.has(id)));
     const selected = selection && findLayer(selection.id);
     if (selected) {selectedIds=new Set([...selectedIds].filter(id=>!!findLayer(id)));selectLayer(selected,selectedIds.has(selected.id));}
@@ -546,7 +550,7 @@ export function createLayers({
     if(!confirmed&&!beforeSelectionChange(()=>selectRegion(ids,add,true)))return;
     onSelectionIntent();
     const selected = new Set(ids);
-    const items = snapshot?.nodes.filter(item => selected.has(item.id)) ?? [];
+    const items = snapshot?.nodes.filter(item => selected.has(item.id)&&layersById.has(item.id)) ?? [];
     if(!items.length){if(!add&&layerSelection){layerSelection=null;selectedIds.clear();nodeMetadata=null;nodeReadGeneration++;renderNodeMetadata();setCaption('Выберите слой.');onSelectionCleared();renderLayers();}return;}
     if(!add)selectedIds.clear();
     for(const item of items){selectedIds.add(item.id);for(const parent of ancestorsOf(item))layerExpanded.add(parent);}
@@ -568,6 +572,7 @@ export function createLayers({
   }
 
   return {
+    setAuthoringRoot(root:string|null){authoringRoot=root;if(snapshot)applySnapshot(snapshot,layerSelection);},
     reset, clearCommands, discardDocument(doc:string){clearTimeout(metadataTimer);for(const map of [metadataDrafts,nodeOperations,nodeDeletions,nodeMoves,nodeMoveNotices])for(const key of map.keys())if(key.startsWith(doc+':'))map.delete(key);}, dispose(){lifetime.abort();drag.dispose();clearCommands();}, deleteNode, readSnapshot, currentSnapshot, rebaseSnapshot, applySnapshot, findLayer, selectFromCanvas,selectRegion,
     get sourceNodes() {
       return currentSnapshot()?.nodes;

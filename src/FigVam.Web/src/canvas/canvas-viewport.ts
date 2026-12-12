@@ -7,6 +7,7 @@ interface ViewportOptions {
   chrome:CanvasChrome;
   element: (id: string) => HTMLElement | null;
   getScreen: () => Screen | null | undefined;
+  getFocusBounds?:()=>{x:number;y:number;width:number;height:number}|undefined;
   getSelectedScreen: () => string | null;
   getDocumentId: () => string | null;
   getRevision: () => number | null;
@@ -16,7 +17,7 @@ interface ViewportOptions {
   setPresenceCursor: (point: Point | null, screenId: string | null) => void;
 }
 
-export function createCanvasViewport({ chrome, element: lookup, getScreen, getSelectedScreen, getDocumentId, getRevision, canEditGuides, editGuides, onViewportChange, setPresenceCursor }: ViewportOptions) {
+export function createCanvasViewport({ chrome, element: lookup, getScreen, getFocusBounds=()=>undefined, getSelectedScreen, getDocumentId, getRevision, canEditGuides, editGuides, onViewportChange, setPresenceCursor }: ViewportOptions) {
   const lifetime = new AbortController();
   const element = (id: string): HTMLElement => {
     const result = lookup(id);
@@ -164,12 +165,12 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
   function fitScreen() {
     const screen = getScreen();
     if (!screen||guideDrag) return;
-    const area = element('viewport'), { width, height } = screen.dimensions;
+    const area = element('viewport'), focus=getFocusBounds(), { width, height } = focus??screen.dimensions;
     if (!area.clientWidth || !area.clientHeight) return;
     const scale = Math.min(width ? (area.clientWidth - 48) / width : 4, height ? (area.clientHeight - 48) / height : 4, 4);
     viewport.scale = Math.max(0.05, scale);
-    viewport.x = (area.clientWidth - width * viewport.scale) / 2;
-    viewport.y = (area.clientHeight - height * viewport.scale) / 2;
+    viewport.x = (area.clientWidth - width * viewport.scale) / 2-(focus?.x??0)*viewport.scale;
+    viewport.y = (area.clientHeight - height * viewport.scale) / 2-(focus?.y??0)*viewport.scale;
     paintViewport();
   }
 
@@ -278,6 +279,8 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getSe
   return {
     render: renderCanvas,
     fit: fitScreen,
+    capture:()=>({...viewport}),
+    restore(next:{scale:number;x:number;y:number}){cancelAnimationFrame(fitFrame);viewport={...next};paintViewport();},
     scheduleFit,
     resetDocument,
     zoomIn:()=>zoomCenter(viewport.scale*1.25),zoomOut:()=>zoomCenter(viewport.scale/1.25),actualSize:()=>zoomCenter(1),

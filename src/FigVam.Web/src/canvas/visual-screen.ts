@@ -40,7 +40,7 @@ interface DesignDrawing {
 interface View {host:HTMLElement;feedback:RenderFeedback;controller:AbortController|null;key:string|null;model:DrawingModel|null;selected:HTMLElement|null}
 interface Screen {id:string;dimensions:{width:number;height:number}}
 type SourceNodes = ScreenSourceNode[] | { nodes: Promise<ScreenSourceNode[]>; signal: AbortSignal };
-interface InputContext {documentId:string|null;revision:number|null;navigationEpoch:number;screen?:Screen;sourceNodes?:SourceNodes;selection?:{id:string}|null;selectedIds?:readonly string[];tokens:unknown[];styles?:unknown[];variantId:string|null}
+interface InputContext {authoringRoot?:string|null;documentId:string|null;revision:number|null;navigationEpoch:number;screen?:Screen;sourceNodes?:SourceNodes;selection?:{id:string}|null;selectedIds?:readonly string[];tokens:unknown[];styles?:unknown[];variantId:string|null}
 type Context=Omit<InputContext,'documentId'|'revision'|'screen'|'sourceNodes'>&{documentId:string;revision:number;screen:Screen;sourceNodes:SourceNodes};
 interface Options {chrome:PreviewChrome;publishMode(next:boolean):void;element(id:string):HTMLElement;request:ApiClient;getContext():InputContext;closeInaccessibleDocument(status:number):void;onDesignChange():void}
 type Query=Record<string,string|number>;
@@ -248,6 +248,17 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     'orientation', 'trackColor', 'activeColor', 'invalid', 'designState', 'hoverBackgroundColor', 'pressedBackgroundColor',
     'invalidBorderColor', 'showAlpha', 'minimumDate', 'maximumDate', 'weekStartsOn', 'minimumTime', 'maximumTime', 'minuteStep', 'hourCycle', 'swatches']);
 
+  function isolateDrawing(model:DrawingModel,rootId:string|null|undefined):DrawingModel{
+    if(!rootId)return model;
+    const ids=new Set<string>();
+    for(const node of model.orderedNodes){
+      if(node.id===rootId||ids.has(node.parentId))ids.add(node.id);
+    }
+    const orderedNodes=model.orderedNodes.filter(n=>ids.has(n.id)).map(n=>n.id===rootId?{...n,parentId:model.screen}:n);
+    const nodes=new Map(orderedNodes.map(n=>[n.id,{...model.nodes.get(n.id)!,parentId:n.parentId}]));
+    return {...model,orderedNodes,nodes};
+  }
+
   function projected(model:DrawingModel):DrawingModel {
     if (!context || !model) return model;
     const edits = propertyPreviews.get(previewKey(context.documentId, model.screen, context.variantId));
@@ -365,7 +376,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     synchronizeModelScope(next);
     const nextContext:Context|null=next.screen&&next.documentId&&next.sourceNodes&&typeof next.revision==='number'&&Number.isSafeInteger(next.revision)?{...next,screen:next.screen,documentId:next.documentId,revision:next.revision,sourceNodes:next.sourceNodes}:null;
     const key = nextContext ?
-      `${nextContext.navigationEpoch}:${nextContext.documentId}:${nextContext.screen.id}:${nextContext.revision}:${nextContext.variantId ?? "base"}` : null;
+      `${nextContext.navigationEpoch}:${nextContext.documentId}:${nextContext.screen.id}:${nextContext.revision}:${nextContext.variantId ?? "base"}:${nextContext.authoringRoot??""}` : null;
     const documentChanged = next.documentId !== resourceDocument || next.navigationEpoch !== resourceEpoch;
     if (documentChanged || next.revision !== resourceRevision) {
       if (documentChanged) fonts.dispose();
@@ -380,7 +391,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const previous = context.sourceNodes;
       if (Array.isArray(nextContext.sourceNodes) && (Array.isArray(previous) || (!previous.signal.aborted && design.key !== null))) return;
     }
-    const sameScreen = !documentChanged && next.screen?.id === context?.screen.id;
+    const sameScreen = !documentChanged && next.screen?.id === context?.screen.id && next.authoringRoot===context?.authoringRoot;
     const revisionChanged = key !== contextKey;
     const advancePreview = isPreview && sameScreen && context && nextContext &&
       nextContext.variantId === context.variantId && nextContext.revision > context.revision;
@@ -673,7 +684,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         }
         if (!boxes.has(screen)) continue;
         if(previewMode)for(const n of model.orderedNodes)if(n.numericPart){numericOwners.add(scope(n.numericPart.controlId));if(n.numericPart.role==='ValueEditor')numericEditorStates.set(scope(n.numericPart.controlId),scope(n.numericPart.stateKey));}
-        const renderModel = previewMode ? model : projected(model);
+        const renderModel = previewMode ? model : isolateDrawing(projected(model),drawingContext?.authoringRoot);
         const canReuseDrawing = !previewMode && !view.host.hasChildNodes() && renderModel === model &&
           numericDrafts.size === 0 && model.nodes.size <= 1000;
         const renderDiagnostics: string[] = [];
