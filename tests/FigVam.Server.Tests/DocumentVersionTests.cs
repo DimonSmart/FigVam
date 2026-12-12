@@ -1,3 +1,7 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using FigVam.Application.Documents;
 using FigVam.Domain.Documents;
 using FigVam.Infrastructure.Documents;
@@ -230,6 +234,116 @@ public sealed class DocumentVersionTests : IDisposable
         Assert.Equal(first.VersionId, Assert.Single(next.Versions!).Id);
         Assert.Null(next.NextBeforeRevision);
         Assert.Equal("FORBIDDEN", (await Reader(false).ListAsync(documentId, actor, 2, page.NextBeforeRevision)).Code);
+    }
+
+    private (string Payload, byte[] Hash) ReadStoredVersion(Guid versionId)
+    {
+        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        { DataSource = Path.Combine(directory, $"{documentId:N}.sqlite"), Pooling = false }.ToString());
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT payload,sha256 FROM user_versions WHERE version_id=$id";
+        command.Parameters.AddWithValue("$id", versionId.ToString());
+        using var reader = command.ExecuteReader();
+        Assert.True(reader.Read());
+        return (reader.GetString(0), (byte[])reader[1]);
+    }
+
+    private void ReplaceStoredVersion(Guid versionId, string payload)
+    {
+        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        { DataSource = Path.Combine(directory, $"{documentId:N}.sqlite"), Pooling = false }.ToString());
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE user_versions SET payload=$payload,sha256=$hash WHERE version_id=$id";
+        command.Parameters.AddWithValue("$id", versionId.ToString());
+        command.Parameters.AddWithValue("$payload", payload);
+        command.Parameters.AddWithValue("$hash", SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
+        Assert.Equal(1, command.ExecuteNonQuery());
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    public async Task CompatibleHistoricalVersionCanBeListedReadAndRestoredWithoutRewriting(
+        bool omitVariables, bool omitBindings, bool reformat)
+    {
+        var pageId = Guid.NewGuid();
+        var screenId = Guid.NewGuid();
+        var nodeId = Guid.NewGuid();
+        await Journal().InitializeAsync(new(documentId, [new(pageId, [screenId])],
+            [new(screenId, [nodeId], new(800, 600))], [new(nodeId, "container", [])]));
+        var saved = await Handler().HandleAsync(Save("Historical"), actor);
+        Assert.True(saved.Accepted);
+        var versionId = saved.VersionId!.Value;
+        var original = ReadStoredVersion(versionId);
+        var json = JsonNode.Parse(original.Payload)!.AsObject();
+        var document = json["Snapshot"]!["Document"]!.AsObject();
+        if (omitVariables) Assert.True(document.Remove("PrototypeVariables"));
+        if (omitBindings) Assert.True(document["Nodes"]![0]!.AsObject().Remove("PrototypeBindings"));
+        if (reformat)
+        {
+            var id = json["Id"]!.DeepClone();
+            Assert.True(json.Remove("Id"));
+            json.Add("Id", id);
+        }
+        var legacyPayload = json.ToJsonString(new JsonSerializerOptions { WriteIndented = reformat });
+        Assert.NotEqual(original.Payload, legacyPayload);
+        ReplaceStoredVersion(versionId, legacyPayload);
+        var before = ReadStoredVersion(versionId);
+
+        var edit = await Handler().HandleAsync(new AddPageCommand(documentId, Guid.NewGuid(), Guid.NewGuid()), actor);
+        Assert.True(edit.Accepted);
+        var listed = await Reader().ListAsync(documentId, actor);
+        Assert.Equal("VERSIONS", listed.Code);
+        var metadata = Assert.Single(listed.Versions!);
+        Assert.Equal(versionId, metadata.Id);
+        Assert.Equal("Historical", metadata.Name);
+        Assert.Equal(saved.Revision, metadata.Revision);
+        var read = await Reader().ReadAsync(documentId, versionId, actor);
+        Assert.Equal("VERSION", read.Code);
+        var snapshot = read.Version!.Snapshot;
+        Assert.Empty(snapshot.Document.PrototypeVariables);
+        Assert.Empty(Assert.Single(snapshot.Document.Nodes).PrototypeBindings);
+        Assert.Equal(pageId, Assert.Single(snapshot.Document.Pages).Id);
+        Assert.Equal(nodeId, Assert.Single(snapshot.Document.Nodes).Id);
+
+        var restored = await Handler().HandleAsync(new RestoreDocumentVersionCommand(documentId,
+            Guid.NewGuid(), versionId), actor);
+        Assert.True(restored.Accepted);
+        Assert.Equal(3, restored.Revision);
+        var recovered = (await Journal().ReadAsync(documentId))!;
+        Assert.Equal(pageId, Assert.Single(recovered.Document.Pages).Id);
+        Assert.Equal(nodeId, Assert.Single(recovered.Document.Nodes).Id);
+        var after = ReadStoredVersion(versionId);
+        Assert.Equal(before.Payload, after.Payload);
+        Assert.Equal(before.Hash, after.Hash);
+
+        var newSave = await Handler().HandleAsync(Save("Current"), actor);
+        Assert.True(newSave.Accepted);
+        var current = ReadStoredVersion(newSave.VersionId!.Value);
+        Assert.Equal(current.Payload, JsonSerializer.Serialize(
+            (await Reader().ReadAsync(documentId, newSave.VersionId.Value, actor)).Version));
+        Assert.Equal(2, (await Reader().ListAsync(documentId, actor)).Versions!.Count);
+    }
+
+    [Fact]
+    public async Task UnknownSavedVersionPropertyIsRejectedEvenWithCorrectHash()
+    {
+        await Seed();
+        var saved = await Handler().HandleAsync(Save(), actor);
+        var versionId = saved.VersionId!.Value;
+        var json = JsonNode.Parse(ReadStoredVersion(versionId).Payload)!.AsObject();
+        json["Snapshot"]!["Document"]!.AsObject().Add("UnknownFutureProperty", true);
+        ReplaceStoredVersion(versionId, json.ToJsonString());
+        await Assert.ThrowsAsync<InvalidDataException>(() => Reader().ReadAsync(documentId, versionId, actor));
+        await Assert.ThrowsAsync<InvalidDataException>(() => Reader().ListAsync(documentId, actor));
+        var restored = await Handler().HandleAsync(new RestoreDocumentVersionCommand(documentId,
+            Guid.NewGuid(), versionId), actor);
+        Assert.Equal("INVALID_VERSION", restored.Code);
+        Assert.Equal(1, (await Journal().ReadAsync(documentId))!.Revision);
     }
 
     [Fact]
