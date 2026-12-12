@@ -2,7 +2,7 @@ import { array, page, requiredRecord, text } from '../../api/decode';
 import type { components } from '../../api/schema.generated';
 
 type Schema = components['schemas'];
-export interface Summary { id: string; name: string; templateKind: string | null }
+export interface Summary { id: string; name: string; templateKind: string | null; visualKey:string }
 export type Filter = 'all' | 'ordinary' | 'template';
 export type ViewMode = 'list' | 'grid';
 export type Detail = Schema['ComponentDefinition'];
@@ -14,7 +14,8 @@ export const variantKinds = ['Default', 'Hover', 'Disabled', 'Selected', 'Custom
 export function summary(value: unknown): Summary {
   const obj = requiredRecord(value);
   return { id: text(obj.id), name: text(obj.name),
-    templateKind: obj.controlTemplate == null ? null : text(requiredRecord(obj.controlTemplate).controlKind) };
+    templateKind: typeof obj.templateKind==='string'?obj.templateKind:obj.controlTemplate == null ? null : text(requiredRecord(obj.controlTemplate).controlKind),
+    visualKey: typeof obj.visualKey==='string'?obj.visualKey:'' };
 }
 export function detail(value: unknown): Detail {
   const obj = requiredRecord(requiredRecord(value).component);

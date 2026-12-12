@@ -52,7 +52,7 @@ function ComponentRow(p:RowProps&{item:Summary}){
       onDragEnd={()=>{setDragging(false);p.endDrag();}}
       onContextMenu={e=>{e.preventDefault();setMenu(value=>!value);}}
       onKeyDown={e=>{if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10'){e.preventDefault();setMenu(true);}if(e.key==='Escape')setMenu(false);}}>
-    <ComponentVisual loader={p.loader} context={p.visualContext} id={item.id}/>
+    <ComponentVisual loader={p.loader} context={p.visualContext} id={item.id} visualKey={item.visualKey}/>
     <Button className="component-row-action" aria-label={item.name} title={item.name} aria-pressed={item.id===state.selection}
       onClick={()=>p.select(item.id)} onDoubleClick={()=>p.openSource(item.id)}>
       <span className="component-row-label"><span>{leafName(item.name)}</span><small>{item.templateKind ? 'Шаблон · '+item.templateKind : 'Компонент'}</small></span>
@@ -128,7 +128,7 @@ function View(p: ViewProps) {
     {state.selection && <ComponentDetail component={state.component} title={state.detailTitle} error={state.detailError}
       usages={state.usages} usageStatus={state.usageStatus} usageError={state.usageError} usageVisible={state.usageVisible}
       usageOffset={state.usageOffset} usageTotal={state.usageTotal} pageSize={p.pageSize} resourceName={p.resourceName}
-      loader={p.loader} visualContext={p.visualContext} editor={p.editor} insert={()=>state.selection&&p.insert(state.selection)} apply={p.apply} openSource={id=>p.openSource(id)} retry={p.loadDetail} showUsages={p.showUsages} moveUsage={p.moveUsage}/>}
+      loader={p.loader} visualContext={p.visualContext} editor={p.editor} visualKey={state.items.find(i=>i.id===state.selection)?.visualKey??''} insert={()=>{if(state.selection)p.insert(state.selection);}} apply={p.apply} openSource={id=>p.openSource(id)} retry={p.loadDetail} showUsages={p.showUsages} moveUsage={p.moveUsage}/>}
   </div>;
 }
 export function createComponentsModel(){return createViewModel(View);}
@@ -170,13 +170,14 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
   function reset(){stop();loader.reset();dragged=null;resetKey++;loaded=false;offset=0;state=initial();render();}
   function search(query:string){
     stop();
-    render({query,items:[],total:0,loading:true,status:'Поиск компонентов…',error:'',retry:false});
+    render({query,component:null,detailTitle:'Загрузка…',usages:[],items:[],total:0,loading:true,status:'Поиск компонентов…',error:'',retry:false});
     debounce=setTimeout(()=>void load(),180);
   }
   function filter(value:Filter){
     const selected=state.items.find(i=>i.id===state.selection);
     if(selected&&!matchesFilter(selected,value)){details?.abort();usages?.abort();render({filter:value,selection:null,component:null,usageVisible:false});}
     else render({filter:value});
+    void load();
   }
   function insert(id:string){if(!insertInstance(id))render({error:'Не удалось вставить компонент. Выберите доступный контейнер.'});}
   function startDrag(id:string){const ctx=getContext();if(!ctx.documentId||ctx.revision===null||!getEditor().canInsert||!state.items.some(i=>i.id===id&&!i.templateKind))return false;dragged={id,documentId:ctx.documentId,revision:ctx.revision};return true;}
@@ -204,8 +205,8 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
     if(!ctx){render({loading:false,status:''});return;}
     try {
       do {
-        const params=new URLSearchParams({revision:String(ctx.revision),offset:String(offset),limit:String(pageSize),search:state.query.trim()});
-        const data=await request(ctx.base+'?'+params,{},controller.signal,ctx.valid);
+        const params=new URLSearchParams({revision:String(ctx.revision),offset:String(offset),limit:String(pageSize),search:state.query.trim(),kind:state.filter});
+        const data=await request(ctx.base+'/catalog?'+params,{},controller.signal,ctx.valid);
         if(!ctx.valid())return;
         const result=readCatalog(data);
         if(!result.items.length&&offset<result.total)throw new Error('Не удалось загрузить полный каталог.');

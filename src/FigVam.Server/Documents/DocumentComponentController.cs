@@ -18,6 +18,14 @@ public sealed class DocumentComponentController(IDocumentComponentQueries querie
         var result = await queries.ListAsync(documentId, revision, search, offset, limit, User.GetDocumentActor(), ct);
         return Result(result.Code, result.Response);
     }
+    [HttpGet("catalog"), EndpointSummary("Search lightweight component catalog entries at a document revision"), ProducesResponseType<ComponentCatalogResponse>(200)]
+    public async Task<IActionResult> Catalog(Guid documentId, [FromQuery] long? revision, [FromQuery] string? search, [FromQuery] string? kind,
+        int offset = 0, int limit = 50, CancellationToken ct = default)
+    {
+        if (!ValidQuery("revision", "search", "kind", "offset", "limit")) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+        var result = await queries.CatalogAsync(documentId, revision, search, kind, offset, limit, User.GetDocumentActor(), ct);
+        return Result(result.Code, result.Response);
+    }
     [HttpGet("{componentId}"), EndpointSummary("Read a component definition at a document revision"), ProducesResponseType<ComponentResponse>(200)]
     public async Task<IActionResult> Read(Guid documentId, Guid componentId, [FromQuery] long? revision, CancellationToken ct)
     {

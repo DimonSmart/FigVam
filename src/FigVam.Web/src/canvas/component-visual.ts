@@ -25,24 +25,26 @@ interface Job {
 }
 const cancelError=()=>new DOMException('Cancelled','AbortError');
 export function createComponentVisualLoader(request:ApiClient) {
-  let stamp='', lifetime=new AbortController();
+  let stamp='', currentDocument='', lifetime=new AbortController();
   let fonts:DocumentFontRegistry|undefined;
   let shared:Promise<{kinds:unknown[];assets:unknown[];tokens:unknown[];fontFamilies:ReadonlyMap<string,string>;contracts:readonly Schema['ControlTemplateContract'][]}>|undefined;
   const images=new Map<string,Promise<string>>();
   const urls=new Set<string>();
   const cache=new Map<string,ComponentVisualData>();
+  const projections=new Map<string,Record<string,unknown>>();
   const queue:Job[]=[];
   let running=0;
-  function reset(){
+  function reset(keepProjections=false){
     lifetime.abort();lifetime=new AbortController();
     for(const job of queue.splice(0))job.reject(cancelError());
     for(const url of urls)URL.revokeObjectURL(url);
     urls.clear();images.clear();cache.clear();shared=undefined;stamp='';
     fonts?.dispose();fonts=undefined;
+    if(!keepProjections){projections.clear();currentDocument='';}
   }
   function ensureContext(ctx:VisualContext){
     const next=ctx.documentId+':'+ctx.revision;
-    if(next!==stamp){reset();stamp=next;}
+    if(next!==stamp){reset(currentDocument===ctx.documentId);stamp=next;currentDocument=ctx.documentId;}
   }
   function pump(){
     while(running<2&&queue.length){
@@ -92,7 +94,7 @@ export function createComponentVisualLoader(request:ApiClient) {
       }).catch(error=>{if(images.get(id)===pending)images.delete(id);throw error;});
     images.set(id,pending);return pending;
   }
-  function load(ctx:VisualContext,id:string,variant:string|null,signal:AbortSignal,priority=false):Promise<ComponentVisualData>{
+  function load(ctx:VisualContext,id:string,variant:string|null,signal:AbortSignal,priority=false,visualKey=''):Promise<ComponentVisualData>{
     ensureContext(ctx);
     const scope=lifetime.signal,key=[ctx.theme,id,variant??''].join(':');
     const found=cache.get(key);
@@ -104,13 +106,16 @@ export function createComponentVisualLoader(request:ApiClient) {
         const hit=cache.get(key);if(hit)return hit;
         const params=new URLSearchParams({revision:String(ctx.revision),theme:ctx.theme});
         if(variant)params.set('variantId',variant);
+        const projectionKey=visualKey?[ctx.theme,id,variant??'',visualKey].join(':'):'';
+        const cachedProjection=projectionKey?projections.get(projectionKey):undefined;
         const [raw,sharedData]=await Promise.all([
-          request('/api/v1/documents/'+encodeURIComponent(ctx.documentId)+'/components/'+encodeURIComponent(id)+'/visual?'+params,{},combined),
+          cachedProjection??request('/api/v1/documents/'+encodeURIComponent(ctx.documentId)+'/components/'+encodeURIComponent(id)+'/visual?'+params,{},combined),
           resources(ctx,scope)
         ]);
         combined.throwIfAborted();
         const data=requiredRecord(raw),layout=requiredRecord(data.layout);
-        if(layout.revision!==ctx.revision||layout.documentId!==ctx.documentId)throw new Error('Устаревшее представление компонента');
+        if((!cachedProjection&&layout.revision!==ctx.revision)||layout.documentId!==ctx.documentId)throw new Error('Устаревшее представление компонента');
+        if(projectionKey){projections.delete(projectionKey);projections.set(projectionKey,data);while(projections.size>64){const oldest=projections.keys().next().value;if(oldest===undefined)break;projections.delete(oldest);}}
         const model=readRenderModel({screen:layout.screenId,theme:ctx.theme,nodes:layout.renderNodes,boxes:layout.boxes,
           overrides:layout.overrides,...sharedData});
         const result:ComponentVisualData={model:{...model,fontFamilies:sharedData.fontFamilies},

@@ -10,7 +10,7 @@ import { displayValue, enumLabel, parameterTypes, variantKinds, type Detail, typ
 
 export interface DetailProps {
   component: Detail | null; title: string; error: string;
-  loader:ComponentVisualLoader; visualContext:VisualContext|null; editor:LibraryEditorContext; insert():void; apply(target:TemplateTarget):void;
+  loader:ComponentVisualLoader; visualContext:VisualContext|null; editor:LibraryEditorContext; visualKey:string; insert():void; apply(target:TemplateTarget):void;
   usages: Usage[]; usageStatus: string; usageError: string; usageVisible: boolean;
   usageOffset: number; usageTotal: number; pageSize: number;
   resourceName: ResourceName; openSource(id: string): void; retry(): void;
@@ -33,7 +33,7 @@ function SelectedDetail(p: DetailProps) {
       <p className="component-type">{c.controlTemplate ? 'Шаблон · ' + c.controlTemplate.controlKind : 'Компонент'}</p>
       <p id="component-description">{c.description || 'Описание отсутствует.'}</p>
       <div className="component-preview-toolbar"><label>Вариант <select value={variant??''} onChange={e=>setVariant(e.target.value||null)}><option value="">По умолчанию</option>{c.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label><Button aria-pressed={!actual} onClick={()=>setActual(false)}>Fit</Button><Button aria-pressed={actual} onClick={()=>setActual(true)}>100%</Button></div>
-      <ComponentVisual loader={p.loader} context={p.visualContext} id={c.id} variant={variant} actual={actual} large onData={setVisual}/>
+      <ComponentVisual loader={p.loader} context={p.visualContext} id={c.id} visualKey={p.visualKey} variant={variant} actual={actual} large onData={setVisual}/>
       <div className="component-detail-actions">
       {!c.controlTemplate&&<Button disabled={!p.editor.canInsert} onClick={p.insert}>Вставить экземпляр</Button>}
       {c.controlTemplate&&<>{targets.length>1&&<label>Назначение <select value={chosen?.id??''} onChange={e=>setTarget(e.target.value)}>{targets.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></label>}<Button disabled={!p.editor.canEdit||!chosen} onClick={()=>{if(chosen)p.apply(chosen);}}>Применить шаблон</Button>{!chosen&&<small>Выберите совместимый контрол и назначение шаблона.</small>}</>}

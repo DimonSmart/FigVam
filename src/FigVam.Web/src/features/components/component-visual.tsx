@@ -4,9 +4,9 @@ import { mountComponentVisual, type ComponentVisualData, type ComponentVisualLoa
 
 export interface VisualProps {
   loader:ComponentVisualLoader; context:VisualContext|null; id:string; variant?:string|null;
-  actual?:boolean; large?:boolean; onData?(data:ComponentVisualData|null):void;
+  actual?:boolean; large?:boolean; visualKey?:string; onData?(data:ComponentVisualData|null):void;
 }
-export function ComponentVisual({loader,context,id,variant=null,actual=false,large=false,onData}:VisualProps){
+export function ComponentVisual({loader,context,id,visualKey='',variant=null,actual=false,large=false,onData}:VisualProps){
   const host=useRef<HTMLDivElement>(null),viewport=useRef<HTMLDivElement>(null);
   const [visible,setVisible]=useState(false),[status,setStatus]=useState<'loading'|'ready'|'error'>('loading');
   const [size,setSize]=useState<{width:number;height:number}|null>(null);
@@ -37,7 +37,7 @@ export function ComponentVisual({loader,context,id,variant=null,actual=false,lar
     const controller=new AbortController();
     setStatus('loading');setSize(null);geometry.current=null;callback.current?.(null);target.replaceChildren();
     if(visible&&documentId&&revision!==undefined&&theme){
-      void loader.load({documentId,revision,theme},id,variant,controller.signal,large)
+      void loader.load({documentId,revision,theme},id,variant,controller.signal,large,visualKey)
         .then(async data=>{
           controller.signal.throwIfAborted();
           const result=await mountComponentVisual(target,data,controller.signal);
@@ -46,7 +46,7 @@ export function ComponentVisual({loader,context,id,variant=null,actual=false,lar
         }).catch(()=>{if(!controller.signal.aborted){target.replaceChildren();setStatus('error');}});
     }
     return()=>{controller.abort();target.replaceChildren();geometry.current=null;};
-  },[loader,documentId,revision,theme,id,variant,visible,large]);
+  },[loader,documentId,revision,theme,id,variant,visible,large,visualKey]);
   return <div className={'component-visual'+(large?' component-visual-large':'')}>
     <div ref={viewport} className={'component-visual-viewport'+(actual?' component-visual-actual':'')} aria-label={status==='error'?'Не удалось отобразить компонент':'Визуальное представление компонента'}>
       <div ref={host} className="component-visual-host" aria-hidden="true"/>
