@@ -226,19 +226,20 @@ public static class NodeRepeaterEvaluator
             (long)view.Groups.Count(group => group.PageKeys.Count > 0) * groupHeader.Count;
         if (work > budget)
             return Error(new("DATA_REPEATER_LIMIT", "Expanded template nodes and all relative paths exceed the shared work budget."));
+        var tokens = new FigVam.Domain.Tokens.DesignTokenResolver(document.Tokens);
+        var bindingTargets = config.Bindings.Select(binding => BindingTarget(template, binding.NodeId)!.Kind).ToArray();
         var output = new List<IReadOnlyList<RepeaterPropertyValue>>(view.Items.Count);
         foreach (var context in view.Items)
         {
             var item = context.Item;
             var values = new List<RepeaterPropertyValue>();
-            foreach (var binding in config.Bindings)
+            for (var bindingIndex = 0; bindingIndex < config.Bindings.Count; bindingIndex++)
             {
-                var result = DataBindingEvaluator.Evaluate(item, binding.Binding);
-                if (result.Diagnostic is { } diagnostic) return Error(DataError(diagnostic));
-                var scalar = NodeDataBindingEvaluator.ToPropertyValue(result.Value!.Value);
-                if (NodePropertyValidator.Validate(profile, BindingTarget(template, binding.NodeId)!.Kind, binding.Property, scalar) is { } propertyError)
-                    return Error(new(propertyError.Code, propertyError.Reason));
-                values.Add(new(binding.NodeId, binding.Property, scalar!));
+                var binding = config.Bindings[bindingIndex];
+                var result = NodeDataBindingEvaluator.EvaluateValue(document, bindingTargets[bindingIndex],
+                    binding.Property, binding.Binding, profile, item, tokens);
+                if (result.Diagnostic is { } diagnostic) return Error(diagnostic);
+                values.Add(new(binding.NodeId, binding.Property, result.Value!));
             }
             output.Add(values);
         }
