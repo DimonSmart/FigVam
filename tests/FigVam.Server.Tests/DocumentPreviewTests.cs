@@ -424,7 +424,7 @@ public sealed class DocumentPreviewTests
         var main = Guid.NewGuid(); var owner = Guid.NewGuid(); var row = Guid.NewGuid();
         var checkbox = Guid.NewGuid(); var empty = Guid.NewGuid(); var dataset = Guid.NewGuid();
         var search = Guid.NewGuid(); var next = Guid.NewGuid(); var selectAll = Guid.NewGuid();
-        var searchAndSelect = Guid.NewGuid(); var pageSelect = Guid.NewGuid(); var sourceSelect = Guid.NewGuid(); var clear = Guid.NewGuid();
+        var searchAndSelect = Guid.NewGuid(); var pageSelect = Guid.NewGuid(); var sourceSelect = Guid.NewGuid(); var clear = Guid.NewGuid(); var reset = Guid.NewGuid();
         var document = new DocumentStructure(Guid.NewGuid(), [], [new(main, [], new(800, 600))], []);
         document = DocumentStructureEditor.AddNode(document, main, owner, "Frame");
         document = DocumentStructureEditor.AddNode(document, owner, row, "Frame");
@@ -437,6 +437,7 @@ public sealed class DocumentPreviewTests
         document = DocumentStructureEditor.AddNode(document, main, pageSelect, "Button");
         document = DocumentStructureEditor.AddNode(document, main, sourceSelect, "Button");
         document = DocumentStructureEditor.AddNode(document, main, clear, "Button");
+        document = DocumentStructureEditor.AddNode(document, main, reset, "Button");
         var name = new DataBinding([new DataProperty("name")], ExpectedType: DataExpectedType.String);
         var config = new NodeRepeater(dataset, new([new DataProperty("rows")], ExpectedType: DataExpectedType.Array), row, empty, [])
         { ItemKey = "id", View = new() { SearchFields = [name], PageSize = 1, Selection = CollectionSelectionMode.Multiple } };
@@ -458,7 +459,8 @@ public sealed class DocumentPreviewTests
                     new CollectionAction(owner, CollectionActionOperation.SelectAll) { Scope = CollectionSelectionScope.Filtered }]),
                 new(Guid.NewGuid(), main, pageSelect, PreviewEvent.Click, [new CollectionAction(owner, CollectionActionOperation.SelectAll) { Scope = CollectionSelectionScope.VisiblePage }]),
                 new(Guid.NewGuid(), main, sourceSelect, PreviewEvent.Click, [new CollectionAction(owner, CollectionActionOperation.SelectAll) { Scope = CollectionSelectionScope.All }]),
-                new(Guid.NewGuid(), main, clear, PreviewEvent.Click, [new CollectionAction(owner, CollectionActionOperation.ClearSelection)])
+                new(Guid.NewGuid(), main, clear, PreviewEvent.Click, [new CollectionAction(owner, CollectionActionOperation.ClearSelection)]),
+                new(Guid.NewGuid(), main, reset, PreviewEvent.Click, [new ResetPreview()])
             ]
         };
         var factory = new DocumentPreviewFactory(new Authorization(), new Reader(document), new VisualNodeProfile(), new NoRemoteReader());
@@ -486,7 +488,7 @@ public sealed class DocumentPreviewTests
         Assert.Equal("s:b", Assert.Single(preview.Session.SelectedCollectionKeys(Guid.Empty, owner)));
         Interact(new(sourceSelect, "Click"));
         Assert.Equal(2, preview.Session.SelectedCollectionKeys(Guid.Empty, owner).Count);
-        preview = preview with { Session = preview.Data.NormalizeSurfaces(preview.Session.Reset()) };
+        Interact(new(reset, "Click"));
         Assert.Empty(preview.Session.SelectedCollectionKeys(Guid.Empty, owner));
         Assert.Equal(2, preview.Session.CollectionInfo(Guid.Empty, owner)!.FilteredCount);
         Assert.Equal(7, preview.Revision);
