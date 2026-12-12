@@ -6,7 +6,7 @@ using FigVam.Domain.Components;
 namespace FigVam.Server.Documents;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed class DeleteDocumentRequest { public required Guid CommandId { get; init; } [Range(0, long.MaxValue)] public required long ExpectedRevision { get; init; } }
+public sealed class DeleteDocumentRequest { public required Guid CommandId { get; init; } [Range(0, long.MaxValue)] public required long? ExpectedRevision { get; init; } }
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed class DeletePageRequest { public required Guid CommandId { get; init; } public required Guid PageId { get; init; } [Range(0, long.MaxValue)] public required long ExpectedRevision { get; init; } }
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

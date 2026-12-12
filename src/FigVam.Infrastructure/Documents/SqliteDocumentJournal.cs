@@ -50,13 +50,13 @@ public sealed partial class SqliteDocumentJournal
         Directory.CreateDirectory(this.directory);
     }
 
-    private SqliteConnection Open(Guid id, bool validateSchema = true)
+    private SqliteConnection Open(Guid id, bool validateSchema = true, bool writable = false)
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
             DataSource = Path.Combine(directory, $"{id:N}.sqlite"), Pooling = false,
             DefaultTimeout = 30,
-            Mode = validateSchema ? SqliteOpenMode.ReadWriteCreate : SqliteOpenMode.ReadOnly
+            Mode = validateSchema ? SqliteOpenMode.ReadWriteCreate : writable ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadOnly
         }.ToString());
         try
         {

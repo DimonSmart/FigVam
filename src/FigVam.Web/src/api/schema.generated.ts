@@ -207,7 +207,7 @@ export interface paths {
         };
         /**
          * List accessible documents
-         * @description Reads catalog metadata independently of document contents. Incompatible documents remain visible with their stored profile and compatibility issue. Legacy timestamps may be unknown; unreadable metadata is reported when membership can be verified. Only owners can delete documents using the revision-checked delete command.
+         * @description Reads catalog metadata independently of document contents. Incompatible documents remain visible with their stored profile and compatibility issue. Legacy timestamps may be unknown; unreadable metadata is reported when membership can be verified. Only owners can delete documents, including unavailable documents whose revision cannot be determined.
          */
         get: {
             parameters: {
@@ -3476,8 +3476,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Delete a document at the expected revision (Owner only)
-         * @description Requires commandId and nonnegative expectedRevision matching the current draft. Atomically commits a durable tombstone, journal event and next revision before ACK; retains snapshots, assets and saved versions without physical cleanup. The document becomes inaccessible to reads (including historical revisions and versions), writes, exports, presence and subscriptions. Existing subscriptions terminate without further document events. Owners retain only deletion retry authorization: the original commandId returns its original result even after restart; a new deletion command returns DOCUMENT_NOT_FOUND (404). Editor/Viewer/outsider receive FORBIDDEN (403), stale revision REVISION_CONFLICT (409), invalid IDs/revision INVALID_ID/INVALID_REVISION (400). Refusal changes neither model nor revision. Deletion cannot be undone or restored through normal document operations.
+         * Delete a document, including recovery deletion (Owner only)
+         * @description Requires commandId and explicit expectedRevision. A nonnegative revision must match the current draft; null requests recovery deletion only when the catalog cannot supply a usable revision. Normal deletion atomically commits a tombstone, journal event and next revision. Recovery deletion commits only a durable tombstone and command result (revision 0 is a receipt marker, not a draft revision), without interpreting or rewriting incompatible document contents. Both retain snapshots, assets and saved versions without physical cleanup and close reads, writes, exports, presence and subscriptions. Owners retain deletion retry authorization: the original commandId returns its original result after restart; a new deletion command returns DOCUMENT_NOT_FOUND (404). Editor/Viewer/outsider receive FORBIDDEN (403), stale or newly known revision REVISION_CONFLICT (409), invalid IDs/revision INVALID_ID/INVALID_REVISION (400). Deletion cannot be undone.
          */
         post: {
             parameters: {
@@ -15157,7 +15157,7 @@ export interface components {
             /** Format: uuid */
             commandId: string;
             /** Format: int64 */
-            expectedRevision: number | string;
+            expectedRevision: null | number | string;
         };
         DeleteNodeRequest: {
             /** Format: uuid */
