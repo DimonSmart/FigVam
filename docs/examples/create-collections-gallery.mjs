@@ -15,7 +15,7 @@ const panel={backgroundColor:'#F7F9FC',borderColor:'#CBD5E1',borderWidth:1,corne
 const titleProps={fontSize:24,fontWeight:'Bold',textColor:'#172033'};
 const commonRow={layout:'Horizontal',gap:12,paddingLeft:12,paddingRight:12,crossAlignment:'Center',...panel};
 
-async function connection(url,bearer,documentId){
+export async function connection(url,bearer,documentId){
   const headers={Authorization:'Bearer '+bearer,'Content-Type':'application/json'};
   async function send(path,method,body){
     const res=await fetch(new URL(path,url),{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})});
