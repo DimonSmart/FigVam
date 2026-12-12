@@ -117,6 +117,7 @@ public static class TabControlDocument
                     _ => Changes()
                 })).ToArray())
             {
+                ControlTemplate = new("TabControl", new Dictionary<Guid, string> { [rootId] = "Header" }),
                 Bindings = [new(title, textId, "text"), new(background, rootId, "backgroundColor"),
                     new(foreground, textId, "textColor"), new(border, rootId, "borderColor"),
                     new(borderWidth, rootId, "borderWidth")]
