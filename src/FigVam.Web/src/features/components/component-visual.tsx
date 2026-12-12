@@ -36,8 +36,7 @@ export function ComponentVisual({loader,context,id,visualKey='',variant=null,act
     const ids=new Set(highlightedIds??[]);
     for(const node of host.current?.querySelectorAll<HTMLElement>('[data-visual-node]')??[]){
       const highlighted=ids.has(node.dataset.visualNode??'');
-      node.style.outline=highlighted?'2px solid #2979ff':'';
-      node.style.outlineOffset=highlighted?'-2px':'';
+      node.toggleAttribute('data-component-slot-highlight',highlighted);
     }
   },[highlightedIds,status,size]);
   useLayoutEffect(()=>{

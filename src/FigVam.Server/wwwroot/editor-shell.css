@@ -1256,3 +1256,5 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .component-variant-list button[aria-pressed=true] {border-color:var(--ui-accent);background:var(--ui-selected);color:var(--ui-selected-text);}
 
 .component-visual-diagnostics {overflow-wrap:anywhere;}
+
+.component-visual-large [data-component-slot-highlight]{outline:2px solid #2979ff;outline-offset:-2px}
