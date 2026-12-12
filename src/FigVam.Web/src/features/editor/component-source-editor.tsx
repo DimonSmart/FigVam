@@ -21,7 +21,7 @@ type GeometryBinding=S['NormalizedGeometryBinding'];
 type RangeBinding=S['RangeTextBinding'];
 type AddParameter=Omit<S['AddComponentParameterRequest'],'commandId'|'definitionId'|'parameterId'|'name'|'nodeId'|'property'>;
 export interface ComponentSourceProps extends PropertyModel {
-  authoringRoot?:string|null;selectLayer?(id:string):void;
+  authoringRoot?:string|null;authoringVariant?:string|null;selectVariant?(id:string|null,name:string):void;selectLayer?(id:string):void;
   node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;properties:PropertyDefinitions;
   documentId:string;revision:number;request:ApiClient;blocked:boolean;apply?(operations:NodeEdit[]):boolean;submit(operation:DocumentCommandOperation):boolean;
 }
@@ -182,14 +182,16 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
   const [bindingParameterId,setBindingParameterId]=useState('');
   const [resolved,setResolved]=useState<{key:string;parameters:NonNullable<S['ComponentResponse']['effectiveParameters']>}|null>(null);
   const [resolutionError,setResolutionError]=useState<{key:string;message:string}|null>(null);
-  const [name,setName]=useState(p.node.name||p.node.kind),[property,setProperty]=useState(''),[parameterName,setParameterName]=useState(''),[variantName,setVariantName]=useState(''),[variantKind,setVariantKind]=useState(4),[baseVariant,setBaseVariant]=useState(''),[variantId,setVariantId]=useState('');
+  const [name,setName]=useState(p.node.name||p.node.kind),[property,setProperty]=useState(''),[parameterName,setParameterName]=useState(''),[variantName,setVariantName]=useState(''),[variantKind,setVariantKind]=useState(4),[baseVariant,setBaseVariant]=useState(''),[localVariant,setLocalVariant]=useState('');
+  const variantId=p.authoringRoot?p.authoringVariant??'':localVariant;
+  const setVariantId=(id:string)=>{if(p.authoringRoot)p.selectVariant?.(id||null,definitions.find(d=>d.rootNodeId===p.authoringRoot)?.variants.find(v=>v.id===id)?.name??'Base');else setLocalVariant(id);};
   useEffect(()=>{
     if(!open)return;
     const controller=new AbortController();let cancelled=false;setLoaded(false);setError('');
     async function load(){
       const items:Definition[]=[];let offset=0;
       do{
-        const data=page(await p.request('/api/v1/documents/'+encodeURIComponent(p.documentId)+'/components?'+new URLSearchParams({revision:String(p.revision),limit:'100',offset:String(offset)}),{},controller.signal),v=>requiredRecord(v) as unknown as Definition);
+        const data=page(await p.request('/api/v1/documents/'+encodeURIComponent(p.documentId)+'/components?'+new URLSearchParams({revision:String(p.revision),limit:'100',offset:String(offset),...(p.authoringRoot?{rootNodeId:p.authoringRoot}:{})}),{},controller.signal),v=>requiredRecord(v) as unknown as Definition);
         items.push(...data.items);offset+=data.items.length;if(offset>=data.total||!data.items.length)break;
       }while(!controller.signal.aborted);
       const profile=requiredRecord(await p.request('/api/v1/documents/'+encodeURIComponent(p.documentId)+'/profile?revision='+p.revision,{},controller.signal));
@@ -197,7 +199,7 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
     }
     void load().catch(e=>{if(!cancelled)setError(errorMessage(e));});
     return()=>{cancelled=true;controller.abort();};
-  },[open,p.documentId,p.revision,p.request]);
+  },[open,p.documentId,p.revision,p.request,p.authoringRoot]);
   let definition:Definition|undefined;
   const ancestors=new Set<string>();
   for(let n:CanvasNode|undefined=p.node;n&&!ancestors.has(n.id);n=p.nodes.get(n.parentId)){
@@ -220,7 +222,7 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
   const metadata=definition?.controlTemplate;
   const contract=contracts.find(c=>c.controlKind===metadata?.controlKind);
   const role=metadata?.roles[p.node.id]??'';
-  const saveRoles=(next:S['ControlTemplateMetadata']|null)=>{if(definition&&!p.apply?.([{action:'set-control-template-roles',nodeId:definition.id,controlTemplateRoles:next}]))setError('Сначала завершите сохранение текущих изменений.');};
+  const saveRoles=(next:S['ControlTemplateMetadata']|null)=>{if(variantId)return;if(definition&&!p.apply?.([{action:'set-control-template-roles',nodeId:definition.id,controlTemplateRoles:next}]))setError('Сначала завершите сохранение текущих изменений.');};
   const available=Object.keys(p.properties).filter(k=>candidate(p,k)&&!definition?.bindings?.some(b=>b.nodeId===p.node.id&&b.property===k)).sort();
   const selected=available.includes(property)?property:available[0]??'';
   const parameter=candidate(p,selected);
@@ -274,13 +276,13 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
             <Button type="button" disabled={!slotName.trim()||definition.slots.some(s=>s.name===slotName.trim())} onClick={()=>submit(createDocumentCommand(p.documentId,'add-component-slot',{definitionId:definition.id,slotId:crypto.randomUUID(),containerNodeId:p.node.id,name:slotName.trim()}))}>Сделать областью содержимого</Button>
           </>}
         </fieldset>
-        <label>Control Template <select value={metadata?.controlKind??''} onChange={e=>saveRoles(e.target.value?{controlKind:e.target.value,roles:{}}:null)}>
+        <label>Control Template <select disabled={!!variant} value={metadata?.controlKind??''} onChange={e=>saveRoles(e.target.value?{controlKind:e.target.value,roles:{}}:null)}>
           <option value="">Обычный компонент</option>{contracts.filter(c=>c.controlKind!=='TabControl').map(c=><option key={c.controlKind}>{c.controlKind}</option>)}</select></label>
-        {contract&&metadata&&<><label>Control Role <select value={role} onChange={e=>{const roles={...metadata.roles};if(e.target.value)roles[p.node.id]=e.target.value;else delete roles[p.node.id];saveRoles({...metadata,roles,geometryBindings:metadata.geometryBindings?.filter(b=>b.targetNodeId!==p.node.id&&b.referenceNodeId!==p.node.id),textBindings:metadata.textBindings?.filter(b=>b.targetNodeId!==p.node.id),omitEmptyLabel:role==='Label'&&e.target.value!=='Label'?false:metadata.omitEmptyLabel});}}>
+        {contract&&metadata&&<><label>Control Role <select disabled={!!variant} value={role} onChange={e=>{const roles={...metadata.roles};if(e.target.value)roles[p.node.id]=e.target.value;else delete roles[p.node.id];saveRoles({...metadata,roles,geometryBindings:metadata.geometryBindings?.filter(b=>b.targetNodeId!==p.node.id&&b.referenceNodeId!==p.node.id),textBindings:metadata.textBindings?.filter(b=>b.targetNodeId!==p.node.id),omitEmptyLabel:role==='Label'&&e.target.value!=='Label'?false:metadata.omitEmptyLabel});}}>
           <option value="">Декоративный слой</option>{contract.parts.map(part=><option key={part.name} disabled={(part.allowedKinds.length>0&&!part.allowedKinds.includes(p.node.kind))||Object.entries(metadata.roles).filter(([id,r])=>id!==p.node.id&&r===part.name).length>=Number(part.maximumCount)}>{part.name}{part.isFunctional===false?' (visual)':''}</option>)}</select></label>
           {contract.parts.filter(part=>Object.values(metadata.roles).filter(r=>r===part.name).length<Number(part.minimumCount)).map(part=><p key={part.name} role="status">Для полного шаблона требуется {part.name}</p>)}</>}
-        {contract&&metadata&&<TemplateGeometryEditor definition={definition} contract={contract} node={p.node} save={saveRoles}/>}
-        {contract?.contentSlots?.map(slot=><div key={slot.name}>
+        {contract&&metadata&&!variant&&<TemplateGeometryEditor definition={definition} contract={contract} node={p.node} save={saveRoles}/>}
+        {!variant&&contract?.contentSlots?.map(slot=><div key={slot.name}>
           <span>{slot.name}: {definition.slots.find(s=>s.name===slot.name)?.containerNodeId===p.node.id?'этот слой':definition.slots.some(s=>s.name===slot.name)?'назначен':'не назначен'}</span>
           {!definition.slots.some(s=>s.name===slot.name)&&(p.node.kind==='Frame'||p.node.kind==='Button'||p.node.canContainChildren===true)&&<Button type="button" onClick={()=>submit(createDocumentCommand(p.documentId,'add-component-slot',{definitionId:definition.id,slotId:crypto.randomUUID(),containerNodeId:p.node.id,name:slot.name}))}>Назначить {slot.name}</Button>}
         </div>)}
@@ -296,7 +298,7 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
               <ComponentVisual loader={loader} context={{documentId:p.documentId,revision:p.revision,theme:p.theme??'Light'}} id={definition.id} variant={v.id||null}/>
               <span>{v.name}</span></button>)}
           </div>
-          {variant&&<ComponentVisual loader={loader} context={{documentId:p.documentId,revision:p.revision,theme:p.theme??'Light'}} id={definition.id} variant={variant.id} large/>}
+          {variant&&!p.authoringRoot&&<ComponentVisual loader={loader} context={{documentId:p.documentId,revision:p.revision,theme:p.theme??'Light'}} id={definition.id} variant={variant.id} large/>}
         </fieldset>}
         <label>Вариант <select value={variant?.id??''} onChange={e=>setVariantId(e.target.value)}><option value="">Base</option>{definition.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
         {variant&&<VariantContractEditor key={variant.id} variant={variant} variants={definition.variants} save={editContract}/>}

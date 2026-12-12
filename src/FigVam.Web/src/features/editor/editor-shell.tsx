@@ -336,7 +336,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           </div>
         </aside>
         <section className="canvas design-canvas" aria-labelledby="canvas-title">
-          {authoring&&<div className="component-authoring-bar"><Button type="button" onClick={shell.leaveAuthoring}>← Назад</Button> <strong>Components / {authoring.name}</strong> <small>Исходное определение · {authoring.depth>1?'Уровень '+authoring.depth+' · ':''}Base</small></div>}
+          {authoring&&<div className="component-authoring-bar"><Button type="button" onClick={shell.leaveAuthoring}>← Назад</Button> <strong>Components / {authoring.name}</strong> <small>Исходное определение · {authoring.depth>1?'Уровень '+authoring.depth+' · ':''}{authoring.variantName??'Base'}</small></div>}
           <div className="drawing-toolbar">
             <div className="drawing-tools">
             <DrawingTools available={availableTools} onSelect={()=>document.getElementById('viewport')?.focus()} onAdd={addFromToolbar}/>
@@ -377,7 +377,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
               <views.propertyFields.inspectorPanel.Component/>
               <views.propertyFields.commonProperties.Component/>
               <views.layers.metadata.Component/>
-              <section aria-labelledby="screen-size-title"><views.screenResize.Component/></section>
+              {!authoring&&<section aria-labelledby="screen-size-title"><views.screenResize.Component/></section>}
             </div>
             <div className="prototype-page panel-page" id="shell-prototype" role="tabpanel" aria-labelledby="tab-prototype" hidden={rightTab!=="prototype"}>
               <views.scenarios.panel.Component/>

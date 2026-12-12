@@ -40,7 +40,7 @@ interface DesignDrawing {
 interface View {host:HTMLElement;feedback:RenderFeedback;controller:AbortController|null;key:string|null;model:DrawingModel|null;selected:HTMLElement|null}
 interface Screen {id:string;dimensions:{width:number;height:number}}
 type SourceNodes = ScreenSourceNode[] | { nodes: Promise<ScreenSourceNode[]>; signal: AbortSignal };
-interface InputContext {authoringRoot?:string|null;documentId:string|null;revision:number|null;navigationEpoch:number;screen?:Screen;sourceNodes?:SourceNodes;selection?:{id:string}|null;selectedIds?:readonly string[];tokens:unknown[];styles?:unknown[];variantId:string|null}
+interface InputContext {authoringRoot?:string|null;authoringVariant?:string|null;documentId:string|null;revision:number|null;navigationEpoch:number;screen?:Screen;sourceNodes?:SourceNodes;selection?:{id:string}|null;selectedIds?:readonly string[];tokens:unknown[];styles?:unknown[];variantId:string|null}
 type Context=Omit<InputContext,'documentId'|'revision'|'screen'|'sourceNodes'>&{documentId:string;revision:number;screen:Screen;sourceNodes:SourceNodes};
 interface Options {chrome:PreviewChrome;publishMode(next:boolean):void;element(id:string):HTMLElement;request:ApiClient;getContext():InputContext;closeInaccessibleDocument(status:number):void;onDesignChange():void}
 type Query=Record<string,string|number>;
@@ -156,7 +156,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(!target||!ctx||!baseline||isPreview)return;
     const active=splitDesignRequest=new AbortController();
     try {
-      const parameters:LayoutParameters={theme:activeTheme,splitRatios:JSON.stringify({[target.id]:target.ratio})};
+      const parameters:LayoutParameters={theme:activeTheme,splitRatios:JSON.stringify({[target.id]:target.ratio}),...(ctx.authoringRoot?{authoringRootId:ctx.authoringRoot,...(ctx.authoringVariant?{authoringVariantId:ctx.authoringVariant}:{})}:{})};
       if(ctx.variantId)parameters.variantId=ctx.variantId;
       const model=await readScreen(ctx.screen.id,parameters,activeTheme,active.signal);
       if(active.signal.aborted||context!==ctx||design.model!==baseline||isPreview||!splitDesignTarget)return;
@@ -376,7 +376,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     synchronizeModelScope(next);
     const nextContext:Context|null=next.screen&&next.documentId&&next.sourceNodes&&typeof next.revision==='number'&&Number.isSafeInteger(next.revision)?{...next,screen:next.screen,documentId:next.documentId,revision:next.revision,sourceNodes:next.sourceNodes}:null;
     const key = nextContext ?
-      `${nextContext.navigationEpoch}:${nextContext.documentId}:${nextContext.screen.id}:${nextContext.revision}:${nextContext.variantId ?? "base"}:${nextContext.authoringRoot??""}` : null;
+      `${nextContext.navigationEpoch}:${nextContext.documentId}:${nextContext.screen.id}:${nextContext.revision}:${nextContext.variantId ?? "base"}:${nextContext.authoringRoot??""}:${nextContext.authoringVariant??""}` : null;
     const documentChanged = next.documentId !== resourceDocument || next.navigationEpoch !== resourceEpoch;
     if (documentChanged || next.revision !== resourceRevision) {
       if (documentChanged) fonts.dispose();
@@ -502,20 +502,24 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   async function readDesignModel() {
     const current = currentContext();
     const variant = current.variantId;
-    const [shared, variants, nodes] = await Promise.all([
+    const [shared, variants, nodes, authoringList] = await Promise.all([
       readResources(),
       variant ? readPath(`screens/${current.screen.id}/variants`,
         { variantId: variant, offset: 0, limit: 1 }, documentSignal()) : null,
-      sourceNodes(current.sourceNodes)
+      sourceNodes(current.sourceNodes),
+      current.authoringRoot?readPath('components',{rootNodeId:current.authoringRoot,limit:1},documentSignal()):null
     ]);
+    const authoringDefinition=authoringList?array(authoringList.items,requiredRecord)[0] as unknown as Schema['ComponentDefinition']|undefined:undefined;
+    const authoring=authoringDefinition?await readPath('components/'+authoringDefinition.id,current.authoringVariant?{variantId:current.authoringVariant}:{},documentSignal()):null;
     const overrides = new Map<string,NodeProperties>();
     const variantItem=variants?array(variants.items,requiredRecord)[0]:null;
     for (const item of array(variantItem?.overrides??[],requiredRecord)) {
       const id=text(item.nodeId), values=overrides.get(id)??{};
       values[text(item.property)]=nodeProperty(item.value);overrides.set(id,values);
     }
+    if(authoringDefinition&&authoring){const values=requiredRecord(authoring.effectiveParameters);for(const b of authoringDefinition.bindings??[]){const value=requiredRecord(requiredRecord(values[b.parameterId]).value);const type=value.valueType;const converted=nodeProperty({...value,type:type==='text'?'string':type==='bool'?'boolean':type});const fields=overrides.get(b.nodeId)??{};fields[b.property]=converted;overrides.set(b.nodeId,fields);}}
     return {
-      ...shared, overridden: new Map([...overrides].map(([id, values]) => [id, new Set(Object.keys(values))])),
+      ...shared, authoringDefinition, overridden: new Map([...overrides].map(([id, values]) => [id, new Set(Object.keys(values))])),
       nodes: new Map(nodes.map(node => [node.id, {
         ...node, properties: { ...node.properties, ...overrides.get(node.id) }
       }]))
@@ -603,7 +607,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const parameters:LayoutParameters = { previewWidth: size.width, previewHeight: size.height, theme: activeTheme };
       if (selection?.datasetId) parameters.datasetId = selection.datasetId;
       loadView(preview, playback?.surfaces.length ? playback.surfaces.map(s=>s.screenId) : [selection?.screenId ?? context.screen.id, ...(playback?.overlays ?? [])], parameters, selection ? selection.variantId : context.variantId);
-    } else loadView(design, [context.screen.id], { theme: activeTheme }, context.variantId);
+    } else loadView(design, [context.screen.id], { theme: activeTheme,...(context.authoringRoot?{authoringRootId:context.authoringRoot,...(context.authoringVariant?{authoringVariantId:context.authoringVariant}:{})}:{}) }, context.variantId);
   }
 
   async function loadView(view:View, screens:string[], parameters:LayoutParameters|null, variantId:string|null) {
