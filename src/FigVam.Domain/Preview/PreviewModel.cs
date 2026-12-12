@@ -1072,7 +1072,7 @@ public sealed class PreviewSession
 
     public IReadOnlyDictionary<Guid, PrototypeValue> CollectionVariableValues(Guid surfaceId, Guid repeaterId, string itemKey)
     {
-        if (CollectionInfo(surfaceId, repeaterId)?.VisibleKeys.Contains(itemKey, StringComparer.Ordinal) != true)
+        if (CollectionInfo(surfaceId, repeaterId)?.SourceKeys.Contains(itemKey, StringComparer.Ordinal) != true)
             return new Dictionary<Guid, PrototypeValue>();
         return definition.Variables.Where(v => v.Scope == PrototypeVariableScope.Item).ToDictionary(v => v.Id,
             v => current.ItemVariables.GetValueOrDefault(new(surfaceId, repeaterId, itemKey, v.Id))?.Value ?? v.InitialValue);
@@ -1096,6 +1096,15 @@ public sealed class PreviewSession
         {
             if (!Changed(current.Values, before.current.Values, address)) continue;
             var protectedValue = IsSensitiveTextInput(address.NodeId) || before.IsSensitiveTextInput(address.NodeId);
+            if (!protectedValue && !IsTabControl(address.NodeId) && !before.IsTabControl(address.NodeId))
+            {
+                try
+                {
+                    if (ControlValue(current, address.NodeId, address.SurfaceId) ==
+                        before.ControlValue(before.current, address.NodeId, address.SurfaceId)) continue;
+                }
+                catch (BehaviorEvaluationException) { }
+            }
             result.Add(new(IsTabControl(address.NodeId) ? "ActiveTabChanged" : "ControlValueChanged",
                 address.SurfaceId, address.NodeId, Value: protectedValue ? null : PreviewDemoValues.Serialize(current.Values.GetValueOrDefault(address))));
         }
@@ -1129,9 +1138,19 @@ public sealed class PreviewSession
         foreach (var address in Keys(current.CollapsedGroups, before.current.CollapsedGroups))
             if (SetChanged(current.CollapsedGroups.GetValueOrDefault(address), before.current.CollapsedGroups.GetValueOrDefault(address)))
                 result.Add(new("CollectionGroupsChanged", address.SurfaceId, address.NodeId));
-        foreach (var id in Keys(current.Datasets.ChangedFixtures, before.current.Datasets.ChangedFixtures))
-            if (current.Datasets.Fixture(id) != before.current.Datasets.Fixture(id))
-                result.Add(new("RuntimeDatasetChanged", Value: id));
+        var changedDatasets = Keys(current.Datasets.ChangedFixtures, before.current.Datasets.ChangedFixtures)
+            .Where(id => current.Datasets.Fixture(id) != before.current.Datasets.Fixture(id)).ToHashSet();
+        foreach (var id in changedDatasets)
+            result.Add(new("RuntimeDatasetChanged", Value: id));
+        foreach (var address in Keys(definition.CollectionContexts, before.definition.CollectionContexts))
+        {
+            var a = definition.CollectionContexts.GetValueOrDefault(address);
+            var b = before.definition.CollectionContexts.GetValueOrDefault(address);
+            if (a is null || b is null || !a.SourceKeys.SequenceEqual(b.SourceKeys) ||
+                !a.FilteredKeys.SequenceEqual(b.FilteredKeys) || !a.VisibleKeys.SequenceEqual(b.VisibleKeys) ||
+                a.RuntimeAddress is { } runtime && changedDatasets.Contains(runtime.DatasetId))
+                result.Add(new("CollectionContentChanged", address.SurfaceId, address.NodeId));
+        }
         foreach (var key in Keys(current.SplitRatios, before.current.SplitRatios))
             if (Changed(current.SplitRatios, before.current.SplitRatios, key))
                 result.Add(new("SplitRatioChanged", Value: key));

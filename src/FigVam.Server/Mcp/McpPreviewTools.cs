@@ -298,12 +298,16 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                     var scoped = session.ForSurface(surface);
                     var view = session.ResolveCollectionView(surface, repeater, nodes.GetValueOrDefault(info.SourceNodeId)?.Repeater?.View);
                     var values = scoped.PublicValues;
+                    var relevantVariables = collectionItemKey is null ? null :
+                        snapshot.Preview.Data.RelevantCollectionVariables(session, surface, repeater, collectionItemKey);
                     collection = new { repeaterId = repeater, info.SourceNodeId, name = nodes.GetValueOrDefault(info.SourceNodeId)?.Name, view, info.Keyed, info.SelectionMode, info.SourceCount, info.FilteredCount,
                         info.VisibleCount, info.PageIndex, info.PageSize, info.Diagnostic, selectedCount = selectedKeys.Count,
                         groupCount = info.Groups.Count, pageCount = info.PageSize is int size ? (info.FilteredCount + size - 1) / size : info.FilteredCount == 0 ? 0 : 1,
                         recordExists, recordFields,
                         recordGroupKey = collectionItemKey is null ? null : info.Groups.FirstOrDefault(group => group.FilteredKeys.Contains(collectionItemKey, StringComparer.Ordinal))?.Key,
-                        itemVariables = collectionItemKey is null ? null : session.CollectionVariableValues(surface, repeater, collectionItemKey), total = occurrences.Count, offset = collectionOffset, limit = collectionLimit,
+                        itemVariables = collectionItemKey is null ? null : session.CollectionVariableValues(surface, repeater, collectionItemKey)
+                            .Where(pair => relevantVariables!.Contains(pair.Key)).ToDictionary(),
+                        total = occurrences.Count, offset = collectionOffset, limit = collectionLimit, hasMore = (long)collectionOffset + collectionLimit < occurrences.Count,
                         items = occurrences.Skip(collectionOffset).Take(collectionLimit).Select(item => new
                         {
                             item.RepeaterId, item.ItemKey, item.NodeId, item.OccurrenceId, item.Index, item.Count, item.GroupKey, selected = selectedKeys.Contains(item.ItemKey),
@@ -450,11 +454,11 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
     }
 
     [McpServerTool(Name = "discover_preview_collections", ReadOnly = true),
-     Description("Inspect an existing revision-pinned Preview session without executing events. Use sessionId and sessionVersion returned by simulate_preview. First omit repeaterId for a paginated collection overview. Then supply repeaterId for configuration, counts and a page of unique record keys. Supply groupsOnly=true with repeaterId for a paginated group overview, then groupKey for the group's current-page item keys, header occurrences and functional parts. Supply itemKey for the current record fields (including filtered or off-page records), group key, occurrence state, local variables and functional parts. Unknown stable keys return ITEM_NOT_FOUND. Nested collection IDs are discoverable from record controls. offset/limit page the current discovery level; functionalPartOffset/functionalPartLimit independently page the selected record's interactive parts. No whole raw fixtures or password control values are returned.")]
+     Description("Inspect an existing revision-pinned Preview session without executing events. Use sessionId and sessionVersion returned by simulate_preview. First omit repeaterId for a paginated collection overview. Then supply repeaterId for configuration, counts and a page of unique record keys. Supply groupsOnly=true with repeaterId for a paginated group overview, then groupKey for the group's current-page item keys, header occurrences and functional parts. Supply itemKey for the current record fields (including filtered or off-page records), group key, occurrence state, local variables and functional parts. Unknown stable keys return ITEM_NOT_FOUND. Nested collection IDs are discoverable from record controls. offset/limit page the current discovery level; functionalPartOffset/functionalPartLimit independently page the selected record's interactive parts. No whole raw fixtures or password control values are returned. Record variables are filtered by declared dependencies; includeAllVariables=true enables diagnostic variable discovery.")]
     public async Task<CallToolResult> DiscoverPreviewCollections(Guid sessionId, long sessionVersion,
         Guid? surfaceId = null, Guid? repeaterId = null, string? itemKey = null,
         int offset = 0, int limit = 32, int functionalPartOffset = 0, int functionalPartLimit = 32,
-        CancellationToken ct = default, string? groupKey = null, bool groupsOnly = false)
+        CancellationToken ct = default, string? groupKey = null, bool groupsOnly = false, bool includeAllVariables = false)
     {
         if (sessionId == Guid.Empty || sessionVersion < 0 || repeaterId == Guid.Empty ||
             functionalPartOffset < 0 || functionalPartLimit is < 1 or > 64)
@@ -474,6 +478,10 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         {
             var inspection = snapshot.Preview.Data.InspectCollections(session, snapshot.Version, surface,
                 repeaterId, itemKey, offset, limit, groupKey, groupsOnly);
+            var relevant = repeaterId is Guid variableRepeater && itemKey is not null && !includeAllVariables
+                ? snapshot.Preview.Data.RelevantCollectionVariables(session, surface, variableRepeater, itemKey) : null;
+            var itemVariables = inspection.ItemVariables.Where(pair => relevant is null || relevant.Contains(pair.Key)).ToDictionary();
+            var variables = session.VariableValues.Where(pair => includeAllVariables || relevant?.Contains(pair.Key) == true).ToDictionary();
             object[] parts = [];
             IReadOnlyList<Dictionary<string, object?>>? effectiveControls = null;
             var total = 0;
@@ -507,7 +515,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 return McpReadTools.Result("ACCESS_DENIED", null);
             return McpReadTools.Result("OK", new { sessionId, sessionVersion, revision = snapshot.Preview.Revision,
                 inspection = new { inspection.Version, inspection.SurfaceId, inspection.Collections, inspection.Collection, inspection.View,
-                    inspection.Records, controls = effectiveControls ?? [], inspection.ItemVariables, inspection.Total, inspection.Offset,
+                    inspection.Records, controls = effectiveControls ?? [], itemVariables, variables, inspection.Total, inspection.Offset,
                     inspection.Limit, inspection.Groups, inspection.Group, hasMore = (long)offset + limit < inspection.Total },
                 functionalParts = parts, functionalPartsTotal = total, functionalPartOffset, functionalPartLimit,
                 functionalPartsHasMore = (long)functionalPartOffset + functionalPartLimit < total },
