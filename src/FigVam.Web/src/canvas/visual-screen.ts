@@ -1006,23 +1006,27 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       screenId:context.screen.id,variantId:context.variantId,datasetId:null,theme:activeTheme==='Dark'?1:0,
       viewport:{width:Math.max(1,size.width),height:Math.max(1,size.height)}
     };
+    const lifetime=previewLifetime;
     void sessionController.open(context.documentId,context.revision,selection).then(result=>{
+      if(lifetime!==previewLifetime)return;
       applyPlayback(result);
       if(resetNotice&&sessionController.isCurrent(result))preview.feedback.patch({status:'Preview сброшен: изменилась конфигурация исходного экрана.'});
-    }).catch(previewError);
+    }).catch(error=>{if(lifetime===previewLifetime)previewError(error);});
     renderActive();
   }
 
   async function executePreview(operation:PreviewOperation,interaction?:ControlInteraction,draftKey=interaction?interactionKey(interaction):undefined,presentation?:Schema['PreviewPresentation']) {
     const submittedEpoch=draftKey?draftEpochs.get(draftKey):undefined;
+    const lifetime=previewLifetime;
     try {
       const result=await sessionController.execute(operation,interaction?[interaction]:undefined,presentation);
-      if(!sessionController.isCurrent(result))return;
+      if(lifetime!==previewLifetime||!sessionController.isCurrent(result))return;
+      chrome.patch({behaviorError:undefined});
       if(operation!==0&&operation!==4){clearPreviewDrafts();initializeScrollContainers(preview.host,true);}
       if(draftKey&&draftKey!==(interaction?interactionKey(interaction):undefined)&&draftEpochs.get(draftKey)===submittedEpoch){inputValues.delete(draftKey);draftEpochs.delete(draftKey);}
       applyPlayback(result,interaction?.event==='SetState'?undefined:interaction,submittedEpoch);
     } catch(error) {
-      if(aborted(error))return;
+      if(lifetime!==previewLifetime||aborted(error))return;
       if(draftKey&&draftKey!==(interaction?interactionKey(interaction):undefined)&&draftEpochs.get(draftKey)===submittedEpoch){inputValues.delete(draftKey);draftEpochs.delete(draftKey);}
       if(sessionController.confirmed)applyPlayback(sessionController.confirmed,interaction?.event==='SetState'?undefined:interaction,submittedEpoch);
       if(interaction&&interaction.event!=='SetState'&&draftEpochs.get(interactionKey(interaction))===submittedEpoch){
@@ -1072,7 +1076,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
 
   function openPreview() {
-    if(!context)return;
+    if(!context||isPreview)return;
     if(design.feedback.getSnapshot().status==='Загрузка экрана…')cancelView(design);
     chrome.patch({canGoBack:false});
     showMode(true);

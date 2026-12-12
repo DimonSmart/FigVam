@@ -20,6 +20,9 @@ interface Scope {
   state: ConfirmedPreviewSession | null;
   sessionId: string | null;
   advanceFailure: { error: unknown } | null;
+  startFailure: { error: unknown } | null;
+  needsReconcile: boolean;
+  visualQueue: Map<string, string>;
   pending: number;
 }
 const cancelled = () => new DOMException('Cancelled', 'AbortError');
@@ -29,7 +32,7 @@ export class PreviewSessionController {
   private scope: Scope | null = null;
   constructor(private readonly request: ApiClient) {}
   get pending() { return (this.scope?.pending ?? 0) > 0; }
-  get confirmed() { return this.scope?.state ?? null; }
+  get confirmed() { return this.scope && !this.scope.needsReconcile ? this.scope.state : null; }
 
   private path(scope: Scope) {
     return `/api/v1/documents/${scope.documentId}/preview/sessions`;
@@ -51,7 +54,7 @@ export class PreviewSessionController {
   open(documentId: string, revision: number, selection: Schema['PreviewSelection']): Promise<ConfirmedPreviewSession> {
     this.close();
     const scope: Scope = { documentId, revision, abort: new AbortController(), tail: Promise.resolve(), state: null,
-      sessionId: null, advanceFailure: null, pending: 1 };
+      sessionId: null, advanceFailure: null, startFailure: null, needsReconcile: false, visualQueue: new Map(), pending: 1 };
     this.scope = scope;
     const body: Schema['PreviewSessionStartRequest'] = { revision, selection };
     const started = this.request(this.path(scope), { method: 'POST', body: JSON.stringify(body) }, scope.abort.signal)
@@ -62,6 +65,7 @@ export class PreviewSessionController {
       })
       .catch(error => {
         if (this.scope !== scope || scope.abort.signal.aborted) throw cancelled();
+        scope.startFailure = { error };
         throw error;
       })
       .finally(() => scope.pending--);
@@ -77,11 +81,39 @@ export class PreviewSessionController {
     return this.enqueue({ operation: 5, revision });
   }
 
+  private async reconcile(scope: Scope, path: string): Promise<void> {
+    // Keep the last confirmed snapshot, but do not use its version for writes
+    // until the ambiguous outcome has been reconciled. A failed GET is not a
+    // failed session start and must not permanently poison the queue.
+    scope.needsReconcile = true;
+    try {
+      const state = this.decode(scope, await this.request(path, {}, scope.abort.signal));
+      if (scope.state && state.version < scope.state.version)
+        throw new Error('Получена устаревшая версия сессии Preview.');
+      scope.state = state;
+      scope.needsReconcile = false;
+    } catch (error) {
+      if (this.scope !== scope || scope.abort.signal.aborted) throw cancelled();
+      throw error;
+    }
+  }
+
   private enqueue(command: Omit<Schema['PreviewSessionCommand'], 'operationId' | 'expectedVersion' | 'revision'> &
     { revision?: number }): Promise<ConfirmedPreviewSession> {
     const scope = this.scope;
     if (!scope) return Promise.reject(new Error('Preview session is not open.'));
     const operationId = crypto.randomUUID();
+    // SetState replaces the visual flags for a single address. Supersede only
+    // unsent states for that address within a contiguous visual segment. A
+    // functional action or transition is a barrier and keeps its ordering.
+    const visual = command.operation === 0 && command.interactions?.length === 1 &&
+      command.interactions[0].event === 'SetState' && !command.interactions[0].collectionAddress
+      ? command.interactions[0] : undefined;
+    const visualKey = visual ? JSON.stringify([visual.nodeId, visual.role ?? null, visual.tabId ?? null,
+      visual.partKey ?? null, visual.targetSurfaceId ?? null]) : null;
+    if (visualKey === null) scope.visualQueue = new Map();
+    const visualQueue = scope.visualQueue;
+    if (visualKey !== null) visualQueue.set(visualKey, operationId);
     scope.pending++;
     const action = scope.tail.then(async () => {
       if (this.scope !== scope || scope.abort.signal.aborted) throw cancelled();
@@ -90,17 +122,25 @@ export class PreviewSessionController {
         if (revision !== undefined) throw scope.advanceFailure.error;
         throw cancelled();
       }
+      if (scope.startFailure) throw scope.startFailure.error;
       if (!scope.state) throw new Error('Preview session could not be started.');
+      const path = `${this.path(scope)}/${scope.state.sessionId}`;
+      if (scope.needsReconcile) await this.reconcile(scope, path);
+      if (visualKey !== null) {
+        if (visualQueue.get(visualKey) !== operationId) return scope.state;
+        visualQueue.delete(visualKey);
+      }
       const expectedVersion = scope.state.version;
       const body: Schema['PreviewSessionCommand'] = { operationId, expectedVersion, ...command };
-      const path = `${this.path(scope)}/${scope.state.sessionId}`;
       const send = () => this.request(path + '/interact', { method: 'POST', body: JSON.stringify(body) }, scope.abort.signal);
+      let retried = false;
       try {
         let response: unknown;
         try { response = await send(); }
         catch (error) {
           if (scope.abort.signal.aborted || error instanceof ApiError) throw error;
           // A lost response must retry the exact operation, not construct another action.
+          retried = true;
           response = await send();
         }
         const state = this.decode(scope, response, revision ?? scope.revision);
@@ -111,10 +151,12 @@ export class PreviewSessionController {
       } catch (error) {
         if (this.scope !== scope || scope.abort.signal.aborted) throw cancelled();
         if (revision != null) scope.advanceFailure = { error };
-        else {
-          // Reconcile after a conflict or ambiguous transport outcome before accepting queued work.
-          try { scope.state = this.decode(scope, await this.request(path, {}, scope.abort.signal)); }
-          catch { scope.state = null; }
+        else if (!(error instanceof ApiError && error.status === 429 && !retried)) {
+          // A first-attempt rate-limit rejection never reaches the session store.
+          // All ambiguous outcomes (including a retry rejected with 429) require
+          // reconciliation before the next write, even if this read fails.
+          try { await this.reconcile(scope, path); }
+          catch { /* The next queued action retries reconciliation, not the failed mutation. */ }
           if (this.scope !== scope || scope.abort.signal.aborted) throw cancelled();
         }
         throw error;
@@ -126,7 +168,7 @@ export class PreviewSessionController {
 
   isCurrent(state: ConfirmedPreviewSession) {
     const scope = this.scope;
-    return !!scope && scope.state === state && !scope.abort.signal.aborted;
+    return !!scope && !scope.needsReconcile && scope.state === state && !scope.abort.signal.aborted;
   }
 
   close() {
