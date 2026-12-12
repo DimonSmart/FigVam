@@ -168,10 +168,12 @@ public sealed record PreviewDefinition(IReadOnlyList<PreviewScreen> Screens, IRe
     public IReadOnlyDictionary<PreviewControlAddress, RepeaterCollectionInfo> CollectionContexts { get; init; } = new Dictionary<PreviewControlAddress, RepeaterCollectionInfo>();
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, CollectionView?> AuthoredCollectionViews { get; init; } = new Dictionary<Guid, CollectionView?>();
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, NodeRepeater> RepeaterDefinitions { get; init; } = new Dictionary<Guid, NodeRepeater>();
     // Re-evaluate only a changed collection within an atomic scenario. The regular
     // projection is rebuilt once the complete interaction has been accepted.
     [System.Text.Json.Serialization.JsonIgnore]
-    public Func<PreviewControlAddress, Guid, Guid?, CollectionView?, IReadOnlyDictionary<Guid, PrototypeValue>, Func<string, bool>, RepeaterCollectionInfo>? CollectionResolver { get; init; }
+    public Func<PreviewControlAddress, Guid, Guid?, CollectionView?, IReadOnlyDictionary<Guid, PrototypeValue>, Func<string, bool>, RuntimeDatasetState, RepeaterCollectionInfo>? CollectionResolver { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<PreviewControlAddress, RepeaterGroupContext> GroupContexts { get; init; } = new Dictionary<PreviewControlAddress, RepeaterGroupContext>();
     [System.Text.Json.Serialization.JsonIgnore]
@@ -369,7 +371,13 @@ public sealed record PreviewControlPopupContent(Guid OwnerNodeId, string Kind, s
 // The empty surface ID denotes the base screen; each Overlay instance owns its own state.
 public readonly record struct PreviewControlAddress(Guid SurfaceId, Guid NodeId);
 
-public sealed record PreviewBehaviorActionTrace(string Type, Guid? VariableId = null, string? Branch = null);
+public sealed record PreviewBehaviorActionTrace(string Type, Guid? VariableId = null, string? Branch = null)
+{
+    public string? ItemKey { get; init; }
+    public int? AffectedCount { get; init; }
+    public int? SourceCountBefore { get; init; }
+    public int? SourceCountAfter { get; init; }
+}
 
 public sealed record CollectionProjectionStamp(Guid? DatasetId, TokenTheme Theme,
     IReadOnlyDictionary<PreviewControlAddress, CollectionView> Views, IReadOnlyDictionary<Guid, PrototypeValue> Variables, IReadOnlyList<Guid> Surfaces)
@@ -389,6 +397,7 @@ public sealed class PreviewSession
     {
         public IReadOnlyList<PreviewBehaviorActionTrace> ActionTrace { get; init; } = [];
         public RuntimeDatasetState Datasets { get; init; } = new(new Dictionary<Guid, string>());
+        public IReadOnlyDictionary<Guid, RepeaterItemContext> CapturedItems { get; init; } = new Dictionary<Guid, RepeaterItemContext>();
         public IReadOnlyDictionary<Guid, PrototypeValue> Variables { get; init; } =
             new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PrototypeValue>(new Dictionary<Guid, PrototypeValue>());
         public IReadOnlyDictionary<PreviewControlAddress, IReadOnlyList<(Guid RepeaterId, string Key)>> ItemStatePaths { get; init; } = new Dictionary<PreviewControlAddress, IReadOnlyList<(Guid RepeaterId, string Key)>>();
@@ -673,11 +682,12 @@ public sealed class PreviewSession
         var sameView = ReferenceEquals(before, view);
         var sameFilter = view?.Filter is null || ReferenceEquals(current.Variables, state.Variables);
         var sameGroups = ReferenceEquals(current.CollapsedGroups.GetValueOrDefault(address), state.CollapsedGroups.GetValueOrDefault(address));
-        if (sameView && sameFilter && sameGroups && current.Selection.DatasetId == state.Selection.DatasetId) return projected;
+        if (sameView && sameFilter && sameGroups && current.Selection.DatasetId == state.Selection.DatasetId &&
+            ReferenceEquals(definition.CollectionStamp?.Datasets, state.Datasets)) return projected;
         if (definition.CollectionResolver is not { } resolve)
             throw new BehaviorEvaluationException("INVALID_COLLECTION_STATE", "The changed collection cannot be evaluated in this context.");
         var info = resolve(address, projected.SourceNodeId, state.Selection.DatasetId, view, state.Variables,
-            key => IsGroupExpanded(state, address, key));
+            key => IsGroupExpanded(state, address, key), state.Datasets);
         if (info.Diagnostic is { } diagnostic) throw new BehaviorEvaluationException(diagnostic.Code, diagnostic.Message);
         return info;
     }
@@ -789,6 +799,116 @@ public sealed class PreviewSession
             CollectionStateField.SortDirection => PrototypeValue.From(Direction()),
             _ => throw new BehaviorEvaluationException("INVALID_COLLECTION_STATE", "Unknown collection state field.")
         };
+    }
+
+    private RepeaterItemContext? ContextFor(Snapshot state, Guid surface, Guid node)
+        => SurfaceItems(surface).GetValueOrDefault(node) ?? state.CapturedItems.GetValueOrDefault(surface);
+
+    private RepeaterItemContext? LiveContext(Snapshot state, Guid surface, Guid node)
+    {
+        var context = ContextFor(state, surface, node);
+        if (context?.RuntimeAddress is not { } address) return context;
+        if (state.CapturedItems.ContainsKey(surface) || !ReferenceEquals(definition.CollectionStamp?.Datasets, state.Datasets))
+        {
+            var live = state.Datasets.ReadContext(address);
+            return live with { RepeaterId = context.RepeaterId, GroupKey = context.GroupKey };
+        }
+        return context;
+    }
+
+    public System.Text.Json.JsonElement ReadCollectionRecord(Guid surfaceId, Guid repeaterId, string itemKey)
+    {
+        var collection = CollectionInfo(surfaceId, repeaterId)?.RuntimeAddress ??
+            throw new BehaviorEvaluationException("INVALID_COLLECTION_TARGET", "A stable collection address is unavailable.");
+        return current.Datasets.Read(new(collection, itemKey));
+    }
+
+    private Snapshot ApplyDatasetAction(Snapshot state, CollectionAction action, Guid origin, Guid? owner,
+        PrototypeValue? eventValue, List<PreviewBehaviorActionTrace> trace)
+    {
+        var surface = owner ?? runtimeSurfaceId ?? Guid.Empty;
+        var context = ContextFor(state, surface, origin);
+        RuntimeItemAddress? currentItem = null;
+        if (action.Target is CollectionItemTarget.CurrentItem or CollectionItemTarget.CapturedItem)
+        {
+            var candidate = action.Target == CollectionItemTarget.CapturedItem ? state.CapturedItems.GetValueOrDefault(surface) : context;
+            for (; candidate is not null; candidate = candidate.Parent)
+                if (candidate.RepeaterId == action.RepeaterId || SourceNodeId(candidate.RepeaterId) == action.RepeaterId)
+                { currentItem = candidate.RuntimeAddress; break; }
+            if (currentItem is null) throw new BehaviorEvaluationException("ITEM_CONTEXT_UNAVAILABLE", "The requested record context is unavailable.");
+        }
+        (PreviewControlAddress Address, RepeaterCollectionInfo Info)? resolved = currentItem is null
+            ? CollectionTarget(state, action.RepeaterId, owner, origin) : null;
+        var collection = currentItem?.Collection ?? resolved?.Info.RuntimeAddress ??
+            throw new BehaviorEvaluationException("INVALID_COLLECTION_TARGET", "The collection requires a stable keyed address.");
+        var datasets = state.Datasets;
+        var before = datasets.Count(collection);
+        string? EvaluateKey(BehaviorExpression? expression) => expression is null ? null :
+            Evaluate(state, expression, owner, eventValue, origin).RequireString();
+        RuntimeItemAddress[] Targets() => currentItem is not null ? [currentItem] :
+            action.Target == CollectionItemTarget.SelectedItems
+            ? (state.CollectionSelections.GetValueOrDefault(resolved!.Value.Address) ?? new HashSet<string>())
+                .Order(StringComparer.Ordinal).Select(key => new RuntimeItemAddress(collection, key)).ToArray()
+            : [new(collection, EvaluateKey(action.Expression) ?? throw CollectionAction.Invalid())];
+        RuntimeFieldChange[] Fields(RuntimeItemAddress? target = null)
+        {
+            var evaluation = EvaluationContext(state, owner, eventValue, origin);
+            if (target is not null)
+                evaluation = evaluation with { Item = datasets.ReadContext(target) };
+            return (action.Changes ?? []).Select(field => new RuntimeFieldChange(field.Path,
+                BehaviorExpressions.Evaluate(field.Expression, evaluation))).ToArray();
+        }
+        string? itemKey = null;
+        int? affected = null;
+        switch (action.Operation)
+        {
+            case CollectionActionOperation.UpdateItem:
+                var updates = Targets();
+                datasets = datasets.Update(updates.Select(target => new RuntimeItemUpdate(target, Fields(target))).ToArray());
+                affected = updates.Length; itemKey = updates.Length == 1 ? updates[0].Key : null;
+                break;
+            case CollectionActionOperation.InsertItem:
+                var inserted = datasets.Insert(collection, Fields());
+                datasets = inserted.State; itemKey = inserted.Key; affected = 1;
+                break;
+            case CollectionActionOperation.RemoveItem:
+                var removed = Targets();
+                datasets = datasets.Remove(removed);
+                affected = removed.Length; itemKey = removed.Length == 1 ? removed[0].Key : null;
+                break;
+            case CollectionActionOperation.MoveItem:
+                var source = Targets().Single();
+                RuntimeCollectionAddress destination;
+                if (action.DestinationParentKey is { } parentKey)
+                {
+                    if (source.Collection.Parents.Count == 0 || !definition.RepeaterDefinitions.TryGetValue(action.DestinationRepeaterId!.Value, out var config) ||
+                        !config.UseParentItem || config.ItemKey is not { } field)
+                        throw new BehaviorEvaluationException("INVALID_ITEM_MOVE", "The target requires a compatible nested collection.");
+                    var parents = source.Collection.Parents.ToArray();
+                    parents[^1] = parents[^1] with { Key = EvaluateKey(parentKey)! };
+                    destination = new(source.Collection.DatasetId, parents, config.Items.Path, field);
+                }
+                else if (action.DestinationRepeaterId == action.RepeaterId) destination = collection;
+                else destination = CollectionTarget(state, action.DestinationRepeaterId!.Value, owner, origin).Info.RuntimeAddress ??
+                    throw new BehaviorEvaluationException("INVALID_COLLECTION_TARGET", "The destination has no stable address.");
+                datasets = datasets.Move(source, destination, EvaluateKey(action.BeforeKey));
+                itemKey = source.Key; affected = 1;
+                break;
+            case CollectionActionOperation.ResetDataset:
+                datasets = datasets.Reset(collection.DatasetId);
+                break;
+            default: throw CollectionAction.Invalid();
+        }
+        var next = state with { Datasets = datasets };
+        // Captured edit surfaces must never silently retarget to another record.
+        if (action.Operation is CollectionActionOperation.RemoveItem or CollectionActionOperation.MoveItem or CollectionActionOperation.ResetDataset)
+            foreach (var captured in state.CapturedItems)
+                if (captured.Value.RuntimeAddress is { } address && !datasets.Exists(address))
+                    next = RemoveSurface(next, captured.Key);
+        var after = datasets.Count(collection);
+        trace.Add(new(char.ToLowerInvariant(action.Operation.ToString()[0]) + action.Operation.ToString()[1..])
+        { ItemKey = itemKey, AffectedCount = affected, SourceCountBefore = before, SourceCountAfter = after });
+        return next;
     }
 
     private Snapshot ApplyCollectionAction(Snapshot state, CollectionAction action, Guid origin, Guid? owner, PrototypeValue? eventValue)
@@ -964,7 +1084,7 @@ public sealed class PreviewSession
         var variable = Variable(id);
         if (variable.Scope == PrototypeVariableScope.Global) return state.Variables.GetValueOrDefault(id) ?? variable.InitialValue;
         var surface = owner ?? runtimeSurfaceId ?? Guid.Empty;
-        var item = origin is Guid node ? SurfaceItems(surface).GetValueOrDefault(node) : null;
+        var item = origin is Guid node ? ContextFor(state, surface, node) : null;
         _ = variable.TypeForContext(item is not null);
         return state.ItemVariables.GetValueOrDefault(new(surface, item!.RepeaterId, item.Key, id))?.Value ?? variable.InitialValue;
     }
@@ -979,7 +1099,7 @@ public sealed class PreviewSession
             (id, binding) => state.Datasets.Fixture(id) is { } fixture
                 ? PrototypeBehavior.ReadDataset(fixture, binding)
                 : throw new BehaviorEvaluationException("BEHAVIOR_DATASET_NOT_FOUND", "Dataset does not exist."),
-            eventValue, originNodeId is Guid itemNode ? SurfaceItems(owner ?? runtimeSurfaceId ?? Guid.Empty).GetValueOrDefault(itemNode) : null,
+            eventValue, originNodeId is Guid itemNode ? LiveContext(state, owner ?? runtimeSurfaceId ?? Guid.Empty, itemNode) : null,
             reference => ReadCollectionState(state, reference, owner, originNodeId),
             reference => ReadGroupState(state, reference, owner, originNodeId));
 
@@ -989,8 +1109,10 @@ public sealed class PreviewSession
 
     private PrototypeValue EvaluateBinding(Snapshot state, BehaviorExpression expression, Guid? owner,
         Guid nodeId, string property, HashSet<PreviewControlAddress>? evaluating = null)
-        => bindingCaches.GetValue(definition, _ => new()).Evaluate(
-            (owner ?? Guid.Empty, nodeId, property), expression, EvaluationContext(state, owner, null, nodeId, evaluating));
+        => state.CapturedItems.ContainsKey(owner ?? Guid.Empty) || !ReferenceEquals(definition.CollectionStamp?.Datasets, state.Datasets)
+            ? BehaviorExpressions.Evaluate(expression, EvaluationContext(state, owner, null, nodeId, evaluating))
+            : bindingCaches.GetValue(definition, _ => new()).Evaluate(
+                (owner ?? Guid.Empty, nodeId, property), expression, EvaluationContext(state, owner, null, nodeId, evaluating));
 
     public NodeStructure ApplyBehaviorProperties(NodeStructure node, Guid runtimeNodeId, INodeProfile profile)
     {
@@ -1024,7 +1146,7 @@ public sealed class PreviewSession
         if (variable.Scope == PrototypeVariableScope.Item)
         {
             var surface = owner ?? runtimeSurfaceId ?? Guid.Empty;
-            var item = SurfaceItems(surface).GetValueOrDefault(origin);
+            var item = ContextFor(state, surface, origin);
             _ = variable.TypeForContext(item is not null);
             var key = new ItemVariableAddress(surface, item!.RepeaterId, item.Key, id);
             var locals = new Dictionary<ItemVariableAddress, ItemVariableEntry>(state.ItemVariables);
@@ -1302,6 +1424,7 @@ public sealed class PreviewSession
         {
             Selection = selection,
             OverlayInstances = changedScreen ? Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()) : current.OverlayInstances,
+            CapturedItems = changedScreen ? new Dictionary<Guid, RepeaterItemContext>() : current.CapturedItems,
             Values = changedScreen ? BaseValues(current.Values) : current.Values,
             ItemStatePaths = changedScreen ? current.ItemStatePaths.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary() : current.ItemStatePaths,
             ItemVariables = changedScreen ? current.ItemVariables.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary() : current.ItemVariables,
@@ -1517,6 +1640,11 @@ public sealed class PreviewSession
             if (trace.Count >= 128)
                 throw new BehaviorEvaluationException("BEHAVIOR_ACTION_LIMIT", "Interaction exceeds its action budget.");
             ValidateAction(state, action, ownerId);
+            if (action is CollectionAction { IsMutation: true } mutation)
+            {
+                state = ApplyDatasetAction(state, mutation, triggerNodeId, ownerId, eventValue, trace);
+                continue;
+            }
             if (action is ConditionalAction conditional)
             {
                 var condition = Evaluate(state, conditional.Condition, ownerId, eventValue, triggerNodeId).RequireBoolean();
@@ -1550,6 +1678,7 @@ public sealed class PreviewSession
         {
             Selection = state.Selection with { ScreenId = a.ScreenId, VariantId = a.ScreenId == state.Selection.ScreenId ? state.Selection.VariantId : null },
             OverlayInstances = Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()),
+            CapturedItems = new Dictionary<Guid, RepeaterItemContext>(),
             Values = BaseValues(state.Values),
             ItemStatePaths = state.ItemStatePaths.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary(),
             ItemVariables = state.ItemVariables.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary(),
@@ -1590,7 +1719,10 @@ public sealed class PreviewSession
             configuration = configuration with { UseEventPoint = false, PointX = x, PointY = y };
         }
         var instance = new PreviewOverlayInstance(Guid.NewGuid(), action.ScreenId, parent, triggerNodeId, anchor, configuration);
-        return state with { OverlayInstances = Array.AsReadOnly(state.OverlayInstances.Append(instance).ToArray()) };
+        var captured = new Dictionary<Guid, RepeaterItemContext>(state.CapturedItems);
+        if (ContextFor(state, ownerId ?? Guid.Empty, triggerNodeId) is { RuntimeAddress: not null } item)
+            captured[instance.Id] = item;
+        return state with { OverlayInstances = Array.AsReadOnly(state.OverlayInstances.Append(instance).ToArray()), CapturedItems = captured };
     }
 
     private static Snapshot RemoveSurface(Snapshot state, Guid id)
@@ -1605,6 +1737,7 @@ public sealed class PreviewSession
         return state with
         {
             OverlayInstances = Array.AsReadOnly(state.OverlayInstances.Where(o => !removed.Contains(o.Id)).ToArray()),
+            CapturedItems = state.CapturedItems.Where(p => !removed.Contains(p.Key)).ToDictionary(),
             Values = state.Values.Where(p => !removed.Contains(p.Key.SurfaceId)).ToDictionary(p => p.Key, p => p.Value),
             ItemStatePaths = state.ItemStatePaths.Where(p => !removed.Contains(p.Key.SurfaceId)).ToDictionary(),
             ItemVariables = state.ItemVariables.Where(p => !removed.Contains(p.Key.SurfaceId)).ToDictionary(),

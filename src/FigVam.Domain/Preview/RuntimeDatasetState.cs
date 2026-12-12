@@ -22,6 +22,7 @@ public sealed record RuntimeCollectionAddress(Guid DatasetId, IReadOnlyList<Runt
 public sealed record RuntimeCollectionParent(IReadOnlyList<DataPathSegment> Path, string KeyField, string Key);
 public sealed record RuntimeItemAddress(RuntimeCollectionAddress Collection, string Key);
 public sealed record RuntimeFieldChange(IReadOnlyList<DataPathSegment> Path, PrototypeValue Value);
+public sealed record RuntimeItemUpdate(RuntimeItemAddress Target, IReadOnlyList<RuntimeFieldChange> Changes);
 public sealed record RuntimeDatasetInsertion(RuntimeDatasetState State, string Key);
 
 // An immutable snapshot of changed fixtures. Only touched datasets are parsed
@@ -66,17 +67,57 @@ public sealed class RuntimeDatasetState
         return new(authored, new ReadOnlyDictionary<Guid, string>(next));
     }
 
+    public int Count(RuntimeCollectionAddress address) => Resolve(Parse(address.DatasetId), address).Count;
+
+    public RepeaterItemContext ReadContext(RuntimeItemAddress address)
+    {
+        var collection = address.Collection;
+        var root = Parse(collection.DatasetId);
+        RepeaterItemContext? parent = null;
+        JsonNode node = root;
+        foreach (var step in collection.Parents)
+        {
+            var siblings = ResolveArray(node, step.Path, step.KeyField);
+            var record = Find(siblings, step.KeyField, step.Key);
+            var parentCollection = new RuntimeCollectionAddress(collection.DatasetId,
+                collection.Parents.Take(parent is null ? 0 : parent.RuntimeAddress!.Collection.Parents.Count + 1).ToArray(),
+                step.Path, step.KeyField);
+            parent = new(JsonSerializer.SerializeToElement(record), step.Key, siblings.IndexOf(record), siblings.Count, parent)
+            { RuntimeAddress = new(parentCollection, step.Key) };
+            node = record;
+        }
+        var array = ResolveArray(node, collection.Path, collection.KeyField);
+        var item = Find(array, collection.KeyField, address.Key);
+        return new(JsonSerializer.SerializeToElement(item), address.Key, array.IndexOf(item), array.Count, parent) { RuntimeAddress = address };
+    }
+
+    public bool Exists(RuntimeItemAddress target)
+    {
+        try { _ = Read(target); return true; }
+        catch (BehaviorEvaluationException error) when (error.Code is "ITEM_NOT_FOUND" or "INVALID_COLLECTION_TARGET" or "INVALID_ITEM_PATH") { return false; }
+    }
+
     public JsonElement Read(RuntimeItemAddress target)
         => JsonSerializer.SerializeToElement(Find(Resolve(Parse(target.Collection.DatasetId), target.Collection), target.Collection.KeyField, target.Key));
 
     public RuntimeDatasetState Update(IReadOnlyList<RuntimeItemAddress> targets, IReadOnlyList<RuntimeFieldChange> changes)
+        => Update(targets.Select(target => new RuntimeItemUpdate(target, changes)).ToArray());
+
+    public RuntimeDatasetState Update(IReadOnlyList<RuntimeItemUpdate> updates)
     {
-        if (targets.Count == 0 || changes.Count == 0) throw Error("INVALID_ITEM_PATH", "No records or fields were specified.");
+        if (updates.Count == 0) throw Error("ITEM_NOT_FOUND", "No records were specified.");
         var transaction = new Transaction(this);
-        foreach (var target in targets)
+        foreach (var group in updates.GroupBy(update => update.Target.Collection))
         {
-            var item = Find(Resolve(transaction.Root(target.Collection.DatasetId), target.Collection), target.Collection.KeyField, target.Key);
-            foreach (var change in changes)
+            var collection = group.Key;
+            var array = Resolve(transaction.Root(collection.DatasetId), collection);
+            var records = array.Cast<JsonObject>().ToDictionary(item => Key(item, collection.KeyField), StringComparer.Ordinal);
+            foreach (var update in group)
+            {
+                var target = update.Target;
+                var item = records.GetValueOrDefault(target.Key) ?? throw Error("ITEM_NOT_FOUND", "The stable record key does not exist.");
+                if (update.Changes.Count == 0) throw Error("INVALID_ITEM_PATH", "No fields were specified.");
+                foreach (var change in update.Changes)
             {
                 ValidatePath(change.Path, true);
                 if (change.Path[0] is DataProperty property && property.Name == target.Collection.KeyField)
@@ -92,20 +133,32 @@ public sealed class RuntimeDatasetState
                 if (previous is not null && !Matches(previous.GetValueKind(), value.Type))
                     throw Error("ITEM_VALUE_TYPE_MISMATCH", "The new value has an incompatible type.");
                 owner[field] = ToJson(value);
+                }
             }
         }
         return transaction.Commit();
     }
 
     public RuntimeDatasetInsertion Insert(RuntimeCollectionAddress target, IReadOnlyDictionary<string, PrototypeValue> fields)
+        => Insert(target, fields.Select(field => new RuntimeFieldChange([new DataProperty(field.Key)], field.Value)).ToArray());
+
+    public RuntimeDatasetInsertion Insert(RuntimeCollectionAddress target, IReadOnlyList<RuntimeFieldChange> fields)
     {
         var transaction = new Transaction(this);
         var array = Resolve(transaction.Root(target.DatasetId), target);
         var item = new JsonObject();
-        foreach (var (name, value) in fields)
+        foreach (var field in fields)
         {
-            ValidatePath([new DataProperty(name)], true);
-            item[name] = ToJson(value.Validate());
+            ValidatePath(field.Path, true);
+            var owner = item;
+            foreach (var segment in field.Path.Take(field.Path.Count - 1).Cast<DataProperty>())
+            {
+                if (!owner.ContainsKey(segment.Name)) owner[segment.Name] = new JsonObject();
+                owner = owner[segment.Name] as JsonObject ?? throw Error("INVALID_ITEM_PATH", "Conflicting insert paths.");
+            }
+            var name = ((DataProperty)field.Path[^1]).Name;
+            if (owner.ContainsKey(name)) throw Error("INVALID_ITEM_PATH", "Duplicate insert field.");
+            owner[name] = ToJson(field.Value.Validate());
         }
         if (!item.ContainsKey(target.KeyField)) item[target.KeyField] = Guid.NewGuid().ToString("N");
         var key = Key(item, target.KeyField);

@@ -173,16 +173,19 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         }
         var collectionSources = document.Nodes.Where(n => n.Repeater?.ItemKey is not null).ToDictionary(n => n.Id);
         RepeaterCollectionInfo ResolveCollection(PreviewControlAddress address, Guid sourceId, Guid? datasetId,
-            CollectionView? view, IReadOnlyDictionary<Guid, PrototypeValue> variables, Func<string, bool> expanded)
+            CollectionView? view, IReadOnlyDictionary<Guid, PrototypeValue> variables, Func<string, bool> expanded, RuntimeDatasetState datasets)
         {
             var source = collectionSources[sourceId];
             var config = source.Repeater! with { View = view, DatasetId = datasetId ?? source.Repeater!.DatasetId };
             var parent = runtime.SurfaceItemContexts.GetValueOrDefault(address.SurfaceId)?.GetValueOrDefault(address.NodeId)
                 ?? runtime.ItemContexts.GetValueOrDefault(address.NodeId);
+            if (parent?.RuntimeAddress is { } parentAddress)
+                parent = parent with { Item = datasets.Read(parentAddress) };
+            var effectiveDocument = datasets.Project(document);
             PrototypeValue Variable(Guid id) => variables[id];
             var result = config.UseParentItem && parent is not null
-                ? NodeRepeaterEvaluator.Evaluate(document, source, config, profile, parent.Item, parent, variableValue: Variable)
-                : NodeRepeaterEvaluator.Evaluate(document, source, config, profile, Variable, parent: parent);
+                ? NodeRepeaterEvaluator.Evaluate(effectiveDocument, source, config, profile, parent.Item, parent, variableValue: Variable)
+                : NodeRepeaterEvaluator.Evaluate(effectiveDocument, source, config, profile, Variable, parent: parent);
             return RepeaterCollectionInfo.From(sourceId, config, result, expanded);
         }
         return new PreviewDefinition(document.Screens.Select(Screen).ToArray(),
@@ -200,6 +203,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             ItemContexts = runtime.ItemContexts,
             CollectionContexts = runtime.Collections,
             AuthoredCollectionViews = collectionSources.ToDictionary(p => p.Key, p => p.Value.Repeater!.View),
+            RepeaterDefinitions = collectionSources.ToDictionary(p => p.Key, p => p.Value.Repeater!),
             CollectionResolver = ResolveCollection,
             GroupContexts = runtime.Groups,
             GroupSourceNodeIds = DocumentBehaviorValidator.GroupContextSources(document),

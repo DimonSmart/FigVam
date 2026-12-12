@@ -25,7 +25,7 @@ public static class DocumentBehaviorQueries
                 SetVariable s => s.VariableId == variableId || Reads(s.Expression),
                 ResetVariable r => r.VariableId == variableId,
                 ConditionalAction c => Reads(c.Condition),
-                CollectionAction c => c.Expression is { } expression && Reads(expression) || c.View?.Filter is { } filter && Reads(filter),
+                CollectionAction c => c.Expression is { } expression && Reads(expression) || c.View?.Filter is { } filter && Reads(filter) || c.MutationExpressions().Any(Reads),
                 _ => false
             })) results.Add(new(scenario.Id, "scenario"));
         return results;
