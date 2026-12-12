@@ -187,4 +187,26 @@ body:has(#documents-view:not([hidden])) .feedback #retry { padding: 7px 11px; fo
 }
 #documents-view .document-unavailable-name { color: var(--ui-catalog-title); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 #documents-view .document-compatibility { color: var(--ui-warning-text); font-size: 12px; overflow-wrap: anywhere; }
-#documents-view .document-catalog-delete { justify-self: start; max-width: 100%; }
+#documents-view .document-card-menu-trigger {
+  position: absolute; z-index: 1; top: 8px; right: 8px;
+  display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  border: 1px solid var(--ui-border); border-radius: 7px;
+  background: var(--ui-surface); color: var(--ui-text);
+}
+#documents-view .document-card-menu-trigger:hover:not(:disabled),
+#documents-view .document-card-menu-trigger[data-popup-open] { background: var(--ui-hover); }
+.document-card-menu-positioner { z-index: 1000; }
+.document-card-menu {
+  min-width: 176px; max-width: calc(100vw - 16px); padding: 4px;
+  border: 1px solid var(--ui-border); border-radius: 8px;
+  background: var(--ui-surface); color: var(--ui-text);
+  box-shadow: 0 8px 24px var(--ui-shadow-color);
+}
+.document-card-menu-delete {
+  display: flex; align-items: center; gap: 8px; padding: 9px 10px;
+  border-radius: 5px; font-size: 13px; color: var(--ui-destructive-text);
+  cursor: pointer; outline: none;
+}
+.document-card-menu-delete[data-highlighted] { background: var(--ui-hover); }
+.document-card-menu-delete[data-disabled] { color: var(--ui-muted); cursor: default; opacity: .65; }
+.document-card-menu-note { padding: 4px 10px 6px; font-size: 11px; color: var(--ui-muted); }

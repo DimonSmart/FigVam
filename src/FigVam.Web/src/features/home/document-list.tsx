@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { createViewModel } from '../../app/view-model';
 import type { DocumentListItem } from '../../api/document-list';
-import { Button } from '../../ui/Button';
+import { Menu } from '@base-ui/react/menu';
+import { Ellipsis, Trash2 } from 'lucide-react';
 
 export interface DeleteCatalogCommand {
   commandId: string;
@@ -22,8 +23,8 @@ function DocumentCard({ item, onDelete }: { item: DocumentListItem; onDelete: De
   const command = useRef<DeleteCatalogCommand | null>(null);
   const [busy, setBusy] = useState(false);
   const revision = item.revision;
-  const canDelete = item.compatibilityIssue && item.role === 'Owner'
-    && revision !== null && Number.isSafeInteger(revision) && revision >= 0;
+  const isOwner = item.role === 'Owner';
+  const canDelete = isOwner && revision !== null && Number.isSafeInteger(revision) && revision >= 0;
   const versions = [
     item.profileVersion !== null && item.profileVersion > 0 ? `Профиль: v${item.profileVersion}` : '',
     item.storageSchemaVersion !== null ? `Хранилище: v${item.storageSchemaVersion}` : '',
@@ -54,9 +55,22 @@ function DocumentCard({ item, onDelete }: { item: DocumentListItem; onDelete: De
           ? `Несовместимый профиль: v${item.profileVersion} (текущий v${item.currentProfileVersion})`
           : compatibilityLabels[item.compatibilityIssue] ?? 'Документ недоступен'}
       </span>}
-      {canDelete && <Button className="document-catalog-delete" aria-label={`Удалить документ «${item.name}»`}
-        disabled={busy} onClick={() => void remove()}>Удалить документ</Button>}
     </div>
+    {isOwner && <Menu.Root modal={false}>
+      <Menu.Trigger className="document-card-menu-trigger" aria-label={`Действия с документом «${item.name}»`}
+        title="Действия с документом" disabled={busy}><Ellipsis size={20} aria-hidden="true"/></Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Positioner className="document-card-menu-positioner" align="end" sideOffset={4}>
+          <Menu.Popup className="document-card-menu">
+            <Menu.Item className="document-card-menu-delete" disabled={!canDelete || busy}
+              onClick={() => void remove()}>
+              <Trash2 size={16} aria-hidden="true"/>Удалить документ
+            </Menu.Item>
+            {!canDelete && <div className="document-card-menu-note">Ревизия документа неизвестна</div>}
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>}
   </li>;
 }
 
