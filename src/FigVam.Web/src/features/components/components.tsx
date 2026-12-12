@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, LayoutGrid, List, Search, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, LayoutGrid, List, Search, X, MoreHorizontal } from 'lucide-react';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
 import { TextInput } from '../../ui/Inputs';
 import { createViewModel } from '../../app/view-model';
@@ -7,12 +7,14 @@ import { Button } from '../../ui/Button';
 import { page, errorMessage, aborted } from '../../api/decode';
 import type { ApiClient } from '../../api/api-client';
 import { detail, groupCatalog, leafName, matchesFilter, mergeCatalog, readCatalog, usage, type Detail, type Filter, type Group, type ResourceName, type Summary, type Usage, type ViewMode } from './catalog';
+import { type LibraryEditorContext, type TemplateTarget } from './component-actions';
 import { ComponentDetail } from './component-detail';
 import { ComponentVisual } from './component-visual';
 import { createComponentVisualLoader, type ComponentVisualLoader, type VisualContext } from '../../canvas/component-visual';
 import type { Theme } from '../../core/tokens/token-model';
 
 interface Context { documentId: string | null; revision: number | null; catalogRevision: number | null; theme?: Theme }
+export const COMPONENT_DRAG_TYPE='application/x-figvam-component';
 interface State {
   items: Summary[]; selection: string | null; query: string; filter: Filter;
   status: string; error: string; retry: boolean; loading: boolean; total: number;
@@ -25,7 +27,8 @@ const initial = (): State => ({
 });
 interface ViewProps {
   state: State; pageSize: number; resetKey: number;
-  loader: ComponentVisualLoader; visualContext: VisualContext|null;
+  loader: ComponentVisualLoader; visualContext: VisualContext|null; editor:LibraryEditorContext;
+  insert(id:string):void; apply(target:TemplateTarget):void; findUsages(id:string):void; startDrag(id:string):boolean; endDrag():void;
   search(value: string): void; filter(value: Filter): void; select(id: string): void;
   load(): void; more(): void; loadDetail(): void; showUsages(): void; moveUsage(delta: number): void;
   openSource(id: string): void; resourceName: ResourceName;
@@ -33,27 +36,49 @@ interface ViewProps {
 function savedMode(): ViewMode {
   try { return localStorage.getItem('figvam.component-library.mode') === 'grid' ? 'grid' : 'list'; } catch { return 'list'; }
 }
-function CatalogGroup({group, mode, state, collapsed, toggle, select, openSource, loader, visualContext}: {
-  group: Group; mode: ViewMode; state: State; collapsed: ReadonlySet<string>; toggle(path: string): void;
-  select(id: string): void; openSource(id: string): void; loader: ComponentVisualLoader; visualContext: VisualContext|null;
-}) {
+type RowProps=Pick<ViewProps,'state'|'select'|'openSource'|'loader'|'visualContext'|'editor'|'insert'|'findUsages'|'startDrag'|'endDrag'>;
+function ComponentRow(p:RowProps&{item:Summary}){
+  const {item,state}=p;
+  const [menu,setMenu]=useState(false),[dragging,setDragging]=useState(false);
+  return <li className="component-row" data-selected={item.id===state.selection} data-dragging={dragging}
+      draggable={!item.templateKind&&p.editor.canEdit&&p.editor.canInsert}
+      onDragStart={e=>{
+        if(!p.startDrag(item.id)){e.preventDefault();return;}
+        e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData(COMPONENT_DRAG_TYPE,item.id);
+        const thumbnail=e.currentTarget.querySelector<HTMLElement>('.component-visual-viewport');
+        if(thumbnail)e.dataTransfer.setDragImage(thumbnail,thumbnail.clientWidth/2,thumbnail.clientHeight/2);
+        setDragging(true);setMenu(false);
+      }}
+      onDragEnd={()=>{setDragging(false);p.endDrag();}}
+      onContextMenu={e=>{e.preventDefault();setMenu(value=>!value);}}
+      onKeyDown={e=>{if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10'){e.preventDefault();setMenu(true);}if(e.key==='Escape')setMenu(false);}}>
+    <ComponentVisual loader={p.loader} context={p.visualContext} id={item.id}/>
+    <Button className="component-row-action" aria-label={item.name} title={item.name} aria-pressed={item.id===state.selection}
+      onClick={()=>p.select(item.id)} onDoubleClick={()=>p.openSource(item.id)}>
+      <span className="component-row-label"><span>{leafName(item.name)}</span><small>{item.templateKind ? 'Шаблон · '+item.templateKind : 'Компонент'}</small></span>
+    </Button>
+    <Button className="component-menu-toggle" aria-label={'Действия: '+item.name} aria-expanded={menu} onClick={()=>setMenu(value=>!value)}><MoreHorizontal size={14}/></Button>
+    {menu&&<div className="component-context-menu" aria-label={'Действия '+item.name}>
+      {!item.templateKind&&<Button disabled={!p.editor.canInsert} onClick={()=>{setMenu(false);p.insert(item.id);}}>Вставить экземпляр</Button>}
+      {item.templateKind&&<Button onClick={()=>{setMenu(false);p.select(item.id);}}>Выбрать назначение шаблона</Button>}
+      <Button onClick={()=>{setMenu(false);p.openSource(item.id);}}>Редактировать исходный компонент</Button>
+      <Button onClick={()=>{setMenu(false);p.findUsages(item.id);}}>Найти использования</Button>
+    </div>}
+  </li>;
+}
+function CatalogGroup(p:RowProps&{group:Group;mode:ViewMode;collapsed:ReadonlySet<string>;toggle(path:string):void}){
+  const {group,mode,state,collapsed,toggle}=p;
   return <>
-    {group.items.length > 0 && <ul className={'component-items component-items-'+mode}>
-      {group.items.map(item => <li key={item.id} className="component-row" data-selected={item.id===state.selection}>
-        <ComponentVisual loader={loader} context={visualContext} id={item.id}/>
-        <Button className="component-row-action" aria-label={item.name} title={item.name} aria-pressed={item.id===state.selection}
-          onClick={()=>select(item.id)} onDoubleClick={()=>openSource(item.id)}>
-          <span className="component-row-label"><span>{leafName(item.name)}</span><small>{item.templateKind ? 'Шаблон · '+item.templateKind : 'Компонент'}</small></span>
-        </Button>
-      </li>)}
+    {group.items.length>0&&<ul className={'component-items component-items-'+mode}>
+      {group.items.map(item=><ComponentRow key={item.id} {...p} item={item}/>)}
     </ul>}
-    {group.groups.map(child => {
-      const open = !!state.query.trim() || !collapsed.has(child.path);
+    {group.groups.map(child=>{
+      const open=!!state.query.trim()||!collapsed.has(child.path);
       return <section className="component-group" key={child.path}>
         <Button className="component-group-toggle" aria-expanded={open} onClick={()=>toggle(child.path)} disabled={!!state.query.trim()}>
-          {open ? <ChevronDown size={14}/> : <ChevronRight size={14}/>}<span>{child.name}</span>
+          {open?<ChevronDown size={14}/>:<ChevronRight size={14}/>}<span>{child.name}</span>
         </Button>
-        {open && <CatalogGroup {...{group:child,mode,state,collapsed,toggle,select,openSource,loader,visualContext}}/>}
+        {open&&<CatalogGroup {...p} group={child}/>}
       </section>;
     })}
   </>;
@@ -95,7 +120,7 @@ function View(p: ViewProps) {
     <InlineError id="components-error">{state.error}</InlineError>
     {state.retry && <Button id="components-retry" onClick={p.load}>Повторить загрузку каталога</Button>}
     <div id="components-list" className="component-catalog-scroll" ref={scroll} aria-label="Компоненты документа" aria-busy={state.loading}>
-      <CatalogGroup group={groups} mode={mode} state={state} collapsed={collapsed} toggle={path=>setCollapsed(previous=>{const next=new Set(previous);if(next.has(path))next.delete(path);else next.add(path);return next;})} select={p.select} openSource={p.openSource} loader={p.loader} visualContext={p.visualContext}/>
+      <CatalogGroup {...p} group={groups} mode={mode} collapsed={collapsed} toggle={path=>setCollapsed(previous=>{const next=new Set(previous);if(next.has(path))next.delete(path);else next.add(path);return next;})}/>
       {!state.loading && !state.retry && state.items.length===state.total && !state.items.some(i=>matchesFilter(i,state.filter)) &&
         <p className="component-empty">{state.query || state.filter!=='all' ? 'Нет подходящих компонентов.' : 'Создайте первый компонент из слоя в инспекторе.'}</p>}
       <div ref={sentinel} aria-hidden="true"/>
@@ -103,24 +128,26 @@ function View(p: ViewProps) {
     {state.selection && <ComponentDetail component={state.component} title={state.detailTitle} error={state.detailError}
       usages={state.usages} usageStatus={state.usageStatus} usageError={state.usageError} usageVisible={state.usageVisible}
       usageOffset={state.usageOffset} usageTotal={state.usageTotal} pageSize={p.pageSize} resourceName={p.resourceName}
-      loader={p.loader} visualContext={p.visualContext} openSource={id=>p.openSource(id)} retry={p.loadDetail} showUsages={p.showUsages} moveUsage={p.moveUsage}/>}
+      loader={p.loader} visualContext={p.visualContext} editor={p.editor} insert={()=>state.selection&&p.insert(state.selection)} apply={p.apply} openSource={id=>p.openSource(id)} retry={p.loadDetail} showUsages={p.showUsages} moveUsage={p.moveUsage}/>}
   </div>;
 }
 export function createComponentsModel(){return createViewModel(View);}
-export function createComponents({model,request,pageSize,getContext,openSource=()=>{},resourceName=()=>undefined}:{
+export function createComponents({model,request,pageSize,getContext,openSource=()=>{},resourceName=()=>undefined,getEditor=()=>({canEdit:false,canInsert:false,selected:null,reason:'Выберите экран'}),insertInstance=()=>false,applyTemplate=()=>false}:{
   model: ReturnType<typeof createComponentsModel>; request: ApiClient; pageSize: number; getContext(): Context;
   openSource?(id: string): void; resourceName?: ResourceName;
+  getEditor?():LibraryEditorContext; insertInstance?(id:string):boolean; applyTemplate?(target:TemplateTarget):boolean;
 }) {
   const loader=createComponentVisualLoader(request);
   let state=initial(), resetKey=0, offset=0, loaded=false;
   let catalog: AbortController|null=null, details: AbortController|null=null, usages: AbortController|null=null, navigation: AbortController|null=null;
   let debounce: ReturnType<typeof setTimeout>|undefined;
+  let dragged:{id:string;documentId:string;revision:number}|null=null;
   const stop = ()=>{catalog?.abort();details?.abort();usages?.abort();navigation?.abort();clearTimeout(debounce);};
   function render(patch: Partial<State> = {}) {
     state={...state,...patch};
     const ctx=getContext();
     const visualContext=ctx.documentId&&ctx.revision!==null?{documentId:ctx.documentId,revision:ctx.revision,theme:ctx.theme??'Light' as const}:null;
-    model.publish({state,pageSize,resetKey,loader,visualContext,search,filter,select,load:()=>void load(),more:()=>void more(),
+    model.publish({state,pageSize,resetKey,loader,visualContext,editor:getEditor(),insert,apply:target=>{if(!applyTemplate(target))render({detailError:'Не удалось применить шаблон. Проверьте выбранный контрол и завершите другие изменения.'});},findUsages,startDrag,endDrag:()=>{dragged=null;},search,filter,select,load:()=>void load(),more:()=>void more(),
       loadDetail:()=>void readDetail(),showUsages:()=>{render({usageVisible:true});void readUsages();},
       moveUsage:delta=>{render({usageOffset:Math.max(0,state.usageOffset+delta*pageSize)});void readUsages();},
       openSource: id=>{if(state.items.some(i=>i.id===id)){void openDefinition(id);}else openSource(id);},resourceName});
@@ -140,7 +167,7 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
       if(ctx.valid())openSource(c.rootNodeId);
     } catch { if(ctx.valid())render({error:'Не удалось открыть исходный компонент.'}); }
   }
-  function reset(){stop();loader.reset();resetKey++;loaded=false;offset=0;state=initial();render();}
+  function reset(){stop();loader.reset();dragged=null;resetKey++;loaded=false;offset=0;state=initial();render();}
   function search(query:string){
     stop();
     render({query,items:[],total:0,loading:true,status:'Поиск компонентов…',error:'',retry:false});
@@ -151,10 +178,14 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
     if(selected&&!matchesFilter(selected,value)){details?.abort();usages?.abort();render({filter:value,selection:null,component:null,usageVisible:false});}
     else render({filter:value});
   }
-  function select(id:string){
+  function insert(id:string){if(!insertInstance(id))render({error:'Не удалось вставить компонент. Выберите доступный контейнер.'});}
+  function startDrag(id:string){const ctx=getContext();if(!ctx.documentId||ctx.revision===null||!getEditor().canInsert||!state.items.some(i=>i.id===id&&!i.templateKind))return false;dragged={id,documentId:ctx.documentId,revision:ctx.revision};return true;}
+  function getDrag(){const ctx=getContext();return dragged&&dragged.documentId===ctx.documentId&&dragged.revision===ctx.revision?dragged.id:null;}
+  function findUsages(id:string){if(state.selection===id){render({usageVisible:true});void readUsages();}else select(id,true);}
+  function select(id:string,show=false){
     if(state.selection===id)return;
     details?.abort();usages?.abort();
-    render({selection:id,component:null,detailTitle:'Загрузка…',detailError:'',usageVisible:false,usageOffset:0,usageTotal:0,usages:[],usageError:''});
+    render({selection:id,component:null,detailTitle:'Загрузка…',detailError:'',usageVisible:show,usageOffset:0,usageTotal:0,usages:[],usageError:''});
     void readDetail();
   }
   async function load():Promise<void>{
@@ -222,5 +253,5 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
     }catch(error){if(active()&&!aborted(error))render({usageStatus:'',usageError:errorMessage(error)});}
   }
   function refresh(){if(loaded)void load();}
-  render();return {reset,load,refresh,refreshView:()=>render()};
+  render();return {reset,load,refresh,refreshView:()=>render(),getDrag,endDrag:()=>{dragged=null;}};
 }

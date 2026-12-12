@@ -13,6 +13,7 @@ export interface ComponentVisualData {
   model: RenderModel;
   parameters: Schema['ComponentVisualResponse']['parameters'];
   slotNames: Readonly<Record<string,string>>;
+  contracts: readonly Schema['ControlTemplateContract'][];
   assetUrl(id:string):Promise<string>;
 }
 interface Job {
@@ -26,7 +27,7 @@ const cancelError=()=>new DOMException('Cancelled','AbortError');
 export function createComponentVisualLoader(request:ApiClient) {
   let stamp='', lifetime=new AbortController();
   let fonts:DocumentFontRegistry|undefined;
-  let shared:Promise<{kinds:unknown[];assets:unknown[];tokens:unknown[];fontFamilies:ReadonlyMap<string,string>}>|undefined;
+  let shared:Promise<{kinds:unknown[];assets:unknown[];tokens:unknown[];fontFamilies:ReadonlyMap<string,string>;contracts:readonly Schema['ControlTemplateContract'][]}>|undefined;
   const images=new Map<string,Promise<string>>();
   const urls=new Set<string>();
   const cache=new Map<string,ComponentVisualData>();
@@ -74,7 +75,7 @@ export function createComponentVisualLoader(request:ApiClient) {
           return request.readFont(base+'/assets/'+encodeURIComponent(face.assetId)+query,face.contentType,fontSignal);
         });
         signal.throwIfAborted();
-        return {kinds:array(profile.kinds,requiredRecord),assets,tokens,fontFamilies};
+        return {kinds:array(profile.kinds,requiredRecord),assets,tokens,fontFamilies,contracts:array(profile.controlTemplates??[],requiredRecord) as unknown as Schema['ControlTemplateContract'][]};
       }).catch(error=>{if(shared===pending)shared=undefined;throw error;});
     shared=pending;return pending;
   }
@@ -113,7 +114,7 @@ export function createComponentVisualLoader(request:ApiClient) {
         const model=readRenderModel({screen:layout.screenId,theme:ctx.theme,nodes:layout.renderNodes,boxes:layout.boxes,
           overrides:layout.overrides,...sharedData});
         const result:ComponentVisualData={model:{...model,fontFamilies:sharedData.fontFamilies},
-          parameters:requiredRecord(data.parameters) as Schema['ComponentVisualResponse']['parameters'],
+          parameters:requiredRecord(data.parameters) as Schema['ComponentVisualResponse']['parameters'],contracts:sharedData.contracts,
           slotNames:Object.fromEntries(Object.entries(requiredRecord(data.slotNames)).map(([k,v])=>[k,text(v)])),
           assetUrl:assetId=>assetUrl(ctx,assetId,scope)};
         cache.set(key,result);

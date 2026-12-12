@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { templateTargets, type LibraryEditorContext, type TemplateTarget } from './component-actions';
 import { ComponentVisual } from './component-visual';
 import type { ComponentVisualData, ComponentVisualLoader, VisualContext } from '../../canvas/component-visual';
 import { resolveTokenValue, tokenValueText, tokenColorHex } from '../../core/tokens/token-resolution';
@@ -9,7 +10,7 @@ import { displayValue, enumLabel, parameterTypes, variantKinds, type Detail, typ
 
 export interface DetailProps {
   component: Detail | null; title: string; error: string;
-  loader:ComponentVisualLoader; visualContext:VisualContext|null;
+  loader:ComponentVisualLoader; visualContext:VisualContext|null; editor:LibraryEditorContext; insert():void; apply(target:TemplateTarget):void;
   usages: Usage[]; usageStatus: string; usageError: string; usageVisible: boolean;
   usageOffset: number; usageTotal: number; pageSize: number;
   resourceName: ResourceName; openSource(id: string): void; retry(): void;
@@ -20,7 +21,10 @@ export function ComponentDetail(p: DetailProps) {
 }
 function SelectedDetail(p: DetailProps) {
   const c = p.component;
+  const [target,setTarget]=useState('');
   const [variant,setVariant]=useState<string|null>(null),[actual,setActual]=useState(false),[visual,setVisual]=useState<ComponentVisualData|null>(null);
+  const targets=c&&visual?templateTargets(c,p.editor.selected,visual.contracts):[];
+  const chosen=targets.find(t=>t.id===target)??targets[0];
   return <section id="component-detail" className="component-detail" aria-label="Сведения о компоненте">
     <h3 id="component-title">{p.title}</h3>
     <InlineError id="component-detail-error">{p.error}</InlineError>
@@ -30,7 +34,11 @@ function SelectedDetail(p: DetailProps) {
       <p id="component-description">{c.description || 'Описание отсутствует.'}</p>
       <div className="component-preview-toolbar"><label>Вариант <select value={variant??''} onChange={e=>setVariant(e.target.value||null)}><option value="">По умолчанию</option>{c.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label><Button aria-pressed={!actual} onClick={()=>setActual(false)}>Fit</Button><Button aria-pressed={actual} onClick={()=>setActual(true)}>100%</Button></div>
       <ComponentVisual loader={p.loader} context={p.visualContext} id={c.id} variant={variant} actual={actual} large onData={setVisual}/>
-      <Button onClick={() => p.openSource(c.rootNodeId)}>Редактировать исходный компонент</Button>
+      <div className="component-detail-actions">
+      {!c.controlTemplate&&<Button disabled={!p.editor.canInsert} onClick={p.insert}>Вставить экземпляр</Button>}
+      {c.controlTemplate&&<>{targets.length>1&&<label>Назначение <select value={chosen?.id??''} onChange={e=>setTarget(e.target.value)}>{targets.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></label>}<Button disabled={!p.editor.canEdit||!chosen} onClick={()=>{if(chosen)p.apply(chosen);}}>Применить шаблон</Button>{!chosen&&<small>Выберите совместимый контрол и назначение шаблона.</small>}</>}
+      {!p.editor.canEdit&&<small>{p.editor.reason}</small>}
+      <Button onClick={() => p.openSource(c.rootNodeId)}>Редактировать исходный компонент</Button></div>
       <details open><summary>Параметры ({c.parameters.length})</summary>
         <dl id="component-parameters" className="component-properties">
           {c.parameters.map(parameter => {const effective=visual?.parameters[parameter.id],value=effective?.value??parameter.defaultValue;

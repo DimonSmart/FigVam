@@ -14,7 +14,7 @@ export interface ControlTemplateInspectorProps {
   apply(operations:NodeEdit[]):boolean;openTemplate?(rootId:string):void;
 }
 const stateOptions=[['Default',0],['Hover',1],['Pressed',2],['Focused',4],['Selected',8],['Disabled',16],['Invalid',32],['Indeterminate',64],['HasValue',128],['Expanded',256],['Active',512],['Today',1024],['AdjacentMonth',2048]] as const;
-function assignment(definition:Definition,contract:S['ControlTemplateContract']):Use {
+export function createTemplateUse(definition:Definition,contract:S['ControlTemplateContract']):Use {
   const contextBindings=Object.fromEntries(definition.parameters.filter(p=>contract.context[p.name]===p.type).map(p=>[p.id,p.name]));
   const stateVariants=stateOptions.flatMap(([label,state])=>{
     const v=definition.variants.find(v=>v.name===label);
@@ -52,7 +52,7 @@ export function ControlTemplateInspector(p:ControlTemplateInspectorProps){
   };
   return <fieldset disabled={p.blocked}><legend>Control Template</legend>
     <label>Template <select aria-label="Control Template" value={p.config?.full.assignment.definitionId??''} onChange={e=>{
-      const d=fulls.find(d=>d.id===e.target.value);save(d?{full:assignment(d,contract),partTemplates:{}}:null);
+      const d=fulls.find(d=>d.id===e.target.value);save(d?{full:createTemplateUse(d,contract),partTemplates:{}}:null);
     }}><option value="">Standard template</option>{fulls.map(d=>{const missing=(p.contentSlots??[]).filter(name=>!d.slots.some(s=>s.name===name));return <option key={d.id} value={d.id} disabled={p.kind==='Button'&&missing.length>0}>{d.name}{missing.length>0?' — missing '+missing.join(', '):''}</option>;})}</select></label>
     <Button type="button" onClick={()=>p.apply([{action:'create-default-control-template',nodeId:p.nodeId,nodeIds:[crypto.randomUUID()]}])}>Create editable standard template</Button>
     {p.config&&<><Button type="button" onClick={()=>save(null)}>Restore default template</Button>
@@ -63,7 +63,7 @@ export function ControlTemplateInspector(p:ControlTemplateInspectorProps){
         const parts=compatible.filter(d=>{const roles=Object.values(d.controlTemplate?.roles??{});return roles.length===1&&roles[0]===part.name;});
         const current=p.config?.partTemplates[part.name];
         return <details key={part.name}><summary>{part.name}</summary><label>Part Template <select aria-label={part.name+' template'} value={current?.assignment.definitionId??''} onChange={e=>{
-          const next={...p.config!.partTemplates};const d=parts.find(d=>d.id===e.target.value);if(d)next[part.name]=assignment(d,contract);else delete next[part.name];save({...p.config!,partTemplates:next});
+          const next={...p.config!.partTemplates};const d=parts.find(d=>d.id===e.target.value);if(d)next[part.name]=createTemplateUse(d,contract);else delete next[part.name];save({...p.config!,partTemplates:next});
         }}><option value="">From full template</option>{parts.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
         {current&&edit(current,use=>save({...p.config!,partTemplates:{...p.config!.partTemplates,[part.name]:use}}),parts)}
         </details>;

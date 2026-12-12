@@ -1230,3 +1230,15 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .component-preview-toolbar { display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin:4px 0; }
 .component-preview-toolbar label { min-width:0; flex:1; display:grid; }
 .component-color-sample { display:inline-block; width:12px;height:12px;border:1px solid var(--ui-border);vertical-align:middle; }
+
+.component-row { position:relative; flex-wrap:wrap; }
+.component-menu-toggle { opacity:0; width:24px; padding:2px!important; flex:0 0 24px; }
+.component-row:hover .component-menu-toggle,.component-row:focus-within .component-menu-toggle,.component-menu-toggle[aria-expanded=true] {opacity:1;}
+.component-items-grid .component-menu-toggle {opacity:1;align-self:flex-end;}
+.component-context-menu { flex:1 0 100%; display:grid; gap:3px; border:1px solid var(--ui-border); background:var(--ui-surface); padding:4px; border-radius:4px; }
+.component-context-menu button { text-align:left; height:auto; white-space:normal; }
+.component-row[data-dragging=true] {opacity:.55;}
+.component-detail-actions {display:grid; gap:4px;margin:6px 0;}
+.component-detail-actions button {height:auto;white-space:normal;}
+.component-drop-marker {position:absolute;z-index:20;border:2px solid var(--ui-accent);background:var(--ui-selected);opacity:.55;pointer-events:none;box-sizing:border-box;}
+.component-drop-marker[hidden] {display:none;}
