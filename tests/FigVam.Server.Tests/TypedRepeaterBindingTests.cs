@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Text.Json;
 using FigVam.Domain.Documents;
 using FigVam.Domain.Layout;
+using FigVam.Domain.Tokens;
+using FigVam.Domain.Components;
 using Xunit.Abstractions;
 
 namespace FigVam.Server.Tests;
@@ -87,6 +89,88 @@ public sealed class TypedRepeaterBindingTests(ITestOutputHelper output)
         var result = NodeDataBindingEvaluator.Evaluate(document, node, "backgroundColor", new(dataset, Path("color", DataExpectedType.String)), Profile);
         Assert.Null(result.Diagnostic);
         Assert.Equal(new NodeColorValue(0x12, 0x34, 0x56, (byte)alpha), result.Value);
+    }
+
+    [Fact]
+    public void TokenAndStyleReferencesAreValidatedAndResolvedPerOccurrence()
+    {
+        var ink = Guid.NewGuid(); var style = Guid.NewGuid(); var dataset = Guid.NewGuid();
+        var label = Node("Text", []);
+        var empty = Node("Text", []);
+        var config = new NodeRepeater(dataset, Path("rows", DataExpectedType.Array), label.Id, empty.Id,
+            [new(label.Id, "textStyle", Path("style", DataExpectedType.Object)),
+             new(label.Id, "textColor", Path("color", DataExpectedType.Object))]) { ItemKey = "id" };
+        var owner = Node("Frame", [label.Id, empty.Id]) with { Repeater = config };
+        var doc = new DocumentStructure(Guid.NewGuid(), [], [new(Guid.NewGuid(), [owner.Id], new(800,600))], [owner,label,empty])
+        {
+            Styles = [new(style, "large", DesignStyleType.TextStyle, new Dictionary<string, NodePropertyValue>
+                { ["typography"] = new NodeTypographyValue(new TypographyValue("Arial", 24, 400, 1.2)) })],
+            Tokens = [new(ink, "ink", TokenType.Color, new Dictionary<TokenTheme, TokenExpression>
+                { [TokenTheme.Light] = new LiteralTokenValue(new ColorValue(12,34,56)),
+                  [TokenTheme.Dark] = new LiteralTokenValue(new ColorValue(90,80,70)) })],
+            Datasets = [new(dataset, "Style", JsonSerializer.Serialize(new { rows = new[] {
+                new { id = "valid", style = new { styleId = style }, color = new { tokenId = ink } },
+                new { id = "invalid", style = new { styleId = Guid.NewGuid() }, color = new { tokenId = Guid.NewGuid() } }
+            } }))]
+        };
+        var result = NodeRepeaterEvaluator.Evaluate(doc, owner, config, Profile);
+        Assert.Null(result.Diagnostic);
+        Assert.Equal(2, result.ItemDiagnostics.Count);
+        Assert.Equal(new NodeStyleValue(style), result.Items![0].Single(v => v.Property == "textStyle").Value);
+        Assert.Equal(new NodeTokenValue(ink), result.Items[0].Single(v => v.Property == "textColor").Value);
+        var diagnostics = new List<LayoutDiagnostic>();
+        var projected = PreviewTreeProjection.Expand(doc, doc.Screens[0].Id, Profile, null, TokenTheme.Light, diagnostics);
+        var id = projected.Nodes.Single(n => n.Id == owner.Id).ChildIds[0];
+        var properties = projected.Nodes.Single(n => n.Id == id).Properties;
+        Assert.Equal(new NodeNumberValue(24), properties["fontSize"]);
+        Assert.Equal(new NodeColorValue(12,34,56), properties["textColor"]);
+        var roundTrip = JsonSerializer.Deserialize<DocumentStructure>(JsonSerializer.Serialize(doc))!;
+        var roundTripped = NodeRepeaterEvaluator.Evaluate(roundTrip, roundTrip.Nodes[0], roundTrip.Nodes[0].Repeater!, Profile);
+        Assert.Equal(JsonSerializer.Serialize(result.Items), JsonSerializer.Serialize(roundTripped.Items));
+    }
+
+    [Fact]
+    public void NestedRepeaterAndComponentSlotReuseTypedConversion()
+    {
+        var (doc, owner, image, config, a, b) = Catalog(2);
+        var slot = Node("Frame", []);
+        var root = Node("Frame", [slot.Id]);
+        var definition = new ComponentDefinition(Guid.NewGuid(), "Card", "", root.Id, [], [new(Guid.NewGuid(), "Image", slot.Id)], []);
+        var anchor = Node("Frame", [image.Id]);
+        var instance = new ComponentInstance(anchor.Id, definition.Id, null, new Dictionary<Guid, ComponentValue>(),
+            new Dictionary<Guid, IReadOnlyList<Guid>> { [definition.Slots[0].Id] = [image.Id] });
+        var slotConfig = config with { TemplateNodeId = anchor.Id };
+        var slotOwner = owner with { ChildIds = [anchor.Id, config.EmptyViewNodeId], Repeater = slotConfig };
+        var slotDoc = doc with { Nodes = [slotOwner, anchor, .. doc.Nodes.Skip(1), root, slot],
+            Screens = [doc.Screens[0] with { ChildIds = [owner.Id, root.Id] }],
+            ComponentDefinitions = [definition], ComponentInstances = [instance] };
+        var result = NodeRepeaterEvaluator.Evaluate(slotDoc, slotOwner, slotConfig, Profile);
+        Assert.Null(result.Diagnostic);
+        Assert.Empty(result.ItemDiagnostics);
+        Assert.Equal(new NodeAssetValue(b), result.Items![1].Single(v => v.Property == "asset").Value);
+        var diagnostics = new List<LayoutDiagnostic>();
+        var projected = PreviewTreeProjection.Expand(slotDoc, doc.Screens[0].Id, Profile, null, default, diagnostics);
+        Assert.Empty(diagnostics);
+        Assert.Contains(projected.Nodes, n => n.Kind == "Image" && n.Properties.GetValueOrDefault("asset") == new NodeAssetValue(b));
+
+        var nestedEmpty = Node("Text", []);
+        var nestedOwner = Node("Frame", [image.Id, nestedEmpty.Id]) with { Repeater = config with
+            { Items = Path("images", DataExpectedType.Array), EmptyViewNodeId = nestedEmpty.Id, UseParentItem = true } };
+        var outer = config with { TemplateNodeId = nestedOwner.Id, Bindings = [] };
+        var parent = owner with { ChildIds = [nestedOwner.Id, config.EmptyViewNodeId], Repeater = outer };
+        var fixture = JsonSerializer.Serialize(new { rows = new[] {
+            new { id = 1, images = new[] { new { id=1, asset = new { assetId = a }, fit="Contain" } } },
+            new { id = 2, images = new[] { new { id=1, asset = new { assetId = b }, fit="Cover" } } }
+        } });
+        var nestedDoc = doc with { Nodes = [parent, nestedOwner, nestedEmpty, .. doc.Nodes.Skip(1)],
+            Datasets = [doc.Datasets[0] with { FixtureJson = fixture }] };
+        diagnostics.Clear();
+        var nested = PreviewTreeProjection.Expand(nestedDoc, doc.Screens[0].Id, Profile, null, default, diagnostics);
+        Assert.Empty(diagnostics);
+        var images = nested.Nodes.Where(n => n.Kind == "Image").ToArray();
+        Assert.Equal(2, images.Length);
+        Assert.Contains(images, n => n.Properties["asset"] == new NodeAssetValue(a));
+        Assert.Contains(images, n => n.Properties["asset"] == new NodeAssetValue(b));
     }
 
     [Theory]

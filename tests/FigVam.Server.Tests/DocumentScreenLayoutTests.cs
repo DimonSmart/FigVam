@@ -37,6 +37,35 @@ public sealed class DocumentScreenLayoutTests
         Assert.Contains(hidden.Id, document.Nodes.Single(n => n.Id == parent.Id).ChildIds);
     }
 
+    [Theory]
+    [InlineData("Vertical", false, false)]
+    [InlineData("Horizontal", false, false)]
+    [InlineData("Horizontal", true, false)]
+    [InlineData("Vertical", true, false)]
+    [InlineData("Grid", false, false)]
+    [InlineData("Free", false, false)]
+    [InlineData("Vertical", false, true)]
+    [InlineData("Horizontal", false, true)]
+    public void EffectiveVisibilityMatchesPhysicallyAbsentChildAcrossLayoutModes(string flow, bool wrap, bool fill)
+    {
+        var a = Node("Text", properties: [("width", new NodeNumberValue(40)), ("height", new NodeNumberValue(20))]);
+        var b = Node("Frame", properties: [("width", new NodeNumberValue(80)), ("height", new NodeNumberValue(60)),
+            ("visible", new NodeBooleanValue(false))]);
+        var c = Node("Text", properties: [("width", new NodeNumberValue(40)), ("height", new NodeNumberValue(20))]);
+        if (fill) c = c with { Properties = c.Properties.SetItem(flow == "Vertical" ? "heightMode" : "widthMode", new NodeEnumValue("Fill")) };
+        var parent = Node("Frame", [a.Id,b.Id,c.Id], ("layout", new NodeEnumValue(flow)),
+            ("layoutWrap", new NodeBooleanValue(wrap)), ("gap", new NodeNumberValue(8)),
+            ("width", new NodeNumberValue(100)), ("height", new NodeNumberValue(100)),
+            ("gridColumns", new NodeStringValue("Fixed:40, Fixed:40")), ("gridRows", new NodeStringValue("Fixed:30, Fixed:30")));
+        var original = Document([parent.Id], parent,a,b,c);
+        var without = original with { Nodes = [parent with { ChildIds = [a.Id,c.Id] },a,c] };
+        var expected = Calculate(without);
+        var actual = DocumentScreenLayout.Calculate(original, original.Screens[0].Id, Profile, collapseBehaviorHidden:true);
+        Assert.Empty(expected.Diagnostics);
+        Assert.Empty(actual.Diagnostics);
+        Assert.Equal(expected.Boxes.ToArray(), actual.Boxes.ToArray());
+    }
+
     [Fact]
     public void FreePlacementUsesProfileDefaultsAndScreenLayerOrder()
     {

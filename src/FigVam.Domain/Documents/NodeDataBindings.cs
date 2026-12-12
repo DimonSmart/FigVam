@@ -57,7 +57,7 @@ public static class NodeDataBindingEvaluator
         };
         if (definition.NumericFontWeight && !types.Contains(DataExpectedType.Number))
             types = [.. types, DataExpectedType.Number];
-        if (types.Count > 0 && definition.TokenType is not null && !types.Contains(DataExpectedType.Object))
+        if (definition.TokenType is not null && !types.Contains(DataExpectedType.Object))
             types = [.. types, DataExpectedType.Object];
         return types;
     }
