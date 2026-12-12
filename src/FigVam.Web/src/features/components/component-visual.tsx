@@ -4,9 +4,9 @@ import { clearComponentVisual, fitComponentVisual, mountComponentVisual, type Co
 
 export interface VisualProps {
   loader:ComponentVisualLoader; context:VisualContext|null; id:string; variant?:string|null;
-  actual?:boolean; large?:boolean; visualKey?:string; onData?(data:ComponentVisualData|null):void;
+  actual?:boolean; large?:boolean; expanded?:boolean; visualKey?:string; onData?(data:ComponentVisualData|null):void;
 }
-export function ComponentVisual({loader,context,id,visualKey='',variant=null,actual=false,large=false,onData}:VisualProps){
+export function ComponentVisual({loader,context,id,visualKey='',variant=null,actual=false,large=false,expanded=false,onData}:VisualProps){
   const host=useRef<HTMLDivElement>(null),viewport=useRef<HTMLDivElement>(null);
   const [visible,setVisible]=useState(false),[status,setStatus]=useState<'loading'|'ready'|'error'>('loading');
   const [size,setSize]=useState<{width:number;height:number}|null>(null);
@@ -46,7 +46,7 @@ export function ComponentVisual({loader,context,id,visualKey='',variant=null,act
     }
     return()=>{controller.abort();clearComponentVisual(target);geometry.current=null;};
   },[loader,documentId,revision,theme,id,variant,visible,large,visualKey]);
-  return <div className={'component-visual'+(large?' component-visual-large':'')}>
+  return <div className={'component-visual'+(large?' component-visual-large':'')+(expanded?' component-visual-expanded':'')}>
     <div ref={viewport} className={'component-visual-viewport'+(actual?' component-visual-actual':'')} aria-label={status==='error'?'Не удалось отобразить компонент':'Визуальное представление компонента'}>
       <div ref={host} className="component-visual-host" aria-hidden="true"/>
       {status==='loading'&&<span className="component-visual-loading" aria-label="Загрузка миниатюры"/>}

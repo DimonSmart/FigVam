@@ -3,7 +3,7 @@ import { array, page, requiredRecord, text } from '../api/decode';
 import type { components } from '../api/schema.generated';
 import { DocumentFontRegistry } from './document-font-registry';
 import { loadPreviewFonts } from './preview-fonts';
-import { readRenderModel } from './render-model';
+import { readRenderModel, token } from './render-model';
 import { renderScreen, type RenderModel } from './screen-renderer';
 import type { Theme } from '../core/tokens/token-model';
 
@@ -135,7 +135,29 @@ export function createComponentVisualLoader(request:ApiClient) {
       pump();
     });
   }
-  return {load,reset};
+  async function readParameters(ctx:VisualContext,id:string,variant:string|null,signal:AbortSignal){
+    const params=new URLSearchParams({revision:String(ctx.revision)});
+    if(variant)params.set('variantId',variant);
+    const data=requiredRecord(await request('/api/v1/documents/'+encodeURIComponent(ctx.documentId)+'/components/'+encodeURIComponent(id)+'?'+params,{},signal));
+    return requiredRecord(data.effectiveParameters) as Schema['ComponentVisualResponse']['parameters'];
+  }
+  async function readResourceInfo(ctx:VisualContext,signal:AbortSignal){
+    const base='/api/v1/documents/'+encodeURIComponent(ctx.documentId),query='?revision='+ctx.revision;
+    async function readAll(path:string){
+      const items:Record<string,unknown>[]=[];let total=0;
+      do{const result=page(await request(base+path+query+'&offset='+items.length+'&limit=100',{},signal),requiredRecord);
+        if(!result.items.length&&items.length<result.total)throw new Error('Неполный каталог ресурсов');
+        items.push(...result.items);total=result.total;
+      }while(items.length<total);
+      return items;
+    }
+    const [tokens,assets,styles]=await Promise.allSettled([readAll('/tokens'),request(base+'/assets'+query,{},signal).then(raw=>array(requiredRecord(raw).assets,requiredRecord)),readAll('/styles')]);
+    signal.throwIfAborted();
+    const records=(result:PromiseSettledResult<Record<string,unknown>[]>)=>result.status==='fulfilled'?result.value:[];
+    const names=(items:Record<string,unknown>[])=>new Map(items.map(item=>[text(item.id),typeof item.name==='string'?item.name:undefined]));
+    return {tokens:new Map(records(tokens).map(item=>{const t=token(item);return [t.id,t] as const;})),assets:names(records(assets)),styles:names(records(styles)),partial:[tokens,assets,styles].some(item=>item.status==='rejected')};
+  }
+  return {load,reset,readParameters,readResourceInfo};
 }
 export type ComponentVisualLoader=ReturnType<typeof createComponentVisualLoader>;
 

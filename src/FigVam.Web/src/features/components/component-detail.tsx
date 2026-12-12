@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { templateTargets, type LibraryEditorContext, type TemplateTarget } from './component-actions';
 import { ComponentVisual } from './component-visual';
 import type { ComponentVisualData, ComponentVisualLoader, VisualContext } from '../../canvas/component-visual';
@@ -22,7 +22,33 @@ export function ComponentDetail(p: DetailProps) {
 function SelectedDetail(p: DetailProps) {
   const c = p.component;
   const [target,setTarget]=useState('');
-  const [variant,setVariant]=useState<string|null>(null),[actual,setActual]=useState(false),[visualResult,setVisualResult]=useState<{key:string;data:ComponentVisualData}|null>(null);
+  const [selectedVariant,setVariant]=useState<string|null>(null),[actual,setActual]=useState(false),[expanded,setExpanded]=useState(false),[visualResult,setVisualResult]=useState<{key:string;data:ComponentVisualData}|null>(null);
+  const [variantNotice,setVariantNotice]=useState(false);
+  const variant=selectedVariant&&c?.variants.some(v=>v.id===selectedVariant)?selectedVariant:null;
+  useEffect(()=>{if(c&&selectedVariant&&!variant){setVariant(null);setVariantNotice(true);}},[c,selectedVariant,variant]);
+  const chooseVariant=(id:string|null)=>{setVariant(id);setVariantNotice(false);};
+  const documentId=p.visualContext?.documentId,revision=p.visualContext?.revision,theme=p.visualContext?.theme,componentId=c?.id;
+  const parameterKey=JSON.stringify([documentId,revision,componentId,variant]);
+  type Parameters=Awaited<ReturnType<ComponentVisualLoader['readParameters']>>;
+  type ResourceInfo=Awaited<ReturnType<ComponentVisualLoader['readResourceInfo']>>;
+  const [parameterResult,setParameterResult]=useState<{key:string;values?:Parameters;error?:boolean}|null>(null);
+  const [resourceResult,setResourceResult]=useState<{key:string;info:ResourceInfo}|null>(null);
+  const [retryCount,setRetryCount]=useState(0);
+  const resourceKey=JSON.stringify([documentId,revision]);
+  useEffect(()=>{
+    if(!documentId||revision===undefined||!theme||!componentId)return;
+    const controller=new AbortController();
+    void p.loader.readParameters({documentId,revision,theme},componentId,variant,controller.signal).then(values=>{if(!controller.signal.aborted)setParameterResult({key:parameterKey,values});},()=>{if(!controller.signal.aborted)setParameterResult({key:parameterKey,error:true});});
+    return()=>controller.abort();
+  },[p.loader,documentId,revision,theme,componentId,variant,parameterKey,retryCount]);
+  useEffect(()=>{
+    if(!documentId||revision===undefined||!theme)return;
+    const controller=new AbortController();
+    void p.loader.readResourceInfo({documentId,revision,theme},controller.signal).then(info=>{if(!controller.signal.aborted)setResourceResult({key:resourceKey,info});},()=>{});
+    return()=>controller.abort();
+  },[p.loader,documentId,revision,theme,resourceKey,retryCount]);
+  const parameterInfo=parameterResult?.key===parameterKey?parameterResult:null;
+  const resourceInfo=resourceResult?.key===resourceKey?resourceResult.info:null;
   const visualStamp=JSON.stringify([p.visualContext?.documentId,p.visualContext?.revision,p.visualContext?.theme,c?.id,variant,p.visualKey]);
   const visual=visualResult?.key===visualStamp?visualResult.data:null;
   const targets=c&&visual?templateTargets(c,p.editor.selected,visual.contracts,p.templateKind):[];
@@ -34,8 +60,9 @@ function SelectedDetail(p: DetailProps) {
     {c && <>
       <p className="component-type">{p.templateKind ? 'Шаблон · ' + p.templateKind : 'Компонент'}</p>
       <p id="component-description">{c.description || 'Описание отсутствует.'}</p>
-      <div className="component-preview-toolbar"><label>Вариант <select value={variant??''} onChange={e=>setVariant(e.target.value||null)}><option value="">Base</option>{c.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label><Button aria-pressed={!actual} onClick={()=>setActual(false)}>Fit</Button><Button aria-pressed={actual} onClick={()=>setActual(true)}>100%</Button></div>
-      <ComponentVisual key={visualStamp} loader={p.loader} context={p.visualContext} id={c.id} visualKey={p.visualKey} variant={variant} actual={actual} large onData={data=>setVisualResult(data?{key:visualStamp,data}:null)}/>
+      <div className="component-preview-toolbar"><label>Вариант <select value={variant??''} onChange={e=>chooseVariant(e.target.value||null)}><option value="">Base</option>{c.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label><Button aria-pressed={!actual} onClick={()=>setActual(false)}>Fit</Button><Button aria-pressed={actual} onClick={()=>setActual(true)}>100%</Button><Button aria-pressed={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded?'Свернуть':'Увеличить'}</Button><small>Тема: {theme==='Dark'?'Dark':'Light'}</small></div>
+      {variantNotice&&<StatusMessage>Выбранный вариант удалён. Показан Base.</StatusMessage>}
+      <ComponentVisual expanded={expanded} loader={p.loader} context={p.visualContext} id={c.id} visualKey={p.visualKey} variant={variant} actual={actual} large onData={data=>setVisualResult(data?{key:visualStamp,data}:null)}/>
       <div className="component-detail-actions">
       <Button disabled={!p.editor.canInsert} onClick={p.insert}>Вставить экземпляр</Button>
       {p.templateKind&&<>{targets.length>1&&<label>Назначение <select value={chosen?.id??''} onChange={e=>setTarget(e.target.value)}>{targets.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></label>}<Button disabled={!p.editor.canEdit||!chosen} onClick={()=>{if(chosen)p.apply(chosen);}}>Применить шаблон</Button>{!chosen&&<small>Выберите совместимый контрол и назначение шаблона.</small>}</>}
@@ -43,26 +70,28 @@ function SelectedDetail(p: DetailProps) {
       <Button onClick={() => p.openSource(c.rootNodeId)}>Редактировать исходный компонент</Button></div>
       <details open><summary>Параметры ({c.parameters.length})</summary>
         <dl id="component-parameters" className="component-properties">
-          {c.parameters.map(parameter => {const effective=visual?.parameters[parameter.id],value=effective?.value??parameter.defaultValue;
-          const token='tokenId' in value&&visual?resolveTokenValue({type:'token',tokenId:value.tokenId},visual.model.tokens,p.visualContext?.theme??'Light').value:null;
+          {c.parameters.map(parameter => {const effective=visual?.parameters[parameter.id]??parameterInfo?.values?.[parameter.id],value=effective?.value??parameter.defaultValue;
+          const tokens=visual?.model.tokens??resourceInfo?.tokens;
+          const token='tokenId' in value&&tokens?resolveTokenValue({type:'token',tokenId:value.tokenId},tokens,theme??'Light').value:null;
           const asset='assetId' in value?visual?.model.assets.get(value.assetId):undefined;
-          const name=displayValue(value,(kind,id)=>p.resourceName(kind,id)??(kind==='asset'&&asset?'Изображение':undefined));
+          const name=displayValue(value,(kind,id)=>(kind==='asset'?resourceInfo?.assets.get(id)??(typeof asset?.name==='string'?asset.name:undefined):kind==='token'?tokens?.get(id)?.name:resourceInfo?.styles.get(id))??p.resourceName(kind,id)??(kind==='asset'&&asset?'Изображение':undefined));
+          const pending=!!variant&&!effective&&!parameterInfo?.error;
           return <div key={parameter.id}>
             <dt>{parameter.name} <small>{enumLabel(parameter.type, parameterTypes)}</small></dt>
-            <dd>{variant&&!visual?'Загрузка значения…':name}{token&&<> · {token.type==='color'&&<span className="component-color-sample" style={{background:tokenColorHex(token)}}/>}{tokenValueText(token)}</>}
+            <dd>{pending?'Загрузка значения…':variant&&!effective?'Значение варианта недоступно':name}{token&&<> · {token.type==='color'&&<span className="component-color-sample" style={{background:tokenColorHex(token)}}/>}{tokenValueText(token)}</>}
               {parameter.enumValues?.length ? <small>Допустимо: {parameter.enumValues.join(', ')}</small> : null}
-              <small>{variant&&!visual?'':effective?.source==='context'?'Демонстрационный контекст':effective?.source==='variant'?(effective.variantId===variant?'Задано вариантом':'Унаследовано от '+(c.variants.find(v=>v.id===effective.variantId)?.name??'базового варианта')):'По умолчанию'}</small>
+              <small>{variant&&!effective?'':effective?.source==='context'?'Демонстрационный контекст':effective?.source==='variant'?(effective.variantId===variant?'Задано вариантом':'Унаследовано от '+(c.variants.find(v=>v.id===effective.variantId)?.name??'базового варианта')):'По умолчанию'}</small>
             </dd>
           </div>;})}
-        </dl>{!c.parameters.length && <p>Параметров нет.</p>}
+        </dl>{(parameterInfo?.error||resourceInfo?.partial)&&<><small>Не удалось загрузить часть сведений.</small><Button onClick={()=>{setParameterResult(null);setRetryCount(v=>v+1);}}>Повторить загрузку сведений</Button></>}{!c.parameters.length && <p>Параметров нет.</p>}
       </details>
       <details open><summary>Области содержимого ({c.slots.length})</summary>
         <ul id="component-slots">{c.slots.map(slot => <li key={slot.id}><Button onClick={() => p.openSource(slot.containerNodeId)}>{slot.name}</Button>{visual?.slotNames[slot.id]&&<small>{visual.slotNames[slot.id]}</small>}</li>)}</ul>
         {!c.slots.length && <p>Областей содержимого нет.</p>}
       </details>
       <details open><summary>Варианты ({c.variants.length})</summary>
-        <ul id="component-variants">{c.variants.map(variant => <li key={variant.id}>{variant.name} <small>{enumLabel(variant.kind, variantKinds)}</small>
-          {variant.baseVariantId && <small>Базовый: {c.variants.find(v => v.id === variant.baseVariantId)?.name ?? 'Недоступен'}</small>}
+        <ul id="component-variants" className="component-variant-list"><li><Button aria-pressed={variant===null} onClick={()=>chooseVariant(null)}><ComponentVisual loader={p.loader} context={p.visualContext} id={c.id} visualKey={p.visualKey}/>Base</Button></li>{c.variants.map(item => <li key={item.id}><Button aria-pressed={variant===item.id} onClick={()=>chooseVariant(item.id)}><ComponentVisual loader={p.loader} context={p.visualContext} id={c.id} visualKey={p.visualKey} variant={item.id}/>{item.name}</Button> <small>{enumLabel(item.kind, variantKinds)}</small>
+          {item.baseVariantId && <small>Базовый: {c.variants.find(v => v.id === item.baseVariantId)?.name ?? 'Недоступен'}</small>}
         </li>)}</ul>{!c.variants.length && <p>Вариантов нет.</p>}
       </details>
       <Button aria-expanded={p.usageVisible} onClick={p.showUsages}>Найти использования</Button>
