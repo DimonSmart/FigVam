@@ -131,9 +131,68 @@ test('incompatible documents remain visible and only owners can delete without o
   await expect(page.getByText('Old design', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Old design', exact: true })).toHaveCount(0);
   await expect(page.getByText('Несовместимый профиль: v2 (текущий v5)')).toHaveCount(2);
-  await expect(page.getByRole('button', { name: 'Удалить документ «Shared old design»' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Действия с документом «Shared old design»' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Действия с документом «Old design»' }).click();
   page.once('dialog', dialog => dialog.accept());
-  await page.getByRole('button', { name: 'Удалить документ «Old design»' }).click();
+  await page.getByRole('menuitem', { name: 'Удалить документ', exact: true }).click();
   await expect(page.getByText('Old design', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Shared old design', { exact: true })).toBeVisible();
+});
+
+test('owner can delete a compatible document directly from its card after confirmation', async ({ page }) => {
+  await login(page);
+  await page.getByLabel('Имя нового документа').fill('Catalog deletion target');
+  await page.getByRole('button', { name: 'Создать документ' }).click();
+  await expect(page.getByRole('heading', { name: 'Catalog deletion target' })).toBeVisible();
+  await page.getByRole('link', { name: '← Документы' }).click();
+  const link = page.getByRole('link', { name: 'Catalog deletion target', exact: true });
+  const trigger = page.getByRole('button', { name: 'Действия с документом «Catalog deletion target»' });
+  const action = page.getByRole('menuitem', { name: 'Удалить документ', exact: true });
+  let count = 0;
+  await page.route('**/commands/delete-document', async route => {
+    count++;
+    expect(route.request().postDataJSON().expectedRevision).toBe(0);
+    await route.continue();
+  });
+  await expect(link).toBeVisible();
+  await trigger.click();
+  await expect(action).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(action).toBeHidden();
+  await trigger.click();
+  await page.getByRole('heading', { name: 'Документы', exact: true }).click();
+  await expect(action).toBeHidden();
+  await trigger.click();
+  page.once('dialog', async dialog => {
+    expect(dialog.message()).toContain('Catalog deletion target');
+    await dialog.dismiss();
+  });
+  await action.click();
+  expect(count).toBe(0);
+  await expect(link).toBeVisible();
+  await expect(page.locator('#documents-view')).toBeVisible();
+  await trigger.click();
+  page.once('dialog', dialog => dialog.accept());
+  await action.click();
+  await expect(link).toHaveCount(0);
+  await expect(page.locator('#status')).toContainText('Документ удалён');
+  expect(count).toBe(1);
+});
+
+test('catalog menu respects owner permissions and requires a known revision', async ({ page }) => {
+  const item = (id, name, role, revision) => ({
+    documentId: '00000000-0000-0000-0000-00000000000' + id, name, role, revision,
+    compatibilityIssue: revision === null ? 'METADATA_UNAVAILABLE' : null
+  });
+  await page.route('**/api/v1/documents?*', route => route.fulfill({ json: { items: [
+    item(1, 'Editable', 'Editor', 0), item(2, 'Read only', 'Viewer', 0),
+    item(3, 'Unknown revision', 'Owner', null)
+  ], nextCursor: null } }));
+  await login(page);
+  await expect(page.getByRole('link', { name: 'Editable' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Действия с документом «Editable»' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Действия с документом «Read only»' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Действия с документом «Unknown revision»' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Удалить документ', exact: true })).toBeDisabled();
+  await expect(page.getByText('Ревизия документа неизвестна')).toBeVisible();
 });
