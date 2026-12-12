@@ -250,7 +250,6 @@ jobs:
         id: selection
         env:
           REQUESTED_FILE: ${{ inputs.playwright_file }}
-          REQUESTED_GREP: ${{ inputs.playwright_grep }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         shell: pwsh
         run: |
@@ -261,12 +260,7 @@ jobs:
             $files = @($env:PR_LABELS | ConvertFrom-Json | Where-Object { $_ -clike 'ci:playwright:*' } |
               ForEach-Object { $_.Substring('ci:playwright:'.Length) })
           }
-          if ($files.Count -ne 1 -or $files[0] -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]*\.spec\.js
-  # also supports the new benchmark before its standalone workflow is merged.
-  wave2-benchmark:
-    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'benchmark'
-    uses: ./.github/workflows/wave2-benchmark.yml
-) {
+          if ($files.Count -ne 1 -or $files[0] -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]*\.spec\.js$') {
             throw 'Select exactly one *.spec.js file for focused Playwright.'
           }
           if (!(Test-Path -LiteralPath (Join-Path 'tests/FigVam.Ui.Tests' $files[0]) -PathType Leaf)) {
@@ -304,12 +298,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $selection = @([regex]::Escape($env:SPEC_FILE) + '
-  # also supports the new benchmark before its standalone workflow is merged.
-  wave2-benchmark:
-    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'benchmark'
-    uses: ./.github/workflows/wave2-benchmark.yml
-)
+          $selection = @([regex]::Escape($env:SPEC_FILE) + '$')
           if (![string]::IsNullOrWhiteSpace($env:TEST_GREP)) {
             $selection += @('--grep', $env:TEST_GREP)
           }
