@@ -91,6 +91,33 @@ public sealed class RuntimeDatasetState
         return new(JsonSerializer.SerializeToElement(item), address.Key, array.IndexOf(item), array.Count, parent) { RuntimeAddress = address };
     }
 
+    public IReadOnlyDictionary<string, RepeaterItemContext> ReadContexts(RuntimeCollectionAddress collection, IReadOnlySet<string> keys)
+    {
+        JsonNode node = Parse(collection.DatasetId);
+        RepeaterItemContext? parent = null;
+        for (var i = 0; i < collection.Parents.Count; i++)
+        {
+            var step = collection.Parents[i];
+            var siblings = ResolveArray(node, step.Path, step.KeyField);
+            var record = Find(siblings, step.KeyField, step.Key);
+            var parentCollection = new RuntimeCollectionAddress(collection.DatasetId, collection.Parents.Take(i).ToArray(), step.Path, step.KeyField);
+            parent = new(JsonSerializer.SerializeToElement(record), step.Key, siblings.IndexOf(record), siblings.Count, parent)
+                { RuntimeAddress = new(parentCollection, step.Key) };
+            node = record;
+        }
+        var array = ResolveArray(node, collection.Path, collection.KeyField);
+        var result = new Dictionary<string, RepeaterItemContext>(StringComparer.Ordinal);
+        for (var i = 0; i < array.Count; i++)
+        {
+            var key = Key(array[i], collection.KeyField);
+            if (keys.Contains(key))
+                result.Add(key, new(JsonSerializer.SerializeToElement(array[i]), key, i, array.Count, parent)
+                    { RuntimeAddress = new(collection, key) });
+        }
+        if (result.Count != keys.Count) throw Error("ITEM_NOT_FOUND", "A selected stable record key does not exist.");
+        return result;
+    }
+
     public bool Exists(RuntimeItemAddress target)
     {
         try { _ = Read(target); return true; }
@@ -173,10 +200,15 @@ public sealed class RuntimeDatasetState
     {
         if (targets.Count == 0) throw Error("ITEM_NOT_FOUND", "No records were specified.");
         var transaction = new Transaction(this);
-        foreach (var target in targets)
+        foreach (var group in targets.GroupBy(target => target.Collection))
         {
-            var array = Resolve(transaction.Root(target.Collection.DatasetId), target.Collection);
-            array.Remove(Find(array, target.Collection.KeyField, target.Key));
+            var array = Resolve(transaction.Root(group.Key.DatasetId), group.Key);
+            var keys = group.Select(target => target.Key).ToHashSet(StringComparer.Ordinal);
+            if (keys.Count != group.Count()) throw Error("INVALID_COLLECTION_TARGET", "Duplicate removal target.");
+            var matches = array.Select((item, index) => (Key: Key(item, group.Key.KeyField), Index: index))
+                .Where(item => keys.Contains(item.Key)).Select(item => item.Index).ToArray();
+            if (matches.Length != keys.Count) throw Error("ITEM_NOT_FOUND", "A stable record key does not exist.");
+            foreach (var index in matches.Reverse()) array.RemoveAt(index);
         }
         return transaction.Commit();
     }

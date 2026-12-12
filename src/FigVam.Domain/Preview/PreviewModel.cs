@@ -829,8 +829,16 @@ public sealed class PreviewSession
         if (context?.RuntimeAddress is not { } address) return context;
         if (state.CapturedItems.ContainsKey(surface) || !ReferenceEquals(definition.CollectionStamp?.Datasets, state.Datasets))
         {
-            var live = state.Datasets.ReadContext(address);
-            return live with { RepeaterId = context.RepeaterId, GroupKey = context.GroupKey };
+            try
+            {
+                var live = state.Datasets.ReadContext(address);
+                return live with { RepeaterId = context.RepeaterId, GroupKey = context.GroupKey };
+            }
+            catch (BehaviorEvaluationException error) when (error.Code is "ITEM_NOT_FOUND" or "INVALID_COLLECTION_TARGET" or "INVALID_ITEM_PATH")
+            {
+                // A later action that does not read the deleted item can still execute.
+                return null;
+            }
         }
         return context;
     }
@@ -869,11 +877,11 @@ public sealed class PreviewSession
             ? (state.CollectionSelections.GetValueOrDefault(resolved!.Value.Address) ?? new HashSet<string>())
                 .Order(StringComparer.Ordinal).Select(key => new RuntimeItemAddress(collection, key)).ToArray()
             : [new(collection, EvaluateKey(action.Expression) ?? throw CollectionAction.Invalid())];
-        RuntimeFieldChange[] Fields(RuntimeItemAddress? target = null)
+        RuntimeFieldChange[] Fields(RepeaterItemContext? target = null)
         {
             var evaluation = EvaluationContext(state, owner, eventValue, origin);
             if (target is not null)
-                evaluation = evaluation with { Item = datasets.ReadContext(target) };
+                evaluation = evaluation with { Item = target };
             return (action.Changes ?? []).Select(field => new RuntimeFieldChange(field.Path,
                 BehaviorExpressions.Evaluate(field.Expression, evaluation))).ToArray();
         }
@@ -883,7 +891,15 @@ public sealed class PreviewSession
         {
             case CollectionActionOperation.UpdateItem:
                 var updates = Targets();
-                datasets = datasets.Update(updates.Select(target => new RuntimeItemUpdate(target, Fields(target))).ToArray());
+                var protectedKeys = definition.RepeaterDefinitions.Values
+                    .Where(config => config.ItemKey is not null && config.UseParentItem == (collection.Parents.Count > 0) &&
+                        config.Items.Path.SequenceEqual(collection.Path) &&
+                        (config.UseParentItem || (state.Selection.DatasetId ?? config.DatasetId) == collection.DatasetId))
+                    .Select(config => config.ItemKey!).Append(collection.KeyField).ToHashSet(StringComparer.Ordinal);
+                if ((action.Changes ?? []).Any(change => change.Path.FirstOrDefault() is DataProperty property && protectedKeys.Contains(property.Name)))
+                    throw new BehaviorEvaluationException("ITEM_KEY_IMMUTABLE", "Stable identity fields cannot be edited.");
+                var contexts = datasets.ReadContexts(collection, updates.Select(target => target.Key).ToHashSet(StringComparer.Ordinal));
+                datasets = datasets.Update(updates.Select(target => new RuntimeItemUpdate(target, Fields(contexts[target.Key]))).ToArray());
                 affected = updates.Length; itemKey = updates.Length == 1 ? updates[0].Key : null;
                 break;
             case CollectionActionOperation.InsertItem:
@@ -1744,7 +1760,7 @@ public sealed class PreviewSession
         SetDemoValue a => SetDemoValue(state, ActionAddress(state, a.NodeId, ownerId), ParseDemoValue(state, a.NodeId, a.Value, ActionAddress(state, a.NodeId, ownerId).SurfaceId)),
         SelectDataset a => state with { Selection = state.Selection with { DatasetId = a.DatasetId } },
         OpenOverlay a => OpenSurface(state, a, triggerNodeId, ownerId, pointX, pointY),
-        CloseOverlay => state.OverlayInstances.Count == 0 ? state : RemoveSurface(state,
+        CloseOverlay => state.OverlayInstances.Count == 0 || ownerId is Guid closedOwner && !state.OverlayInstances.Any(o => o.Id == closedOwner) ? state : RemoveSurface(state,
             ownerId is Guid owner && state.OverlayInstances.Any(o => o.Id == owner && o.Configuration is not null)
                 ? owner : state.OverlayInstances[^1].Id),
         ResetPreview => initial,

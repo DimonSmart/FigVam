@@ -42,8 +42,8 @@ public sealed record CollectionAction([property: JsonRequired] Guid RepeaterId,
 
     public IEnumerable<BehaviorExpression> MutationExpressions()
         => (Changes ?? []).Select(change => change.Expression)
-            .Concat(DestinationParentKey is null ? [] : new[] { DestinationParentKey })
-            .Concat(BeforeKey is null ? [] : new[] { BeforeKey });
+            .Concat(DestinationParentKey is { } parentKey ? new[] { parentKey } : [])
+            .Concat(BeforeKey is { } beforeKey ? new[] { beforeKey } : []);
 
     internal void Validate(BehaviorTypeContext context, IReadOnlyList<PrototypeVariable> variables)
     {

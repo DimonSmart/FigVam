@@ -52,6 +52,7 @@ public sealed class PreviewSessionStore : IDisposable
         public SemaphoreSlim Gate { get; } = new(1, 1);
         public PreviewSessionCommand? LastCommand { get; set; }
         public PreviewSessionStoreResult? LastResult { get; set; }
+        public HashSet<Guid> CompletedOperationIds { get; } = [];
     }
 
     public PreviewSessionStore(IDocumentPreviewFactory factory, IDocumentAuthorization authorization, IDocumentReconnectReader revisions,
@@ -123,6 +124,10 @@ public sealed class PreviewSessionStore : IDisposable
         {
             if (entry.LastCommand is { } previous && previous.OperationId == command.OperationId)
                 return SameCommand(previous, command) ? entry.LastResult! : new("PREVIEW_OPERATION_CONFLICT", entry.State);
+            if (entry.CompletedOperationIds.Contains(command.OperationId))
+                return new("PREVIEW_OPERATION_CONFLICT", entry.State);
+            if (entry.CompletedOperationIds.Count >= 65536)
+                return new("PREVIEW_OPERATION_LIMIT", entry.State);
             if (command.ExpectedVersion != entry.State.Version)
                 return new("PREVIEW_VERSION_CONFLICT", entry.State);
 
@@ -195,6 +200,7 @@ public sealed class PreviewSessionStore : IDisposable
             if (changed)
                 entry.State = original with { Version = original.Version + 1, Preview = preview, PartStates = partStates };
             var result = new PreviewSessionStoreResult(rejection ?? "OK", entry.State, steps.ToArray());
+            entry.CompletedOperationIds.Add(command.OperationId);
             entry.LastCommand = command;
             entry.LastResult = result;
             return result;
