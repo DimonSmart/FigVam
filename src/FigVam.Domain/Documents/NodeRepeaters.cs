@@ -268,7 +268,7 @@ public static class NodeRepeaterEvaluator
         };
     }
 
-    private static string? CanonicalKey(JsonElement value) => value.ValueKind switch
+    internal static string? CanonicalKey(JsonElement value) => value.ValueKind switch
     {
         JsonValueKind.String when value.GetString() is { } text && !string.IsNullOrWhiteSpace(text) &&
             text.Length <= DataBindingEvaluator.MaxPropertyLength && !text.Any(char.IsControl) => "s:" + text,
