@@ -198,6 +198,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
 
     internal static ScreenLayoutCalculation CalculateScreenLayout(DocumentStructure document, ScreenStructure? screen, ScreenLayoutQuery query, INodeProfile profile)
     {
+        if (query.PreviewSession is { } runtimeSession) document = runtimeSession.EffectiveDocument(document);
         var sourceDocument = document;
         var diagnostics = new List<LayoutDiagnostic>();
         var overrides = new Dictionary<Guid, Dictionary<string, NodePropertyValue>>();

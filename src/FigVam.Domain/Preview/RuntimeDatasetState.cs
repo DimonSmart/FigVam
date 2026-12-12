@@ -7,7 +7,18 @@ namespace FigVam.Domain.Preview;
 
 // Paths through record collections use stable keys, never projected indices.
 public sealed record RuntimeCollectionAddress(Guid DatasetId, IReadOnlyList<RuntimeCollectionParent> Parents,
-    IReadOnlyList<DataPathSegment> Path, string KeyField);
+    IReadOnlyList<DataPathSegment> Path, string KeyField)
+{
+    internal static RuntimeCollectionAddress? From(NodeRepeater config, RepeaterItemContext? parent)
+    {
+        if (config.ItemKey is not { } field) return null;
+        if (!config.UseParentItem) return new(config.DatasetId, [], config.Items.Path, field);
+        if (parent?.RuntimeAddress is not { } item) return null;
+        var collection = item.Collection;
+        return new(collection.DatasetId, [.. collection.Parents,
+            new RuntimeCollectionParent(collection.Path, collection.KeyField, item.Key)], config.Items.Path, field);
+    }
+}
 public sealed record RuntimeCollectionParent(IReadOnlyList<DataPathSegment> Path, string KeyField, string Key);
 public sealed record RuntimeItemAddress(RuntimeCollectionAddress Collection, string Key);
 public sealed record RuntimeFieldChange(IReadOnlyList<DataPathSegment> Path, PrototypeValue Value);
@@ -30,6 +41,21 @@ public sealed class RuntimeDatasetState
     public bool HasChanges => changed.Count != 0;
     public string? Fixture(Guid datasetId) => changed.GetValueOrDefault(datasetId) ?? authored.GetValueOrDefault(datasetId);
     public IReadOnlyDictionary<Guid, string> ChangedFixtures => changed;
+
+    public DocumentStructure Project(DocumentStructure document)
+    {
+        if (!HasChanges) return document;
+        return document with { Datasets = document.Datasets.Select(dataset =>
+            changed.TryGetValue(dataset.Id, out var fixture) ? dataset with { FixtureJson = fixture } : dataset).ToArray() };
+    }
+
+    internal RuntimeDatasetState Rebase(IReadOnlyDictionary<Guid, string> fixtures)
+    {
+        foreach (var id in changed.Keys)
+            if (fixtures.GetValueOrDefault(id) != authored.GetValueOrDefault(id))
+                throw Error("PREVIEW_REVISION_CONFLICT", "The authored fixture of an edited dataset has changed.");
+        return new(new ReadOnlyDictionary<Guid, string>(new Dictionary<Guid, string>(fixtures)), changed);
+    }
 
     public RuntimeDatasetState Reset(Guid datasetId)
     {
@@ -84,6 +110,8 @@ public sealed class RuntimeDatasetState
         if (!item.ContainsKey(target.KeyField)) item[target.KeyField] = Guid.NewGuid().ToString("N");
         var key = Key(item, target.KeyField);
         EnsureUnique(array, target.KeyField, key);
+        if (array.Count >= DataBindingEvaluator.MaxRepeaterItems)
+            throw Error("DATA_REPEATER_LIMIT", "The collection exceeds the record limit.");
         array.Add(item);
         return new(transaction.Commit(), key);
     }
@@ -111,7 +139,12 @@ public sealed class RuntimeDatasetState
         var item = Find(from, source.Collection.KeyField, source.Key);
         for (JsonNode? ancestor = to; ancestor is not null; ancestor = ancestor.Parent)
             if (ReferenceEquals(ancestor, item)) throw Error("INVALID_ITEM_MOVE", "A record cannot move into itself.");
-        if (!ReferenceEquals(from, to)) EnsureUnique(to, destination.KeyField, source.Key);
+        if (!ReferenceEquals(from, to))
+        {
+            EnsureUnique(to, destination.KeyField, source.Key);
+            if (to.Count >= DataBindingEvaluator.MaxRepeaterItems)
+                throw Error("DATA_REPEATER_LIMIT", "The collection exceeds the record limit.");
+        }
         var before = beforeKey is null ? null : Find(to, destination.KeyField, beforeKey);
         if (ReferenceEquals(before, item)) return this;
         from.Remove(item);
@@ -142,6 +175,8 @@ public sealed class RuntimeDatasetState
                     throw Error("DATASET_RUNTIME_LIMIT", "The runtime dataset exceeds its fixture budget.");
                 next[id] = fixture;
             }
+            if (next.Values.Sum(value => (long)System.Text.Encoding.UTF8.GetByteCount(value)) > DatasetValidator.MaxDocumentFixtureBytes)
+                throw Error("DATASET_RUNTIME_LIMIT", "Runtime datasets exceed their aggregate budget.");
             return new(state.authored, new ReadOnlyDictionary<Guid, string>(next));
         }
     }

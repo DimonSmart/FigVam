@@ -197,6 +197,7 @@ public sealed class PreviewRuntimeProjection
         var screen = document.Screens.Single(s => s.Id == screenId);
         var variant = session.RuntimeSurfaceId == Guid.Empty ? screen.Variants.FirstOrDefault(v => v.Id == selection.VariantId) : null;
         var diagnostics = new List<LayoutDiagnostic>();
+        document = session.EffectiveDocument(document);
         var effective = ScreenLayoutPreview.Project(document, screen, variant, selection.DatasetId, profile, [], diagnostics, selection.Theme);
         var projected = PreviewTreeProjection.Expand(effective, screenId, profile, selection.DatasetId, selection.Theme,
             diagnostics, session.TabSelections(), numericValues: session.NumericValues(), semanticPartStates: partStates,

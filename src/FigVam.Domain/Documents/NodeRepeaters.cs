@@ -20,6 +20,8 @@ public sealed record RepeaterItemContext(JsonElement Item, string Key, int Index
 {
     public string? GroupKey { get; init; }
     public Guid RepeaterId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RuntimeItemAddress? RuntimeAddress { get; init; }
 }
 
 // Group identity uses the typed canonical key, independently of position and page.
@@ -37,6 +39,8 @@ public sealed record RepeaterGroupContext(Guid RepeaterId, RepeaterGroupInfo Gro
 public sealed record RepeaterCollectionInfo(Guid SourceNodeId, bool Keyed, CollectionSelectionMode SelectionMode,
     int SourceCount, int FilteredCount, int VisibleCount, int PageIndex, int? PageSize, DataDiagnostic? Diagnostic)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RuntimeCollectionAddress? RuntimeAddress { get; init; }
     public IReadOnlyList<string> SourceKeys { get; init; } = [];
     public IReadOnlyList<string> FilteredKeys { get; init; } = [];
     public IReadOnlyList<string> VisibleKeys { get; init; } = [];
@@ -55,6 +59,7 @@ public sealed record RepeaterCollectionInfo(Guid SourceNodeId, bool Keyed, Colle
             evaluation.SourceCount, evaluation.FilteredCount, visible.Length,
             evaluation.EffectivePageIndex, config.View?.PageSize, evaluation.Diagnostic)
         {
+            RuntimeAddress = evaluation.RuntimeAddress,
             SourceKeys = evaluation.SourceKeys, FilteredKeys = evaluation.FilteredKeys,
             PageKeys = pageKeys, VisibleKeys = visible, Groups = groups
         };
@@ -69,6 +74,8 @@ public sealed record NodeRepeaterResult(Guid? EmptyViewNodeId, IReadOnlyList<IRe
     public IReadOnlyList<RepeaterItemDiagnostic> ItemDiagnostics { get; init; } = [];
     [System.Text.Json.Serialization.JsonIgnore]
     public long Work { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RuntimeCollectionAddress? RuntimeAddress { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<string> SourceKeys { get; init; } = [];
     [System.Text.Json.Serialization.JsonIgnore]
@@ -206,6 +213,7 @@ public static class NodeRepeaterEvaluator
         var work = (long)config.Items.Path.Count + 1 + (config.ItemKey is null ? 0 : count);
         if (count > DataBindingEvaluator.MaxRepeaterItems || work > budget)
             return Error(new("DATA_REPEATER_LIMIT", "Repeater source exceeds the shared work budget."));
+        var runtimeAddress = RuntimeCollectionAddress.From(config, parent);
         var keys = new List<string>(count);
         var contexts = new List<RepeaterItemContext>(count);
         var uniqueKeys = new HashSet<string>(StringComparer.Ordinal);
@@ -219,7 +227,11 @@ public static class NodeRepeaterEvaluator
                     return Error(new("DUPLICATE_ITEM_KEY", "Record keys must be unique within the repeater."));
                 keys.Add(key);
             }
-            contexts.Add(new(item.Clone(), config.ItemKey is null ? "i:" + contexts.Count.ToString(CultureInfo.InvariantCulture) : keys[^1], contexts.Count, count, parent));
+            var keyValue = config.ItemKey is null ? "i:" + contexts.Count.ToString(CultureInfo.InvariantCulture) : keys[^1];
+            contexts.Add(new(item.Clone(), keyValue, contexts.Count, count, parent)
+            {
+                RuntimeAddress = runtimeAddress is null ? null : new(runtimeAddress, keyValue)
+            });
         }
         var view = CollectionViewEvaluator.Evaluate(contexts, config.View, document.PrototypeVariables, budget - work, variableValue);
         if (view.Diagnostic is { } viewError) return Error(viewError);
@@ -253,6 +265,7 @@ public static class NodeRepeaterEvaluator
         return new(view.Items.Count == 0 ? config.EmptyViewNodeId : null, output, null)
         {
             Work = work,
+            RuntimeAddress = runtimeAddress,
             ItemDiagnostics = itemDiagnostics,
             ItemKeys = config.ItemKey is null ? [] : view.Items.Select(item => item.Key).ToArray(),
             ItemContexts = view.Items,

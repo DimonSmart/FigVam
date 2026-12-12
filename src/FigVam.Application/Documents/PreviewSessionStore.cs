@@ -229,8 +229,8 @@ public sealed class PreviewSessionStore : IDisposable
         // stale IDs, types, nullability or initial values after an authoring edit.
         if (!previous.Session.VariableDefinitions.SequenceEqual(preview.Session.VariableDefinitions))
             return new("PREVIEW_REVISION_CONFLICT");
-        var retained = previous.Session.WithRevisionDefinition(preview.Session);
-        try { retained = preview.Data.NormalizeSurfaces(retained); }
+        PreviewSession retained;
+        try { retained = preview.Data.NormalizeSurfaces(previous.Session.WithRevisionDefinition(preview.Session)); }
         catch (InvalidOperationException) { return new("PREVIEW_REVISION_CONFLICT"); }
         return new("OK", preview with { Session = retained });
     }

@@ -25,6 +25,7 @@ internal sealed class PreviewTabRuntimeIndex
 
     public static PreviewTabRuntimeIndex Build(DocumentStructure document, INodeProfile profile, TokenTheme theme, Guid? datasetId = null, PreviewSession? session = null)
     {
+        if (session is not null) document = session.EffectiveDocument(document);
         var index = new PreviewTabRuntimeIndex();
         var original = document.Nodes.ToDictionary(n => n.Id);
         var instances = document.ComponentInstances.ToDictionary(i => i.NodeId);
@@ -36,7 +37,7 @@ internal sealed class PreviewTabRuntimeIndex
         index.Scenarios.AddRange(document.Scenarios);
         var sourceScenarios = document.Scenarios.ToLookup(s => s.NodeId);
         var projections = document.Screens.Select(s => (Screen: s, Surface: Guid.Empty)).ToList();
-        if (session?.HasCollectionViewOverrides == true)
+        if (session is not null && (session.HasCollectionViewOverrides || session.RuntimeDatasets.HasChanges))
             projections.AddRange(session.OverlayInstances.Where(o => o.ControlPopup is null)
                 .Select(o => (Screen: document.Screens.Single(s => s.Id == o.ScreenId), Surface: o.Id)));
         foreach (var (screen, surface) in projections)

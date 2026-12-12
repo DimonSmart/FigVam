@@ -79,7 +79,8 @@ public sealed class DocumentPreviewData
             document.Nodes.Any(n => n.Repeater?.View?.Filter is not null) || session.HasCollectionViewOverrides))
         {
             var runtime = PreviewTabRuntimeIndex.Build(document, profile, session.Selection.Theme, session.Selection.DatasetId, session);
-            var definition = DocumentPreviewFactory.BuildDefinition(document, profile, session.Selection, runtime);
+            var definition = DocumentPreviewFactory.BuildDefinition(session.EffectiveDocument(document), profile, session.Selection, runtime)
+                with { DatasetFixtures = document.Datasets.ToDictionary(dataset => dataset.Id, dataset => dataset.FixtureJson) };
             foreach (var (address, info) in definition.CollectionContexts)
                 if (session.HasCollectionViewOverride(address.SurfaceId, address.NodeId) && info.Diagnostic is { } diagnostic)
                     throw new PreviewInteractionException(diagnostic.Code, diagnostic.Message);

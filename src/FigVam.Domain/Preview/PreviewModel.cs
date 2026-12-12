@@ -375,6 +375,7 @@ public sealed record CollectionProjectionStamp(Guid? DatasetId, TokenTheme Theme
     IReadOnlyDictionary<PreviewControlAddress, CollectionView> Views, IReadOnlyDictionary<Guid, PrototypeValue> Variables, IReadOnlyList<Guid> Surfaces)
 {
     public IReadOnlyDictionary<PreviewControlAddress, IReadOnlySet<string>> CollapsedGroups { get; init; } = new Dictionary<PreviewControlAddress, IReadOnlySet<string>>();
+    public RuntimeDatasetState? Datasets { get; init; }
 }
 
 public sealed record PreviewCollectionAddress(Guid RepeaterId, string ItemKey, Guid NodeId);
@@ -387,6 +388,7 @@ public sealed class PreviewSession
     private sealed record Snapshot(PreviewSelection Selection, IReadOnlyDictionary<PreviewControlAddress, PreviewDemoValue?> Values, IReadOnlyList<PreviewOverlayInstance> OverlayInstances)
     {
         public IReadOnlyList<PreviewBehaviorActionTrace> ActionTrace { get; init; } = [];
+        public RuntimeDatasetState Datasets { get; init; } = new(new Dictionary<Guid, string>());
         public IReadOnlyDictionary<Guid, PrototypeValue> Variables { get; init; } =
             new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PrototypeValue>(new Dictionary<Guid, PrototypeValue>());
         public IReadOnlyDictionary<PreviewControlAddress, IReadOnlyList<(Guid RepeaterId, string Key)>> ItemStatePaths { get; init; } = new Dictionary<PreviewControlAddress, IReadOnlyList<(Guid RepeaterId, string Key)>>();
@@ -458,14 +460,17 @@ public sealed class PreviewSession
 
     [System.Text.Json.Serialization.JsonIgnore]
     public bool HasCollectionViewOverrides => current.CollectionViews.Count > 0 || current.CollapsedGroups.Count > 0;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RuntimeDatasetState RuntimeDatasets => current.Datasets;
+    public DocumentStructure EffectiveDocument(DocumentStructure document) => current.Datasets.Project(document);
     private CollectionProjectionStamp ProjectionStamp() => new(current.Selection.DatasetId, current.Selection.Theme,
-        current.CollectionViews, current.Variables, current.OverlayInstances.Where(o => o.ControlPopup is null).Select(o => o.Id).ToArray()) { CollapsedGroups = current.CollapsedGroups };
+        current.CollectionViews, current.Variables, current.OverlayInstances.Where(o => o.ControlPopup is null).Select(o => o.Id).ToArray()) { CollapsedGroups = current.CollapsedGroups, Datasets = current.Datasets };
     public bool NeedsCollectionProjection(bool liveFilters)
     {
         var stamp = definition.CollectionStamp;
-        return stamp is null || stamp.DatasetId != current.Selection.DatasetId || stamp.Theme != current.Selection.Theme ||
+        return stamp is null || !ReferenceEquals(stamp.Datasets, current.Datasets) || stamp.DatasetId != current.Selection.DatasetId || stamp.Theme != current.Selection.Theme ||
             !ReferenceEquals(stamp.Views, current.CollectionViews) || !ReferenceEquals(stamp.CollapsedGroups, current.CollapsedGroups) || liveFilters && !ReferenceEquals(stamp.Variables, current.Variables) ||
-            HasCollectionViewOverrides && !stamp.Surfaces.SequenceEqual(ProjectionStamp().Surfaces);
+            (HasCollectionViewOverrides || current.Datasets.HasChanges) && !stamp.Surfaces.SequenceEqual(ProjectionStamp().Surfaces);
     }
     private static IReadOnlyList<(Guid RepeaterId, string Key)> ItemPath(RepeaterItemContext item)
     {
@@ -971,7 +976,7 @@ public sealed class PreviewSession
             id => ControlValue(state, originNodeId is Guid origin &&
                 definition.ControlReferenceScopes.TryGetValue(origin, out var scope) ? scope.GetValueOrDefault(id, id) : id,
                 owner, evaluating),
-            (id, binding) => definition.DatasetFixtures.TryGetValue(id, out var fixture)
+            (id, binding) => state.Datasets.Fixture(id) is { } fixture
                 ? PrototypeBehavior.ReadDataset(fixture, binding)
                 : throw new BehaviorEvaluationException("BEHAVIOR_DATASET_NOT_FOUND", "Dataset does not exist."),
             eventValue, originNodeId is Guid itemNode ? SurfaceItems(owner ?? runtimeSurfaceId ?? Guid.Empty).GetValueOrDefault(itemNode) : null,
@@ -1181,13 +1186,16 @@ public sealed class PreviewSession
         return screens;
     }
 
-    public PreviewSession WithRevisionDefinition(PreviewSession replacement) =>
-        new(replacement.definition with
+    public PreviewSession WithRevisionDefinition(PreviewSession replacement)
+    {
+        Snapshot Rebase(Snapshot snapshot) => snapshot with { Datasets = snapshot.Datasets.Rebase(replacement.definition.DatasetFixtures) };
+        return new(replacement.definition with
         {
             SensitiveTextInputs = definition.SensitiveTextInputs.Concat(replacement.definition.SensitiveTextInputs).ToHashSet()
-        }, PruneRecords(initial, replacement.definition), PruneRecords(current, replacement.definition),
-            history.Select(snapshot => snapshot.Selection.DatasetId == current.Selection.DatasetId
-                ? PruneRecords(snapshot, replacement.definition) : TrackItemPaths(snapshot)).ToArray(), runtimeSurfaceId);
+        }, Rebase(PruneRecords(initial, replacement.definition)), Rebase(PruneRecords(current, replacement.definition)),
+            history.Select(snapshot => Rebase(snapshot.Selection.DatasetId == current.Selection.DatasetId
+                ? PruneRecords(snapshot, replacement.definition) : TrackItemPaths(snapshot))).ToArray(), runtimeSurfaceId);
+    }
 
     private static string SplitPrefix(Guid screen, Guid? variant, Guid surfaceId) =>
         $"split:{screen:D}:{(variant?.ToString("D") ?? "base")}:" + (surfaceId == Guid.Empty ? "" : $"{surfaceId:D}:");
@@ -1267,10 +1275,11 @@ public sealed class PreviewSession
         };
         var start = new Snapshot(copy.InitialSelection, EmptyValues(), Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()))
         {
+            Datasets = new(copy.DatasetFixtures),
             Variables = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PrototypeValue>(
                 copy.Variables.Where(v => v.Scope == PrototypeVariableScope.Global).ToDictionary(v => v.Id, v => v.InitialValue))
         };
-        copy = copy with { CollectionStamp = new(start.Selection.DatasetId, start.Selection.Theme, start.CollectionViews, start.Variables, []) };
+        copy = copy with { CollectionStamp = new(start.Selection.DatasetId, start.Selection.Theme, start.CollectionViews, start.Variables, []) { Datasets = start.Datasets } };
         return new(copy, start, start, []);
     }
     // Presentation axes are not navigation events. Apply them to all retained
