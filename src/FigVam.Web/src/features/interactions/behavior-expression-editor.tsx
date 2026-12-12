@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { components } from '../../api/schema.generated';
 import type { Catalog } from './interaction-catalog';
 import { Button } from '../../ui/Button';
@@ -31,7 +32,7 @@ export function ValueEditor({value,onChange,allowNull=false,fixedType}:{value:Va
 function choice(items:readonly {id:string;label:string}[],value:string,change:(id:string)=>void,label:string){
   return <select aria-label={label} value={value} onChange={e=>change(e.target.value)}><option value="">Select…</option>{items.map(i=><option key={i.id} value={i.id}>{i.label}</option>)}</select>;
 }
-function controlType(kind:string):number|undefined {
+export function controlType(kind:string):number|undefined {
   if(['Checkbox','RadioButton','Switch'].includes(kind))return 0;
   if(['Slider','NumericInput','ProgressBar'].includes(kind))return 2;
   if(['TextInput','ComboBox','Select','TabControl','DatePicker','TimePicker','ColorPicker'].includes(kind))return 1;
@@ -121,6 +122,86 @@ export function ExpressionEditor({value,onChange,catalog,expected=0,eventNode,de
   </div>;
 }
 
+type FieldExpression = components['schemas']['CollectionFieldExpression'];
+type FieldChoice = {id:string;label:string;path:Path[];type:number};
+function discoverFields(catalog:Catalog, repeaterId:string, fixture:unknown, includeKey:boolean):FieldChoice[]{
+  const node=catalog.nodes.find(n=>n.id===repeaterId);
+  if(!node?.repeater)return [];
+  const follow=(value:unknown,path:Path[])=>path.reduce<unknown>((current,part)=>{
+    if(current===null||typeof current!=='object')return undefined;
+    return part.type==='property'?(current as Record<string,unknown>)[part.name]:Array.isArray(current)?current[Number(part.index)]:undefined;
+  },value);
+  const collection=(id:string,seen=new Set<string>()):unknown[]=>{
+    if(seen.has(id)||seen.size>=8)return [];
+    seen.add(id);
+    const owner=catalog.nodes.find(n=>n.id===id),config=owner?.repeater;
+    if(!owner||!config)return [];
+    let parents:unknown[]=[fixture];
+    if(config.useParentItem){
+      let parent=catalog.nodes.find(n=>n.id===owner.parentId);
+      while(parent&&!parent.repeater)parent=catalog.nodes.find(n=>n.id===parent?.parentId);
+      if(!parent)return [];
+      parents=collection(parent.id,seen);
+    }
+    return parents.flatMap(parent=>{const array=follow(parent,config.items.path);return Array.isArray(array)?array:[];});
+  };
+  const choices=new Map<string,FieldChoice>();
+  function visit(value:unknown,path:Path[]){
+    if(choices.size>=100||path.length>32||value===null||typeof value!=='object'||Array.isArray(value))return;
+    for(const [name,field] of Object.entries(value)){
+      if(!includeKey&&path.length===0&&name===node?.repeater?.itemKey)continue;
+      const next:Path[]=[...path,{type:'property',name}];
+      const type=typeof field==='boolean'?0:typeof field==='string'?1:typeof field==='number'?2:undefined;
+      if(type!==undefined){
+        const id=JSON.stringify(next),label=next.map(p=>p.type==='property'?p.name:'').join('.');
+        if(!choices.has(id))choices.set(id,{id,label,path:next,type});
+      }else visit(field,next);
+    }
+  }
+  for(const record of collection(repeaterId))visit(record,[]);
+  return [...choices.values()].sort((a,b)=>a.label.localeCompare(b.label));
+}
+function CollectionMutationFields({action,onChange,catalog,eventNode}:{action:ActionDraft;onChange(a:ActionDraft):void;catalog:Catalog|null;eventNode?:string}){
+  const [fields,setFields]=useState<FieldChoice[]>([]),[error,setError]=useState('');
+  const repeater=catalog?.nodes.find(n=>n.id===action.repeaterId)?.repeater;
+  useEffect(()=>{
+    setFields([]);setError('');
+    if(!catalog?.readDatasetFixture||!repeater||!action.repeaterId)return;
+    const abort=new AbortController();
+    void catalog.readDatasetFixture(repeater.datasetId,abort.signal).then(fixture=>{
+      if(!abort.signal.aborted)setFields(discoverFields(catalog,action.repeaterId!,fixture,action.operation===20));
+    }).catch(()=>{if(!abort.signal.aborted)setError('Could not inspect fixture fields; enter the typed property path.');});
+    return()=>abort.abort();
+  },[catalog,repeater,action.repeaterId,action.operation]);
+  const changes=action.changes??[];
+  const set=(index:number,change:FieldExpression)=>onChange({...action,changes:changes.map((old,j)=>j===index?change:old)});
+  return <div className="behavior-expression-child">
+    <strong>Field changes</strong>
+    {error&&<small role="status">{error}</small>}
+    {action.operation===20&&<small>Omit the stable key field to generate it automatically.</small>}
+    {changes.map((change,i)=>{
+      const known=fields.find(field=>field.id===JSON.stringify(change.path));
+      const expected=known?.type??expressionType(change.expression,catalog,eventNode)??1;
+      return <div key={i} className="behavior-nested-action">
+        <label>Field {i+1}<select aria-label={'Field '+(i+1)} value={known?.id??''} onChange={event=>{
+          const field=fields.find(f=>f.id===event.target.value);
+          if(field)set(i,{path:field.path,expression:literal(field.type)});
+        }}><option value="">Custom property path</option>{fields.map(field=><option key={field.id} value={field.id}>{field.label} · {valueTypes[field.type]}</option>)}</select></label>
+        {!known&&<>{change.path.map((part,j)=><div key={j}><input aria-label={'Field path '+(j+1)} value={part.type==='property'?part.name:''} onChange={e=>set(i,{...change,path:change.path.map((old,k)=>k===j?{type:'property',name:e.target.value}:old)})}/><Button type="button" onClick={()=>set(i,{...change,path:change.path.filter((_,k)=>k!==j)})}>−</Button></div>)}<Button type="button" disabled={change.path.length>=32} onClick={()=>set(i,{...change,path:[...change.path,{type:'property',name:''}]})}>+ Property</Button></>}
+        <ExpressionEditor value={change.expression} expected={expected} catalog={catalog} eventNode={eventNode} onChange={expression=>set(i,{...change,expression})}/>
+        {known&&expressionType(change.expression,catalog,eventNode)!==undefined&&expressionType(change.expression,catalog,eventNode)!==expected&&<small role="alert">Field value type mismatch.</small>}
+        <Button type="button" onClick={()=>onChange({...action,changes:changes.filter((_,j)=>j!==i)})}>Remove field</Button>
+      </div>;
+    })}
+    <Button type="button" disabled={changes.length>=100} onClick={()=>onChange({...action,changes:[...changes,{path:[{type:'property',name:''}],expression:literal(1)}]})}>+ Add field change</Button>
+  </div>;
+}
+export function ComputedControlValueEditor({action,onChange,catalog,eventNode}:{action:ActionDraft;onChange(a:ActionDraft):void;catalog:Catalog|null;eventNode?:string}){
+  const expected=controlType(catalog?.nodes.find(n=>n.id===action.nodeId)?.kind??'')??1;
+  return <><label>Use expression <input type="checkbox" checked={!!action.expression} onChange={e=>onChange({...action,value:e.target.checked?null:'',expression:e.target.checked?literal(expected):undefined})}/></label>
+    {action.expression&&<ExpressionEditor catalog={catalog} eventNode={eventNode} expected={expected} value={action.expression} onChange={expression=>onChange({...action,expression,value:null})}/>}</>;
+}
+
 export function BehaviorActionEditor({action,onChange,catalog,sourceScreenId,eventNode,depth=1}:{action:ActionDraft;onChange(a:ActionDraft):void;catalog:Catalog|null;sourceScreenId:string;eventNode?:string;depth?:number}){
   const variable=catalog?.variables?.find(v=>v.id===action.variableId);
   const branch=(label:string,actions:ActionDraft[],set:(actions:ActionDraft[])=>void)=><div className="behavior-expression-child">
@@ -138,11 +219,16 @@ export function BehaviorActionEditor({action,onChange,catalog,sourceScreenId,eve
   </div>;
   switch(action.type){
     case 'collectionAction':return <>
-      {choice(catalog?.nodes??[],action.repeaterId??'',repeaterId=>onChange({...action,repeaterId}),'Target repeater')}
-      <label>Operation <select value={action.operation??1} onChange={e=>{const operation=Number(e.target.value);onChange({type:'collectionAction',repeaterId:action.repeaterId,operation,...(operation===0?{view:{}}:operation===3?{sort:[]}:operation===10?{scope:0}:[2,4,7].includes(operation)?{expression:literal(operation===2?1:2)}:{})});}}>{['Set view','Reset view','Set search','Set sort','Set page','Next page','Previous page','Set page size','Select item','Toggle item','Select all','Clear selection','Expand group','Collapse group','Toggle group','Expand all groups','Collapse all groups','Select group','Clear group selection'].map((name,i)=><option key={i} value={i}>{name}</option>)}</select></label>
+      {choice((catalog?.nodes??[]).filter(n=>n.repeater?.itemKey||n.id===action.repeaterId),action.repeaterId??'',repeaterId=>onChange({...action,repeaterId}),'Target repeater')}
+      <label>Operation <select value={action.operation??1} onChange={e=>{const operation=Number(e.target.value);onChange({type:'collectionAction',repeaterId:action.repeaterId,operation,...(operation===0?{view:{}}:operation===3?{sort:[]}:operation===10?{scope:0}:[2,4,7].includes(operation)?{expression:literal(operation===2?1:2)}:operation===19?{target:0,changes:[]}:operation===20?{changes:[]}:operation===21?{target:0}:operation===22?{target:0,destinationRepeaterId:action.repeaterId}:{})});}}>{['Set view','Reset view','Set search','Set sort','Set page','Next page','Previous page','Set page size','Select item','Toggle item','Select all','Clear selection','Expand group','Collapse group','Toggle group','Expand all groups','Collapse all groups','Select group','Clear group selection','Update item','Insert item','Remove item','Move item','Reset dataset'].map((name,i)=><option key={i} value={i}>{name}</option>)}</select></label>
       {[2,4,7].includes(action.operation??-1)&&<ExpressionEditor catalog={catalog} eventNode={eventNode} expected={action.operation===2?1:2} value={action.expression??literal(action.operation===2?1:2)} onChange={expression=>onChange({...action,expression})}/>}
       {[8,9,12,13,14,17,18].includes(action.operation??-1)&&<><label>Use current item/group <input type="checkbox" checked={!action.expression} onChange={e=>onChange({...action,expression:e.target.checked?undefined:literal(1)})}/></label>{action.expression&&<ExpressionEditor catalog={catalog} eventNode={eventNode} expected={1} value={action.expression} onChange={expression=>onChange({...action,expression})}/>}</>}
       {[10,11].includes(action.operation??-1)&&<label>Scope <select value={action.scope??2} onChange={e=>onChange({...action,scope:Number(e.target.value)})}>{['Visible page','Filtered','All'].map((name,i)=><option key={i} value={i}>{name}</option>)}</select></label>}
+      {[19,21,22].includes(action.operation??-1)&&<><label>Target <select value={action.target??0} onChange={e=>{const target=Number(e.target.value);onChange({...action,target,expression:target===1?literal(1):undefined});}}>{['Current item','Explicit stable key','Selected items','Captured overlay item'].map((name,i)=>i===2&&action.operation===22?null:<option key={i} value={i}>{name}</option>)}</select></label>{action.target===1&&<ExpressionEditor catalog={catalog} expected={1} value={action.expression??literal(1)} onChange={expression=>onChange({...action,expression})}/>}</>}
+      {[19,20].includes(action.operation??-1)&&<CollectionMutationFields action={action} onChange={onChange} catalog={catalog} eventNode={eventNode}/>}
+      {action.operation===22&&<>{choice((catalog?.nodes??[]).filter(n=>n.repeater?.itemKey||n.id===action.destinationRepeaterId),action.destinationRepeaterId??'',destinationRepeaterId=>onChange({...action,destinationRepeaterId}),'Destination repeater')}
+        <label>Specify destination parent <input type="checkbox" checked={!!action.destinationParentKey} onChange={e=>onChange({...action,destinationParentKey:e.target.checked?literal(1):undefined})}/></label>{action.destinationParentKey&&<ExpressionEditor catalog={catalog} expected={1} value={action.destinationParentKey} onChange={destinationParentKey=>onChange({...action,destinationParentKey})}/>}
+        <label>Insert before stable key <input type="checkbox" checked={!!action.beforeKey} onChange={e=>onChange({...action,beforeKey:e.target.checked?literal(1):undefined})}/></label>{action.beforeKey&&<ExpressionEditor catalog={catalog} expected={1} value={action.beforeKey} onChange={beforeKey=>onChange({...action,beforeKey})}/>}</>}
       {action.operation===0&&<small>Full view configuration is authored through the collection API.</small>}
       {action.operation===3&&<small>Sort fields are authored through the collection API; an empty list clears sorting.</small>}
     </>;
@@ -155,7 +241,7 @@ export function BehaviorActionEditor({action,onChange,catalog,sourceScreenId,eve
     case 'navigate':case 'openOverlay':return <>{choice(catalog?.screens??[],action.screenId??'',screenId=>onChange({...action,screenId}),'Target screen')}{action.type==='openOverlay'&&<OverlayConfigurationEditor value={action.configuration} onChange={configuration=>onChange({...action,configuration})} anchors={catalog?.nodes.filter(n=>n.screenId===sourceScreenId)??[]} colorTokens={catalog?.colorTokens??[]}/>}</>;
     case 'showVariant':return choice([{id:'__null__',label:'Base'},...(catalog?.variants??[])],action.variantId===null?'__null__':action.variantId??'',variantId=>onChange({...action,variantId:variantId==='__null__'?null:variantId||undefined}),'Variant');
     case 'selectDataset':return choice([{id:'__null__',label:'No dataset'},...(catalog?.datasets??[])],action.datasetId===null?'__null__':action.datasetId??'',datasetId=>onChange({...action,datasetId:datasetId==='__null__'?null:datasetId||undefined}),'Dataset');
-    case 'setDemoValue':return <>{choice((catalog?.nodes??[]).filter(n=>controlType(n.kind)!==undefined),action.nodeId??'',nodeId=>onChange({...action,nodeId}),'Target control')}<label>Null <input type="checkbox" checked={action.value===null} onChange={e=>onChange({...action,value:e.target.checked?null:''})}/></label>{action.value!==null&&<input aria-label="Demo value" type={catalog?.nodes.find(n=>n.id===action.nodeId)?.properties?.inputType?.value==='Password'?'password':'text'} value={action.value??''} onChange={e=>onChange({...action,value:e.target.value})}/>}</>;
+    case 'setDemoValue':return <>{choice((catalog?.nodes??[]).filter(n=>controlType(n.kind)!==undefined),action.nodeId??'',nodeId=>onChange({...action,nodeId}),'Target control')}<ComputedControlValueEditor action={action} onChange={onChange} catalog={catalog} eventNode={eventNode}/>{!action.expression&&<><label>Null <input type="checkbox" checked={action.value===null} onChange={e=>onChange({...action,value:e.target.checked?null:''})}/></label>{action.value!==null&&<input aria-label="Demo value" type={catalog?.nodes.find(n=>n.id===action.nodeId)?.properties?.inputType?.value==='Password'?'password':'text'} value={action.value??''} onChange={e=>onChange({...action,value:e.target.value})}/>}</>}</>;
     default:return null;
   }
 }

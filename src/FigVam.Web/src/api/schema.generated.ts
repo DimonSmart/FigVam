@@ -14739,6 +14739,11 @@ export interface components {
             property: string;
         };
         CollectionActionOperation: number;
+        CollectionFieldExpression: {
+            expression: components["schemas"]["BehaviorExpression"];
+            path: components["schemas"]["DataPathSegment"][];
+        };
+        CollectionItemTarget: number;
         CollectionSelectionMode: number;
         CollectionSelectionScope: number;
         CollectionSort: {
@@ -16540,12 +16545,18 @@ export interface components {
             type?: "closeOverlay";
         };
         PreviewActionCollectionAction: {
+            beforeKey?: null | components["schemas"]["BehaviorExpression"];
+            changes?: null | components["schemas"]["CollectionFieldExpression"][];
+            destinationParentKey?: null | components["schemas"]["BehaviorExpression"];
+            /** Format: uuid */
+            destinationRepeaterId?: null | string;
             expression?: null | components["schemas"]["BehaviorExpression"];
             operation: components["schemas"]["CollectionActionOperation"];
             /** Format: uuid */
             repeaterId: string;
             scope?: null | components["schemas"]["CollectionSelectionScope"];
             sort?: null | components["schemas"]["CollectionSort"][];
+            target?: null | components["schemas"]["CollectionItemTarget"];
             /** @enum {string} */
             type?: "collectionAction";
             view?: null | components["schemas"]["CollectionView"];
@@ -16587,6 +16598,7 @@ export interface components {
             type?: "selectDataset";
         };
         PreviewActionSetDemoValue: {
+            expression?: null | components["schemas"]["BehaviorExpression"];
             /** Format: uuid */
             nodeId: string;
             /** @enum {string} */
@@ -16607,7 +16619,14 @@ export interface components {
             variantId: null | string;
         };
         PreviewBehaviorActionTrace: {
+            /** Format: int32 */
+            affectedCount?: null | number | string;
             branch?: null | string;
+            itemKey?: null | string;
+            /** Format: int32 */
+            sourceCountAfter?: null | number | string;
+            /** Format: int32 */
+            sourceCountBefore?: null | number | string;
             type: string;
             /** Format: uuid */
             variableId?: null | string;
@@ -16688,6 +16707,8 @@ export interface components {
             view: null | components["schemas"]["CollectionView"];
         };
         PreviewCollectionRecord: {
+            fields?: null | unknown;
+            groupKey?: null | string;
             key: string;
             selected: boolean;
         };

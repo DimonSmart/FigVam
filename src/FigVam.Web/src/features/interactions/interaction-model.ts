@@ -1,7 +1,7 @@
 import type { components } from '../../api/schema.generated';
 import { expressionComplete, literal } from './behavior-expression-model';
 export type ActionKind='navigate'|'openOverlay'|'closeOverlay'|'showVariant'|'setDemoValue'|'selectDataset'|'resetPreview'|'setVariable'|'resetVariable'|'if'|'collectionAction';
-export interface ActionDraft {type:ActionKind|'';screenId?:string;configuration?:components['schemas']['OverlayConfiguration']|null;variantId?:string|null;datasetId?:string|null;nodeId?:string;value?:string|null;variableId?:string;expression?:components['schemas']['BehaviorExpression'];condition?:components['schemas']['BehaviorExpression'];thenActions?:ActionDraft[];elseActions?:ActionDraft[];repeaterId?:string;operation?:number;scope?:number|null;view?:components['schemas']['CollectionView']|null;sort?:components['schemas']['CollectionSort'][]|null}
+export interface ActionDraft {type:ActionKind|'';screenId?:string;configuration?:components['schemas']['OverlayConfiguration']|null;variantId?:string|null;datasetId?:string|null;nodeId?:string;value?:string|null;variableId?:string;expression?:components['schemas']['BehaviorExpression'];condition?:components['schemas']['BehaviorExpression'];thenActions?:ActionDraft[];elseActions?:ActionDraft[];repeaterId?:string;operation?:number;scope?:number|null;view?:components['schemas']['CollectionView']|null;sort?:components['schemas']['CollectionSort'][]|null;target?:number|null;changes?:components['schemas']['CollectionFieldExpression'][]|null;destinationRepeaterId?:string|null;destinationParentKey?:components['schemas']['BehaviorExpression'];beforeKey?:components['schemas']['BehaviorExpression']}
 export interface ScenarioDraft {id:string;screenId:string;nodeId:string;event:number|null;actions:ActionDraft[]}
 export const eventLabels = ['По нажатию', 'При изменении', 'При наведении', 'При уходе указателя', 'При отправке', 'При фокусе', 'Контекстное меню'];
 export const actionLabels:Record<ActionKind,string> = {
@@ -19,10 +19,16 @@ export function actionComplete(a:ActionDraft) {
     case 'openOverlay': return id(a.screenId) && validOverlayConfiguration(a.configuration);
     case 'showVariant': return a.variantId === null || id(a.variantId);
     case 'selectDataset': return a.datasetId === null || id(a.datasetId);
-    case 'setDemoValue': return id(a.nodeId) && (a.value === null || typeof a.value === 'string' && a.value.length <= 4096);
+    case 'setDemoValue': return id(a.nodeId) && (a.expression ? a.value===null && expressionComplete(a.expression) : a.value === null || typeof a.value === 'string' && a.value.length <= 4096);
     case 'setVariable':return id(a.variableId)&&expressionComplete(a.expression);
     case 'resetVariable':return id(a.variableId);
-    case 'collectionAction':return id(a.repeaterId)&&Number.isInteger(a.operation)&&a.operation!>=0&&a.operation!<=18&&(a.operation!==0||a.view!=null)&&(a.operation!==3||a.sort!=null)&&(![2,4,7].includes(a.operation!)||expressionComplete(a.expression))&&(a.operation!==10||a.scope!=null);
+    case 'collectionAction': {
+      if(!id(a.repeaterId)||!Number.isInteger(a.operation)||a.operation!<0||a.operation!>23)return false;
+      if(a.operation!<=18)return (a.operation!==0||a.view!=null)&&(a.operation!==3||a.sort!=null)&&(![2,4,7].includes(a.operation!)||expressionComplete(a.expression))&&(a.operation!==10||a.scope!=null);
+      if([19,21,22].includes(a.operation!)&&(!Number.isInteger(a.target)||a.target!<0||a.target!>3||a.target===1&&!expressionComplete(a.expression)))return false;
+      if([19,20].includes(a.operation!)&&(!a.changes?.length||a.changes.length>100||!a.changes.every(c=>c.path.length>0&&c.path.length<=32&&c.path.every(p=>p.type==='property'&&!!p.name)&&expressionComplete(c.expression))))return false;
+      return a.operation!==22||id(a.destinationRepeaterId)&&a.target!==2&&(!a.destinationParentKey||expressionComplete(a.destinationParentKey))&&(!a.beforeKey||expressionComplete(a.beforeKey));
+    }
     case 'if':return expressionComplete(a.condition)&&!!a.thenActions?.length&&a.thenActions.every(actionComplete)&&!!a.elseActions&&a.elseActions.every(actionComplete);
     case 'closeOverlay': case 'resetPreview': return true;
     default: return false;

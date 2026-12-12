@@ -2,13 +2,15 @@ import { layerDisplayName } from '../../core/layer-caption';
 import type { LayerCaptionSource } from '../../core/layer-caption';
 import type { ApiClient } from '../../api/api-client';
 import type { Variable } from './behavior-expression-editor';
+import type { components } from '../../api/schema.generated';
 import { requiredRecord, text } from '../../api/decode';
 
 interface Named { id: string; name?: string | null }
-interface NodeItem extends Named, LayerCaptionSource { parentId: string; kind: string; childCount?: number }
+interface NodeItem extends Named, LayerCaptionSource { parentId: string; kind: string; childCount?: number; repeater?:components['schemas']['NodeRepeater']|null }
 type Labeled<T> = T & { label: string };
 export interface Catalog {
   variables?: (Variable & {label:string})[];
+  readDatasetFixture?: (datasetId:string,signal:AbortSignal)=>Promise<unknown>;
   screens: Labeled<Named & { pageName: string }>[];
   datasets: Labeled<Named>[];
   colorTokens?: Labeled<Named>[];
@@ -27,7 +29,7 @@ function nodeItem(value: unknown): NodeItem {
     return [key,{...prop,type:typeof prop.type==='string'?prop.type:undefined,value:prop.value}];
   }));
   return {...named(item),kind:text(item.kind),parentId:text(item.parentId),properties,
-    childCount:typeof item.childCount==='number'?item.childCount:undefined};
+    childCount:typeof item.childCount==='number'?item.childCount:undefined,repeater:item.repeater as NodeItem['repeater']};
 }
 
 
@@ -68,7 +70,7 @@ export async function readInteractionCatalog(request: ApiClient, doc: string, re
     all('behavior/variables', {}, value=>{const v=requiredRecord(value) as unknown as Variable;return {...v,label:v.name};}),
     ...screens.map(async screen => {
       const [nodes, variants] = await Promise.all([
-        all('nodes', { screenId: screen.id, fields: 'kind,properties,name,parentId,childCount' }, nodeItem),
+        all('nodes', { screenId: screen.id, fields: 'kind,properties,name,parentId,childCount,repeater' }, nodeItem),
         all('screens/' + encodeURIComponent(screen.id) + '/variants', {}, named)
       ]);
       const byId = new Map(nodes.map(n => [n.id, n]));
@@ -90,6 +92,7 @@ export async function readInteractionCatalog(request: ApiClient, doc: string, re
   ]);
   return {
     screens,variables,
+    readDatasetFixture:async(datasetId,abort)=>{const fixture=requiredRecord(await request(base+'/datasets/'+encodeURIComponent(datasetId)+'/fixture?revision='+revision,{},abort));if(Number(fixture.revision)!==revision)throw Error('Fixture revision changed');return JSON.parse(text(fixture.fixtureJson));},
     datasets: disambiguate(datasets, d => d.name?.trim() || 'Датасет'),
     colorTokens: disambiguate(colorTokens.filter(t=>t.type===0), t=>t.name?.trim()||'Токен'),
     nodes: details.flatMap(d => d.nodes.map(n => ({ ...n, screenId: d.screenId }))),
@@ -97,7 +100,7 @@ export async function readInteractionCatalog(request: ApiClient, doc: string, re
   };
 }
 
-export function interactionObjectName(catalog: Catalog | null | undefined, kind: keyof Catalog, id: string) {
+export function interactionObjectName(catalog: Catalog | null | undefined, kind: Exclude<keyof Catalog,'readDatasetFixture'>, id: string) {
   const items = catalog?.[kind] ?? [];
   return items.find(item => item.id === id)?.label ??
     ({ screens: 'Экран недоступен', nodes: 'Элемент недоступен', variants: 'Вариант недоступен', datasets: 'Датасет недоступен', colorTokens: 'Токен недоступен', variables:'Variable unavailable' })[kind];

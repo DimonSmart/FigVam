@@ -8,7 +8,7 @@ import { Button } from '../../ui/Button';
 import { Checkbox, TextInput } from '../../ui/Inputs';
 import type { ApiClient } from '../../api/api-client';
 import { requiredRecord, array, text } from '../../api/decode';
-import { BehaviorActionEditor } from './behavior-expression-editor';
+import { BehaviorActionEditor, ComputedControlValueEditor } from './behavior-expression-editor';
 import { OverlayConfigurationEditor } from './overlay-configuration-editor';
 import type { Catalog } from './interaction-catalog';
 
@@ -82,13 +82,14 @@ function InteractionRows({actions,rows,catalog,sourceScreenId,eventNode,replaceA
           {['setVariable','resetVariable','if','collectionAction'].includes(action.type)&&<BehaviorActionEditor action={action} onChange={next=>replaceAction(index,next)} catalog={catalog} sourceScreenId={sourceScreenId} eventNode={eventNode}/>}
           {action.type==='openOverlay'&&<OverlayConfigurationEditor value={action.configuration} onChange={next=>set('configuration',next)} anchors={catalog?.nodes.filter(n=>n.screenId===sourceScreenId)??[]} colorTokens={catalog?.colorTokens??[]} />}
           {action.type==='setDemoValue'&&<>
-            <label className="ui-checkbox-row"><span>Значение null</span><Checkbox aria-label="Значение null" checked={action.value===null}
+            <ComputedControlValueEditor action={action} onChange={next=>replaceAction(index,next)} catalog={catalog} eventNode={eventNode}/>
+            {!action.expression&&<><label className="ui-checkbox-row"><span>Значение null</span><Checkbox aria-label="Значение null" checked={action.value===null}
               onChange={event=>set('value',event.currentTarget.checked?null:row.valueDraft)}/></label>
             <label>Демонстрационное значение{secret?
               <TextInput type="password" maxLength={4096} value={row.valueDraft} disabled={action.value===null}
                 onChange={event=>{setValue(index,event.currentTarget.value);}}/>:
               <textarea maxLength={4096} rows={2} value={row.valueDraft} disabled={action.value===null}
-                onChange={event=>{setValue(index,event.currentTarget.value);}}/>}</label>
+                onChange={event=>{setValue(index,event.currentTarget.value);}}/>}</label></>}
           </>}
         </div>
         <p className="interaction-action-error" role="status">{row.error}</p>
@@ -273,7 +274,7 @@ export function createInteractionEditor({ model, element, request, current, cata
         else if (action.type==='openOverlay' && action.configuration?.useEventPoint && d.scenario.event!==6) error='Координаты события доступны только для ContextMenu.';
         else if (action.type==='openOverlay' && action.configuration?.backdropTokenId && !objects.colorTokens?.some(t=>t.id===action.configuration?.backdropTokenId)) error='Цветовой токен недоступен.';
         else if (pickerLabel(action.type) && !options.some(o => o.id === parameter(action))) error = 'Цель недоступна в текущем контексте.';
-        else if(['setVariable','resetVariable','if','collectionAction'].includes(action.type)) {
+        else if(['setVariable','resetVariable','if','collectionAction'].includes(action.type)||action.type==='setDemoValue'&&!!action.expression) {
           if(action.variableId&&!objects.variables?.some(v=>v.id===action.variableId))error='Variable unavailable.';
           // The server validates nested expressions and branches at command commit.
         }
@@ -290,7 +291,7 @@ export function createInteractionEditor({ model, element, request, current, cata
       }
       if (!live()) return;
       let behaviorError='';
-      if(valid&&d.scenario.actions.some(a=>['setVariable','resetVariable','if','collectionAction'].includes(a.type))){
+      if(valid&&d.scenario.actions.some(a=>['setVariable','resetVariable','if','collectionAction'].includes(a.type)||a.type==='setDemoValue'&&!!a.expression)){
         const key=JSON.stringify(d.scenario);
         if(d.behaviorValidation?.key===key)behaviorError=d.behaviorValidation.error;
         else{
