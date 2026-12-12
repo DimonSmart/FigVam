@@ -1,0 +1,85 @@
+name: W6 collection benchmark
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+    paths:
+      - '.github/workflows/w6-collection-benchmark.yml'
+      - 'tests/FigVam.Ui.Tests/collection-performance.spec.js'
+      - 'src/FigVam.Domain/Documents/NodeDataBindings.cs'
+      - 'src/FigVam.Domain/Documents/NodeRepeaters.cs'
+      - 'src/FigVam.Domain/Layout/**'
+      - 'src/FigVam.Application/Documents/ScreenLayoutPreview.cs'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: w6-collection-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Configure npm 11
+        run: npm install --global npm@11
+      - name: Measure identical scalar fixture before and after
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $baseline = '7bb995f542430fc7f3ecad9df0473a4a96f599fa'
+          $candidate = (git rev-parse HEAD).Trim()
+          $root = (Get-Location).Path
+          $old = Join-Path $env:RUNNER_TEMP 'w6-baseline'
+          $results = Join-Path $root 'w6-collection-results'
+          New-Item -ItemType Directory -Force $results | Out-Null
+          git worktree add --detach $old $baseline
+          foreach ($file in @('tests/FigVam.Ui.Tests/collection-performance.spec.js','docs/examples/create-collections-gallery.mjs')) {
+            Copy-Item (Join-Path $root $file) (Join-Path $old $file) -Force
+          }
+          $env:FIGVAM_W6_COLLECTION_BENCHMARK = '1'
+          $env:FIGVAM_TEST_CONFIGURATION = 'Release'
+          foreach ($case in @(@{Name='baseline';Root=$old},@{Name='candidate';Root=$root})) {
+            Push-Location $case.Root
+            try {
+              dotnet restore src/FigVam.Server/FigVam.Server.csproj --locked-mode
+              dotnet build src/FigVam.Server/FigVam.Server.csproj --no-restore -c Release
+              pwsh src/FigVam.Server/bin/Release/net10.0/playwright.ps1 install chromium
+              Push-Location tests/FigVam.Ui.Tests
+              try {
+                npm ci
+                $env:FIGVAM_W6_COLLECTION_OUTPUT = Join-Path $results ($case.Name+'.json')
+                npx playwright test collection-performance.spec.js --workers=1
+                if (!(Test-Path $env:FIGVAM_W6_COLLECTION_OUTPUT)) { throw 'Benchmark produced no JSON' }
+              } finally { Pop-Location }
+            } finally { Pop-Location }
+          }
+          $before = Get-Content (Join-Path $results 'baseline.json') -Raw | ConvertFrom-Json
+          $after = Get-Content (Join-Path $results 'candidate.json') -Raw | ConvertFrom-Json
+          $lines = @('# W6 collection benchmark', '', "Baseline: $baseline", "Candidate: $candidate", '', 'Windows runner; Release. Same scalar fixture, MCP round-trip timings including serialization/transfer. Median and p95 in ms.', '', '| Records | Pipeline | Before median | After median | Before p95 | After p95 |', '|---:|---|---:|---:|---:|---:|')
+          foreach ($record in $after.reports) {
+            $b = $before.reports | Where-Object count -eq $record.count
+            foreach ($phase in @('bindings','layout','png')) {
+              $lines += '| {0} | {1} | {2:F3} | {3:F3} | {4:F3} | {5:F3} |' -f $record.count,$phase,$b.$phase.medianMs,$record.$phase.medianMs,$b.$phase.p95Ms,$record.$phase.p95Ms
+            }
+          }
+          $lines | Set-Content (Join-Path $results 'comparison.md')
+          $lines | Add-Content $env:GITHUB_STEP_SUMMARY
+          $lines | Write-Output
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: w6-collection-benchmark
+          path: w6-collection-results/
+          retention-days: 14
