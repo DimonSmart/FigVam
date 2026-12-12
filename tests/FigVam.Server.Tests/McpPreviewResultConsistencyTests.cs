@@ -35,6 +35,7 @@ public sealed class McpPreviewResultConsistencyTests
         async Task<JsonElement> Call(string name, object? args = null, bool error = false)
         {
             var values = JsonSerializer.SerializeToElement(args ?? new { }).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
+            if (name == "simulate_preview") values.TryAdd("responseMode", "Full");
             var result = await mcp.CallToolAsync(name, values);
             Assert.True((result.IsError == true) == error, name + ": " + result.StructuredContent?.GetRawText());
             return result.StructuredContent!.Value;
@@ -195,8 +196,7 @@ public sealed class McpPreviewResultConsistencyTests
         var collapsed = await Apply(await Start(), [Click(collapse)], new { collectionRepeaterId = repeater, collectionItemKey = "s:a" });
         Diagnostic(collapsed, "PREVIEW_COLLECTION_ITEM_NOT_FOUND");
         var hiddenResult = await Apply(await Start(), [Click(hide)], new { effectiveNodeIds = new[] { hidden } });
-        Diagnostic(hiddenResult, "PREVIEW_NODE_UNAVAILABLE");
-        Assert.Empty(hiddenResult.GetProperty("effectiveProperties").EnumerateArray());
+        Assert.False(Assert.Single(hiddenResult.GetProperty("effectiveProperties").EnumerateArray()).GetProperty("visible").GetBoolean());
 
         // T08: no partial silent truncation, no repeat of the navigation.
         var oversized = await Apply(await Start(), [Click(largeButton)], new { effectiveNodeIds = largeNodes }, retry: true);
@@ -210,6 +210,24 @@ public sealed class McpPreviewResultConsistencyTests
         Assert.Single(smaller.GetProperty("effectiveProperties").EnumerateArray());
         Assert.Equal(Version(oversized), Version(smaller));
         await CheckState(smaller);
+
+        // Summary has no expanded state, while Changes is the net difference and retry-safe.
+        var compact = await Call("simulate_preview", new { screenId = main, events = Array.Empty<object>(), responseMode = "Summary" });
+        Assert.False(compact.TryGetProperty("functionalParts", out _));
+        Assert.False(compact.TryGetProperty("variables", out _));
+        Assert.False(compact.TryGetProperty("overlaySurfaces", out _));
+        var changeArgs = Args(compact, [Click(open)], new { responseMode = "Changes" });
+        var openedDelta = await Call("simulate_preview", changeArgs);
+        Assert.Equal(Version(compact), openedDelta.GetProperty("previousSessionVersion").GetInt64());
+        Assert.Contains(openedDelta.GetProperty("changes").EnumerateArray(),
+            change => change.GetProperty("kind").GetString() == "OverlayOpened");
+        var repeatedDelta = await Call("simulate_preview", changeArgs);
+        Assert.Equal(openedDelta.GetProperty("changes").GetRawText(), repeatedDelta.GetProperty("changes").GetRawText());
+        Assert.Equal(Version(openedDelta), Version(repeatedDelta));
+        await CheckState(openedDelta);
+        var noChange = await Call("simulate_preview", new { screenId = main, sessionId = Id(openedDelta),
+            sessionVersion = Version(openedDelta), events = Array.Empty<object>(), responseMode = "Changes" });
+        Assert.Empty(noChange.GetProperty("changes").EnumerateArray());
 
         // T10/T11: a rejected first event does not advance; a completed prefix does.
         var rejected = await Apply(await Start(), [Click(disabled)], status: "Rejected", completed: 0, retry: true);

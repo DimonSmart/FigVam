@@ -37,6 +37,7 @@ public sealed class McpControlTemplatePreviewTests
         async Task<CallToolResult> Raw(string name, object? args = null)
         {
             var values = JsonSerializer.SerializeToElement(args ?? new { }).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
+            if (name == "simulate_preview") values.TryAdd("responseMode", "Full");
             return await mcp.CallToolAsync(name, values);
         }
         async Task<JsonElement> Call(string name, object? args = null, bool rejected = false)

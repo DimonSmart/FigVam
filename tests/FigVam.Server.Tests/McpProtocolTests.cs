@@ -1338,6 +1338,7 @@ public sealed class McpProtocolTests
     {
         var values = JsonSerializer.SerializeToElement(args ?? new { }).EnumerateObject()
             .ToDictionary(p => p.Name, p => (object?)p.Value);
+        if (name == "simulate_preview") values.TryAdd("responseMode", "Full");
         var result = await mcp.CallToolAsync(name, values);
         Assert.True(error == (result.IsError == true), $"{name}: expected error={error}, received {result.StructuredContent?.GetRawText()}");
         if (error)
