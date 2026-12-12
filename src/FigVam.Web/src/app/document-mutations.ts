@@ -19,7 +19,7 @@ interface Options {
 export function createDocumentMutations({sessionState,shellState,documentShell,deletionView,request,getDocumentId,getRevision,loadList,openDocument,refresh,message,setRetry,navigateHome,confirmDeletion}:Options){
 const getDocumentRole=()=>documentShell.getSnapshot().role;
 let deletion: Deletion | null = null;
-const catalogDeletions = new Map<string, {operation: DocumentCommandOperation; expectedRevision: number}>();
+const catalogDeletions = new Map<string, {operation: DocumentCommandOperation; expectedRevision: number | null}>();
 const renames = new Map<string, {operation:DocumentCommandOperation;name:string}>();
 function resetDeletion() {
   deletion = null;
@@ -52,7 +52,7 @@ async function deleteCatalogDocument(item: DocumentListItem, command: DeleteCata
     return active() && shellState.getSnapshot().catalog !== null;
   };
   const result = await entry.operation.execute({request,isCurrent:active,
-    validate:confirmation=>{if(confirmation.revision!==entry.expectedRevision+1)throw new TypeError('Некорректная ревизия удаления');},
+    validate:confirmation=>{if(confirmation.revision!==(entry.expectedRevision===null?0:entry.expectedRevision+1))throw new TypeError('Некорректная ревизия удаления');},
     synchronize:refresh});
   if (!active()) {
     if(catalogDeletions.get(id)===entry&&(result.kind==='rejected'||result.kind==='conflict'))catalogDeletions.delete(id);

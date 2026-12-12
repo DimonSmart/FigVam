@@ -6,7 +6,7 @@ namespace FigVam.Infrastructure.Documents;
 
 public sealed partial class SqliteDocumentJournal : IDocumentDeletionJournal
 {
-    // A tombstone needs authorization and the durable revision, not a readable domain model.
+    // Recovery uses only the catalog's stable membership, deletion and result tables.
     public Task<CommandResult> DeleteAsync(DeleteDocumentCommand request, DocumentActor actor,
         CancellationToken cancellationToken = default)
         => Task.Run(() =>
@@ -19,7 +19,9 @@ public sealed partial class SqliteDocumentJournal : IDocumentDeletionJournal
                 return Result("FORBIDDEN");
             if (request.DocumentId == Guid.Empty || request.CommandId == Guid.Empty) return Result("INVALID_ID");
             if (request.ExpectedRevision < 0) return Result("INVALID_REVISION");
-            using var connection = Open(request.DocumentId);
+            using var connection = request.ExpectedRevision is null
+                ? Open(request.DocumentId, validateSchema: false, writable: true)
+                : Open(request.DocumentId);
             using var transaction = connection.BeginTransaction(deferred: false);
             if (ReadRole(connection, transaction, actor.Id) != DocumentRole.Owner) return Result("FORBIDDEN");
             using var command = connection.CreateCommand();
@@ -29,13 +31,31 @@ public sealed partial class SqliteDocumentJournal : IDocumentDeletionJournal
             if (command.ExecuteScalar() is string original)
                 return JsonSerializer.Deserialize<CommandResult>(original)!;
 
-            var revision = IsDeleted(connection, transaction) ? null : ReadCatalogRevision(connection, transaction);
-            var result = revision is null ? Result("DOCUMENT_NOT_FOUND") :
-                revision != request.ExpectedRevision ? Result("REVISION_CONFLICT") :
-                Result("ACCEPTED", checked(revision.Value + 1));
+            var deleted = IsDeleted(connection, transaction);
+            var recovery = request.ExpectedRevision is null;
+            CommandResult result;
+            if (deleted)
+                result = Result("DOCUMENT_NOT_FOUND");
+            else if (recovery)
+                result = HasUsableCatalogRevision(connection, transaction, request.DocumentId)
+                    ? Result("REVISION_CONFLICT")
+                    : Result("ACCEPTED", 0); // Recovery receipt, not a new draft revision.
+            else
+            {
+                var revision = ReadCatalogRevision(connection, transaction);
+                result = revision is null ? Result("DOCUMENT_NOT_FOUND") :
+                    revision != request.ExpectedRevision ? Result("REVISION_CONFLICT") :
+                    Result("ACCEPTED", checked(revision.Value + 1));
+            }
             var serialized = JsonSerializer.Serialize(result);
             command.Parameters.AddWithValue("$result", serialized);
-            if (result.Accepted)
+            if (result.Accepted && recovery)
+            {
+                // Do not write events, metadata or snapshots using an unknown storage schema.
+                command.CommandText = "INSERT INTO document_deletion(singleton,revision) VALUES(1,0)";
+                command.ExecuteNonQuery();
+            }
+            else if (result.Accepted)
             {
                 command.Parameters.AddWithValue("$revision", result.Revision!.Value);
                 command.Parameters.AddWithValue("$actor", actor.Id);
@@ -60,4 +80,21 @@ public sealed partial class SqliteDocumentJournal : IDocumentDeletionJournal
             if (result.Accepted) readStates.RemoveDocument(request.DocumentId);
             return result;
         }, cancellationToken);
+
+    private static bool HasUsableCatalogRevision(SqliteConnection connection, SqliteTransaction transaction, Guid id)
+    {
+        if (ReadSqliteSchemaVersion(connection, transaction) != SqliteSchemaVersion) return false;
+        // Match the catalog's recovery rules; do not bypass revision checks on a healthy document.
+        try
+        {
+            if (ReadMetadata(connection, transaction) is { } metadata)
+            {
+                ValidateCatalogIdentity(id, metadata);
+                return metadata.Revision <= 9007199254740991L;
+            }
+        }
+        catch (Exception error) when (IsCatalogReadError(error)) { }
+        try { return ReadCatalogRevision(connection, transaction) is >= 0 and <= 9007199254740991L; }
+        catch (Exception error) when (IsCatalogReadError(error)) { return false; }
+    }
 }

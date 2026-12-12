@@ -16,6 +16,7 @@ internal sealed partial class DocumentCommandOperations
         if (command.ExpectedRevision < 0) return Result("INVALID_REVISION");
         if (execution is JournalCommandExecutionContext { DeletionJournal: { } catalog })
             return await catalog.DeleteAsync(command, actor, cancellationToken);
+        if (command.ExpectedRevision is null) return Result("REVISION_CONFLICT");
         return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);

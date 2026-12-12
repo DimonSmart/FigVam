@@ -6,7 +6,7 @@ import { Ellipsis, Trash2 } from 'lucide-react';
 
 export interface DeleteCatalogCommand {
   commandId: string;
-  expectedRevision: number;
+  expectedRevision: number | null;
 }
 
 type DeleteDocument = (item: DocumentListItem, command: DeleteCatalogCommand) => Promise<void>;
@@ -24,16 +24,16 @@ function DocumentCard({ item, onDelete }: { item: DocumentListItem; onDelete: De
   const [busy, setBusy] = useState(false);
   const revision = item.revision;
   const isOwner = item.role === 'Owner';
-  const canDelete = isOwner && revision !== null && Number.isSafeInteger(revision) && revision >= 0;
+  const expectedRevision = revision !== null && Number.isSafeInteger(revision) && revision >= 0 ? revision : null;
   const versions = [
     item.profileVersion !== null && item.profileVersion > 0 ? `Профиль: v${item.profileVersion}` : '',
     item.storageSchemaVersion !== null ? `Хранилище: v${item.storageSchemaVersion}` : '',
     revision !== null ? `Ревизия: ${revision}` : '',
   ].filter(Boolean);
   async function remove() {
-    if (!canDelete || revision === null || busy) return;
+    if (!isOwner || busy) return;
     if (!command.current && !window.confirm(`Удалить документ «${item.name}»? Это действие нельзя отменить.`)) return;
-    command.current ??= { commandId: crypto.randomUUID(), expectedRevision: revision };
+    command.current ??= { commandId: crypto.randomUUID(), expectedRevision };
     setBusy(true);
     try { await onDelete(item, command.current); }
     finally { setBusy(false); }
@@ -62,11 +62,11 @@ function DocumentCard({ item, onDelete }: { item: DocumentListItem; onDelete: De
       <Menu.Portal>
         <Menu.Positioner className="document-card-menu-positioner" align="end" sideOffset={4}>
           <Menu.Popup className="document-card-menu">
-            <Menu.Item className="document-card-menu-delete" disabled={!canDelete || busy}
+            <Menu.Item className="document-card-menu-delete" disabled={busy}
               onClick={() => void remove()}>
               <Trash2 size={16} aria-hidden="true"/>Удалить документ
             </Menu.Item>
-            {!canDelete && <div className="document-card-menu-note">Ревизия документа неизвестна</div>}
+            {expectedRevision === null && <div className="document-card-menu-note">Удаление недоступного документа без проверки ревизии</div>}
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>

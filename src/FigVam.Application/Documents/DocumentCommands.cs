@@ -48,7 +48,7 @@ public sealed record AddComponentDefinitionCommand(Guid DocumentId, Guid Command
 public sealed record AddPageCommand(Guid DocumentId, Guid CommandId, Guid PageId, string? Name = null);
 public sealed record DeletePageCommand(Guid DocumentId, Guid CommandId, Guid PageId, long ExpectedRevision);
 public sealed record DeleteScreenCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, long ExpectedRevision);
-public sealed record DeleteDocumentCommand(Guid DocumentId, Guid CommandId, long ExpectedRevision);
+public sealed record DeleteDocumentCommand(Guid DocumentId, Guid CommandId, long? ExpectedRevision);
 public sealed record RenameDocumentCommand(Guid DocumentId, Guid CommandId, string Name);
 public sealed record RenamePageCommand(Guid DocumentId, Guid CommandId, Guid PageId, string Name);
 public sealed record RenameScreenCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, string Name);

@@ -179,20 +179,34 @@ test('owner can delete a compatible document directly from its card after confir
   expect(count).toBe(1);
 });
 
-test('catalog menu respects owner permissions and requires a known revision', async ({ page }) => {
+test('catalog menu respects owner permissions and deletes an unavailable document', async ({ page }) => {
   const item = (id, name, role, revision) => ({
     documentId: '00000000-0000-0000-0000-00000000000' + id, name, role, revision,
     compatibilityIssue: revision === null ? 'METADATA_UNAVAILABLE' : null
   });
+  let deleted = false;
+  const unavailable = item(3, 'Unknown revision', 'Owner', null);
   await page.route('**/api/v1/documents?*', route => route.fulfill({ json: { items: [
-    item(1, 'Editable', 'Editor', 0), item(2, 'Read only', 'Viewer', 0),
-    item(3, 'Unknown revision', 'Owner', null)
+    item(1, 'Editable', 'Editor', 0), item(2, 'Read only', 'Viewer', null),
+    ...(deleted ? [] : [unavailable])
   ], nextCursor: null } }));
+  await page.route('**/commands/delete-document', async route => {
+    const body = route.request().postDataJSON();
+    expect(route.request().url()).toContain(unavailable.documentId);
+    expect(body.expectedRevision).toBeNull();
+    deleted = true;
+    await route.fulfill({ json: { status: 'ACCEPTED', documentId: unavailable.documentId, commandId: body.commandId,
+      revision: 0, pageId: null, screenId: null, nodeId: null, versionId: null, affectedIds: [unavailable.documentId] } });
+  });
   await login(page);
   await expect(page.getByRole('link', { name: 'Editable' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Действия с документом «Editable»' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Действия с документом «Read only»' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Действия с документом «Unknown revision»' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Удалить документ', exact: true })).toBeDisabled();
-  await expect(page.getByText('Ревизия документа неизвестна')).toBeVisible();
+  const action = page.getByRole('menuitem', { name: 'Удалить документ', exact: true });
+  await expect(action).toBeEnabled();
+  page.once('dialog', async dialog => { expect(dialog.message()).toContain('Unknown revision'); await dialog.accept(); });
+  await action.click();
+  await expect(page.getByText('Unknown revision', { exact: true })).toHaveCount(0);
+  await expect(page.locator('#status')).toContainText('Документ удалён');
 });

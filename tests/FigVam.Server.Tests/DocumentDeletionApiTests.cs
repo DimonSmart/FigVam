@@ -38,11 +38,14 @@ public sealed class DocumentDeletionApiTests
             Actor("owner");
             foreach (var invalid in new object[] { new { commandId }, new { commandId, expectedRevision = -1 }, new { commandId, expectedRevision = 1, actorId = "other" } })
                 Assert.Equal(400, (int)(await client.PostAsJsonAsync(root + "/commands/delete-document", invalid)).StatusCode);
+            using var recoveryOnHealthy = await client.PostAsJsonAsync(root + "/commands/delete-document", new { commandId = Guid.NewGuid(), expectedRevision = (long?)null });
+            Assert.Equal(409, (int)recoveryOnHealthy.StatusCode);
             using var stale = await client.PostAsJsonAsync(root + "/commands/delete-document", new { commandId = Guid.NewGuid(), expectedRevision = 0 });
             Assert.Equal(409, (int)stale.StatusCode); Assert.Equal("REVISION_CONFLICT", (await stale.Content.ReadFromJsonAsync<ApiError>())!.Code);
             using var schemaJson = JsonDocument.Parse(await client.GetStringAsync("/api/v1/schemas/DeleteDocumentRequest.json"));
             var schema = JsonSchema.Build(schemaJson.RootElement.Clone());
             Assert.True(schema.EvaluateNode(JsonSerializer.SerializeToNode(body)!).IsValid);
+            Assert.True(schema.EvaluateNode(JsonSerializer.SerializeToNode(new { commandId, expectedRevision = (long?)null })!).IsValid);
             Assert.False(schema.EvaluateNode(JsonSerializer.SerializeToNode(new { commandId })!).IsValid);
             var openapi = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"))!;
             Assert.NotNull(openapi["paths"]!["/api/v1/documents/{documentId}/commands/delete-document"]);

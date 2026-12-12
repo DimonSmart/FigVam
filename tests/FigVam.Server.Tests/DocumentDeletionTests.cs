@@ -76,6 +76,40 @@ public sealed class DocumentDeletionTests : IDisposable
         Assert.NotNull(await store.ReadAsync(other));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RecoveryDeletionHidesUnavailableDocumentWithoutRewritingHistory(bool incompatibleSchema)
+    {
+        var id = await Create(); var other = await Create(); var store = Store();
+        var request = new DeleteDocumentCommand(id, Guid.NewGuid(), null);
+        Assert.Equal("REVISION_CONFLICT", (await Handler(store).HandleAsync(request, owner)).Code);
+        request = request with { CommandId = Guid.NewGuid() };
+        using (var connection = new SqliteConnection($"Data Source={Path.Combine(directory, $"{id:N}.sqlite")};Pooling=False"))
+        {
+            connection.Open(); using var command = connection.CreateCommand();
+            command.CommandText = incompatibleSchema ? "PRAGMA user_version=0" : "DELETE FROM document_metadata; DELETE FROM snapshots";
+            command.ExecuteNonQuery();
+        }
+        var unavailable = Assert.Single((await Store().ListAsync(owner)).Items, item => item.DocumentId == id);
+        Assert.Null(unavailable.Revision);
+        Assert.NotNull(unavailable.CompatibilityIssue);
+        foreach (var actor in new[] { "editor", "viewer", "outsider" })
+            Assert.Equal("FORBIDDEN", (await Handler(Store()).HandleAsync(request, new(actor))).Code);
+        var result = await Handler(Store()).HandleAsync(request, owner);
+        Assert.True(result.Accepted);
+        Assert.Equal(0, result.Revision);
+        Assert.Equal(result, await Handler(Store()).HandleAsync(request, owner));
+        Assert.Equal("DOCUMENT_NOT_FOUND", (await Handler(Store()).HandleAsync(request with { CommandId = Guid.NewGuid() }, owner)).Code);
+        Assert.DoesNotContain((await Store().ListAsync(owner)).Items, item => item.DocumentId == id);
+        Assert.False(await Store().CanReadAsync(owner, id, default));
+        Assert.False(await Store().CanEditAsync(owner, id, default));
+        Assert.Equal(0, Scalar(id, "SELECT COUNT(*) FROM events"));
+        Assert.Equal(1, Scalar(id, "SELECT COUNT(*) FROM document_deletion"));
+        if (incompatibleSchema) Assert.Equal(0, Scalar(id, "PRAGMA user_version"));
+        Assert.NotNull(await Store().ReadAsync(other));
+    }
+
     [Fact]
     public async Task DeletionRetainsAssetBytesButDeniesHistoricalAssetAccess()
     {
