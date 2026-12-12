@@ -25,7 +25,7 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
 
     [McpServerTool(Name = "list_variables", ReadOnly = true), Description("Page through saved prototype variable definitions.")]
     public Task<CallToolResult> ListVariables(long? revision = null, int offset = 0, int limit = 50, CancellationToken ct = default)
-        => Read(revision, state => offset < 0 || limit is < 1 or > 100 ? McpReadTools.Result("INVALID_QUERY", null) :
+        => Read(revision, state => McpReadTools.ValidatePage(offset, limit) ??
             McpReadTools.Result("OK", new BehaviorVariablesResponse(state.Revision, state.Document.PrototypeVariables.Skip(offset).Take(limit).ToArray(),
                 state.Document.PrototypeVariables.Count, offset, limit)), ct);
 
@@ -38,7 +38,7 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
     public Task<CallToolResult> GetVariableUsages(Guid variableId, long? revision = null, int offset = 0, int limit = 50, CancellationToken ct = default)
         => Read(revision, state =>
         {
-            if (offset < 0 || limit is < 1 or > 100) return McpReadTools.Result("INVALID_QUERY", null);
+            if (McpReadTools.ValidatePage(offset, limit) is { } invalidPage) return invalidPage;
             if (!state.Document.PrototypeVariables.Any(v => v.Id == variableId)) return McpReadTools.Result("BEHAVIOR_VARIABLE_NOT_FOUND", null);
             var usages = DocumentBehaviorQueries.Usages(state.Document, variableId);
             return McpReadTools.Result("OK", new BehaviorUsagesResponse(state.Revision, usages.Skip(offset).Take(limit).ToArray(), usages.Count, offset, limit));
@@ -49,7 +49,7 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
         int sourceOffset = 0, int sourceLimit = 50, CancellationToken ct = default)
         => Read(revision, state =>
         {
-            if (sourceOffset < 0 || sourceLimit is < 1 or > 100) return McpReadTools.Result("INVALID_QUERY", null);
+            if (McpReadTools.ValidatePage(sourceOffset, sourceLimit, 100, "sourceOffset", "sourceLimit") is { } invalidPage) return invalidPage;
             if (DocumentBehaviorQueries.Binding(state, nodeId, profile) is not { } binding)
                 return McpReadTools.Result("NODE_NOT_FOUND", null);
             if (!includeSources) return McpReadTools.Result("OK", binding);

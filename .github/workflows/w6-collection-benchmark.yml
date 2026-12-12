@@ -60,6 +60,7 @@ jobs:
               try {
                 npm ci
                 $env:FIGVAM_W6_COLLECTION_OUTPUT = Join-Path $results ($case.Name+'.json')
+                $env:FIGVAM_W6_CANDIDATE = $case.Name
                 npx playwright test collection-performance.spec.js --workers=1
                 if (!(Test-Path $env:FIGVAM_W6_COLLECTION_OUTPUT)) { throw 'Benchmark produced no JSON' }
               } finally { Pop-Location }

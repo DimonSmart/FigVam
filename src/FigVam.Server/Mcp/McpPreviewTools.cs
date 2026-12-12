@@ -117,12 +117,13 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             // Bounded by the interaction request limit, independent of projection size.
             return McpReadTools.Result("OK", new
             {
-                status = simulationStatus, simulationStatus, completedEventCount, requestedEventCount = events.Count,
+                simulationStatus, completedEventCount, requestedEventCount = events.Count,
                 revision = pinned, sessionId = snapshot.SessionId, sessionVersion = snapshot.Version,
                 initialScreenId = screenId, activeScreenId = session.Selection.ScreenId,
                 historyDepth = session.HistoryDepth(), canGoBack = session.CanGoBack, overlayCount = session.OverlayInstances.Count,
-                steps = compactSteps, diagnostics = executionDiagnostics.Select(d => new { d.code, d.NodeId, d.Event, d.Role, d.TabId }),
-                projectionStatus = "Unavailable", inspectionStatus = "Unavailable", executionStatus = simulationStatus, inspectionDiagnostics,
+                steps = compactSteps, diagnostics = executionDiagnostics,
+                inspectionStatus = "Unavailable", inspectionDiagnostics,
+                previousSessionVersion = mode == "Changes" ? previousSnapshot?.Version ?? snapshot.Version : (long?)null,
                 render = new { status = !includeImage ? "NotRequested" : image is { Png: null } ? "Failed" : "Skipped",
                     code = image is { Png: null } ? image.Code : null },
                 requestedLimit = functionalPartLimit, suggestedLimit = Math.Max(1, functionalPartLimit / 2),
@@ -207,7 +208,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 var previousVersion = mode == "Changes" ? previousSnapshot?.Version ?? snapshot.Version : (long?)null;
                 var result = McpReadTools.Result("OK", new
                 {
-                    status = simulationStatus, simulationStatus, executionStatus = simulationStatus,
+                    simulationStatus,
                     sessionId = snapshot.SessionId, sessionVersion = snapshot.Version, revision = pinned,
                     completedEventCount, requestedEventCount = events.Count,
                     activeScreenId = session.Selection.ScreenId, overlayCount = session.OverlayInstances.Count,
@@ -359,21 +360,20 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             await RenderAsync();
             var render = new { status = !includeImage ? "NotRequested" : image is null ? "Skipped" : image.Png is null ? "Failed" : "Completed",
                 code = image?.Code };
-            object payload = mode == "Full" ? new { status = simulationStatus, simulationStatus, executionStatus = simulationStatus, completedEventCount, requestedEventCount = events.Count,
-                projectionStatus = inspectionDiagnostics.Count == 0 ? "Completed" : "Partial", inspectionStatus = inspectionDiagnostics.Count == 0 ? "Completed" : "Partial", inspectionDiagnostics,
+            object payload = mode == "Full" ? new { simulationStatus, completedEventCount, requestedEventCount = events.Count,
+                inspectionStatus = inspectionDiagnostics.Count == 0 ? "Completed" : "Partial", inspectionDiagnostics,
                 render, revision = pinned,
                 sessionId = snapshot.SessionId, sessionVersion = snapshot.Version, splitRatios = session.SplitRatios,
                 initialScreenId = screenId, activeScreenId = session.Selection.ScreenId, theme = session.Selection.Theme,
                 historyDepth = session.HistoryDepth(), canGoBack = session.CanGoBack, overlayCount = session.OverlayInstances.Count,
                 session.Selection.VariantId, session.Selection.DatasetId, session.Overlays,
-                overlayInstances = session.OverlayInstances.Select(o => new { o.Id, o.ScreenId, o.ParentId, o.TriggerNodeId, o.AnchorNodeId, o.Configuration,
-                    controlPopup = o.ControlPopup is { } popup ? new { popup.OwnerNodeId, popup.Kind, popup.PopupRole, popup.DynamicRole, popup.SecondaryDynamicRole } : null }),
+                overlayInstances = McpReadTools.OverlayInstanceSummaries(session),
                 session.InteractiveScreenIds, snapshot.Preview.OverlaySurfaces, steps, diagnostics = executionDiagnostics,
                 collections, collectionsTotal = collectionIds.Count, collection, scrollStates, variables = session.VariableValues, surfaceValues = session.SurfaceValues.ToDictionary(p => p.Key, p => p.Value.Where(v => !Password(v.Key)).ToDictionary()), effectiveProperties, partStates = partStates.Values.ToArray(), functionalParts, functionalPartsTotal, functionalPartOffset, functionalPartLimit,
                 demoValues = session.Values.Where(pair => !Password(pair.Key)).Concat(disclosureValues)
                     .GroupBy(pair => pair.Key).ToDictionary(group => group.Key, group => group.Last().Value) } : new
             {
-                status = simulationStatus, simulationStatus, executionStatus = simulationStatus, completedEventCount, requestedEventCount = events.Count,
+                simulationStatus, completedEventCount, requestedEventCount = events.Count,
                 inspectionStatus = inspectionDiagnostics.Count == 0 ? "Completed" : "Partial", inspectionDiagnostics, render,
                 revision = pinned, sessionId = snapshot.SessionId, sessionVersion = snapshot.Version, activeScreenId = session.Selection.ScreenId,
                 overlayCount = session.OverlayInstances.Count, diagnostics = executionDiagnostics,

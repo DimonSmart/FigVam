@@ -135,7 +135,6 @@ public sealed class McpPreviewResultConsistencyTests
         {
             var args = Args(start, events, inspection);
             var result = await Call("simulate_preview", args);
-            Assert.Equal(status, result.GetProperty("status").GetString());
             Assert.Equal(status, result.GetProperty("simulationStatus").GetString());
             Assert.Equal(completed, result.GetProperty("completedEventCount").GetInt32());
             Assert.Equal(events.Length, result.GetProperty("requestedEventCount").GetInt32());
@@ -144,7 +143,7 @@ public sealed class McpPreviewResultConsistencyTests
             if (retry)
             {
                 var repeated = await Call("simulate_preview", args);
-                Assert.Equal(result.GetProperty("status").GetString(), repeated.GetProperty("status").GetString());
+                Assert.Equal(result.GetProperty("simulationStatus").GetString(), repeated.GetProperty("simulationStatus").GetString());
                 Assert.Equal(Version(result), Version(repeated));
                 Assert.Equal(result.GetProperty("steps").GetRawText(), repeated.GetProperty("steps").GetRawText());
                 await CheckState(repeated);
@@ -203,7 +202,7 @@ public sealed class McpPreviewResultConsistencyTests
         // T08: no partial silent truncation, no repeat of the navigation.
         var oversized = await Apply(await Start(), [Click(largeButton)], new { effectiveNodeIds = largeNodes }, retry: true);
         Assert.Equal(large, oversized.GetProperty("activeScreenId").GetGuid());
-        Assert.Equal("Unavailable", oversized.GetProperty("projectionStatus").GetString());
+        Assert.Equal("Unavailable", oversized.GetProperty("inspectionStatus").GetString());
         Diagnostic(oversized, "RESULT_TOO_LARGE");
         Assert.False(oversized.TryGetProperty("effectiveProperties", out _));
         Assert.Empty(oversized.GetProperty("suggestedArguments").GetProperty("events").EnumerateArray());

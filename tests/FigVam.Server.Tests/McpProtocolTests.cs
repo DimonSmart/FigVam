@@ -434,7 +434,7 @@ public sealed class McpProtocolTests
         foreach (var theme in new[] { "Light", "Dark" })
         {
             var simulation = await Call("simulate_preview", new { screenId, theme, events = new[] { new { nodeId, @event = "Click" } } });
-            Assert.Equal("Completed", simulation.GetProperty("status").GetString());
+            Assert.Equal("Completed", simulation.GetProperty("simulationStatus").GetString());
             Assert.Equal("Completed", simulation.GetProperty("simulationStatus").GetString());
             Assert.Equal("NotRequested", simulation.GetProperty("render").GetProperty("status").GetString());
             Assert.Equal(target, simulation.GetProperty("activeScreenId").GetGuid());
@@ -449,7 +449,7 @@ public sealed class McpProtocolTests
             includeImage = true, events = new[] { new { nodeId, @event = "Click" } } };
         var unavailable = await Call("simulate_preview", unavailableArgs);
         Assert.Equal("Completed", unavailable.GetProperty("simulationStatus").GetString());
-        Assert.Equal("Completed", unavailable.GetProperty("status").GetString());
+        Assert.Equal("Completed", unavailable.GetProperty("simulationStatus").GetString());
         Assert.Equal(target, unavailable.GetProperty("activeScreenId").GetGuid());
         Assert.Equal("Failed", unavailable.GetProperty("render").GetProperty("status").GetString());
         Assert.Equal("RENDER_UNAVAILABLE", unavailable.GetProperty("render").GetProperty("code").GetString());

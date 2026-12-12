@@ -53,6 +53,10 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         return new CallToolResult { IsError = true, StructuredContent = data, Content = [new TextContentBlock { Text = data.GetRawText() }] };
     }
 
+    internal static object[] OverlayInstanceSummaries(PreviewSession session) =>
+        session.OverlayInstances.Select(o => (object)new { o.Id, o.ScreenId, o.ParentId, o.TriggerNodeId, o.AnchorNodeId, o.Configuration,
+            controlPopup = o.ControlPopup is { } popup ? new { popup.OwnerNodeId, popup.Kind, popup.PopupRole, popup.DynamicRole, popup.SecondaryDynamicRole } : null }).ToArray();
+
     internal static CallToolResult? ValidatePage(int offset, int limit, int maximum = 100,
         string offsetName = "offset", string limitName = "limit")
     {
@@ -193,6 +197,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
     [McpServerTool(Name = "list_components", ReadOnly = true), Description("List ordinary components, including template role metadata, parameters and variants.")]
     public async Task<CallToolResult> ListComponents(int offset = 0, int limit = 20, long? revision = null, string? search = null, CancellationToken ct = default)
     {
+        if (ValidatePage(offset, limit) is { } invalidPage) return invalidPage;
         var response = await components.ListAsync(Grant.DocumentId, revision, search, offset, limit, Actor, ct);
         return Result(response.Code, response.Response);
     }
@@ -229,6 +234,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
     [McpServerTool(Name = "list_tokens"), Description("List design tokens and Light/Dark values.")]
     public async Task<CallToolResult> ListTokens(int offset = 0, int limit = 50, long? revision = null, CancellationToken ct = default)
     {
+        if (ValidatePage(offset, limit) is { } invalidPage) return invalidPage;
         var r = await tokens.ListAsync(Grant.DocumentId, revision, offset, limit, Actor, ct);
         return Result(r.Code, r.Response);
     }
@@ -236,6 +242,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
     [McpServerTool(Name = "get_token_usages", ReadOnly = true), Description("List direct and indirect token dependencies in both themes at a pinned revision. Use offset and limit (1-100) to paginate.")]
     public async Task<CallToolResult> GetTokenUsages(Guid tokenId, long? revision = null, int offset = 0, int limit = 50, CancellationToken ct = default)
     {
+        if (ValidatePage(offset, limit) is { } invalidPage) return invalidPage;
         var r = await tokens.UsagesAsync(Grant.DocumentId, tokenId, revision, offset, limit, Actor, ct);
         return Result(r.Code, r.Response);
     }
@@ -243,6 +250,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
     [McpServerTool(Name = "list_scenarios"), Description("List interactive scenarios on a screen.")]
     public async Task<CallToolResult> ListScenarios(Guid screenId, int offset = 0, int limit = 50, long? revision = null, CancellationToken ct = default)
     {
+        if (ValidatePage(offset, limit) is { } invalidPage) return invalidPage;
         var r = await scenarios.ReadAsync(Grant.DocumentId, screenId, null, revision, offset, limit, Actor, ct);
         return Result(r.Code, r.Response);
     }
@@ -335,7 +343,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
                 popupResponse["previewSurfaceId"] = JsonValue.Create(popupSurfaceId);
                 popupResponse["previewSurfaceBounds"] = JsonSerializer.SerializeToNode(surface.Bounds, ResponseOptions);
                 popupResponse["overlaySurfaces"] = JsonSerializer.SerializeToNode(surfaces, ResponseOptions);
-                popupResponse["overlayInstances"] = JsonSerializer.SerializeToNode(session.OverlayInstances, ResponseOptions);
+                popupResponse["overlayInstances"] = JsonSerializer.SerializeToNode(OverlayInstanceSummaries(session), ResponseOptions);
                 popupResponse["interactiveScreenIds"] = JsonSerializer.SerializeToNode(session.InteractiveScreenIds, ResponseOptions);
                 popupResponse["contentSource"] = JsonValue.Create("ControlTemplatePart");
                 popupResponse["ownerNodeId"] = JsonValue.Create(popup.OwnerNodeId);
@@ -375,7 +383,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
             runtimeResponse["previewSurfaceId"] = previewSurfaceId is Guid id ? JsonValue.Create(id) : null;
             runtimeResponse["previewSurfaceBounds"] = JsonSerializer.SerializeToNode(surface.Bounds, ResponseOptions);
             runtimeResponse["overlaySurfaces"] = JsonSerializer.SerializeToNode(surfaces, ResponseOptions);
-            runtimeResponse["overlayInstances"] = JsonSerializer.SerializeToNode(session.OverlayInstances, ResponseOptions);
+            runtimeResponse["overlayInstances"] = JsonSerializer.SerializeToNode(OverlayInstanceSummaries(session), ResponseOptions);
             runtimeResponse["interactiveScreenIds"] = JsonSerializer.SerializeToNode(session.InteractiveScreenIds, ResponseOptions);
             return LayoutResult(layout.Code, runtimeResponse);
         }
