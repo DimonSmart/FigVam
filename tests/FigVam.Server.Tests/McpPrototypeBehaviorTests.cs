@@ -1,4 +1,7 @@
 using System.Net.Http.Json;
+using FigVam.Application.Documents;
+using FigVam.Domain.Preview;
+using FigVam.Domain.Tokens;
 using System.Security.Cryptography;
 using System.Text.Json;
 using ModelContextProtocol.Client;
@@ -132,6 +135,41 @@ public sealed class McpPrototypeBehaviorTests
         var resetState = await Call("simulate_preview", new { screenId, sessionId, events = Array.Empty<object>() });
         Assert.Equal(0d, resetState.GetProperty("variables").GetProperty(variableId.ToString()).GetProperty("number").GetDouble());
         Assert.Equal(revision, await Revision());
+        // Browser uses the HTTP session API: run equivalent operations on its independent session.
+        var httpPath = $"/api/v1/documents/{documentId}/preview/sessions";
+        async Task<JsonElement> HttpPost(string path, object payload)
+        {
+            using var response = await user.PostAsJsonAsync(path, payload);
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+        var httpStart = await HttpPost(httpPath, new { revision, selection = new PreviewSelection(screenId, null, null, TokenTheme.Light, new(400, 300)) });
+        var httpId = httpStart.GetProperty("sessionId").GetGuid();
+        var httpVersion = httpStart.GetProperty("version").GetInt64();
+        var interactPath = $"{httpPath}/{httpId}/interact";
+        var httpClick = await HttpPost(interactPath, new PreviewSessionCommand(Guid.NewGuid(), httpVersion, PreviewSessionOperation.Interact, [new(button, "Click")]));
+        JsonElement HttpState(JsonElement snapshot) => snapshot.GetProperty("preview").GetProperty("session");
+        double HttpCounter(JsonElement snapshot) => HttpState(snapshot).GetProperty("variableValues").GetProperty(variableId.ToString()).GetProperty("number").GetDouble();
+        Assert.Equal(1d, HttpCounter(httpClick));
+        var httpThemeCommand = new PreviewSessionCommand(Guid.NewGuid(), httpVersion + 1, PreviewSessionOperation.Presentation,
+            Presentation: new(TokenTheme.Dark, new(400, 300)));
+        var httpDark = await HttpPost(interactPath, httpThemeCommand);
+        Assert.Equal((int)TokenTheme.Dark, HttpState(httpDark).GetProperty("selection").GetProperty("theme").GetInt32());
+        Assert.Equal(1d, HttpCounter(httpDark));
+        Assert.Equal(httpDark.GetRawText(), (await HttpPost(interactPath, httpThemeCommand)).GetRawText());
+        using (var staleHttp = await user.PostAsJsonAsync(interactPath, new PreviewSessionCommand(Guid.NewGuid(), httpVersion, PreviewSessionOperation.Back)))
+            Assert.Equal(System.Net.HttpStatusCode.Conflict, staleHttp.StatusCode);
+        var httpNavigated = await HttpPost(interactPath, new PreviewSessionCommand(Guid.NewGuid(), httpVersion + 2, PreviewSessionOperation.Interact, [new(navigate, "Click")]));
+        Assert.Equal(other, HttpState(httpNavigated).GetProperty("selection").GetProperty("screenId").GetGuid());
+        var httpBack = await HttpPost(interactPath, new PreviewSessionCommand(Guid.NewGuid(), httpVersion + 3, PreviewSessionOperation.Back));
+        Assert.Equal(screenId, HttpState(httpBack).GetProperty("selection").GetProperty("screenId").GetGuid());
+        Assert.Equal(1d, HttpCounter(httpBack));
+        var httpRestart = await HttpPost(interactPath, new PreviewSessionCommand(Guid.NewGuid(), httpVersion + 4, PreviewSessionOperation.Restart));
+        Assert.Equal(0d, HttpCounter(httpRestart));
+        Assert.False(HttpState(httpRestart).GetProperty("canGoBack").GetBoolean());
+        Assert.Equal((int)TokenTheme.Dark, HttpState(httpRestart).GetProperty("selection").GetProperty("theme").GetInt32());
+        Assert.Equal(revision, await Revision());
+
         var rejected = await Call("execute_batch", new { expectedRevision = revision, operations = new[]
         {
             Op("rename", "update_variable", new { variable = Variable("renamed") }),

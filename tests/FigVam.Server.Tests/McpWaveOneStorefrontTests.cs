@@ -1,4 +1,7 @@
 using System.Net.Http.Json;
+using FigVam.Application.Documents;
+using FigVam.Domain.Preview;
+using FigVam.Domain.Tokens;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -215,6 +218,26 @@ public sealed class McpWaveOneStorefrontTests
         Assert.True(roundTrip.GetProperty("sort")[0].GetProperty("descending").GetBoolean());
         Assert.Equal(1, roundTrip.GetProperty("pageIndex").GetInt32());
         Assert.Equal(2, roundTrip.GetProperty("pageSize").GetInt32());
+
+        // The browser's HTTP transport consumes the very same canonical runtime view string.
+        var httpPath = $"/api/v1/documents/{documentId}/preview/sessions";
+        using var httpStart = await user.PostAsJsonAsync(httpPath, new { revision = beforeInvalid,
+            selection = new PreviewSelection(screenId, null, datasetId, TokenTheme.Light, new(1000, 800)) });
+        Assert.True(httpStart.IsSuccessStatusCode, await httpStart.Content.ReadAsStringAsync());
+        var httpSnapshot = await httpStart.Content.ReadFromJsonAsync<JsonElement>();
+        var httpId = httpSnapshot.GetProperty("sessionId").GetGuid();
+        var httpVersion = httpSnapshot.GetProperty("version").GetInt64();
+        using var httpApply = await user.PostAsJsonAsync($"{httpPath}/{httpId}/interact",
+            new PreviewSessionCommand(Guid.NewGuid(), httpVersion, PreviewSessionOperation.Interact,
+                [new(list, "SetCollectionView", changedView.ToJsonString())]));
+        Assert.True(httpApply.IsSuccessStatusCode, await httpApply.Content.ReadAsStringAsync());
+        var httpChanged = await httpApply.Content.ReadFromJsonAsync<JsonElement>();
+        var httpInspection = await user.GetFromJsonAsync<JsonElement>($"{httpPath}/{httpId}/collections?version={httpChanged.GetProperty("version").GetInt64()}&repeaterId={list}");
+        var httpView = httpInspection.GetProperty("view");
+        Assert.Equal(roundTrip.GetProperty("pageIndex").GetInt32(), httpView.GetProperty("pageIndex").GetInt32());
+        Assert.Equal(roundTrip.GetProperty("pageSize").GetInt32(), httpView.GetProperty("pageSize").GetInt32());
+        Assert.Equal(roundTrip.GetProperty("sort")[0].GetProperty("descending").GetBoolean(), httpView.GetProperty("sort")[0].GetProperty("descending").GetBoolean());
+        Assert.Equal((int)FigVam.Domain.Documents.CollectionSelectionMode.Multiple, httpView.GetProperty("selection").GetInt32());
         Assert.Equal(beforeInvalid, await Revision());
 
         var screenVariant = Guid.NewGuid();
