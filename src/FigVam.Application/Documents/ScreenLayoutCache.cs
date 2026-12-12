@@ -11,11 +11,12 @@ internal sealed record CalculatedScreenLayout(IReadOnlyList<ScreenLayoutRow> Row
 {
     public ScreenLayoutResponse Page(Guid documentId, long revision, ScreenLayoutQuery query)
     {
-        var page = Rows.Skip(query.Offset).Take(query.Limit).ToArray();
+        var rows = query.NodeId is Guid target ? Rows.Where(row => row.Box.ObjectId == target).ToArray() : Rows;
+        var page = rows.Skip(query.Offset).Take(query.Limit).ToArray();
         return new(documentId, revision, query.ScreenId, page.Select(row => row.Box).ToArray(), Diagnostics,
-            query.Offset, query.Limit, Rows.Count,
-            page.Select(row => row.Override).OfType<ScreenLayoutOverride>().ToArray(),
-            HasRenderNodes ? page.Select(row => row.RenderNode).OfType<StructureItem>().ToArray() : null);
+            query.Offset, query.Limit, rows.Count,
+            query.IncludeRenderNodes ? page.Select(row => row.Override).OfType<ScreenLayoutOverride>().ToArray() : null,
+            query.IncludeRenderNodes && HasRenderNodes ? page.Select(row => row.RenderNode).OfType<StructureItem>().ToArray() : null);
     }
 }
 
@@ -38,6 +39,8 @@ internal sealed class ScreenLayoutCache
                 Revision = null,
                 Offset = 0,
                 Limit = 100,
+                NodeId = null,
+                IncludeRenderNodes = true,
                 SplitRatios = Ordered(query.SplitRatios),
                 TabSelections = Ordered(query.TabSelections),
                 TabHeaderStates = Ordered(query.TabHeaderStates),

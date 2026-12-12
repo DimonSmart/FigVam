@@ -203,5 +203,19 @@ public sealed class McpOverlayRuntimeLayoutTests
         Assert.Equal(120d, nestedSurfaces[2].GetProperty("bounds").GetProperty("height").GetDouble());
         Assert.Equal(nestedFill.GetProperty("overlayInstances")[0].GetProperty("id").GetGuid(),
             nestedFill.GetProperty("overlayInstances")[1].GetProperty("parentId").GetGuid());
+
+        var nestedSessionId = nestedFill.GetProperty("sessionId").GetGuid();
+        var nestedVersion = nestedFill.GetProperty("sessionVersion").GetInt64();
+        var dark = await Call("manage_preview_session", new { sessionId = nestedSessionId, sessionVersion = nestedVersion,
+            operationId = Guid.NewGuid(), operation = "SetTheme", theme = "Dark" });
+        Assert.Equal(2, dark.GetProperty("overlayCount").GetInt32());
+        var afterTheme = await Call("simulate_preview", new { screenId = main, sessionId = nestedSessionId, events = Array.Empty<object>() });
+        Assert.Equal(nestedFill.GetProperty("overlayInstances").GetRawText(), afterTheme.GetProperty("overlayInstances").GetRawText());
+        var restart = await Call("manage_preview_session", new { sessionId = nestedSessionId, sessionVersion = nestedVersion + 1,
+            operationId = Guid.NewGuid(), operation = "Restart" });
+        Assert.Equal(0, restart.GetProperty("overlayCount").GetInt32());
+        Assert.Equal(main, restart.GetProperty("activeScreenId").GetGuid());
+        Assert.Equal("Dark", restart.GetProperty("theme").GetString());
+        Assert.False(restart.GetProperty("canGoBack").GetBoolean());
     }
 }

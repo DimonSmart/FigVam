@@ -518,7 +518,7 @@ public static class DocumentStructureValidator
                 if (NodeDataBindingEvaluator.Validate(document, node, property, binding, profile) is { } bindingError)
                     errors.Add(new(bindingError.Code, node.Id, binding?.DatasetId, bindingError.Message, property));
             if (validateRepeaters && node.Repeater is { } repeater && NodeRepeaterEvaluator.Validate(document, node, repeater, profile) is { } repeaterError)
-                errors.Add(new(repeaterError.Code, node.Id, repeater.DatasetId, repeaterError.Message, "repeater"));
+                errors.Add(repeaterError.ToStructureError(node.Id, repeater.DatasetId, "repeater"));
             Children(node.Id, node.ChildIds);
         }
         foreach (var node in document.Nodes)

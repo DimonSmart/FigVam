@@ -114,7 +114,8 @@ public sealed class DocumentDiagnostics(IDocumentAuthorization authorization, ID
     {
         var variantScreen = document.Screens.FirstOrDefault(s => s.Variants.Any(v => v.Id == error.ObjectId));
         var category = document.Scenarios.Any(s => s.Id == error.ObjectId) ? "/scenarios/" + error.ObjectId : variantScreen is not null ? "/screens/" + variantScreen.Id + "/variants/" + error.ObjectId : error.ObjectId == document.Id ? "" : document.Pages.Any(p => p.Id == error.ObjectId) ? "/pages/" + error.ObjectId :
-            document.Screens.Any(s => s.Id == error.ObjectId) ? "/screens/" + error.ObjectId : "/nodes/" + error.ObjectId;
+            document.Screens.Any(s => s.Id == error.ObjectId) ? "/screens/" + error.ObjectId :
+            document.ComponentDefinitions.Any(d => d.Id == error.ObjectId) ? "/components/" + error.ObjectId : "/nodes/" + error.ObjectId;
         var property = error.Property is null ? "" : "/properties/" + error.Property.Replace("~", "~0").Replace("/", "~1");
         return "/documents/" + document.Id + category + property;
     }
@@ -137,7 +138,7 @@ public sealed class DocumentDiagnostics(IDocumentAuthorization authorization, ID
             .Concat(document.Nodes.Where(n => selected is not null && n.Repeater is { UseParentItem: false }).Select(node =>
                 (Node: node, Result: NodeRepeaterEvaluator.Evaluate(document, node, node.Repeater!, selected!)))
                 .Where(item => item.Result.Diagnostic is not null)
-                .Select(item => new StructureError(item.Result.Diagnostic!.Code, item.Node.Id, item.Node.Repeater!.DatasetId, item.Result.Diagnostic.Message, "repeater")))
+                .Select(item => item.Result.Diagnostic!.ToStructureError(item.Node.Id, item.Node.Repeater!.DatasetId, "repeater")))
             .Distinct()
             .ToArray();
     }

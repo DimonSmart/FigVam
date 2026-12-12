@@ -111,6 +111,7 @@ public sealed class DocumentPreviewData
     // Match the MCP discovery wire format, while retaining numeric enum input for existing clients.
     private static readonly JsonSerializerOptions CollectionViewJsonOptions = new(JsonSerializerDefaults.Web)
     {
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
         Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
     };
 
@@ -132,7 +133,8 @@ public sealed class DocumentPreviewData
             return session.WithCollectionSelection(interaction.NodeId, mode, interaction.Value, interaction.Event == "SelectAllCollectionItems");
         }
         catch (JsonException)
-        { throw new PreviewInteractionException("INVALID_COLLECTION_VIEW", "Collection view must be valid JSON matching the CollectionView contract."); }
+        { throw new PreviewInteractionException("INVALID_COLLECTION_VIEW", "Collection view must be valid JSON matching the CollectionView contract. Read the current view with discover_preview_collections and see get_behavior_schema for collectionViewSchema."); }
+        catch (PreviewInteractionException) { throw; }
         catch (InvalidOperationException error)
         { throw new PreviewInteractionException("INVALID_COLLECTION_OPERATION", error.Message); }
     }
