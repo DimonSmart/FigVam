@@ -43,6 +43,9 @@ public sealed class McpPrototypeBehaviorTests
         var discovery = await Call("get_behavior_schema");
         Assert.True(discovery.TryGetProperty("expressionSchema", out _));
         Assert.True(discovery.TryGetProperty("actionSchema", out _));
+        var collectionSchema = await Call("get_behavior_schema", new { section = "collections" });
+        Assert.True(collectionSchema.TryGetProperty("collectionViewSchema", out _));
+        Assert.False(collectionSchema.TryGetProperty("actionSchema", out _));
         Assert.Equal(128, discovery.GetProperty("limits").GetProperty("expressionNodes").GetInt32());
         foreach (var command in new[] { "create_variable", "update_variable", "delete_variable", "set_property_binding", "remove_property_binding" })
         {
@@ -147,5 +150,19 @@ public sealed class McpPrototypeBehaviorTests
         } });
         Assert.Empty((await Call("list_variables")).GetProperty("items").EnumerateArray());
         Assert.Equal("counter", (await Call("get_variable", new { variableId, revision })).GetProperty("variable").GetProperty("name").GetString());
+
+        // The large layout exceeds the actual MCP response budget, not only a synthetic unit-test payload.
+        var large = (await Call("create_screen", new { pageId, name = "Large layout", width = 800, height = 1800 })).GetProperty("screenId").GetGuid();
+        var largeBatch = await Call("execute_batch", new { expectedRevision = await Revision(), operations = Enumerable.Range(0, 80).Select(i =>
+            Op("text" + i, "create_node", new { parentId = large, kind = "Text", properties = new { text = new string('x', 3800), y = i * 20, width = 600, height = 20 } })).ToArray() });
+        var largeRevision = largeBatch.GetProperty("revision").GetInt64();
+        var oversized = await Call("get_screen_layout", new { screenId = large, revision = largeRevision, preview = true, limit = 100 }, rejected: true);
+        Assert.Equal("RESULT_TOO_LARGE", oversized.GetProperty("code").GetString());
+        Assert.Equal(100, oversized.GetProperty("requestedLimit").GetInt32());
+        var compact = await Call("get_screen_layout", new { screenId = large, revision = largeRevision, preview = true,
+            limit = oversized.GetProperty("suggestedLimit").GetInt32(), includeRenderNodes = false });
+        Assert.True(compact.GetProperty("total").GetInt32() >= 80);
+        Assert.False(compact.TryGetProperty("renderNodes", out _));
+        Assert.Equal(largeRevision, await Revision());
     }
 }

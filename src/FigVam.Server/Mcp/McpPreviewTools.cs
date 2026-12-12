@@ -246,16 +246,16 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
     }
 
     [McpServerTool(Name = "manage_preview_session", ReadOnly = true),
-     Description("Inspect or manage an existing isolated Preview session. Inspect reads compact session metadata. Back restores the preceding engine history snapshot (not necessarily a different screen); empty history leaves the domain snapshot unchanged; Back still clears transient part states and advances the version. Restart restores the initial flow and clears history and transient states; Reset is its legacy alias. SetTheme changes presentation only, retaining the viewport, values and history. Mutations require sessionVersion and a fresh operationId; retry the last operation with the original arguments. Use simulate_preview for authored navigation and detailed interaction state. No document changes.")]
+     Description("Inspect or manage an existing isolated Preview session. Inspect reads compact session metadata. Back restores the preceding engine history snapshot (not necessarily a different screen); empty history leaves the domain snapshot unchanged; Back still clears transient part states and advances the version. Restart restores the initial flow and clears history and transient states; The existing ResetPreview scenario has the same reset semantics; no second lifecycle command is needed. SetTheme changes presentation only, retaining the viewport, values and history. Mutations require sessionVersion and a fresh operationId; retry the last operation with the original arguments. Use simulate_preview for authored navigation and detailed interaction state. No document changes.")]
     public async Task<CallToolResult> ManagePreviewSession(Guid sessionId, string operation = "Inspect",
         long? sessionVersion = null, Guid? operationId = null, string? theme = null, CancellationToken ct = default)
     {
-        if (sessionId == Guid.Empty || operation is not ("Inspect" or "Back" or "Restart" or "Reset" or "SetTheme") ||
+        if (sessionId == Guid.Empty || operation is not ("Inspect" or "Back" or "Restart" or "SetTheme") ||
             (operation == "SetTheme" ? theme is not ("Light" or "Dark") : theme is not null) ||
             sessionVersion is < 0 || operationId == Guid.Empty ||
             (operation == "Inspect" ? operationId is not null : sessionVersion is null || operationId is null))
             return McpReadTools.Result("INVALID_PREVIEW_REQUEST", null,
-                "Use Inspect, Back, Restart, Reset or SetTheme. Mutations require sessionVersion and operationId; SetTheme requires Light or Dark.");
+                "Use Inspect, Back, Restart or SetTheme. Mutations require sessionVersion and operationId; SetTheme requires Light or Dark.");
 
         var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, grant.CaptureRevoked);
@@ -276,7 +276,6 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             var command = operation switch
             {
                 "Back" => PreviewSessionOperation.Back,
-                "Reset" => PreviewSessionOperation.Reset,
                 "Restart" => PreviewSessionOperation.Restart,
                 _ => PreviewSessionOperation.Presentation
             };
@@ -299,7 +298,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             initialScreenId = session.InitialSelection().ScreenId, activeScreenId = session.Selection.ScreenId,
             theme = session.Selection.Theme, historyDepth = session.HistoryDepth(), canGoBack = session.CanGoBack,
             overlayCount = session.OverlayInstances.Count,
-            availableOperations = new[] { "Inspect", "Back", "Restart", "Reset", "SetTheme" }
+            availableOperations = new[] { "Inspect", "Back", "Restart", "SetTheme" }
         });
     }
 

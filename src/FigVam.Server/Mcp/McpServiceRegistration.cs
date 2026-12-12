@@ -71,9 +71,10 @@ public static class McpServiceRegistration
                 {
                     var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
                     schema["properties"]!["operation"] = System.Text.Json.Nodes.JsonNode.Parse(
-                        """{"type":"string","enum":["Inspect","Back","Restart","Reset","SetTheme"],"default":"Inspect"}""");
+                        """{"type":"string","enum":["Inspect","Back","Restart","SetTheme"],"default":"Inspect"}""");
                     schema["properties"]!["theme"] = System.Text.Json.Nodes.JsonNode.Parse(
                         """{"anyOf":[{"type":"string","enum":["Light","Dark"]},{"type":"null"}],"description":"Required only for SetTheme."}""");
+                    schema["allOf"] = System.Text.Json.Nodes.JsonNode.Parse("""[{"if":{"required":["operation"],"properties":{"operation":{"enum":["Back","Restart","SetTheme"]}}},"then":{"required":["sessionVersion","operationId"],"properties":{"sessionVersion":{"type":"integer","minimum":0},"operationId":{"type":"string","format":"uuid"}}},"else":{"properties":{"operationId":{"type":"null"}}}},{"if":{"required":["operation"],"properties":{"operation":{"const":"SetTheme"}}},"then":{"required":["theme"],"properties":{"theme":{"enum":["Light","Dark"]}}},"else":{"properties":{"theme":{"type":"null"}}}}]""");
                     tool.InputSchema = JsonSerializer.SerializeToElement(schema);
                 }
                 foreach (var tool in result.Tools)

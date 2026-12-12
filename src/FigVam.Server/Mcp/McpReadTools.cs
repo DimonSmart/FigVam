@@ -32,8 +32,8 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         var failed = response is null;
         var value = JsonSerializer.SerializeToElement(response ?? new { status = "REJECTED", code, message = message ?? "The document operation was rejected." },
             ResponseOptions);
-        if (value.GetRawText().Length > 256 * 1024)
-            {
+        if (System.Text.Encoding.UTF8.GetByteCount(value.GetRawText()) > 256 * 1024)
+        {
             var small = JsonSerializer.SerializeToElement(new
             {
                 status = "REJECTED", code = "RESULT_TOO_LARGE",

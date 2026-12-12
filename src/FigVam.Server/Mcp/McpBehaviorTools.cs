@@ -58,17 +58,19 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
                 controlSources = sources.Skip(sourceOffset).Take(sourceLimit).ToArray(), sourceTotal = sources.Count, sourceOffset, sourceLimit });
         }, ct);
 
-    [McpServerTool(Name = "get_behavior_schema", ReadOnly = true), Description("Discover the typed expression AST, variable and action contracts.")]
-    public CallToolResult GetBehaviorSchema()
+    [McpServerTool(Name = "get_behavior_schema", ReadOnly = true), Description("Discover the typed expression AST, variable, action and collection view contracts. Use section=expressions, variables, actions, collections or summary to avoid a large schema response; all preserves the combined format.")]
+    public CallToolResult GetBehaviorSchema(string section = "all")
     {
+        if (section is not ("all" or "summary" or "expressions" or "variables" or "actions" or "collections"))
+            return McpReadTools.Result("INVALID_QUERY", null, "Unknown schema section.");
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter(allowIntegerValues: false) } };
         options.MakeReadOnly(populateMissingResolver: true);
         return McpReadTools.Result("OK", new
         {
-            expressionSchema = options.GetJsonSchemaAsNode(typeof(BehaviorExpression)),
-            variableSchema = options.GetJsonSchemaAsNode(typeof(PrototypeVariable)),
-            actionSchema = options.GetJsonSchemaAsNode(typeof(PreviewAction)),
-            collectionViewSchema = options.GetJsonSchemaAsNode(typeof(CollectionView)),
+            expressionSchema = section is "all" or "expressions" ? options.GetJsonSchemaAsNode(typeof(BehaviorExpression)) : null,
+            variableSchema = section is "all" or "variables" ? options.GetJsonSchemaAsNode(typeof(PrototypeVariable)) : null,
+            actionSchema = section is "all" or "actions" ? options.GetJsonSchemaAsNode(typeof(PreviewAction)) : null,
+            collectionViewSchema = section is "all" or "collections" ? options.GetJsonSchemaAsNode(typeof(CollectionView)) : null,
             previewEvents = ControlInteractionEngine.SupportedEvents,
             collectionViewSemantics = "SetCollectionView.value is a JSON string containing a complete CollectionView. Omitted members use model defaults; null restores the authored view. Empty sort/searchFields clear those lists. Use the discovered view for read-modify-write. Declarative SetPage and related operations preserve other members.",
             limits = new { variables = PrototypeVariable.MaxVariables, bindings = DocumentBehaviorValidator.MaxBindings,
@@ -80,6 +82,6 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
             collectionSelectionScopes = Enum.GetNames<CollectionSelectionScope>(),
             groupFields = Enum.GetNames<GroupStateField>(),
             eventValue = "Change or Submit only; protected controls cannot be read."
-        });
+        }, availableFilters: ["section"], suggestedArguments: new { section = "summary" });
     }
 }
