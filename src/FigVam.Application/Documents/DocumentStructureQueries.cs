@@ -201,7 +201,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             popup.Layout.Diagnostics, true);
     }
 
-    internal static ScreenLayoutCalculation CalculateScreenLayout(DocumentStructure document, ScreenStructure? screen, ScreenLayoutQuery query, INodeProfile profile)
+    internal static ScreenLayoutCalculation CalculateScreenLayout(DocumentStructure document, ScreenStructure? screen, ScreenLayoutQuery query, INodeProfile profile, Action<Guid, Guid>? visualOccurrence = null)
     {
         if (query.PreviewSession is { } runtimeSession) document = runtimeSession.EffectiveDocument(document);
         var sourceDocument = document;
@@ -251,7 +251,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                     ? (node, id) => behaviorSession.ApplyBehaviorProperties(node, id, profile) : null,
                  collectionView: query.PreviewSession is { } collectionSession ? (id, view) => collectionSession.ResolveCollectionView(collectionSession.RuntimeSurfaceId ?? Guid.Empty, id, view) : null,
                  collectionVariable: query.PreviewSession is { } variableSession ? id => variableSession.VariableValues[id] : null,
-                 groupExpanded: query.PreviewSession is { } groupSession ? (id, key) => groupSession.IsGroupExpanded(groupSession.RuntimeSurfaceId ?? Guid.Empty, id, key) : null);
+                 groupExpanded: query.PreviewSession is { } groupSession ? (id, key) => groupSession.IsGroupExpanded(groupSession.RuntimeSurfaceId ?? Guid.Empty, id, key) : null,
+                 visualOccurrence: visualOccurrence);
             }
             catch (BehaviorEvaluationException error)
             {

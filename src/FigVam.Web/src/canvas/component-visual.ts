@@ -13,6 +13,7 @@ export interface ComponentVisualData {
   model: RenderModel;
   parameters: Schema['ComponentVisualResponse']['parameters'];
   slotNames: Readonly<Record<string,string>>;
+  slotVisualNodes: Readonly<Record<string,readonly string[]>>;
   contracts: readonly Schema['ControlTemplateContract'][];
   diagnostics: readonly string[];
   assetUrl(id:string):Promise<string>;
@@ -124,6 +125,7 @@ export function createComponentVisualLoader(request:ApiClient) {
           parameters:requiredRecord(data.parameters) as Schema['ComponentVisualResponse']['parameters'],contracts:sharedData.contracts,
           diagnostics:[...sharedData.diagnostics,...array(layout.diagnostics??[],requiredRecord).map(d=>typeof d.message==='string'?d.message:String(d.code??'Ошибка layout'))],
           slotNames:Object.fromEntries(Object.entries(requiredRecord(data.slotNames)).map(([k,v])=>[k,text(v)])),
+          slotVisualNodes:Object.fromEntries(Object.entries(requiredRecord(data.slotVisualNodes??{})).map(([k,v])=>[k,array(v,text)])),
           assetUrl:assetId=>assetUrl(ctx,assetId,scope)};
         cache.set(key,result);
         while(cache.size>64){const oldest=cache.keys().next().value;if(oldest===undefined)break;cache.delete(oldest);}

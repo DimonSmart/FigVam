@@ -25,6 +25,7 @@ function SelectedDetail(p: DetailProps) {
   const [target,setTarget]=useState('');
   const [selectedVariant,setVariant]=useState<string|null>(null),[actual,setActual]=useState(false),[expanded,setExpanded]=useState(false),[visualResult,setVisualResult]=useState<{key:string;data:ComponentVisualData}|null>(null);
   const [variantNotice,setVariantNotice]=useState(false);
+  const [selectedSlot,setSelectedSlot]=useState<string|null>(null);
   const variant=selectedVariant&&c?.variants.some(v=>v.id===selectedVariant)?selectedVariant:null;
   useEffect(()=>{if(c&&selectedVariant&&!variant){setVariant(null);setVariantNotice(true);}},[c,selectedVariant,variant]);
   const chooseVariant=(id:string|null)=>{setVariant(id);setVariantNotice(false);};
@@ -63,7 +64,7 @@ function SelectedDetail(p: DetailProps) {
       <p id="component-description">{c.description || 'Описание отсутствует.'}</p>
       <div className="component-preview-toolbar"><label>Вариант <select value={variant??''} onChange={e=>chooseVariant(e.target.value||null)}><option value="">Base</option>{c.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label><Button aria-pressed={!actual} onClick={()=>setActual(false)}>Fit</Button><Button aria-pressed={actual} onClick={()=>setActual(true)}>100%</Button><Button aria-pressed={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded?'Свернуть':'Увеличить'}</Button><small>Тема: {theme==='Dark'?'Dark':'Light'}</small></div>
       {variantNotice&&<StatusMessage>Выбранный вариант удалён. Показан Base.</StatusMessage>}
-      <ComponentVisual expanded={expanded} loader={p.loader} context={p.visualContext} id={c.id} visualKey={p.visualKey} variant={variant} actual={actual} large onData={data=>setVisualResult(data?{key:visualStamp,data}:null)}/>
+      <ComponentVisual expanded={expanded} loader={p.loader} context={p.visualContext} id={c.id} visualKey={p.visualKey} variant={variant} actual={actual} large highlightedIds={selectedSlot?visual?.slotVisualNodes[selectedSlot]:undefined} onData={data=>setVisualResult(data?{key:visualStamp,data}:null)}/>
       <div className="component-detail-actions">
       <Button disabled={!p.editor.canInsert} onClick={p.insert}>Вставить экземпляр</Button>
       {p.templateKind&&<>{targets.length>1&&<label>Назначение <select value={chosen?.id??''} onChange={e=>setTarget(e.target.value)}>{targets.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></label>}<Button disabled={!p.editor.canEdit||!chosen} onClick={()=>{if(chosen)p.apply(chosen);}}>Применить шаблон</Button>{!chosen&&<small>Выберите совместимый контрол и назначение шаблона.</small>}</>}
@@ -88,7 +89,7 @@ function SelectedDetail(p: DetailProps) {
         </dl>{(parameterInfo?.error||resourceInfo?.partial||resourceResult?.key===resourceKey&&resourceResult.error)&&<><small>Не удалось загрузить часть сведений.</small><Button onClick={()=>{setParameterResult(null);setRetryCount(v=>v+1);}}>Повторить загрузку сведений</Button></>}{!c.parameters.length && <p>Параметров нет.</p>}
       </details>
       <details open><summary>Области содержимого ({c.slots.length})</summary>
-        <ul id="component-slots">{c.slots.map(slot => <li key={slot.id}><Button onClick={() => p.openSource(slot.containerNodeId)}>{slot.name}</Button>{visual?.slotNames[slot.id]&&<small>{visual.slotNames[slot.id]}</small>}</li>)}</ul>
+        <ul id="component-slots">{c.slots.map(slot => <li key={slot.id}><Button aria-pressed={selectedSlot===slot.id} onClick={()=>setSelectedSlot(selectedSlot===slot.id?null:slot.id)}>{slot.name}</Button> <Button onClick={()=>p.openSource(slot.containerNodeId)}>Перейти к контейнеру</Button>{visual?.slotNames[slot.id]&&<small>{visual.slotNames[slot.id]}</small>}{selectedSlot===slot.id&&visual&&!visual.slotVisualNodes[slot.id]?.length&&<small>Контейнер не виден в этом варианте</small>}</li>)}</ul>
         {!c.slots.length && <p>Областей содержимого нет.</p>}
       </details>
       <details open><summary>Варианты ({c.variants.length})</summary>

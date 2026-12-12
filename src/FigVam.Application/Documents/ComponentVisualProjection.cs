@@ -83,7 +83,15 @@ internal static class ComponentVisualProjection
         {
             ct.ThrowIfCancellationRequested();
             var query = new ScreenLayoutQuery(screenId, revision, Viewport: viewport, Theme: theme);
-            var calculated = DocumentStructureQueries.CalculateScreenLayout(temporary, temporary.Screens[0], query, installedProfile);
+            var occurrences = new Dictionary<Guid, HashSet<Guid>>();
+            var slotSources = definition.Slots.Select(s => s.ContainerNodeId).ToHashSet();
+            var calculated = DocumentStructureQueries.CalculateScreenLayout(temporary, temporary.Screens[0], query, installedProfile,
+                (source, visual) =>
+                {
+                    if (!slotSources.Contains(source)) return;
+                    if (!occurrences.TryGetValue(source, out var ids)) occurrences[source] = ids = [];
+                    ids.Add(visual);
+                });
             if (calculated.Layout is not { } layout) return new(calculated.Code);
             if (layout.Rows.Any(r => r.Box.ObjectId != screenId && r.RenderNode is null))
                 return new("COMPONENT_VISUAL_UNAVAILABLE");
@@ -96,7 +104,10 @@ internal static class ComponentVisualProjection
                 contextOverrides).ToDictionary(p => p.Key, p => contextOverrides.ContainsKey(p.Key)
                     ? p.Value with { Source = "context" } : p.Value);
             ct.ThrowIfCancellationRequested();
-            return new("OK", new(response, parameters, slotNames));
+            var rendered = layout.Rows.Where(r => r.RenderNode is not null).Select(r => r.Box.ObjectId).ToHashSet();
+            var slotVisualNodes = definition.Slots.ToDictionary(s => s.Id, s => (IReadOnlyList<Guid>)
+                (occurrences.TryGetValue(s.ContainerNodeId, out var ids) ? ids.Where(rendered.Contains).Order().ToArray() : []));
+            return new("OK", new(response, parameters, slotNames, slotVisualNodes));
         }
         catch (InvalidOperationException)
         {

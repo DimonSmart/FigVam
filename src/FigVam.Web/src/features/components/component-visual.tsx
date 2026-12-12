@@ -5,9 +5,9 @@ import { clearComponentVisual, fitComponentVisual, mountComponentVisual, type Co
 
 export interface VisualProps {
   loader:ComponentVisualLoader; context:VisualContext|null; id:string; variant?:string|null;
-  actual?:boolean; large?:boolean; expanded?:boolean; visualKey?:string; onData?(data:ComponentVisualData|null):void;
+  actual?:boolean; large?:boolean; expanded?:boolean; visualKey?:string; highlightedIds?:readonly string[]; onData?(data:ComponentVisualData|null):void;
 }
-export function ComponentVisual({loader,context,id,visualKey='',variant=null,actual=false,large=false,expanded=false,onData}:VisualProps){
+export function ComponentVisual({loader,context,id,visualKey='',variant=null,actual=false,large=false,expanded=false,highlightedIds,onData}:VisualProps){
   const host=useRef<HTMLDivElement>(null),viewport=useRef<HTMLDivElement>(null);
   const [visible,setVisible]=useState(false),[status,setStatus]=useState<'loading'|'ready'|'empty'|'error'>('loading');
   const [diagnostics,setDiagnostics]=useState<string[]>([]),[retry,setRetry]=useState(0);
@@ -32,6 +32,14 @@ export function ComponentVisual({loader,context,id,visualKey='',variant=null,act
     const observer=new ResizeObserver(fit);observer.observe(target);return()=>observer.disconnect();
   },[]);
   useEffect(()=>{fit();},[actual,size]);
+  useEffect(()=>{
+    const ids=new Set(highlightedIds??[]);
+    for(const node of host.current?.querySelectorAll<HTMLElement>('[data-visual-node]')??[]){
+      const highlighted=ids.has(node.dataset.visualNode??'');
+      node.style.outline=highlighted?'2px solid #2979ff':'';
+      node.style.outlineOffset=highlighted?'-2px':'';
+    }
+  },[highlightedIds,status,size]);
   useLayoutEffect(()=>{
     const target=host.current;if(!target)return;
     const controller=new AbortController();

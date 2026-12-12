@@ -15200,6 +15200,9 @@ export interface components {
             slotNames: {
                 [key: string]: string;
             };
+            slotVisualNodes: {
+                [key: string]: string[];
+            };
         };
         ControlContentSlotDefinition: {
             /** Format: int32 */
