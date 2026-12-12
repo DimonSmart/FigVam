@@ -546,3 +546,17 @@ test('page row actions are inline and target the row without changing the select
   await expect(page.locator('#pages > li > .page-select')).toHaveCount(1);
   await expect(selected).toHaveAttribute('data-page-id', selectedId);
 });
+
+test('version history resolves Google authors without changing stored version metadata', async ({page})=>{
+  await page.goto('/'); await login(page);
+  await page.route('**/versions?*',route=>route.fulfill({json:{versions:[
+    {id:'00000000-0000-0000-0000-000000000001',name:'Named author',authorId:'google:123456',timestamp:'2026-12-11T12:00:00Z',revision:2},
+    {id:'00000000-0000-0000-0000-000000000002',name:'Unknown author',authorId:'google:654321',timestamp:'2026-12-10T12:00:00Z',revision:1}
+  ],nextBeforeRevision:null}}));
+  await page.route('**/api/users/lookup',route=>route.fulfill({json:{users:[{id:'google:123456',name:'Test author'}]}}));
+  await page.getByLabel('Имя нового документа').fill('Author display');await page.getByRole('button',{name:'Создать документ'}).click();
+  await show(page,'history');
+  await expect(page.locator('#versions-list')).toContainText('Test author');
+  await expect(page.locator('#versions-list')).toContainText('Пользователь Google · 654321');
+  await expect(page.locator('#versions-list .version-day')).toHaveCount(2);
+});

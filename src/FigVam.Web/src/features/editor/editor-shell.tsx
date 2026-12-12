@@ -245,7 +245,6 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           </details>
         </div>
       </header>
-      <div className="editor-operation-feedback"><views.documentExport.Feedback/><views.history.feedback.Component/><p id="document-rename-status" role="status">{state.renameStatus}</p></div>
       <section id="document-rename-dialog" className="document-operation-panel rename-document-panel" role="dialog" aria-labelledby="rename-dialog-title" hidden={documentPanel!=='rename'||!canEdit}>
         <div className="operation-panel-header"><h2 id="rename-dialog-title">Переименовать документ</h2><IconButton icon={X} label="Закрыть переименование" onClick={closeDocumentPanel}/></div>
         <form id="document-rename" onSubmit={event=>{event.preventDefault();shell.renameDocument(state.renameRetry);}}>

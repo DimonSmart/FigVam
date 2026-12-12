@@ -71,6 +71,10 @@ function CollectionInspector({shell,preview}:{shell:EditorShellController;previe
 /** The application shell is mounted once. Feature views are declared directly;
  * the shell never reparents DOM elements. */
 const StableEditorShell = memo(EditorShell);
+const RenameFeedback = memo(function RenameFeedback({shell}:{shell:EditorShellController}){
+  const state=useSyncExternalStore(shell.document.subscribe,shell.document.getSnapshot);
+  return <p id="document-rename-status" role="status">{state.renameStatus}</p>;
+});
 export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellController;views:ApplicationViews;model:ApplicationShellModel;actions:ApplicationShellActions}){
   const state=useSyncExternalStore(model.subscribe,model.getSnapshot);
   const catalog=state.catalog;
@@ -226,6 +230,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
       </div>
     </main>
     <div className="feedback">
+      {state.view==='editor'&&<><views.documentExport.Feedback/><views.history.feedback.Component/><RenameFeedback shell={shell}/></>}
       <p id="status" role="status" aria-live="polite">{state.status}</p>
       <p id="error" role="alert">{state.error}</p>
       <Button id="retry" hidden={!state.error || !state.canRetry} onClick={actions.retry}>{"Повторить запрос"}</Button>
