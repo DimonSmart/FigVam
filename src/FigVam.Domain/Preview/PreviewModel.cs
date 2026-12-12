@@ -168,6 +168,10 @@ public sealed record PreviewDefinition(IReadOnlyList<PreviewScreen> Screens, IRe
     public IReadOnlyDictionary<PreviewControlAddress, RepeaterCollectionInfo> CollectionContexts { get; init; } = new Dictionary<PreviewControlAddress, RepeaterCollectionInfo>();
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, CollectionView?> AuthoredCollectionViews { get; init; } = new Dictionary<Guid, CollectionView?>();
+    // Re-evaluate only a changed collection within an atomic scenario. The regular
+    // projection is rebuilt once the complete interaction has been accepted.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Func<PreviewControlAddress, Guid, Guid?, CollectionView?, IReadOnlyDictionary<Guid, PrototypeValue>, Func<string, bool>, RepeaterCollectionInfo>? CollectionResolver { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<PreviewControlAddress, RepeaterGroupContext> GroupContexts { get; init; } = new Dictionary<PreviewControlAddress, RepeaterGroupContext>();
     [System.Text.Json.Serialization.JsonIgnore]
@@ -654,7 +658,23 @@ public sealed class PreviewSession
             (!definition.SurfaceMembers.ContainsKey(surface) ? definition.CollectionContexts.GetValueOrDefault(new(Guid.Empty, id)) : null);
         if (info is null || !info.Keyed || info.Diagnostic is not null)
             throw new BehaviorEvaluationException("INVALID_COLLECTION_ACTION", "Target must be a live keyed collection occurrence.");
-        return (address, info);
+        return (address, ResolveCollectionInfo(state, address, info));
+    }
+
+    private RepeaterCollectionInfo ResolveCollectionInfo(Snapshot state, PreviewControlAddress address, RepeaterCollectionInfo projected)
+    {
+        var before = current.CollectionViews.GetValueOrDefault(address) ?? definition.AuthoredCollectionViews.GetValueOrDefault(projected.SourceNodeId);
+        var view = state.CollectionViews.GetValueOrDefault(address) ?? definition.AuthoredCollectionViews.GetValueOrDefault(projected.SourceNodeId);
+        var sameView = ReferenceEquals(before, view);
+        var sameFilter = view?.Filter is null || ReferenceEquals(current.Variables, state.Variables);
+        var sameGroups = ReferenceEquals(current.CollapsedGroups.GetValueOrDefault(address), state.CollapsedGroups.GetValueOrDefault(address));
+        if (sameView && sameFilter && sameGroups && current.Selection.DatasetId == state.Selection.DatasetId) return projected;
+        if (definition.CollectionResolver is not { } resolve)
+            throw new BehaviorEvaluationException("INVALID_COLLECTION_STATE", "The changed collection cannot be evaluated in this context.");
+        var info = resolve(address, projected.SourceNodeId, state.Selection.DatasetId, view, state.Variables,
+            key => IsGroupExpanded(state, address, key));
+        if (info.Diagnostic is { } diagnostic) throw new BehaviorEvaluationException(diagnostic.Code, diagnostic.Message);
+        return info;
     }
 
     private RepeaterGroupContext? GroupContext(Guid surface, Guid node) =>
@@ -677,8 +697,11 @@ public sealed class PreviewSession
         var surface = owner ?? runtimeSurfaceId ?? Guid.Empty;
         var context = origin is Guid node ? GroupContext(surface, node) : null;
         if (context is null) throw new BehaviorEvaluationException("INVALID_GROUP_STATE", "Group context is unavailable.");
-        var group = context.Group;
         var address = new PreviewControlAddress(StateSurface(state, surface), context.RepeaterId);
+        var info = definition.CollectionContexts.GetValueOrDefault(address) ??
+            definition.CollectionContexts.GetValueOrDefault(new(Guid.Empty, context.RepeaterId));
+        var group = info is null ? context.Group : ResolveCollectionInfo(state, address, info).Groups.FirstOrDefault(g => g.Key == context.Group.Key)
+            ?? throw new BehaviorEvaluationException("INVALID_GROUP_STATE", "The group is no longer in the collection view.");
         var selected = state.CollectionSelections.GetValueOrDefault(address) ?? new HashSet<string>();
         var expanded = IsGroupExpanded(state, address, group.Key);
         return reference.Field switch

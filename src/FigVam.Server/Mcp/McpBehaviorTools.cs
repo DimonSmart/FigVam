@@ -71,7 +71,11 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
             limits = new { variables = PrototypeVariable.MaxVariables, bindings = DocumentBehaviorValidator.MaxBindings,
                 depth = BehaviorExpressions.MaxDepth, expressionNodes = BehaviorExpressions.MaxNodes, stringLength = PrototypeValue.MaxStringLength,
                 variableNameLength = PrototypeVariable.MaxNameLength, variableDescriptionLength = PrototypeVariable.MaxDescriptionLength, actions = PrototypeBehavior.MaxActions, actionDepth = PrototypeBehavior.MaxActionDepth },
-            propertyNames = new[] { "visible", "enabled", "text", "invalid", "value" },
+            propertyNames = new[] { "visible", "enabled", "text", "invalid", "value", "checked", "indeterminate" },
+            collectionOperations = Enum.GetNames<CollectionActionOperation>(),
+            collectionFields = Enum.GetNames<CollectionStateField>(),
+            collectionSelectionScopes = Enum.GetNames<CollectionSelectionScope>(),
+            groupFields = Enum.GetNames<GroupStateField>(),
             eventValue = "Change or Submit only; protected controls cannot be read."
         });
     }

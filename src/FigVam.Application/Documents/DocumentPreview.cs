@@ -171,6 +171,20 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
                 _ => null
             };
         }
+        var collectionSources = document.Nodes.Where(n => n.Repeater?.ItemKey is not null).ToDictionary(n => n.Id);
+        RepeaterCollectionInfo ResolveCollection(PreviewControlAddress address, Guid sourceId, Guid? datasetId,
+            CollectionView? view, IReadOnlyDictionary<Guid, PrototypeValue> variables, Func<string, bool> expanded)
+        {
+            var source = collectionSources[sourceId];
+            var config = source.Repeater! with { View = view, DatasetId = datasetId ?? source.Repeater!.DatasetId };
+            var parent = runtime.SurfaceItemContexts.GetValueOrDefault(address.SurfaceId)?.GetValueOrDefault(address.NodeId)
+                ?? runtime.ItemContexts.GetValueOrDefault(address.NodeId);
+            PrototypeValue Variable(Guid id) => variables[id];
+            var result = config.UseParentItem && parent is not null
+                ? NodeRepeaterEvaluator.Evaluate(document, source, config, profile, parent.Item, parent, variableValue: Variable)
+                : NodeRepeaterEvaluator.Evaluate(document, source, config, profile, Variable, parent: parent);
+            return RepeaterCollectionInfo.From(sourceId, config, result, expanded);
+        }
         return new PreviewDefinition(document.Screens.Select(Screen).ToArray(),
             document.Screens.SelectMany(s => s.Variants.Select(v => new PreviewVariant(v.Id, s.Id))).ToArray(),
             document.Datasets.Select(d => d.Id).ToArray(), runtime.Scenarios, selection)
@@ -185,7 +199,8 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             ControlReferenceScopes = runtime.ReferenceScopes,
             ItemContexts = runtime.ItemContexts,
             CollectionContexts = runtime.Collections,
-            AuthoredCollectionViews = document.Nodes.Where(n => n.Repeater?.ItemKey is not null).ToDictionary(n => n.Id, n => n.Repeater!.View),
+            AuthoredCollectionViews = collectionSources.ToDictionary(p => p.Key, p => p.Value.Repeater!.View),
+            CollectionResolver = ResolveCollection,
             GroupContexts = runtime.Groups,
             GroupSourceNodeIds = DocumentBehaviorValidator.GroupContextSources(document),
             GroupHeaderRepeaters = document.Nodes.Where(n => n.Repeater?.GroupHeaderTemplateNodeId is not null).Select(n => n.Id).ToHashSet(),
