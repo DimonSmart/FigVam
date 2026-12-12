@@ -118,19 +118,19 @@ public static class PreviewTreeProjection
         NodeStructure Effective(NodeStructure node, Guid? runtimeId = null)
         {
             if (runtimeOccurrence is not null) return node;
-            if (node.Properties.ContainsKey("textStyle") || node.Properties.ContainsKey("borderStyle") ||
-                node.Properties.ContainsKey("typography"))
-            {
-                try { node = node with { Properties = node.Properties.SetItems(styles.EffectiveNode(node, theme)) }; }
-                catch (DesignStyleException error)
-                { diagnostics.Add(new(error.Code, node.Id, error.Field, error.Message)); }
-            }
             foreach (var (property, binding) in node.DataBindings)
             {
                 var value = NodeDataBindingEvaluator.Evaluate(document, node, property,
                     datasetId is { } selected ? binding with { DatasetId = selected } : binding, profile);
                 if (value.Value is { } propertyValue) node = node with { Properties = node.Properties.SetItem(property, propertyValue) };
                 if (value.Diagnostic is { } error) diagnostics.Add(new(error.Code, node.Id, property, error.Message));
+            }
+            if (node.Properties.ContainsKey("textStyle") || node.Properties.ContainsKey("borderStyle") ||
+                node.Properties.ContainsKey("typography"))
+            {
+                try { node = node with { Properties = node.Properties.SetItems(styles.EffectiveNode(node, theme)) }; }
+                catch (DesignStyleException error)
+                { diagnostics.Add(new(error.Code, node.Id, error.Field, error.Message)); }
             }
             if (applyBehavior is not null && node.PrototypeBindings.Count > 0)
             {
