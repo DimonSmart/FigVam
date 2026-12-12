@@ -9887,6 +9887,7 @@ export interface paths {
                     limit?: number | string;
                     offset?: number | string;
                     revision?: number | string;
+                    rootNodeId?: string;
                     search?: string;
                 };
                 header?: never;
@@ -13487,6 +13488,8 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    authoringRootId?: string;
+                    authoringVariantId?: string;
                     controlPartStates?: string;
                     datasetId?: string;
                     limit?: number | string;
@@ -15027,6 +15030,9 @@ export interface components {
             property?: null | string;
             /** Format: uuid */
             targetId?: null | string;
+            value?: null | components["schemas"]["ComponentValue"];
+            /** Format: uuid */
+            variantId?: null | string;
             /** Format: double */
             width?: null | number | string;
         };

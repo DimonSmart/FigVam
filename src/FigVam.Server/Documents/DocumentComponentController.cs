@@ -12,10 +12,10 @@ namespace FigVam.Server.Documents;
 public sealed class DocumentComponentController(IDocumentComponentQueries queries) : ControllerBase
 {
     [HttpGet, EndpointSummary("Search component definitions at a document revision"), ProducesResponseType<ComponentListResponse>(200)]
-    public async Task<IActionResult> List(Guid documentId, [FromQuery] long? revision, [FromQuery] string? search, [FromQuery] int offset = 0, [FromQuery] int limit = 50, CancellationToken ct = default)
+    public async Task<IActionResult> List(Guid documentId, [FromQuery] long? revision, [FromQuery] string? search, [FromQuery] int offset = 0, [FromQuery] int limit = 50, CancellationToken ct = default, [FromQuery] Guid? rootNodeId = null)
     {
-        if (!ValidQuery("revision", "search", "offset", "limit")) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
-        var result = await queries.ListAsync(documentId, revision, search, offset, limit, User.GetDocumentActor(), ct);
+        if (!ValidQuery("revision", "search", "offset", "limit", "rootNodeId")) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+        var result = await queries.ListAsync(documentId, revision, search, offset, limit, User.GetDocumentActor(), ct, rootNodeId);
         return Result(result.Code, result.Response);
     }
     [HttpGet("catalog"), EndpointSummary("Search lightweight component catalog entries at a document revision"), ProducesResponseType<ComponentCatalogResponse>(200)]

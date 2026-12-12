@@ -88,6 +88,8 @@ public sealed record ScreenLayoutQuery(Guid ScreenId, long? Revision = null, int
     public PreviewSession? PreviewSession { get; init; }
     public Guid? PreviewSurfaceId { get; init; }
     public Guid? NodeId { get; init; }
+    public Guid? AuthoringRootId { get; init; }
+    public Guid? AuthoringVariantId { get; init; }
     public bool IncludeRenderNodes { get; init; } = true;
 }
 public sealed record ScreenLayoutOverride(Guid NodeId, IReadOnlyDictionary<string, NodePropertyValue> Properties);
@@ -118,6 +120,9 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             return new("FORBIDDEN");
         if (documentId == Guid.Empty || query.ScreenId == Guid.Empty) return new("INVALID_ID");
         if (query.Revision < 0) return new("INVALID_REVISION");
+        if (query.AuthoringRootId == Guid.Empty || query.AuthoringVariantId == Guid.Empty ||
+            query.AuthoringVariantId is not null && query.AuthoringRootId is null ||
+            query.AuthoringRootId is not null && (query.Viewport is not null || query.VariantId is not null || query.PreviewSession is not null)) return new("INVALID_QUERY");
         if (query.PreviewSurfaceId == Guid.Empty || query.PreviewSurfaceId is not null && query.PreviewSession is null)
             return new("INVALID_QUERY");
         if (query.Offset < 0 || query.Limit is < 1 or > 100 || query.NodeId == Guid.Empty || !Enum.IsDefined(query.Theme) ||
@@ -211,6 +216,21 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             if (query.DatasetId is { } dataset && !document.Datasets.Any(item => item.Id == dataset)) return new("DATASET_NOT_FOUND");
             if (PortableUiProfileResolver.Resolve(document.Profile, profile, out var selected) is { } invalid)
                 return new(invalid.Code);
+            if (query.AuthoringRootId is Guid rootId)
+            {
+                var definition = document.ComponentDefinitions.FirstOrDefault(d => d.RootNodeId == rootId);
+                if (definition is null || query.AuthoringVariantId is Guid variantId && !definition.Variants.Any(v => v.Id == variantId))
+                    return new("INVALID_QUERY");
+                var byId = document.Nodes.ToDictionary(n => n.Id);
+                var pending = new Stack<Guid>(screen.ChildIds);
+                var visited = new HashSet<Guid>();
+                while (pending.TryPop(out var id))
+                    if (visited.Add(id) && byId.TryGetValue(id, out var item))
+                        foreach (var child in item.ChildIds) pending.Push(child);
+                if (!visited.Contains(rootId)) return new("INVALID_QUERY");
+                foreach (var (id, fields) in ComponentContractEditing.EffectiveProperties(definition, query.AuthoringVariantId))
+                    overrides[id] = fields;
+            }
             document = ScreenLayoutPreview.Project(document, screen, variant, query.DatasetId, selected!, overrides, diagnostics, query.Theme);
         }
         IReadOnlyDictionary<Guid, NodeStructure>? renderNodes = null;

@@ -18,10 +18,20 @@ public sealed class ComponentContractEdit
     public Guid[]? NodeIds { get; init; }
     public double? Width { get; init; }
     public double? Height { get; init; }
+    public Guid? VariantId { get; init; }
+    public ComponentValue? Value { get; init; }
 }
 
 public static class ComponentContractEditing
 {
+    // Authoring layout materializes effective values in a transient projection, never the saved source.
+    public static IReadOnlyDictionary<Guid, Dictionary<string, NodePropertyValue>> EffectiveProperties(ComponentDefinition definition, Guid? variantId)
+    {
+        var effective = ComponentOperations.ResolveParameterSources(definition, variantId, new Dictionary<Guid, ComponentValue>());
+        return definition.Bindings.GroupBy(b => b.NodeId).ToDictionary(g => g.Key,
+            g => g.ToDictionary(b => b.Property, b => ComponentPropertyBindings.Convert(effective[b.ParameterId].Value)!, StringComparer.Ordinal));
+    }
+
     public static (DocumentStructure? Document, StructureError? Error) Apply(DocumentStructure document, INodeProfile profile, ComponentContractEdit edit)
     {
         (DocumentStructure?, StructureError?) Reject(string message, string code = "INVALID_COMPONENT")
@@ -39,6 +49,15 @@ public static class ComponentContractEditing
         {
             case "metadata" when edit.Name is not null && edit.Description is not null:
                 updated = definition with { Name = edit.Name, Description = edit.Description };
+                break;
+            case "set-value" when parameter is not null && edit.Value is not null:
+                if (edit.VariantId is null)
+                    updated = definition with { Parameters = definition.Parameters.Select(p => p.Id == parameter.Id ? p with { DefaultValue = edit.Value } : p).ToArray() };
+                else
+                {
+                    if (!definition.Variants.Any(v => v.Id == edit.VariantId)) return Reject("Variant does not exist.");
+                    updated = definition with { Variants = definition.Variants.Select(v => v.Id == edit.VariantId ? v with { ParameterChanges = new Dictionary<Guid, ComponentValue>(v.ParameterChanges) { [parameter.Id] = edit.Value } } : v).ToArray() };
+                }
                 break;
             case "rename-parameter" when parameter is not null && edit.Name is not null:
                 updated = definition with { Parameters = definition.Parameters.Select(p => p.Id == parameter.Id ? p with { Name = edit.Name } : p).ToArray() };
