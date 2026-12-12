@@ -70,7 +70,7 @@ test('ignores delayed responses after screen change and logout', async ({ page, 
   await page.locator('#screens button.screen-select').nth(1).click();
   await expect(page.locator('#diagnostics-status')).toHaveText('Диагностик для выбранного экрана нет.');
   release(); await expect(page.locator('#diagnostics-list')).not.toContainText('STALE');
-  await page.locator('#editor-signout').click();
+  await show(page, 'account'); await page.locator('#editor-signout').click();
   await expect(page.locator('#diagnostics-list')).toBeEmpty();
 });
 
@@ -96,7 +96,7 @@ test('discards an outstanding response after logout', async ({ page, request }) 
     await response(route, [{ code: 'AFTER-LOGOUT', path: '/', message: 'stale' }]).catch(() => {});
   });
   await open(page, id); await page.locator('#screens button.screen-select').first().click(); await held;
-  await page.locator('#editor-signout').click(); release();
+  await show(page, 'account'); await page.locator('#editor-signout').click(); release();
   await expect(page.locator('#diagnostics-list')).toBeEmpty();
   await expect(page.locator('#diagnostics-status')).toHaveText('Выберите экран.');
 });

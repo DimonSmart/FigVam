@@ -31,19 +31,19 @@ async function select(page) {
 }
 test('version errors remain independent of resize errors', async ({ page, request }) => {
   const { id } = await setup(request); await open(page, id); await select(page);
-  await show(page, 'document'); await page.getByLabel('Имя версии (необязательно)').fill('Исходная');
-  await show(page, 'document'); await page.getByRole('button', { name: 'Создать версию' }).click();
-  const restore = page.getByRole('button', { name: /Восстановить версию Исходная/ });
+  await show(page, 'version'); await page.getByLabel('Имя версии (необязательно)').fill('Исходная');
+  await show(page, 'version'); await page.getByRole('button', { name: 'Создать версию', exact:true }).click();
+  const restore = page.getByRole('button', { name: 'Действия с версией Исходная' });
   await expect(restore).toBeVisible();
-  await page.locator('.document-menu > summary').click();
+  await page.locator('#close-version-history').click();
   await width(page).fill('-1');
   await page.locator('#resize-width').press('Enter');
   await expect(page.locator('#screen-size-error')).toContainText('неотрицательные');
   await page.route('**/commands/save', route => route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } }), { times: 1 });
-  await show(page, 'document'); await page.getByRole('button', { name: 'Создать версию' }).click();
+  await show(page, 'version'); await page.getByRole('button', { name: 'Создать версию', exact:true }).click();
   await expect(page.locator('#version-error')).toContainText('Нет доступа');
   await page.route('**/commands/restore', route => route.fulfill({ status: 409, json: { code: 'REVISION_CONFLICT' } }), { times: 1 });
-  page.once('dialog', dialog => dialog.accept()); await restore.click();
+  await restore.click(); page.once('dialog', dialog => dialog.accept()); await page.getByRole('menuitem',{name:/Восстановить версию Исходная/}).click();
   await expect(page.locator('#restore-error')).toContainText('конфликтует');
   await expect(page.locator('#screen-size-error')).toContainText('неотрицательные');
 });
@@ -153,7 +153,7 @@ test('ignores a delayed resize response after logout', async ({ page, request })
   await page.route('**/commands/resize-screen', async route => { const response = await route.fetch(); entered(); await gate; await route.fulfill({ response }).catch(() => {}); });
   await width(page).fill('710');
   await page.locator('#resize-width').press('Enter'); await held;
-  await page.locator('#editor-signout').click();
+  await show(page, 'account'); await page.locator('#editor-signout').click();
   release(); await page.unroute('**/commands/resize-screen');
   await expect(page.locator('#editor-view')).toBeHidden();
   await expect(page.locator('#authentication')).toBeVisible();

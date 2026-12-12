@@ -103,8 +103,8 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   function menuClick(id:MenuId){return (event:React.MouseEvent)=>{event.preventDefault();shell.menu.toggle(id);};}
   const preview=useSyncExternalStore(shell.previewChrome.subscribe,shell.previewChrome.getSnapshot);
   const documentPanel=useSyncExternalStore(shell.documentPanel.subscribe,shell.documentPanel.getSnapshot);
-  function openDocumentPanel(panel:'rename'|'history'){shell.menu.publish(null);shell.documentPanel.publish(panel);}
-  function closeDocumentPanel(){if(documentPanel==='rename'&&!state.renameBusy&&!state.renameRetry)shell.document.patch({renameName:state.title,renameError:''});shell.documentPanel.publish(null);}
+  function openDocumentPanel(panel:'rename'|'history'){if(documentPanel==='rename'&&panel!=='rename'&&!state.renameBusy&&!state.renameRetry)shell.document.patch({renameName:state.title,renameError:''});shell.menu.publish(null);shell.documentPanel.publish(panel);}
+  function closeDocumentPanel(){if(documentPanel==='rename'&&!state.renameBusy&&!state.renameRetry)shell.document.patch({renameName:state.title,renameError:''});shell.documentPanel.publish(null);requestAnimationFrame(()=>document.getElementById(documentPanel==='history'?'open-version-history':'file-menu-trigger')?.focus());}
   useEffect(()=>{const id=documentPanel==='rename'?'rename-document-name':documentPanel==='history'?'close-version-history':null;if(!id)return;const frame=requestAnimationFrame(()=>document.getElementById(id)?.focus());return()=>cancelAnimationFrame(frame);},[documentPanel]);
   useEffect(()=>{if(documentPanel==='rename'&&!canEditDocument(state.role))shell.documentPanel.publish(null);},[documentPanel,state.role,shell]);
   const canEdit=canEditDocument(state.role);
@@ -184,7 +184,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
     <div id="editor-design" className="app-shell" hidden={preview.active}>
       <header className="document-panel app-toolbar" aria-label="Панель документа">
         <span className="editor-brand">{"FigVam"}</span>
-        <a href="/" data-navigation="">{"← Документы"}</a>
+        <a href="/" data-navigation="" title="Вернуться к списку документов">{"← Документы"}</a>
         <h1 id="document-title">{state.title}</h1>
         <span id="revision">{state.revisionLabel}</span>
         <div className="app-header-actions">

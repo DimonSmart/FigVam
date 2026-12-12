@@ -1143,3 +1143,9 @@ label.ui-checkbox-row:has(input:disabled) { cursor: default; }
 @media(max-width:640px) { .app-toolbar .mcp-menu > summary { font-size:0; padding-inline:4px; } .app-toolbar .mcp-menu > summary::before { content:'MCP'; font-size:11px; } .app-toolbar .mcp-menu > summary::after { display:none; } .app-toolbar .settings-menu > summary, .app-toolbar .account-menu > summary { padding:3px; } .app-toolbar .file-command-trigger { padding-inline:4px; font-size:11px; } }
 
 .version-history-panel #versions-list .version-day { border:0; padding: 12px 0 4px; font-size:11px; font-weight:600; color:var(--ui-muted); }
+
+.app-shell .file-command-trigger { border-color:transparent; }
+.app-shell .file-command-trigger[data-popup-open] { background:var(--ui-selected); }
+.app-toolbar .settings-menu .menu-body .application-theme-select { display:grid; }
+.app-toolbar .settings-menu .menu-body select { width:100%; }
+@media(max-width:480px) { .app-toolbar #document-title { min-width:0; max-width:18vw; flex:1 1 0; } .app-header-actions { flex:0 0 auto; } .app-toolbar .icon-action { width:23px; } .app-toolbar .editor-menu > summary { min-height:28px; } .app-toolbar .settings-menu > summary, .app-toolbar .account-menu > summary { padding-inline:1px; } }

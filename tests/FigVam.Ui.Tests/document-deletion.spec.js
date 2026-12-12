@@ -33,7 +33,7 @@ test('close does not delete; catalog confirmation cancels or deletes exactly onc
 });
 test('catalog deletion reports conflict and access refusal',async({page})=>{
   await createAndClose(page);
-  for(const [status,code,message] of [[409,'REVISION_CONFLICT','Документ изменился'],[403,'FORBIDDEN','Нет прав']]){
+  for(const [status,code,message] of [[409,'REVISION_CONFLICT','Документ изменился'],[403,'FORBIDDEN','Нет доступа']]){
     await page.route('**/commands/delete-document',route=>route.fulfill({status,json:{code}}),{times:1});
     await remove(page);
     await expect(page.locator('#error')).toContainText(message);

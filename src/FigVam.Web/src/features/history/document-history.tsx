@@ -20,8 +20,9 @@ interface HistoryOperation extends Operation {action:Action;commandId:string;sen
 interface Workspace { isEditorVisible(): boolean; documentId:string|null;documentRole:string|null;navigationEpoch:number;token:string|null;revision:number|null}
 interface Options {models:ReturnType<typeof createDocumentHistoryModels>;request:ApiClient;pageSize:number;refreshPages(revision?: number):Promise<boolean>;workspace:Workspace}
 interface Version {id:string;name:string|null;authorId:string;timestamp:string;revision:number}
-interface ListState {versions:Version[];status:string;error:string;next:number|null;loading:boolean;loaded:boolean}
-const initial=():ListState=>({versions:[],status:'',error:'',next:null,loading:false,loaded:false});
+function versionAuthor(id:string,names:ReadonlyMap<string,string>){return names.get(id)??(id.startsWith('google:')?'Пользователь Google · '+id.slice(-6):id);}
+interface ListState {versions:Version[];authors:ReadonlyMap<string,string>;status:string;error:string;next:number|null;loading:boolean;loaded:boolean}
+const initial=():ListState=>({versions:[],authors:new Map(),status:'',error:'',next:null,loading:false,loaded:false});
 const retryable=(op:Operation|undefined)=>op?.state==='uncertain'||op?.state==='sync';
 const blocked=(op:Operation|undefined)=>op?.state==='pending'||retryable(op);
 function updateOperation(op:Operation,result:CommandState){
@@ -47,7 +48,7 @@ function VersionList({state,operation,canEdit,restore,refresh,next,retry}:{state
       const date=new Date(v.timestamp),name=v.name?.trim()||'Без имени';
       const day=Number.isNaN(date.valueOf())?v.timestamp:date.toLocaleDateString();
       const previous=index>0?new Date(state.versions[index-1]!.timestamp).toLocaleDateString():null;
-      return <Fragment key={v.id}>{day!==previous&&<li className="version-day">{day}</li>}<li><div className="version-entry"><strong>{name}</strong><span>{(Number.isNaN(date.valueOf())?v.timestamp:date.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}))+' · Ревизия '+v.revision}</span><span className="version-author" title={v.authorId}>Автор: {v.authorId.startsWith('google:')?'Пользователь Google':v.authorId}</span></div>
+      return <Fragment key={v.id}>{day!==previous&&<li className="version-day">{day}</li>}<li><div className="version-entry"><strong>{name}</strong><span>{(Number.isNaN(date.valueOf())?v.timestamp:date.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}))+' · Ревизия '+v.revision}</span><span className="version-author" title={v.authorId}>Автор: {versionAuthor(v.authorId,state.authors)}</span></div>
         {canEdit&&<Menu.Root modal={false}><Menu.Trigger className="version-row-menu" aria-label={'Действия с версией '+name}><Ellipsis size={18}/></Menu.Trigger><Menu.Portal><Menu.Positioner className="file-command-positioner" align="end" sideOffset={4}><Menu.Popup className="file-command-menu"><Menu.Item disabled={blocked(operation)} aria-label={'Восстановить версию '+(v.name?.trim()||'без имени')+', ревизия '+v.revision} onClick={()=>restore(v)}>Восстановить</Menu.Item></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>}</li></Fragment>;
     })}</ul>
     <Button id="versions-next" hidden={state.next===null} disabled={state.loading} onClick={next}>Загрузить ещё</Button>
@@ -170,8 +171,16 @@ export function createDocumentHistory({models,request,pageSize,refreshPages,work
       const versions=array(result.versions,decodeVersion),next=result.nextBeforeRevision==null?null:number(result.nextBeforeRevision);
       const combined=cursor===null?versions:[...state.versions,...versions.filter(v=>!state.versions.some(existing=>existing.id===v.id))];
       renderList({versions:combined,next,loaded:true,loading:false,status:combined.length?'Загружено версий: '+combined.length:'Сохранённых версий нет.'});
+      if(combined.some(v=>v.authorId.startsWith('google:')&&!state.authors.has(v.authorId)))void resolveAuthors(operation.signal,valid);
       return true;
     }catch(error){if(valid()&&!aborted(error))renderList({...(cursor===null?{versions:[],next:null,loaded:false}:{}),status:'',loading:false,error:error instanceof TypeError?'Не удалось загрузить историю. Проверьте соединение и обновите историю.':errorMessage(error)});return false;}
+  }
+  async function resolveAuthors(signal:AbortSignal,valid:()=>boolean){
+    try{
+      const directory=requiredRecord(await request('/api/users/lookup',{},signal,valid));
+      const users=array(directory.users,entry=>{const user=requiredRecord(entry);return {id:text(user.id),name:typeof user.name==='string'?user.name.trim():''};});
+      if(valid())renderList({authors:new Map(users.filter(user=>user.name).map(user=>[user.id,user.name]))});
+    }catch{ /* History is available even when the optional user directory is unavailable. */ }
   }
   function beginRestore(version:Version){
     const id=workspace.documentId;if(!id||!canEdit()||blocked(restoreOperations.get(id)))return;

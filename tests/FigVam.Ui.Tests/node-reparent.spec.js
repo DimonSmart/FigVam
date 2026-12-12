@@ -1,3 +1,4 @@
+const { show } = require('./ui-panels');
 const { test, expect, bearer } = require('./fixtures');
 const { randomUUID } = require('node:crypto');
 const { dragLayer, startLayerDrag, hoverLayer } = require('./layer-drag-helper');
@@ -266,7 +267,7 @@ for (const exit of ['selection', 'screen', 'document', 'logout']) {
     }
     if (exit === 'document') await page.getByRole('link', { name: '← Документы' }).click();
     if (exit === 'logout') {
-      await page.locator('#editor-signout').click();
+      await show(page, 'account'); await page.locator('#editor-signout').click();
       // Verify session cancellation independently of the route handler releasing the response.
       await completion;
       await expect(page.locator('#authentication')).toBeVisible();
