@@ -59,7 +59,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         if (opened.State is not { } snapshot)
             return McpReadTools.Result(opened.Code, null);
         var pinned = snapshot.Preview.Revision;
-        if (snapshot.Preview.Session.Reset().Selection.ScreenId != screenId ||
+        if (snapshot.Preview.Session.InitialSelection().ScreenId != screenId ||
             revision is long requestedRevision && requestedRevision != pinned)
             return McpReadTools.Result("PREVIEW_SESSION_CONTEXT_CONFLICT", null);
         var read = await reader.ReadAsync(grant.DocumentId, pinned, ct);
@@ -230,6 +230,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         var response = new { status = failed ? "Rejected" : "Completed", simulationStatus, render, revision = pinned,
             sessionId = snapshot.SessionId, sessionVersion = snapshot.Version, splitRatios = session.SplitRatios,
             initialScreenId = screenId, activeScreenId = session.Selection.ScreenId, theme = session.Selection.Theme,
+            historyDepth = session.HistoryDepth(), canGoBack = session.CanGoBack, overlayCount = session.OverlayInstances.Count,
             session.Selection.VariantId, session.Selection.DatasetId, session.Overlays, session.OverlayInstances, session.InteractiveScreenIds, snapshot.Preview.OverlaySurfaces, steps, diagnostics,
             collections, collectionsTotal = collectionIds.Count, collection, scrollStates, variables = session.VariableValues, surfaceValues = session.SurfaceValues.ToDictionary(p => p.Key, p => p.Value.Where(v => !Password(v.Key)).ToDictionary()), effectiveProperties, partStates = partStates.Values.ToArray(), functionalParts, functionalPartsTotal, functionalPartOffset, functionalPartLimit,
             demoValues = session.Values.Where(pair => !Password(pair.Key)).Concat(disclosureValues)
@@ -240,6 +241,64 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 Content = [ImageContentBlock.FromBytes(png, "image/png"), .. result.Content] };
         return new CallToolResult { StructuredContent = result.StructuredContent, Content = result.Content,
             IsError = image is { Png: null } || result.IsError == true };
+    }
+
+    [McpServerTool(Name = "manage_preview_session", ReadOnly = true),
+     Description("Inspect or manage an existing isolated Preview session. Inspect reads compact session metadata. Back restores the preceding engine history snapshot (not necessarily a different screen); empty history is a no-op on state. Restart restores the initial flow and clears history and transient states; Reset is its legacy alias. SetTheme changes presentation only, retaining the viewport, values and history. Mutations require sessionVersion and a fresh operationId; retry the last operation with the original arguments. Use simulate_preview for authored navigation and detailed interaction state. No document changes.")]
+    public async Task<CallToolResult> ManagePreviewSession(Guid sessionId, string operation = "Inspect",
+        long? sessionVersion = null, Guid? operationId = null, string? theme = null, CancellationToken ct = default)
+    {
+        if (sessionId == Guid.Empty || operation is not ("Inspect" or "Back" or "Restart" or "Reset" or "SetTheme") ||
+            (operation == "SetTheme" ? theme is not ("Light" or "Dark") : theme is not null) ||
+            sessionVersion is < 0 || operationId == Guid.Empty ||
+            (operation == "Inspect" ? operationId is not null : sessionVersion is null || operationId is null))
+            return McpReadTools.Result("INVALID_PREVIEW_REQUEST", null,
+                "Use Inspect, Back, Restart, Reset or SetTheme. Mutations require sessionVersion and operationId; SetTheme requires Light or Dark.");
+
+        var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, grant.CaptureRevoked);
+        var owner = new PreviewSessionOwner(new DocumentActor(grant.UserId), grant.PreviewScope);
+        if (grant.CaptureRevoked.IsCancellationRequested)
+            return McpReadTools.Result("ACCESS_DENIED", null);
+        var opened = await sessions.GetAsync(grant.DocumentId, sessionId, owner, linked.Token);
+        if (opened.State is not { } snapshot)
+            return McpReadTools.Result(opened.Code, null);
+
+        if (operation == "Inspect")
+        {
+            if (sessionVersion is long expected && expected != snapshot.Version)
+                return McpReadTools.Result("PREVIEW_VERSION_CONFLICT", null, $"The current Preview session version is {snapshot.Version}.");
+        }
+        else
+        {
+            var command = operation switch
+            {
+                "Back" => PreviewSessionOperation.Back,
+                "Reset" => PreviewSessionOperation.Reset,
+                "Restart" => PreviewSessionOperation.Restart,
+                _ => PreviewSessionOperation.Presentation
+            };
+            var presentation = command == PreviewSessionOperation.Presentation
+                ? new PreviewPresentation(Enum.Parse<TokenTheme>(theme!), snapshot.Preview.Session.Selection.Viewport) : null;
+            var executed = await sessions.ExecuteAsync(grant.DocumentId, sessionId, owner,
+                new(operationId!.Value, sessionVersion!.Value, command, Presentation: presentation), linked.Token);
+            if (executed.Code != "OK" || executed.State is not { } next)
+                return McpReadTools.Result(executed.Code, null, executed.State is { } current
+                    ? $"The current Preview session version is {current.Version}." : null);
+            snapshot = next;
+        }
+        if (grant.CaptureRevoked.IsCancellationRequested ||
+            !await McpServiceRegistration.CanEditAsync(accessor.HttpContext!.RequestServices, grant.DocumentId, grant.UserId, linked.Token))
+            return McpReadTools.Result("ACCESS_DENIED", null);
+        var session = snapshot.Preview.Session;
+        return McpReadTools.Result("OK", new
+        {
+            status = "Completed", sessionId, sessionVersion = snapshot.Version, revision = snapshot.Preview.Revision,
+            initialScreenId = session.InitialSelection().ScreenId, activeScreenId = session.Selection.ScreenId,
+            theme = session.Selection.Theme, historyDepth = session.HistoryDepth(), canGoBack = session.CanGoBack,
+            overlayCount = session.OverlayInstances.Count,
+            availableOperations = new[] { "Inspect", "Back", "Restart", "Reset", "SetTheme" }
+        });
     }
 
     [McpServerTool(Name = "discover_preview_collections", ReadOnly = true),

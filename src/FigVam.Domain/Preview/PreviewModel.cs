@@ -1129,6 +1129,7 @@ public sealed class PreviewSession
         return owner == Guid.Empty ? null : owner;
     }
     public bool CanGoBack => history.Count > 0;
+    public int HistoryDepth() => history.Count;
     public IReadOnlyDictionary<Guid, FigVam.Domain.Layout.PreviewScrollOffset> ScrollOffsetsForSurface(Guid? surfaceId = null) =>
         current.ScrollOffsets.Where(p => p.Key.SurfaceId == (surfaceId ?? runtimeSurfaceId ?? Guid.Empty)).ToDictionary(p => p.Key.NodeId, p => p.Value);
     public PreviewSession WithScrollOffset(Guid id, double x, double y, Guid? layoutSurfaceId = null)

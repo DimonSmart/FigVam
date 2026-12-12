@@ -86,6 +86,31 @@ public sealed class McpPrototypeBehaviorTests
         Assert.Equal(1d, result.GetProperty("variables").GetProperty(variableId.ToString()).GetProperty("number").GetDouble());
         Assert.Equal("1", result.GetProperty("effectiveProperties")[0].GetProperty("properties").GetProperty("text").GetProperty("value").GetString());
         Assert.Equal(revision, await Revision());
+        var sessionId = result.GetProperty("sessionId").GetGuid();
+        var version = result.GetProperty("sessionVersion").GetInt64();
+        var inspect = await Call("manage_preview_session", new { sessionId });
+        Assert.Equal(version, inspect.GetProperty("sessionVersion").GetInt64());
+        Assert.True(inspect.GetProperty("canGoBack").GetBoolean());
+        var darkArgs = new { sessionId, sessionVersion = version, operationId = Guid.NewGuid(), operation = "SetTheme", theme = "Dark" };
+        var dark = await Call("manage_preview_session", darkArgs);
+        Assert.Equal("Dark", dark.GetProperty("theme").GetString());
+        Assert.Equal(version + 1, dark.GetProperty("sessionVersion").GetInt64());
+        Assert.Equal(dark.GetRawText(), (await Call("manage_preview_session", darkArgs)).GetRawText());
+        var state = await Call("simulate_preview", new { screenId, sessionId, events = Array.Empty<object>() });
+        Assert.Equal("Dark", state.GetProperty("theme").GetString());
+        Assert.Equal(1d, state.GetProperty("variables").GetProperty(variableId.ToString()).GetProperty("number").GetDouble());
+        var stale = await Call("manage_preview_session", new { sessionId, sessionVersion = version, operationId = Guid.NewGuid(), operation = "Back" }, true);
+        Assert.Equal("PREVIEW_VERSION_CONFLICT", stale.GetProperty("code").GetString());
+        var light = await Call("manage_preview_session", new { sessionId, sessionVersion = version + 1, operationId = Guid.NewGuid(), operation = "SetTheme", theme = "Light" });
+        Assert.Equal("Light", light.GetProperty("theme").GetString());
+        var restarted = await Call("manage_preview_session", new { sessionId, sessionVersion = version + 2, operationId = Guid.NewGuid(), operation = "Restart" });
+        Assert.Equal(screenId, restarted.GetProperty("activeScreenId").GetGuid());
+        Assert.False(restarted.GetProperty("canGoBack").GetBoolean());
+        var back = await Call("manage_preview_session", new { sessionId, sessionVersion = version + 3, operationId = Guid.NewGuid(), operation = "Back" });
+        Assert.False(back.GetProperty("canGoBack").GetBoolean());
+        var resetState = await Call("simulate_preview", new { screenId, sessionId, events = Array.Empty<object>() });
+        Assert.Equal(0d, resetState.GetProperty("variables").GetProperty(variableId.ToString()).GetProperty("number").GetDouble());
+        Assert.Equal(revision, await Revision());
         var rejected = await Call("execute_batch", new { expectedRevision = revision, operations = new[]
         {
             Op("rename", "update_variable", new { variable = Variable("renamed") }),

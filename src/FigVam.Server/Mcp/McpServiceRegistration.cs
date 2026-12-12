@@ -67,6 +67,15 @@ public static class McpServiceRegistration
                     }
                     tool.InputSchema = JsonSerializer.SerializeToElement(schema);
                 }
+                foreach (var tool in result.Tools.Where(t => t.Name == "manage_preview_session"))
+                {
+                    var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
+                    schema["properties"]!["operation"] = System.Text.Json.Nodes.JsonNode.Parse(
+                        """{"type":"string","enum":["Inspect","Back","Restart","Reset","SetTheme"],"default":"Inspect"}""");
+                    schema["properties"]!["theme"] = System.Text.Json.Nodes.JsonNode.Parse(
+                        """{"anyOf":[{"type":"string","enum":["Light","Dark"]},{"type":"null"}],"description":"Required only for SetTheme."}""");
+                    tool.InputSchema = JsonSerializer.SerializeToElement(schema);
+                }
                 foreach (var tool in result.Tools)
                     if (McpBatchTools.StandaloneSchema(tool.Name) is { } commandSchema)
                         tool.InputSchema = JsonSerializer.SerializeToElement(commandSchema);
