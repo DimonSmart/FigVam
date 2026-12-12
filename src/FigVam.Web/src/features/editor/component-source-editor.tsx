@@ -88,6 +88,43 @@ function ValueEditor({parameter,value,save,clear,resources,source,bindings,allow
     <details><summary>Привязки ({bindings.length})</summary>{bindings.length?<ul>{bindings.map((binding,i)=><li key={i}>{binding}</li>)}</ul>:<small>Нет привязок</small>}</details>
     </div>;
 }
+type ContractEdit=Omit<S['ComponentContractEdit'],'definitionId'>;
+function NameEditor({label,value,save}:{label:string;value:string;save(name:string):void}){
+  const [name,setName]=useState(value);
+  useEffect(()=>setName(value),[value]);
+  return <div className="node-property"><label>{label}<input value={name} onChange={e=>setName(e.target.value)} maxLength={256}/></label>
+    <Button type="button" disabled={!name.trim()||name.trim()===value} onClick={()=>save(name.trim())}>Сохранить имя</Button></div>;
+}
+function DefinitionMetadataEditor({definition,save}:{definition:Definition;save(edit:ContractEdit):void}){
+  const [name,setName]=useState(definition.name),[description,setDescription]=useState(definition.description);
+  useEffect(()=>{setName(definition.name);setDescription(definition.description)},[definition.name,definition.description]);
+  return <fieldset><legend>Метаданные</legend>
+    <label>Название и группа (через /) <input value={name} onChange={e=>setName(e.target.value)} maxLength={256}/></label>
+    <label>Описание <textarea value={description} onChange={e=>setDescription(e.target.value)} maxLength={4096}/></label>
+    <Button type="button" disabled={!name.trim()||name.trim()===definition.name&&description===definition.description} onClick={()=>save({action:'metadata',name:name.trim(),description})}>Сохранить метаданные</Button>
+  </fieldset>;
+}
+function VariantContractEditor({variant,variants,save}:{variant:Definition['variants'][number];variants:Definition['variants'];save(edit:ContractEdit):void}){
+  const [name,setName]=useState(variant.name),[base,setBase]=useState(variant.baseVariantId??'');
+  useEffect(()=>{setName(variant.name);setBase(variant.baseVariantId??'')},[variant.id,variant.name,variant.baseVariantId]);
+  const descendants=new Set([variant.id]);
+  let added=true;
+  while(added){added=false;for(const v of variants)if(v.baseVariantId&&descendants.has(v.baseVariantId)&&!descendants.has(v.id)){descendants.add(v.id);added=true;}}
+  return <fieldset><legend>Настройки варианта</legend>
+    <label>Имя варианта <input value={name} onChange={e=>setName(e.target.value)} maxLength={256}/></label>
+    <label>Базовый вариант <select value={base} onChange={e=>setBase(e.target.value)}><option value="">Base</option>{variants.filter(v=>!descendants.has(v.id)).map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
+    <Button type="button" disabled={!name.trim()||name.trim()===variant.name&&base===(variant.baseVariantId??'')} onClick={()=>save({action:'edit-variant',targetId:variant.id,name:name.trim(),baseVariantId:base||null})}>Сохранить вариант</Button>
+    <Button type="button" disabled={!Object.keys(variant.parameterChanges).length} onClick={()=>save({action:'reset-variant',targetId:variant.id})}>Сбросить все переопределения</Button>
+    <Button type="button" onClick={()=>save({action:'delete-variant',targetId:variant.id})}>Удалить вариант</Button>
+  </fieldset>;
+}
+function EnumValuesEditor({parameter,save}:{parameter:Parameter;save(edit:ContractEdit):void}){
+  const [values,setValues]=useState((parameter.enumValues??[]).join('\n'));
+  useEffect(()=>setValues((parameter.enumValues??[]).join('\n')),[parameter.enumValues]);
+  const next=values.split('\n').map(s=>s.trim()).filter(Boolean);
+  return <div className="node-property"><label>Допустимые значения (по одному на строку)<textarea value={values} onChange={e=>setValues(e.target.value)}/></label>
+    <Button type="button" disabled={!next.length||new Set(next).size!==next.length||JSON.stringify(next)===JSON.stringify(parameter.enumValues)} onClick={()=>save({action:'set-enum-values',targetId:parameter.id,enumValues:next})}>Сохранить значения Enum</Button></div>;
+}
 function TemplateGeometryEditor({definition,contract,node,save}:{definition:Definition;contract:S['ControlTemplateContract'];node:CanvasNode;save(metadata:S['ControlTemplateMetadata']):void}){
   const metadata=definition.controlTemplate!;
   const role=metadata.roles[node.id]??'';
@@ -136,6 +173,7 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
   const [open,setOpen]=useState(false),[definitions,setDefinitions]=useState<Definition[]>([]),[loaded,setLoaded]=useState(false),[error,setError]=useState('');
   const [contracts,setContracts]=useState<S['ControlTemplateContract'][]>([]);
   const [slotName,setSlotName]=useState('');
+  const [bindingParameterId,setBindingParameterId]=useState('');
   const [resolved,setResolved]=useState<{key:string;parameters:NonNullable<S['ComponentResponse']['effectiveParameters']>}|null>(null);
   const [resolutionError,setResolutionError]=useState<{key:string;message:string}|null>(null);
   const [name,setName]=useState(p.node.name||p.node.kind),[property,setProperty]=useState(''),[parameterName,setParameterName]=useState(''),[variantName,setVariantName]=useState(''),[variantKind,setVariantKind]=useState(4),[baseVariant,setBaseVariant]=useState(''),[variantId,setVariantId]=useState('');
@@ -167,6 +205,15 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
   const selected=available.includes(property)?property:available[0]??'';
   const parameter=candidate(p,selected);
   const variant=definition?.variants.find(v=>v.id===variantId);
+  const compatible=definition?.parameters.filter(p=>parameter&&p.type===parameter.type&&
+    (p.tokenType??null)===(parameter.tokenType??null)&&(p.tokenCategory??null)===(parameter.tokenCategory??null)&&
+    (p.styleType??null)===(parameter.styleType??null)&&(!p.enumValues||p.enumValues.every(v=>parameter.enumValues?.includes(v))))??[];
+  const bindingParameter=compatible.find(p=>p.id===bindingParameterId)??compatible[0];
+  const editContract=(edit:ContractEdit)=>{
+    if(!definition||!p.apply?.([{action:'edit-component-contract',nodeId:definition.id,componentEdit:{...edit,definitionId:definition.id}}]))
+      setError('Сначала завершите сохранение текущих изменений.');
+    else setError('');
+  };
   const definitionId=definition?.id;
   const selectedVariantId=variant?.id;
   const resolutionKey=JSON.stringify([p.documentId,p.revision,definitionId,selectedVariantId]);
@@ -195,8 +242,13 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
         <Button type="button" disabled={!name.trim()} onClick={()=>submit(createDocumentCommand(p.documentId,'add-component-definition',{componentId:crypto.randomUUID(),rootNodeId:p.node.id,name:name.trim(),description:''}))}>Создать компонент из слоя</Button></>:<>
         <strong>{definition.name}</strong>
         <p>Редактирование исходного определения · {variant?.name??'Base'}</p>
+        {!variant&&<DefinitionMetadataEditor key={definition.id} definition={definition} save={editContract}/>}
         <fieldset><legend>Области содержимого ({definition.slots.length})</legend>
-          {definition.slots.map(slot=><div key={slot.id}><strong>{slot.name}</strong> · {p.nodes.get(slot.containerNodeId)?.name||p.nodes.get(slot.containerNodeId)?.kind||'Контейнер недоступен'}{slot.containerNodeId===p.node.id&&' (выбранный слой)'}</div>)}
+          {definition.slots.map(slot=><div key={slot.id}><strong>{slot.name}</strong> · {p.nodes.get(slot.containerNodeId)?.name||p.nodes.get(slot.containerNodeId)?.kind||'Контейнер недоступен'}{slot.containerNodeId===p.node.id&&' (выбранный слой)'}
+          {!variant&&<><NameEditor label="Имя области" value={slot.name} save={name=>editContract({action:'edit-slot',targetId:slot.id,name,nodeId:slot.containerNodeId})}/>
+            <Button type="button" disabled={slot.containerNodeId===p.node.id||definition.slots.some(s=>s.containerNodeId===p.node.id)||!(p.node.kind==='Frame'||p.node.kind==='Button'||p.node.canContainChildren===true)} onClick={()=>editContract({action:'edit-slot',targetId:slot.id,name:slot.name,nodeId:p.node.id})}>Переназначить выбранному слою</Button>
+            <Button type="button" onClick={()=>editContract({action:'delete-slot',targetId:slot.id})}>Удалить область</Button></>}
+          </div>)}
           {!definition.slots.some(s=>s.containerNodeId===p.node.id)&&(p.node.kind==='Frame'||p.node.kind==='Button'||p.node.canContainChildren===true)&&!variant&&<>
             <label>Имя области <input maxLength={256} value={slotName} onChange={e=>setSlotName(e.target.value)}/></label>
             <Button type="button" disabled={!slotName.trim()||definition.slots.some(s=>s.name===slotName.trim())} onClick={()=>submit(createDocumentCommand(p.documentId,'add-component-slot',{definitionId:definition.id,slotId:crypto.randomUUID(),containerNodeId:p.node.id,name:slotName.trim()}))}>Сделать областью содержимого</Button>
@@ -216,7 +268,10 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
         <label>Свойство <select value={selected} onChange={e=>{setProperty(e.target.value);setParameterName('')}}>{available.map(k=><option key={k} value={k}>{propertyLabel(k)}</option>)}</select></label>
         <label>Имя параметра <input value={parameterName||selected} onChange={e=>setParameterName(e.target.value)} maxLength={256}/></label>
         <Button type="button" disabled={!parameter||!selected||!!variant} onClick={()=>{if(parameter)submit(createDocumentCommand(p.documentId,'add-component-parameter',{...parameter,definitionId:definition.id,parameterId:crypto.randomUUID(),nodeId:p.node.id,property:selected,name:parameterName.trim()||selected}))}}>Связать параметр</Button>
+        {!variant&&bindingParameter&&<div className="node-property"><label>Существующий совместимый параметр <select value={bindingParameter.id} onChange={e=>setBindingParameterId(e.target.value)}>{compatible.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <Button type="button" onClick={()=>editContract({action:'set-binding',targetId:bindingParameter.id,nodeId:p.node.id,property:selected})}>Добавить привязку</Button></div>}
         <label>Вариант <select value={variant?.id??''} onChange={e=>setVariantId(e.target.value)}><option value="">Base</option>{definition.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
+        {variant&&<VariantContractEditor key={variant.id} variant={variant} variants={definition.variants} save={editContract}/>}
         {variant&&!effective&&<p role={resolutionError?.key===resolutionKey?'alert':'status'}>{resolutionError?.key===resolutionKey?resolutionError.message:'Загрузка эффективных значений…'}</p>}
         <fieldset><legend>Публичные параметры ({definition.parameters.length})</legend>
         {definition.parameters.map(param=>{
@@ -225,9 +280,16 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
           const local=!!variant&&Object.hasOwn(variant.parameterChanges,param.id);
           const source=!variant?'Base':local?'Переопределено':inherited?.variantId?'Унаследовано: '+(definition.variants.find(v=>v.id===inherited.variantId)?.name??'базовый вариант'):'Унаследовано: Base';
           const bindings=(definition.bindings??[]).filter(b=>b.parameterId===param.id).map(b=>(p.nodes.get(b.nodeId)?.name||p.nodes.get(b.nodeId)?.kind||'Недоступный слой')+' → '+propertyLabel(b.property));
-          return <ValueEditor key={resolutionKey+param.id} parameter={param} value={inherited?.value??param.defaultValue} resources={p} source={source} bindings={bindings} allowExplicitOverride={!!variant&&!local}
+          return <div key={resolutionKey+param.id}><ValueEditor parameter={param} value={inherited?.value??param.defaultValue} resources={p} source={source} bindings={bindings} allowExplicitOverride={!!variant&&!local}
           save={value=>submit(variant?createDocumentCommand(p.documentId,'set-component-variant-parameter-change',{definitionId:definition.id,variantId:variant.id,parameterId:param.id,value}):createDocumentCommand(p.documentId,'set-component-parameter-default',{definitionId:definition.id,parameterId:param.id,value}))}
-          clear={local&&variant?()=>submit(createDocumentCommand(p.documentId,'remove-component-variant-parameter-change',{definitionId:definition.id,variantId:variant.id,parameterId:param.id})):undefined}/>;
+          clear={local&&variant?()=>submit(createDocumentCommand(p.documentId,'remove-component-variant-parameter-change',{definitionId:definition.id,variantId:variant.id,parameterId:param.id})):undefined}/>
+          {!variant&&<><NameEditor label="Имя параметра" value={param.name} save={name=>editContract({action:'rename-parameter',targetId:param.id,name})}/>
+            {param.type===5&&<EnumValuesEditor parameter={param} save={editContract}/>}
+            {(definition.bindings??[]).filter(b=>b.parameterId===param.id).map(b=><div key={b.nodeId+':'+b.property}>
+              <span>{p.nodes.get(b.nodeId)?.name||p.nodes.get(b.nodeId)?.kind||'Недоступный слой'} · {propertyLabel(b.property)}</span>
+              <Button type="button" onClick={()=>editContract({action:'remove-binding',targetId:param.id,nodeId:b.nodeId,property:b.property})}>Разорвать связь</Button></div>)}
+            <Button type="button" disabled={bindings.length>0} onClick={()=>editContract({action:'delete-parameter',targetId:param.id})}>Удалить параметр</Button>
+          </>}</div>;
         })}
         </fieldset>
         <label>Название нового варианта <input value={variantName} onChange={e=>setVariantName(e.target.value)} maxLength={256}/></label>
