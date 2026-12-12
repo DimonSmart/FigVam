@@ -667,7 +667,7 @@ export function createVisualNodeEditor({
     const current = getContext(), key = scopeKey(current);
     if(current.authoringRoot&&command==='remove-node-properties'&&Array.isArray(body.properties)&&(current.authoringVariant||body.properties.some(name=>!!boundParameter(body.nodeId,name))))return false;
     if(!state||!key||!current.documentId||!current.screen||scopeKey(context)!==key || context.revision !== current.revision ||
-      context.selection?.id !== current.selection?.id || operations.has(key) ||
+      context.selection?.id !== current.selection?.id || context.authoringRoot!==current.authoringRoot || context.authoringVariant!==current.authoringVariant || operations.has(key) ||
       resolvedModelKey !== modelKey) return false;
     const group = body.operations?.find(item => item.action === 'group' || item.action === 'duplicate-group');
     const ungroup = body.operations?.find(item => item.action === 'ungroup');

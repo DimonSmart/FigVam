@@ -177,6 +177,7 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
   const [open,setOpen]=useState(!!p.authoringRoot),[definitions,setDefinitions]=useState<Definition[]>([]),[loaded,setLoaded]=useState(false),[error,setError]=useState('');
   const loader=useMemo(()=>createComponentVisualLoader(p.request),[p.request]);
   useEffect(()=>()=>loader.reset(),[loader]);
+  useEffect(()=>{if(p.authoringRoot)setOpen(true);},[p.authoringRoot]);
   const [highlight,setHighlight]=useState<string|null>(null);
   const [contracts,setContracts]=useState<S['ControlTemplateContract'][]>([]);
   const [slotName,setSlotName]=useState('');
@@ -256,6 +257,13 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
   const submit=(op:DocumentCommandOperation)=>{if(!p.submit(op))setError('Сначала завершите сохранение текущих изменений.');else setError('');};
   return <details open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
     <summary>Компонент / визуальный шаблон</summary>
+        {open&&loaded&&p.authoringRoot&&definition&&<fieldset><legend>Варианты оформления</legend>
+          <div className="component-authoring-variants">
+            {[{id:'',name:'Base'},...definition.variants].map(v=><button type="button" className="component-variant-tile" key={v.id} aria-label={v.name} aria-pressed={(variant?.id??'')===v.id} onClick={()=>setVariantId(v.id)}>
+              <ComponentVisual loader={loader} context={{documentId:p.documentId,revision:p.revision,theme:p.theme??'Light'}} id={definition.id} variant={v.id||null}/>
+              <span>{v.name}</span></button>)}
+          </div>
+        </fieldset>}
     {open&&<fieldset disabled={blocked}><legend>Исходный компонент</legend>
       {!definition?<><label>Название <input value={name} onChange={e=>setName(e.target.value)} maxLength={256}/></label>
         <Button type="button" disabled={!name.trim()} onClick={()=>submit(createDocumentCommand(p.documentId,'add-component-definition',{componentId:crypto.randomUUID(),rootNodeId:p.node.id,name:name.trim(),description:''}))}>Создать компонент из слоя</Button></>:<>
@@ -276,7 +284,7 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
         <label>Control Template <select disabled={!!variant} value={metadata?.controlKind??''} onChange={e=>saveRoles(e.target.value?{controlKind:e.target.value,roles:{}}:null)}>
           <option value="">Обычный компонент</option>{contracts.filter(c=>c.controlKind!=='TabControl').map(c=><option key={c.controlKind}>{c.controlKind}</option>)}</select></label>
         {contract&&metadata&&<><label>Control Role <select disabled={!!variant} value={role} onChange={e=>{const roles={...metadata.roles};if(e.target.value)roles[p.node.id]=e.target.value;else delete roles[p.node.id];saveRoles({...metadata,roles,geometryBindings:metadata.geometryBindings?.filter(b=>b.targetNodeId!==p.node.id&&b.referenceNodeId!==p.node.id),textBindings:metadata.textBindings?.filter(b=>b.targetNodeId!==p.node.id),omitEmptyLabel:role==='Label'&&e.target.value!=='Label'?false:metadata.omitEmptyLabel});}}>
-          <option value="">Декоративный слой</option>{contract.parts.map(part=><option key={part.name} disabled={(part.allowedKinds.length>0&&!part.allowedKinds.includes(p.node.kind))||Object.entries(metadata.roles).filter(([id,r])=>id!==p.node.id&&r===part.name).length>=Number(part.maximumCount)}>{part.name}{part.isFunctional===false?' (visual)':''}</option>)}</select></label>
+          <option value="">Декоративный слой</option>{contract.parts.map(part=><option key={part.name} value={part.name} disabled={(part.allowedKinds.length>0&&!part.allowedKinds.includes(p.node.kind))||Object.entries(metadata.roles).filter(([id,r])=>id!==p.node.id&&r===part.name).length>=Number(part.maximumCount)}>{part.name}{part.isFunctional===false?' (visual)':''}</option>)}</select></label>
           {contract.parts.filter(part=>Object.values(metadata.roles).filter(r=>r===part.name).length<Number(part.minimumCount)).map(part=><p key={part.name} role="status">Для полного шаблона требуется {part.name}</p>)}</>}
         {contract&&metadata&&!variant&&<TemplateGeometryEditor definition={definition} contract={contract} node={p.node} save={saveRoles}/>}
         {!variant&&contract?.contentSlots?.map(slot=><div key={slot.name}>
@@ -289,14 +297,6 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
         <Button type="button" disabled={!parameter||!selected||!!variant} onClick={()=>{if(parameter)submit(createDocumentCommand(p.documentId,'add-component-parameter',{...parameter,definitionId:definition.id,parameterId:crypto.randomUUID(),nodeId:p.node.id,property:selected,name:parameterName.trim()||selected}))}}>Связать параметр</Button>
         {!variant&&bindingParameter&&<div className="node-property"><label>Существующий совместимый параметр <select value={bindingParameter.id} onChange={e=>setBindingParameterId(e.target.value)}>{compatible.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
           <Button type="button" onClick={()=>editContract({action:'set-binding',targetId:bindingParameter.id,nodeId:p.node.id,property:selected})}>Добавить привязку</Button></div>}
-        {p.authoringRoot&&<fieldset><legend>Варианты оформления</legend>
-          <div className="component-authoring-variants">
-            {[{id:'',name:'Base'},...definition.variants].map(v=><button type="button" className="component-variant-tile" key={v.id} aria-pressed={(variant?.id??'')===v.id} onClick={()=>setVariantId(v.id)}>
-              <ComponentVisual loader={loader} context={{documentId:p.documentId,revision:p.revision,theme:p.theme??'Light'}} id={definition.id} variant={v.id||null}/>
-              <span>{v.name}</span></button>)}
-          </div>
-          {variant&&!p.authoringRoot&&<ComponentVisual loader={loader} context={{documentId:p.documentId,revision:p.revision,theme:p.theme??'Light'}} id={definition.id} variant={variant.id} large/>}
-        </fieldset>}
         <label>Вариант <select value={variant?.id??''} onChange={e=>setVariantId(e.target.value)}><option value="">Base</option>{definition.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
         {variant&&<VariantContractEditor key={variant.id} variant={variant} variants={definition.variants} save={editContract}/>}
         {variant&&!effective&&<p role={resolutionError?.key===resolutionKey?'alert':'status'}>{resolutionError?.key===resolutionKey?resolutionError.message:'Загрузка эффективных значений…'}</p>}

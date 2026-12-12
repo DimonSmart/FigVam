@@ -403,7 +403,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const previous = context.sourceNodes;
       if (Array.isArray(nextContext.sourceNodes) && (Array.isArray(previous) || (!previous.signal.aborted && design.key !== null))) return;
     }
-    const sameScreen = !documentChanged && next.screen?.id === context?.screen.id && next.authoringRoot===context?.authoringRoot;
+    const sameScreen = !documentChanged && next.screen?.id === context?.screen.id && next.authoringRoot===context?.authoringRoot && next.authoringVariant===context?.authoringVariant;
     const revisionChanged = key !== contextKey;
     const advancePreview = isPreview && sameScreen && context && nextContext &&
       nextContext.variantId === context.variantId && nextContext.revision > context.revision;
@@ -521,6 +521,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       sourceNodes(current.sourceNodes),
       current.authoringRoot?readPath('components',{rootNodeId:current.authoringRoot,limit:1},documentSignal()):null
     ]);
+    if(context!==current)throw new DOMException('Cancelled','AbortError');
     const authoringDefinition=authoringList?array(authoringList.items,requiredRecord)[0] as unknown as Schema['ComponentDefinition']|undefined:undefined;
     const authoring=authoringDefinition?await readPath('components/'+authoringDefinition.id,current.authoringVariant?{variantId:current.authoringVariant}:{},documentSignal()):null;
     const overrides = new Map<string,NodeProperties>();
