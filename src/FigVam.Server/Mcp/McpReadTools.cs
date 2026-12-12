@@ -230,8 +230,8 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         return Result(r.Code, r.Response);
     }
 
-    [McpServerTool(Name = "get_screen_layout"), Description("Read computed bounds, projected functional parts and diagnostics for Light (default) or Dark. Set includeRenderNodes=false for bounds only; nodeId selects one authored or runtime layout occurrence before pagination. preview=true or runtime overrides use the full Preview projection. To read a live Preview stack, pass previewSessionId and previewSessionVersion from simulate_preview; omit previewSurfaceId for the base screen or pass an overlay instance ID for that surface. The session theme and viewport are authoritative. The detailed response includes all overlaySurfaces and overlayInstances; bounds-only mode omits overlayInstances and dynamic part details. partStates addresses transient states by nodeId, optional role for Button (ClickSurface), and tabId for Header; raw state-key maps remain supported.")]
-    public async Task<CallToolResult> GetScreenLayout(Guid screenId, int offset = 0, int limit = 50, long? revision = null, string theme = "Light", Dictionary<Guid, double>? numericValues = null,
+    [McpServerTool(Name = "get_screen_layout"), Description("Read computed bounds, projected functional parts and diagnostics for Light (default) or Dark. Set includeRenderNodes=false for bounds only; nodeId selects one authored or runtime layout occurrence before pagination. preview=true or runtime overrides use the full Preview projection. To read a live Preview stack, pass previewSessionId and previewSessionVersion from simulate_preview; omit previewSurfaceId (or use the empty UUID) for the base screen or pass a runtime surface ID for an overlay or popup. With a session, screenId may be omitted and is resolved from the surface; a supplied screenId must match. The session theme and viewport are authoritative. The detailed response includes all overlaySurfaces and overlayInstances; bounds-only mode omits overlayInstances and dynamic part details. partStates addresses transient states by nodeId, optional role for Button (ClickSurface), and tabId for Header; raw state-key maps remain supported.")]
+    public async Task<CallToolResult> GetScreenLayout(Guid screenId = default, int offset = 0, int limit = 50, long? revision = null, string theme = "Light", Dictionary<Guid, double>? numericValues = null,
         Dictionary<Guid, ControlVisualState>? controlPartStates = null, CancellationToken ct = default,
         Dictionary<Guid, Guid?>? tabSelections = null, Dictionary<Guid, ControlVisualState>? tabHeaderStates = null,
         IReadOnlyList<ControlPartStateOverride>? partStates = null, bool preview = false,
@@ -253,7 +253,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         var hasSession = previewSessionId is not null;
         if (hasSession != (previewSessionVersion is not null) ||
             !hasSession && previewSurfaceId is not null ||
-            previewSessionId == Guid.Empty || previewSessionVersion is < 0 || previewSurfaceId == Guid.Empty)
+            previewSessionId == Guid.Empty || previewSessionVersion is < 0 || !hasSession && screenId == Guid.Empty)
             return Result("INVALID_PREVIEW_SESSION", null);
         if (hasSession)
         {
@@ -270,8 +270,12 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
             if (revision is long requestedRevision && requestedRevision != previewState.Revision)
                 return Result("PREVIEW_SESSION_REVISION_CONFLICT", null, $"The Preview session is pinned to revision {previewState.Revision}.");
             var surfaces = previewState.OverlaySurfaces;
-            var surface = surfaces.FirstOrDefault(s => s.ScreenId == screenId && s.InstanceId == previewSurfaceId);
+            if (previewSurfaceId == Guid.Empty) previewSurfaceId = null;
+            var surface = surfaces.FirstOrDefault(s => s.InstanceId == previewSurfaceId);
             if (surface is null) return Result("PREVIEW_SURFACE_NOT_FOUND", null);
+            if (screenId != Guid.Empty && screenId != surface.ScreenId)
+                return Result("PREVIEW_SURFACE_NOT_FOUND", null, "The supplied screenId does not match the selected runtime surface.");
+            screenId = surface.ScreenId;
             var session = previewState.Session;
             if (surface.ContentSource == "ControlTemplatePart" && previewSurfaceId is Guid popupSurfaceId)
             {
