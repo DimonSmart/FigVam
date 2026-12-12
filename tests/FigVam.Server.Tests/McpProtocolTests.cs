@@ -438,12 +438,26 @@ public sealed class McpProtocolTests
             var independent = await Call("simulate_preview", new { screenId, theme, events = Array.Empty<object>() });
             Assert.Equal(screenId, independent.GetProperty("activeScreenId").GetGuid());
         }
-        var unavailable = await Call("simulate_preview", new { screenId, includeImage = true, events = new[] { new { nodeId, @event = "Click" } } }, true);
+        var unavailableStart = await Call("simulate_preview", new { screenId, events = Array.Empty<object>() });
+        var unavailableArgs = new { screenId, sessionId = unavailableStart.GetProperty("sessionId").GetGuid(),
+            sessionVersion = unavailableStart.GetProperty("sessionVersion").GetInt64(), operationId = Guid.NewGuid(),
+            includeImage = true, events = new[] { new { nodeId, @event = "Click" } } };
+        var unavailable = await Call("simulate_preview", unavailableArgs);
         Assert.Equal("Completed", unavailable.GetProperty("simulationStatus").GetString());
         Assert.Equal("Completed", unavailable.GetProperty("status").GetString());
         Assert.Equal(target, unavailable.GetProperty("activeScreenId").GetGuid());
         Assert.Equal("Failed", unavailable.GetProperty("render").GetProperty("status").GetString());
         Assert.Equal("RENDER_UNAVAILABLE", unavailable.GetProperty("render").GetProperty("code").GetString());
+        Assert.Contains(unavailable.GetProperty("inspectionDiagnostics").EnumerateArray(),
+            diagnostic => diagnostic.GetProperty("code").GetString() == "RENDER_UNAVAILABLE");
+        Assert.Empty(unavailable.GetProperty("diagnostics").EnumerateArray());
+        var unavailableInspect = await Call("manage_preview_session", new { unavailableArgs.sessionId });
+        Assert.Equal(unavailableArgs.sessionVersion + 1, unavailable.GetProperty("sessionVersion").GetInt64());
+        Assert.Equal(unavailable.GetProperty("sessionVersion").GetInt64(), unavailableInspect.GetProperty("sessionVersion").GetInt64());
+        Assert.Equal(target, unavailableInspect.GetProperty("activeScreenId").GetGuid());
+        var unavailableRetry = await Call("simulate_preview", unavailableArgs);
+        Assert.Equal(unavailable.GetProperty("sessionVersion").GetInt64(), unavailableRetry.GetProperty("sessionVersion").GetInt64());
+        Assert.Equal(target, unavailableRetry.GetProperty("activeScreenId").GetGuid());
         Assert.Equal(simulationRevision, (await Call("get_document")).GetProperty("revision").GetInt64());
         var blocked = await Call("delete_screen", new { screenId = target, expectedRevision = simulationRevision }, true);
         Assert.Equal("SCREEN_IN_USE", blocked.GetProperty("code").GetString());
