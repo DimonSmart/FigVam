@@ -114,12 +114,12 @@ export async function authorCollectionsGallery(mcp){
   const activeFilter=randomUUID();
   op('create_variable',{variable:{id:activeFilter,name:'activeUsersOnly',type:'Boolean',initialValue:{type:'Boolean',boolean:false}}});
   const header=frame(grid,'Column headers',24,110,900,40,{...commonRow,backgroundColor:'#E2E8F0'});
-  const all=node(header,'Checkbox','Select page',{width:36,height:32,allowIndeterminate:true});
+  const all=node(header,'Checkbox','Select page',{width:36,height:32,text:'',allowIndeterminate:true});
   const sortName=node(header,'Button','Sort by name',{width:150,height:32,text:'Name'});
   for(const [name,w] of [['Email',220],['Role',108],['Active',88],['Action',100]])text(header,name,name,w,28,{fontWeight:'Bold'});
   const gridOwner=collection('grid',grid,24,158,900,340);
   const gridRow=row('grid',gridOwner,900,64,commonRow);
-  const check=node(gridRow,'Checkbox','Select record',{width:36,height:32});
+  const check=node(gridRow,'Checkbox','Select record',{width:36,height:32,text:''});
   const name=text(gridRow,'User name','Name',150),email=text(gridRow,'Email','Email',220),role=text(gridRow,'Role','Role',108);
   const active=node(gridRow,'Checkbox','Active',{width:88,height:32,text:'Active'});
   const edit=node(gridRow,'Button','Edit user',{width:100,height:34,text:'Edit'});
@@ -273,11 +273,11 @@ export async function authorCollectionsGallery(mcp){
     const owner=collection(key,parent,x,y,w,h,'Vertical',{heightMode:useParent?'Content':'Fixed'});
     const header=frame(owner,key+' group template',0,0,w,44,{...commonRow,backgroundColor:'#DCE7F5'});
     const expand=node(header,'Button','Toggle group',{width:100,height:32,text:'Collapse'});
-    const all=node(header,'Checkbox','Select group',{width:36,height:32,allowIndeterminate:true});
+    const all=node(header,'Checkbox','Select group',{width:36,height:32,text:'',allowIndeterminate:true});
     const label=text(header,'Group label','',Math.max(100,w-350),32,{fontWeight:'Bold'});
     const count=text(header,'Group count','',160,32);
     const record=row(key,owner,w,50,commonRow);
-    const check=node(record,'Checkbox','Select issue',{width:36,height:32});
+    const check=node(record,'Checkbox','Select issue',{width:36,height:32,text:''});
     const title=text(record,'Issue title','Issue',Math.max(100,w-300),32);
     const note=node(record,'TextInput','Issue note',{width:180,height:32,placeholder:'Note'});
     repeater(owner,data,record,empty(owner,w),[[title,'text','title']],{groupBy:field('status'),searchFields:[field('title')],pageSize,selection:'Multiple'},useParent,array,header);

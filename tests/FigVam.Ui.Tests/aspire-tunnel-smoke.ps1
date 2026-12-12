@@ -15,7 +15,21 @@ if ((Test-Path $probe) -or (Test-Path $report)) {
 
 function Invoke-Aspire([string[]]$Arguments) {
     & $AspireExecutable @Arguments --apphost $apphost --non-interactive
-    if ($LASTEXITCODE -ne 0) { throw "Aspire command failed: $($Arguments -join ' ')" }
+    if ($LASTEXITCODE -ne 0) { throw "Aspire command failed (exit $LASTEXITCODE): $($Arguments -join ' ')" }
+}
+
+function Wait-AppHostShutdown {
+    # Detached AppHost and DCP release the launch-profile endpoints asynchronously.
+    # Do not let a fresh CLI invocation connect to the previous resource service.
+    $ports = @(15212, 19124, 18063, 20051, 5210)
+    $deadline = [DateTime]::UtcNow.AddSeconds(60)
+    do {
+        $listeners = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
+            Where-Object { $_.LocalPort -in $ports })
+        if ($listeners.Count -eq 0) { return }
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "AppHost shutdown left listeners: $($listeners | Select-Object LocalPort, OwningProcess | Out-String)"
 }
 
 function Wait-Probe {
@@ -58,6 +72,7 @@ try {
     }
     Invoke-Aspire @('stop')
     $started = $false
+    Wait-AppHostShutdown
     Remove-Item $report
 
     Invoke-Aspire @('run', '--detach', '--no-build', '--launch-profile', 'http')
@@ -75,6 +90,10 @@ catch {
         & $AspireExecutable logs mcp-tunnel --tail 40 --apphost $apphost --non-interactive
         Write-Host 'Server resource logs:'
         & $AspireExecutable logs server --tail 40 --apphost $apphost --non-interactive
+        Write-Host 'AppHost and resource service listeners:'
+        Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
+            Where-Object { $_.LocalPort -in @(15212, 19124, 18063, 20051, 5210) } |
+            Format-Table LocalAddress, LocalPort, OwningProcess
     }
     throw
 }

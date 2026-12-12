@@ -441,12 +441,19 @@ test('scroll containers expose overflow in Design and keep nested native scrolli
   await expect(outer).toHaveJSProperty('scrollTop', 0);
   await page.mouse.wheel(0, 400);
   await expect.poll(() => inner.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(1);
+  // Wait for the authoritative nested offset, not just the transient native value.
+  await expect.poll(() => inner.evaluate(el => Math.abs(Number(el.dataset.scrollOffsetY) -
+    (el.scrollTop - Number(el.dataset.scrollOriginY ?? 0)))), {timeout:20_000}).toBeLessThan(1);
+  const innerIdentity = await inner.elementHandle();
   // Move off the inner host so Chromium's wheel-gesture latching cannot make
   // independent outer scrolling depend on its scroll-chain timing.
   const outerBox = await outer.boundingBox();
   await page.mouse.move(outerBox.x + outerBox.width - 35, outerBox.y + 15);
   await page.mouse.wheel(0, 400);
   await expect.poll(() => outer.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await expect.poll(() => outer.evaluate(el => Math.abs(Number(el.dataset.scrollOffsetY) -
+    (el.scrollTop - Number(el.dataset.scrollOriginY ?? 0)))), {timeout:20_000}).toBeLessThan(1);
+  expect(await innerIdentity.evaluate(el => el.isConnected)).toBe(true);
   await expect.poll(() => inner.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(1);
   await bottom.evaluate(el => { el.scrollIntoView({block:'nearest',inline:'nearest'}); });
   const q = await bottom.boundingBox();
