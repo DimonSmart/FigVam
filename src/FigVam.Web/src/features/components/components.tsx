@@ -25,13 +25,15 @@ const initial = (): State => ({
   items: [], selection: null, query: '', filter: 'all', status: '', error: '', retry: false, loading: false, total: 0,
   component: null, detailTitle: '', detailError: '', usages: [], usageStatus: '', usageError: '', usageVisible: false, usageOffset: 0, usageTotal: 0
 });
+export interface ComponentCreationInput {name:string;description:string;fromSelection:boolean;width:number;height:number}
 interface ViewProps {
-  state: State; pageSize: number; resetKey: number;
+  state: State; pageSize: number; resetKey: number; creationIntent?:number;
   loader: ComponentVisualLoader; visualContext: VisualContext|null; editor:LibraryEditorContext;
   insert(id:string):void; apply(target:TemplateTarget):void; findUsages(id:string):void; startDrag(id:string):boolean; endDrag():void;
   search(value: string): void; filter(value: Filter): void; select(id: string): void;
   load(): void; more(): void; loadDetail(): void; showUsages(): void; moveUsage(delta: number): void;
   openSource(id: string): void; resourceName: ResourceName;
+  create(input:ComponentCreationInput):Promise<boolean>;
 }
 function savedMode(): ViewMode {
   try { return localStorage.getItem('figvam.component-library.mode') === 'grid' ? 'grid' : 'list'; } catch { return 'list'; }
@@ -86,6 +88,16 @@ function CatalogGroup(p:RowProps&{group:Group;mode:ViewMode;collapsed:ReadonlySe
 function View(p: ViewProps) {
   const { state } = p;
   const [mode,setMode] = useState<ViewMode>(savedMode);
+  const [creating,setCreating]=useState(false),[name,setName]=useState(''),[description,setDescription]=useState(''),[width,setWidth]=useState('240'),[height,setHeight]=useState('160'),[fromSelection,setFromSelection]=useState(false),[saving,setSaving]=useState(false);
+  const count=p.editor.selectionCount??0;
+  useEffect(()=>{if(p.creationIntent){setCreating(true);setFromSelection(true);}},[p.creationIntent]);
+  const valid=!!name.trim()&&(fromSelection?count>0:Number(width)>0&&Number(width)<=10000&&Number(height)>0&&Number(height)<=10000);
+  async function create(){
+    if(!valid||saving)return;
+    setSaving(true);
+    try{if(await p.create({name:name.trim(),description,fromSelection,width:Number(width),height:Number(height)})){setCreating(false);setName('');setDescription('');}}
+    finally{setSaving(false);}
+  }
   const [collapsed,setCollapsed] = useState<Set<string>>(new Set());
   useEffect(()=>setCollapsed(new Set()),[p.resetKey]);
   const groups = useMemo(()=>groupCatalog(state.items,state.filter),[state.items,state.filter]);
@@ -103,6 +115,15 @@ function View(p: ViewProps) {
   }
   return <div className="component-library">
     <h2 id="components-title">Каталог компонентов</h2>
+    <Button type="button" disabled={!p.editor.canCreate||saving} onClick={()=>setCreating(v=>!v)}>Создать компонент</Button>
+    {creating&&<fieldset disabled={saving||!p.editor.canCreate}><legend>Новый компонент</legend>
+      <label>Источник <select value={fromSelection?'selection':'empty'} onChange={e=>setFromSelection(e.target.value==='selection')}><option value="empty">Пустой Frame</option><option value="selection" disabled={!count}>Выбранные слои ({count})</option></select></label>
+      <label>Название <input value={name} onChange={e=>setName(e.target.value)} maxLength={256}/></label>
+      <label>Описание <textarea value={description} onChange={e=>setDescription(e.target.value)} maxLength={4096}/></label>
+      {!fromSelection&&<><label>Ширина <input type="number" min={1} max={10000} value={width} onChange={e=>setWidth(e.target.value)}/></label><label>Высота <input type="number" min={1} max={10000} value={height} onChange={e=>setHeight(e.target.value)}/></label></>}
+      <Button type="button" disabled={!valid} onClick={()=>void create()}>Создать и открыть</Button>
+      <Button type="button" onClick={()=>setCreating(false)}>Отмена</Button>
+    </fieldset>}
     <div className="component-library-toolbar">
       <div className="component-search"><Search size={16} aria-hidden="true"/>
         <TextInput id="components-query" aria-label="Поиск компонентов" placeholder="Поиск компонентов" value={state.query} maxLength={256} onChange={e=>p.search(e.target.value)}/>
@@ -132,13 +153,14 @@ function View(p: ViewProps) {
   </div>;
 }
 export function createComponentsModel(){return createViewModel(View);}
-export function createComponents({model,request,pageSize,getContext,openSource=()=>{},resourceName=()=>undefined,getEditor=()=>({canEdit:false,canInsert:false,selected:null,reason:'Выберите экран'}),insertInstance=()=>false,applyTemplate=()=>false}:{
+export function createComponents({model,request,pageSize,getContext,openSource=()=>{},resourceName=()=>undefined,getEditor=()=>({canEdit:false,canInsert:false,selected:null,reason:'Выберите экран'}),insertInstance=()=>false,applyTemplate=()=>false,createComponent=async()=>false}:{
   model: ReturnType<typeof createComponentsModel>; request: ApiClient; pageSize: number; getContext(): Context;
   openSource?(id: string): void; resourceName?: ResourceName;
+  createComponent?(input:ComponentCreationInput):Promise<boolean>;
   getEditor?():LibraryEditorContext; insertInstance?(id:string):boolean; applyTemplate?(target:TemplateTarget):boolean;
 }) {
   const loader=createComponentVisualLoader(request);
-  let state=initial(), resetKey=0, offset=0, loaded=false;
+  let state=initial(), resetKey=0, offset=0, loaded=false,creationIntent=0;
   let catalog: AbortController|null=null, details: AbortController|null=null, usages: AbortController|null=null, navigation: AbortController|null=null;
   let debounce: ReturnType<typeof setTimeout>|undefined;
   let dragged:{id:string;documentId:string;revision:number}|null=null;
@@ -147,7 +169,7 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
     state={...state,...patch};
     const ctx=getContext();
     const visualContext=ctx.documentId&&ctx.revision!==null?{documentId:ctx.documentId,revision:ctx.revision,theme:ctx.theme??'Light' as const}:null;
-    model.publish({state,pageSize,resetKey,loader,visualContext,editor:getEditor(),insert,apply:target=>{if(!applyTemplate(target))render({detailError:'Не удалось применить шаблон. Проверьте выбранный контрол и завершите другие изменения.'});},findUsages,startDrag,endDrag:()=>{dragged=null;},search,filter,select,load:()=>void load(),more:()=>void more(),
+    model.publish({state,pageSize,resetKey,creationIntent,loader,visualContext,editor:getEditor(),create:createComponent,insert,apply:target=>{if(!applyTemplate(target))render({detailError:'Не удалось применить шаблон. Проверьте выбранный контрол и завершите другие изменения.'});},findUsages,startDrag,endDrag:()=>{dragged=null;},search,filter,select,load:()=>void load(),more:()=>void more(),
       loadDetail:()=>void readDetail(),showUsages:()=>{render({usageVisible:true});void readUsages();},
       moveUsage:delta=>{render({usageOffset:Math.max(0,state.usageOffset+delta*pageSize)});void readUsages();},
       openSource: id=>{if(state.items.some(i=>i.id===id)){void openDefinition(id);}else openSource(id);},resourceName});
@@ -167,7 +189,8 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
       if(ctx.valid())openSource(c.rootNodeId);
     } catch { if(ctx.valid())render({error:'Не удалось открыть исходный компонент.'}); }
   }
-  function reset(){stop();loader.reset();dragged=null;resetKey++;loaded=false;offset=0;state=initial();render();}
+  function startCreateFromSelection(){creationIntent++;render();}
+  function reset(){creationIntent=0;stop();loader.reset();dragged=null;resetKey++;loaded=false;offset=0;state=initial();render();}
   function search(query:string){
     stop();
     render({query,component:null,detailTitle:'Загрузка…',usages:[],items:[],total:0,loading:true,status:'Поиск компонентов…',error:'',retry:false});
@@ -254,5 +277,5 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
     }catch(error){if(active()&&!aborted(error))render({usageStatus:'',usageError:errorMessage(error)});}
   }
   function refresh(){if(loaded)void load();}
-  render();return {reset,load,refresh,refreshView:()=>render(),getDrag,endDrag:()=>{dragged=null;}};
+  render();return {startCreateFromSelection,reset,load,refresh,refreshView:()=>render(),getDrag,endDrag:()=>{dragged=null;}};
 }

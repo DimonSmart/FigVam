@@ -1,3 +1,5 @@
+import { createDocumentCommand } from '../api/document-commands';
+import type { ComponentCreationInput } from '../features/components/components';
 import { planComponentPlacement } from '../canvas/component-placement';
 import type { LibraryEditorContext } from '../features/components/component-actions';
 import { createAuthContext } from '../api/auth-client';
@@ -61,7 +63,7 @@ const requestRunner = createRequestRunner(sessionState, {
 function run(...args: Parameters<typeof requestRunner.run>) { return requestRunner.run(...args); }
 
 const previewChrome=createPreviewChrome(),canvasChrome=createCanvasChrome();
-const editorShell = createEditorShell({ canvasChrome, zoomIn:()=>canvasViewport.zoomIn(),zoomOut:()=>canvasViewport.zoomOut(),fitCanvas:()=>canvasViewport.fit(),actualSize:()=>canvasViewport.actualSize(),setGrid:next=>canvasViewport.setGrid(next),addGuide:axis=>canvasViewport.addGuide(axis), previewChrome, openPreview:()=>visualScreens.openPreview(), closePreview:()=>visualScreens.closePreview(),inspectPreview:(open,surface,offset)=>visualScreens.inspectPreview(open,surface,offset),inspectCollections:(open,repeater,item,offset)=>visualScreens.inspectCollections(open,repeater,item,offset),changeCollection:(repeater,event,value)=>visualScreens.changeCollection(repeater,event,value), changePreviewTheme:theme=>{visualScreens.changeTheme(theme);components.refreshView();}, resetPreview:()=>visualScreens.resetPreview(), previewBack:()=>visualScreens.goBack(), retryRender:()=>{if(layers.sourceNodes)visualScreens.retry();else void loadSelectedScreen();}, beforePrototypeLeave: next => scenarios.requestLeave(next), addTool: kind => visualNodeEditor.addFromToolbar(kind), signOut: () => { void signOut(); }, createPage, document: documentShell, deletion: deletionView, renameDocument, closeDocument:()=>navigate('/'), retryDeletion, createScreen, refreshPages: () => { void refreshPages(); } });
+const editorShell = createEditorShell({ canvasChrome, zoomIn:()=>canvasViewport.zoomIn(),zoomOut:()=>canvasViewport.zoomOut(),fitCanvas:()=>canvasViewport.fit(),actualSize:()=>canvasViewport.actualSize(),setGrid:next=>canvasViewport.setGrid(next),addGuide:axis=>canvasViewport.addGuide(axis), previewChrome, leaveAuthoring:()=>{void leaveComponentAuthoring();}, openPreview:()=>{if(!authoringRoot)visualScreens.openPreview();}, closePreview:()=>visualScreens.closePreview(),inspectPreview:(open,surface,offset)=>visualScreens.inspectPreview(open,surface,offset),inspectCollections:(open,repeater,item,offset)=>visualScreens.inspectCollections(open,repeater,item,offset),changeCollection:(repeater,event,value)=>visualScreens.changeCollection(repeater,event,value), changePreviewTheme:theme=>{visualScreens.changeTheme(theme);components.refreshView();}, resetPreview:()=>visualScreens.resetPreview(), previewBack:()=>visualScreens.goBack(), retryRender:()=>{if(layers.sourceNodes)visualScreens.retry();else void loadSelectedScreen();}, beforePrototypeLeave: next => scenarios.requestLeave(next), addTool: kind => visualNodeEditor.addFromToolbar(kind), signOut: () => { void signOut(); }, createPage, document: documentShell, deletion: deletionView, renameDocument, closeDocument:()=>navigate('/'), retryDeletion, createScreen, refreshPages: () => { void refreshPages(); } });
 const views = createApplicationViews();
 mountApplicationRoot(createElement(ApplicationShell, { shell: editorShell, views, model: shellState, actions: {
   createDocument: () => { void documentCreation.createDocument(); }, changeDocumentName: documentName => shellState.patch({ documentName }),
@@ -87,6 +89,10 @@ const workspace = createDocumentWorkspace(sessionState, resetWorkspaceViews, {
 });
 const { selection: selectionState, revisions } = workspace;
 let selectionIntent = 0;
+let authoringRoot:string|null=null,authoringVariant:string|null=null;
+function selectAuthoringVariant(id:string|null,name:string){if(!authoringRoot||visualNodeEditor.editPending)return;authoringVariant=id;const state=canvasChrome.getSnapshot().authoring;if(state)canvasChrome.patch({authoring:{...state,variantName:name}});layers.refreshMoveAvailability();renderCanvas();}
+const authoringStack:{root:string|null;variant:string|null;variantName?:string;page:string|null;screen:string|null;selection:string[];viewport:{scale:number;x:number;y:number}}[]=[];
+let authoringFit=false;
 let screenRead: AbortController | null = null;
 let pendingScreen: { signal: AbortSignal; nodes: Promise<NonNullable<typeof layers.sourceNodes>> } | null = null;
 function cancelScreenRead() {
@@ -175,6 +181,7 @@ const components: ReturnType<typeof createComponents> = createComponents({
   model: views.components, request, pageSize,
   openSource: rootId => { void openTemplateSource(rootId); },
   getEditor: componentEditorContext,
+  createComponent: createLibraryComponent,
   insertInstance: id => {
     const model=visualScreens.designModel,placement=componentInsertPlacement();
     return !!model&&!!placement&&componentEditorContext().canInsert&&visualNodeEditor.insertComponent(id,placement,model.revision);
@@ -241,6 +248,7 @@ function setDocumentRole(role: string) {
 }
 /** All document-scoped views and subscriptions are reset through one transition. */
 function resetWorkspaceViews(previousDocument: string | null) {
+  authoringRoot=null;authoringVariant=null;authoringStack.length=0;authoringFit=false;canvasChrome.patch({authoring:undefined});layers.setAuthoringRoot(null);
   requestRunner.clearRetry();
   message();
   shellState.patch({ busy: false, controlsDisabled: false });
@@ -354,7 +362,7 @@ const layers: ReturnType<typeof createLayers> = createLayers({
   workspace: {
     isEditorVisible,
     get documentId() { return workspace.documentId; },
-    get documentRole() { return getDocumentRole(); },
+    get documentRole() { return authoringVariant?'Viewer':getDocumentRole(); },
     get selectedScreen() { return selectionState.selectedScreen; },
     get revision() { return revisions.revision; },
     get navigationEpoch() { return sessionState.navigationEpoch; },
@@ -425,6 +433,7 @@ function renderPages(synchronous=false) {
   navigatorView.render(selectionState.navigatorState(navigatorCanEdit()),synchronous);
 }
 function selectPage(id: string) {
+  if(authoringRoot)clearAuthoring();
   if (selectionState.selectedPage !== id && !scenarios.requestLeave(() => selectPage(id))) return;
   selectionIntent++;
   if (selectionState.selectedPage === id) {
@@ -443,6 +452,7 @@ function openPage(id: string) {
   renderScreens(); void loadPageScreens(id);
 }
 function selectScreen(id: string) {
+  if(authoringRoot)clearAuthoring();
   if ((selectionState.selectedScreen !== id || layers.selection) && !scenarios.requestLeave(() => selectScreen(id))) return;
   selectionIntent++;
   if (selectionState.selectedScreen !== id) openScreen(id);
@@ -528,19 +538,20 @@ const presence: ReturnType<typeof createPresence> = createPresence({
 const canvasViewport: ReturnType<typeof createCanvasViewport> = createCanvasViewport({
   chrome:canvasChrome,element,
   getScreen: () => selectionState.activeScreen,
+  getFocusBounds:()=>authoringRoot?visualScreens.designModel?.boxes.get(authoringRoot)?.bounds:undefined,
   getSelectedScreen: () => selectionState.selectedScreen,
   getDocumentId:()=>workspace.documentId,
   getRevision:()=>revisions.revision,
-  canEditGuides:()=>canEditDocument(getDocumentRole())&&!documentShell.getSnapshot().pageBusy,
+  canEditGuides:()=>!authoringRoot&&canEditDocument(getDocumentRole())&&!documentShell.getSnapshot().pageBusy,
   editGuides:(screenId,action,guides,expectedRevision,onAccepted,onSettled)=>{void pageCommand('edit-screen-guides',{screenId,action,guides:[...guides],expectedRevision},undefined,onAccepted,onSettled);},
   onViewportChange: presence.render,
   setPresenceCursor: presence.setCursor
 });
 const visualScreens: ReturnType<typeof createVisualScreens> = createVisualScreens({
   chrome:previewChrome,publishMode:active=>{if(previewChrome.getSnapshot().active!==active)flushSync(()=>previewChrome.patch({active}));},
-  element, request, closeInaccessibleDocument, onDesignChange: () => {canvasNodes.sync();visualNodeEditor.refresh();components.refreshView();},
+  element, request, closeInaccessibleDocument, onDesignChange: () => {if(authoringFit&&authoringRoot&&visualScreens.designModel?.boxes.has(authoringRoot)){authoringFit=false;canvasViewport.scheduleFit();}canvasNodes.sync();visualNodeEditor.refresh();components.refreshView();},
   getContext: () => ({ documentId: workspace.documentId, revision: revisions.revision, navigationEpoch: sessionState.navigationEpoch, screen: selectionState.activeScreen,
-    sourceNodes: layers.sourceNodes ?? (!pendingScreen?.signal.aborted ? pendingScreen ?? undefined : undefined),
+    authoringRoot, authoringVariant, sourceNodes: layers.sourceNodes ?? (!pendingScreen?.signal.aborted ? pendingScreen ?? undefined : undefined),
     selection: layers.selection, selectedIds:layers.selectedIds,tokens: tokens.items, styles: styles.items, variantId: screenVariants.selectedVariantId })
 });
 const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisualNodeEditor({
@@ -549,9 +560,9 @@ const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisual
   previewProperties: visualScreens.setPropertyPreview,
   onDrawingToolsChanged: editorShell.setDrawingTools,
   removeSelection:()=>layers.deleteNode(),
-  openTemplate:rootId=>{void openTemplateSource(rootId);},
+  openTemplate:rootId=>{void openTemplateSource(rootId);}, createSelectionComponent:()=>{components.startCreateFromSelection();editorShell.componentLibraryIntent.publish(editorShell.componentLibraryIntent.getSnapshot()+1);}, selectAuthoringVariant, decorateAuthoring:visualScreens.decorateAuthoring,
   getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, screen: selectionState.selectedScreen,
-    variantId: screenVariants.selectedVariantId, selection: layers.selection, selectedIds:layers.selectedIds,selectionIntent,navigationEpoch: sessionState.navigationEpoch, token: sessionState.token, theme:visualScreens.currentTheme }),
+    authoringRoot, authoringVariant, variantId: screenVariants.selectedVariantId, selection: layers.selection, selectedIds:layers.selectedIds,selectionIntent,navigationEpoch: sessionState.navigationEpoch, token: sessionState.token, theme:visualScreens.currentTheme }),
   selectCommandResult: layers.selectCommandResult,
   synchronize: async (newRevision, isCurrent) => {
     let synced = false;
@@ -579,15 +590,36 @@ function componentInsertPlacement(){
   const selected=layers.selection&&model.nodes.get(layers.selection.id);
   if(selected&&(selected.canContainChildren??model.kinds.get(selected.kind)?.canContainChildren))
     return planComponentPlacement(model,selected.id);
-  return planComponentPlacement(model,model.screen);
+  return planComponentPlacement(model,authoringRoot??model.screen);
+}
+async function createLibraryComponent(input:ComponentCreationInput):Promise<boolean>{
+  const id=workspace.documentId,revision=revisions.revision;
+  if(!id||revision===null||!canEditDocument(getDocumentRole())||visualNodeEditor.editPending||screenVariants.selectedVariantId)return false;
+  const nodeIds=input.fromSelection?[...layers.selectedIds]:[];
+  if(input.fromSelection&&!nodeIds.length)return false;
+  const root=nodeIds.length===1?nodeIds[0]!:crypto.randomUUID(),definitionId=crypto.randomUUID();
+  const operation=createDocumentCommand(id,'edit-nodes',{expectedRevision:revision,operations:[{
+    action:'edit-component-contract',nodeId:definitionId,componentEdit:{action:input.fromSelection?'create-selection':'create-empty',
+      definitionId,nodeId:root,nodeIds,name:input.name,description:input.description,width:input.width,height:input.height}}]});
+  let confirmed=false;
+  await run(null,async(signal,current)=>{
+    const valid=()=>current()&&workspace.documentId===id;
+    const outcome=await operation.execute({request,signal,isCurrent:valid,synchronize:ack=>synchronizeConfirmation(signal,ack.revision,valid,[],true)});
+    if(outcome.kind==='rejected'||outcome.kind==='conflict'||outcome.kind==='uncertain')throw outcome.error;
+    if(outcome.kind!=='confirmed'||outcome.synchronization!=='synced')throw new Error('Создание не подтверждено. Обновите документ перед повторной попыткой.');
+    confirmed=valid();
+  });
+  if(confirmed)await openTemplateSource(root);
+  return confirmed;
 }
 function componentEditorContext():LibraryEditorContext {
-  if(!workspace.documentId||!selectionState.selectedScreen)return {canEdit:false,canInsert:false,selected:null,reason:'Выберите экран'};
+  const canCreate=!authoringVariant&&!!workspace.documentId&&revisions.revision!==null&&canEditDocument(getDocumentRole())&&!previewChrome.getSnapshot().active&&!screenVariants.selectedVariantId&&!visualNodeEditor.editPending;
+  if(!workspace.documentId||!selectionState.selectedScreen)return {canEdit:false,canInsert:false,canCreate,selectionCount:0,selected:null,reason:'Выберите экран'};
   const model=visualScreens.designModel;
   const selected=model&&layers.selection?model.nodes.get(layers.selection.id)??null:null;
-  const canEdit=canEditDocument(getDocumentRole())&&!!model&&model.revision===revisions.revision&&
+  const canEdit=!authoringVariant&&canEditDocument(getDocumentRole())&&!!model&&model.revision===revisions.revision&&
     !previewChrome.getSnapshot().active&&!screenVariants.selectedVariantId&&!visualNodeEditor.editPending;
-  return {canEdit,canInsert:canEdit&&!!componentInsertPlacement(),selected,reason:canEdit?'':'Редактирование недоступно'};
+  return {canEdit,canCreate,selectionCount:layers.selectedIds.length,canInsert:canEdit&&!!componentInsertPlacement(),selected,reason:canEdit?'':'Редактирование недоступно'};
 }
 function renderCanvas(nodeEdit = false) {
   canvasViewport.render();
@@ -602,6 +634,7 @@ function renderRevision() {
 
 function applyLayerSnapshot(snapshot: Parameters<typeof layers.applySnapshot>[0],
   selection: Parameters<typeof layers.applySnapshot>[1]) {
+  if(authoringRoot&&!snapshot.nodes.some(n=>n.id===authoringRoot)){authoringRoot=null;authoringVariant=null;authoringStack.length=0;authoringFit=false;canvasChrome.patch({authoring:undefined});layers.setAuthoringRoot(null);message('', 'Исходный компонент больше недоступен.');}
   if (snapshot.screen) visualScreens.rememberSourceNodes(snapshot.documentId, snapshot.screen, snapshot.revision, snapshot.nodes);
   layers.applySnapshot(snapshot, selection);
 }
@@ -726,7 +759,24 @@ async function synchronizeWorkspace(revision?: number, refreshSelection = false)
   await runSynchronization(async(signal,current)=>{synced=(revision === undefined ? await readPages(signal,0,null,current) : await synchronizeConfirmation(signal,revision,current,[],refreshSelection))===true;});
   return synced;
 }
+function clearAuthoring(){authoringRoot=null;authoringVariant=null;authoringStack.length=0;authoringFit=false;canvasChrome.patch({authoring:undefined});layers.setAuthoringRoot(null);renderCanvas();}
+async function leaveComponentAuthoring(){
+  const previous=authoringStack.pop();if(!previous){clearAuthoring();return;}
+  const id=workspace.documentId;if(!id)return;
+  authoringRoot=null;authoringVariant=null;layers.setAuthoringRoot(null);canvasChrome.patch({authoring:undefined});
+  await run(null,async(signal,current)=>{
+    layers.onScreenContextChanged();layers.reset();
+    if(previous.page)selectionState.selectPage(previous.page);if(previous.screen)selectionState.selectScreen(previous.screen);
+    const nav=selectionState.navigationSignal,valid=()=>current()&&!nav.aborted&&workspace.documentId===id;
+    const synced=await documentSync.refreshForegroundWorkspace(signal,0,valid,[]);
+    if(!synced||!valid())return;
+    if(previous.root&&layers.findLayer(previous.root)){authoringRoot=previous.root;authoringVariant=previous.variant;layers.setAuthoringRoot(previous.root);canvasChrome.patch({authoring:{rootId:previous.root,name:layers.findLayer(previous.root)?.name||'Компонент',depth:authoringStack.length,variantName:previous.variantName}});}
+    layers.selectCommandResult(previous.selection);renderCanvas();canvasViewport.restore(previous.viewport);
+  });
+}
 async function openTemplateSource(rootId:string):Promise<void>{
+  if(authoringRoot===rootId){layers.selectById(rootId);return;}
+  const previous={root:authoringRoot,variant:authoringVariant,variantName:canvasChrome.getSnapshot().authoring?.variantName,page:selectionState.selectedPage,screen:selectionState.selectedScreen,selection:[...layers.selectedIds],viewport:canvasViewport.capture()};
   if(!scenarios.requestLeave(()=>{void openTemplateSource(rootId);}))return;
   const id=workspace.documentId,revision=revisions.revision;
   if(!id||revision===null)return;
@@ -756,13 +806,18 @@ async function openTemplateSource(rootId:string):Promise<void>{
     }
     const pageId=screenPages.get(cursor);
     if(!pageId||!valid())return;
+    authoringRoot=null;authoringVariant=null;layers.setAuthoringRoot(null);
     layers.onScreenContextChanged();layers.reset();
     selectionState.selectPage(pageId);selectionState.selectScreen(cursor);
     diagnostics.reset();scenarios.reset();screenVariants.reset();
     const templateSelection=selectionState.navigationSignal;
     const active=()=>current()&&!templateSelection.aborted;
     const synced=await documentSync.refreshForegroundWorkspace(signal,0,active,ancestors);
-    if(synced&&active()&&selectionState.selectedScreen===cursor)layers.selectById(rootId);
+    if(synced&&active()&&selectionState.selectedScreen===cursor&&layers.findLayer(rootId)){
+      authoringStack.push(previous);authoringRoot=rootId;authoringVariant=null;authoringFit=true;
+      canvasChrome.patch({authoring:{rootId,name:layers.findLayer(rootId)?.name||'Компонент',depth:authoringStack.length}});
+      layers.setAuthoringRoot(rootId);layers.selectById(rootId);editorShell.showEditor();editorShell.rightTab.publish('design');renderCanvas();
+    }
   });
 }
 let pageRefreshGeneration = 0;

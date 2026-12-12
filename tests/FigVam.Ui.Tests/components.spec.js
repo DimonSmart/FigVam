@@ -67,3 +67,44 @@ test('catalog cancels a superseded search and preserves the current result', asy
   await expect(page.getByRole('button', { name: 'Current result', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Old result', exact: true })).toHaveCount(0);
 });
+
+
+test('authoring isolates source nodes, resolves variants and restores the former screen', async ({page,request}) => {
+  const id=randomUUID(),pageId=randomUUID(),screenId=randomUUID(),rootId=randomUUID(),outsideId=randomUUID(),childId=randomUUID(),definitionId=randomUUID(),parameterId=randomUUID(),variantId=randomUUID();
+  const headers={Authorization:`Bearer ${bearer}`},base='/api/v1/documents/'+id;
+  async function command(name,data){const res=await request.post(base+'/commands/'+name,{headers,data:{commandId:randomUUID(),...data}});expect(res.ok(),await res.text()).toBeTruthy();return res.json();}
+  expect((await request.post('/api/v1/documents',{headers,data:{documentId:id,name:'Authoring'}})).ok()).toBeTruthy();
+  await command('add-page',{pageId});
+  await command('add-screen',{pageId,screenId,dimensions:{width:800,height:600}});
+  await command('add-node',{nodeId:rootId,parentId:screenId,kind:'Frame',name:'Card'});
+  await command('add-node',{nodeId:childId,parentId:rootId,kind:'Text',name:'Title',properties:{text:{type:'string',value:'Original'}}});
+  await command('add-node',{nodeId:outsideId,parentId:screenId,kind:'Text',name:'Outside',properties:{text:{type:'string',value:'Outside'}}});
+  await command('add-component-definition',{componentId:definitionId,rootNodeId:rootId,name:'Authoring / Card',description:''});
+  await command('add-component-parameter',{definitionId,parameterId,nodeId:childId,property:'text',name:'Title',type:0,defaultValue:{valueType:'text',value:'Base title'}});
+  await command('add-component-variant',{definitionId,variantId,name:'Hover',kind:1,baseVariantId:null,parameterChanges:{[parameterId]:{valueType:'text',value:'Hover title'}}});
+  await page.goto('/documents/'+id);
+  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  const canvas=page.locator('#screen-boundary'),outside=canvas.locator('[data-visual-node="'+outsideId+'"]');
+  await expect(outside).toBeVisible();
+  await show(page,'components');
+  await page.getByRole('button',{name:'Authoring / Card',exact:true}).dblclick();
+  await expect(page.locator('.component-authoring-bar')).toBeVisible();
+  await expect(canvas.locator('[data-visual-node="'+childId+'"]')).toContainText('Base title');
+  await expect(outside).toHaveCount(0);
+  await expect(page.locator('#layers [data-id="'+outsideId+'"]')).toHaveCount(0);
+  const variants=page.locator('.component-authoring-variants');
+  await variants.getByRole('button',{name:'Hover',exact:true}).click();
+  await expect(canvas.locator('[data-visual-node="'+childId+'"]')).toContainText('Hover title');
+  await page.locator('#layers [data-id="'+childId+'"]').click();
+  await expect(page.locator('.component-authoring-bar')).toContainText('Hover');
+  await expect(page.locator('#visual-properties').getByText('Параметр: Title',{exact:true})).toBeVisible();
+  await variants.getByRole('button',{name:'Base',exact:true}).click();
+  await expect(canvas.locator('[data-visual-node="'+childId+'"]')).toContainText('Base title');
+  await page.getByRole('button',{name:'← Назад',exact:true}).click();
+  await expect(page.locator('.component-authoring-bar')).toHaveCount(0);
+  await expect(outside).toBeVisible();
+  const definition=(await (await request.get(base+'/components/'+definitionId,{headers})).json()).component;
+  expect(definition.rootNodeId).toBe(rootId);
+  expect(definition.parameters[0].defaultValue.value).toBe('Base title');
+});

@@ -1,5 +1,5 @@
 import type { Bounds, CanvasModel, CanvasNode, NodeProperties } from './canvas-model';
-import { gridValue } from './grid-edit';
+import { gridTracks, gridValue } from './grid-edit';
 import { inheritedLock } from './visual-geometry';
 export interface ComponentPlacement { parentId:string; position:number; properties:NodeProperties; bounds:Bounds }
 const num=(value:number)=>({type:'number' as const,value});
@@ -16,11 +16,12 @@ export function planComponentPlacement(model:CanvasModel,parentId:string,x?:numb
   const layout=parent?gridValue(model,parent,'layout'):'Absolute';
   if(layout==='Split'||parent?.kind==='TabControl')return null;
   if(layout==='Grid'){
-    if(x===undefined||y===undefined)return {parentId,position,properties:{positionMode:auto,gridRow:num(0),gridColumn:num(0)},bounds};
+    if(x===undefined||y===undefined)return {parentId,position,properties:{positionMode:auto,gridRow:num(0),gridColumn:num(0),gridRowSpan:num(1),gridColumnSpan:num(1)},bounds};
     const box=model.boxes.get(parentId);
     const row=box?.gridRowBounds?.findIndex(b=>y>=b.y&&y<=b.y+b.height)??-1;
     const column=box?.gridColumnBounds?.findIndex(b=>x>=b.x&&x<=b.x+b.width)??-1;
-    if(row<0||column<0)return null;
+    // Explicit addresses must refer to declared tracks. Auto insertion may create implicit rows.
+    if(row<0||column<0||!parent||row>=gridTracks(model,parent,'row').length||column>=gridTracks(model,parent,'column').length)return null;
     const r=box?.gridRowBounds?.[row],col=box?.gridColumnBounds?.[column];
     if(!r||!col)return null;
     for(const node of items){

@@ -10,7 +10,7 @@ import { createVisualEditorViews } from '../features/editor/visual-editor-views'
 const sides=[['top','paddingTop','Сверху','Отступ сверху'],['right','paddingRight','Справа','Отступ справа'],['bottom','paddingBottom','Снизу','Отступ снизу'],['left','paddingLeft','Слева','Отступ слева']] as const;
 export const paddingProperties=sides.map(([,name])=>name);
 export interface FieldPresentation {
-  name:string;field:ValueField;variantOverride?:boolean;styleOverride?:boolean;
+  name:string;field:ValueField;variantOverride?:boolean;styleOverride?:boolean;componentParameter?:string;componentVariantOnly?:boolean;
   resetVariant?():void;resetStyle?():void;resetLocal?():void;onLeave?():void;onKey?(event:KeyboardEvent<HTMLDivElement>):void;
   shadow?:{active:boolean;toggle?:()=>void};
   gradient?:{active:boolean;toggle?:()=>void};
@@ -25,6 +25,8 @@ function PropertyRow({entry,displayLabel}:{entry:FieldPresentation;displayLabel?
       onBlur={event=>{if(!(event.relatedTarget instanceof Node)||!event.currentTarget.contains(event.relatedTarget))entry.onLeave?.();}}
       onKeyDown={entry.onKey}>
     <FieldValue field={field} displayLabel={displayLabel} describedBy={feedbackId}/>
+    {entry.componentParameter&&<small className="component-parameter-indicator">Параметр: {entry.componentParameter}</small>}
+    {entry.componentVariantOnly&&<small>Только Base</small>}
     <p className="node-property-error" id={feedbackId} aria-live="polite">{state.validation.error??''}</p>
     {entry.resetStyle&&<Button className="style-override-reset" aria-label={'Сбросить к стилю: '+propertyLabel(name)} disabled={state.actionsDisabled} onClick={entry.resetStyle}>Сбросить к стилю</Button>}
     {entry.resetLocal&&<Button className="style-override-reset" aria-label={'Сбросить свойство: '+propertyLabel(name)} disabled={state.actionsDisabled} onClick={entry.resetLocal}>Сбросить</Button>}

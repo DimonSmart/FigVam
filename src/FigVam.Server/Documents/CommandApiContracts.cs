@@ -89,6 +89,7 @@ public sealed class NodeEditOperation
     public NodeRepeater? Repeater { get; init; }
     public ControlTemplateConfiguration? ControlTemplate { get; init; }
     public ControlTemplateMetadata? ControlTemplateRoles { get; init; }
+    public ComponentContractEdit? ComponentEdit { get; init; }
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

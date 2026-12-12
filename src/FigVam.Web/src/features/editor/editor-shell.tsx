@@ -25,6 +25,7 @@ interface ShellActions {
   openPreview():void;closePreview():void;inspectPreview(open:boolean,surface?:string,offset?:number):void;inspectCollections(open:boolean,repeater?:string,item?:string,offset?:number):void;changeCollection(repeater:string,event:'SetCollectionView'|'SelectCollectionItem'|'SelectAllCollectionItems',value:string|null):void;changePreviewTheme(theme:Theme):void;resetPreview():void;previewBack():void;retryRender():void;
   beforePrototypeLeave(resume:()=>void):boolean;
   addTool(kind:DrawingToolKind):boolean;
+  leaveAuthoring?():void;
   signOut():void;
   createPage():void;
   document:DocumentShellModel;
@@ -38,8 +39,9 @@ interface ShellActions {
 export function createEditorShell(actions:ShellActions) {
   const drawingTools=createPanelStore<readonly string[]>([]);
   const signoutLabel=createPanelStore('Выйти');
+  const componentLibraryIntent=createPanelStore(0);
   const mode=createPanelStore(false),rightTab=createPanelStore<RightTab>('design'),menu=createEditorMenu(),documentPanel=createPanelStore<'rename'|'history'|null>(null);
-  return {...actions, drawingTools, signoutLabel, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish(false),
+  return {...actions, componentLibraryIntent, drawingTools, signoutLabel, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish(false),
     setSignoutLabel(label:string){signoutLabel.publish(label);},
     setDrawingTools(available:readonly string[]){
       const current=drawingTools.getSnapshot();
@@ -100,6 +102,7 @@ function CanvasToolbar({shell}:{shell:EditorShellController}){const state=useSyn
   <IconButton id="guide-horizontal" icon={MoveVertical} label="Добавить горизонтальную направляющую" disabled={!state.canEditGuides} onClick={()=>shell.addGuide('y')}/></div>;}
 export function EditorShell({shell,views}:{shell:EditorShellController;views:ApplicationViews}){
   const state=useSyncExternalStore(shell.document.subscribe,shell.document.getSnapshot);
+  const authoring=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot).authoring;
   const activeMenu=useSyncExternalStore(shell.menu.subscribe,shell.menu.getSnapshot);
   function menuClick(id:MenuId){return (event:React.MouseEvent)=>{event.preventDefault();shell.menu.toggle(id);};}
   const preview=useSyncExternalStore(shell.previewChrome.subscribe,shell.previewChrome.getSnapshot);
@@ -113,6 +116,9 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   const availableTools=useSyncExternalStore(shell.drawingTools.subscribe,shell.drawingTools.getSnapshot);
   const signoutLabel=useSyncExternalStore(shell.signoutLabel.subscribe,shell.signoutLabel.getSnapshot);
   const [leftTab,setLeftTab]=useState<LeftTab>('layers');
+  useEffect(()=>{if(authoring)setLeftTab('layers');},[authoring?.rootId]);
+  const libraryIntent=useSyncExternalStore(shell.componentLibraryIntent.subscribe,shell.componentLibraryIntent.getSnapshot);
+  useEffect(()=>{if(libraryIntent)setLeftTab('components');},[libraryIntent]);
   const rightTab=useSyncExternalStore(shell.rightTab.subscribe,shell.rightTab.getSnapshot),setRightTab=shell.rightTab.publish;
   const tokensMode=useSyncExternalStore(shell.mode.subscribe,shell.mode.getSnapshot);
   const setTokensMode=shell.mode.publish;
@@ -193,7 +199,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           <Button className="icon-action sidebar-toggle" title="Показать или скрыть слои" aria-label="Показать или скрыть слои" aria-expanded={!leftCollapsed} hidden={tokensMode} onClick={()=>setLeftCollapsed(value=>!value)}><PanelLeft size={18} aria-hidden="true"/></Button>
           <Button className="icon-action sidebar-toggle" title="Показать или скрыть инспектор" aria-label="Показать или скрыть инспектор" aria-expanded={!rightCollapsed} hidden={tokensMode} onClick={()=>setRightCollapsed(value=>!value)}><PanelRight size={18} aria-hidden="true"/></Button>
           <views.history.toolbar.Component/>
-          <Button id="open-preview" type="button" disabled={!preview.available} onClick={shell.openPreview}>{"Preview"}</Button>
+          <Button id="open-preview" type="button" disabled={!preview.available||!!authoring} onClick={shell.openPreview}>{"Preview"}</Button>
           <ul id="presence-list" aria-label="Присутствующие участники" className="presence-chips"><views.presence.list.Component/></ul>
           <p id="connection-status" aria-live="polite">{state.connectionStatus}</p>
           <details className="editor-menu share-menu" data-editor-menu="share" open={activeMenu==='share'}>
@@ -328,11 +334,12 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
               <section className="editor-group">
                 <views.styles.panel.Component/>
               </section>
-              <section aria-labelledby="screen-variants-title"><views.screenVariants.Component/></section>
+              {!authoring&&<section aria-labelledby="screen-variants-title"><views.screenVariants.Component/></section>}
             </div>
           </div>
         </aside>
         <section className="canvas design-canvas" aria-labelledby="canvas-title">
+          {authoring&&<div className="component-authoring-bar"><Button type="button" onClick={shell.leaveAuthoring}>← Назад</Button> <strong>Components / {authoring.name}</strong> <small>Исходное определение · {authoring.depth>1?'Уровень '+authoring.depth+' · ':''}{authoring.variantName??'Base'}</small></div>}
           <div className="drawing-toolbar">
             <div className="drawing-tools">
             <DrawingTools available={availableTools} onSelect={()=>document.getElementById('viewport')?.focus()} onAdd={addFromToolbar}/>
@@ -373,7 +380,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
               <views.propertyFields.inspectorPanel.Component/>
               <views.propertyFields.commonProperties.Component/>
               <views.layers.metadata.Component/>
-              <section aria-labelledby="screen-size-title"><views.screenResize.Component/></section>
+              {!authoring&&<section aria-labelledby="screen-size-title"><views.screenResize.Component/></section>}
             </div>
             <div className="prototype-page panel-page" id="shell-prototype" role="tabpanel" aria-labelledby="tab-prototype" hidden={rightTab!=="prototype"}>
               <views.scenarios.panel.Component/>

@@ -203,10 +203,10 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         return Result(response.Code, response.Response);
     }
 
-    [McpServerTool(Name = "get_component", ReadOnly = true), Description("Read an ordinary component definition and its functional role metadata, parameters and variants. includeDetails=false returns only identity and counts.")]
-    public async Task<CallToolResult> GetComponent(Guid componentId, long? revision = null, CancellationToken ct = default, bool includeDetails = true)
+    [McpServerTool(Name = "get_component", ReadOnly = true), Description("Read an ordinary component definition and its functional role metadata, parameters and variants. includeDetails=false returns only identity and counts. Pass variantId to resolve inherited parameter values for that variant.")]
+    public async Task<CallToolResult> GetComponent(Guid componentId, long? revision = null, CancellationToken ct = default, bool includeDetails = true, Guid? variantId = null)
     {
-        var response = await components.ReadAsync(Grant.DocumentId, componentId, revision, Actor, ct);
+        var response = await components.ReadAsync(Grant.DocumentId, componentId, revision, Actor, ct, variantId);
         if (!includeDetails && response.Response is { } item)
         {
             var c = item.Component;
@@ -216,7 +216,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
                 slotCount = c.Slots.Count, bindingCount = c.Bindings.Count, controlKind = c.ControlTemplate?.ControlKind
             } });
         }
-        return Result(response.Code, response.Response, availableFilters: ["includeDetails"], suggestedArguments: new { includeDetails = false });
+        return Result(response.Code, response.Response, availableFilters: ["includeDetails", "variantId"], suggestedArguments: new { includeDetails = false });
     }
 
     [McpServerTool(Name = "list_token_types", ReadOnly = true), Description("List design token types accepted by create_token. Use get_token_schema for each type.")]

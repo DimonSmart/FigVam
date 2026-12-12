@@ -175,6 +175,8 @@ public static class DocumentCommandRegistry
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<EditControlTemplateCommand>("EditControlTemplate", DocumentCommandChannel.InternalBatch | DocumentCommandChannel.HttpBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+        Register<EditComponentContractCommand>("EditComponentContract", DocumentCommandChannel.InternalBatch | DocumentCommandChannel.HttpBatch | DocumentCommandChannel.McpBatch,
+            CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<EditControlTemplateRolesCommand>("EditControlTemplateRoles", DocumentCommandChannel.InternalBatch | DocumentCommandChannel.HttpBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         return entries;

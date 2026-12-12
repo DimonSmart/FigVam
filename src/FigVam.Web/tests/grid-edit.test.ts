@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { gridPlacementFits, parseTracks, planGridDrop, planTrackChange, planTrackResize, serializeTracks } from '../src/canvas/grid-edit';
+import { planComponentPlacement } from '../src/canvas/component-placement';
 import type { CanvasModel, CanvasNode, LayoutBox } from '../src/canvas/canvas-model';
 
 const number=(value:number)=>({type:'number' as const,value});
 const text=(value:string)=>({type:'string' as const,value});
 const rect=(x:number,y:number,width:number,height:number)=>({x,y,width,height});
 function fixture(){
-  const parent:CanvasNode={id:'grid',parentId:'screen',kind:'Frame',properties:{layout:{type:'enum',value:'Grid'},gridColumns:text('Fixed:40, Fill:1, Fill:2'),gridRows:text('Fixed:30, Content')}};
+  const parent:CanvasNode={id:'grid',parentId:'screen',kind:'Frame',canContainChildren:true,properties:{layout:{type:'enum',value:'Grid'},gridColumns:text('Fixed:40, Fill:1, Fill:2'),gridRows:text('Fixed:30, Content')}};
   const child:CanvasNode={id:'child',parentId:'grid',kind:'Frame',properties:{gridRow:number(1),gridColumn:number(2),gridColumnSpan:number(2)}};
   const other:CanvasNode={id:'other',parentId:'grid',kind:'Frame',properties:{}};
   const orderedNodes=[parent,child,other];
@@ -18,6 +19,23 @@ function fixture(){
   const model:CanvasModel={screen:'screen',revision:4,nodes:new Map(orderedNodes.map(n=>[n.id,n])),orderedNodes,boxes,kinds:new Map(),tokens:new Map()};
   return {model,parent,child,other};
 }
+describe('Component placement in Grid',()=>{
+  it('uses automatic coordinates and unit spans for explicit insertion in empty and partially filled grids',()=>{
+    const {model,parent}=fixture();
+    const expected={positionMode:{type:'enum',value:'Auto'},gridRow:number(0),gridColumn:number(0),gridRowSpan:number(1),gridColumnSpan:number(1)};
+    expect(planComponentPlacement(model,parent.id)?.properties).toEqual(expected);
+    const empty={...model,orderedNodes:[parent],nodes:new Map([[parent.id,parent]])};
+    expect(planComponentPlacement(empty,parent.id)?.properties).toEqual(expected);
+    expect(planComponentPlacement(empty,parent.id)?.position).toBe(0);
+    expect(planComponentPlacement(model,parent.id)?.position).toBe(2);
+  });
+  it('uses one-based declared coordinates for drop and rejects occupied or implicit cells',()=>{
+    const {model,parent}=fixture();
+    expect(planComponentPlacement(model,parent.id,60,10)).toBeNull();
+    expect(planComponentPlacement(model,parent.id,20,45)?.properties).toMatchObject({gridRow:number(2),gridColumn:number(1),gridRowSpan:number(1),gridColumnSpan:number(1)});
+    expect(planComponentPlacement(model,parent.id,20,75)).toBeNull();
+  });
+});
 describe('Grid editing',()=>{
   it('inserts before an anchored area or expands a span inside it atomically',()=>{
     const {model,parent}=fixture();

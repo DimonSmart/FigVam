@@ -8,7 +8,11 @@ namespace FigVam.Application.Documents;
 public sealed record ComponentCatalogItem(Guid Id, string Name, string? TemplateKind, string VisualKey);
 public sealed record ComponentCatalogResponse(Guid DocumentId, long Revision, IReadOnlyList<ComponentCatalogItem> Items, int Offset, int Limit, int Total);
 public sealed record ComponentListResponse(Guid DocumentId, long Revision, IReadOnlyList<ComponentDefinition> Items, int Offset, int Limit, int Total);
-public sealed record ComponentResponse(Guid DocumentId, long Revision, ComponentDefinition Component);
+public sealed record ComponentResponse(Guid DocumentId, long Revision, ComponentDefinition Component)
+{
+    public IReadOnlyDictionary<Guid, EffectiveComponentParameter> EffectiveParameters { get; init; } =
+        ComponentOperations.ResolveParameterSources(Component, null, new Dictionary<Guid, ComponentValue>());
+}
 public sealed record ComponentUsagesResponse(Guid DocumentId, long Revision, Guid ComponentId, IReadOnlyList<ComponentInstance> Items, int Offset, int Limit, int Total);
 public sealed record ComponentVisualResponse(ScreenLayoutResponse Layout,
     IReadOnlyDictionary<Guid, EffectiveComponentParameter> Parameters,
@@ -18,8 +22,8 @@ public sealed record ComponentQueryResult<T>(string Code, T? Response = default)
 public interface IDocumentComponentQueries
 {
     Task<ComponentQueryResult<ComponentCatalogResponse>> CatalogAsync(Guid documentId, long? revision, string? search, string? kind, int offset, int limit, DocumentActor actor, CancellationToken ct = default);
-    Task<ComponentQueryResult<ComponentListResponse>> ListAsync(Guid documentId, long? revision, string? search, int offset, int limit, DocumentActor actor, CancellationToken ct = default);
-    Task<ComponentQueryResult<ComponentResponse>> ReadAsync(Guid documentId, Guid componentId, long? revision, DocumentActor actor, CancellationToken ct = default);
+    Task<ComponentQueryResult<ComponentListResponse>> ListAsync(Guid documentId, long? revision, string? search, int offset, int limit, DocumentActor actor, CancellationToken ct = default, Guid? rootNodeId = null);
+    Task<ComponentQueryResult<ComponentResponse>> ReadAsync(Guid documentId, Guid componentId, long? revision, DocumentActor actor, CancellationToken ct = default, Guid? variantId = null);
     Task<ComponentQueryResult<ComponentVisualResponse>> VisualAsync(Guid documentId, Guid componentId, long? revision, Guid? variantId, TokenTheme theme, DocumentActor actor, CancellationToken ct = default);
     Task<ComponentQueryResult<ComponentUsagesResponse>> UsagesAsync(Guid documentId, Guid componentId, long? revision, int offset, int limit, DocumentActor actor, CancellationToken ct = default);
 }
@@ -55,21 +59,25 @@ public sealed class DocumentComponentQueries(IDocumentAuthorization authorizatio
         }
         return new("OK", new(documentId, state.Revision, items, offset, limit, definitions.Length));
     }
-    public async Task<ComponentQueryResult<ComponentListResponse>> ListAsync(Guid documentId, long? revision, string? search, int offset, int limit, DocumentActor actor, CancellationToken ct = default)
+    public async Task<ComponentQueryResult<ComponentListResponse>> ListAsync(Guid documentId, long? revision, string? search, int offset, int limit, DocumentActor actor, CancellationToken ct = default, Guid? rootNodeId = null)
     {
         var read = await StateAsync(documentId, null, revision, offset, limit, actor, ct);
         if (read.State is not { } state) return new(read.Code);
         if (search is { Length: > 256 } || search?.Any(char.IsControl) == true) return new("INVALID_QUERY");
-        var items = state.Document.ComponentDefinitions.Where(d => search is null || (d.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || d.Description.Contains(search, StringComparison.OrdinalIgnoreCase)))
+        var items = state.Document.ComponentDefinitions.Where(d => (rootNodeId is null || d.RootNodeId == rootNodeId) && (search is null || (d.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || d.Description.Contains(search, StringComparison.OrdinalIgnoreCase))))
             .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.Name, StringComparer.Ordinal).ThenBy(d => d.Id).ToArray();
         return new("OK", new(documentId, state.Revision, items.Skip(offset).Take(limit).ToArray(), offset, limit, items.Length));
     }
-    public async Task<ComponentQueryResult<ComponentResponse>> ReadAsync(Guid documentId, Guid componentId, long? revision, DocumentActor actor, CancellationToken ct = default)
+    public async Task<ComponentQueryResult<ComponentResponse>> ReadAsync(Guid documentId, Guid componentId, long? revision, DocumentActor actor, CancellationToken ct = default, Guid? variantId = null)
     {
         var read = await StateAsync(documentId, componentId, revision, 0, 1, actor, ct);
         if (read.State is not { } state) return new(read.Code);
-        return read.Model!.ComponentsById.TryGetValue(componentId, out var component)
-            ? new("OK", new(documentId, state.Revision, component)) : new("COMPONENT_NOT_FOUND");
+        if (!read.Model!.ComponentsById.TryGetValue(componentId, out var component)) return new("COMPONENT_NOT_FOUND");
+        if (variantId.HasValue && !component.Variants.Any(v => v.Id == variantId)) return new("INVALID_QUERY");
+        return new("OK", new(documentId, state.Revision, component)
+        {
+            EffectiveParameters = ComponentOperations.ResolveParameterSources(component, variantId, new Dictionary<Guid, ComponentValue>())
+        });
     }
     public async Task<ComponentQueryResult<ComponentVisualResponse>> VisualAsync(Guid documentId, Guid componentId, long? revision,
         Guid? variantId, TokenTheme theme, DocumentActor actor, CancellationToken ct = default)

@@ -3,6 +3,9 @@ import { gridValue, gridPlacementFits, planTrackChange, type GridAxis, type Trac
 import { prepareNodeOperation, type Command, type Body, type NodeEdit } from './node-command';
 import { createDocumentCommand, prepareAssetUpload, prepareAssetImport, classifyCommandFailure, type DocumentCommandOperation, type AssetUploadOperation } from '../../api/document-commands';
 import { toApiNodeProperties } from '../../api/command-value-contracts';
+import type { components } from '../../api/schema.generated';
+type ComponentDefinition=components['schemas']['ComponentDefinition'];
+type ComponentValue=components['schemas']['ComponentValue'];
 import type { ComponentPlacement } from '../../canvas/component-placement';
 import type { ApiClient } from '../../api/api-client';
 import { ApiError } from '../../api/api-client';
@@ -17,11 +20,11 @@ import type { CanvasModel, CanvasNode, CanvasKind, NodeProperties, PropertyDefin
 import type { NodePropertyValue, ResolvableValue, Theme } from '../../core/tokens/token-model';
 import type { RawValue, PropertyModel, ControlDefinition } from '../../ui/property-control-contract';
 
-interface Context {documentId:string|null;documentRole:string|null;revision:number|null;screen:string|null;variantId:string|null;selection?:{id:string;name?:string|null;kind:string}|null;selectedIds?:readonly string[];selectionIntent:number;navigationEpoch:number;token:string|null;theme:Theme}
+interface Context {authoringRoot?:string|null;authoringVariant?:string|null;documentId:string|null;documentRole:string|null;revision:number|null;screen:string|null;variantId:string|null;selection?:{id:string;name?:string|null;kind:string}|null;selectedIds?:readonly string[];selectionIntent:number;navigationEpoch:number;token:string|null;theme:Theme}
 interface Target extends Context {documentId:string;screen:string;revision:number;nodeId:string}
-interface Model extends PropertyModel {nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind & {kind:string}>;overridden?:ReadonlyMap<string,ReadonlySet<string>>}
+interface Model extends PropertyModel {authoringDefinition?:ComponentDefinition;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind & {kind:string}>;overridden?:ReadonlyMap<string,ReadonlySet<string>>}
 interface CommandSelection {intent:number;nodeIds:readonly string[]}
-interface Options {models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup?():boolean;synchronize(revision:number,isCurrent:()=>boolean):Promise<boolean>;selectCommandResult(nodeIds:readonly string[]):void;closeInaccessibleDocument(status:number):void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void;removeSelection?():void;openTemplate?(rootId:string):void}
+interface Options {createSelectionComponent?():void;decorateAuthoring?(ids:readonly string[],slots:readonly {id:string;name:string}[]):void;selectAuthoringVariant?(id:string|null,name:string):void;models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup?():boolean;synchronize(revision:number,isCurrent:()=>boolean):Promise<boolean>;selectCommandResult(nodeIds:readonly string[]):void;closeInaccessibleDocument(status:number):void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void;removeSelection?():void;openTemplate?(rootId:string):void}
 interface Draft {values:Map<string,RawValue>;error:string;status:string;coordinateParentId?:string}
 interface Palette extends Draft {kind:string;parent:string|null|undefined;selectionId?:string;uploadStatus?:string;uploadError?:string}
 interface Field extends ValueField {baseline:RawValue;signature:string;valueSignature?:string;hasValue?:boolean;lastRaw?:RawValue}
@@ -48,7 +51,7 @@ const scopeKey = (context:Context) => context.documentId && context.screen && Nu
   `${context.documentId}:${context.screen}` : null;
 
 export function createVisualNodeEditor({
-  models, request, getContext, readModel, getCanvasModel, synchronize, selectCommandResult, closeInaccessibleDocument, previewProperties = () => {}, onDrawingToolsChanged = () => {}, removeSelection, openTemplate
+  models, request, getContext, readModel, getCanvasModel, synchronize, selectCommandResult, closeInaccessibleDocument, previewProperties = () => {}, onDrawingToolsChanged = () => {}, removeSelection, openTemplate, selectAuthoringVariant, decorateAuthoring, createSelectionComponent
 }:Options) {
   let assetFile:File|null=null,fileReset=0,optionalOpen=false,optionalHidden=true,addDisabled=true,paletteBlocked=true;
   function resetAssetFile(){assetFile=null;fileReset++;}
@@ -132,9 +135,11 @@ export function createVisualNodeEditor({
         ? { screenId: target.screen, variantId: target.variantId, nodeId: target.nodeId, expectedRevision, properties }
         : { nodeId: target.nodeId, properties, expectedParentId: Object.hasOwn(properties, 'x') || Object.hasOwn(properties, 'y') ? state.coordinateParentId : undefined };
       const key=scopeKey(target);if(!key)continue;
-      const op:Operation= { key, command: target.variantId ? 'set-screen-variant-properties' : 'set-node-properties',
+      const translated=target.authoringRoot&&current.authoringRoot===target.authoringRoot&&current.authoringVariant===target.authoringVariant?authoringEdits([{action:'set',nodeId:target.nodeId,properties}],current):null;
+      if(target.authoringRoot&&!translated){entry.rejected=true;state.error='Изменение не разрешено в этом варианте или контекст компонента изменился.';updateControls();continue;}
+      const op:Operation= { key, command: translated?'edit-nodes':target.variantId ? 'set-screen-variant-properties' : 'set-node-properties',
         state: 'ready', draft: state, documentId: target.documentId, screen: target.screen,
-        body: { commandId: crypto.randomUUID(), ...body }, auto: true, sent };
+        body: { commandId: crypto.randomUUID(), ...body,...(translated?{expectedRevision,operations:translated}:{}) }, auto: true, sent };
       operations.set(key, op);
       send(op);
     }
@@ -162,10 +167,10 @@ export function createVisualNodeEditor({
         uploadDocument = context.documentId;
       }
       const scope = scopeKey(context);
-      const key = scope && `${scope}:${context.revision}:${context.variantId ?? "base"}:${context.navigationEpoch}`;
+      const key = scope && `${scope}:${context.revision}:${context.variantId ?? "base"}:${context.navigationEpoch}:${context.authoringRoot??""}:${context.authoringVariant??""}`;
       const selectionId = context.selection?.id;
       // UI identity follows selection, not the document revision.
-      const renderKey = `${scope}:${context.variantId ?? "base"}:${selectionId}:${context.selectedIds?.join(',')}:${context.documentRole}:${context.navigationEpoch}:${context.theme}`;
+      const renderKey = `${scope}:${context.variantId ?? "base"}:${selectionId}:${context.selectedIds?.join(',')}:${context.documentRole}:${context.navigationEpoch}:${context.theme}:${context.authoringRoot??""}:${context.authoringVariant??""}`;
       if (modelKey !== key) load(key, scope);
       if (loadedKey !== renderKey) {
         loadedKey = renderKey;
@@ -213,7 +218,7 @@ export function createVisualNodeEditor({
     palette=scope?paletteDrafts.get(scope):undefined;
     node=selected?model?.nodes.get(selected.id):undefined;
     const definition=node?model?.kinds.get(node.kind):undefined;
-    const key = node && `${scope}:${context.variantId ?? "base"}:${node.id}`;
+    const key = node && `${scope}:${context.variantId ?? "base"}:${context.authoringVariant??""}:${node.id}`;
     if (key && !inspectorDrafts.has(key)) inspectorDrafts.set(key, draft());
     inspector=key?inspectorDrafts.get(key):undefined;
     if(model?.kinds.size&&editable&&palette&&context.screen) {
@@ -333,6 +338,7 @@ export function createVisualNodeEditor({
       }else if(!sameRaw(field.read(),field.baseline)){field.write(field.baseline);field.validate();}
       field.lastRaw=field.read();
       const entry:FieldPresentation={name,field};
+      if(prefix==='visual-property'&&context.authoringRoot){const binding=boundParameter(node?.id,name);entry.componentParameter=model?.authoringDefinition?.parameters.find(p=>p.id===binding?.parameterId)?.name;entry.componentVariantOnly=!!context.authoringVariant&&!binding;}
       if(state&&prefix==='visual-property'){
         entry.onLeave=()=>finishApply(state);
         entry.onKey=event=>{
@@ -437,7 +443,7 @@ export function createVisualNodeEditor({
     return fields;
   }
 
-  function currentParent(){return node&&palette?.parent===node.id?node.id:context.screen??'';}
+  function currentParent(){return node&&palette?.parent===node.id?node.id:context.authoringRoot??context.screen??'';}
   function eligibleParent() {
     const id = currentParent();
     if(id===context.screen)return true;
@@ -460,7 +466,7 @@ export function createVisualNodeEditor({
     if (!context) return;
     const op = operations.get(scopeKey(context)??'');
     const adding = op?.command === 'add-node',
-      editing = ['set-node-properties', 'set-screen-variant-properties', 'remove-screen-variant-override', 'remove-node-properties', 'component-authoring'].includes(op?.command??'') && !op?.canvas;
+      editing = ['set-node-properties', 'set-screen-variant-properties', 'remove-screen-variant-override', 'remove-node-properties', 'component-authoring','edit-nodes'].includes(op?.command??'') && !op?.canvas;
     const canvas = canvasDrafts.get(scopeKey(context)??'');
     const editable = canEdit(context.documentRole);
     // An old inspector snapshot is visible while synchronizing, but it must not submit stale edits.
@@ -469,16 +475,16 @@ export function createVisualNodeEditor({
     const uploading = upload?.state === 'pending';
     models.asset.publish({disabled:!editable||!!upload,fileReset,uploading,cancel:()=>upload?.controller?.abort(),dismiss:()=>{if(upload?.state==='uncertain'){uploads.delete(upload.documentId);resetAssetFile();if(palette)palette.uploadStatus='Новый импорт доступен. Проверьте список ресурсов: отменённая команда могла быть зафиксирована.';updateControls();}},dismissHidden:upload?.state!=='uncertain',choose:file=>{assetFile=file;if(palette)palette.uploadError=palette.uploadStatus='';updateControls();},submit:submitAsset,retry:retryAsset,retryHidden:!editable||(upload?.state!=='uncertain'&&upload?.state!=='sync'),
       status:uploading?'Загрузка изображения…':upload?.state==='uncertain'?'Подтверждение не получено. Повторите загрузку.':upload?.state==='sync'?'Загрузка подтверждена. Повторите обновление документа.':palette?.uploadStatus||'',error:palette?.uploadError||''});
-    paletteBlocked=blocked;
+    paletteBlocked=blocked||!!context.authoringVariant;
     for (const field of paletteFields.values()) field.setDisabled(blocked);
     for (const field of paletteOptionalFields.values()) field.setDisabled(blocked);
-    for (const [name, field] of inspectorFields) field.setDisabled(!editable || Boolean(model&&node&&inheritedLock(model,node.id)&&name!=='editorLocked') || Boolean(op && !op.canvas && !op.auto) || ((name==='width'||name==='height')&&!isFixedAxis(name)));
-    for(const [name,field] of inspectorFields)field.setActionsDisabled(blocked||!!(model&&node&&inheritedLock(model,node.id)&&name!=='editorLocked'));
+    for (const [name, field] of inspectorFields) field.setDisabled(!editable || !!context.authoringVariant&&!boundParameter(node?.id,name) || Boolean(model&&node&&inheritedLock(model,node.id)&&name!=='editorLocked') || Boolean(op && !op.canvas && !op.auto) || ((name==='width'||name==='height')&&!isFixedAxis(name)));
+    for(const [name,field] of inspectorFields)field.setActionsDisabled(blocked||!!context.authoringVariant||!!boundParameter(node?.id,name)||!!(model&&node&&inheritedLock(model,node.id)&&name!=='editorLocked'));
     const validParent = model?.kinds.size && eligibleParent();
     const requiredReady = [...paletteFields.values()].every(field => field.validate(false).value !== undefined);
     const optionalReady = [...paletteOptionalFields].every(([name, field]) =>
       !palette?.values.has(name) || field.validate(false).value !== undefined);
-    addDisabled=blocked||!validParent||!requiredReady||!optionalReady;
+    addDisabled=paletteBlocked||!validParent||!requiredReady||!optionalReady;
     const autoEntry = inspector?automatic.get(inspector):undefined;
     models.canvasFeedback.publish({error:canvas?.error||'',status:op?.canvas?operationStatus(op,'Сохранение геометрии…'):canvas?.status||'',retryHidden:!editable||!op?.canvas||!retryable(op),retry:()=>retryOperation(false)});
     const defaults = model?.kinds.get(palette?.kind??'')?.properties;
@@ -489,8 +495,8 @@ export function createVisualNodeEditor({
     const paletteStatus = !validParent && model?.kinds.size ?
       'Выбранный слой не допускает дочерние элементы. Укажите экран или выберите контейнер.' :
       model && !model.kinds.size ? 'Профиль документа не содержит визуальных видов.' : geometryHint;
-    const kinds=[...model?.kinds.keys()??[]],parents=context.screen?[{value:context.screen,text:'Выбранный экран'}]:[];
-    if(node&&context.selection)parents.push({value:node.id,text:`Выбранный слой · ${context.selection.name?.trim()||context.selection.kind}`});
+    const kinds=[...model?.kinds.keys()??[]],parents=context.screen?[{value:context.authoringRoot??context.screen,text:context.authoringRoot?'Корень компонента':'Выбранный экран'}]:[];
+    if(node&&context.selection&&node.id!==context.authoringRoot)parents.push({value:node.id,text:`Выбранный слой · ${context.selection.name?.trim()||context.selection.kind}`});
     const hidden=!scopeKey(context)||!editable,formHidden=!model?.kinds.size;
     models.palette.publish({hidden,formHidden,blocked,addDisabled,kind:palette?.kind??'',kinds,parent:currentParent(),parents,optionalHidden,optionalOpen,
       Required:models.required.Component,Optional:models.optional.Component,changeKind,changeParent,toggleOptional:open=>{optionalOpen=open;},submit:submitPalette,
@@ -507,7 +513,7 @@ export function createVisualNodeEditor({
       apply:operations=>editBatch(operations,context.revision!),
     }:undefined;
     const componentSource:ComponentSourceProps|undefined=node&&model&&context.documentId&&context.revision!==null&&!context.variantId?{
-      node, nodes:model.nodes, properties:model.kinds.get(node.kind)?.properties??{}, tokens:model.tokens, assets:model.assets,styles:model.styles,
+      node, authoringRoot:context.authoringRoot, authoringVariant:context.authoringVariant, selectVariant:selectAuthoringVariant, decorate:decorateAuthoring, selectLayer:id=>selectCommandResult([id]), nodes:model.nodes, properties:model.kinds.get(node.kind)?.properties??{}, tokens:model.tokens, assets:model.assets,styles:model.styles,theme:context.theme,
       documentId:context.documentId,revision:context.revision,request,blocked:blocked||inheritedLock(model,node.id),
       apply:operations=>editBatch(operations,context.revision!),
       submit:mutation=>{if([...automatic.values()].some(entry=>entry.target.documentId===context.documentId&&entry.fields.size))return false;return begin('component-authoring',{nodeId:node!.id,expectedRevision:context.revision},inspector,null,mutation);}
@@ -522,7 +528,7 @@ export function createVisualNodeEditor({
       status:editing?operationStatus(op,'Сохранение свойств…'):loading||(autoEntry?.fields.size&&!autoEntry.rejected?'Сохранение свойств…':inspector?.status||'')});
     publishCommonProperties(blocked);
     publishVisualActions(blocked);
-    onDrawingToolsChanged(!hidden&&!formHidden&&!blocked?kinds:[]);
+    onDrawingToolsChanged(!hidden&&!formHidden&&!paletteBlocked?kinds:[]);
   }
 
   function operationStatus(op:Operation|undefined,pending:string) {
@@ -621,7 +627,7 @@ export function createVisualNodeEditor({
   }
   function submitPalette() {
     const kind = model?.kinds.get(palette?.kind??'');
-    if(!palette||!kind||!eligibleParent() || !canEdit(getContext().documentRole)) return;
+    if(context.authoringVariant||!palette||!kind||!eligibleParent() || !canEdit(getContext().documentRole)) return;
     const properties = readProperties(paletteFields, paletteFields.keys());
     if (!properties) return;
     const optionalNames = [...palette.values.keys()].filter(name => paletteOptionalFields.has(name));
@@ -635,7 +641,7 @@ export function createVisualNodeEditor({
   function addFromToolbar(kind:string):boolean {
     if(paletteBlocked||!scopeKey(context)||!canEdit(context.documentRole)||!model?.kinds.has(kind))return true;
     changeKind(kind);
-    if(addDisabled&&context.screen)changeParent(context.screen);
+    if(addDisabled&&context.screen)changeParent(context.authoringRoot??context.screen);
     if(addDisabled)return false;
     submitPalette();return true;
   }
@@ -659,8 +665,9 @@ export function createVisualNodeEditor({
 
   function begin(command:Operation['command'],body:Body,state:Draft|undefined,canvas:((confirmed:boolean)=>void)|null=null,mutation?:DocumentCommandOperation,selectCreated=false) {
     const current = getContext(), key = scopeKey(current);
+    if(current.authoringRoot&&command==='remove-node-properties'&&Array.isArray(body.properties)&&(current.authoringVariant||body.properties.some(name=>!!boundParameter(body.nodeId,name))))return false;
     if(!state||!key||!current.documentId||!current.screen||scopeKey(context)!==key || context.revision !== current.revision ||
-      context.selection?.id !== current.selection?.id || operations.has(key) ||
+      context.selection?.id !== current.selection?.id || context.authoringRoot!==current.authoringRoot || context.authoringVariant!==current.authoringVariant || operations.has(key) ||
       resolvedModelKey !== modelKey) return false;
     const group = body.operations?.find(item => item.action === 'group' || item.action === 'duplicate-group');
     const ungroup = body.operations?.find(item => item.action === 'ungroup');
@@ -763,6 +770,7 @@ export function createVisualNodeEditor({
     const current = getContext(), key = scopeKey(current);
     if (!key || !canEdit(current.documentRole) || current.revision !== body.expectedRevision ||
       current.selection?.id !== body.nodeId || operations.has(key)) return false;
+    if(current.authoringRoot)return editBatch([{action:'set',nodeId:body.nodeId,expectedParentId:body.expectedParentId,properties:body.properties}],body.expectedRevision,settlePreview);
     if (!canvasDrafts.has(key)) canvasDrafts.set(key, draft());
     return begin(current.variantId ? 'set-screen-variant-properties' : 'set-node-properties',
       current.variantId ? {
@@ -826,12 +834,13 @@ export function createVisualNodeEditor({
     const ids=context.selectedIds??(context.selection?[context.selection.id]:[]),drawing=getCanvasModel(),available:VisualAction[]=[];
     if(drawing&&drawing.revision===context.revision&&ids.length){
       if(ids.length===1){available.push('copy');if(drawing.nodes.get(ids[0]??'')?.kind==='Group')available.push('copy-group');}
-      if(!blocked&&!ids.some(id=>inheritedLock(drawing,id)))for(const action of [...alignActions,'group','ungroup','paste','duplicate-group','convert-group','paste-group'] as VisualAction[]){
+      if(!blocked&&!context.authoringVariant&&!ids.some(id=>inheritedLock(drawing,id)))for(const action of [...alignActions,'group','ungroup','paste','duplicate-group','convert-group','paste-group'] as VisualAction[]){
         if(planAction(action,drawing,ids).length)available.push(action);
       }
     }
     models.visualActions.publish({visible:ids.length>0,available,selectedIds:ids,
-      canDelete:Boolean(removeSelection)&&!blocked&&ids.length>0&&(!drawing||!ids.some(id=>inheritedLock(drawing,id))),remove:()=>removeSelection?.(),run:action=>{
+      canCreateComponent:!!createSelectionComponent&&!blocked&&!context.authoringRoot&&!context.variantId&&ids.length>0,createComponent:createSelectionComponent,
+      canDelete:Boolean(removeSelection)&&!blocked&&!context.authoringVariant&&ids.length>0&&!ids.includes(context.authoringRoot??'')&&(!drawing||!ids.some(id=>inheritedLock(drawing,id))),remove:()=>removeSelection?.(),run:action=>{
       const current=getContext(),drawing=getCanvasModel(),ids=current.selectedIds??[];
       if(!drawing||drawing.revision!==current.revision||current.documentId!==context.documentId)return;
       if(action==='copy-group'){const source=ids.length===1?drawing.nodes.get(ids[0]??''):undefined;if(current.documentId&&source?.kind==='Group'){groupClipboard={documentId:current.documentId,nodeId:source.id};updateControls();}return;}
@@ -842,8 +851,58 @@ export function createVisualNodeEditor({
     }});
   }
 
+  function boundParameter(nodeId:string|undefined,property:string){
+    return model?.authoringDefinition?.bindings?.find(b=>b.nodeId===nodeId&&b.property===property);
+  }
+  function componentValue(v:NodePropertyValue):ComponentValue|null{
+    switch(v.type){
+      case 'string':return {valueType:'text',value:v.value};
+      case 'number':return {valueType:'number',value:v.value};
+      case 'boolean':return {valueType:'bool',value:v.value};
+      case 'asset':return {valueType:'asset',assetId:v.assetId};
+      case 'enum':return {valueType:'enum',value:v.value};
+      case 'token':return {valueType:'token',tokenId:v.tokenId};
+      case 'style':return {valueType:'style',styleId:v.styleId};
+      default:return null;
+    }
+  }
+  function authoringEdits(operations:NodeEdit[],current:Context):NodeEdit[]|null{
+    if(!current.authoringRoot)return operations;
+    const def=model?.authoringDefinition;
+    if(!def||def.rootNodeId!==current.authoringRoot||resolvedModelKey!==modelKey)return null;
+    const result:NodeEdit[]=[],changes=new Map<string,ComponentValue>();
+    for(const op of operations){
+      if(op.action==='edit-component-contract'){
+        if(op.componentEdit?.definitionId!==def.id)return null;
+        if(current.authoringVariant&&!['edit-variant','reset-variant','delete-variant','set-value'].includes(op.componentEdit.action))return null;
+        result.push(op);continue;
+      }
+      if(op.action==='set-control-template-roles'){if(current.authoringVariant||op.nodeId!==def.id)return null;result.push(op);continue;}
+      if(op.action!=='set'){
+        if(current.authoringVariant||op.action==='remove'&&op.removeProperties?.some(name=>!!boundParameter(op.nodeId,name)))return null;
+        result.push(op);continue;
+      }
+      const ordinary:NodeProperties={};
+      for(const [property,value] of Object.entries(op.properties??{})){
+        const binding=boundParameter(op.nodeId,property);
+        if(!binding){if(current.authoringVariant)return null;ordinary[property]=value;continue;}
+        const converted=value&&componentValue(value);if(!converted)return null;
+        const previous=changes.get(binding.parameterId);
+        if(previous&&JSON.stringify(previous)!==JSON.stringify(converted))return null;
+        changes.set(binding.parameterId,converted);
+      }
+      if(Object.keys(ordinary).length)result.push({...op,properties:ordinary});
+    }
+    for(const [targetId,value] of changes)result.push({action:'edit-component-contract',nodeId:def.id,componentEdit:{action:'set-value',definitionId:def.id,targetId,variantId:current.authoringVariant??null,value}});
+    return result;
+  }
   function editBatch(operations:NodeEdit[], expectedRevision:number, settle:(confirmed:boolean)=>void=()=>{}) {
+    const root=getContext().authoringRoot;
+    if(root){const inside=(id:string)=>{const seen=new Set<string>();let n=model?.nodes.get(id);while(n&&!seen.has(n.id)){if(n.id===root)return true;seen.add(n.id);n=model?.nodes.get(n.parentId);}return false;};
+      if(operations.some(op=>{if(op.action==='edit-component-contract'||op.action==='set-control-template-roles')return false;if(op.action==='add')return !op.parentId||!inside(op.parentId);if(op.action==='group'||op.action==='duplicate-group')return !op.nodeIds?.length||op.nodeIds.some(id=>id===root||!inside(id))||!!op.parentId&&!inside(op.parentId);return !inside(op.nodeId)||(op.nodeId===root&&['delete','move','ungroup','duplicate-group','convert-group'].includes(op.action))||!!op.parentId&&!inside(op.parentId);}))return false;
+    }
     const current=getContext(),key=scopeKey(current);
+    const translated=authoringEdits(operations,current);if(!translated)return false;operations=translated;
     if(!key||!canEdit(current.documentRole)||current.revision!==expectedRevision||operations.length===0||operations.length>128||!current.screen||[...automatic.values()].some(entry=>entry.target.documentId===current.documentId&&entry.fields.size>0)||uploads.has(current.documentId??''))return false;
     if(!canvasDrafts.has(key))canvasDrafts.set(key,draft());
     return begin('edit-nodes',{nodeId:current.selection?.id??current.screen,expectedRevision,operations},canvasDrafts.get(key),settle);
@@ -851,9 +910,10 @@ export function createVisualNodeEditor({
 
   function insertComponent(definitionId:string,placement:ComponentPlacement,expectedRevision:number):boolean {
     const current=getContext(),key=scopeKey(current);
-    if(!key||!current.documentId||!canEdit(current.documentRole)||current.revision!==expectedRevision||current.variantId||
+    if(!key||!current.documentId||!canEdit(current.documentRole)||current.revision!==expectedRevision||current.variantId||current.authoringVariant||
       [...automatic.values()].some(entry=>entry.target.documentId===current.documentId&&entry.fields.size>0)||uploads.has(current.documentId))return false;
     if(!canvasDrafts.has(key))canvasDrafts.set(key,draft());
+    if(current.authoringRoot){let n=model?.nodes.get(placement.parentId);const seen=new Set<string>();while(n&&n.id!==current.authoringRoot&&!seen.has(n.id)){seen.add(n.id);n=model?.nodes.get(n.parentId);}if(n?.id!==current.authoringRoot)return false;}
     const nodeId=crypto.randomUUID();
     const mutation=createDocumentCommand(current.documentId,'insert-component-instance',{nodeId,definitionId,parentId:placement.parentId,
       position:placement.position,expectedRevision,placement:toApiNodeProperties(placement.properties)});

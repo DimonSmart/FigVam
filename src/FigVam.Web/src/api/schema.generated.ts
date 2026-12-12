@@ -9887,6 +9887,7 @@ export interface paths {
                     limit?: number | string;
                     offset?: number | string;
                     revision?: number | string;
+                    rootNodeId?: string;
                     search?: string;
                 };
                 header?: never;
@@ -9982,6 +9983,7 @@ export interface paths {
             parameters: {
                 query?: {
                     revision?: number | string;
+                    variantId?: string;
                 };
                 header?: never;
                 path: {
@@ -13486,6 +13488,8 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    authoringRootId?: string;
+                    authoringVariantId?: string;
                     controlPartStates?: string;
                     datasetId?: string;
                     limit?: number | string;
@@ -15009,6 +15013,29 @@ export interface components {
             /** Format: int32 */
             total: number | string;
         };
+        ComponentContractEdit: {
+            action: string;
+            /** Format: uuid */
+            baseVariantId?: null | string;
+            /** Format: uuid */
+            definitionId: string;
+            description?: null | string;
+            enumValues?: null | string[];
+            /** Format: double */
+            height?: null | number | string;
+            name?: null | string;
+            /** Format: uuid */
+            nodeId?: null | string;
+            nodeIds?: null | string[];
+            property?: null | string;
+            /** Format: uuid */
+            targetId?: null | string;
+            value?: null | components["schemas"]["ComponentValue"];
+            /** Format: uuid */
+            variantId?: null | string;
+            /** Format: double */
+            width?: null | number | string;
+        };
         ComponentDefinition: {
             bindings?: components["schemas"]["ComponentParameterBinding"][];
             controlTemplate?: null | components["schemas"]["ControlTemplateMetadata"];
@@ -15085,6 +15112,9 @@ export interface components {
             component: components["schemas"]["ComponentDefinition"];
             /** Format: uuid */
             documentId: string;
+            effectiveParameters?: {
+                [key: string]: components["schemas"]["EffectiveComponentParameter"];
+            };
             /** Format: int64 */
             revision: number | string;
         };
@@ -16415,6 +16445,7 @@ export interface components {
         };
         NodeEditOperation: {
             action: string;
+            componentEdit?: null | components["schemas"]["ComponentContractEdit"];
             controlTemplate?: null | components["schemas"]["ControlTemplateConfiguration"];
             controlTemplateRoles?: null | components["schemas"]["ControlTemplateMetadata"];
             /** Format: uuid */
