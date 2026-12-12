@@ -24,7 +24,7 @@ interface Context {authoringRoot?:string|null;authoringVariant?:string|null;docu
 interface Target extends Context {documentId:string;screen:string;revision:number;nodeId:string}
 interface Model extends PropertyModel {authoringDefinition?:ComponentDefinition;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind & {kind:string}>;overridden?:ReadonlyMap<string,ReadonlySet<string>>}
 interface CommandSelection {intent:number;nodeIds:readonly string[]}
-interface Options {decorateAuthoring?(ids:readonly string[],slots:readonly {id:string;name:string}[]):void;selectAuthoringVariant?(id:string|null,name:string):void;models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup?():boolean;synchronize(revision:number,isCurrent:()=>boolean):Promise<boolean>;selectCommandResult(nodeIds:readonly string[]):void;closeInaccessibleDocument(status:number):void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void;removeSelection?():void;openTemplate?(rootId:string):void}
+interface Options {createSelectionComponent?():void;decorateAuthoring?(ids:readonly string[],slots:readonly {id:string;name:string}[]):void;selectAuthoringVariant?(id:string|null,name:string):void;models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup?():boolean;synchronize(revision:number,isCurrent:()=>boolean):Promise<boolean>;selectCommandResult(nodeIds:readonly string[]):void;closeInaccessibleDocument(status:number):void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void;removeSelection?():void;openTemplate?(rootId:string):void}
 interface Draft {values:Map<string,RawValue>;error:string;status:string;coordinateParentId?:string}
 interface Palette extends Draft {kind:string;parent:string|null|undefined;selectionId?:string;uploadStatus?:string;uploadError?:string}
 interface Field extends ValueField {baseline:RawValue;signature:string;valueSignature?:string;hasValue?:boolean;lastRaw?:RawValue}
@@ -51,7 +51,7 @@ const scopeKey = (context:Context) => context.documentId && context.screen && Nu
   `${context.documentId}:${context.screen}` : null;
 
 export function createVisualNodeEditor({
-  models, request, getContext, readModel, getCanvasModel, synchronize, selectCommandResult, closeInaccessibleDocument, previewProperties = () => {}, onDrawingToolsChanged = () => {}, removeSelection, openTemplate, selectAuthoringVariant, decorateAuthoring
+  models, request, getContext, readModel, getCanvasModel, synchronize, selectCommandResult, closeInaccessibleDocument, previewProperties = () => {}, onDrawingToolsChanged = () => {}, removeSelection, openTemplate, selectAuthoringVariant, decorateAuthoring, createSelectionComponent
 }:Options) {
   let assetFile:File|null=null,fileReset=0,optionalOpen=false,optionalHidden=true,addDisabled=true,paletteBlocked=true;
   function resetAssetFile(){assetFile=null;fileReset++;}
@@ -338,6 +338,7 @@ export function createVisualNodeEditor({
       }else if(!sameRaw(field.read(),field.baseline)){field.write(field.baseline);field.validate();}
       field.lastRaw=field.read();
       const entry:FieldPresentation={name,field};
+      if(prefix==='visual-property'&&context.authoringRoot){const binding=boundParameter(node?.id,name);entry.componentParameter=model?.authoringDefinition?.parameters.find(p=>p.id===binding?.parameterId)?.name;entry.componentVariantOnly=!!context.authoringVariant&&!binding;}
       if(state&&prefix==='visual-property'){
         entry.onLeave=()=>finishApply(state);
         entry.onKey=event=>{
@@ -833,12 +834,13 @@ export function createVisualNodeEditor({
     const ids=context.selectedIds??(context.selection?[context.selection.id]:[]),drawing=getCanvasModel(),available:VisualAction[]=[];
     if(drawing&&drawing.revision===context.revision&&ids.length){
       if(ids.length===1){available.push('copy');if(drawing.nodes.get(ids[0]??'')?.kind==='Group')available.push('copy-group');}
-      if(!blocked&&!ids.some(id=>inheritedLock(drawing,id)))for(const action of [...alignActions,'group','ungroup','paste','duplicate-group','convert-group','paste-group'] as VisualAction[]){
+      if(!blocked&&!context.authoringVariant&&!ids.some(id=>inheritedLock(drawing,id)))for(const action of [...alignActions,'group','ungroup','paste','duplicate-group','convert-group','paste-group'] as VisualAction[]){
         if(planAction(action,drawing,ids).length)available.push(action);
       }
     }
     models.visualActions.publish({visible:ids.length>0,available,selectedIds:ids,
-      canDelete:Boolean(removeSelection)&&!blocked&&ids.length>0&&(!drawing||!ids.some(id=>inheritedLock(drawing,id))),remove:()=>removeSelection?.(),run:action=>{
+      canCreateComponent:!!createSelectionComponent&&!blocked&&!context.authoringRoot&&!context.variantId&&ids.length>0,createComponent:createSelectionComponent,
+      canDelete:Boolean(removeSelection)&&!blocked&&!context.authoringVariant&&ids.length>0&&!ids.includes(context.authoringRoot??'')&&(!drawing||!ids.some(id=>inheritedLock(drawing,id))),remove:()=>removeSelection?.(),run:action=>{
       const current=getContext(),drawing=getCanvasModel(),ids=current.selectedIds??[];
       if(!drawing||drawing.revision!==current.revision||current.documentId!==context.documentId)return;
       if(action==='copy-group'){const source=ids.length===1?drawing.nodes.get(ids[0]??''):undefined;if(current.documentId&&source?.kind==='Group'){groupClipboard={documentId:current.documentId,nodeId:source.id};updateControls();}return;}

@@ -76,7 +76,7 @@ function InspectorView(p:InspectorViewProps){return (              <section id="
                   <div id="visual-properties"><p.Fields/></div>
                   {p.repeaterInspector&&<RepeaterInspector {...p.repeaterInspector} key={p.repeaterInspector.node.id+':'+p.repeaterInspector.revision}/>}
                   {p.tabInspector&&<TabInspector {...p.tabInspector} key={p.tabInspector.nodeId}/>}
-                  {p.componentSource&&<ComponentSourceEditor {...p.componentSource} key={p.componentSource.node.id}/>}
+                  {p.componentSource&&<ComponentSourceEditor {...p.componentSource} key={p.componentSource.authoringRoot??p.componentSource.node.id}/>}
                   <Button id="visual-properties-reset" type="button" hidden={p.resetHidden} disabled={p.blocked} onClick={p.reset}>{"Сбросить изменения свойств"}</Button>
                 </form>
                 <p id="visual-inspector-status" role="status">{p.status}</p>
@@ -97,7 +97,7 @@ const alignmentActions:readonly {action:VisualAction;icon:LucideIcon}[]=[
 const contextActions:readonly VisualAction[]=['group','ungroup','duplicate-group','copy-group','paste-group','copy','paste','convert-group'];
 const actionShortcuts:Partial<Record<VisualAction,string>>={group:'Ctrl+G',ungroup:'Ctrl+Shift+G','duplicate-group':'Ctrl+D','copy-group':'Ctrl+C','paste-group':'Ctrl+V'};
 interface VisualActionsProps {
-  visible:boolean;available:readonly VisualAction[];selectedIds:readonly string[];canDelete:boolean;
+  visible:boolean;available:readonly VisualAction[];selectedIds:readonly string[];canDelete:boolean;canCreateComponent?:boolean;createComponent?():void;
   run(action:VisualAction):void;remove():void;
 }
 interface SelectionMenuPosition {x:number;y:number;origin:HTMLElement|null}
@@ -106,7 +106,7 @@ function createSelectionActionsModel(){
   const position=createPanelStore<SelectionMenuPosition|null>(null);
   const useView=()=>useSyncExternalStore(view.subscribe,view.getSnapshot);
   const usePosition=()=>useSyncExternalStore(position.subscribe,position.getSnapshot);
-  const hasMenu=(p:VisualActionsProps)=>p.selectedIds.length===1||p.canDelete||contextActions.some(action=>p.available.includes(action));
+  const hasMenu=(p:VisualActionsProps)=>p.selectedIds.length===1||p.canDelete||p.canCreateComponent||contextActions.some(action=>p.available.includes(action));
   function place(x:number,y:number,origin:HTMLElement|null){
     position.publish({x:Math.max(8,Math.min(x,window.innerWidth-248)),y:Math.max(8,Math.min(y,window.innerHeight-340)),origin});
   }
@@ -165,6 +165,7 @@ function createSelectionActionsModel(){
     const selectionId=p.selectedIds.length===1?p.selectedIds[0]:undefined;
     return <div ref={menuElement} role="menu" aria-label="Действия с выделением" className="selection-context-menu" style={{left:menu.x,top:menu.y}}>
       {contextActions.filter(action=>p.available.includes(action)).map(action=><Button key={action} role="menuitem" aria-label={actionLabels[action]} onClick={()=>{close(true);p.run(action);}}><span>{actionLabels[action]}</span>{actionShortcuts[action]&&<kbd aria-hidden="true">{actionShortcuts[action]}</kbd>}</Button>)}
+      {p.canCreateComponent&&<Button role="menuitem" onClick={()=>{close();p.createComponent?.();}}>Создать компонент из выделения</Button>}
       {selectionId&&<><div className="selection-menu-id" role="group" aria-label="Идентификатор"><span>ID</span><code title={selectionId}>{selectionId}</code></div>
         <Button role="menuitem" onClick={()=>{close(true);void navigator.clipboard?.writeText(selectionId).catch(()=>{});}}>Копировать ID</Button></>}
       {p.canDelete&&<Button role="menuitem" className="selection-menu-danger" onClick={()=>{close(true);p.remove();}}>Удалить</Button>}

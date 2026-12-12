@@ -39,8 +39,9 @@ interface ShellActions {
 export function createEditorShell(actions:ShellActions) {
   const drawingTools=createPanelStore<readonly string[]>([]);
   const signoutLabel=createPanelStore('Выйти');
+  const componentLibraryIntent=createPanelStore(0);
   const mode=createPanelStore(false),rightTab=createPanelStore<RightTab>('design'),menu=createEditorMenu(),documentPanel=createPanelStore<'rename'|'history'|null>(null);
-  return {...actions, drawingTools, signoutLabel, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish(false),
+  return {...actions, componentLibraryIntent, drawingTools, signoutLabel, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish(false),
     setSignoutLabel(label:string){signoutLabel.publish(label);},
     setDrawingTools(available:readonly string[]){
       const current=drawingTools.getSnapshot();
@@ -116,6 +117,8 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   const signoutLabel=useSyncExternalStore(shell.signoutLabel.subscribe,shell.signoutLabel.getSnapshot);
   const [leftTab,setLeftTab]=useState<LeftTab>('layers');
   useEffect(()=>{if(authoring)setLeftTab('layers');},[authoring?.rootId]);
+  const libraryIntent=useSyncExternalStore(shell.componentLibraryIntent.subscribe,shell.componentLibraryIntent.getSnapshot);
+  useEffect(()=>{if(libraryIntent)setLeftTab('components');},[libraryIntent]);
   const rightTab=useSyncExternalStore(shell.rightTab.subscribe,shell.rightTab.getSnapshot),setRightTab=shell.rightTab.publish;
   const tokensMode=useSyncExternalStore(shell.mode.subscribe,shell.mode.getSnapshot);
   const setTokensMode=shell.mode.publish;

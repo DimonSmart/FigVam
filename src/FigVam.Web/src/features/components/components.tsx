@@ -27,7 +27,7 @@ const initial = (): State => ({
 });
 export interface ComponentCreationInput {name:string;description:string;fromSelection:boolean;width:number;height:number}
 interface ViewProps {
-  state: State; pageSize: number; resetKey: number;
+  state: State; pageSize: number; resetKey: number; creationIntent?:number;
   loader: ComponentVisualLoader; visualContext: VisualContext|null; editor:LibraryEditorContext;
   insert(id:string):void; apply(target:TemplateTarget):void; findUsages(id:string):void; startDrag(id:string):boolean; endDrag():void;
   search(value: string): void; filter(value: Filter): void; select(id: string): void;
@@ -90,6 +90,7 @@ function View(p: ViewProps) {
   const [mode,setMode] = useState<ViewMode>(savedMode);
   const [creating,setCreating]=useState(false),[name,setName]=useState(''),[description,setDescription]=useState(''),[width,setWidth]=useState('240'),[height,setHeight]=useState('160'),[fromSelection,setFromSelection]=useState(false),[saving,setSaving]=useState(false);
   const count=p.editor.selectionCount??0;
+  useEffect(()=>{if(p.creationIntent){setCreating(true);setFromSelection(true);}},[p.creationIntent]);
   const valid=!!name.trim()&&(fromSelection?count>0:Number(width)>0&&Number(width)<=10000&&Number(height)>0&&Number(height)<=10000);
   async function create(){
     if(!valid||saving)return;
@@ -159,7 +160,7 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
   getEditor?():LibraryEditorContext; insertInstance?(id:string):boolean; applyTemplate?(target:TemplateTarget):boolean;
 }) {
   const loader=createComponentVisualLoader(request);
-  let state=initial(), resetKey=0, offset=0, loaded=false;
+  let state=initial(), resetKey=0, offset=0, loaded=false,creationIntent=0;
   let catalog: AbortController|null=null, details: AbortController|null=null, usages: AbortController|null=null, navigation: AbortController|null=null;
   let debounce: ReturnType<typeof setTimeout>|undefined;
   let dragged:{id:string;documentId:string;revision:number}|null=null;
@@ -168,7 +169,7 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
     state={...state,...patch};
     const ctx=getContext();
     const visualContext=ctx.documentId&&ctx.revision!==null?{documentId:ctx.documentId,revision:ctx.revision,theme:ctx.theme??'Light' as const}:null;
-    model.publish({state,pageSize,resetKey,loader,visualContext,editor:getEditor(),create:createComponent,insert,apply:target=>{if(!applyTemplate(target))render({detailError:'Не удалось применить шаблон. Проверьте выбранный контрол и завершите другие изменения.'});},findUsages,startDrag,endDrag:()=>{dragged=null;},search,filter,select,load:()=>void load(),more:()=>void more(),
+    model.publish({state,pageSize,resetKey,creationIntent,loader,visualContext,editor:getEditor(),create:createComponent,insert,apply:target=>{if(!applyTemplate(target))render({detailError:'Не удалось применить шаблон. Проверьте выбранный контрол и завершите другие изменения.'});},findUsages,startDrag,endDrag:()=>{dragged=null;},search,filter,select,load:()=>void load(),more:()=>void more(),
       loadDetail:()=>void readDetail(),showUsages:()=>{render({usageVisible:true});void readUsages();},
       moveUsage:delta=>{render({usageOffset:Math.max(0,state.usageOffset+delta*pageSize)});void readUsages();},
       openSource: id=>{if(state.items.some(i=>i.id===id)){void openDefinition(id);}else openSource(id);},resourceName});
@@ -188,7 +189,8 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
       if(ctx.valid())openSource(c.rootNodeId);
     } catch { if(ctx.valid())render({error:'Не удалось открыть исходный компонент.'}); }
   }
-  function reset(){stop();loader.reset();dragged=null;resetKey++;loaded=false;offset=0;state=initial();render();}
+  function startCreateFromSelection(){creationIntent++;render();}
+  function reset(){creationIntent=0;stop();loader.reset();dragged=null;resetKey++;loaded=false;offset=0;state=initial();render();}
   function search(query:string){
     stop();
     render({query,component:null,detailTitle:'Загрузка…',usages:[],items:[],total:0,loading:true,status:'Поиск компонентов…',error:'',retry:false});
@@ -275,5 +277,5 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
     }catch(error){if(active()&&!aborted(error))render({usageStatus:'',usageError:errorMessage(error)});}
   }
   function refresh(){if(loaded)void load();}
-  render();return {reset,load,refresh,refreshView:()=>render(),getDrag,endDrag:()=>{dragged=null;}};
+  render();return {startCreateFromSelection,reset,load,refresh,refreshView:()=>render(),getDrag,endDrag:()=>{dragged=null;}};
 }

@@ -45,6 +45,7 @@ public sealed class ComponentContractEditingTests
         document = Apply(new() { Action = "remove-binding", DefinitionId = component, TargetId = parameter, NodeId = child, Property = "text" });
         Assert.Empty(document.ComponentDefinitions.Single().Bindings);
         Assert.Equal(new NodeStringValue("Base"), document.Nodes.Single(n => n.Id == child).Properties["text"]);
+        document = Apply(new() { Action = "reset-variant", DefinitionId = component, TargetId = first });
         document = Apply(new() { Action = "delete-parameter", DefinitionId = component, TargetId = parameter });
         Assert.Empty(document.ComponentDefinitions.Single().Parameters);
     }
