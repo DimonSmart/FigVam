@@ -26,7 +26,12 @@ public sealed record PreviewInteractionStep(Guid NodeId, string Event, string? R
 }
 
 public sealed record PreviewSessionStoreResult(string Code, PreviewSessionSnapshot? State = null,
-    IReadOnlyList<PreviewInteractionStep>? Steps = null);
+    IReadOnlyList<PreviewInteractionStep>? Steps = null)
+{
+    // One bounded prior snapshot, retained only with the cached last result.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public PreviewSessionSnapshot? PreviousState { get; init; }
+}
 
 /// <summary>Bounded, process-local preview state. No document journal or database writes.</summary>
 public sealed class PreviewSessionStore : IDisposable
@@ -199,7 +204,7 @@ public sealed class PreviewSessionStore : IDisposable
             var changed = command.Operation != PreviewSessionOperation.Interact || steps.Any(step => step.Code is null);
             if (changed)
                 entry.State = original with { Version = original.Version + 1, Preview = preview, PartStates = partStates };
-            var result = new PreviewSessionStoreResult(rejection ?? "OK", entry.State, steps.ToArray());
+            var result = new PreviewSessionStoreResult(rejection ?? "OK", entry.State, steps.ToArray()) { PreviousState = original };
             entry.CompletedOperationIds.Add(command.OperationId);
             entry.LastCommand = command;
             entry.LastResult = result;

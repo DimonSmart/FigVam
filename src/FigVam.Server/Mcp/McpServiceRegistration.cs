@@ -90,9 +90,8 @@ public static class McpServiceRegistration
                     {
                         Range("functionalPartOffset", 0); Range("functionalPartLimit", 1, 128);
                         Range("collectionOffset", 0); Range("collectionLimit", 1, 128);
-                        properties["contractVersion"]!["enum"] = JsonSerializer.SerializeToNode(new[] { 1, 2 });
                         properties["responseMode"] = System.Text.Json.Nodes.JsonNode.Parse(
-                            """{"anyOf":[{"type":"string","enum":["Summary","Inspection","Full"]},{"type":"null"}],"description":"Defaults to Full for contractVersion 1, Summary for contractVersion 2."}""");
+                            """{"type":"string","enum":["Summary","Changes","Inspection","Full"],"default":"Summary"}""");
                     }
                     else if (tool.Name == "discover_preview_collections")
                     {
