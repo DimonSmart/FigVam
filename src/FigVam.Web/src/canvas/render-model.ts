@@ -71,7 +71,7 @@ export function token(value:unknown):DesignToken {
 }
 function definition(value:unknown):PropertyDefinition {
   const v=requiredRecord(value);
-  return {type:text(v.type),enumValues:v.enumValues==null?undefined:array(v.enumValues,text),required:v.required===true,pattern:v.pattern==null?null:text(v.pattern),styleType:v.styleType==null?null:typeof v.styleType==='number'?v.styleType:text(v.styleType),tokenType:normalizedTokenType(v.tokenType),tokenCategory:normalizedTokenCategory(v.tokenCategory),
+  return {type:text(v.type),dataBindingExpectedTypes:v.dataBindingExpectedTypes==null?undefined:array(v.dataBindingExpectedTypes,number),enumValues:v.enumValues==null?undefined:array(v.enumValues,text),required:v.required===true,pattern:v.pattern==null?null:text(v.pattern),styleType:v.styleType==null?null:typeof v.styleType==='number'?v.styleType:text(v.styleType),tokenType:normalizedTokenType(v.tokenType),tokenCategory:normalizedTokenCategory(v.tokenCategory),
     legacyTokenType:normalizedTokenType(v.legacyTokenType),minimum:v.minimum==null?null:number(v.minimum),
     maximum:v.maximum==null?null:number(v.maximum),maxLength:v.maxLength==null?null:number(v.maxLength),
     numericFontWeight:v.numericFontWeight===true,defaultValue:v.defaultValue==null?null:nodeProperty(v.defaultValue)};

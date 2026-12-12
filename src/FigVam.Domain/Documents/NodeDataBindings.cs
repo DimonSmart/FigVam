@@ -9,6 +9,7 @@ public sealed record NodeDataResult(NodePropertyValue? Value, DataDiagnostic? Di
 
 public static class NodeDataBindingEvaluator
 {
+    public const string ValueConventions = "DataBinding.expectedType describes the JSON shape: String for text or declared enum values; Number for numeric values; Boolean for flags; Object for {assetId: UUID}, {tokenId: UUID}, {styleId: UUID} or color channels {red, green, blue, alpha?} (0-255). Color also accepts String #RRGGBB[AA]. Use the target profile to determine compatible types and references. Invalid individual record values retain the template value.";
     public static DataDiagnostic? Validate(DocumentStructure document, NodeStructure node, string property, NodeDataBinding? binding, INodeProfile profile)
     {
         if (binding is null) return new("INVALID_DATA_BINDING", "A dataset and binding are required.");

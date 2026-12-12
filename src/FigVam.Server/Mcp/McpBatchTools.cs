@@ -386,7 +386,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var csv = args.Csv;
             return context.Operations.ReplaceDatasetFixtureFromCsv(datasetId, csv, context.Scope.State.Revision, null, ct);
         });
-        Register<SetNodeRepeaterCommand, SetRepeaterArguments>("set_repeater", "Repeater", "Set the complete NodeRepeater configuration; explicit null removes it.", true, StandaloneRevision.Required, ["nodeId"], ["get_node_schema"], static (context, args, ct) =>
+        Register<SetNodeRepeaterCommand, SetRepeaterArguments>("set_repeater", "Repeater", "Set the complete NodeRepeater configuration; explicit null removes it. For item binding types request get_node_schema fields=dataBindings.", true, StandaloneRevision.Required, ["nodeId"], ["get_node_schema"], static (context, args, ct) =>
         {
             var nodeId = args.NodeId;
             var repeater = args.Repeater;

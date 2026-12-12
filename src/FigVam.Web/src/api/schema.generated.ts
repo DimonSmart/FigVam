@@ -16217,6 +16217,7 @@ export interface components {
             supportsDemoValue: boolean;
         };
         NodePropertyDefinition: {
+            dataBindingExpectedTypes?: components["schemas"]["DataExpectedType"][];
             defaultValue?: null | components["schemas"]["NodePropertyValue"];
             enumValues?: null | string[];
             legacyTokenType?: null | components["schemas"]["TokenType"];

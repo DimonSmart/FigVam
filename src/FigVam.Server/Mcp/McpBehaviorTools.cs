@@ -71,6 +71,7 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
             variableSchema = section is "all" or "variables" ? options.GetJsonSchemaAsNode(typeof(PrototypeVariable)) : null,
             actionSchema = section is "all" or "actions" ? options.GetJsonSchemaAsNode(typeof(PreviewAction)) : null,
             collectionViewSchema = section is "all" or "collections" ? options.GetJsonSchemaAsNode(typeof(CollectionView)) : null,
+            dataBindingValueConventions = section is "all" or "collections" ? NodeDataBindingEvaluator.ValueConventions : null,
             previewEvents = ControlInteractionEngine.SupportedEvents,
             collectionViewSemantics = "SetCollectionView.value is a JSON string containing a complete CollectionView. Omitted members use model defaults; null restores the authored view. Empty sort/searchFields clear those lists. Use the discovered view for read-modify-write. Declarative SetPage and related operations preserve other members.",
             limits = new { variables = PrototypeVariable.MaxVariables, bindings = DocumentBehaviorValidator.MaxBindings,
