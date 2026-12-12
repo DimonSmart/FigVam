@@ -228,6 +228,34 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   await expect(firstInput).toHaveValue('first draft');
   await page.locator('#preview-state-inspector > summary').click();
   await root.screenshot({path:testInfo.outputPath('collections-gallery.png')});
+  // Author-controlled browser events, not inspector operations.
+  async function showScreen(id){
+    await page.locator('#close-preview').click({timeout:10_000});
+    await page.locator('#screens .screen-select[data-screen-id="'+id+'"]').click();
+    await page.getByRole('button',{name:'Preview',exact:true}).click();
+  }
+  await showScreen(g.screens.grid);
+  await expect(root.getByText('Alice Rivera',{exact:true})).toBeVisible();
+  await root.getByRole('button',{name:'Next',exact:true}).click();
+  await expect(root.getByText('Daniel Soto',{exact:true})).toBeVisible();
+  await expect(root.getByText('Alice Rivera',{exact:true})).toHaveCount(0);
+  await root.screenshot({path:testInfo.outputPath('wave7b-grid-page.png')});
+  await showScreen(g.screens.grouped);
+  await expect(root.getByText('Review requirements',{exact:true})).toBeVisible();
+  await root.screenshot({path:testInfo.outputPath('wave7b-groups-expanded.png')});
+  await root.getByRole('button',{name:'Collapse',exact:true}).click();
+  await expect(root.getByText('Review requirements',{exact:true})).toHaveCount(0);
+  await root.screenshot({path:testInfo.outputPath('wave7b-groups-collapsed.png')});
+  await root.getByRole('button',{name:'Expand',exact:true}).click();
+  await expect(root.getByText('Review requirements',{exact:true})).toBeVisible();
+  await showScreen(g.screens.catalog);
+  await expect(root.getByText('Compact keyboard',{exact:true})).toBeVisible();
+  await root.screenshot({path:testInfo.outputPath('wave7b-catalog.png')});
+  await showScreen(g.screens.nested);
+  await expect(root.getByText('Alpha issue',{exact:true})).toBeVisible();
+  await expect(root.getByText('Beta issue',{exact:true})).toBeVisible();
+  await root.screenshot({path:testInfo.outputPath('wave7b-nested.png')});
+
   // Sticky must be painted at the same viewport coordinates in both renderers.
   const stickyArgs={screenId:g.screens.scroll,revision:g.revision,
     events:[{nodeId:c.scroll.host,event:'ScrollTo',pointX:0,pointY:180}],includeImage:true};
@@ -262,9 +290,19 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   const scrollHost=scrollRoot.locator('[data-visual-node="'+c.scroll.host+'"] > .visual-children[data-scroll-container]');
   const sticky=scrollRoot.locator('[data-visual-node="'+c.scroll.sticky+'"]');
   await expect(sticky).toBeVisible();
+  await expect(root).toHaveAttribute('data-preview-session-id',/^[0-9a-f-]{36}$/i);
+  await expect(scrollHost).toHaveAttribute('data-scroll-offset-y','0');
+  expect(await scrollHost.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeGreaterThanOrEqual(180);
   await scrollRoot.screenshot({path:testInfo.outputPath('sticky-before-browser.png')});
-  await scrollHost.evaluate(el=>{el.scrollTop=180;});
-  await expect.poll(()=>scrollHost.evaluate(el=>Number(el.dataset.scrollOffsetY))).toBe(180);
+  const scrollCommit=page.waitForResponse(response=>{
+    const request=response.request();
+    if(request.method()!=='POST'||!new URL(response.url()).pathname.endsWith('/interact'))return false;
+    return request.postDataJSON()?.interactions?.some(event=>event.nodeId===c.scroll.host&&event.event==='ScrollTo'&&event.pointY===180);
+  },{timeout:20_000});
+  expect(await scrollHost.evaluate(el=>{el.scrollTop=180;return el.scrollTop;})).toBe(180);
+  const scrollResponse=await scrollCommit;
+  expect(scrollResponse.ok(),await scrollResponse.text()).toBe(true);
+  await expect.poll(()=>scrollHost.evaluate(el=>Number(el.dataset.scrollOffsetY)),{timeout:20_000}).toBe(180);
   await expect.poll(()=>sticky.evaluate(el=>{
     const a=el.getBoundingClientRect(),b=el.closest('.preview-screen').getBoundingClientRect();
     return {x:Math.round(a.x-b.x),y:Math.round(a.y-b.y)};
@@ -275,34 +313,6 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
     return !!hit&&el.contains(hit);
   })).toBe(true);
   await scrollRoot.screenshot({path:testInfo.outputPath('sticky-scrolled-browser.png')});
-
-  // Author-controlled browser events, not inspector operations.
-  async function showScreen(id){
-    await page.locator('#close-preview').click({timeout:10_000});
-    await page.locator('#screens .screen-select[data-screen-id="'+id+'"]').click();
-    await page.getByRole('button',{name:'Preview',exact:true}).click();
-  }
-  await showScreen(g.screens.grid);
-  await expect(root.getByText('Alice Rivera',{exact:true})).toBeVisible();
-  await root.getByRole('button',{name:'Next',exact:true}).click();
-  await expect(root.getByText('Daniel Soto',{exact:true})).toBeVisible();
-  await expect(root.getByText('Alice Rivera',{exact:true})).toHaveCount(0);
-  await root.screenshot({path:testInfo.outputPath('wave7b-grid-page.png')});
-  await showScreen(g.screens.grouped);
-  await expect(root.getByText('Review requirements',{exact:true})).toBeVisible();
-  await root.screenshot({path:testInfo.outputPath('wave7b-groups-expanded.png')});
-  await root.getByRole('button',{name:'Collapse',exact:true}).click();
-  await expect(root.getByText('Review requirements',{exact:true})).toHaveCount(0);
-  await root.screenshot({path:testInfo.outputPath('wave7b-groups-collapsed.png')});
-  await root.getByRole('button',{name:'Expand',exact:true}).click();
-  await expect(root.getByText('Review requirements',{exact:true})).toBeVisible();
-  await showScreen(g.screens.catalog);
-  await expect(root.getByText('Compact keyboard',{exact:true})).toBeVisible();
-  await root.screenshot({path:testInfo.outputPath('wave7b-catalog.png')});
-  await showScreen(g.screens.nested);
-  await expect(root.getByText('Alpha issue',{exact:true})).toBeVisible();
-  await expect(root.getByText('Beta issue',{exact:true})).toBeVisible();
-  await root.screenshot({path:testInfo.outputPath('wave7b-nested.png')});
 
   expect((await mcp.call('get_document')).structuredContent.revision).toBe(g.revision);
 });

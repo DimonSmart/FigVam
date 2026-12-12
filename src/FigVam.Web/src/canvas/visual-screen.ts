@@ -309,6 +309,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   function resetView(view:View) {
     cancelView(view);
     view.host.replaceChildren();
+    delete view.host.dataset.previewSessionId;
+    delete view.host.dataset.previewSessionVersion;
     view.feedback.patch({status:'',diagnostics:[],canRetry:false});
     view.model = null;
     view.selected = null;
@@ -582,7 +584,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if (isPreview) {
       // A queued interaction will render its confirmed session when it settles.
       // Avoid issuing layout reads for versions already being superseded.
-      if (previewTransition || sessionController.pending && preview.host.hasChildNodes()) return;
+      // A speculative, unpinned layout can be replaced while its native scroll
+      // event is still debounced. Mount interactive Preview only after the session opens.
+      if (!sessionController.confirmed || previewTransition || sessionController.pending) return;
       const size = sizePreview();
       const selection = playback?.selection;
       const parameters:LayoutParameters = { previewWidth: size.width, previewHeight: size.height, theme: activeTheme };
@@ -782,6 +786,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           const position=view.host.children[index]??null;
           if(position!==root)view.host.insertBefore(root,position);
         }
+        view.host.dataset.previewSessionId=sessionController.confirmed!.sessionId;
         view.host.dataset.previewSessionVersion=String(drawingSessionVersion??0);
       } else view.host.replaceChildren(content);
       initializeScrollContainers(view.host);
