@@ -30,6 +30,12 @@ public sealed class ComponentContractEditingTests
         document = Apply(new() { Action = "rename-parameter", DefinitionId = component, TargetId = parameter, Name = "Label" });
         Assert.Equal(component, document.ComponentDefinitions.Single().Id);
         Assert.Equal(parameter, document.ComponentDefinitions.Single().Parameters.Single().Id);
+        document = Apply(new() { Action = "set-value", DefinitionId = component, TargetId = parameter, VariantId = first, Value = new ComponentText("Inherited") });
+        var edited = document.ComponentDefinitions.Single();
+        Assert.Equal(new NodeStringValue("Base"), ComponentContractEditing.EffectiveProperties(edited, null)[child]["text"]);
+        Assert.Equal(new NodeStringValue("Inherited"), ComponentContractEditing.EffectiveProperties(edited, second)[child]["text"]);
+        Assert.Equal(new ComponentText("Base"), edited.Parameters.Single().DefaultValue);
+        Assert.Empty(document.Nodes.Single(n => n.Id == child).Properties);
         var rejected = ComponentContractEditing.Apply(document, profile, new() { Action = "edit-variant", DefinitionId = component, TargetId = first, Name = "First", BaseVariantId = second });
         Assert.NotNull(rejected.Error);
         Assert.Null(rejected.Document);

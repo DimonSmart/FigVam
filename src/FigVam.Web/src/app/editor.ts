@@ -124,7 +124,7 @@ const screenResize: ReturnType<typeof createScreenResize> = createScreenResize({
   element, request, refreshPages: synchronizeWorkspace,
   workspace: {
     isEditorVisible,
-    get documentId() { return workspace.documentId; }, get documentRole() { return authoringVariant?'Viewer':getDocumentRole(); },
+    get documentId() { return workspace.documentId; }, get documentRole() { return getDocumentRole(); },
     get selectedScreen() { return selectionState.selectedScreen; }, get screensItems() { return selectionState.screens; },
     get generation() { return sessionState.generation; }, get token() { return sessionState.token; },
     get navigationEpoch() { return sessionState.navigationEpoch; }, get revision() { return revisions.revision; }
@@ -362,7 +362,7 @@ const layers: ReturnType<typeof createLayers> = createLayers({
   workspace: {
     isEditorVisible,
     get documentId() { return workspace.documentId; },
-    get documentRole() { return getDocumentRole(); },
+    get documentRole() { return authoringVariant?'Viewer':getDocumentRole(); },
     get selectedScreen() { return selectionState.selectedScreen; },
     get revision() { return revisions.revision; },
     get navigationEpoch() { return sessionState.navigationEpoch; },
@@ -560,7 +560,7 @@ const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisual
   previewProperties: visualScreens.setPropertyPreview,
   onDrawingToolsChanged: editorShell.setDrawingTools,
   removeSelection:()=>layers.deleteNode(),
-  openTemplate:rootId=>{void openTemplateSource(rootId);}, selectAuthoringVariant,
+  openTemplate:rootId=>{void openTemplateSource(rootId);}, selectAuthoringVariant, decorateAuthoring:visualScreens.decorateAuthoring,
   getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, screen: selectionState.selectedScreen,
     authoringRoot, authoringVariant, variantId: screenVariants.selectedVariantId, selection: layers.selection, selectedIds:layers.selectedIds,selectionIntent,navigationEpoch: sessionState.navigationEpoch, token: sessionState.token, theme:visualScreens.currentTheme }),
   selectCommandResult: layers.selectCommandResult,

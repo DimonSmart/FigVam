@@ -143,7 +143,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       splitDesignTarget=null;splitDesignRequest?.abort();splitDesignRequest=null;
       if(!isPreview&&design.model&&design.model.revision===context?.revision){
         const drawing=renderScreen(isolateDrawing(projected(design.model),context?.authoringRoot),{preview:false,report:()=>{}});
-        reconcileScreen(design.host,drawing.root);
+        reconcileScreen(design.host,drawing.root);paintAuthoringDecoration();
       }
       return;
     }
@@ -162,7 +162,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       if(active.signal.aborted||context!==ctx||design.model!==baseline||isPreview||!splitDesignTarget)return;
       if(model.boxes.has(model.screen)){
         const drawing=renderScreen(isolateDrawing(projected(model),context?.authoringRoot),{preview:false,report:()=>{}});
-        reconcileScreen(design.host,drawing.root);
+        reconcileScreen(design.host,drawing.root);paintAuthoringDecoration();
       }
     } catch { /* The committed command and normal layout refresh remain authoritative. */ }
     finally {
@@ -346,7 +346,19 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }
   }
 
+  let authoringHighlights=new Set<string>(),authoringSlots=new Map<string,string>();
+  function paintAuthoringDecoration(){
+    for(const wrapper of boundary.querySelectorAll<HTMLElement>('[data-visual-node]')){
+      const id=wrapper.dataset.visualNode??'',slot=authoringSlots.get(id);
+      wrapper.toggleAttribute('data-component-binding-highlight',!!context?.authoringRoot&&authoringHighlights.has(id));
+      if(context?.authoringRoot&&slot)wrapper.dataset.componentSlot=slot;else delete wrapper.dataset.componentSlot;
+    }
+  }
+  function decorateAuthoring(ids:readonly string[],slots:readonly {id:string;name:string}[]){
+    authoringHighlights=new Set(ids);authoringSlots=new Map(slots.map(s=>[s.id,s.name]));paintAuthoringDecoration();
+  }
   function syncSelection() {
+    paintAuthoringDecoration();
     const id = getContext().selection?.id;
     for(const wrapper of boundary.querySelectorAll<HTMLElement>('[data-visual-node]')){wrapper.removeAttribute('data-selected');wrapper.toggleAttribute('data-editor-locked',!!design.model&&inheritedLock(design.model,wrapper.dataset.visualNode??''));}
     design.selected = id ? boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(id)}"]`) : null;
@@ -1275,5 +1287,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     clearResourceReads();
     screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();localPasswordValues.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
-  return { dispose, openPreview, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { decorateAuthoring, dispose, openPreview, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

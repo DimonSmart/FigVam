@@ -21,6 +21,7 @@ type GeometryBinding=S['NormalizedGeometryBinding'];
 type RangeBinding=S['RangeTextBinding'];
 type AddParameter=Omit<S['AddComponentParameterRequest'],'commandId'|'definitionId'|'parameterId'|'name'|'nodeId'|'property'>;
 export interface ComponentSourceProps extends PropertyModel {
+  decorate?(ids:readonly string[],slots:readonly {id:string;name:string}[]):void;
   authoringRoot?:string|null;authoringVariant?:string|null;selectVariant?(id:string|null,name:string):void;selectLayer?(id:string):void;
   node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;properties:PropertyDefinitions;
   documentId:string;revision:number;request:ApiClient;blocked:boolean;apply?(operations:NodeEdit[]):boolean;submit(operation:DocumentCommandOperation):boolean;
@@ -210,15 +211,10 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
   const highlightKey=highlightedNodes.join(':');
   const slotsKey=(definition?.slots??[]).map(s=>s.containerNodeId+':'+s.name).join('|');
   useEffect(()=>{
-    const root=document.getElementById('screen-boundary');if(!root||!p.authoringRoot)return;
-    const decorate=()=>{for(const element of root.querySelectorAll<HTMLElement>('[data-visual-node]')){
-      const id=element.dataset.visualNode;const slot=definition?.slots.find(s=>s.containerNodeId===id);
-      element.toggleAttribute('data-component-binding-highlight',highlightedNodes.includes(id??''));
-      if(slot)element.setAttribute('data-component-slot',slot.name);else element.removeAttribute('data-component-slot');
-    }};
-    decorate();const observer=new MutationObserver(decorate);observer.observe(root,{childList:true,subtree:true});
-    return()=>{observer.disconnect();for(const element of root.querySelectorAll('[data-component-binding-highlight],[data-component-slot]')){element.removeAttribute('data-component-binding-highlight');element.removeAttribute('data-component-slot');}};
-  },[p.authoringRoot,p.revision,highlightKey,slotsKey]);
+    if(!p.authoringRoot)return;
+    p.decorate?.(highlightedNodes,definition?.slots.map(s=>({id:s.containerNodeId,name:s.name}))??[]);
+    return()=>p.decorate?.([],[]);
+  },[p.authoringRoot,p.revision,highlightKey,slotsKey,p.decorate]);
   const metadata=definition?.controlTemplate;
   const contract=contracts.find(c=>c.controlKind===metadata?.controlKind);
   const role=metadata?.roles[p.node.id]??'';
@@ -227,6 +223,7 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
   const selected=available.includes(property)?property:available[0]??'';
   const parameter=candidate(p,selected);
   const variant=definition?.variants.find(v=>v.id===variantId);
+  useEffect(()=>{if(loaded&&variantId&&!variant)setVariantId('');},[loaded,variantId,variant?.id]);
   const compatible=definition?.parameters.filter(p=>parameter&&p.type===parameter.type&&
     (p.tokenType??null)===(parameter.tokenType??null)&&(p.tokenCategory??null)===(parameter.tokenCategory??null)&&
     (p.styleType??null)===(parameter.styleType??null)&&(!p.enumValues||p.enumValues.every(v=>parameter.enumValues?.includes(v))))??[];
