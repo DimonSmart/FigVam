@@ -247,6 +247,23 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   const httpCollapsed=await httpInspect(httpGroup,groupOwner,{groupKey:openKey});
   expect(httpCollapsed.group.isExpanded).toBe(false);
   expect(httpCollapsed.collection.visibleCount).toBe(collapsed.collection.visibleCount);
+  // A successful interaction is insufficient: the revision/version-pinned HTTP
+  // layout must project precisely the same expanded/collapsed occurrences.
+  async function httpGroupLayout(current){
+    const query=new URLSearchParams({revision:String(g.revision),previewWidth:'960',previewHeight:'640',
+      previewSessionId:current.sessionId,previewSessionVersion:String(current.version),limit:'100'});
+    const url=server.url+'/api/v1/documents/'+g.documentId+'/screens/'+g.screens.grouped+'/layout?'+query;
+    const response=await fetch(url,{headers});
+    expect(response.ok,await response.clone().text()).toBe(true);
+    return response.json();
+  }
+  const collapsedLayout=await httpGroupLayout(httpGroup);
+  expect(collapsedLayout.boxes.some(b=>b.objectId===expandId)).toBe(true);
+  expect(collapsedLayout.boxes.some(b=>b.objectId===noteId)).toBe(false);
+  httpGroup=await httpApply(httpGroup,[{nodeId:expandId,event:'Click'}]);
+  const expandedLayout=await httpGroupLayout(httpGroup);
+  expect(expandedLayout.boxes.some(b=>b.objectId===expandId)).toBe(true);
+  expect(expandedLayout.boxes.some(b=>b.objectId===noteId)).toBe(true);
   await fetch(base+'/'+httpGroup.sessionId,{method:'DELETE',headers});
 
   // Browser preview renders the same deterministic occurrence IDs and keeps local values separate.
