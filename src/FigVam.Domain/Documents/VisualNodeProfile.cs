@@ -426,9 +426,14 @@ public sealed class VisualNodeProfile : INodeProfile
         string TextValue(string name) => (Effective(name) as NodeStringValue)?.Value ?? "";
         double NumberValue(string name) => (Effective(name) as NodeNumberValue)?.Value ?? 0;
         bool FlagValue(string name) => (Effective(name) as NodeBooleanValue)?.Value == true;
-        IReadOnlySet<string> Options() => TextValue("options").Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(line => line.Split('=', 2)[0].Trim()).Where(id => id.Length > 0)
-            .ToHashSet(StringComparer.Ordinal);
+        IReadOnlySet<string> Options(bool includeEmpty = false)
+        {
+            var options = TextValue("options").Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => line.Split('=', 2)[0].Trim()).Where(id => id.Length > 0)
+                .ToHashSet(StringComparer.Ordinal);
+            if (includeEmpty) options.Add("");
+            return options;
+        }
 
         return node.Kind switch
         {
@@ -441,7 +446,7 @@ public sealed class VisualNodeProfile : INodeProfile
             "Select" => new(FlagValue("allowEmpty"), Options()),
             "TabControl" => new(node.TabControl?.Tabs.Any(t => t.Enabled) != true,
                 (node.TabControl?.Tabs ?? []).Where(t => t.Enabled).Select(t => t.ContentNodeId.ToString("D")).ToHashSet(StringComparer.Ordinal)),
-            "ComboBox" => new(true, FlagValue("allowCustom") ? null : Options()),
+            "ComboBox" => new(true, FlagValue("allowCustom") ? null : Options(includeEmpty: true)),
             "Slider" or "NumericInput" => new(false, null, NumberValue("minimum"), NumberValue("maximum"), NumberValue("step")),
             "ProgressBar" => new(false, null, NumberValue("minimum"), NumberValue("maximum")),
             "DatePicker" or "TimePicker" => new(true),

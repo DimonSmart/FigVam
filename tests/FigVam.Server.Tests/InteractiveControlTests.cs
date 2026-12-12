@@ -148,6 +148,32 @@ public sealed class InteractiveControlTests
             definition.InitialSelection with { VariantId = null }).WithInput(slider.Id, "4.25"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ComboBoxDemoValueAllowsEmptySelectionRegardlessOfCustomValues(bool allowCustom)
+    {
+        var combo = new NodeStructure(Guid.NewGuid(), "ComboBox", [])
+        {
+            Properties = new Dictionary<string, NodePropertyValue>
+            {
+                ["options"] = new NodeStringValue("mal=Málaga\nmad=Madrid"),
+                ["allowCustom"] = new NodeBooleanValue(allowCustom)
+            }.ToImmutableSortedDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
+        };
+        var constraint = VisualNodeProfile.DemoValueConstraint(profile, combo)!;
+        Assert.Equal("", Assert.IsType<PreviewStringValue>(
+            PreviewDemoValues.Parse(PreviewValueKind.String, "", constraint)).Value);
+        Assert.Equal("mal", Assert.IsType<PreviewStringValue>(
+            PreviewDemoValues.Parse(PreviewValueKind.String, "mal", constraint)).Value);
+        if (allowCustom)
+            Assert.Equal("custom", Assert.IsType<PreviewStringValue>(
+                PreviewDemoValues.Parse(PreviewValueKind.String, "custom", constraint)).Value);
+        else
+            Assert.Throws<InvalidOperationException>(() =>
+                PreviewDemoValues.Parse(PreviewValueKind.String, "custom", constraint));
+    }
+
     [Fact]
     public void PreviewSessionKeepsTypedValuesWithoutChangingLegacyStringContract()
     {
