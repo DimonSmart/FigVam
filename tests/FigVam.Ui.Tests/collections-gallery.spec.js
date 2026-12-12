@@ -8,7 +8,7 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   const g=await createCollectionsGallery(server.url,bearer);
   const mcp=g.mcp,c=g.controls;
   const simulate=async(screenId,events=[],previous=null,extra={})=>{
-    const result=(await mcp.call('simulate_preview',{screenId,revision:g.revision,events,
+    const result=(await mcp.call('simulate_preview',{responseMode:'Full',screenId,revision:g.revision,events,
       ...(previous?{sessionId:previous.sessionId,sessionVersion:previous.sessionVersion,operationId:randomUUID()}:{}),...extra})).structuredContent;
     expect(result.simulationStatus,JSON.stringify(result.diagnostics)).toBe('Completed');
     return result;
@@ -420,7 +420,7 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   // Sticky must be painted at the same viewport coordinates in both renderers.
   const stickyArgs={screenId:g.screens.scroll,revision:g.revision,
     events:[{nodeId:c.scroll.host,event:'ScrollTo',pointX:0,pointY:180}],includeImage:true};
-  const stickyCapture=await mcp.call('simulate_preview',stickyArgs);
+  const stickyCapture=await mcp.call('simulate_preview',{...stickyArgs,responseMode:'Full'});
   const stickySession=stickyCapture.structuredContent;
   expect(stickySession.simulationStatus,JSON.stringify(stickySession.diagnostics)).toBe('Completed');
   const stickyLayout=(await mcp.call('get_screen_layout',{

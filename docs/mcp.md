@@ -200,7 +200,7 @@ npx playwright test mcp-login-flow.spec.js
 - `delete_token`: tokenId, обязательный expectedRevision, необязательный commandId. Используемый токен отклоняется с TOKEN_IN_USE; ответ содержит до 20 зависимостей из ревизии отказа и referenceCount.
 - `get_token_usages`: tokenId, необязательные revision, offset (0), limit (50, максимум 100). Возвращает прямые и косвенные зависимости обеих тем.
 - `get_screen_layout`: необязательный theme (Light по умолчанию, Dark); ответ содержит theme. Недопустимое значение — INVALID_THEME.
-- `simulate_preview`: simulationStatus отражает результат событий независимо от render.status (NotRequested, Completed, Failed, Skipped). При ошибке рендеринга общий status остаётся Rejected, а isError — true. `Mcp__RenderConcurrency` задаёт число одновременных заданий (по умолчанию 2, от 1 до 16). При запуске через Aspire можно задать `Mcp:RenderConcurrency` в конфигурации AppHost.
+- `simulate_preview`: simulationStatus отражает результат событий независимо от render.status (NotRequested, Completed, Failed, Skipped). Ошибка рендеринга после выполненных событий не изменяет simulationStatus и не откатывает состояние сессии. `Mcp__RenderConcurrency` задаёт число одновременных заданий (по умолчанию 2, от 1 до 16). При запуске через Aspire можно задать `Mcp:RenderConcurrency` в конфигурации AppHost.
 
 `get_token_schema(type, compact: true)` использует общие форматы compactAlias, canonicalAlias и canonicalLiteral. literalSchema (либо literalSchemaByCategory) задаёт ограничения непосредственного значения; canonicalTag и payloadField определяют каноническую оболочку скалярного значения. Для Color/Shadow имеется canonicalValueSchema, а для Typography — ограничения плоского литерала и типы, категории, ограничения и обязательность вложенных полей typographyFields. Полная JSON-схема по-прежнему доступна без compact.
 
@@ -362,3 +362,34 @@ Read-only smoke-тест [test-control-templates-showcase.mjs](examples/test-con
 После выдачи доступа к документу вызовите `get_server_info` без аргументов. Он возвращает версию и Git SHA, встроенные в реально загруженную серверную сборку, а не HEAD рабочей копии. `buildId` — MVID сборки, `processStartedAtUtc` — время запуска процесса, `mcpContractVersion` — версия совместимости MCP (увеличивается при несовместимых изменениях). `gitCommit` может быть null при сборке без Git-метаданных; `buildTimestamp` — null, если сборка не была явно помечена временем. Для воспроизводимости не добавляем текущее время автоматически. При необходимости передайте UTC timestamp как MSBuild-свойство `FigVamBuildTimestamp` при build/publish.
 
 При расхождении возможностей: сравните `gitCommit` с `git rev-parse HEAD`, остановите старый AppHost и tunnel-client, пересоберите и запустите сервер, затем сравните свежий `tools/list` непосредственно на /mcp и через туннель. Если сервер публикует новые инструменты, а подключённый клиент видит старые, обновите discovery/схемы соединения. Не меняйте права доступа или токены ради диагностики.
+
+## Preview Progressive Discovery (W6)
+
+There is one runtime API. No legacy response-contract version is needed. Use `simulate_preview` with `responseMode`:
+
+| Mode | Output |
+|---|---|
+| Summary (default) | Execution result and pinned session metadata; no expanded state |
+| Changes | Net changes from the previous committed snapshot, plus previousSessionVersion |
+| Inspection | Requested discovery sections and effective properties |
+| Full | Detailed diagnostic projection |
+
+Start a session with `{"screenId":"<uuid>","events":[]}`. Continue with its sessionId, sessionVersion, a fresh operationId and events. Retry with the original operationId/version. Supply responseMode explicitly when the next step requires detail. For example, the following snippets are argument objects (replace IDs):
+
+```json
+{"screenId":"<uuid>","sessionId":"<uuid>","sessionVersion":1,"events":[],"responseMode":"Inspection","effectiveNodeIds":["<occurrence-uuid>"],"includeFunctionalParts":true}
+```
+
+Read a screen overview using Inspection without effectiveNodeIds, then use discover_preview_collections with sessionId/sessionVersion: omit repeaterId for overview, specify repeaterId for a page of record keys, and itemKey for a record, effective controls and relevant variables. Use occurrenceId for events or collectionAddress for a semantic record address. The record's nodeId is its authored source, not a derived identity. A nested collection owner occurrenceId is the repeaterId of the nested collection. For diagnostics includeAllVariables=true; for normal discovery only declared dependencies are returned. The view and current counts are revision/version-pinned. No raw dataset fixtures are required.
+
+For a popup or overlay, use Inspection with includeSurfaces=true or Changes to discover the runtime surface ID, then call get_screen_layout:
+
+```json
+{"previewSessionId":"<uuid>","previewSessionVersion":2,"previewSurfaceId":"<surface-uuid>","nodeId":"<occurrence-uuid>","includeRenderNodes":false}
+```
+
+The screen is inferred from the runtime surface. Supplying a conflicting screenId is rejected. The zero UUID (or omitted previewSurfaceId) identifies the base screen.
+
+Use functionalPartOffset/functionalPartLimit and collectionOffset/collectionLimit for simulate_preview (maximum 128 each). discover_preview_collections defaults to 32 and caps each independently at 64; other standard pages cap at 100. Offsets are zero-based, results are deterministic for the pinned revision/session version, and a next page exists when offset + limit < total. The schema publishes the bounds. get_document accepts offset, limit and revision for pages; list_assets pages asset and font metadata independently using the same offset/limit. get_component(includeDetails=false) avoids full definition metadata; get_node_schema filters by kind, detail and fields.
+
+For a failed inspection/render after events, read the execution result separately from inspectionDiagnostics and render.status. Do not retry committed events merely to obtain details; use Inspection on the returned version. Protected control values are omitted. Changes are net state differences, not an execution log; CollectionContentChanged/RuntimeDatasetChanged/EffectivePropertiesInvalidated direct the agent to re-inspect affected context. Full is reserved for debugging.

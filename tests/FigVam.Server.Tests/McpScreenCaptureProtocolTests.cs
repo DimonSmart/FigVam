@@ -35,6 +35,7 @@ public sealed class McpScreenCaptureProtocolTests
         async Task<CallToolResult> Call(string name, object? args = null)
         {
             var values = JsonSerializer.SerializeToElement(args ?? new { }).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
+            if (name == "simulate_preview") values.TryAdd("responseMode", "Full");
             return await mcp.CallToolAsync(name, values);
         }
         static string? Code(CallToolResult result) => result.StructuredContent!.Value.GetProperty("code").GetString();

@@ -26,7 +26,7 @@ test('Basic Controls Gallery uses real templates in both themes and Form Showcas
   const mcp=await openMcp(page,server,90_000);
   const c=g.controls;
   const before=await mcp.call('render_screen',{screenId:g.screens.form,revision:g.revision});
-  const after=await mcp.call('simulate_preview',{screenId:g.screens.form,revision:g.revision,includeImage:true,events:[
+  const after=await mcp.call('simulate_preview',{responseMode:'Full',screenId:g.screens.form,revision:g.revision,includeImage:true,events:[
     {nodeId:c.checkbox,role:'ClickSurface',event:'Click'},
     {nodeId:c.radioB,role:'ClickSurface',event:'Click'},
     {nodeId:c.switch,role:'ClickSurface',event:'Click'},

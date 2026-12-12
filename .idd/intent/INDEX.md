@@ -45,7 +45,7 @@ opened.
 | IDD-0013 | Spec | Эксплуатация | Среды и измерения |
 | IDD-0014 | Spike | Переносимость | Проверка профиля |
 | IDD-0015 | Spec | Релизы | Минимальный состав MVP и V1 |
-| IDD-0016 | Spec | MCP | Временный доступ AI-агента к одному документу, typed binding discovery |
+| IDD-0016 | Spec | MCP | Временный доступ AI-агента к одному документу, typed binding discovery; Progressive Discovery, эффективные свойства, Summary/Changes/Inspection/Full, runtime-адресация |
 | IDD-0017 | Spec | Группировка | Group, дерево слоёв, геометрия, варианты; визуальные примеры |
 | IDD-0018 | Spec | Компоновка / размеры | Fixed, Content, Fill, веса, min/max, измерение содержимого |
 | IDD-0019 | Spec | Компоновка / прокрутка | Scroll Container, Overflow, видимость полос, Design и Preview |
@@ -62,4 +62,4 @@ opened.
 | IDD-0030 | Spec | Прототип / Overlay | Модальные и немодальные поверхности, позиционирование, стек и события Preview |
 | IDD-0031 | Spec | Контролы / раскрываемые | Select, ComboBox, DatePicker, TimePicker, ColorPicker; динамические части, Control Popup, MCP и Preview |
 | IDD-0032 | Spec | Прототип / Поведение | Типизированные переменные, выражения, привязки свойств, условные действия и Preview State Inspector |
-| IDD-0033 | Spec | Прототип / Коллекции | Стабильная идентичность записей, Collection View, вложенные коллекции, типизированные привязки, fallback, runtime-состояние, редактирование Dataset, прокрутка и discovery |
+| IDD-0033 | Spec | Прототип / Коллекции | Стабильная идентичность записей, Collection View, вложенные коллекции, типизированные привязки, fallback, runtime-состояние, редактирование Dataset, прокрутка и discovery; адресная инспекция и релевантные переменные |

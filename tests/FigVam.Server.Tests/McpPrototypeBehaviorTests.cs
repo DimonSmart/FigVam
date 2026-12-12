@@ -37,6 +37,7 @@ public sealed class McpPrototypeBehaviorTests
         async Task<JsonElement> Call(string name, object? args = null, bool rejected = false)
         {
             var values = JsonSerializer.SerializeToElement(args ?? new { }).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
+            if (name == "simulate_preview") values.TryAdd("responseMode", "Full");
             var result = await mcp.CallToolAsync(name, values);
             Assert.True((result.IsError == true) == rejected, name + ": " + result.StructuredContent?.GetRawText());
             return result.StructuredContent!.Value;
@@ -93,7 +94,7 @@ public sealed class McpPrototypeBehaviorTests
             events = new[] { new { nodeId = button, @event = "Click" } } });
         Assert.Equal("Completed", result.GetProperty("simulationStatus").GetString());
         Assert.Equal(1d, result.GetProperty("variables").GetProperty(variableId.ToString()).GetProperty("number").GetDouble());
-        Assert.Equal("1", result.GetProperty("effectiveProperties")[0].GetProperty("properties").GetProperty("text").GetProperty("value").GetString());
+        Assert.Equal("1", result.GetProperty("effectiveProperties")[0].GetProperty("text").GetString());
         Assert.Equal(revision, await Revision());
         var geometry = await Call("get_screen_layout", new { screenId, revision, preview = true, includeRenderNodes = false, nodeId = label });
         Assert.Equal(1, geometry.GetProperty("total").GetInt32());

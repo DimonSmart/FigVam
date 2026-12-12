@@ -19,13 +19,16 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
     private McpDocumentGrant Grant => (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
     private DocumentActor Actor => new(Grant.UserId) { Source = "MCP" };
 
-    [McpServerTool(Name = "list_assets", ReadOnly = true), Description("List document resource metadata and supported upload MIME types. No binary data is returned. Optional revision or versionId, never both.")]
-    public async Task<CallToolResult> ListAssets(long? revision = null, Guid? versionId = null, CancellationToken ct = default)
+    [McpServerTool(Name = "list_assets", ReadOnly = true), Description("List document resource metadata and supported upload MIME types. offset/limit independently page assets and font families, in document order. No binary data is returned. Optional revision or versionId, never both.")]
+    public async Task<CallToolResult> ListAssets(long? revision = null, Guid? versionId = null, CancellationToken ct = default, int offset = 0, int limit = 50)
     {
+        if (McpReadTools.ValidatePage(offset, limit) is { } invalid) return invalid;
         var result = await assets.ListAsync(Grant.DocumentId, Actor, revision, versionId, ct);
         return McpReadTools.Result(result.Code, result.Response is { } response ? new
         {
-            response.DocumentId, response.Revision, response.Assets, response.Fonts,
+            response.DocumentId, response.Revision, assets = response.Assets.Skip(offset).Take(limit), fonts = response.Fonts.Skip(offset).Take(limit),
+            assetsTotal = response.Assets.Count, fontsTotal = response.Fonts.Count, offset, limit,
+            hasMore = (long)offset + limit < Math.Max(response.Assets.Count, response.Fonts.Count),
             supportedContentTypes = DocumentAssetContentFormat.SupportedContentTypes,
             maxAssetBytes = DocumentAssetValidator.MaxAssetBytes,
             maxEncodedAssetLength = MaxEncodedAssetLength

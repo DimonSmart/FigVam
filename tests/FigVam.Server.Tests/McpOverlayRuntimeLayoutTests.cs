@@ -34,6 +34,7 @@ public sealed class McpOverlayRuntimeLayoutTests
         async Task<CallToolResult> Raw(string name, object? args = null)
         {
             var values = JsonSerializer.SerializeToElement(args ?? new { }).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
+            if (name == "simulate_preview") values.TryAdd("responseMode", "Full");
             return await mcp.CallToolAsync(name, values);
         }
         async Task<JsonElement> Call(string name, object? args = null, bool rejected = false)
@@ -147,6 +148,11 @@ public sealed class McpOverlayRuntimeLayoutTests
         Assert.Equal(2, overlayLayout.GetProperty("overlaySurfaces").GetArrayLength());
         Assert.Equal(overlayId, overlayLayout.GetProperty("overlayInstances")[0].GetProperty("id").GetGuid());
 
+        var inferredLayout = await Call("get_screen_layout", new
+        {
+            previewSessionId = sessionId, previewSessionVersion = sessionVersion, previewSurfaceId = overlayId, limit = 100
+        });
+        Assert.Equal(overlayLayout.GetProperty("boxes").GetRawText(), inferredLayout.GetProperty("boxes").GetRawText());
         var baseLayout = await Call("get_screen_layout", new
         {
             screenId = main,

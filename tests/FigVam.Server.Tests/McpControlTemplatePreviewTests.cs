@@ -37,6 +37,7 @@ public sealed class McpControlTemplatePreviewTests
         async Task<CallToolResult> Raw(string name, object? args = null)
         {
             var values = JsonSerializer.SerializeToElement(args ?? new { }).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
+            if (name == "simulate_preview") values.TryAdd("responseMode", "Full");
             return await mcp.CallToolAsync(name, values);
         }
         async Task<JsonElement> Call(string name, object? args = null, bool rejected = false)
@@ -233,6 +234,50 @@ public sealed class McpControlTemplatePreviewTests
             Assert.NotEqual(true, result.IsError);
             return Assert.Single(result.Content.OfType<ImageContentBlock>()).DecodedData.ToArray();
         }
+        using var playwright = await Microsoft.Playwright.Playwright.CreateAsync();
+        await using var pixelBrowser = await playwright.Chromium.LaunchAsync(new() { Headless = true, ChromiumSandbox = true });
+        var pixelPage = await pixelBrowser.NewPageAsync();
+        async Task<int[]> Pixel(byte[] png, int x, int y) => await pixelPage.EvaluateAsync<int[]>(
+            """
+            async ({ data, x, y }) => {
+                const image = new Image(); image.src = 'data:image/png;base64,' + data; await image.decode();
+                const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+                const ctx = canvas.getContext('2d'); ctx.drawImage(image, 0, 0);
+                return Array.from(ctx.getImageData(x, y, 1, 1).data);
+            }
+            """, new { data = Convert.ToBase64String(png), x, y });
+        // Compare decoded pixels, not the PNG compression stream or ancillary chunks.
+        async Task AssertSameImage(byte[] expected, byte[] actual)
+        {
+            if (expected.AsSpan().SequenceEqual(actual)) return;
+            var difference = await pixelPage.EvaluateAsync<string?>(
+                """
+                async ({ expected, actual }) => {
+                    async function decode(data) {
+                        const image = new Image();
+                        image.src = 'data:image/png;base64,' + data;
+                        await image.decode();
+                        const canvas = document.createElement('canvas');
+                        canvas.width = image.width; canvas.height = image.height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(image, 0, 0);
+                        return ctx.getImageData(0, 0, image.width, image.height);
+                    }
+                    const [a, b] = await Promise.all([decode(expected), decode(actual)]);
+                    if (a.width !== b.width || a.height !== b.height)
+                        return 'Image dimensions differ: ' + a.width + 'x' + a.height + ' vs ' + b.width + 'x' + b.height;
+                    for (let i = 0; i < a.data.length; i++) {
+                        if (a.data[i] !== b.data[i]) {
+                            const pixel = Math.floor(i / 4);
+                            return 'Pixel mismatch at (' + pixel % a.width + ', ' + Math.floor(pixel / a.width)
+                                + '), RGBA channel ' + i % 4 + ': ' + a.data[i] + ' vs ' + b.data[i];
+                        }
+                    }
+                    return null;
+                }
+                """, new { expected = Convert.ToBase64String(expected), actual = Convert.ToBase64String(actual) });
+            Assert.True(difference is null, difference);
+        }
         var normal = Png(await Raw("render_screen", new { screenId = imageScreen, revision = pinned }));
         foreach (var (role, state, property, expected) in new[]
         {
@@ -250,7 +295,7 @@ public sealed class McpControlTemplatePreviewTests
             Assert.False(normal.SequenceEqual(rendered), state + " did not change the rendered image");
             var simulated = Png(await Raw("simulate_preview", new { screenId = imageScreen, revision = pinned, includeImage = true,
                 events = new[] { Role(imageOwner, role, state) } }));
-            Assert.Equal(rendered, simulated);
+            await AssertSameImage(rendered, simulated);
         }
         Assert.Equal(pinned, await Revision());
 
@@ -268,7 +313,7 @@ public sealed class McpControlTemplatePreviewTests
             Assert.False(normalButton.SequenceEqual(rendered), state + " did not change Button appearance");
             var simulated = Png(await Raw("simulate_preview", new { screenId = buttonScreen, revision = pinned, includeImage = true,
                 events = new[] { Role(composed, "ClickSurface", state) } }));
-            Assert.Equal(rendered, simulated);
+            await AssertSameImage(rendered, simulated);
         }
         Assert.Equal(pinned, await Revision());
 
@@ -293,18 +338,6 @@ public sealed class McpControlTemplatePreviewTests
         Assert.Equal("ClickSurface", pressed.GetProperty("steps")[0].GetProperty("role").GetString());
 
         var plainDefault = Png(await Raw("render_screen", new { screenId = plainScreen, revision = pinned }));
-        using var playwright = await Microsoft.Playwright.Playwright.CreateAsync();
-        await using var pixelBrowser = await playwright.Chromium.LaunchAsync(new() { Headless = true, ChromiumSandbox = true });
-        var pixelPage = await pixelBrowser.NewPageAsync();
-        async Task<int[]> Pixel(byte[] png, int x, int y) => await pixelPage.EvaluateAsync<int[]>(
-            """
-            async ({ data, x, y }) => {
-                const image = new Image(); image.src = 'data:image/png;base64,' + data; await image.decode();
-                const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
-                const ctx = canvas.getContext('2d'); ctx.drawImage(image, 0, 0);
-                return Array.from(ctx.getImageData(x, y, 1, 1).data);
-            }
-            """, new { data = Convert.ToBase64String(png), x, y });
         Assert.Equal(new[] { 17, 34, 51, 255 }, await Pixel(plainDefault, 35, 35));
         foreach (var (state, rgb, focused) in new[]
         {
@@ -323,7 +356,7 @@ public sealed class McpControlTemplatePreviewTests
             Assert.Equal(focused ? new[] { 238, 204, 17, 255 } : rgb, await Pixel(rendered, 70, 21));
             var simulated = Png(await Raw("simulate_preview", new { screenId = plainScreen, revision = pinned, includeImage = true,
                 events = new[] { Visual(plain, "SetState", state) } }));
-            Assert.Equal(rendered, simulated);
+            await AssertSameImage(rendered, simulated);
             var layout = await Call("get_screen_layout", new { screenId = plainScreen, revision = pinned, partStates, limit = 100 });
             Assert.Equal(state, layout.GetProperty("renderNodes").EnumerateArray().Single(n => n.GetProperty("id").GetGuid() == plain)
                 .GetProperty("buttonState").GetString());
@@ -333,13 +366,13 @@ public sealed class McpControlTemplatePreviewTests
             partStates = new[] { new { nodeId = plain, role = "ClickSurface", state = "Hover" } } }));
         var implicitHover = Png(await Raw("render_screen", new { screenId = plainScreen,
             partStates = new[] { new { nodeId = plain, state = "Hover" } } }));
-        Assert.Equal(explicitHover, implicitHover);
+        await AssertSameImage(explicitHover, implicitHover);
         foreach (var events in new[]
         {
             new[] { Visual(plain, "Hover"), Role(plain, "ClickSurface", "Default") },
             new[] { Role(plain, "ClickSurface", "Hover"), Visual(plain, "Default") }
         })
-            Assert.Equal(plainDefault, Png(await Raw("simulate_preview", new { screenId = plainScreen, includeImage = true, events })));
+            await AssertSameImage(plainDefault, Png(await Raw("simulate_preview", new { screenId = plainScreen, includeImage = true, events })));
 
         var mixed = await Sim(plainScreen, Visual(plain, "Hover"), Role(plain, "ClickSurface", "Focused"), Visual(independent, "Pressed"));
         Assert.Equal("Focused", Part(mixed, plain, "ClickSurface").GetProperty("state").GetString());
@@ -349,10 +382,10 @@ public sealed class McpControlTemplatePreviewTests
         {
             new { nodeId = plain, state = "Pressed" }, new { nodeId = plain, role = "ClickSurface", state = "Hover" }
         } }));
-        Assert.Equal(implicitHover, lastWins);
+        await AssertSameImage(implicitHover, lastWins);
         var legacyReset = Png(await Raw("render_screen", new { screenId = plainScreen,
             controlPartStates = new Dictionary<Guid, int> { [plain] = 1 }, partStates = new[] { new { nodeId = plain, state = "Default" } } }));
-        Assert.Equal(plainDefault, legacyReset);
+        await AssertSameImage(plainDefault, legacyReset);
 
         foreach (var (id, role, code) in new (Guid, string?, string)[]
         {
@@ -374,9 +407,9 @@ public sealed class McpControlTemplatePreviewTests
         }
         var parallel = await Task.WhenAll(Raw("render_screen", new { screenId = plainScreen, partStates = new[] { new { nodeId = plain, state = "Hover" } } }),
             Raw("render_screen", new { screenId = plainScreen, partStates = new[] { new { nodeId = plain, state = "Pressed" } } }));
-        Assert.Equal(implicitHover, Png(parallel[0]));
+        await AssertSameImage(implicitHover, Png(parallel[0]));
         Assert.Equal(new[] { 170, 51, 68, 255 }, await Pixel(Png(parallel[1]), 35, 35));
-        Assert.Equal(plainDefault, Png(await Raw("render_screen", new { screenId = plainScreen })));
+        await AssertSameImage(plainDefault, Png(await Raw("render_screen", new { screenId = plainScreen })));
         Assert.Equal("Default", Part(await Sim(plainScreen), plain, "ClickSurface").GetProperty("state").GetString());
         Assert.Equal(saved, (await Call("get_node", new { nodeId = plain })).GetRawText());
         Assert.Equal(pinned, await Revision());
@@ -436,7 +469,7 @@ public sealed class McpControlTemplatePreviewTests
             var box = layout.GetProperty("boxes").EnumerateArray().Single(b => b.GetProperty("objectId").GetGuid() == shape);
             Assert.Equal(width, box.GetProperty("bounds").GetProperty("width").GetDouble());
             var rendered = Png(await Raw("render_screen", new { screenId = authoredScreen, revision = pinned, partStates }));
-            Assert.Equal(rendered, Png(await Raw("simulate_preview", new { screenId = authoredScreen, revision = pinned, includeImage = true, events = new[] { Visual(authored, "SetState", state) } })));
+            await AssertSameImage(rendered, Png(await Raw("simulate_preview", new { screenId = authoredScreen, revision = pinned, includeImage = true, events = new[] { Visual(authored, "SetState", state) } })));
         }
         Assert.Equal(pinned, await Revision());
 

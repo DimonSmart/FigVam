@@ -408,6 +408,9 @@ public sealed record CollectionProjectionStamp(Guid? DatasetId, TokenTheme Theme
 public sealed record PreviewCollectionAddress(Guid RepeaterId, string ItemKey, Guid NodeId);
 public sealed record PreviewCollectionOccurrence(Guid RepeaterId, string ItemKey, Guid NodeId, Guid OccurrenceId, int Index, int Count, string? GroupKey);
 
+public sealed record PreviewRuntimeChange(string Kind, Guid? SurfaceId = null, Guid? OccurrenceId = null,
+    Guid? VariableId = null, string? ItemKey = null, object? Value = null);
+
 public sealed class PreviewSession
 {
     private readonly record struct ItemVariableAddress(Guid SurfaceId, Guid RepeaterId, string ItemKey, Guid VariableId);
@@ -1069,11 +1072,93 @@ public sealed class PreviewSession
 
     public IReadOnlyDictionary<Guid, PrototypeValue> CollectionVariableValues(Guid surfaceId, Guid repeaterId, string itemKey)
     {
-        if (CollectionInfo(surfaceId, repeaterId)?.VisibleKeys.Contains(itemKey, StringComparer.Ordinal) != true)
+        if (CollectionInfo(surfaceId, repeaterId)?.SourceKeys.Contains(itemKey, StringComparer.Ordinal) != true)
             return new Dictionary<Guid, PrototypeValue>();
         return definition.Variables.Where(v => v.Scope == PrototypeVariableScope.Item).ToDictionary(v => v.Id,
             v => current.ItemVariables.GetValueOrDefault(new(surfaceId, repeaterId, itemKey, v.Id))?.Value ?? v.InitialValue);
     }
+    // Compare committed snapshots, not the execution trace. Never include protected values or fixtures.
+    public IReadOnlyList<PreviewRuntimeChange> ChangesFrom(PreviewSession before)
+    {
+        var result = new List<PreviewRuntimeChange>();
+        if (ReferenceEquals(current, before.current)) return result;
+        static IEnumerable<TKey> Keys<TKey, TValue>(IReadOnlyDictionary<TKey, TValue> a, IReadOnlyDictionary<TKey, TValue> b)
+            where TKey : notnull => a.Keys.Concat(b.Keys).Distinct();
+        static bool Changed<TKey, TValue>(IReadOnlyDictionary<TKey, TValue> a, IReadOnlyDictionary<TKey, TValue> b, TKey key)
+            where TKey : notnull => a.ContainsKey(key) != b.ContainsKey(key) ||
+                !EqualityComparer<TValue>.Default.Equals(a.GetValueOrDefault(key)!, b.GetValueOrDefault(key)!);
+        static bool SetChanged(IReadOnlySet<string>? a, IReadOnlySet<string>? b) =>
+            a is null ? b is { Count: > 0 } : b is null ? a.Count > 0 : !a.SetEquals(b);
+
+        if (Selection != before.Selection)
+            result.Add(new("SelectionChanged", Value: Selection));
+        foreach (var address in Keys(current.Values, before.current.Values))
+        {
+            if (!Changed(current.Values, before.current.Values, address)) continue;
+            var protectedValue = IsSensitiveTextInput(address.NodeId) || before.IsSensitiveTextInput(address.NodeId);
+            if (!protectedValue && !IsTabControl(address.NodeId) && !before.IsTabControl(address.NodeId))
+            {
+                try
+                {
+                    if (ControlValue(current, address.NodeId, address.SurfaceId) ==
+                        before.ControlValue(before.current, address.NodeId, address.SurfaceId)) continue;
+                }
+                catch (BehaviorEvaluationException) { }
+            }
+            result.Add(new(IsTabControl(address.NodeId) ? "ActiveTabChanged" : "ControlValueChanged",
+                address.SurfaceId, address.NodeId, Value: protectedValue ? null : PreviewDemoValues.Serialize(current.Values.GetValueOrDefault(address))));
+        }
+        foreach (var address in Keys(current.DisclosureStates, before.current.DisclosureStates))
+            if ((current.DisclosureStates.GetValueOrDefault(address) ?? new()) !=
+                (before.current.DisclosureStates.GetValueOrDefault(address) ?? new()))
+                result.Add(new("DisclosureChanged", address.SurfaceId, address.NodeId,
+                    Value: (current.DisclosureStates.GetValueOrDefault(address) ?? new()).Expanded));
+        foreach (var address in Keys(current.ScrollOffsets, before.current.ScrollOffsets))
+            if (Changed(current.ScrollOffsets, before.current.ScrollOffsets, address))
+                result.Add(new("ScrollChanged", address.SurfaceId, address.NodeId, Value: current.ScrollOffsets.GetValueOrDefault(address)));
+        foreach (var id in Keys(current.Variables, before.current.Variables))
+            if (Changed(current.Variables, before.current.Variables, id))
+                result.Add(new("VariableChanged", VariableId: id, Value: current.Variables.GetValueOrDefault(id)));
+        foreach (var address in Keys(current.ItemVariables, before.current.ItemVariables))
+            if (current.ItemVariables.GetValueOrDefault(address)?.Value != before.current.ItemVariables.GetValueOrDefault(address)?.Value)
+                result.Add(new("ItemVariableChanged", address.SurfaceId, address.RepeaterId, address.VariableId, address.ItemKey,
+                    current.ItemVariables.GetValueOrDefault(address)?.Value));
+        foreach (var overlay in before.OverlayInstances.Where(o => !OverlayInstances.Any(n => n.Id == o.Id)))
+            result.Add(new("OverlayClosed", overlay.Id));
+        foreach (var overlay in OverlayInstances.Where(o => !before.OverlayInstances.Any(n => n.Id == o.Id)))
+            result.Add(new("OverlayOpened", overlay.Id, Value: overlay.ScreenId));
+        foreach (var address in Keys(current.CollectionViews, before.current.CollectionViews))
+            if (Changed(current.CollectionViews, before.current.CollectionViews, address) &&
+                System.Text.Json.JsonSerializer.Serialize(current.CollectionViews.GetValueOrDefault(address)) !=
+                System.Text.Json.JsonSerializer.Serialize(before.current.CollectionViews.GetValueOrDefault(address)))
+                result.Add(new("CollectionViewChanged", address.SurfaceId, address.NodeId));
+        foreach (var address in Keys(current.CollectionSelections, before.current.CollectionSelections))
+            if (SetChanged(current.CollectionSelections.GetValueOrDefault(address), before.current.CollectionSelections.GetValueOrDefault(address)))
+                result.Add(new("CollectionSelectionChanged", address.SurfaceId, address.NodeId));
+        foreach (var address in Keys(current.CollapsedGroups, before.current.CollapsedGroups))
+            if (SetChanged(current.CollapsedGroups.GetValueOrDefault(address), before.current.CollapsedGroups.GetValueOrDefault(address)))
+                result.Add(new("CollectionGroupsChanged", address.SurfaceId, address.NodeId));
+        var changedDatasets = Keys(current.Datasets.ChangedFixtures, before.current.Datasets.ChangedFixtures)
+            .Where(id => current.Datasets.Fixture(id) != before.current.Datasets.Fixture(id)).ToHashSet();
+        foreach (var id in changedDatasets)
+            result.Add(new("RuntimeDatasetChanged", Value: id));
+        foreach (var address in Keys(definition.CollectionContexts, before.definition.CollectionContexts))
+        {
+            var a = definition.CollectionContexts.GetValueOrDefault(address);
+            var b = before.definition.CollectionContexts.GetValueOrDefault(address);
+            if (a is null || b is null || !a.SourceKeys.SequenceEqual(b.SourceKeys) ||
+                !a.FilteredKeys.SequenceEqual(b.FilteredKeys) || !a.VisibleKeys.SequenceEqual(b.VisibleKeys) ||
+                a.RuntimeAddress is { } runtime && changedDatasets.Contains(runtime.DatasetId))
+                result.Add(new("CollectionContentChanged", address.SurfaceId, address.NodeId));
+        }
+        foreach (var key in Keys(current.SplitRatios, before.current.SplitRatios))
+            if (Changed(current.SplitRatios, before.current.SplitRatios, key))
+                result.Add(new("SplitRatioChanged", Value: key));
+        if (result.Count > 0 && (HasBehaviorBindings || before.HasBehaviorBindings))
+            result.Add(new("EffectivePropertiesInvalidated"));
+        return result;
+    }
+
     public IReadOnlyList<Guid> ChangedVariableIdsFrom(PreviewSession before)
     {
         var globals = current.Variables.Keys.Concat(before.current.Variables.Keys).Distinct().Where(id =>

@@ -85,6 +85,11 @@ public sealed class McpProtocolTests
             preview.GetProperty("event").GetProperty("enum").EnumerateArray().Select(v => v.GetString()).ToArray());
         Assert.True(preview.TryGetProperty("partKey", out _));
         Assert.True(preview.TryGetProperty("collectionAddress", out _));
+        var responseSchema = tools.Single(t => t.Name == "simulate_preview").JsonSchema.GetProperty("properties");
+        Assert.Equal("Summary", responseSchema.GetProperty("responseMode").GetProperty("default").GetString());
+        Assert.Equal(128, responseSchema.GetProperty("functionalPartLimit").GetProperty("maximum").GetInt32());
+        var collectionSchema = tools.Single(t => t.Name == "discover_preview_collections").JsonSchema.GetProperty("properties");
+        Assert.Equal(64, collectionSchema.GetProperty("functionalPartLimit").GetProperty("maximum").GetInt32());
         var previewValidator = JsonSchema.Build(tools.Single(t => t.Name == "simulate_preview").JsonSchema,
             new BuildOptions { SchemaRegistry = new SchemaRegistry() });
         var collectionEvent = new
@@ -429,7 +434,7 @@ public sealed class McpProtocolTests
         foreach (var theme in new[] { "Light", "Dark" })
         {
             var simulation = await Call("simulate_preview", new { screenId, theme, events = new[] { new { nodeId, @event = "Click" } } });
-            Assert.Equal("Completed", simulation.GetProperty("status").GetString());
+            Assert.Equal("Completed", simulation.GetProperty("simulationStatus").GetString());
             Assert.Equal("Completed", simulation.GetProperty("simulationStatus").GetString());
             Assert.Equal("NotRequested", simulation.GetProperty("render").GetProperty("status").GetString());
             Assert.Equal(target, simulation.GetProperty("activeScreenId").GetGuid());
@@ -444,7 +449,7 @@ public sealed class McpProtocolTests
             includeImage = true, events = new[] { new { nodeId, @event = "Click" } } };
         var unavailable = await Call("simulate_preview", unavailableArgs);
         Assert.Equal("Completed", unavailable.GetProperty("simulationStatus").GetString());
-        Assert.Equal("Completed", unavailable.GetProperty("status").GetString());
+        Assert.Equal("Completed", unavailable.GetProperty("simulationStatus").GetString());
         Assert.Equal(target, unavailable.GetProperty("activeScreenId").GetGuid());
         Assert.Equal("Failed", unavailable.GetProperty("render").GetProperty("status").GetString());
         Assert.Equal("RENDER_UNAVAILABLE", unavailable.GetProperty("render").GetProperty("code").GetString());
@@ -1338,6 +1343,7 @@ public sealed class McpProtocolTests
     {
         var values = JsonSerializer.SerializeToElement(args ?? new { }).EnumerateObject()
             .ToDictionary(p => p.Name, p => (object?)p.Value);
+        if (name == "simulate_preview") values.TryAdd("responseMode", "Full");
         var result = await mcp.CallToolAsync(name, values);
         Assert.True(error == (result.IsError == true), $"{name}: expected error={error}, received {result.StructuredContent?.GetRawText()}");
         if (error)

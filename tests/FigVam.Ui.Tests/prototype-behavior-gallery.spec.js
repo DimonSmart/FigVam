@@ -15,13 +15,13 @@ test('Prototype Behavior Gallery uses the same state transitions in Browser, HTT
   const click=(nodeId,targetSurfaceId,role,partKey)=>({nodeId,event:'Click',...(targetSurfaceId?{targetSurfaceId}:{}),...(role?{role}:{}),...(partKey?{partKey}:{})});
   const change=(nodeId,value,targetSurfaceId)=>({nodeId,event:'Change',value,hasValue:true,...(targetSurfaceId?{targetSurfaceId}:{})});
   const simulate=async(events,session,extra={})=>{
-    const result=await mcp.call('simulate_preview',{screenId:g.main,revision:g.revision,events,
+    const result=await mcp.call('simulate_preview',{responseMode:'Full',screenId:g.main,revision:g.revision,events,
       ...(session?{sessionId:session.sessionId,sessionVersion:session.sessionVersion,operationId:randomUUID()}:{}),
       includeBehaviorTrace:true,...extra});
     expect(result.structuredContent,JSON.stringify(result.content)).toBeTruthy();
     return result.structuredContent;
   };
-  const effective=(result,id,property)=>result.effectiveProperties.find(n=>n.nodeId===id)?.properties[property]?.value;
+  const effective=(result,id,property)=>result.effectiveProperties.find(n=>n.nodeId===id)?.[property];
   const completed=result=>expect(result.simulationStatus,JSON.stringify(result.diagnostics)).toBe('Completed');
   const footerBounds=async(read)=>{
     for(let offset=0;;offset+=100){
@@ -55,7 +55,7 @@ test('Prototype Behavior Gallery uses the same state transitions in Browser, HTT
   const checkout=await simulate([click(c.delivery),click(c.delivery,undefined,'OptionItem','pickup')],advanced,{effectiveNodeIds:[c.total,c.address]});
   completed(checkout);
   expect(effective(checkout,c.total,'text')).toBe('Total €24');
-  expect(checkout.effectiveProperties.some(n=>n.nodeId===c.address)).toBe(false);
+  expect(effective(checkout,c.address,'visible')).toBe(false);
   const count=await simulate([click(c.plus),click(c.plus)],checkout,{effectiveNodeIds:[c.count,c.progress]});
   completed(count);
   expect(count.variables[v.counter].number).toBe(2);

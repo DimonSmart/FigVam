@@ -12,7 +12,7 @@ test('Overlay Gallery exercises authored surfaces in Browser and MCP',async({ser
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
   await page.locator('#screens .screen-select[data-screen-id="'+g.main+'"]').click();
   const mcp=await openMcp(page,server,90_000);
-  const simulate=async(events,extra={})=>(await mcp.call('simulate_preview',{screenId:g.main,revision:g.revision,events,...extra}));
+  const simulate=async(events,extra={})=>(await mcp.call('simulate_preview',{responseMode:'Full',screenId:g.main,revision:g.revision,events,...extra}));
   const click=nodeId=>({nodeId,event:'Click'});
   const empty='00000000-0000-0000-0000-000000000000';
   const opened=await simulate([click(g.triggers.delete)],{includeImage:true});

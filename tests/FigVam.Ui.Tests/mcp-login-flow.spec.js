@@ -418,7 +418,7 @@ test('Autonomous MCP rendering uses both themes and screens without changing edi
     }
   }
   for (const theme of ['Light', 'Dark']) {
-    const filled = await call.raw('simulate_preview', { screenId: login, theme, includeImage: true, events: [
+    const filled = await call.raw('simulate_preview', {responseMode:'Full', screenId: login, theme, includeImage: true, events: [
       { nodeId: input, event: 'Change', value: 'demo@example.test' },
       { nodeId: password, event: 'Change', value: 'not-a-real-password' }
     ] });
@@ -431,13 +431,13 @@ test('Autonomous MCP rendering uses both themes and screens without changing edi
     const filledImage = filled.content.find(block => block.type === 'image');
     expect(filledImage?.mimeType).toBe('image/png');
     await testInfo.attach('filled-' + theme, { body: Buffer.from(filledImage.data, 'base64'), contentType: 'image/png' });
-    const empty = await call.raw('simulate_preview', { screenId: login, theme, includeImage: true, events: [] });
+    const empty = await call.raw('simulate_preview', {responseMode:'Full', screenId: login, theme, includeImage: true, events: [] });
     expect(empty.isError).not.toBe(true);
     const emptyImage = empty.content.find(block => block.type === 'image');
     expect(emptyImage?.mimeType).toBe('image/png');
     expect(filledImage.data).not.toBe(emptyImage.data);
     for (const event of ['Click', 'Submit']) {
-      const simulated = await call.raw('simulate_preview', { screenId: login, theme, includeImage: true, events: [
+      const simulated = await call.raw('simulate_preview', {responseMode:'Full', screenId: login, theme, includeImage: true, events: [
         { nodeId: input, event: 'Change', value: 'demo@example.test' },
         { nodeId: password, event: 'Change', value: 'not-a-real-password' },
         { nodeId: event === 'Click' ? button : password, event }
@@ -452,7 +452,7 @@ test('Autonomous MCP rendering uses both themes and screens without changing edi
       expect(image?.mimeType).toBe('image/png');
       transitionImages.push({ theme, image });
       await testInfo.attach('simulation-' + theme + '-' + event, { body: Buffer.from(image.data, 'base64'), contentType: 'image/png' });
-      const independent = await call('simulate_preview', { screenId: login, theme, events: [] });
+      const independent = await call('simulate_preview', {responseMode:'Full', screenId: login, theme, events: [] });
       expect(independent.activeScreenId).toBe(login);
       expect(independent.demoValues).toEqual({});
     }
@@ -564,7 +564,7 @@ test('Autonomous MCP rendering uses both themes and screens without changing edi
   const standalone = await call.raw('render_screen', { screenId: login, theme: 'Dark' });
   expect(standalone.isError, JSON.stringify(standalone.structuredContent)).not.toBe(true);
   expect(standalone.content.some(block => block.type === 'image')).toBe(true);
-  const detached = await call.raw('simulate_preview', { screenId: login, theme: 'Light', includeImage: true,
+  const detached = await call.raw('simulate_preview', {responseMode:'Full', screenId: login, theme: 'Light', includeImage: true,
     events: [{ nodeId: button, event: 'Click' }] });
   expect(detached.isError, JSON.stringify(detached.structuredContent)).not.toBe(true);
   expect(detached.structuredContent.activeScreenId).toBe(error);
@@ -801,7 +801,7 @@ test('Server simulation matches variants, dataset bindings, overlays and multili
   await expect(field).toHaveValue('Final state\nSecond line');
   await expect(page.locator('#preview-viewport [data-visual-node="' + label + '"]')).toContainText('Alternate label');
   await expect(page.locator('#preview-viewport [data-visual-node="' + bound + '"]')).toContainText('Dataset text');
-  const result = await call.raw('simulate_preview', { screenId: base, theme: 'Light', includeImage: true,
+  const result = await call.raw('simulate_preview', {responseMode:'Full', screenId: base, theme: 'Light', includeImage: true,
     events: [{ nodeId: button, event: 'Click' }] });
   expect(result.isError, JSON.stringify(result.structuredContent)).not.toBe(true);
   expect(result.structuredContent.overlays).toEqual([overlay]);

@@ -21,7 +21,7 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
 
   const mcp=await openMcp(page,server,90_000);
   const empty='00000000-0000-0000-0000-000000000000';
-  const simulate=async(events,session,extra={})=>mcp.call('simulate_preview',{
+  const simulate=async(events,session,extra={})=>mcp.call('simulate_preview',{responseMode:'Full',
     screenId:g.screenId,revision:g.revision,events,
     ...(session?{sessionId:session.sessionId,sessionVersion:session.sessionVersion,operationId:randomUUID()}:{}),
     ...extra
@@ -283,8 +283,8 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
     sessionVersion:idempotentOpen.structuredContent.sessionVersion,
     operationId:randomUUID(),events:[click(g.controls.select,'OptionItem','basic')]
   };
-  const idempotentFirst=await mcp.call('simulate_preview',idempotencyArgs);
-  const idempotentRetry=await mcp.call('simulate_preview',idempotencyArgs);
+  const idempotentFirst=await mcp.call('simulate_preview',{...idempotencyArgs,responseMode:'Full'});
+  const idempotentRetry=await mcp.call('simulate_preview',{...idempotencyArgs,responseMode:'Full'});
   expect(idempotentRetry.structuredContent.sessionVersion).toBe(idempotentFirst.structuredContent.sessionVersion);
   expect(idempotentRetry.structuredContent.demoValues[g.controls.select]).toBe('basic');
   const document=await mcp.call('get_document');

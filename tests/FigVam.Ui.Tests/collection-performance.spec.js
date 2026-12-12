@@ -37,7 +37,7 @@ test('W6 benchmark: existing scalar collection binding, layout and PNG latency',
     const saved=(await mcp.call('execute_batch',{expectedRevision:revision,operations:commands.map(([command,args],i)=>({id:'s'+i,command,arguments:args}))})).structuredContent;
     const r=saved.revision;
     expect(r).toBe(revision+1);
-    const session=(await mcp.call('simulate_preview',{screenId,revision:r,events:[],collectionRepeaterId:owner})).structuredContent;
+    const session=(await mcp.call('simulate_preview',{...(process.env.FIGVAM_W6_CANDIDATE==='baseline'?{}:{responseMode:'Full'}),screenId,revision:r,events:[],collectionRepeaterId:owner})).structuredContent;
     expect(session.simulationStatus).toBe('Completed');
     expect(session.collection.sourceCount).toBe(count);
     const args={screenId,revision:r,previewSessionId:session.sessionId,previewSessionVersion:session.sessionVersion};

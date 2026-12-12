@@ -35,6 +35,7 @@ public sealed class McpPreviewResultConsistencyTests
         async Task<JsonElement> Call(string name, object? args = null, bool error = false)
         {
             var values = JsonSerializer.SerializeToElement(args ?? new { }).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
+            if (name == "simulate_preview") values.TryAdd("responseMode", "Full");
             var result = await mcp.CallToolAsync(name, values);
             Assert.True((result.IsError == true) == error, name + ": " + result.StructuredContent?.GetRawText());
             return result.StructuredContent!.Value;
@@ -68,6 +69,8 @@ public sealed class McpPreviewResultConsistencyTests
         var collapse = await Node(main, "Button", new { text = "Collapse", y = 240 });
         var largeButton = await Node(main, "Button", new { text = "Large", y = 280 });
         var overlayText = await Node(overlay, "Text", new { text = "Overlay content" });
+        var input = await Node(main, "TextInput", new { value = "Initial draft", x = 20, y = 340 });
+        var password = await Node(main, "TextInput", new { value = "do-not-disclose-123", inputType = "Password", x = 20, y = 400 });
         var repeater = await Node(main, "Frame", new { x = 200, width = 400, height = 400, layout = "Vertical" });
         var template = await Node(repeater, "Text", new { text = "Item" });
         var empty = await Node(repeater, "Text", new { text = "Empty" });
@@ -132,7 +135,6 @@ public sealed class McpPreviewResultConsistencyTests
         {
             var args = Args(start, events, inspection);
             var result = await Call("simulate_preview", args);
-            Assert.Equal(status, result.GetProperty("status").GetString());
             Assert.Equal(status, result.GetProperty("simulationStatus").GetString());
             Assert.Equal(completed, result.GetProperty("completedEventCount").GetInt32());
             Assert.Equal(events.Length, result.GetProperty("requestedEventCount").GetInt32());
@@ -141,7 +143,7 @@ public sealed class McpPreviewResultConsistencyTests
             if (retry)
             {
                 var repeated = await Call("simulate_preview", args);
-                Assert.Equal(result.GetProperty("status").GetString(), repeated.GetProperty("status").GetString());
+                Assert.Equal(result.GetProperty("simulationStatus").GetString(), repeated.GetProperty("simulationStatus").GetString());
                 Assert.Equal(Version(result), Version(repeated));
                 Assert.Equal(result.GetProperty("steps").GetRawText(), repeated.GetProperty("steps").GetRawText());
                 await CheckState(repeated);
@@ -195,13 +197,12 @@ public sealed class McpPreviewResultConsistencyTests
         var collapsed = await Apply(await Start(), [Click(collapse)], new { collectionRepeaterId = repeater, collectionItemKey = "s:a" });
         Diagnostic(collapsed, "PREVIEW_COLLECTION_ITEM_NOT_FOUND");
         var hiddenResult = await Apply(await Start(), [Click(hide)], new { effectiveNodeIds = new[] { hidden } });
-        Diagnostic(hiddenResult, "PREVIEW_NODE_UNAVAILABLE");
-        Assert.Empty(hiddenResult.GetProperty("effectiveProperties").EnumerateArray());
+        Assert.False(Assert.Single(hiddenResult.GetProperty("effectiveProperties").EnumerateArray()).GetProperty("visible").GetBoolean());
 
         // T08: no partial silent truncation, no repeat of the navigation.
         var oversized = await Apply(await Start(), [Click(largeButton)], new { effectiveNodeIds = largeNodes }, retry: true);
         Assert.Equal(large, oversized.GetProperty("activeScreenId").GetGuid());
-        Assert.Equal("Unavailable", oversized.GetProperty("projectionStatus").GetString());
+        Assert.Equal("Unavailable", oversized.GetProperty("inspectionStatus").GetString());
         Diagnostic(oversized, "RESULT_TOO_LARGE");
         Assert.False(oversized.TryGetProperty("effectiveProperties", out _));
         Assert.Empty(oversized.GetProperty("suggestedArguments").GetProperty("events").EnumerateArray());
@@ -210,6 +211,48 @@ public sealed class McpPreviewResultConsistencyTests
         Assert.Single(smaller.GetProperty("effectiveProperties").EnumerateArray());
         Assert.Equal(Version(oversized), Version(smaller));
         await CheckState(smaller);
+
+        // Default response must not materialize full state, and explicit inspection
+        // exposes effective initial values without disclosing passwords.
+        var defaultResult = await mcp.CallToolAsync("simulate_preview", new Dictionary<string, object?>
+        {
+            ["screenId"] = main, ["events"] = Array.Empty<object>()
+        });
+        Assert.False(defaultResult.IsError == true);
+        var compact = defaultResult.StructuredContent!.Value;
+        var inspected = await Call("simulate_preview", new { screenId = main, sessionId = Id(compact), sessionVersion = Version(compact),
+            events = Array.Empty<object>(), responseMode = "Inspection", effectiveNodeIds = new[] { input, password }, includeFunctionalParts = false });
+        var properties = inspected.GetProperty("effectiveProperties").EnumerateArray().ToArray();
+        Assert.Equal("Initial draft", properties.Single(p => p.GetProperty("occurrenceId").GetGuid() == input).GetProperty("value").GetString());
+        Assert.False(properties.Single(p => p.GetProperty("occurrenceId").GetGuid() == password).TryGetProperty("value", out _));
+        Assert.DoesNotContain("do-not-disclose-123", inspected.GetRawText());
+        Assert.False(inspected.TryGetProperty("functionalParts", out _));
+        Assert.False(inspected.TryGetProperty("variables", out _));
+        var recordSession = await Start();
+        var record = await Call("discover_preview_collections", new { sessionId = Id(recordSession), sessionVersion = Version(recordSession), repeaterId = repeater, itemKey = "s:a" });
+        Assert.Contains(record.GetProperty("inspection").GetProperty("controls").EnumerateArray(),
+            control => control.TryGetProperty("text", out var text) && text.GetString() == "Alpha");
+        Assert.False(record.GetProperty("inspection").GetProperty("variables").TryGetProperty(variableId.ToString(), out _));
+        var invalidPage = await Call("discover_preview_collections", new { sessionId = Id(recordSession), sessionVersion = Version(recordSession), functionalPartLimit = 65 }, error: true);
+        Assert.Equal("functionalPartLimit", invalidPage.GetProperty("propertyPath").GetString());
+        Assert.Equal(64, invalidPage.GetProperty("expected").GetProperty("maximum").GetInt32());
+
+        // Summary has no expanded state, while Changes is the net difference and retry-safe.
+        Assert.False(compact.TryGetProperty("functionalParts", out _));
+        Assert.False(compact.TryGetProperty("variables", out _));
+        Assert.False(compact.TryGetProperty("overlaySurfaces", out _));
+        var changeArgs = Args(compact, [Click(open)], new { responseMode = "Changes" });
+        var openedDelta = await Call("simulate_preview", changeArgs);
+        Assert.Equal(Version(compact), openedDelta.GetProperty("previousSessionVersion").GetInt64());
+        Assert.Contains(openedDelta.GetProperty("changes").EnumerateArray(),
+            change => change.GetProperty("kind").GetString() == "OverlayOpened");
+        var repeatedDelta = await Call("simulate_preview", changeArgs);
+        Assert.Equal(openedDelta.GetProperty("changes").GetRawText(), repeatedDelta.GetProperty("changes").GetRawText());
+        Assert.Equal(Version(openedDelta), Version(repeatedDelta));
+        await CheckState(openedDelta);
+        var noChange = await Call("simulate_preview", new { screenId = main, sessionId = Id(openedDelta),
+            sessionVersion = Version(openedDelta), events = Array.Empty<object>(), responseMode = "Changes" });
+        Assert.Empty(noChange.GetProperty("changes").EnumerateArray());
 
         // T10/T11: a rejected first event does not advance; a completed prefix does.
         var rejected = await Apply(await Start(), [Click(disabled)], status: "Rejected", completed: 0, retry: true);

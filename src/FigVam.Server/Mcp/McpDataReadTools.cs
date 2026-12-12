@@ -21,7 +21,8 @@ public sealed class McpDataReadTools(IHttpContextAccessor accessor, IDocumentDat
     [McpServerTool(Name = "list_icons", ReadOnly = true), Description("Search and page through the exact installed Lucide icon names accepted by the editor and MCP.")]
     public CallToolResult ListIcons(string? search = null, int offset = 0, int limit = 50)
     {
-        if (offset < 0 || limit is < 1 or > 100 || search?.Length > 100)
+        if (McpReadTools.ValidatePage(offset, limit) is { } invalidPage) return invalidPage;
+        if (search?.Length > 100)
             return McpReadTools.Result("INVALID_QUERY", null);
         if (profile is not VisualNodeProfile { IconNames: { } names })
             return McpReadTools.Result("ICON_CATALOG_UNAVAILABLE", null);
@@ -44,6 +45,7 @@ public sealed class McpDataReadTools(IHttpContextAccessor accessor, IDocumentDat
     [McpServerTool(Name = "list_datasets", ReadOnly = true), Description("List saved dataset metadata, without fixtures or remote fetch.")]
     public async Task<CallToolResult> ListDatasets(long? revision = null, int offset = 0, int limit = 50, CancellationToken ct = default)
     {
+        if (McpReadTools.ValidatePage(offset, limit) is { } invalidPage) return invalidPage;
         var result = await datasets.ListAsync(Grant.DocumentId, revision, offset, limit, Actor, ct);
         return McpReadTools.Result(result.Code, result.Response);
     }
@@ -82,6 +84,7 @@ public sealed class McpDataReadTools(IHttpContextAccessor accessor, IDocumentDat
     [McpServerTool(Name = "evaluate_repeater", ReadOnly = true), Description("Evaluate a saved repeater at a revision with paginated item values, template nodes, empty view and diagnostics.")]
     public async Task<CallToolResult> EvaluateRepeater(Guid nodeId, long? revision = null, int offset = 0, int limit = 50, CancellationToken ct = default)
     {
+        if (McpReadTools.ValidatePage(offset, limit) is { } invalidPage) return invalidPage;
         var result = await repeaters.EvaluateAsync(Grant.DocumentId, nodeId, revision, offset, limit, Actor, ct);
         return McpReadTools.Result(result.Code, result.Response);
     }
@@ -89,6 +92,7 @@ public sealed class McpDataReadTools(IHttpContextAccessor accessor, IDocumentDat
     [McpServerTool(Name = "get_component_usages", ReadOnly = true), Description("List component instance usages at a revision.")]
     public async Task<CallToolResult> GetComponentUsages(Guid componentId, long? revision = null, int offset = 0, int limit = 50, CancellationToken ct = default)
     {
+        if (McpReadTools.ValidatePage(offset, limit) is { } invalidPage) return invalidPage;
         var result = await components.UsagesAsync(Grant.DocumentId, componentId, revision, offset, limit, Actor, ct);
         return McpReadTools.Result(result.Code, result.Response);
     }

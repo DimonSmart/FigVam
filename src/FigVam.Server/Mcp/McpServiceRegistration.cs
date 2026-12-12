@@ -77,6 +77,37 @@ public static class McpServiceRegistration
                     schema["allOf"] = System.Text.Json.Nodes.JsonNode.Parse("""[{"if":{"required":["operation"],"properties":{"operation":{"enum":["Back","Restart","SetTheme"]}}},"then":{"required":["sessionVersion","operationId"],"properties":{"sessionVersion":{"type":"integer","minimum":0},"operationId":{"type":"string","format":"uuid"}}},"else":{"properties":{"operationId":{"type":"null"}}}},{"if":{"required":["operation"],"properties":{"operation":{"const":"SetTheme"}}},"then":{"required":["theme"],"properties":{"theme":{"enum":["Light","Dark"]}}},"else":{"properties":{"theme":{"type":"null"}}}}]""");
                     tool.InputSchema = JsonSerializer.SerializeToElement(schema);
                 }
+                foreach (var tool in result.Tools.Where(t => t.Name is "simulate_preview" or "discover_preview_collections" or "get_screen_layout"
+                    or "get_document" or "list_pages" or "list_screens" or "list_children" or "get_screen_tree"
+                    or "list_components" or "list_tokens" or "get_token_usages" or "list_scenarios" or "list_icons"
+                    or "list_datasets" or "evaluate_repeater" or "get_component_usages" or "list_variables"
+                    or "get_variable_usages" or "get_property_binding" or "list_assets"))
+                {
+                    var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
+                    var properties = schema["properties"]!;
+                    void Range(string name, int min, int? max = null)
+                    {
+                        properties[name]!["minimum"] = System.Text.Json.Nodes.JsonValue.Create(min);
+                        if (max is int bound) properties[name]!["maximum"] = System.Text.Json.Nodes.JsonValue.Create(bound);
+                    }
+                    if (tool.Name == "simulate_preview")
+                    {
+                        Range("functionalPartOffset", 0); Range("functionalPartLimit", 1, 128);
+                        Range("collectionOffset", 0); Range("collectionLimit", 1, 128);
+                        properties["effectiveNodeIds"]!["maxItems"] = System.Text.Json.Nodes.JsonValue.Create(32);
+                        properties["collectionItemKey"]!["maxLength"] = System.Text.Json.Nodes.JsonValue.Create(258);
+                        properties["responseMode"] = System.Text.Json.Nodes.JsonNode.Parse(
+                            """{"type":"string","enum":["Summary","Changes","Inspection","Full"],"default":"Summary"}""");
+                    }
+                    else if (tool.Name == "discover_preview_collections")
+                    {
+                        Range("offset", 0); Range("limit", 1, 64);
+                        Range("functionalPartOffset", 0); Range("functionalPartLimit", 1, 64);
+                    }
+                    else if (tool.Name == "get_property_binding") { Range("sourceOffset", 0); Range("sourceLimit", 1, 100); }
+                    else { Range("offset", 0); Range("limit", 1, 100); }
+                    tool.InputSchema = JsonSerializer.SerializeToElement(schema);
+                }
                 foreach (var tool in result.Tools)
                     if (McpBatchTools.StandaloneSchema(tool.Name) is { } commandSchema)
                         tool.InputSchema = JsonSerializer.SerializeToElement(commandSchema);

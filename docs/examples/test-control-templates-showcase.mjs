@@ -77,7 +77,7 @@ for (const page of pages) {
   for (const screen of await list('list_screens', { pageId: page.id })) {
     const screenId = screen.id;
     const sim = (events, expectedCode, includeImage = false) =>
-      call('simulate_preview', { screenId, revision, events, includeImage }, expectedCode);
+      call('simulate_preview', {responseMode:'Full', screenId, revision, events, includeImage }, expectedCode);
     const { body: initial } = await sim([]);
     assert(Array.isArray(initial.functionalParts), 'MCP functional discovery is unavailable');
     const parts = initial.functionalParts;

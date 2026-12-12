@@ -54,6 +54,95 @@ public sealed class PreviewRuntimeProjection
         return result;
     }
 
+    // Inspect the same effective tree used for layout and interactions, including hidden nodes.
+    // A control's visual template can have a different kind and properties from its owner.
+    public static IReadOnlyList<Dictionary<string, object?>> InspectEffectiveNodes(DocumentStructure document,
+        INodeProfile profile, PreviewSession session, Guid surfaceId, IReadOnlySet<Guid> requested,
+        IReadOnlyList<ControlPartStateOverride>? partStates = null)
+    {
+        if (requested.Count == 0) return [];
+        var scoped = session.ForSurface(surfaceId);
+        var owner = scoped.RuntimeSurfaceId.GetValueOrDefault();
+        var screenId = owner == Guid.Empty ? scoped.Selection.ScreenId : scoped.OverlayInstances.Single(o => o.Id == owner).ScreenId;
+        var projection = ProjectScreen(document, profile, scoped, screenId, ControlPartStateOverride.ForSurface(partStates, owner));
+        var projected = projection.projectedDocument!;
+        var nodes = projected.Nodes.ToDictionary(n => n.Id);
+        var sources = document.Nodes.ToDictionary(n => n.Id);
+        var numericParts = nodes.Values.Where(n => n.NumericPart is not null).Select(n => n.NumericPart!)
+            .ToLookup(part => part.ControlId);
+        var headers = nodes.Values.Where(n => n.TabHeader is not null).Select(n => n.TabHeader!)
+            .ToLookup(header => header.ControlId);
+        var result = new List<Dictionary<string, object?>>();
+        var pending = new Stack<(Guid Id, bool Visible)>(projected.Screens.Single(s => s.Id == screenId).ChildIds.Reverse().Select(id => (id, true)));
+        var visited = new HashSet<Guid>();
+        while (pending.TryPop(out var entry))
+        {
+            if (!visited.Add(entry.Id) || !nodes.TryGetValue(entry.Id, out var node)) continue;
+            var visible = entry.Visible && node.Properties.GetValueOrDefault("visible") is not NodeBooleanValue { Value: false };
+            foreach (var child in node.ChildIds.Reverse()) pending.Push((child, visible));
+            if (node.TemplateVisual || !requested.Contains(node.Id)) continue;
+            var sourceId = scoped.SourceNodeId(node.Id);
+            var source = sources.GetValueOrDefault(sourceId);
+            var kind = source?.Kind ?? node.Kind;
+            var properties = new Dictionary<string, object?>
+            {
+                ["nodeId"] = sourceId, ["occurrenceId"] = node.Id, ["kind"] = kind,
+                ["name"] = source?.Name ?? node.Name, ["visible"] = visible
+            };
+            NodePropertyValue? Property(string name) => node.Properties.GetValueOrDefault(name) ?? profile.GetProperty(kind, name)?.DefaultValue;
+            void Set(string name, object? value) { if (value is not null) properties[name] = value; }
+            object? Scalar(string name) => Property(name) switch
+            {
+                NodeStringValue value => value.Value, NodeBooleanValue value => value.Value,
+                NodeNumberValue value => value.Value, NodeEnumValue value => value.Value,
+                NodeAssetValue value => value.AssetId, _ => null
+            };
+            Set("text", Scalar("text"));
+            Set("enabled", Scalar("enabled"));
+            Set("invalid", Scalar("invalid"));
+            Set("imageAssetId", Scalar("asset"));
+            if ((node.TextInputOwner ?? node.TextInputPart) is { } input)
+            {
+                properties["kind"] = "TextInput";
+                Set("enabled", input.Enabled); Set("invalid", input.Invalid);
+                if (!input.IsPassword && !scoped.IsSensitiveTextInput(node.Id)) Set("value", input.Value);
+            }
+            else if ((node.ToggleOwner ?? node.TogglePart) is { } toggle)
+            {
+                properties["kind"] = toggle.Kind;
+                Set("text", toggle.Text); Set("enabled", toggle.Enabled); Set("invalid", toggle.Invalid);
+                Set("selected", toggle.Checked); Set("indeterminate", toggle.Indeterminate);
+                properties["value"] = toggle.Indeterminate ? null : toggle.Checked;
+            }
+            else if ((node.RangeOwner ?? node.RangePart) is { } range)
+            {
+                properties["kind"] = range.Kind;
+                Set("value", range.Value); Set("invalid", range.Invalid);
+                if (range.Kind == "Slider") Set("enabled", range.Enabled);
+            }
+            else if (node.DisclosureOwner is { } disclosure)
+            {
+                properties["kind"] = disclosure.Kind;
+                Set("value", disclosure.Value); Set("text", disclosure.DisplayValue);
+                Set("enabled", disclosure.Enabled); Set("invalid", disclosure.Invalid); Set("expanded", disclosure.Expanded);
+            }
+            else if (numericParts[node.Id].FirstOrDefault() is { } numeric)
+            {
+                properties["kind"] = "NumericInput";
+                Set("value", numeric.Value); Set("enabled", numeric.ControlEnabled); Set("invalid", numeric.Invalid);
+            }
+            else if (node.TabControl is not null)
+            {
+                properties["kind"] = "TabControl";
+                Set("activeTabId", headers[node.Id].FirstOrDefault(header => header.Selected)?.TabId);
+            }
+            else if (!scoped.IsSensitiveTextInput(node.Id) && kind != "TextInput")
+                Set("value", Scalar("value"));
+            result.Add(properties);
+        }
+        return result;
+    }
+
     public static PreviewRuntimeProjection Create(DocumentStructure document, INodeProfile profile, PreviewSession session,
         IReadOnlyList<ControlPartStateOverride>? partStates = null)
     {

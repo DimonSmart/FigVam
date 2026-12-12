@@ -144,6 +144,55 @@ public sealed class DocumentPreviewData
         { throw new PreviewInteractionException("INVALID_COLLECTION_OPERATION", error.Message); }
     }
 
+    // Variables are document-global or item-local; relevance is derived from the
+    // selected record's authored subtree and its declared behavior dependencies.
+    public IReadOnlySet<Guid> RelevantCollectionVariables(PreviewSession session, Guid surfaceId, Guid repeaterId, string itemKey)
+    {
+        var nodes = document.Nodes.ToDictionary(n => n.Id);
+        var ids = new HashSet<Guid>();
+        var variables = new HashSet<Guid>();
+        var pending = new Stack<Guid>();
+        if (session.CollectionInfo(surfaceId, repeaterId) is { } info)
+        {
+            pending.Push(info.SourceNodeId);
+            if (session.ResolveCollectionView(surfaceId, repeaterId, nodes.GetValueOrDefault(info.SourceNodeId)?.Repeater?.View)?.Filter is { } filter)
+                Expression(filter);
+        }
+        foreach (var item in session.CollectionOccurrences(surfaceId, repeaterId, itemKey))
+            pending.Push(item.NodeId);
+        void Expression(BehaviorExpression? expression)
+        {
+            if (expression is null) return;
+            foreach (var child in BehaviorExpressions.Descendants(expression))
+                if (child is BehaviorVariableReference reference) variables.Add(reference.VariableId);
+                else if (child is BehaviorControlReference control) pending.Push(control.NodeId);
+        }
+        while (pending.TryPop(out var id))
+        {
+            if (!ids.Add(id) || !nodes.TryGetValue(id, out var node)) continue;
+            foreach (var child in node.ChildIds) pending.Push(child);
+            foreach (var expression in node.PrototypeBindings.Values) Expression(expression);
+            Expression(node.Repeater?.View?.Filter);
+            foreach (var instance in document.ComponentInstances.Where(instance => instance.NodeId == id))
+                if (document.ComponentDefinitions.FirstOrDefault(definition => definition.Id == instance.DefinitionId) is { } definition)
+                    pending.Push(definition.RootNodeId);
+            foreach (var scenario in document.Scenarios.Where(scenario => scenario.NodeId == id))
+                foreach (var action in PrototypeBehavior.AllActions(scenario.Actions))
+                    switch (action)
+                    {
+                        case SetVariable set: variables.Add(set.VariableId); Expression(set.Expression); break;
+                        case ResetVariable reset: variables.Add(reset.VariableId); break;
+                        case ConditionalAction conditional: Expression(conditional.Condition); break;
+                        case SetDemoValue demo: Expression(demo.Expression); break;
+                        case CollectionAction collection:
+                            Expression(collection.Expression); Expression(collection.View?.Filter);
+                            foreach (var expression in collection.MutationExpressions()) Expression(expression);
+                            break;
+                    }
+        }
+        return variables;
+    }
+
     public PreviewCollectionInspection InspectCollections(PreviewSession session, long version, Guid surfaceId,
         Guid? repeaterId, string? itemKey, int offset, int limit, string? groupKey = null, bool groupsOnly = false)
     {
