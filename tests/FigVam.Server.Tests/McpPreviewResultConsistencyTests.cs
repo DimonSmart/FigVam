@@ -69,6 +69,8 @@ public sealed class McpPreviewResultConsistencyTests
         var collapse = await Node(main, "Button", new { text = "Collapse", y = 240 });
         var largeButton = await Node(main, "Button", new { text = "Large", y = 280 });
         var overlayText = await Node(overlay, "Text", new { text = "Overlay content" });
+        var input = await Node(main, "TextInput", new { value = "Initial draft", x = 20, y = 340 });
+        var password = await Node(main, "TextInput", new { value = "do-not-disclose-123", inputType = "Password", x = 20, y = 400 });
         var repeater = await Node(main, "Frame", new { x = 200, width = 400, height = 400, layout = "Vertical" });
         var template = await Node(repeater, "Text", new { text = "Item" });
         var empty = await Node(repeater, "Text", new { text = "Empty" });
@@ -211,8 +213,32 @@ public sealed class McpPreviewResultConsistencyTests
         Assert.Equal(Version(oversized), Version(smaller));
         await CheckState(smaller);
 
+        // Default response must not materialize full state, and explicit inspection
+        // exposes effective initial values without disclosing passwords.
+        var defaultResult = await mcp.CallToolAsync("simulate_preview", new Dictionary<string, object?>
+        {
+            ["screenId"] = main, ["events"] = Array.Empty<object>()
+        });
+        Assert.False(defaultResult.IsError == true);
+        var compact = defaultResult.StructuredContent!.Value;
+        var inspected = await Call("simulate_preview", new { screenId = main, sessionId = Id(compact), sessionVersion = Version(compact),
+            events = Array.Empty<object>(), responseMode = "Inspection", effectiveNodeIds = new[] { input, password }, includeFunctionalParts = false });
+        var properties = inspected.GetProperty("effectiveProperties").EnumerateArray().ToArray();
+        Assert.Equal("Initial draft", properties.Single(p => p.GetProperty("occurrenceId").GetGuid() == input).GetProperty("value").GetString());
+        Assert.False(properties.Single(p => p.GetProperty("occurrenceId").GetGuid() == password).TryGetProperty("value", out _));
+        Assert.DoesNotContain("do-not-disclose-123", inspected.GetRawText());
+        Assert.False(inspected.TryGetProperty("functionalParts", out _));
+        Assert.False(inspected.TryGetProperty("variables", out _));
+        var recordSession = await Start();
+        var record = await Call("discover_preview_collections", new { sessionId = Id(recordSession), sessionVersion = Version(recordSession), repeaterId = repeater, itemKey = "s:a" });
+        Assert.Contains(record.GetProperty("inspection").GetProperty("controls").EnumerateArray(),
+            control => control.TryGetProperty("text", out var text) && text.GetString() == "Alpha");
+        Assert.False(record.GetProperty("inspection").GetProperty("variables").TryGetProperty(variableId.ToString(), out _));
+        var invalidPage = await Call("discover_preview_collections", new { sessionId = Id(recordSession), sessionVersion = Version(recordSession), functionalPartLimit = 65 }, error: true);
+        Assert.Equal("functionalPartLimit", invalidPage.GetProperty("propertyPath").GetString());
+        Assert.Equal(64, invalidPage.GetProperty("expected").GetProperty("maximum").GetInt32());
+
         // Summary has no expanded state, while Changes is the net difference and retry-safe.
-        var compact = await Call("simulate_preview", new { screenId = main, events = Array.Empty<object>(), responseMode = "Summary" });
         Assert.False(compact.TryGetProperty("functionalParts", out _));
         Assert.False(compact.TryGetProperty("variables", out _));
         Assert.False(compact.TryGetProperty("overlaySurfaces", out _));

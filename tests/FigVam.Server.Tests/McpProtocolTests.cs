@@ -85,6 +85,11 @@ public sealed class McpProtocolTests
             preview.GetProperty("event").GetProperty("enum").EnumerateArray().Select(v => v.GetString()).ToArray());
         Assert.True(preview.TryGetProperty("partKey", out _));
         Assert.True(preview.TryGetProperty("collectionAddress", out _));
+        var responseSchema = tools.Single(t => t.Name == "simulate_preview").JsonSchema.GetProperty("properties");
+        Assert.Equal("Summary", responseSchema.GetProperty("responseMode").GetProperty("default").GetString());
+        Assert.Equal(128, responseSchema.GetProperty("functionalPartLimit").GetProperty("maximum").GetInt32());
+        var collectionSchema = tools.Single(t => t.Name == "discover_preview_collections").JsonSchema.GetProperty("properties");
+        Assert.Equal(64, collectionSchema.GetProperty("functionalPartLimit").GetProperty("maximum").GetInt32());
         var previewValidator = JsonSchema.Build(tools.Single(t => t.Name == "simulate_preview").JsonSchema,
             new BuildOptions { SchemaRegistry = new SchemaRegistry() });
         var collectionEvent = new

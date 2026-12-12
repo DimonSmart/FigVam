@@ -148,6 +148,11 @@ public sealed class McpOverlayRuntimeLayoutTests
         Assert.Equal(2, overlayLayout.GetProperty("overlaySurfaces").GetArrayLength());
         Assert.Equal(overlayId, overlayLayout.GetProperty("overlayInstances")[0].GetProperty("id").GetGuid());
 
+        var inferredLayout = await Call("get_screen_layout", new
+        {
+            previewSessionId = sessionId, previewSessionVersion = sessionVersion, previewSurfaceId = overlayId, limit = 100
+        });
+        Assert.Equal(overlayLayout.GetProperty("boxes").GetRawText(), inferredLayout.GetProperty("boxes").GetRawText());
         var baseLayout = await Call("get_screen_layout", new
         {
             screenId = main,
