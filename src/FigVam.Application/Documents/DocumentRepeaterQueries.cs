@@ -6,6 +6,7 @@ public sealed record RepeaterEvaluationResponse(Guid DocumentId, long Revision, 
     IReadOnlyList<IReadOnlyList<RepeaterPropertyValue>> Items, int Offset, int Limit, int Total, DataDiagnostic? Diagnostic)
 {
     public IReadOnlyList<string> ItemKeys { get; init; } = [];
+    public IReadOnlyList<RepeaterItemDiagnostic> ItemDiagnostics { get; init; } = [];
     public int SourceCount { get; init; }
     public int FilteredCount { get; init; }
     public IReadOnlyList<string?> GroupKeys { get; init; } = [];
@@ -36,6 +37,7 @@ public sealed class DocumentRepeaterQueries(IDocumentAuthorization authorization
         return new("OK", new(documentId, state.Revision, nodeId, result.EmptyViewNodeId,
             result.Items?.Skip(offset).Take(limit).ToArray() ?? [], offset, limit, result.Items?.Count ?? 0, result.Diagnostic)
         { ItemKeys = result.ItemKeys.Skip(offset).Take(limit).ToArray(), SourceCount = result.SourceCount,
+            ItemDiagnostics = result.ItemDiagnostics.Where(d => d.Index >= offset && (long)d.Index < (long)offset + limit).ToArray(),
             FilteredCount = result.FilteredCount, GroupKeys = result.ItemContexts.Skip(offset).Take(limit).Select(item => item.GroupKey).ToArray(), TemplateNodes = result.TemplateNodes, EmptyViewNodes = result.EmptyViewNodes });
     }
 }

@@ -15,7 +15,7 @@ const panel={backgroundColor:'#F7F9FC',borderColor:'#CBD5E1',borderWidth:1,corne
 const titleProps={fontSize:24,fontWeight:'Bold',textColor:'#172033'};
 const commonRow={layout:'Horizontal',gap:12,paddingLeft:12,paddingRight:12,crossAlignment:'Center',...panel};
 
-async function connection(url,bearer,documentId){
+export async function connection(url,bearer,documentId){
   const headers={Authorization:'Bearer '+bearer,'Content-Type':'application/json'};
   async function send(path,method,body){
     const res=await fetch(new URL(path,url),{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})});
@@ -168,23 +168,36 @@ export async function authorCollectionsGallery(mcp){
   await flush();
 
   // 2. Catalog: one reusable card layout with record-relative data.
+  const products=[
+    {id:'p1',name:'Compact keyboard',price:'€49',category:'Hardware',color:'#2457A6'},
+    {id:'p2',name:'USB-C hub',price:'€35',category:'Hardware',color:'#D15B26'},
+    {id:'p3',name:'Notebook',price:'€12',category:'Office',color:'#197A57'},
+    {id:'p4',name:'Desk lamp',price:'€29',category:'Office',color:'#9248B0'},
+    {id:'p5',name:'Headphones',price:'€69',category:'Hardware',color:'#B84658'},
+    {id:'p6',name:'Mouse pad',price:'€15',category:'Office',color:'#266F83'},
+    {id:'p7',name:'Portable charger',price:'€39',category:'Hardware',color:'#B38C27'},
+    {id:'p8',name:'Travel mouse',price:'€24',category:'Hardware',color:'#4B586F'}
+  ];
+  // Local document assets, not remote resources. Each image has a distinct fill.
+  for(const product of products){
+    const uploaded=(await mcp.call('upload_asset',{svg:'<svg xmlns="http://www.w3.org/2000/svg" width="244" height="78"><rect width="244" height="78" fill="'+product.color+'"/><circle cx="210" cy="39" r="20" fill="#FFFFFF"/></svg>'})).structuredContent;
+    if(!uploaded?.assetId||uploaded.revision!==revision+1)throw Error('Unexpected image upload result');
+    product.image={assetId:uploaded.assetId};revision=uploaded.revision;
+  }
   const catalog=screen('catalog','Product Catalog');heading(catalog,'Product Catalog');
-  const catalogData=dataset('Products',[
-    {id:'p1',name:'Compact keyboard',price:'€49',category:'Hardware'},
-    {id:'p2',name:'USB-C hub',price:'€35',category:'Hardware'},
-    {id:'p3',name:'Notebook',price:'€12',category:'Office'}
-  ]);
+  const catalogData=dataset('Products',products);
   const catalogSearch=node(catalog,'TextInput','Search products',{...geom(24,62,360,38),placeholder:'Search products'});
   const catalogSort=node(catalog,'Button','Sort products',{...geom(400,62,150,38),text:'Sort name'});
   const catalogNext=node(catalog,'Button','Next products',{...geom(720,550,180,38),text:'Next'});
   const catalogPrev=node(catalog,'Button','Previous products',{...geom(520,550,180,38),text:'Previous'});
   const catalogOwner=collection('catalog',catalog,24,118,900,420,'Horizontal');
-  const card=row('catalog',catalogOwner,280,260,{...panel,layout:'Vertical',paddingTop:14,paddingLeft:16,gap:12});
+  const card=row('catalog',catalogOwner,280,370,{...panel,layout:'Vertical',paddingTop:14,paddingLeft:16,gap:12});
+  const cardImage=node(card,'Image','Product image',{width:244,height:78,asset:products[0].image,fit:'Contain'});
   const cardName=text(card,'Product name','Product',244,44,{fontSize:20,fontWeight:'Bold'});
   const cardCategory=text(card,'Category','Category',244),cardPrice=text(card,'Price','€0',244,40,{fontSize:22,fontWeight:'Bold'});
   const cardButton=node(card,'Button','Product details',{width:244,height:36,text:'Details'});
   const favorite=node(card,'Checkbox','Favorite',{width:244,height:34,text:'Favorite'});
-  repeater(catalogOwner,catalogData,card,empty(catalogOwner,280),[[cardName,'text','name'],[cardCategory,'text','category'],[cardPrice,'text','price']],
+  repeater(catalogOwner,catalogData,card,empty(catalogOwner,280),[[cardImage,'asset','image','Object'],[cardName,'text','name'],[cardCategory,'text','category'],[cardPrice,'text','price']],
     {sort:[{binding:field('name')}],searchFields:[field('name'),field('category')],pageSize:2,selection:'Multiple'});
   binding(favorite,'checked',collectionState(catalogOwner,'IsItemSelected'));
   scenario(catalog,favorite,[collectionAction(catalogOwner,'ToggleItem')],'Change');
@@ -193,7 +206,16 @@ export async function authorCollectionsGallery(mcp){
   scenario(catalog,catalogNext,[collectionAction(catalogOwner,'NextPage')]);
   scenario(catalog,catalogPrev,[collectionAction(catalogOwner,'PreviousPage')]);
   binding(catalogNext,'enabled',collectionState(catalogOwner,'HasNextPage'));binding(catalogPrev,'enabled',collectionState(catalogOwner,'HasPreviousPage'));
-  controls.catalog={cardName,cardButton,favorite,search:catalogSearch,sort:catalogSort,next:catalogNext,previous:catalogPrev};await flush();
+  const chosenProduct=randomUUID();
+  op('create_variable',{variable:{id:chosenProduct,name:'chosenProduct',type:'String',initialValue:{type:'String',string:''}}});
+  const productOverlay=screen('productOverlay','Product details',380,180);
+  const productTitle=text(productOverlay,'Selected product','',340,40,{x:16,y:12,...titleProps});
+  const productClose=node(productOverlay,'Button','Close details',{x:16,y:104,width:340,height:40,text:'Close'});
+  binding(productTitle,'text',variable(chosenProduct));
+  scenario(catalog,cardButton,[{type:'setVariable',variableId:chosenProduct,expression:item('name')},{type:'openOverlay',screenId:productOverlay}]);
+  scenario(productOverlay,productClose,[{type:'closeOverlay'}]);
+  controls.catalog={cardName,cardImage,cardButton,favorite,search:catalogSearch,sort:catalogSort,next:catalogNext,previous:catalogPrev,chosenProduct,
+    assets:Object.fromEntries(products.map(p=>[p.id,p.image.assetId])),colors:Object.fromEntries(products.map(p=>[p.id,p.color]))};await flush();
 
   // 3. File Explorer: two levels of bounded nested collection, each branch expandable.
   const explorer=screen('explorer','File Explorer');heading(explorer,'File Explorer');
@@ -230,16 +252,20 @@ export async function authorCollectionsGallery(mcp){
   // 5. Settings Accordion: disclosure is ordinary typed behavior on each record.
   const settings=screen('settings','Settings Accordion');heading(settings,'Settings Accordion');
   const settingsData=dataset('Setting sections',[
-    {id:'account',name:'Account',detail:'Profile and account settings'},
-    {id:'security',name:'Security',detail:'Authentication and access'},
-    {id:'alerts',name:'Notifications',detail:'Email and activity notifications'}
+    {id:'account',name:'Account',detail:'Profile and account settings',extra:true},
+    {id:'security',name:'Security',detail:'Authentication and access',extra:false},
+    {id:'alerts',name:'Notifications',detail:'Email and activity notifications',extra:true}
   ]);
   const sections=collection('settings',settings,24,76,900,520);
   const section=row('settings',sections,900,110,{...panel,layout:'Vertical',heightMode:'Content',gap:6,paddingTop:8,paddingLeft:12,paddingBottom:8});
   const sectionToggle=node(section,'Switch','Section expanded',{width:860,height:34,text:'Section',checked:false});
   const sectionDetail=text(section,'Section content','Details',860,54);
-  repeater(sections,settingsData,section,empty(sections,900),[[sectionToggle,'text','name'],[sectionDetail,'text','detail']]);
-  binding(sectionDetail,'visible',control(sectionToggle));controls.settings={sectionToggle,sectionDetail};await flush();
+  const sectionExtra=text(section,'Optional section note','Additional settings',860,24);
+  const sectionInput=node(section,'TextInput','Section draft',{width:860,height:38,placeholder:'Section draft'});
+  repeater(sections,settingsData,section,empty(sections,900),[[sectionToggle,'text','name'],[sectionDetail,'text','detail'],[sectionExtra,'visible','extra','Boolean']]);
+  binding(sectionDetail,'visible',control(sectionToggle));
+  binding(sectionInput,'visible',control(sectionToggle));
+  controls.settings={sectionToggle,sectionDetail,sectionExtra,sectionInput};await flush();
 
   // 6. Advanced Form List: independent text, number, choice and protected fields per record.
   const forms=screen('forms','Advanced Form List');heading(forms,'Advanced Form List');

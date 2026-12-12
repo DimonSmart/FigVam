@@ -120,7 +120,7 @@ async function expectLayout(page, selector, layout) {
 }
 
 test('the inspector and Design/Preview share themed spacing without changing the document', async ({ page, request }) => {
-  const { documentId, screen, frame, stack, input, command, read } = await seed(request);
+  const { documentId, screen, frame, stack, input, hidden, command, read } = await seed(request);
   const tokenId = randomUUID(), aliasId = randomUUID();
   const spacing = value => ({ expression: 'literal', value: { type: 'spacing', value } });
   const alias = { expression: 'alias', tokenId };
@@ -191,7 +191,11 @@ test('the inspector and Design/Preview share themed spacing without changing the
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const preview = `#preview-viewport [data-preview-screen="${screen}"]`;
   await expect(page.locator(preview).locator(visual(input))).toHaveCSS('top', '53px');
-  await expectLayout(page, preview, await read(`${layoutPath}?theme=Dark`));
+  await expect(page.locator(preview).locator(visual(hidden))).toHaveCount(0);
+  const darkPreviewLayout = await read(`${layoutPath}?theme=Dark&previewWidth=500&previewHeight=360`);
+  expect(darkPreviewLayout.boxes.map(box => box.objectId)).toEqual(
+    (await read(`${layoutPath}?theme=Dark`)).boxes.filter(box => box.objectId !== hidden).map(box => box.objectId));
+  await expectLayout(page, preview, darkPreviewLayout);
   const previewAppTheme = page.locator('#editor-preview').getByLabel('Тема приложения');
   const previewInput = page.locator(preview).locator(visual(input) + ' > .visual-surface');
   const previewColors = () => previewInput.evaluate(element => {
@@ -223,7 +227,7 @@ test('the inspector and Design/Preview share themed spacing without changing the
   await expect(dark).toHaveAttribute('aria-pressed', 'true');
   await expect(light).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator(preview).locator(visual(input))).toHaveCSS('top', '53px');
-  await expectLayout(page, preview, await read(`${layoutPath}?theme=Dark`));
+  await expectLayout(page, preview, darkPreviewLayout);
   await light.focus();
   await page.keyboard.press('Space');
   await expect(light).toHaveAttribute('aria-pressed', 'true');
@@ -296,7 +300,11 @@ test('Design and Preview use the server bounds, clipping, typed styling and loca
       ?.closest('[data-visual-node]')?.dataset.visualNode);
   }, clip);
   expect(hits).toEqual([label, undefined]);
-  await expectLayout(page, `#preview-viewport ${screenRoot}`, designLayout);
+  await expect(preview.locator(visual(hidden))).toHaveCount(0);
+  const previewLayout = await read(`screens/${screen}/layout?previewWidth=500&previewHeight=360`);
+  expect(previewLayout.boxes.map(box => box.objectId)).toEqual(
+    designLayout.boxes.filter(box => box.objectId !== hidden).map(box => box.objectId));
+  await expectLayout(page, `#preview-viewport ${screenRoot}`, previewLayout);
   const themes = page.getByRole('group', { name: 'Тема', exact: true });
   const light = themes.getByRole('button', { name: 'Светлая тема', exact: true });
   const dark = themes.getByRole('button', { name: 'Тёмная тема', exact: true });

@@ -10,15 +10,18 @@ public sealed class DocumentScreenLayoutTests
 {
     private static readonly VisualNodeProfile Profile = new();
 
-    [Fact]
-    public void RuntimeVisibilityCollapsesBoundSubtreeAndGapWithoutMutatingDesign()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RuntimeVisibilityCollapsesSubtreeAndGapWithoutMutatingDesign(bool behaviorBound)
     {
         var child = Node("Text");
         var hidden = Node("Frame", [child.Id], ("height", new NodeNumberValue(60)),
             ("visible", new NodeBooleanValue(false))) with
         {
-            PrototypeBindings = ImmutableSortedDictionary<string, BehaviorExpression>.Empty
-                .Add("visible", new BehaviorLiteral(PrototypeValue.From(false)))
+            PrototypeBindings = behaviorBound
+                ? ImmutableSortedDictionary<string, BehaviorExpression>.Empty.Add("visible", new BehaviorLiteral(PrototypeValue.From(false)))
+                : ImmutableSortedDictionary<string, BehaviorExpression>.Empty
         };
         var footer = Node("Text", properties: [("height", new NodeNumberValue(20))]);
         var parent = Node("Frame", [hidden.Id, footer.Id],
@@ -32,6 +35,37 @@ public sealed class DocumentScreenLayoutTests
         Assert.DoesNotContain(preview.Boxes, b => b.ObjectId == hidden.Id || b.ObjectId == child.Id);
         Assert.Equal(68, Box(design, footer).Bounds.Y - Box(preview, footer).Bounds.Y);
         Assert.Contains(hidden.Id, document.Nodes.Single(n => n.Id == parent.Id).ChildIds);
+    }
+
+    [Theory]
+    [InlineData("Vertical", false, false)]
+    [InlineData("Horizontal", false, false)]
+    [InlineData("Horizontal", true, false)]
+    [InlineData("Vertical", true, false)]
+    [InlineData("Grid", false, false)]
+    [InlineData("Free", false, false)]
+    [InlineData("Vertical", false, true)]
+    [InlineData("Horizontal", false, true)]
+    public void EffectiveVisibilityMatchesPhysicallyAbsentChildAcrossLayoutModes(string flow, bool wrap, bool fill)
+    {
+        var a = Node("Text", properties: [("width", new NodeNumberValue(40)), ("height", new NodeNumberValue(20))]);
+        var b = Node("Frame", properties: [("width", new NodeNumberValue(80)), ("height", new NodeNumberValue(60)),
+            ("visible", new NodeBooleanValue(false))]);
+        var c = Node("Text", properties: [("width", new NodeNumberValue(40)), ("height", new NodeNumberValue(20))]);
+        if (fill) c = c with { Properties = c.Properties.SetItem(flow == "Vertical" ? "heightMode" : "widthMode", new NodeEnumValue("Fill")) };
+        var parent = Node("Frame", [a.Id,b.Id,c.Id], ("layout", new NodeEnumValue(flow)),
+            ("layoutWrap", new NodeBooleanValue(wrap)), ("gap", new NodeNumberValue(8)),
+            ("width", new NodeNumberValue(100)), ("height", new NodeNumberValue(100)),
+            ("gridColumns", new NodeStringValue("Fixed:40, Fixed:40")), ("gridRows", new NodeStringValue("Fixed:30, Fixed:30")));
+        var original = Document([parent.Id], parent,a,b,c);
+        var without = original with { Nodes = [parent with { ChildIds = [a.Id,c.Id] },a,c] };
+        var expected = Calculate(without);
+        var actual = DocumentScreenLayout.Calculate(original, original.Screens[0].Id, Profile, collapseBehaviorHidden:true);
+        Assert.Empty(expected.Diagnostics);
+        Assert.Empty(actual.Diagnostics);
+        // LayoutBox includes collection-valued grid metadata; compare its contents, not list identity.
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(expected.Boxes),
+            System.Text.Json.JsonSerializer.Serialize(actual.Boxes));
     }
 
     [Fact]

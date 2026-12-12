@@ -62,9 +62,11 @@ public sealed record RepeaterCollectionInfo(Guid SourceNodeId, bool Keyed, Colle
 }
 
 public sealed record RepeaterPropertyValue(Guid NodeId, string Property, NodePropertyValue Value);
+public sealed record RepeaterItemDiagnostic(int Index, string ItemKey, Guid NodeId, string Property, string Code, string Message);
 public sealed record NodeRepeaterResult(Guid? EmptyViewNodeId, IReadOnlyList<IReadOnlyList<RepeaterPropertyValue>>? Items, DataDiagnostic? Diagnostic)
 {
     public IReadOnlyList<string> ItemKeys { get; init; } = [];
+    public IReadOnlyList<RepeaterItemDiagnostic> ItemDiagnostics { get; init; } = [];
     [System.Text.Json.Serialization.JsonIgnore]
     public long Work { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
@@ -226,25 +228,32 @@ public static class NodeRepeaterEvaluator
             (long)view.Groups.Count(group => group.PageKeys.Count > 0) * groupHeader.Count;
         if (work > budget)
             return Error(new("DATA_REPEATER_LIMIT", "Expanded template nodes and all relative paths exceed the shared work budget."));
+        var tokens = new FigVam.Domain.Tokens.DesignTokenResolver(document.Tokens);
+        var bindingTargets = config.Bindings.Select(binding => BindingTarget(template, binding.NodeId)!.Kind).ToArray();
         var output = new List<IReadOnlyList<RepeaterPropertyValue>>(view.Items.Count);
+        var itemDiagnostics = new List<RepeaterItemDiagnostic>();
         foreach (var context in view.Items)
         {
             var item = context.Item;
             var values = new List<RepeaterPropertyValue>();
-            foreach (var binding in config.Bindings)
+            for (var bindingIndex = 0; bindingIndex < config.Bindings.Count; bindingIndex++)
             {
-                var result = DataBindingEvaluator.Evaluate(item, binding.Binding);
-                if (result.Diagnostic is { } diagnostic) return Error(DataError(diagnostic));
-                var scalar = NodeDataBindingEvaluator.ToPropertyValue(result.Value!.Value);
-                if (NodePropertyValidator.Validate(profile, BindingTarget(template, binding.NodeId)!.Kind, binding.Property, scalar) is { } propertyError)
-                    return Error(new(propertyError.Code, propertyError.Reason));
-                values.Add(new(binding.NodeId, binding.Property, scalar!));
+                var binding = config.Bindings[bindingIndex];
+                var result = NodeDataBindingEvaluator.EvaluateValue(document, bindingTargets[bindingIndex],
+                    binding.Property, binding.Binding, profile, item, tokens);
+                if (result.Diagnostic is { } diagnostic)
+                {
+                    itemDiagnostics.Add(new(output.Count, context.Key, binding.NodeId, binding.Property, diagnostic.Code, diagnostic.Message));
+                    continue; // An omitted override retains the expanded template value.
+                }
+                values.Add(new(binding.NodeId, binding.Property, result.Value!));
             }
             output.Add(values);
         }
         return new(view.Items.Count == 0 ? config.EmptyViewNodeId : null, output, null)
         {
             Work = work,
+            ItemDiagnostics = itemDiagnostics,
             ItemKeys = config.ItemKey is null ? [] : view.Items.Select(item => item.Key).ToArray(),
             ItemContexts = view.Items,
             SourceKeys = contexts.Select(item => item.Key).ToArray(),

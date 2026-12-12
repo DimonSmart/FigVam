@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Globalization;
+using FigVam.Domain.Tokens;
 
 namespace FigVam.Domain.Documents;
 
@@ -7,6 +9,7 @@ public sealed record NodeDataResult(NodePropertyValue? Value, DataDiagnostic? Di
 
 public static class NodeDataBindingEvaluator
 {
+    public const string ValueConventions = "DataBinding.expectedType describes the JSON shape: String for text or declared enum values; Number for numeric values; Boolean for flags; Object for {assetId: UUID}, {tokenId: UUID}, {styleId: UUID} or color channels {red, green, blue, alpha?} (0-255). Color also accepts String #RRGGBB[AA]. Use the target profile to determine compatible types and references. Invalid individual record values retain the template value.";
     public static DataDiagnostic? Validate(DocumentStructure document, NodeStructure node, string property, NodeDataBinding? binding, INodeProfile profile)
     {
         if (binding is null) return new("INVALID_DATA_BINDING", "A dataset and binding are required.");
@@ -16,12 +19,11 @@ public static class NodeDataBindingEvaluator
             return new("INVALID_DATA_BINDING", "The property is already bound to a component parameter.");
         var definition = profile.GetProperty(node.Kind, property);
         if (definition is null) return new("UNSUPPORTED_PROPERTY", "The current profile does not support this node property.");
-        var expected = definition.Type switch { NodePropertyType.String => DataExpectedType.String, NodePropertyType.Number => DataExpectedType.Number,
-            NodePropertyType.Boolean => DataExpectedType.Boolean, _ => DataExpectedType.Any };
-        if (expected == DataExpectedType.Any) return new("INVALID_PROPERTY_TYPE", "Data bindings require a string, number or boolean property.");
+        var expected = ExpectedTypes(definition);
+        if (expected.Count == 0) return new("INVALID_PROPERTY_TYPE", "This property does not support data bindings.");
         var output = binding.Binding.Operation switch { DataOperation.Count => DataExpectedType.Number,
             DataOperation.IsEmpty or DataOperation.IsPresent or DataOperation.IsNull => DataExpectedType.Boolean, _ => binding.Binding.ExpectedType };
-        return output != expected ? new("INVALID_PROPERTY_TYPE", "Binding output type must match the target property type.") : null;
+        return !expected.Contains(output) ? new("INVALID_PROPERTY_TYPE", "Binding output type must match the target property type.") : null;
     }
 
     public static NodeDataResult Evaluate(DocumentStructure document, NodeStructure node, string property, NodeDataBinding binding, INodeProfile profile)
@@ -37,11 +39,89 @@ public static class NodeDataBindingEvaluator
         INodeProfile profile, JsonElement data)
     {
         if (Validate(document, node, property, binding, profile) is { } error) return new(null, error);
-        var result = DataBindingEvaluator.Evaluate(data, binding.Binding);
-        if (result.Diagnostic is { } diagnostic) return new(null, new("DATA_" + diagnostic.Code.Replace('-', '_').ToUpperInvariant(), diagnostic.Message));
-        var scalar = ToPropertyValue(result.Value!.Value);
-        if (NodePropertyValidator.Validate(profile, node.Kind, property, scalar) is { } invalid) return new(null, new(invalid.Code, invalid.Reason));
-        return new(scalar, null);
+        return EvaluateValue(document, node.Kind, property, binding.Binding, profile, data);
+    }
+
+    // DataExpectedType describes JSON shape, not a second property type system.
+    // The target profile determines how the JSON value is converted.
+    public static IReadOnlyList<DataExpectedType> ExpectedTypes(NodePropertyDefinition definition)
+    {
+        IReadOnlyList<DataExpectedType> types = definition.Type switch
+        {
+            NodePropertyType.String or NodePropertyType.Enum => [DataExpectedType.String],
+            NodePropertyType.Number => [DataExpectedType.Number],
+            NodePropertyType.Boolean => [DataExpectedType.Boolean],
+            NodePropertyType.Asset or NodePropertyType.TokenReference or NodePropertyType.StyleReference => [DataExpectedType.Object],
+            NodePropertyType.Color => [DataExpectedType.String, DataExpectedType.Object],
+            _ => []
+        };
+        if (definition.NumericFontWeight && !types.Contains(DataExpectedType.Number))
+            types = [.. types, DataExpectedType.Number];
+        if (definition.TokenType is not null && !types.Contains(DataExpectedType.Object))
+            types = [.. types, DataExpectedType.Object];
+        return types;
+    }
+
+    internal static NodeDataResult EvaluateValue(DocumentStructure document, string kind, string property,
+        DataBinding binding, INodeProfile profile, JsonElement data, DesignTokenResolver? tokens = null)
+    {
+        var result = DataBindingEvaluator.Evaluate(data, binding);
+        if (result.Diagnostic is { } diagnostic)
+            return new(null, new("DATA_" + diagnostic.Code.Replace('-', '_').ToUpperInvariant(), diagnostic.Message));
+        var definition = profile.GetProperty(kind, property);
+        if (definition is null) return new(null, new("UNSUPPORTED_PROPERTY", "The current profile does not support this node property."));
+        var value = ConvertValue(definition, result.Value!.Value);
+        if (NodePropertyValidator.Validate(profile, kind, property, value) is { } invalid)
+            return new(null, new(invalid.Code, invalid.Reason));
+        if (value is NodeAssetValue or NodeTokenValue or NodeStyleValue &&
+            NodePropertyValidator.ValidateReference(document, tokens ?? new DesignTokenResolver(document.Tokens),
+                definition, property, value!) is { } referenceError)
+            return new(null, new(referenceError.Code, referenceError.Reason));
+        return new(value, null);
+    }
+
+    private static NodePropertyValue? ConvertValue(NodePropertyDefinition definition, JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Object)
+        {
+            if (definition.TokenType is not null && ReadId(value, "tokenId") is Guid token)
+                return new NodeTokenValue(token);
+            return definition.Type switch
+            {
+                NodePropertyType.Asset when ReadId(value, "assetId") is Guid asset => new NodeAssetValue(asset),
+                NodePropertyType.StyleReference when ReadId(value, "styleId") is Guid style => new NodeStyleValue(style),
+                NodePropertyType.Color when ReadChannel(value, "red", out var red) &&
+                    ReadChannel(value, "green", out var green) && ReadChannel(value, "blue", out var blue) &&
+                    (!value.TryGetProperty("alpha", out _) || ReadChannel(value, "alpha", out _))
+                    => new NodeColorValue(red, green, blue, value.TryGetProperty("alpha", out var alpha) ? alpha.GetByte() : (byte)255),
+                _ => null
+            };
+        }
+        if (definition.Type == NodePropertyType.Enum && value.ValueKind == JsonValueKind.String)
+            return new NodeEnumValue(value.GetString()!);
+        if (definition.Type == NodePropertyType.Color && value.ValueKind == JsonValueKind.String)
+            return ParseColor(value.GetString()!);
+        return ToPropertyValue(value);
+    }
+
+    private static Guid? ReadId(JsonElement value, string name) =>
+        value.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.String && item.TryGetGuid(out var id) ? id : null;
+
+    private static bool ReadChannel(JsonElement value, string name, out byte channel)
+    {
+        channel = 0;
+        return value.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.Number && item.TryGetByte(out channel);
+    }
+
+    private static NodeColorValue? ParseColor(string text)
+    {
+        if (text.Length is not (7 or 9) || text[0] != '#') return null;
+        if (!byte.TryParse(text.AsSpan(1, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var red) ||
+            !byte.TryParse(text.AsSpan(3, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var green) ||
+            !byte.TryParse(text.AsSpan(5, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var blue)) return null;
+        byte alpha = 255;
+        if (text.Length == 9 && !byte.TryParse(text.AsSpan(7, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out alpha)) return null;
+        return new(red, green, blue, alpha);
     }
 
     public static NodePropertyValue? ToPropertyValue(JsonElement value) => value.ValueKind switch {

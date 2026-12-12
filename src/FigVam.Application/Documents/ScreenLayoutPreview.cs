@@ -18,27 +18,20 @@ internal static class ScreenLayoutPreview
             .ToDictionary(group => group.Key, group => (IReadOnlyDictionary<string, NodePropertyValue>)group.ToDictionary(
                 change => change.Property, change => change.Value, StringComparer.Ordinal));
 
+        var styleBindingTargets = document.Nodes.Where(n => n.Repeater is not null)
+            .SelectMany(n => n.Repeater!.Bindings)
+            .Where(b => b.Property is "textStyle" or "borderStyle" or "typography")
+            .Select(b => b.NodeId).ToHashSet();
+
         while (pending.TryPop(out var id))
         {
             if (!visited.Add(id) || nodes[id].FirstOrDefault() is not { } node)
                 continue;
             foreach (var child in node.ChildIds)
                 pending.Push(child);
-            try
-            {
-                var variantFields = variants.GetValueOrDefault(id);
-                var effective = styles.EffectiveNode(node, theme, variantFields);
-                // A projected value is transient: the saved node retains its style/token reference.
-                // Explicit variant overrides are reflected in the effective values after style inheritance.
-                if (node.Properties.ContainsKey("textStyle") || node.Properties.ContainsKey("borderStyle") ||
-                    node.Properties.ContainsKey("typography") || variantFields is not null)
-                    foreach (var (property, value) in effective)
-                        Set(id, property, value);
-            }
-            catch (DesignStyleException error)
-            {
-                diagnostics.Add(new(error.Code, id, error.Field, error.Message));
-            }
+            var variantFields = variants.GetValueOrDefault(id);
+            // Keep authored values in occurrence templates until relative bindings are applied.
+            var boundStyle = styleBindingTargets.Contains(id);
             foreach (var (property, binding) in node.DataBindings)
             {
                 var evaluated = NodeDataBindingEvaluator.Evaluate(document, node, property,
@@ -47,6 +40,32 @@ internal static class ScreenLayoutPreview
                     Set(id, property, value);
                 if (evaluated.Diagnostic is { } error)
                     diagnostics.Add(new(error.Code, id, property, error.Message));
+            }
+            var fields = variantFields?.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal)
+                ?? new Dictionary<string, NodePropertyValue>(StringComparer.Ordinal);
+            if (overrides.TryGetValue(id, out var dataFields))
+                foreach (var (property, value) in dataFields)
+                    fields[property] = value;
+            try
+            {
+                if (boundStyle)
+                {
+                    foreach (var (property, value) in fields)
+                        Set(id, property, value);
+                }
+                else if (node.Properties.ContainsKey("textStyle") || node.Properties.ContainsKey("borderStyle") ||
+                    node.Properties.ContainsKey("typography") || fields.Count > 0)
+                {
+                    foreach (var (property, value) in styles.EffectiveNode(node, theme, fields))
+                        Set(id, property, value);
+                    // Preserve reference properties themselves, not just resolved style fields.
+                    foreach (var (property, value) in fields.Where(p => p.Value is NodeStyleValue))
+                        Set(id, property, value);
+                }
+            }
+            catch (DesignStyleException error)
+            {
+                diagnostics.Add(new(error.Code, id, error.Field, error.Message));
             }
         }
 

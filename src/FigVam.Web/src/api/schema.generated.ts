@@ -16217,6 +16217,7 @@ export interface components {
             supportsDemoValue: boolean;
         };
         NodePropertyDefinition: {
+            dataBindingExpectedTypes?: null | components["schemas"]["DataExpectedType"][];
             defaultValue?: null | components["schemas"]["NodePropertyValue"];
             enumValues?: null | string[];
             legacyTokenType?: null | components["schemas"]["TokenType"];
@@ -17029,6 +17030,7 @@ export interface components {
             /** Format: int32 */
             filteredCount?: number | string;
             groupKeys?: string[];
+            itemDiagnostics?: components["schemas"]["RepeaterItemDiagnostic"][];
             itemKeys?: string[];
             items: components["schemas"]["RepeaterPropertyValue"][][];
             /** Format: int32 */
@@ -17047,6 +17049,16 @@ export interface components {
         };
         RepeaterItemBinding: {
             binding: components["schemas"]["DataBinding"];
+            /** Format: uuid */
+            nodeId: string;
+            property: string;
+        };
+        RepeaterItemDiagnostic: {
+            code: string;
+            /** Format: int32 */
+            index: number | string;
+            itemKey: string;
+            message: string;
             /** Format: uuid */
             nodeId: string;
             property: string;

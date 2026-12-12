@@ -3,10 +3,10 @@ import { Button } from '../../ui/Button';
 import { errorMessage,page,requiredRecord } from '../../api/decode';
 import type { ApiClient } from '../../api/api-client';
 import type { components } from '../../api/schema.generated';
-import type { CanvasNode } from '../../canvas/canvas-model';
+import type { CanvasKind,CanvasNode } from '../../canvas/canvas-model';
 import type { NodeEdit } from './node-command';
 type S=components['schemas'];type Repeater=S['NodeRepeater'];type Binding=S['DataBinding'];type View=S['CollectionView'];
-export interface RepeaterInspectorProps{node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;documentId:string;revision:number;request:ApiClient;blocked:boolean;apply(operations:NodeEdit[]):boolean}
+export interface RepeaterInspectorProps{node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind>;documentId:string;revision:number;request:ApiClient;blocked:boolean;apply(operations:NodeEdit[]):boolean}
 const pathText=(binding?:Binding|null)=>JSON.stringify(binding?.path??[]);
 function path(value:string,type:number):Binding{
   const path=JSON.parse(value);
@@ -23,6 +23,29 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
   const [items,setItems]=useState(pathText(old?.items)),[key,setKey]=useState(old?.itemKey??''),[parent,setParent]=useState(old?.useParentItem??false);
   const [view,setView]=useState(!!old?.view),[search,setSearch]=useState(old?.view?.searchText??''),[fields,setFields]=useState(JSON.stringify(old?.view?.searchFields??[])),[sort,setSort]=useState(JSON.stringify(old?.view?.sort??[])),[filter,setFilter]=useState(JSON.stringify(old?.view?.filter??null)),[group,setGroup]=useState(JSON.stringify(old?.view?.groupBy??null));
   const [size,setSize]=useState(old?.view?.pageSize==null?'':String(old.view.pageSize)),[selection,setSelection]=useState(old?.view?.selection??0),[bindings,setBindings]=useState(JSON.stringify(old?.bindings??[],null,2));
+  const [targetId,setTargetId]=useState(''),[targetProperty,setTargetProperty]=useState(''),[field,setField]=useState('[]'),[expected,setExpected]=useState<number|null>(null);
+  const templateNodes=[...p.nodes.values()].filter(node=>{
+    const seen=new Set<string>();let id:string|undefined=node.id;
+    while(id&&!seen.has(id)){if(id===template)return true;seen.add(id);id=p.nodes.get(id)?.parentId;}
+    return false;
+  });
+  const selectedNode=templateNodes.find(n=>n.id===targetId)??templateNodes[0];
+  const bindable=Object.entries(p.kinds.get(selectedNode?.kind??'')?.properties??{}).filter(([,d])=>!!d?.dataBindingExpectedTypes?.length);
+  const selectedProperty=bindable.find(([name])=>name===targetProperty)??bindable[0];
+  const definition=selectedProperty?.[1];
+  const supported=definition?.dataBindingExpectedTypes??[];
+  const outputType=expected!==null&&supported.includes(expected)?expected:supported[0];
+  const typeNames:Record<number,string>={1:'String',2:'Number',3:'Boolean',4:'Object'};
+  const addBinding=()=>{
+    try{
+      if(!selectedNode||!selectedProperty||outputType===undefined)throw Error('Choose a compatible target property.');
+      const current:unknown=JSON.parse(bindings);
+      if(!Array.isArray(current))throw Error('Bindings must be an array.');
+      const binding:S['RepeaterItemBinding']={nodeId:selectedNode.id,property:selectedProperty[0],binding:path(field,outputType)};
+      const next=current.filter(b=>b?.nodeId!==binding.nodeId||b?.property!==binding.property);
+      setBindings(JSON.stringify([...next,binding],null,2));setError('');
+    }catch(e){setError(errorMessage(e));}
+  };
   const [sample,setSample]=useState(0),[evaluation,setEvaluation]=useState<S['RepeaterEvaluationResponse']|null>(null);
   const base='/api/v1/documents/'+encodeURIComponent(p.documentId);
   useEffect(()=>{
@@ -66,8 +89,23 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
     <label>Template <select value={template} onChange={e=>setTemplate(e.target.value)}>{children.map(n=><option key={n.id} value={n.id}>{n.name??n.kind}</option>)}</select></label>
     <label>Empty view <select value={empty} onChange={e=>setEmpty(e.target.value)}>{children.map(n=><option key={n.id} value={n.id}>{n.name??n.kind}</option>)}</select></label>
     <label>Group header template <select value={groupHeader} onChange={e=>setGroupHeader(e.target.value)}><option value="">None</option>{children.map(n=><option key={n.id} value={n.id} disabled={n.id===template||n.id===empty}>{n.name??n.kind}</option>)}</select></label>
-    <details><summary>Item bindings</summary><label>Typed bindings JSON <textarea rows={5} value={bindings} onChange={e=>setBindings(e.target.value)}/></label>
-    <small>Each binding contains nodeId, property and a relative typed binding.</small></details>
+    <details><summary>Item bindings</summary>
+      <label>Target node <select value={selectedNode?.id??''} onChange={e=>{setTargetId(e.target.value);setTargetProperty('');setExpected(null);}}>
+        {templateNodes.map(n=><option key={n.id} value={n.id}>{n.name??n.kind} · {n.kind}</option>)}
+      </select></label>
+      <label>Target property <select value={selectedProperty?.[0]??''} onChange={e=>{setTargetProperty(e.target.value);setExpected(null);}}>
+        {bindable.map(([name])=><option key={name} value={name}>{name}</option>)}
+      </select></label>
+      <label>Dataset field path <input value={field} onChange={e=>setField(e.target.value)} placeholder='[{"type":"property","name":"image"}]'/></label>
+      <label>Compatible JSON type <select value={outputType??''} onChange={e=>setExpected(Number(e.target.value))}>
+        {supported.map(type=><option key={type} value={type}>{typeNames[type]??String(type)}</option>)}
+      </select></label>
+      {definition&&<small>Target: {definition.type}. {definition.enumValues?.length?'Allowed: '+definition.enumValues.join(', ')+'. ':''}
+        {definition.type==='Asset'?'Object: {assetId: UUID}. ':definition.type==='Color'?'Color: #RRGGBB[AA] or {red, green, blue, alpha?}. ':definition.type==='StyleReference'?'Object: {styleId: UUID}. ':''}
+        {definition.tokenType!=null?'Compatible token: {tokenId: UUID}. ':''}Fallback: original template value.</small>}
+      <Button type="button" disabled={!selectedProperty||outputType===undefined} onClick={addBinding}>Add / replace binding</Button>
+      <label>Typed bindings JSON <textarea rows={5} value={bindings} onChange={e=>setBindings(e.target.value)}/></label>
+      <small>Apply collection to save. A failed record binding preserves the template property.</small></details>
     <label><input type="checkbox" checked={view} onChange={e=>setView(e.target.checked)}/> Collection view</label>
     {view&&<><label>Search <input value={search} maxLength={256} onChange={e=>setSearch(e.target.value)}/></label>
     <label>Search fields (typed bindings) <textarea rows={2} value={fields} onChange={e=>setFields(e.target.value)}/></label>
@@ -77,7 +115,7 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
     <label>Sort descriptors <textarea rows={3} value={sort} onChange={e=>setSort(e.target.value)}/></label><label>Group binding <textarea rows={2} value={group} onChange={e=>setGroup(e.target.value)}/></label></details></>}
     <Button type="button" onClick={()=>save()}>Apply collection</Button>{old&&<Button type="button" onClick={()=>save(true)}>Remove collection</Button>}
     {evaluation&&<details><summary>Design record · {Number(evaluation.total)} visible / {String(evaluation.filteredCount??evaluation.total)} filtered</summary>
-      {evaluation.diagnostic?<p role="alert">{evaluation.diagnostic.message}</p>:<><label>Record <input type="number" min={1} max={Math.max(1,Number(evaluation.total))} value={sample+1} onChange={e=>setSample(Math.max(0,Number(e.target.value)-1))}/></label><pre>{JSON.stringify({key:evaluation.itemKeys?.[0],bindings:evaluation.items?.[0]??[]},null,2)}</pre></>}
+      {evaluation.diagnostic?<p role="alert">{evaluation.diagnostic.message}</p>:<><label>Record <input type="number" min={1} max={Math.max(1,Number(evaluation.total))} value={sample+1} onChange={e=>setSample(Math.max(0,Number(e.target.value)-1))}/></label><pre>{JSON.stringify({key:evaluation.itemKeys?.[0],bindings:evaluation.items?.[0]??[],diagnostics:evaluation.itemDiagnostics??[]},null,2)}</pre></>}
     </details>}
     {error&&<p role="alert">{error}</p>}
   </fieldset>}</details>;

@@ -24,8 +24,9 @@ on:
         description: Optional Playwright title regex (playwright-focused only)
         type: string
         required: false
-  # Draft PRs run no full suites. Opt into the separate focused job with
-  # ci:playwright:<file.spec.js>; marking ready always runs the full suite.
+  # Draft PRs run no full suites. Explicit ci:playwright:<file.spec.js> opts
+  # any PR into the separate focused job; optional ci:grep:<title regex> selects tests.
+  # Remove these labels before a full run; ordinary ready PRs still run all suites.
   pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, ready_for_review]
@@ -42,7 +43,7 @@ concurrency:
 
 jobs:
   frontend:
-    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'frontend')
+    if: (github.event_name != 'pull_request' || (!github.event.pull_request.draft && !contains(join(github.event.pull_request.labels.*.name, ','), 'ci:playwright:'))) && (github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'frontend')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -64,7 +65,7 @@ jobs:
         run: npm test
 
   server:
-    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'server')
+    if: (github.event_name != 'pull_request' || (!github.event.pull_request.draft && !contains(join(github.event.pull_request.labels.*.name, ','), 'ci:playwright:'))) && (github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'server')
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -122,7 +123,7 @@ jobs:
           retention-days: 7
 
   playwright:
-    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'playwright')
+    if: (github.event_name != 'pull_request' || (!github.event.pull_request.draft && !contains(join(github.event.pull_request.labels.*.name, ','), 'ci:playwright:'))) && (github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'playwright')
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -206,7 +207,7 @@ jobs:
           retention-days: 7
 
   aspire-tunnel:
-    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'aspire-tunnel')
+    if: (github.event_name != 'pull_request' || (!github.event.pull_request.draft && !contains(join(github.event.pull_request.labels.*.name, ','), 'ci:playwright:'))) && (github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'aspire-tunnel')
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -240,7 +241,7 @@ jobs:
   playwright-focused:
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.suite == 'playwright-focused') ||
-      (github.event_name == 'pull_request' && github.event.pull_request.draft &&
+      (github.event_name == 'pull_request' &&
       contains(join(github.event.pull_request.labels.*.name, ','), 'ci:playwright:'))
     runs-on: windows-latest
     timeout-minutes: 30
@@ -250,15 +251,24 @@ jobs:
         id: selection
         env:
           REQUESTED_FILE: ${{ inputs.playwright_file }}
+          REQUESTED_GREP: ${{ inputs.playwright_grep }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         shell: pwsh
         run: |
           $files = @()
+          $grep = $env:REQUESTED_GREP
           if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
             $files = @($env:REQUESTED_FILE)
           } else {
-            $files = @($env:PR_LABELS | ConvertFrom-Json | Where-Object { $_ -clike 'ci:playwright:*' } |
+            $labels = @($env:PR_LABELS | ConvertFrom-Json)
+            $files = @($labels | Where-Object { $_ -clike 'ci:playwright:*' } |
               ForEach-Object { $_.Substring('ci:playwright:'.Length) })
+            $filters = @($labels | Where-Object { $_ -clike 'ci:grep:*' } |
+              ForEach-Object { $_.Substring('ci:grep:'.Length) })
+            if ($filters.Count -gt 1 -or ($filters.Count -eq 1 -and [string]::IsNullOrWhiteSpace($filters[0]))) {
+              throw 'Select at most one nonempty ci:grep:<title regex> label.'
+            }
+            $grep = if ($filters.Count -eq 1) { $filters[0] } else { '' }
           }
           if ($files.Count -ne 1 -or $files[0] -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]*\.spec\.js$') {
             throw 'Select exactly one *.spec.js file for focused Playwright.'
@@ -266,7 +276,9 @@ jobs:
           if (!(Test-Path -LiteralPath (Join-Path 'tests/FigVam.Ui.Tests' $files[0]) -PathType Leaf)) {
             throw "Unknown Playwright spec: $($files[0])"
           }
+          if ($grep -match "[`r`n]") { throw "The test filter must be a single line." }
           "file=$($files[0])" >> $env:GITHUB_OUTPUT
+          "grep=$grep" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -294,7 +306,7 @@ jobs:
         shell: pwsh
         env:
           SPEC_FILE: ${{ steps.selection.outputs.file }}
-          TEST_GREP: ${{ inputs.playwright_grep }}
+          TEST_GREP: ${{ steps.selection.outputs.grep }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true

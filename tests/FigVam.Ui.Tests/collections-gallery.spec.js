@@ -153,10 +153,54 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   expect((await groupDetails(nestedCollapsed,childB,nestedKey)).inspection.group.isExpanded).toBe(true);
   const catalog=await discover('catalog');
   const catalogOwner=g.owners.catalog;
-  const marked=await simulate(g.screens.catalog,[interact(address(catalogOwner,'s:p1',c.catalog.favorite),'Click')],catalog,{collectionRepeaterId:catalogOwner});
+  expect(catalog.collection.sourceCount).toBe(8);
+  const liveLayout=async(screenId,session)=>(await mcp.call('get_screen_layout',{
+    screenId,revision:g.revision,previewSessionId:session.sessionId,previewSessionVersion:session.sessionVersion,limit:100
+  })).structuredContent;
+  const catalogLayout=await liveLayout(g.screens.catalog,catalog);
+  const visibleImages=catalogLayout.renderNodes.filter(n=>n.kind==='Image');
+  expect(visibleImages).toHaveLength(2);
+  // One template; runtime references must differ and survive sorting and filtering.
+  const actualAsset=n=>n.properties.asset.assetId;
+  expect(visibleImages.map(actualAsset).sort()).toEqual([c.catalog.assets.p1,c.catalog.assets.p4].sort());
+  const productDetail=await simulate(g.screens.catalog,[interact(address(catalogOwner,'s:p1',c.catalog.cardButton),'Click')],catalog);
+  expect(productDetail.variables[c.catalog.chosenProduct].string).toBe('Compact keyboard');
+  expect(productDetail.overlayInstances).toHaveLength(1);
+  const catalogClosed=await simulate(g.screens.catalog,[{nodeId:productDetail.overlayInstances[0].id,event:'CloseOverlay'}],productDetail,{collectionRepeaterId:catalogOwner});
+  const marked=await simulate(g.screens.catalog,[interact(address(catalogOwner,'s:p1',c.catalog.favorite),'Click')],catalogClosed,{collectionRepeaterId:catalogOwner});
   expect(marked.collection.selectedCount).toBe(1);
   const catalogSorted=await simulate(g.screens.catalog,[{nodeId:c.catalog.sort,event:'Click'}],marked,{collectionRepeaterId:catalogOwner});
   expect(catalogSorted.collection.selectedCount).toBe(1);
+  const sortedImages=(await liveLayout(g.screens.catalog,catalogSorted)).renderNodes.filter(n=>n.kind==='Image');
+  expect(sortedImages.map(actualAsset).sort()).toEqual([c.catalog.assets.p2,c.catalog.assets.p8].sort());
+  const catalogFiltered=await simulate(g.screens.catalog,[{nodeId:c.catalog.search,event:'Change',value:'Compact keyboard',hasValue:true}],catalogSorted,{collectionRepeaterId:catalogOwner});
+  expect(catalogFiltered.collection.visibleCount).toBe(1);
+  expect(catalogFiltered.collection.selectedCount).toBe(1);
+  expect((await liveLayout(g.screens.catalog,catalogFiltered)).renderNodes.filter(n=>n.kind==='Image').map(actualAsset)).toEqual([c.catalog.assets.p1]);
+
+  // Both item-bound and behavior-bound visibility collapse geometry.
+  {
+  const accordion=await discover('settings');
+  const accordionLayout=await liveLayout(g.screens.settings,accordion);
+  const sectionRows=layout=>layout.renderNodes.filter(n=>n.name==='settings record template')
+    .map(n=>layout.boxes.find(b=>b.objectId===n.id)).sort((a,b)=>a.bounds.y-b.bounds.y);
+  const initialSections=sectionRows(accordionLayout);
+  expect(initialSections).toHaveLength(3);
+  expect(initialSections[0].bounds.height).toBeGreaterThan(initialSections[1].bounds.height);
+  expect(initialSections[0].bounds.height).toBe(initialSections[2].bounds.height);
+  const toggleAddress=address(g.owners.settings,'s:account',c.settings.sectionToggle);
+  const draftAddress=address(g.owners.settings,'s:account',c.settings.sectionInput);
+  const expanded=await simulate(g.screens.settings,[interact(toggleAddress,'Click')],accordion,{collectionRepeaterId:g.owners.settings});
+  const expandedSections=sectionRows(await liveLayout(g.screens.settings,expanded));
+  expect(expandedSections[0].bounds.height).toBeGreaterThan(initialSections[0].bounds.height);
+  expect(expandedSections[1].bounds.y).toBeGreaterThan(initialSections[1].bounds.y);
+  const drafted=await simulate(g.screens.settings,[interact(draftAddress,'Change','saved draft')],expanded,{collectionRepeaterId:g.owners.settings});
+  const folded=await simulate(g.screens.settings,[interact(toggleAddress,'Click')],drafted,{collectionRepeaterId:g.owners.settings});
+  expect(sectionRows(await liveLayout(g.screens.settings,folded)).map(b=>b.bounds)).toEqual(initialSections.map(b=>b.bounds));
+  const reopened=await simulate(g.screens.settings,[interact(toggleAddress,'Click')],folded,{collectionRepeaterId:g.owners.settings});
+  expect(occurrence(reopened,'s:account',c.settings.sectionInput)).toBe(occurrence(expanded,'s:account',c.settings.sectionInput));
+  expect(reopened.functionalParts.find(p=>p.nodeId===occurrence(reopened,'s:account',c.settings.sectionInput)&&p.role==='InputEditor').hasValue).toBe(true);
+  }
 
   const forms=await discover('forms'),a=address(g.owners.forms,'s:a',c.forms.input),b=address(g.owners.forms,'s:b',c.forms.input);
   const aId=occurrence(forms,'s:a',c.forms.input),bId=occurrence(forms,'s:b',c.forms.input);
@@ -358,7 +402,7 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   await root.getByRole('button',{name:'Sort name',exact:true}).click();
   await expect(root.getByText('USB-C hub',{exact:true})).toBeVisible();
   await expect(root.getByText('Compact keyboard',{exact:true})).toHaveCount(0);
-  await root.getByRole('button',{name:'Next',exact:true}).click();
+  for(let pageIndex=0;pageIndex<3;pageIndex++)await root.getByRole('button',{name:'Next',exact:true}).click();
   await expect(root.getByText('Compact keyboard',{exact:true})).toBeVisible();
   await expect(root.getByText('USB-C hub',{exact:true})).toHaveCount(0);
   await expect(root.getByRole('button',{name:'Next',exact:true})).toBeDisabled();

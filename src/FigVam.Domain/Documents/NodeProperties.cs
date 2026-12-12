@@ -59,6 +59,7 @@ public sealed record NodePropertyDefinition(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DesignStyleType? StyleType = null)
 {
     [JsonIgnore] public string? DiscoveryHint { get; init; }
+    public IReadOnlyList<DataExpectedType> DataBindingExpectedTypes => NodeDataBindingEvaluator.ExpectedTypes(this);
     public NodePropertyValue? DefaultValue { get; init; }
     public bool Required { get; init; }
     public double? Minimum { get; init; }

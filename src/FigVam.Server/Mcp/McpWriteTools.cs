@@ -215,7 +215,7 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
     public async Task<CallToolResult> ReplaceDatasetFixtureFromCsv(Guid datasetId, string csv, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.ReplaceDatasetFixtureFromCsv(datasetId, csv, expectedRevision, commandId, ct));
 
-    [McpServerTool(Name = "set_repeater"), Description("Set the complete NodeRepeater configuration; explicit null removes it.")]
+    [McpServerTool(Name = "set_repeater"), Description("Set the complete NodeRepeater configuration; explicit null removes it. Discover compatible item binding types via get_node_schema fields=dataBindings.")]
     public async Task<CallToolResult> SetRepeater(Guid nodeId, NodeRepeater? repeater, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.SetRepeater(nodeId, repeater, expectedRevision, commandId, ct));
 }

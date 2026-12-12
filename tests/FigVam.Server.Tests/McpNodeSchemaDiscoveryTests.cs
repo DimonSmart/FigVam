@@ -85,6 +85,27 @@ public sealed class McpNodeSchemaDiscoveryTests
     }
 
     [Fact]
+    public void BindingDiscoveryIsOptInAndUsesTargetProfile()
+    {
+        var image = Profile.Kinds.Where(k => k.Kind == "Image").ToArray();
+        var summary = Describe(image, "summary");
+        Assert.Null(summary["nodes"]![0]!["dataBindings"]);
+        var full = Describe(image, "full");
+        Assert.Null(full["nodes"]![0]!["properties"]!["asset"]!["dataBindingExpectedTypes"]);
+        foreach (var compact in new[] { false, true })
+        {
+            var legacy = McpNodeSchemaDiscovery.Legacy(image[0], ControlTemplateContracts.All, compact);
+            Assert.Null(legacy["properties"]!["asset"]!["dataBindingExpectedTypes"]);
+        }
+        var bindings = Describe(image, "summary", ["dataBindings"], ["asset", "fit"]);
+        var fields = bindings["nodes"]![0]!["dataBindings"]!.AsObject();
+        Assert.Equal("Object", fields["asset"]![0]!.GetValue<string>());
+        Assert.Equal("String", fields["fit"]![0]!.GetValue<string>());
+        Assert.Equal(2, fields.Count);
+        Assert.NotNull(bindings["dataBindingConventions"]);
+    }
+
+    [Fact]
     public void BatchUsesActualMembershipAndRetainsOverridesAndHints()
     {
         var kinds = Profile.Kinds.Where(k => SixKinds.Contains(k.Kind)).ToArray();

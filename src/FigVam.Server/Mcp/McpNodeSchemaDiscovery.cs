@@ -64,6 +64,7 @@ internal static class McpNodeSchemaDiscovery
         var formats = new JsonObject();
         foreach (var (name, property) in definition.Properties)
         {
+            properties[name]!.AsObject().Remove("dataBindingExpectedTypes");
             if (!compact)
                 properties[name]!.AsObject()["inputSchema"] = McpPropertyContracts.InputSchema(property);
             else if (Complex(property))
@@ -91,6 +92,17 @@ internal static class McpNodeSchemaDiscovery
         var nodes = definitions.Select(d => Metadata(d, templates, Include("controlTemplate"), Include("functionalActions"), fields?.Contains("behaviorBindings", StringComparer.Ordinal) == true)).ToArray();
         var result = batch ? new JsonObject { ["nodes"] = new JsonArray(nodes) } : nodes[0];
         result["detail"] = detail;
+        // Opt-in detailed binding discovery does not enlarge default summary responses.
+        if (fields?.Contains("dataBindings", StringComparer.Ordinal) == true)
+        {
+            for (var i = 0; i < definitions.Count; i++)
+            {
+                nodes[i]["dataBindings"] = JsonSerializer.SerializeToNode(definitions[i].Properties
+                    .Where(p => Selected(p.Key) && p.Value.DataBindingExpectedTypes.Count > 0)
+                    .ToDictionary(p => p.Key, p => p.Value.DataBindingExpectedTypes), Options);
+            }
+            result["dataBindingConventions"] = NodeDataBindingEvaluator.ValueConventions;
+        }
         if (!Include("properties")) return result;
 
         if (detail == "full")
@@ -102,6 +114,7 @@ internal static class McpNodeSchemaDiscovery
                 {
                     if (!Selected(name)) continue;
                     var metadata = JsonSerializer.SerializeToNode(property, Options)!.AsObject();
+                    metadata.Remove("dataBindingExpectedTypes");
                     metadata["inputSchema"] = McpPropertyContracts.InputSchema(property);
                     if (property.DiscoveryHint is not null) metadata["hint"] = property.DiscoveryHint;
                     properties[name] = metadata;
@@ -178,6 +191,7 @@ internal static class McpNodeSchemaDiscovery
         var metadata = JsonSerializer.SerializeToNode(property, Options)!.AsObject();
         if (!property.Required) metadata.Remove("required");
         metadata.Remove("defaultValue");
+        metadata.Remove("dataBindingExpectedTypes");
         if (property.DiscoveryHint is not null) metadata["hint"] = property.DiscoveryHint;
         return metadata;
     }

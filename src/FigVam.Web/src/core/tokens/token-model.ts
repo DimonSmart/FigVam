@@ -52,6 +52,7 @@ export type ResolvableValue = TokenValue | NodePropertyValue;
 export type TokenMap = ReadonlyMap<string, DesignToken>;
 export interface PropertyDefinition {
   type?: string;
+  dataBindingExpectedTypes?: number[];
   enumValues?: string[];
   required?: boolean;
   pattern?: string | null;
