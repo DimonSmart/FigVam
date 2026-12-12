@@ -29,7 +29,7 @@ public sealed class DocumentComponentQueries(IDocumentAuthorization authorizatio
         var read = await StateAsync(documentId, null, revision, offset, limit, actor, ct);
         if (read.State is not { } state) return new(read.Code);
         if (search is { Length: > 256 } || search?.Any(char.IsControl) == true) return new("INVALID_QUERY");
-        var items = state.Document.ComponentDefinitions.Where(d => search is null || d.Name.Contains(search, StringComparison.OrdinalIgnoreCase))
+        var items = state.Document.ComponentDefinitions.Where(d => search is null || (d.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || d.Description.Contains(search, StringComparison.OrdinalIgnoreCase)))
             .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.Name, StringComparer.Ordinal).ThenBy(d => d.Id).ToArray();
         return new("OK", new(documentId, state.Revision, items.Skip(offset).Take(limit).ToArray(), offset, limit, items.Length));
     }

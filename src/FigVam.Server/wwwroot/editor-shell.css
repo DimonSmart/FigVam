@@ -1174,3 +1174,38 @@ label.ui-checkbox-row:has(input:disabled) { cursor: default; }
 
 body:has(#editor-view:not([hidden])) .feedback { z-index: 45; }
 body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
+
+/* Document component library */
+.components-page > section { height: 100%; min-height: 0; }
+.component-library { display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 6px; min-width: 0; }
+.component-library h2 { font-size: 13px; margin: 0; }
+.component-library-toolbar { display: grid; gap: 5px; }
+.component-search, .component-library-controls { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.component-search input, .component-library-controls select { flex: 1 1 0; min-width: 0; }
+.component-catalog-scroll { flex: 1 1 0; min-height: 76px; overflow: auto; scrollbar-gutter: stable; }
+.component-items { padding: 0; margin: 0; list-style: none; display: grid; gap: 2px; }
+.component-items-grid { grid-template-columns: repeat(auto-fit,minmax(min(88px,100%),1fr)); gap: 5px; }
+.component-items > li { min-width: 0; }
+.component-library .component-row { display: flex; align-items: center; justify-content: flex-start; width: 100%; gap: 8px; padding: 6px; height: auto; min-width: 0; text-align: left; color: var(--ui-text); border: 1px solid transparent; background: transparent; border-radius: var(--ui-radius); }
+.component-library .component-row:hover { background: var(--ui-hover); }
+.component-library .component-row[aria-pressed=true] { background: var(--ui-selected); color: var(--ui-selected-text); border-color: var(--ui-accent); }
+.component-library .component-row:focus-visible, .component-library .component-group-toggle:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
+.component-type-icon { color: var(--ui-muted); flex-shrink: 0; }
+.component-row-label { display: grid; min-width: 0; flex: 1; }
+.component-row-label > span, .component-row-label > small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.component-row-label > small, .component-detail small, .component-type, .component-empty { color: var(--ui-muted); font-size: 11px; }
+.component-items-grid .component-row { flex-direction: column; align-items: stretch; padding: 8px; border-color: var(--ui-border); }
+.component-items-grid .component-type-icon { align-self: center; width: 32px; height: 32px; }
+.component-group { padding-left: 7px; }
+.component-library .component-group-toggle { display: flex; align-items: center; width: 100%; justify-content: flex-start; gap: 3px; text-align: left; color: var(--ui-text); border: none; background: transparent; padding: 4px 0; }
+.component-group-toggle span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.component-detail { flex: 0 1 55%; min-height: 100px; overflow: auto; padding-top: 6px; border-top: 1px solid var(--ui-border); scrollbar-gutter: stable; overflow-wrap: anywhere; }
+.component-detail h3, .component-detail p { margin: 4px 0; }
+.component-detail details { border-bottom: 1px solid var(--ui-border); padding: 7px 0; }
+.component-detail summary { cursor: pointer; font-weight: 600; }
+.component-properties { margin: 5px 0; }
+.component-properties > div { padding: 5px 0; border-top: 1px solid var(--ui-border); }
+.component-properties dd { margin: 2px 0 0; }
+.component-detail small { display: block; }
+.component-detail ul { margin: 4px 0; padding: 0; list-style: none; }
+.component-detail li { padding: 3px 0; }
