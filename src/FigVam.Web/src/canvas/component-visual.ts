@@ -159,3 +159,11 @@ export async function mountComponentVisual(host:HTMLElement,data:ComponentVisual
   signal.throwIfAborted();
   return {width,height,content};
 }
+
+export function clearComponentVisual(host:HTMLElement){host.replaceChildren();}
+export function fitComponentVisual(host:HTMLElement,viewport:HTMLElement,geometry:{width:number;height:number;content:HTMLElement},actual:boolean){
+  const scale=actual?1:Math.min(1,Math.max(1,viewport.clientWidth-8)/geometry.width,Math.max(1,viewport.clientHeight-8)/geometry.height);
+  geometry.content.style.transform='scale('+scale+')';
+  host.style.width=geometry.width*scale+'px';
+  host.style.height=geometry.height*scale+'px';
+}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ImageOff } from 'lucide-react';
-import { mountComponentVisual, type ComponentVisualData, type ComponentVisualLoader, type VisualContext } from '../../canvas/component-visual';
+import { clearComponentVisual, fitComponentVisual, mountComponentVisual, type ComponentVisualData, type ComponentVisualLoader, type VisualContext } from '../../canvas/component-visual';
 
 export interface VisualProps {
   loader:ComponentVisualLoader; context:VisualContext|null; id:string; variant?:string|null;
@@ -23,9 +23,7 @@ export function ComponentVisual({loader,context,id,visualKey='',variant=null,act
   function fit(){
     const result=geometry.current,view=viewport.current,node=host.current;
     if(!result||!view||!node)return;
-    const scale=actualRef.current?1:Math.min(1,Math.max(1,view.clientWidth-8)/result.width,Math.max(1,view.clientHeight-8)/result.height);
-    result.content.style.transform='scale('+scale+')';
-    node.style.width=result.width*scale+'px';node.style.height=result.height*scale+'px';
+    fitComponentVisual(node,view,result,actualRef.current);
   }
   useEffect(()=>{
     const target=viewport.current;if(!target)return;
@@ -35,17 +33,18 @@ export function ComponentVisual({loader,context,id,visualKey='',variant=null,act
   useEffect(()=>{
     const target=host.current;if(!target)return;
     const controller=new AbortController();
-    setStatus('loading');setSize(null);geometry.current=null;callback.current?.(null);target.replaceChildren();
+    setStatus('loading');setSize(null);geometry.current=null;callback.current?.(null);clearComponentVisual(target);
     if(visible&&documentId&&revision!==undefined&&theme){
       void loader.load({documentId,revision,theme},id,variant,controller.signal,large,visualKey)
         .then(async data=>{
           controller.signal.throwIfAborted();
+          callback.current?.(data);
           const result=await mountComponentVisual(target,data,controller.signal);
           if(controller.signal.aborted)return;
-          geometry.current=result;setSize({width:result.width,height:result.height});setStatus('ready');callback.current?.(data);fit();
-        }).catch(()=>{if(!controller.signal.aborted){target.replaceChildren();setStatus('error');}});
+          geometry.current=result;setSize({width:result.width,height:result.height});setStatus('ready');fit();
+        }).catch(()=>{if(!controller.signal.aborted){clearComponentVisual(target);setStatus('error');}});
     }
-    return()=>{controller.abort();target.replaceChildren();geometry.current=null;};
+    return()=>{controller.abort();clearComponentVisual(target);geometry.current=null;};
   },[loader,documentId,revision,theme,id,variant,visible,large,visualKey]);
   return <div className={'component-visual'+(large?' component-visual-large':'')}>
     <div ref={viewport} className={'component-visual-viewport'+(actual?' component-visual-actual':'')} aria-label={status==='error'?'Не удалось отобразить компонент':'Визуальное представление компонента'}>
