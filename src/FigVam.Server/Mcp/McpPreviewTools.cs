@@ -526,7 +526,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                     session.CollectionOccurrences(surface, repeater, itemKey).Select(item => item.OccurrenceId).ToHashSet();
                 var matches = projection.Nodes.Where(node => FunctionalOwner(node) is Guid id && recordNodes.Contains(id)).ToArray();
                 total = matches.Length;
-                var scopedStates = ControlPartStateOverride.ForSurface(snapshot.PartStates, surface);
+                var scopedStates = ControlPartStateOverride.ForSurface(snapshot.PartStates, surface) ?? [];
                 parts = matches.Skip(functionalPartOffset).Take(functionalPartLimit)
                     .Select(node => DescribePart(node, scopedStates)).ToArray();
                 var effective = PreviewRuntimeProjection.InspectEffectiveNodes(state.Document, selected, session, surface,

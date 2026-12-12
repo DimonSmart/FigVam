@@ -94,6 +94,8 @@ public static class McpServiceRegistration
                     {
                         Range("functionalPartOffset", 0); Range("functionalPartLimit", 1, 128);
                         Range("collectionOffset", 0); Range("collectionLimit", 1, 128);
+                        properties["effectiveNodeIds"]!["maxItems"] = System.Text.Json.Nodes.JsonValue.Create(32);
+                        properties["collectionItemKey"]!["maxLength"] = System.Text.Json.Nodes.JsonValue.Create(258);
                         properties["responseMode"] = System.Text.Json.Nodes.JsonNode.Parse(
                             """{"type":"string","enum":["Summary","Changes","Inspection","Full"],"default":"Summary"}""");
                     }
