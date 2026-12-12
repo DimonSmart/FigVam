@@ -35,9 +35,11 @@ export function planComponentPlacement(model:CanvasModel,parentId:string,x?:numb
   if(layout==='Horizontal'||layout==='Vertical'||layout==='Wrap'){
     if(x!==undefined&&y!==undefined){
       const horizontal=layout==='Horizontal';
+      const wrap=layout==='Wrap'||gridValue(model,parent!,'layoutWrap')===true;
       const index=items.findIndex(node=>{
         const b=model.boxes.get(node.id)?.bounds;if(!b)return false;
-        if(layout==='Wrap')return y<b.y||(y<=b.y+b.height&&x<b.x+b.width/2);
+        if(wrap&&horizontal)return y<b.y||(y<=b.y+b.height&&x<b.x+b.width/2);
+        if(wrap&&layout==='Vertical')return x<b.x||(x<=b.x+b.width&&y<b.y+b.height/2);
         return horizontal?x<b.x+b.width/2:y<b.y+b.height/2;
       });
       if(index>=0)position=index;
