@@ -59,7 +59,7 @@ export async function connection(url,bearer,documentId){
 
 // Every document mutation after the initial document/grant bootstrap uses MCP.
 // One authored template per collection; the fixture is the only source of record multiplicity.
-export async function authorCollectionsGallery(mcp){
+export async function authorCollectionsGallery(mcp,{editable=false}={}){
   let revision=(await mcp.call('get_document')).structuredContent.revision;
   let operations=[];
   function op(command,args){operations.push({id:'step'+operations.length,command,arguments:args});}
@@ -136,6 +136,10 @@ export async function authorCollectionsGallery(mcp){
   const state=(field,extra={})=>collectionState(gridOwner,field,extra);
   const act=(operation,extra={})=>collectionAction(gridOwner,operation,extra);
   const eventValue={type:'eventValue'};
+  const change=(name,expression)=>({path:(Array.isArray(name)?name:[name]).map(prop),expression});
+  const update=(owner,...changes)=>collectionAction(owner,'UpdateItem',{target:'CurrentItem',changes});
+  const insert=(owner,...changes)=>collectionAction(owner,'InsertItem',{changes});
+  const button=(parent,name,x,y,w=100)=>node(parent,'Button',name,{...geom(x,y,w,34),text:name});
   scenario(grid,search,[act('SetSearch',{expression:eventValue})],'Change');
   scenario(grid,activeOnly,[{type:'setVariable',variableId:activeFilter,expression:eventValue},act('SetPage',{expression:literal('Number',0)})],'Change');
   scenario(grid,previous,[act('PreviousPage')]);scenario(grid,next,[act('NextPage')]);
@@ -165,6 +169,18 @@ export async function authorCollectionsGallery(mcp){
   binding(overlayName,'text',variable(chosen));
   scenario(grid,edit,[{type:'setVariable',variableId:chosen,expression:item('name')},{type:'openOverlay',screenId:overlay}]);
   scenario(overlay,close,[{type:'closeOverlay'}]);controls.overlay={name:overlayName,input:overlayInput,close};
+  if(editable){
+    // The overlay binding initializes a fresh local draft from the captured record.
+    binding(overlayInput,'value',item('name'));
+    const save=button(overlay,'Save',16,112,160);
+    scenario(overlay,save,[collectionAction(gridOwner,'UpdateItem',{target:'CapturedItem',changes:[change('name',control(overlayInput))]}),{type:'closeOverlay'}]);
+    const add=button(grid,'Add user',24,610,140),remove=button(grid,'Remove selected',180,610,180),reset=button(grid,'Reset data',380,610,130);
+    scenario(grid,add,[insert(gridOwner,change('name',literal('String','New user')),change('email',literal('String','new@example.test')),change('role',literal('String','Viewer')),change('active',literal('Boolean',true)))]);
+    scenario(grid,remove,[collectionAction(gridOwner,'RemoveItem',{target:'SelectedItems'})]);
+    scenario(grid,reset,[collectionAction(gridOwner,'ResetDataset')]);
+    scenario(grid,active,[update(gridOwner,change('active',eventValue))],'Change');
+    Object.assign(controls.grid,{add,remove,reset});controls.overlay.save=save;
+  }
   await flush();
 
   // 2. Catalog: one reusable card layout with record-relative data.
@@ -215,7 +231,13 @@ export async function authorCollectionsGallery(mcp){
   scenario(catalog,cardButton,[{type:'setVariable',variableId:chosenProduct,expression:item('name')},{type:'openOverlay',screenId:productOverlay}]);
   scenario(productOverlay,productClose,[{type:'closeOverlay'}]);
   controls.catalog={cardName,cardImage,cardButton,favorite,search:catalogSearch,sort:catalogSort,next:catalogNext,previous:catalogPrev,chosenProduct,
-    assets:Object.fromEntries(products.map(p=>[p.id,p.image.assetId])),colors:Object.fromEntries(products.map(p=>[p.id,p.color]))};await flush();
+    assets:Object.fromEntries(products.map(p=>[p.id,p.image.assetId])),colors:Object.fromEntries(products.map(p=>[p.id,p.color]))};
+  if(editable){
+    const repr=button(catalog,'Price sort',24,550,140),mutate=button(catalog,'Update product',180,550,160);
+    scenario(catalog,repr,[collectionAction(catalogOwner,'SetSort',{sort:[{binding:field('price')} ]})]);
+    scenario(catalog,mutate,[collectionAction(catalogOwner,'UpdateItem',{target:'ExplicitKey',expression:literal('String','s:p1'),changes:[change('price',literal('String','€01')),change('category',literal('String','Office')),change(['image','assetId'],literal('String',products[1].image.assetId))]})]);
+    Object.assign(controls.catalog,{repr,mutate});
+  }await flush();
 
   // 3. File Explorer: two levels of bounded nested collection, each branch expandable.
   const explorer=screen('explorer','File Explorer');heading(explorer,'File Explorer');
@@ -227,10 +249,21 @@ export async function authorCollectionsGallery(mcp){
   const folder=row('explorer',tree,880,220,{...panel,layout:'Vertical',heightMode:'Content',gap:6,paddingTop:8,paddingLeft:12,paddingBottom:8});
   const toggle=node(folder,'Switch','Folder expanded',{width:820,height:36,text:'Folder',checked:true});
   const files=collection('files',folder,0,0,820,170,'Vertical',{heightMode:'Content',paddingLeft:24});
-  const file=text(files,'File row','File',760,32);templates.files=file;
-  repeater(files,explorerData,file,empty(files,760),[[file,'text','name']],null,true,'files');
+  const fileRoot=editable?frame(files,'Editable file row',0,0,760,40,{layout:'Horizontal',gap:8}):null;
+  const file=text(fileRoot??files,'File row','File',editable?400:760,32);templates.files=fileRoot??file;
+  let fileRename;
+  if(editable)fileRename=node(fileRoot,'TextInput','Rename file',{width:300,height:32,placeholder:'Rename'});
+  repeater(files,explorerData,fileRoot??file,empty(files,760),[[file,'text','name']],null,true,'files');
   repeater(tree,explorerData,folder,empty(tree,880),[[toggle,'text','name']]);
-  binding(files,'visible',control(toggle));controls.explorer={toggle,files,file};await flush();
+  binding(files,'visible',control(toggle));controls.explorer={toggle,files,file};
+  if(editable){
+    const addFile=button(folder,'Add file',0,0,120),removeFolder=button(folder,'Delete folder',0,0,120);
+    binding(fileRename,'value',item('name'));
+    scenario(explorer,fileRename,[update(files,change('name',eventValue))],'Submit');
+    scenario(explorer,addFile,[insert(files,change('name',literal('String','New.cs')))]);
+    scenario(explorer,removeFolder,[collectionAction(tree,'RemoveItem',{target:'CurrentItem'})]);
+    Object.assign(controls.explorer,{fileRename,addFile,removeFolder});
+  }await flush();
 
   // 4. Kanban: lanes and cards share a nested template, not static copies.
   const kanban=screen('kanban','Kanban Board');heading(kanban,'Kanban Board');
@@ -247,7 +280,13 @@ export async function authorCollectionsGallery(mcp){
   const task=text(taskCard,'Task title','Task',244,44,{x:10,y:10});templates.cards=taskCard;
   repeater(cards,kanbanData,taskCard,empty(cards,264),[[task,'text','title']],null,true,'cards');
   repeater(board,kanbanData,lane,empty(board,292),[[laneTitle,'text','title']]);
-  controls.kanban={laneTitle,cards,task};await flush();
+  controls.kanban={laneTitle,cards,task};
+  if(editable){
+    const move=button(taskCard,'Move to doing',10,40,150),addCard=button(lane,'Add task',0,0,130);
+    scenario(kanban,move,[collectionAction(cards,'MoveItem',{target:'CurrentItem',destinationRepeaterId:cards,destinationParentKey:literal('String','s:doing')})]);
+    scenario(kanban,addCard,[insert(cards,change('title',literal('String','New task')))]);
+    Object.assign(controls.kanban,{move,addCard});
+  }await flush();
 
   // 5. Settings Accordion: disclosure is ordinary typed behavior on each record.
   const settings=screen('settings','Settings Accordion');heading(settings,'Settings Accordion');
@@ -269,7 +308,7 @@ export async function authorCollectionsGallery(mcp){
 
   // 6. Advanced Form List: independent text, number, choice and protected fields per record.
   const forms=screen('forms','Advanced Form List');heading(forms,'Advanced Form List');
-  const formsData=dataset('Form records',[{id:'a',name:'Alpha'},{id:'b',name:'Beta'},{id:'c',name:'Gamma'}]);
+  const formsData=dataset('Form records',[{id:'a',name:'Alpha'},{id:'b',name:'Beta'},{id:'c',name:'Gamma'}].map(record=>editable?{...record,quantity:1,status:'draft'}:record));
   const formOwner=collection('forms',forms,24,76,900,520);
   const form=row('forms',formOwner,900,124,{...panel,layout:'Vertical',gap:6,paddingTop:10,paddingLeft:12});
   const formTitle=text(form,'Record name','Record',860,28,{fontWeight:'Bold'});
@@ -279,7 +318,13 @@ export async function authorCollectionsGallery(mcp){
   const select=node(formFields,'Select','Status',{width:190,height:38,options:'draft=Draft\nready=Ready',value:'draft'});
   const password=node(formFields,'TextInput','Private demo',{width:210,height:38,inputType:'Password',placeholder:'Private'});
   repeater(formOwner,formsData,form,empty(formOwner,900),[[formTitle,'text','name']],{pageSize:2,selection:'Multiple'});
-  controls.forms={formTitle,input,number,select,password};await flush();
+  controls.forms={formTitle,input,number,select,password};
+  if(editable){
+    binding(input,'value',item('name'));binding(number,'value',item('quantity','Number'));binding(select,'value',item('status'));
+    scenario(forms,input,[update(formOwner,change('name',eventValue))],'Submit');
+    scenario(forms,number,[update(formOwner,change('quantity',eventValue))],'Change');
+    scenario(forms,select,[update(formOwner,change('status',eventValue))],'Change');
+  }await flush();
 
   // 7. Scroll/Sticky Lab: one logical scroll container and a header pinned to the viewport.
   const lab=screen('scroll','Scroll & Sticky Lab');heading(lab,'Scroll & Sticky Lab');
@@ -336,7 +381,12 @@ export async function authorCollectionsGallery(mcp){
     scenario(groupedScreen,id,[collectionAction(grouped.owner,operation)]);
   binding(nextGroup,'enabled',collectionState(grouped.owner,'HasNextPage'));
   binding(previousGroup,'enabled',collectionState(grouped.owner,'HasPreviousPage'));
-  controls.grouped={...grouped,search:groupSearch,expandAll,collapseAll,next:nextGroup,previous:previousGroup};await flush();
+  controls.grouped={...grouped,search:groupSearch,expandAll,collapseAll,next:nextGroup,previous:previousGroup};
+  if(editable){
+    const changeStatus=button(groupedScreen,'Close issue A',24,550,160);
+    scenario(groupedScreen,changeStatus,[collectionAction(grouped.owner,'UpdateItem',{target:'ExplicitKey',expression:literal('String','s:a'),changes:[change('status',literal('String','Closed'))]})]);
+    controls.grouped.changeStatus=changeStatus;
+  }await flush();
 
   // 9. Two parent occurrences reuse the same child collection and typed group keys.
   const nestedScreen=screen('nested','Nested Collection Lab');heading(nestedScreen,'Nested Collection Lab');
@@ -353,9 +403,9 @@ export async function authorCollectionsGallery(mcp){
   return {revision,pageId,screens,owners,templates,controls,variables:{chosen}};
 }
 
-export async function createCollectionsGallery(url,bearer){
+export async function createCollectionsGallery(url,bearer,options){
   const documentId=randomUUID(),mcp=await connection(url,bearer,documentId);
-  return {documentId,...await authorCollectionsGallery(mcp),mcp};
+  return {documentId,...await authorCollectionsGallery(mcp,options),mcp};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const [url,bearer]=process.argv.slice(2);
