@@ -6,23 +6,24 @@ import type { Detail } from './catalog';
 type S=components['schemas'];
 export interface LibraryEditorContext { canEdit:boolean; canInsert:boolean; selected:CanvasNode|null; reason:string }
 export interface TemplateTarget { id:string; label:string; edit:NodeEdit }
-export function templateTargets(definition:Detail,selected:CanvasNode|null,contracts:readonly S['ControlTemplateContract'][]):TemplateTarget[]{
+export function templateTargets(definition:Detail,selected:CanvasNode|null,contracts:readonly S['ControlTemplateContract'][],templateKind=definition.controlTemplate?.controlKind??null):TemplateTarget[]{
   const metadata=definition.controlTemplate;
-  if(!selected||!metadata||metadata.controlKind!==selected.kind)return [];
+  if(!selected||templateKind!==selected.kind)return [];
   const contract=contracts.find(c=>c.controlKind===selected.kind);
   if(!contract)return [];
   const use=createTemplateUse(definition,contract);
-  const roles=Object.values(metadata.roles);
+  const roles=Object.values(metadata?.roles??{});
   const full=contract.parts.every(part=>{
     const count=roles.filter(r=>r===part.name).length;
     return count>=Number(part.minimumCount)&&count<=Number(part.maximumCount);
   });
   const result:TemplateTarget[]=[];
   if(selected.kind==='TabControl'){
-    if(full&&selected.tabControl)result.push({id:'header',label:'Заголовки вкладок',edit:{action:'set-tab-control',nodeId:selected.id,
+    if((full||!metadata)&&selected.tabControl)result.push({id:'header',label:'Заголовки вкладок',edit:{action:'set-tab-control',nodeId:selected.id,
       tabControl:{...selected.tabControl,headerTemplate:use.assignment}}});
     return result;
   }
+  if(!metadata)return [];
   const old=selected.controlTemplate;
   if(full&&(!old||Object.keys(old.partTemplates).every(role=>roles.includes(role))))
     result.push({id:'full',label:'Полный шаблон',edit:{action:'set-control-template',nodeId:selected.id,

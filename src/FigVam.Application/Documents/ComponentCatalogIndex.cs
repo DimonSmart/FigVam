@@ -13,6 +13,7 @@ namespace FigVam.Application.Documents;
 internal sealed class ComponentCatalogIndex
 {
     private readonly DocumentStructure document;
+    private readonly HashSet<Guid> tabHeaders;
     private readonly DocumentReadModel model;
     private readonly Dictionary<Guid, ComponentInstance> instances;
     private readonly Dictionary<Guid, List<string>> resourceHashesByOwner = [];
@@ -28,6 +29,7 @@ internal sealed class ComponentCatalogIndex
     {
         this.document = document;
         this.model = model;
+        tabHeaders = document.Nodes.SelectMany(n => TabControlDocument.TemplateDependencies(n.TabControl)).ToHashSet();
         instances = document.ComponentInstances.ToDictionary(i => i.NodeId);
         assetHashes = document.Assets.ToDictionary(a => a.Id, a => Hash(a));
         commonHash = Hash(new { document.Profile, document.Fonts,
@@ -48,6 +50,8 @@ internal sealed class ComponentCatalogIndex
     }
 
     private static string Hash<T>(T value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
+    public string? TemplateKind(ComponentDefinition definition) => definition.ControlTemplate?.ControlKind ?? (tabHeaders.Contains(definition.Id) ? "TabControl" : null);
+
     public string VisualKey(ComponentDefinition definition)
     {
         lock (gate) return Fingerprint(definition, []);
@@ -57,7 +61,7 @@ internal sealed class ComponentCatalogIndex
     {
         if (fingerprints.TryGetValue(definition.Id, out var known)) return known;
         if (!path.Add(definition.Id)) return "cycle";
-        var parts = new List<string> { commonHash, Hash(definition) };
+        var parts = new List<string> { commonHash, Hash(definition), TemplateKind(definition) ?? "ordinary" };
         var visited = new HashSet<Guid>();
         var pending = new Stack<Guid>();
         pending.Push(definition.RootNodeId);

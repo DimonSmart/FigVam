@@ -41,7 +41,7 @@ function ComponentRow(p:RowProps&{item:Summary}){
   const {item,state}=p;
   const [menu,setMenu]=useState(false),[dragging,setDragging]=useState(false);
   return <li className="component-row" data-selected={item.id===state.selection} data-dragging={dragging}
-      draggable={!item.templateKind&&p.editor.canEdit&&p.editor.canInsert}
+      draggable={p.editor.canEdit&&p.editor.canInsert}
       onDragStart={e=>{
         if(!p.startDrag(item.id)){e.preventDefault();return;}
         e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData(COMPONENT_DRAG_TYPE,item.id);
@@ -59,8 +59,8 @@ function ComponentRow(p:RowProps&{item:Summary}){
     </Button>
     <Button className="component-menu-toggle" aria-label={'Действия: '+item.name} aria-expanded={menu} onClick={()=>setMenu(value=>!value)}><MoreHorizontal size={14}/></Button>
     {menu&&<div className="component-context-menu" aria-label={'Действия '+item.name}>
-      {!item.templateKind&&<Button disabled={!p.editor.canInsert} onClick={()=>{setMenu(false);p.insert(item.id);}}>Вставить экземпляр</Button>}
-      {item.templateKind&&<Button onClick={()=>{setMenu(false);p.select(item.id);}}>Выбрать назначение шаблона</Button>}
+      <Button disabled={!p.editor.canInsert} onClick={()=>{setMenu(false);p.insert(item.id);}}>Вставить экземпляр</Button>
+      {item.templateKind&&<Button onClick={()=>{setMenu(false);p.select(item.id);}}>Применить шаблон…</Button>}
       <Button onClick={()=>{setMenu(false);p.openSource(item.id);}}>Редактировать исходный компонент</Button>
       <Button onClick={()=>{setMenu(false);p.findUsages(item.id);}}>Найти использования</Button>
     </div>}
@@ -128,7 +128,7 @@ function View(p: ViewProps) {
     {state.selection && <ComponentDetail component={state.component} title={state.detailTitle} error={state.detailError}
       usages={state.usages} usageStatus={state.usageStatus} usageError={state.usageError} usageVisible={state.usageVisible}
       usageOffset={state.usageOffset} usageTotal={state.usageTotal} pageSize={p.pageSize} resourceName={p.resourceName}
-      loader={p.loader} visualContext={p.visualContext} editor={p.editor} visualKey={state.items.find(i=>i.id===state.selection)?.visualKey??''} insert={()=>{if(state.selection)p.insert(state.selection);}} apply={p.apply} openSource={id=>p.openSource(id)} retry={p.loadDetail} showUsages={p.showUsages} moveUsage={p.moveUsage}/>}
+      loader={p.loader} visualContext={p.visualContext} editor={p.editor} templateKind={state.items.find(i=>i.id===state.selection)?.templateKind??null} visualKey={state.items.find(i=>i.id===state.selection)?.visualKey??''} insert={()=>{if(state.selection)p.insert(state.selection);}} apply={p.apply} openSource={id=>p.openSource(id)} retry={p.loadDetail} showUsages={p.showUsages} moveUsage={p.moveUsage}/>}
   </div>;
 }
 export function createComponentsModel(){return createViewModel(View);}
@@ -180,7 +180,7 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
     void load();
   }
   function insert(id:string){if(!insertInstance(id))render({error:'Не удалось вставить компонент. Выберите доступный контейнер.'});}
-  function startDrag(id:string){const ctx=getContext();if(!ctx.documentId||ctx.revision===null||!getEditor().canInsert||!state.items.some(i=>i.id===id&&!i.templateKind))return false;dragged={id,documentId:ctx.documentId,revision:ctx.revision};return true;}
+  function startDrag(id:string){const ctx=getContext();if(!ctx.documentId||ctx.revision===null||!getEditor().canInsert||!state.items.some(i=>i.id===id))return false;dragged={id,documentId:ctx.documentId,revision:ctx.revision};return true;}
   function getDrag(){const ctx=getContext();return dragged&&dragged.documentId===ctx.documentId&&dragged.revision===ctx.revision?dragged.id:null;}
   function findUsages(id:string){if(state.selection===id){render({usageVisible:true});void readUsages();}else select(id,true);}
   function select(id:string,show=false){

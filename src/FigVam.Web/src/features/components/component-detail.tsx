@@ -10,7 +10,7 @@ import { displayValue, enumLabel, parameterTypes, variantKinds, type Detail, typ
 
 export interface DetailProps {
   component: Detail | null; title: string; error: string;
-  loader:ComponentVisualLoader; visualContext:VisualContext|null; editor:LibraryEditorContext; visualKey:string; insert():void; apply(target:TemplateTarget):void;
+  loader:ComponentVisualLoader; visualContext:VisualContext|null; editor:LibraryEditorContext; templateKind:string|null; visualKey:string; insert():void; apply(target:TemplateTarget):void;
   usages: Usage[]; usageStatus: string; usageError: string; usageVisible: boolean;
   usageOffset: number; usageTotal: number; pageSize: number;
   resourceName: ResourceName; openSource(id: string): void; retry(): void;
@@ -23,20 +23,20 @@ function SelectedDetail(p: DetailProps) {
   const c = p.component;
   const [target,setTarget]=useState('');
   const [variant,setVariant]=useState<string|null>(null),[actual,setActual]=useState(false),[visual,setVisual]=useState<ComponentVisualData|null>(null);
-  const targets=c&&visual?templateTargets(c,p.editor.selected,visual.contracts):[];
+  const targets=c&&visual?templateTargets(c,p.editor.selected,visual.contracts,p.templateKind):[];
   const chosen=targets.find(t=>t.id===target)??targets[0];
   return <section id="component-detail" className="component-detail" aria-label="Сведения о компоненте">
     <h3 id="component-title">{p.title}</h3>
     <InlineError id="component-detail-error">{p.error}</InlineError>
     {p.error && <Button onClick={p.retry}>Повторить загрузку компонента</Button>}
     {c && <>
-      <p className="component-type">{c.controlTemplate ? 'Шаблон · ' + c.controlTemplate.controlKind : 'Компонент'}</p>
+      <p className="component-type">{p.templateKind ? 'Шаблон · ' + p.templateKind : 'Компонент'}</p>
       <p id="component-description">{c.description || 'Описание отсутствует.'}</p>
       <div className="component-preview-toolbar"><label>Вариант <select value={variant??''} onChange={e=>setVariant(e.target.value||null)}><option value="">По умолчанию</option>{c.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label><Button aria-pressed={!actual} onClick={()=>setActual(false)}>Fit</Button><Button aria-pressed={actual} onClick={()=>setActual(true)}>100%</Button></div>
       <ComponentVisual loader={p.loader} context={p.visualContext} id={c.id} visualKey={p.visualKey} variant={variant} actual={actual} large onData={setVisual}/>
       <div className="component-detail-actions">
-      {!c.controlTemplate&&<Button disabled={!p.editor.canInsert} onClick={p.insert}>Вставить экземпляр</Button>}
-      {c.controlTemplate&&<>{targets.length>1&&<label>Назначение <select value={chosen?.id??''} onChange={e=>setTarget(e.target.value)}>{targets.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></label>}<Button disabled={!p.editor.canEdit||!chosen} onClick={()=>{if(chosen)p.apply(chosen);}}>Применить шаблон</Button>{!chosen&&<small>Выберите совместимый контрол и назначение шаблона.</small>}</>}
+      <Button disabled={!p.editor.canInsert} onClick={p.insert}>Вставить экземпляр</Button>
+      {p.templateKind&&<>{targets.length>1&&<label>Назначение <select value={chosen?.id??''} onChange={e=>setTarget(e.target.value)}>{targets.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></label>}<Button disabled={!p.editor.canEdit||!chosen} onClick={()=>{if(chosen)p.apply(chosen);}}>Применить шаблон</Button>{!chosen&&<small>Выберите совместимый контрол и назначение шаблона.</small>}</>}
       {!p.editor.canEdit&&<small>{p.editor.reason}</small>}
       <Button onClick={() => p.openSource(c.rootNodeId)}>Редактировать исходный компонент</Button></div>
       <details open><summary>Параметры ({c.parameters.length})</summary>
@@ -49,7 +49,7 @@ function SelectedDetail(p: DetailProps) {
             <dt>{parameter.name} <small>{enumLabel(parameter.type, parameterTypes)}</small></dt>
             <dd>{name}{token&&<> · {token.type==='color'&&<span className="component-color-sample" style={{background:tokenColorHex(token)}}/>}{tokenValueText(token)}</>}
               {parameter.enumValues?.length ? <small>Допустимо: {parameter.enumValues.join(', ')}</small> : null}
-              <small>{effective?.source==='variant'?(effective.variantId===variant?'Задано вариантом':'Унаследовано от '+(c.variants.find(v=>v.id===effective.variantId)?.name??'базового варианта')):'По умолчанию'}</small>
+              <small>{effective?.source==='context'?'Демонстрационный контекст':effective?.source==='variant'?(effective.variantId===variant?'Задано вариантом':'Унаследовано от '+(c.variants.find(v=>v.id===effective.variantId)?.name??'базового варианта')):'По умолчанию'}</small>
             </dd>
           </div>;})}
         </dl>{!c.parameters.length && <p>Параметров нет.</p>}

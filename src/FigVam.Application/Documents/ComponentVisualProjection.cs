@@ -10,7 +10,7 @@ namespace FigVam.Application.Documents;
 internal static class ComponentVisualProjection
 {
     internal static ComponentQueryResult<ComponentVisualResponse> Calculate(DocumentStructure document,
-        ComponentDefinition definition, long revision, Guid? variantId, TokenTheme theme,
+        ComponentDefinition definition, string? templateKind, long revision, Guid? variantId, TokenTheme theme,
         INodeProfile installedProfile, CancellationToken ct)
     {
         if (PortableUiProfileResolver.Resolve(document.Profile, installedProfile, out var resolved) is { } invalid)
@@ -32,8 +32,20 @@ internal static class ComponentVisualProjection
         foreach (var axis in new[] { "x", "y" })
             if (profile.GetProperty(root.Kind, axis) is not null)
                 anchor = anchor with { Properties = anchor.Properties.SetItem(axis, new NodeNumberValue(0)) };
+        var contextOverrides = new Dictionary<Guid, ComponentValue>();
+        var contextBindings = new Dictionary<Guid, string>();
+        if (templateKind is not null && ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == templateKind) is { } visualContract)
+            contextBindings = definition.Parameters.Where(p => visualContract.Context.TryGetValue(p.Name, out var type) && type == p.Type)
+                .ToDictionary(p => p.Id, p => p.Name);
+        if (templateKind == "TabControl")
+        {
+            // Use the existing tab header context, not a stored tab or guessed label.
+            var tab = new TabItem(Guid.NewGuid(), "Overview");
+            var context = TabControlSelection.HeaderContext(tab, 0, tab.ContentNodeId);
+            foreach (var (id, field) in contextBindings) contextOverrides[id] = context[field];
+        }
         var instance = new ComponentInstance(anchorId, definition.Id, variantId,
-            new Dictionary<Guid, ComponentValue>(), new Dictionary<Guid, IReadOnlyList<Guid>>());
+            contextOverrides, new Dictionary<Guid, IReadOnlyList<Guid>>());
         var temporary = document with
         {
             Screens = [new ScreenStructure(screenId, [anchorId], viewport)],
@@ -53,8 +65,7 @@ internal static class ComponentVisualProjection
             }))
         {
             var assignment = new ControlTemplateAssignment(definition.Id,
-                definition.Parameters.Where(p => contract.Context.TryGetValue(p.Name, out var type) && type == p.Type)
-                    .ToDictionary(p => p.Id, p => p.Name),
+                contextBindings,
                 variantId is Guid variant ? [new(ControlVisualState.Default, variant)] : []);
             var properties = anchor.Properties;
             foreach (var key in new[] { "width", "height", "widthMode", "heightMode" })
@@ -62,6 +73,9 @@ internal static class ComponentVisualProjection
                     properties = properties.SetItem(key, value);
             var control = anchor with { Kind = metadata.ControlKind, Properties = properties,
                 ControlTemplate = new(new(assignment, new Dictionary<Guid, ComponentValue>()), new Dictionary<string, ControlTemplateUse>()) };
+            var context = ControlTemplateDocument.Context(control, profile);
+            foreach (var (id, field) in contextBindings)
+                if (context.TryGetValue(field, out var value)) contextOverrides[id] = value;
             temporary = temporary with { Nodes = [.. document.Nodes, control], ComponentInstances = document.ComponentInstances };
         }
 
@@ -79,7 +93,8 @@ internal static class ComponentVisualProjection
             var slotNames = definition.Slots.ToDictionary(s => s.Id,
                 s => document.Nodes.FirstOrDefault(n => n.Id == s.ContainerNodeId)?.Name ?? "");
             var parameters = ComponentOperations.ResolveParameterSources(definition, variantId,
-                new Dictionary<Guid, ComponentValue>());
+                contextOverrides).ToDictionary(p => p.Key, p => contextOverrides.ContainsKey(p.Key)
+                    ? p.Value with { Source = "context" } : p.Value);
             ct.ThrowIfCancellationRequested();
             return new("OK", new(response, parameters, slotNames));
         }
