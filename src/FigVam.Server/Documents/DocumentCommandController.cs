@@ -198,6 +198,12 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
             foreach (var op in request.Operations)
             {
                 if (op is null) return new BatchExecution("INVALID_REQUEST", batch);
+                if (op.Action == "edit-component-contract" && op.ComponentEdit is { } edit && edit.DefinitionId == op.NodeId)
+                {
+                    var structural = await scope.Handler.ExecuteAsync(new EditComponentContractCommand(documentId, Guid.NewGuid(), edit), actor, ct);
+                    if (!structural.Accepted) return new BatchExecution(structural.Code, batch with { Message = structural.Explanation, Property = structural.Property });
+                    continue;
+                }
                 if (op.Action == "create-default-control-template" && op.NodeIds is { Length: 1 })
                 {
                     var structural = await scope.Handler.ExecuteAsync(new CopyDefaultControlTemplateCommand(documentId, Guid.NewGuid(), op.NodeId, op.NodeIds[0]), actor, ct);
@@ -281,7 +287,7 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
             "INVALID_GUIDE" or "INVALID_SCREEN_STRUCTURE" or "INVALID_DOCUMENT_NAME" or "INVALID_SCREEN_NAME" or "INVALID_SCREEN_DIMENSIONS" or "INVALID_PAGE" or "CONNECTOR_NOT_ALLOWED" or "INVALID_SCENARIO" or "INVALID_SCREEN_VARIANT" or "INVALID_VARIANT_NODE" or "INVALID_TOKEN_IMPORT" or "INVALID_REPEATER" or "DATA_REPEATER_LIMIT" or "INVALID_DATA_BINDING" or "DATA_MISSING_VALUE" or "DATA_INCOMPATIBLE_TYPE" or "DATA_INVALID_FIXTURE" or "DATA_INVALID_PATH" or "INVALID_CSV_FIXTURE" or "INVALID_DATASET" or "INVALID_DATASET_FIXTURE" or "DATASET_LIMIT_EXCEEDED" or "INVALID_COMPONENT_REPLACEMENT" or "INVALID_REVISION" or "INVALID_COMPONENT" or "INVALID_TOKEN" or "INVALID_STYLE" or "INVALID_NODE_METADATA" or "INVALID_ID" or "INVALID_VERSION_NAME" or "INVALID_POSITION" or "INVALID_PROPERTY_TYPE" or "INVALID_PROPERTY_VALUE" or "UNSUPPORTED_PROPERTY" or "UNSUPPORTED_NODE_KIND" => 400,
             _ => 409
         };
-        return StatusCode(status, ApiErrors.Create(status, result.Code) with { Diagnostics = result.Diagnostics, NodeId = result.NodeId, Property = result.Property, Detail = result.Explanation ?? ApiErrors.Create(status, result.Code).Detail });
+        return StatusCode(status, ApiErrors.Create(status, result.Code) with { Diagnostics = result.Diagnostics, NodeId = result.NodeId, Property = result.Property, Detail = result.Explanation ?? result.Batch?.Message ?? ApiErrors.Create(status, result.Code).Detail });
     }
 }
 

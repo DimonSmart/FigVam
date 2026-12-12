@@ -15010,6 +15010,21 @@ export interface components {
             /** Format: int32 */
             total: number | string;
         };
+        ComponentContractEdit: {
+            action: string;
+            /** Format: uuid */
+            baseVariantId?: null | string;
+            /** Format: uuid */
+            definitionId: string;
+            description?: null | string;
+            enumValues?: null | string[];
+            name?: null | string;
+            /** Format: uuid */
+            nodeId?: null | string;
+            property?: null | string;
+            /** Format: uuid */
+            targetId?: null | string;
+        };
         ComponentDefinition: {
             bindings?: components["schemas"]["ComponentParameterBinding"][];
             controlTemplate?: null | components["schemas"]["ControlTemplateMetadata"];
@@ -16419,6 +16434,7 @@ export interface components {
         };
         NodeEditOperation: {
             action: string;
+            componentEdit?: null | components["schemas"]["ComponentContractEdit"];
             controlTemplate?: null | components["schemas"]["ControlTemplateConfiguration"];
             controlTemplateRoles?: null | components["schemas"]["ControlTemplateMetadata"];
             /** Format: uuid */

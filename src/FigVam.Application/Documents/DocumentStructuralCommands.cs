@@ -3,6 +3,7 @@ using FigVam.Domain.Components;
 
 namespace FigVam.Application.Documents;
 
+public sealed record EditComponentContractCommand(Guid DocumentId, Guid CommandId, ComponentContractEdit Edit);
 public sealed record GroupEditCommand(Guid DocumentId, Guid CommandId, string Action, Guid GroupId, IReadOnlyList<Guid>? NodeIds = null, string? Name = null);
 public sealed record EditTabControlCommand(Guid DocumentId, Guid CommandId, Guid NodeId, TabControlDefinition Definition);
 public sealed record CopyDefaultControlTemplateCommand(Guid DocumentId, Guid CommandId, Guid NodeId, Guid ComponentId);
@@ -92,6 +93,13 @@ internal sealed partial class DocumentCommandOperations
                 ComponentDefinitions = document.ComponentDefinitions.Select(d => d.Id == command.DefinitionId
                     ? d with { ControlTemplate = command.Metadata } : d).ToArray()
             }, selected);
+        }, ct);
+
+    public Task<CommandResult> HandleAsync(EditComponentContractCommand command, DocumentActor actor, CancellationToken ct)
+        => Structural(command.DocumentId, command.CommandId, actor, (document, selected) =>
+        {
+            var result = ComponentContractEditing.Apply(document, selected, command.Edit);
+            return result.Error is { } error ? new(error.Code, Diagnostic: error) : new("ACCEPTED", result.Document);
         }, ct);
 
     private static StructuralEditResult ValidateTemplate(DocumentStructure document, INodeProfile selected)

@@ -301,6 +301,11 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var step = await context.Scope.Handler.ExecuteAsync(new EditControlTemplateCommand(context.DocumentId, Guid.NewGuid(), args.NodeId, args.ControlTemplate), context.Actor, ct);
             return Outcome(step, "Invalid control template configuration.", new Dictionary<string, Guid> { ["nodeId"] = args.NodeId });
         });
+        Register<EditComponentContractCommand, ComponentContractEdit>("edit_component_contract", "Component", "Edit component metadata, parameter bindings, slots and variants without changing IDs. Use get_component to discover the current contract. Deletion rejects dependent entities. Actions: metadata, rename-parameter, set-enum-values, set-binding, remove-binding, delete-parameter, edit-variant, reset-variant, delete-variant, edit-slot, delete-slot.", false, StandaloneRevision.None, ["componentId"], ["get_component"], static async (context, args, ct) =>
+        {
+            var step = await context.Scope.Handler.ExecuteAsync(new EditComponentContractCommand(context.DocumentId, Guid.NewGuid(), args), context.Actor, ct);
+            return Outcome(step, "Invalid component contract edit.", new Dictionary<string, Guid> { ["componentId"] = args.DefinitionId });
+        });
         Register<EditControlTemplateRolesCommand, SetControlTemplateRolesArguments>("set_control_template_roles", "ControlTemplate", "Set Control Template Roles. Uses the existing application command.", false, StandaloneRevision.None, ["componentId"], ["get_node_schema"], static async (context, args, ct) =>
         {
             var step = await context.Scope.Handler.ExecuteAsync(new EditControlTemplateRolesCommand(context.DocumentId, Guid.NewGuid(), args.ComponentId, args.ControlTemplateRoles), context.Actor, ct);
