@@ -15425,11 +15425,15 @@ export interface components {
             datasetId?: null | string;
             /** Format: uuid */
             definitionId: string;
+            ignoreSourceOverrides?: boolean;
             overrides?: null | {
                 [key: string]: components["schemas"]["ComponentValue"];
             };
+            /** Format: uuid */
+            sourceInstanceId?: null | string;
             templateRole?: null | string;
             theme: components["schemas"]["TokenTheme"];
+            useSourceVariant?: null | boolean;
             /** Format: uuid */
             variantId: null | string;
             viewport: components["schemas"]["PreviewViewport"];

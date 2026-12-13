@@ -183,11 +183,7 @@ const styles: ReturnType<typeof createStyles> = createStyles({
 const components: ReturnType<typeof createComponents> = createComponents({
   model: views.components, request, pageSize,
   openSource: rootId => { void openTemplateSource(rootId); },
-  openPlayground:(id,variant,templateKind)=>{
-    if(visualNodeEditor.editPending)return;
-    const open=()=>{void visualScreens.openComponentPlayground(id,variant,templateKind);};
-    if(scenarios.requestLeave(open))open();
-  },
+  openPlayground:openComponentPlayground,
   navigateUsage: usage => { void navigateToComponentUsage(usage); },
   canReturnFromUsage:()=>usageReturn!==null,
   returnFromUsage:()=>{void returnFromComponentUsage();},
@@ -566,7 +562,13 @@ const visualScreens: ReturnType<typeof createVisualScreens> = createVisualScreen
     authoringRoot, authoringVariant, sourceNodes: layers.sourceNodes ?? (!pendingScreen?.signal.aborted ? pendingScreen ?? undefined : undefined),
     selection: layers.selection, selectedIds:layers.selectedIds,tokens: tokens.items, styles: styles.items, variantId: screenVariants.selectedVariantId })
 });
+function openComponentPlayground(id:string,variant:string|null,templateKind:string|null,sourceInstanceId?:string){
+  if(visualNodeEditor.editPending)return;
+  const open=()=>{void visualScreens.openComponentPlayground(id,variant,templateKind,sourceInstanceId);};
+  if(scenarios.requestLeave(open))open();
+}
 const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisualNodeEditor({
+  openPlayground:openComponentPlayground,
   models: views.propertyFields,
   request, readModel: visualScreens.readDesignModel,getCanvasModel:()=>visualScreens.designModel, closeInaccessibleDocument,
   previewProperties: visualScreens.setPropertyPreview,

@@ -19,11 +19,12 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
     PreviewSessionStore sessions, IDocumentStateReader reader, INodeProfile profile, HeadlessPreviewCapture capture)
 {
     [McpServerTool(Name = "start_component_playground", ReadOnly = true),
-     Description("Start a revision-pinned ephemeral Playground for an ordinary component definition. Discover component parameters and variants with the existing component tools. Pass typed parameterOverrides keyed by parameter ID, optional variantId and datasetId, theme, and logical container dimensions. Returns a compact session summary with temporary screenId and anchorId. Continue with simulate_preview using screenId, sessionId and sessionVersion; use manage_preview_session to inspect, restart, change theme or close. For specialized templates specify templateRole Full, a functional/visual part name, Header or IndividualHeader if the assignment is ambiguous. Incomplete or incompatible templates return an explicit error. Components with authored scenarios are currently rejected. No document changes.")]
+     Description("Start a revision-pinned ephemeral Playground for a component definition or saved instance. Pass sourceInstanceId for the saved instance, whose slots, local properties and overrides are copied into an isolated context. Without variantId the source variant is used unless useSourceVariant=false; ignoreSourceOverrides excludes saved overrides while retaining the source content. Discover component parameters and variants with the existing component tools. Pass typed parameterOverrides keyed by parameter ID, optional variantId and datasetId, theme, and logical container dimensions. Returns a compact session summary with temporary screenId and anchorId. Continue with simulate_preview using screenId, sessionId and sessionVersion; use manage_preview_session to inspect, restart, change theme or close. For specialized templates specify templateRole Full, a functional/visual part name, Header or IndividualHeader if the assignment is ambiguous. Incomplete or incompatible templates return an explicit error. Components with authored scenarios are currently rejected. No document changes.")]
     public async Task<CallToolResult> StartComponentPlayground(Guid componentId, long? revision = null,
         Guid? variantId = null, string theme = "Light", double width = 640, double height = 480,
         IReadOnlyDictionary<Guid, ComponentValue>? parameterOverrides = null, Guid? datasetId = null,
-        string? templateRole = null, CancellationToken ct = default)
+        string? templateRole = null, CancellationToken ct = default, Guid? sourceInstanceId = null,
+        bool ignoreSourceOverrides = false, bool? useSourceVariant = null)
     {
         if (theme is not ("Light" or "Dark")) return McpReadTools.Result("INVALID_THEME", null);
         var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
@@ -32,7 +33,8 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         if (grant.CaptureRevoked.IsCancellationRequested)
             return McpReadTools.Result("ACCESS_DENIED", null);
         var opened = await sessions.StartComponentAsync(grant.DocumentId, revision,
-            new(componentId, variantId, Enum.Parse<TokenTheme>(theme), new(width, height), parameterOverrides, datasetId, templateRole),
+            new(componentId, variantId, Enum.Parse<TokenTheme>(theme), new(width, height), parameterOverrides, datasetId, templateRole,
+                sourceInstanceId, ignoreSourceOverrides, useSourceVariant),
             owner, linked.Token);
         if (opened.State is not { } snapshot) return McpReadTools.Result(opened.Code, null);
         if (grant.CaptureRevoked.IsCancellationRequested ||

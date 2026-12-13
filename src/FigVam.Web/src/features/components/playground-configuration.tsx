@@ -22,7 +22,7 @@ export function PlaygroundConfigurationPanel({state,configure,restore,retry}:{st
   };
   return <aside className="playground-configuration" aria-label="Конфигурация Playground">
     <strong>Конфигурация A</strong>
-    <p>{state.templateKind?'Шаблон · '+state.templateKind:'Определение компонента'} · rev {state.revision}</p>
+    <p>{state.sourceInstance?'Экземпляр компонента':state.templateKind?'Шаблон · '+state.templateKind:'Определение компонента'} · rev {state.revision}</p>
     <small>Параметры и варианты перезапускают взаимодействия; тема и размеры сохраняют runtime.</small>
     {state.sourceChanged&&<p role="status">Источник изменился. Эксперимент остаётся на ревизии {state.revision}. Для обновления закройте и снова откройте Playground.</p>}
     {state.busy&&<p role="status">Обновление Playground…</p>}
@@ -42,13 +42,15 @@ export function PlaygroundConfigurationPanel({state,configure,restore,retry}:{st
     <fieldset><legend>Параметры ({d.parameters.length})</legend>
       {!state.resources&&<p>Загрузка ресурсов…</p>}
       {state.resources&&d.parameters.map(p=>{
-        const effective=state.effective?.[p.id],temporary=c.overrides?.[p.id],value=temporary??effective?.value??p.defaultValue;
-        return <ValueEditor key={p.id} parameter={p} value={value} source={temporary?'Playground':effective?.source??'Base'}
+        const effective=state.effective?.[p.id],temporary=c.overrides?.[p.id],saved=!c.ignoreSourceOverrides?state.sourceInstance?.parameterOverrides[p.id]:undefined;
+        const value=temporary??saved??(effective?.source==='override'?p.defaultValue:effective?.value??p.defaultValue);
+        return <ValueEditor key={p.id} parameter={p} value={value} source={temporary?'Playground':saved?'Исходный override':effective?.source==='variant'?'Вариант':'Base'}
           resources={state.resources!} bindings={d.bindings?.filter(b=>b.parameterId===p.id).map(b=>b.property)??[]}
           autoApply save={v=>override(p.id,v)} clear={temporary?()=>override(p.id,null):undefined}/>;
       })}
       <Button disabled={!Object.keys(c.overrides??{}).length} onClick={()=>configure({overrides:{}})}>Сбросить временные переопределения</Button>
-      <Button onClick={()=>configure({variantId:null,overrides:{}})}>Base определения</Button>
+      <Button onClick={()=>configure({variantId:null,overrides:{},...(state.sourceInstance?{ignoreSourceOverrides:true}:{})})}>Base определения</Button>
+      {state.sourceInstance&&<label>Учитывать исходные overrides<input type="checkbox" checked={!c.ignoreSourceOverrides} onChange={e=>configure({ignoreSourceOverrides:!e.target.checked})}/></label>}
     </fieldset>
     <Button disabled={state.busy} onClick={restore}>Восстановить начальную конфигурацию</Button>
   </aside>;

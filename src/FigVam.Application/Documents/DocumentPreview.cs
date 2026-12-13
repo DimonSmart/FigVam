@@ -24,7 +24,8 @@ public sealed record PreviewTrigger(Guid NodeId, PreviewEvent Event, Guid? TabId
 // Application-level start configuration for an ordinary component definition.
 public sealed record ComponentPlaygroundStart(Guid DefinitionId, Guid? VariantId, TokenTheme Theme,
     PreviewViewport Viewport, IReadOnlyDictionary<Guid, ComponentValue>? Overrides = null, Guid? DatasetId = null,
-    string? TemplateRole = null)
+    string? TemplateRole = null, Guid? SourceInstanceId = null,
+    bool IgnoreSourceOverrides = false, bool? UseSourceVariant = null)
 {
     internal ComponentPlaygroundStart Snapshot() => this with
     {
@@ -35,6 +36,8 @@ public sealed record ComponentPlaygroundStart(Guid DefinitionId, Guid? VariantId
     internal bool SameAs(ComponentPlaygroundStart? other) => other is not null &&
         DefinitionId == other.DefinitionId && VariantId == other.VariantId && Theme == other.Theme &&
         Viewport == other.Viewport && DatasetId == other.DatasetId && TemplateRole == other.TemplateRole &&
+        SourceInstanceId == other.SourceInstanceId && IgnoreSourceOverrides == other.IgnoreSourceOverrides &&
+        UseSourceVariant == other.UseSourceVariant &&
         (Overrides?.Count ?? 0) == (other.Overrides?.Count ?? 0) &&
         (Overrides ?? new Dictionary<Guid, ComponentValue>()).All(p =>
             other.Overrides is not null && other.Overrides.TryGetValue(p.Key, out var value) && p.Value == value);
@@ -121,6 +124,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             return new("INVALID_ID");
         if (revision < 0) return new("INVALID_REVISION");
         if (previous is not null && (previous.PlaygroundConfiguration?.DefinitionId != configuration.DefinitionId ||
+            previous.PlaygroundConfiguration.SourceInstanceId != configuration.SourceInstanceId ||
             previous.PlaygroundAnchorId is null))
             return new("INVALID_PLAYGROUND_CONFIGURATION");
         configuration = configuration.Snapshot();
@@ -132,6 +136,18 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         var source = state.Document;
         var definition = source.ComponentDefinitions.FirstOrDefault(d => d.Id == configuration.DefinitionId);
         if (definition is null) return new("COMPONENT_NOT_FOUND");
+        ComponentInstance? existingInstance = null;
+        if (configuration.SourceInstanceId is Guid sourceInstanceId)
+        {
+            existingInstance = source.ComponentInstances.FirstOrDefault(i => i.NodeId == sourceInstanceId);
+            if (existingInstance is null || existingInstance.DefinitionId != definition.Id || configuration.TemplateRole is not null)
+                return new("INVALID_PLAYGROUND_SOURCE");
+            if (configuration.UseSourceVariant == true ||
+                previous is null && configuration.UseSourceVariant is null && configuration.VariantId is null)
+                configuration = configuration with { VariantId = existingInstance.VariantId, UseSourceVariant = false };
+        }
+        else if (configuration.IgnoreSourceOverrides || configuration.UseSourceVariant == true)
+            return new("INVALID_PLAYGROUND_SOURCE");
         if (configuration.VariantId is Guid variant && !definition.Variants.Any(v => v.Id == variant) ||
             configuration.DatasetId is Guid dataset && !source.Datasets.Any(d => d.Id == dataset))
             return new("INVALID_PREVIEW_REQUEST");
@@ -157,7 +173,14 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         DocumentStructure validationDocument;
         var templateKind = definition.ControlTemplate?.ControlKind ??
             (source.Nodes.Any(n => TabControlDocument.TemplateDependencies(n.TabControl).Contains(definition.Id)) ? "TabControl" : null);
-        if (templateKind is not null)
+        if (existingInstance is not null)
+        {
+            var copied = ComponentPlaygroundInstance.Create(source, definition, root, existingInstance, anchorId,
+                page, screen, configuration, overrides, effectiveProfile);
+            if (copied.Document is null) return new(copied.Code);
+            validationDocument = copied.Document;
+        }
+        else if (templateKind is not null)
         {
             var template = ComponentPlaygroundTemplate.Create(source, definition, root, anchor, page, screen,
                 templateKind, configuration, overrides, effectiveProfile);

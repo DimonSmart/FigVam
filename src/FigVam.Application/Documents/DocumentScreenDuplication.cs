@@ -79,21 +79,7 @@ internal static class ScreenDuplication
         }
         try
         {
-            var nodes = document.Nodes.Where(n => reachable.Contains(n.Id)).Select(node =>
-            {
-                var repeater = node.Repeater is null ? null : node.Repeater with
-                {
-                    TemplateNodeId = Local(node.Repeater.TemplateNodeId),
-                    EmptyViewNodeId = Local(node.Repeater.EmptyViewNodeId),
-                    GroupHeaderTemplateNodeId = node.Repeater.GroupHeaderTemplateNodeId is Guid groupHeader ? Local(groupHeader) : null,
-                    Bindings = node.Repeater.Bindings.Select(binding =>
-                        binding with { NodeId = Local(binding.NodeId) }).ToArray()
-                };
-                return node with { Id = Local(node.Id), ChildIds = node.ChildIds.Select(Local).ToArray(),
-                    Repeater = repeater, TabControl = TabControlDocument.Remap(node.TabControl, Local),
-                    PrototypeBindings = node.PrototypeBindings.SetItems(node.PrototypeBindings.Select(p =>
-                        KeyValuePair.Create(p.Key, PrototypeBehavior.RemapControlReferences(p.Value, Local)))) };
-            }).ToArray();
+            var nodes = CopyNodes(document, reachable, Local);
 
             var variants = source.Variants.Select(variant => new ScreenVariant(Guid.NewGuid(), variant.Name,
                 variant.Overrides.Select(item => item with { NodeId = Local(item.NodeId) }).ToArray())).ToArray();
@@ -105,13 +91,7 @@ internal static class ScreenDuplication
                 ChildIds = source.ChildIds.Select(Local).ToArray(), Variants = variants,
                 Guides = source.Guides.Select(guide => guide with { Id = Guid.NewGuid() }).ToArray()
             };
-            var instances = document.ComponentInstances.Where(i => reachable.Contains(i.NodeId)).Select(instance =>
-                instance with
-                {
-                    NodeId = Local(instance.NodeId),
-                    SlotContent = instance.SlotContent.ToDictionary(pair => pair.Key,
-                        pair => (IReadOnlyList<Guid>)pair.Value.Select(Local).ToArray())
-                }).ToArray();
+            var instances = CopyInstances(document, reachable, Local);
             copy = document with
             {
                 Pages = document.Pages.Select(page => page.Id == pageId ? page with
@@ -129,6 +109,40 @@ internal static class ScreenDuplication
             reason = exception.Message;
             return false;
         }
+    }
+
+    // Shared by document duplication and isolated component experiments. The
+    // caller owns ID allocation and the destination document.
+    internal static NodeStructure[] CopyNodes(DocumentStructure document, IReadOnlySet<Guid> reachable, Func<Guid, Guid> Local)
+    {
+        var nodes = document.Nodes.Where(n => reachable.Contains(n.Id)).Select(node =>
+        {
+            var repeater = node.Repeater is null ? null : node.Repeater with
+            {
+                TemplateNodeId = Local(node.Repeater.TemplateNodeId),
+                EmptyViewNodeId = Local(node.Repeater.EmptyViewNodeId),
+                GroupHeaderTemplateNodeId = node.Repeater.GroupHeaderTemplateNodeId is Guid groupHeader ? Local(groupHeader) : null,
+                Bindings = node.Repeater.Bindings.Select(binding =>
+                    binding with { NodeId = Local(binding.NodeId) }).ToArray()
+            };
+            return node with { Id = Local(node.Id), ChildIds = node.ChildIds.Select(Local).ToArray(),
+                Repeater = repeater, TabControl = TabControlDocument.Remap(node.TabControl, Local),
+                PrototypeBindings = node.PrototypeBindings.SetItems(node.PrototypeBindings.Select(p =>
+                    KeyValuePair.Create(p.Key, PrototypeBehavior.RemapControlReferences(p.Value, Local)))) };
+        }).ToArray();
+        return nodes;
+    }
+
+    internal static ComponentInstance[] CopyInstances(DocumentStructure document, IReadOnlySet<Guid> reachable, Func<Guid, Guid> Local)
+    {
+        var instances = document.ComponentInstances.Where(i => reachable.Contains(i.NodeId)).Select(instance =>
+            instance with
+            {
+                NodeId = Local(instance.NodeId),
+                SlotContent = instance.SlotContent.ToDictionary(pair => pair.Key,
+                    pair => (IReadOnlyList<Guid>)pair.Value.Select(Local).ToArray())
+            }).ToArray();
+        return instances;
     }
 
     private static ScreenStructure[] InsertAfterScreens(IReadOnlyList<ScreenStructure> items, Guid anchor, ScreenStructure item)

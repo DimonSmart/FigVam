@@ -1145,19 +1145,23 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     void executePreview(0,{nodeId,event:name,role,partKey,targetSurfaceId:surfaceId??emptyOverlayTarget,hasValue,...(hasValue?{value:raw==null?null:String(raw)}:{})});
   }
 
-  async function openComponentPlayground(id:string,variantId:string|null=null,templateKind:string|null=null) {
+  async function openComponentPlayground(id:string,variantId:string|null=null,templateKind:string|null=null,sourceInstanceId?:string) {
     if(isPreview)return;
     const source=getContext(),doc=source.documentId,revision=source.revision;
     if(!doc||revision===null)return;
     const attempt=++playgroundOpening;
     try {
-      const result=requiredRecord(await request(`/api/v1/documents/${doc}/components/${id}?revision=${revision}${variantId?'&variantId='+variantId:''}`,{}));
+      const path=sourceInstanceId?'instances/'+sourceInstanceId:id;
+      const result=requiredRecord(await request(`/api/v1/documents/${doc}/components/${path}?revision=${revision}${!sourceInstanceId&&variantId?'&variantId='+variantId:''}`,{}));
       const latest=getContext();
       if(attempt!==playgroundOpening||isPreview||latest.documentId!==doc||latest.revision!==revision||latest.navigationEpoch!==source.navigationEpoch)return;
       const definition=requiredRecord(result.component) as unknown as Schema['ComponentDefinition'];
       if(definition.id!==id||result.revision!==revision)throw new Error('Некорректный ответ компонента.');
-      const initial:ComponentSettings={definitionId:id,variantId,theme:activeTheme==='Dark'?1:0,viewport:{width:640,height:480},overrides:{}};
-      const current:Experiment={view:{definition,configuration:initial,templateKind:templateKind??definition.controlTemplate?.controlKind??null,
+      const sourceInstance=sourceInstanceId?requiredRecord(result.instance) as unknown as Schema['ComponentInstance']:undefined;
+      if(sourceInstance&&(sourceInstance.nodeId!==sourceInstanceId||sourceInstance.definitionId!==id))throw new Error('Некорректный экземпляр.');
+      const initial:ComponentSettings={definitionId:id,variantId:sourceInstance?sourceInstance.variantId:variantId,theme:activeTheme==='Dark'?1:0,viewport:{width:640,height:480},overrides:{},
+        ...(sourceInstance?{sourceInstanceId,ignoreSourceOverrides:false,useSourceVariant:false}:{})};
+      const current:Experiment={view:{definition,configuration:initial,sourceInstance,templateKind:sourceInstance?null:templateKind??definition.controlTemplate?.controlKind??null,
         revision,editorTheme:activeTheme,busy:true,sourceChanged:false,effective:requiredRecord(result.effectiveParameters??{}) as Schema['ComponentResponse']['effectiveParameters']},
         initial,confirmed:null,designContext:context,designKey:contextKey,focus:document.activeElement instanceof HTMLElement?document.activeElement:null,serial:0,running:false,queued:false,restoreQueued:false};
       if(!context||context.documentId!==doc||context.revision!==revision||context.navigationEpoch!==source.navigationEpoch){
@@ -1176,7 +1180,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
 
   function structuralSettings(value:ComponentSettings){
-    return JSON.stringify([value.definitionId,value.variantId,value.templateRole??null,value.datasetId??null,value.overrides??{}]);
+    return JSON.stringify([value.definitionId,value.variantId,value.templateRole??null,value.datasetId??null,value.sourceInstanceId??null,value.ignoreSourceOverrides??false,value.useSourceVariant??false,value.overrides??{}]);
   }
 
   async function refreshPlaygroundParameters(p:Experiment,settings:ComponentSettings,serial:number) {

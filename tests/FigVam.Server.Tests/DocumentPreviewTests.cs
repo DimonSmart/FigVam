@@ -806,6 +806,57 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ComponentPlaygroundCopiesSavedInstanceAndSlotContentWithStableTemporaryIds()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid();
+        var component = Guid.NewGuid(); var parameter = Guid.NewGuid(); var variant = Guid.NewGuid();
+        var slot = Guid.NewGuid(); var instance = Guid.NewGuid(); var content = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = DocumentStructureEditor.AddNode(source, screen, instance, "Frame");
+        source = DocumentStructureEditor.AddNode(source, instance, content, "Text",
+            System.Collections.Immutable.ImmutableSortedDictionary<string, NodePropertyValue>.Empty.Add("text", new NodeStringValue("Saved content")));
+        source = source with
+        {
+            ComponentDefinitions = [new(component, "Card", "", root,
+                [new(parameter, "Width", ComponentParameterType.Number, new ComponentNumber(200))],
+                [new(slot, "Content", root)], [new(variant, "Wide", ComponentVariantKind.Custom, null,
+                    new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentNumber(300) })])
+                { Bindings = [new(parameter, root, "width")] }],
+            ComponentInstances = [new(instance, component, variant,
+                new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentNumber(400) },
+                new Dictionary<Guid, IReadOnlyList<Guid>> { [slot] = [content] })]
+        };
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var settings = new ComponentPlaygroundStart(component, null, TokenTheme.Light, new(640, 480), SourceInstanceId: instance);
+        var result = await factory.CreateComponentAsync(source.Id, 7, settings, new("viewer"));
+        Assert.Equal("OK", result.Code);
+        var preview = result.Preview!;
+        var anchor = preview.PlaygroundAnchorId!.Value;
+        Assert.NotEqual(instance, anchor);
+        var copy = preview.Data.RuntimeDocument.ComponentInstances.Single(i => i.NodeId == anchor);
+        var copiedContent = Assert.Single(copy.SlotContent[slot]);
+        Assert.NotEqual(content, copiedContent);
+        Assert.Equal(variant, copy.VariantId);
+        Assert.Equal(new ComponentNumber(400), copy.ParameterOverrides[parameter]);
+        Assert.Equal("Saved content", ((NodeStringValue)preview.Data.RuntimeDocument.Nodes.Single(n => n.Id == copiedContent).Properties["text"]).Value);
+        var changed = await factory.ReconfigureComponentAsync(preview, settings with
+        {
+            VariantId = null, UseSourceVariant = false, IgnoreSourceOverrides = true,
+            Overrides = new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentNumber(250) }
+        }, new("viewer"));
+        Assert.Equal("OK", changed.Code);
+        var next = changed.Preview!.Data.RuntimeDocument.ComponentInstances.Single(i => i.NodeId == anchor);
+        Assert.Null(next.VariantId);
+        Assert.Equal(copiedContent, Assert.Single(next.SlotContent[slot]));
+        Assert.Equal(new ComponentNumber(250), next.ParameterOverrides[parameter]);
+        Assert.Equal("INVALID_PLAYGROUND_SOURCE", (await factory.CreateComponentAsync(source.Id, 7,
+            settings with { SourceInstanceId = Guid.NewGuid() }, new("viewer"))).Code);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
     public async Task ComponentPlaygroundConfigurationIsVersionedAndRestoreKeepsOwnerIdentity()
     {
         var screen = Guid.NewGuid(); var page = Guid.NewGuid(); var root = Guid.NewGuid();

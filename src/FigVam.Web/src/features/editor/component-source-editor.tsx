@@ -21,6 +21,7 @@ type GeometryBinding=S['NormalizedGeometryBinding'];
 type RangeBinding=S['RangeTextBinding'];
 type AddParameter=Omit<S['AddComponentParameterRequest'],'commandId'|'definitionId'|'parameterId'|'name'|'nodeId'|'property'>;
 export interface ComponentSourceProps extends PropertyModel {
+  openPlayground?(id:string,variant:string|null,templateKind:string|null,sourceInstanceId?:string):void;
   findUsages?(definitionId:string,mode?:import('../components/catalog').UsageMode):void;
   decorate?(ids:readonly string[],slots:readonly {id:string;name:string}[]):void;
   decorateInstanceSlot?(nodeId:string|null,name:string|null,regions:readonly {left:number;top:number;width:number;height:number}[]):void;
@@ -270,6 +271,7 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
               <span>{v.name}</span></button>)}
           </div>
         </fieldset>}
+    {open&&definition&&p.openPlayground&&<Button type="button" disabled={!loaded} onClick={()=>p.openPlayground?.(definition.id,variant?.id??null,definition.controlTemplate?.controlKind??null)}>Открыть Playground</Button>}
     {open&&<fieldset disabled={blocked}><legend>Исходный компонент</legend>
       {!definition?<><label>Название <input value={name} onChange={e=>setName(e.target.value)} maxLength={256}/></label>
         <Button type="button" disabled={!name.trim()} onClick={()=>submit(createDocumentCommand(p.documentId,'add-component-definition',{componentId:crypto.randomUUID(),rootNodeId:p.node.id,name:name.trim(),description:''}))}>Создать компонент из слоя</Button></>:<>

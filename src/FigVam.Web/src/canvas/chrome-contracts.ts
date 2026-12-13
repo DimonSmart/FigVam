@@ -9,6 +9,7 @@ export interface PlaygroundChromeState {
   configuration:components['schemas']['ComponentPlaygroundStart'];
   templateKind:string|null;revision:number;editorTheme:Theme;busy:boolean;sourceChanged:boolean;error?:string;
   resources?:import('../ui/property-control-contract').PropertyModel;
+  sourceInstance?:components['schemas']['ComponentInstance'];
   effective?:components['schemas']['ComponentResponse']['effectiveParameters'];
 }
 export interface PreviewChromeState {active:boolean;available:boolean;theme:Theme;canGoBack:boolean;playground?:PlaygroundChromeState;
