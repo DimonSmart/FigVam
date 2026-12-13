@@ -15420,6 +15420,19 @@ export interface components {
             property: string;
         };
         ComponentParameterType: number;
+        ComponentPlaygroundStart: {
+            /** Format: uuid */
+            datasetId?: null | string;
+            /** Format: uuid */
+            definitionId: string;
+            overrides?: null | {
+                [key: string]: components["schemas"]["ComponentValue"];
+            };
+            theme: components["schemas"]["TokenTheme"];
+            /** Format: uuid */
+            variantId: null | string;
+            viewport: components["schemas"]["PreviewViewport"];
+        };
         ComponentReferencesResponse: {
             /** Format: int32 */
             affectedScreenCount: number | string;
@@ -16450,6 +16463,8 @@ export interface components {
             /** Format: uuid */
             documentId: string;
             overlaySurfaces?: null | components["schemas"]["OverlaySurfaceLayout"][];
+            /** Format: uuid */
+            playgroundAnchorId?: null | string;
             /** Format: int64 */
             revision: number | string;
             session: components["schemas"]["PreviewSession"];
@@ -17530,9 +17545,10 @@ export interface components {
             version: number | string;
         };
         PreviewSessionStartRequest: {
+            component?: null | components["schemas"]["ComponentPlaygroundStart"];
             /** Format: int64 */
             revision: number | string;
-            selection: components["schemas"]["PreviewSelection"];
+            selection: null | components["schemas"]["PreviewSelection"];
         };
         PreviewTrigger: {
             event: components["schemas"]["PreviewEvent"];
