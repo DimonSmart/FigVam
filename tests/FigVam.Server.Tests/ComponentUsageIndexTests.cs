@@ -6,6 +6,32 @@ namespace FigVam.Server.Tests;
 public sealed class ComponentUsageIndexTests
 {
     [Fact]
+    public void RoleReferencesDistinguishFullAndPartAssignments()
+    {
+        var definition = Guid.NewGuid(); var part = Guid.NewGuid(); var root = Guid.NewGuid();
+        var increment = Guid.NewGuid(); var control = Guid.NewGuid(); var screen = Guid.NewGuid();
+        var use = new ControlTemplateUse(new ControlTemplateAssignment(definition, new Dictionary<Guid, string>(), []),
+            new Dictionary<Guid, ComponentValue>());
+        var partUse = new ControlTemplateUse(new ControlTemplateAssignment(part, new Dictionary<Guid, string>(), []),
+            new Dictionary<Guid, ComponentValue>());
+        var document = new DocumentStructure(Guid.NewGuid(), [], [new ScreenStructure(screen, [root, increment, control], new(800, 600))],
+            [new NodeStructure(root, "Frame", []), new NodeStructure(increment, "Frame", []),
+             new NodeStructure(control, "NumericInput", []) { ControlTemplate = new(use, new Dictionary<string, ControlTemplateUse> { ["Increment"] = partUse }) }])
+        {
+            ComponentDefinitions =
+            [
+                new ComponentDefinition(definition, "Full", "", root, [], [], []) { ControlTemplate = new("NumericInput", new Dictionary<Guid, string> { [root] = "ValueEditor", [increment] = "Increment" }) },
+                new ComponentDefinition(part, "Part", "", increment, [], [], []) { ControlTemplate = new("NumericInput", new Dictionary<Guid, string> { [increment] = "Increment" }) }
+            ]
+        };
+        var index = ComponentUsageIndex.For(document);
+        Assert.Equal("ControlFullTemplate", Assert.Single(index.Dependencies(definition, "role", root)).Kind);
+        Assert.Empty(index.Dependencies(definition, "role", increment));
+        Assert.Equal("ControlPartTemplate", Assert.Single(index.Dependencies(part, "role", increment)).Kind);
+        Assert.Empty(index.Dependencies(part, "role", Guid.NewGuid()));
+    }
+
+    [Fact]
     public void AuthoredReferencesHaveStableIdentityAndImpactDoesNotDuplicatePaths()
     {
         var source = Guid.NewGuid(); var owner = Guid.NewGuid(); var sourceRoot = Guid.NewGuid(); var ownerRoot = Guid.NewGuid();

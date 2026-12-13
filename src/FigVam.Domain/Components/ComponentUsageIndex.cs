@@ -17,7 +17,7 @@ public sealed class ComponentUsageIndex
     private sealed record Location(PageStructure? Page, ScreenStructure Screen, Owner? Owner,
         string? CollectionKind, NodeStructure? Collection);
     private sealed record Entry(ComponentUsageReference Reference, ImmutableArray<Guid> Owners,
-        ImmutableHashSet<Guid> Parameters, ImmutableHashSet<Guid> Variants, ImmutableHashSet<Guid> Slots);
+        ImmutableHashSet<Guid> Parameters, ImmutableHashSet<Guid> Variants, ImmutableHashSet<Guid> Slots, ImmutableHashSet<Guid> Roles);
 
     private static readonly ConditionalWeakTable<DocumentStructure, ComponentUsageIndex> Indexes = new();
     public static ComponentUsageIndex For(DocumentStructure document) => Indexes.GetValue(document, d => new(d));
@@ -39,7 +39,7 @@ public sealed class ComponentUsageIndex
 
         void Add(Guid definitionId, string kind, Guid nodeId, Location? location, Guid? variantId = null,
             string? targetKey = null, string? targetName = null, IEnumerable<Guid>? parameters = null,
-            IEnumerable<Guid>? variants = null, IEnumerable<Guid>? slots = null)
+            IEnumerable<Guid>? variants = null, IEnumerable<Guid>? slots = null, IEnumerable<Guid>? roles = null)
         {
             var node = nodes.GetValueOrDefault(nodeId);
             var definition = definitions.GetValueOrDefault(definitionId);
@@ -56,7 +56,7 @@ public sealed class ComponentUsageIndex
                 location?.Collection?.Id, location?.Collection is { } collection
                     ? string.IsNullOrWhiteSpace(collection.Name) ? collection.Kind : collection.Name : null, []);
             entries.Add(new(reference, owners.ToImmutable(), (parameters ?? []).ToImmutableHashSet(),
-                (variants ?? []).ToImmutableHashSet(), (slots ?? []).ToImmutableHashSet()));
+                (variants ?? []).ToImmutableHashSet(), (slots ?? []).ToImmutableHashSet(), (roles ?? []).ToImmutableHashSet()));
         }
 
         void AddInstance(ComponentInstance instance, Location? location)
@@ -80,7 +80,10 @@ public sealed class ComponentUsageIndex
                                 .Any(s => s.Name == slot.Name && s.MinimumCount > 0) == true ||
                             node.ChildIds.Any(id => nodes.TryGetValue(id, out var child) &&
                                 ((child.Properties.GetValueOrDefault("controlSlot") as NodeStringValue)?.Value ?? "Content") == slot.Name))
-                            .Select(s => s.Id) : []);
+                            .Select(s => s.Id) : [],
+                    roles: definitions.TryGetValue(assignment.DefinitionId, out var roleDefinition) && roleDefinition.ControlTemplate is { } metadata
+                        ? metadata.Roles.Where(pair => kind == "ControlPartTemplate" ? pair.Value == key : kind == "ControlFullTemplate"
+                            ? node.ControlTemplate?.PartTemplates.ContainsKey(pair.Value) != true : pair.Value == "Header").Select(pair => pair.Key) : []);
 
             if (node.TabControl is { } tabs)
             {
@@ -154,7 +157,7 @@ public sealed class ComponentUsageIndex
             "parameter" => e.Parameters.Contains(memberId),
             "variant" => e.Variants.Contains(memberId),
             "slot" => e.Slots.Contains(memberId),
-            "role" => e.Reference.Kind.EndsWith("Template", StringComparison.Ordinal),
+            "role" => e.Roles.Contains(memberId),
             _ => false
         }).Select(e => e.Reference).ToImmutableArray();
 
