@@ -58,6 +58,27 @@ internal static class ComponentVisualProjection
             ComponentInstances = [.. document.ComponentInstances.Where(i => i.NodeId != anchor.Id), instance]
         };
 
+    internal static NodeStructure CreateDemoControl(NodeStructure anchor, NodeStructure root, string kind, INodeProfile profile)
+    {
+        var properties = anchor.Properties;
+        // Fixed sample data; the existing control context derives normalized and
+        // dependent values from these authored properties, not guessed parameters.
+        var examples = new Dictionary<string, NodePropertyValue>
+        {
+            ["minimum"] = new NodeNumberValue(0), ["maximum"] = new NodeNumberValue(100),
+            ["step"] = new NodeNumberValue(1), ["value"] = new NodeNumberValue(42),
+            ["text"] = new NodeStringValue(kind == "Button" ? "Continue" : "Example"),
+            ["placeholder"] = new NodeStringValue("Enter value"), ["enabled"] = new NodeBooleanValue(true)
+        };
+        foreach (var (key, value) in examples)
+            if (profile.GetProperty(kind, key)?.DefaultValue is { } fallback && fallback.GetType() == value.GetType())
+                properties = properties.SetItem(key, value);
+        foreach (var key in new[] { "width", "height", "widthMode", "heightMode" })
+            if (profile.GetProperty(kind, key) is not null && root.Properties.TryGetValue(key, out var value))
+                properties = properties.SetItem(key, value);
+        return anchor with { Kind = kind, Properties = properties };
+    }
+
     internal static ComponentQueryResult<ComponentVisualResponse> Calculate(DocumentStructure document,
         ComponentDefinition definition, string? templateKind, long revision, Guid? variantId, TokenTheme theme,
         INodeProfile installedProfile, CancellationToken ct, ComponentInstance? actualInstance = null)
@@ -107,24 +128,8 @@ internal static class ComponentVisualProjection
             var assignment = new ControlTemplateAssignment(definition.Id,
                 contextBindings,
                 variantId is Guid variant ? [new(ControlVisualState.Default, variant)] : []);
-            var properties = anchor.Properties;
-            // Fixed sample data; the existing control context derives normalized and
-            // dependent values from these authored properties, not guessed parameters.
-            var examples = new Dictionary<string, NodePropertyValue>
-            {
-                ["minimum"] = new NodeNumberValue(0), ["maximum"] = new NodeNumberValue(100),
-                ["step"] = new NodeNumberValue(1), ["value"] = new NodeNumberValue(42),
-                ["text"] = new NodeStringValue(metadata.ControlKind == "Button" ? "Continue" : "Example"),
-                ["placeholder"] = new NodeStringValue("Enter value"), ["enabled"] = new NodeBooleanValue(true)
-            };
-            foreach (var (key, value) in examples)
-                if (profile.GetProperty(metadata.ControlKind, key)?.DefaultValue is { } fallback && fallback.GetType() == value.GetType())
-                    properties = properties.SetItem(key, value);
-            foreach (var key in new[] { "width", "height", "widthMode", "heightMode" })
-                if (profile.GetProperty(metadata.ControlKind, key) is not null && root.Properties.TryGetValue(key, out var value))
-                    properties = properties.SetItem(key, value);
-            var control = anchor with { Kind = metadata.ControlKind, Properties = properties,
-                ControlTemplate = new(new(assignment, new Dictionary<Guid, ComponentValue>()), new Dictionary<string, ControlTemplateUse>()) };
+            var control = CreateDemoControl(anchor, root, metadata.ControlKind, profile) with
+            { ControlTemplate = new(new(assignment, new Dictionary<Guid, ComponentValue>()), new Dictionary<string, ControlTemplateUse>()) };
             var context = ControlTemplateDocument.Context(control, profile);
             foreach (var (id, field) in contextBindings)
                 if (context.TryGetValue(field, out var value)) contextOverrides[id] = value;

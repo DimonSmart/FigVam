@@ -15428,6 +15428,7 @@ export interface components {
             overrides?: null | {
                 [key: string]: components["schemas"]["ComponentValue"];
             };
+            templateRole?: null | string;
             theme: components["schemas"]["TokenTheme"];
             /** Format: uuid */
             variantId: null | string;

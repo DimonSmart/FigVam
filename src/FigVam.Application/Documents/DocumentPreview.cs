@@ -19,7 +19,8 @@ public sealed record PreviewTrigger(Guid NodeId, PreviewEvent Event, Guid? TabId
 
 // Application-level start configuration for an ordinary component definition.
 public sealed record ComponentPlaygroundStart(Guid DefinitionId, Guid? VariantId, TokenTheme Theme,
-    PreviewViewport Viewport, IReadOnlyDictionary<Guid, ComponentValue>? Overrides = null, Guid? DatasetId = null);
+    PreviewViewport Viewport, IReadOnlyDictionary<Guid, ComponentValue>? Overrides = null, Guid? DatasetId = null,
+    string? TemplateRole = null);
 
 public interface IDocumentPreviewFactory
 {
@@ -99,8 +100,6 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         var source = state.Document;
         var definition = source.ComponentDefinitions.FirstOrDefault(d => d.Id == configuration.DefinitionId);
         if (definition is null) return new("COMPONENT_NOT_FOUND");
-        if (definition.ControlTemplate is not null)
-            return new("PLAYGROUND_TEMPLATE_SOURCE_NOT_SUPPORTED");
         if (configuration.VariantId is Guid variant && !definition.Variants.Any(v => v.Id == variant) ||
             configuration.DatasetId is Guid dataset && !source.Datasets.Any(d => d.Id == dataset))
             return new("INVALID_PREVIEW_REQUEST");
@@ -119,25 +118,41 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         var anchorId = Guid.NewGuid();
         var screenId = Guid.NewGuid();
         var anchor = ComponentVisualProjection.CreateAnchor(definition, root, effectiveProfile, anchorId);
-        var instance = new ComponentInstance(anchorId, definition.Id, configuration.VariantId, overrides,
-            new Dictionary<Guid, IReadOnlyList<Guid>>());
-        var projected = ComponentVisualProjection.ProjectInstance(source, anchor, instance, screenId,
-            new(viewport.Width, viewport.Height));
-        // Validate the synthetic instance in an otherwise valid document. The
-        // actual runtime will see only the synthetic screen, never the source screens.
-        var validationDocument = projected with
+        var page = new PageStructure(Guid.NewGuid(), [screenId]);
+        var screen = new ScreenStructure(screenId, [anchorId], new(viewport.Width, viewport.Height));
+        DocumentStructure validationDocument;
+        var templateKind = definition.ControlTemplate?.ControlKind ??
+            (source.Nodes.Any(n => TabControlDocument.TemplateDependencies(n.TabControl).Contains(definition.Id)) ? "TabControl" : null);
+        if (templateKind is not null)
         {
-            Pages = [.. source.Pages, new PageStructure(Guid.NewGuid(), [screenId])],
-            Screens = [.. source.Screens, .. projected.Screens]
-        };
+            var template = ComponentPlaygroundTemplate.Create(source, definition, root, anchor, page, screen,
+                templateKind, configuration, overrides, effectiveProfile);
+            if (template.Document is null) return new(template.Code, DocumentDiagnostics: template.Diagnostics);
+            validationDocument = template.Document;
+        }
+        else
+        {
+            if (configuration.TemplateRole is not null) return new("INVALID_PLAYGROUND_CONFIGURATION");
+            var instance = new ComponentInstance(anchorId, definition.Id, configuration.VariantId, overrides,
+                new Dictionary<Guid, IReadOnlyList<Guid>>());
+            var projected = ComponentVisualProjection.ProjectInstance(source, anchor, instance, screenId, screen.Dimensions);
+            validationDocument = projected with
+            {
+                Pages = [.. source.Pages, page],
+                Screens = [.. source.Screens, screen]
+            };
+        }
         var errors = DocumentStructureValidator.Validate(validationDocument, profile);
         if (errors.Count > 0) return new("INVALID_PLAYGROUND_CONFIGURATION", DocumentDiagnostics: errors);
         cancellationToken.ThrowIfCancellationRequested();
-        var isolated = projected with
+        var isolated = validationDocument with
         {
-            Pages = [new PageStructure(Guid.NewGuid(), [screenId])],
+            Pages = [page],
+            Screens = [screen],
             Scenarios = []
         };
+        // AddNode initializes real TabControl content; retain its updated screen.
+        isolated = isolated with { Screens = [validationDocument.Screens.Single(s => s.Id == screenId)] };
         return CreateRuntime(isolated, state.Revision, new(screenId, null, configuration.DatasetId, configuration.Theme, viewport),
             anchorId, source.Scenarios);
     }

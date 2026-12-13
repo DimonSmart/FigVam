@@ -806,6 +806,41 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ComponentPlaygroundNumericPartUsesRealIncrementAndLeavesDocumentUnchanged()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Ellipse");
+        source = source with { ComponentDefinitions = [new(component, "Round increment", "", root, [], [], [])
+            { ControlTemplate = new("NumericInput", new Dictionary<Guid, string> { [root] = "Increment" }) }] };
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var result = await factory.CreateComponentAsync(source.Id, 7,
+            new(component, null, TokenTheme.Light, new(400, 200), TemplateRole: "Increment"), new("viewer"));
+        Assert.Equal("OK", result.Code);
+        var preview = result.Preview!;
+        var anchor = preview.PlaygroundAnchorId!.Value;
+        var changed = ControlInteractionEngine.Execute(preview, new(anchor, "Click", Role: "Increment"));
+        Assert.Equal("43", changed.Session.Values[anchor]);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundIncompleteFullTemplateIsNotSubstitutedByNativeControl()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = source with { ComponentDefinitions = [new(component, "Incomplete", "", root, [], [], [])
+            { ControlTemplate = new("NumericInput", new Dictionary<Guid, string>()) }] };
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var result = await factory.CreateComponentAsync(source.Id, 7,
+            new(component, null, TokenTheme.Light, new(400, 200), TemplateRole: "Full"), new("viewer"));
+        Assert.Equal("INVALID_PLAYGROUND_TEMPLATE", result.Code);
+        Assert.Contains(result.DocumentDiagnostics!, e => e.Code == "INVALID_CONTROL_PART_COUNT" && e.Message.Contains("ValueEditor"));
+    }
+
+    [Fact]
     public async Task ComponentPlaygroundUsesPinnedIndependentPreviewSessionsWithoutChangingSource()
     {
         var screen = Guid.NewGuid(); var page = Guid.NewGuid(); var root = Guid.NewGuid();
