@@ -227,6 +227,11 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
                 </div>}
                 {preview.inspection.lastActions.length>0&&<><strong>Last executed actions</strong><ol>{preview.inspection.lastActions.map((action,i)=><li key={i}>{action}</li>)}</ol></>}
               </>}
+              {preview.playground&&<section aria-label="Журнал Playground">
+                <strong>Журнал взаимодействий</strong>
+                <Button type="button" disabled={preview.playground.busy||!preview.playground.journal?.length} onClick={()=>shell.clearPlaygroundJournal?.()}>Очистить журнал</Button>
+                {!preview.playground.journal?.length?<p>Нет событий</p>:<ol>{preview.playground.journal.map((event,index)=><li key={String(event.version)+':'+index}>{event.event}{event.role?' · '+event.role:''} · {event.result==='Completed'?'Выполнено':'Отклонено'}</li>)}</ol>}
+              </section>}
               {preview.lastAction&&<small>Last event: {preview.lastAction}</small>}
               {preview.behaviorError&&<p role="alert">{preview.behaviorError}</p>}
             </div>

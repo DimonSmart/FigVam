@@ -17160,6 +17160,15 @@ export interface components {
             name?: string;
             screenIds: string[];
         };
+        PlaygroundEventEntry: {
+            event: string;
+            /** Format: uuid */
+            nodeId: null | string;
+            result: string;
+            role: null | string;
+            /** Format: int64 */
+            version: number | string;
+        };
         PortableResourceSnapshot: {
             diagnostics: string[];
             /** Format: uuid */
@@ -17564,6 +17573,7 @@ export interface components {
         PreviewSessionOperation: number;
         PreviewSessionSnapshot: {
             partStates: components["schemas"]["ControlPartStateOverride"][];
+            playgroundEvents?: null | components["schemas"]["PlaygroundEventEntry"][];
             preview: components["schemas"]["DocumentPreview"];
             /** Format: uuid */
             sessionId: string;

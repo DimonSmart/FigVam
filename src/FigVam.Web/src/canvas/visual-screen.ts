@@ -1023,6 +1023,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       for(const id of numericOwners)if(id.startsWith(overlay.id+'|'))numericOwners.delete(id);
     }
     playback=nextPlayback;
+    if(playground&&result.playgroundEvents)publishPlayground(playground,{journal:result.playgroundEvents});
     reconcileVisualStates(result);
     const sessionState=requiredRecord(result.preview.session);
     const values=requiredRecord(sessionState.variableValues??{});
@@ -1092,7 +1093,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const result=await sessionController.execute(operation,interaction?[interaction]:undefined,presentation);
       if(lifetime!==previewLifetime||!sessionController.isCurrent(result))return;
       chrome.patch({behaviorError:undefined});
-      if(operation!==0&&operation!==4){clearPreviewDrafts();initializeScrollContainers(preview.host,true);}
+      if(operation!==0&&operation!==4&&operation!==8){clearPreviewDrafts();initializeScrollContainers(preview.host,true);}
       if(draftKey&&draftKey!==(interaction?interactionKey(interaction):undefined)&&draftEpochs.get(draftKey)===submittedEpoch){inputValues.delete(draftKey);draftEpochs.delete(draftKey);}
       applyPlayback(result,interaction?.event==='SetState'?undefined:interaction,submittedEpoch);
     } catch(error) {
@@ -1232,6 +1233,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     p.serial++;clearTimeout(playgroundTimer);
     publishPlayground(p,{configuration:{...p.view.configuration,...patch},busy:true,error:undefined});
     playgroundTimer=setTimeout(()=>void flushPlayground(p),180);
+  }
+
+  function clearPlaygroundJournal(){
+    if(playground&&!playground.view.busy)void executePreview(8);
   }
 
   function restorePlayground() {
@@ -1435,5 +1440,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     clearResourceReads();
     screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();localPasswordValues.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
-  return { decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, configurePlayground, restorePlayground, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, configurePlayground, restorePlayground, clearPlaygroundJournal, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

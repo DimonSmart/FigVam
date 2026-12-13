@@ -806,6 +806,36 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ComponentPlaygroundJournalIsBoundedRedactedAndClearedWithoutChangingRuntime()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "TextInput",
+            System.Collections.Immutable.ImmutableSortedDictionary<string, NodePropertyValue>.Empty.Add("inputType", new NodeEnumValue("Password")));
+        source = source with { ComponentDefinitions = [new(component, "Password input", "", root, [], [], [])] };
+        var authorization = new Authorization(); var reader = new Reader(source);
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new VisualNodeProfile(), new NoRemoteReader()), authorization, reader);
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var opened = await store.StartComponentAsync(source.Id, 7, new(component, null, TokenTheme.Light, new(320, 200)), owner);
+        Assert.Equal("OK", opened.Code);
+        var snapshot = opened.State!; var anchor = snapshot.Preview.PlaygroundAnchorId!.Value;
+        var interactions = Enumerable.Range(0, 101).Select(i => new ControlInteraction(anchor, "Change", "private-" + i, HasValue: true)).ToArray();
+        var command = new PreviewSessionCommand(Guid.NewGuid(), 0, PreviewSessionOperation.Interact, interactions);
+        var changed = await store.ExecuteAsync(source.Id, snapshot.SessionId, owner, command);
+        Assert.Equal("OK", changed.Code);
+        var state = changed.State!;
+        Assert.Equal(100, state.PlaygroundEvents!.Count);
+        Assert.All(state.PlaygroundEvents, item => { Assert.Equal("Change", item.Event); Assert.Equal("Completed", item.Result); });
+        Assert.DoesNotContain("private-", JsonSerializer.Serialize(state.PlaygroundEvents));
+        Assert.Same(changed, await store.ExecuteAsync(source.Id, snapshot.SessionId, owner, command));
+        var cleared = await store.ExecuteAsync(source.Id, snapshot.SessionId, owner, new(Guid.NewGuid(), state.Version, PreviewSessionOperation.ClearJournal));
+        Assert.Equal("OK", cleared.Code);
+        Assert.Empty(cleared.State!.PlaygroundEvents!);
+        Assert.Same(state.Preview.Session, cleared.State.Preview.Session);
+        Assert.Equal(state.Version + 1, cleared.State.Version);
+    }
+
+    [Fact]
     public async Task ComponentPlaygroundSlotsCanBeEditedReorderedAndRestoredWithoutPersistingNodes()
     {
         var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var other = Guid.NewGuid();

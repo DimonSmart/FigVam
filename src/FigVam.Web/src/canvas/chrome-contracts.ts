@@ -12,6 +12,7 @@ export interface PlaygroundChromeState {
   sourceInstance?:components['schemas']['ComponentInstance'];
   slotComponents?:components['schemas']['ComponentDefinition'][];
   slotComponentsTotal?:number;
+  journal?:readonly components['schemas']['PlaygroundEventEntry'][];
   effective?:components['schemas']['ComponentResponse']['effectiveParameters'];
 }
 export interface PreviewChromeState {active:boolean;available:boolean;theme:Theme;canGoBack:boolean;playground?:PlaygroundChromeState;
