@@ -14,6 +14,14 @@ public sealed record ComponentResponse(Guid DocumentId, long Revision, Component
         ComponentOperations.ResolveParameterSources(Component, null, new Dictionary<Guid, ComponentValue>());
 }
 public sealed record ComponentUsagesResponse(Guid DocumentId, long Revision, Guid ComponentId, IReadOnlyList<ComponentInstance> Items, int Offset, int Limit, int Total);
+public sealed record ComponentReferencesResponse(Guid DocumentId, long Revision, Guid ComponentId,
+    IReadOnlyList<ComponentUsageReference> Items, int Offset, int Limit, int Total,
+    int DirectTotal, int IndirectTotal, int AffectedScreenCount, IReadOnlyDictionary<string, int> Counts);
+public sealed record ComponentLifecycleValidation(Guid DocumentId, long Revision, Guid ComponentId, bool Compatible,
+    int AffectedCount, StructureError? Diagnostic);
+public sealed record ComponentInstanceInspection(Guid DocumentId, long Revision, ComponentDefinition Component,
+    ComponentInstance Instance, IReadOnlyDictionary<Guid, EffectiveComponentParameter> EffectiveParameters,
+    Guid ParentId, int Position, string Name);
 public sealed record ComponentVisualResponse(ScreenLayoutResponse Layout,
     IReadOnlyDictionary<Guid, EffectiveComponentParameter> Parameters,
     IReadOnlyDictionary<Guid, string> SlotNames,
@@ -25,7 +33,10 @@ public interface IDocumentComponentQueries
     Task<ComponentQueryResult<ComponentCatalogResponse>> CatalogAsync(Guid documentId, long? revision, string? search, string? kind, int offset, int limit, DocumentActor actor, CancellationToken ct = default);
     Task<ComponentQueryResult<ComponentListResponse>> ListAsync(Guid documentId, long? revision, string? search, int offset, int limit, DocumentActor actor, CancellationToken ct = default, Guid? rootNodeId = null);
     Task<ComponentQueryResult<ComponentResponse>> ReadAsync(Guid documentId, Guid componentId, long? revision, DocumentActor actor, CancellationToken ct = default, Guid? variantId = null);
-    Task<ComponentQueryResult<ComponentVisualResponse>> VisualAsync(Guid documentId, Guid componentId, long? revision, Guid? variantId, TokenTheme theme, DocumentActor actor, CancellationToken ct = default);
+    Task<ComponentQueryResult<ComponentVisualResponse>> VisualAsync(Guid documentId, Guid componentId, long? revision, Guid? variantId, TokenTheme theme, DocumentActor actor, CancellationToken ct = default, Guid? instanceId = null);
+    Task<ComponentQueryResult<ComponentReferencesResponse>> ReferencesAsync(Guid documentId, Guid componentId, long? revision, string? mode, int offset, int limit, DocumentActor actor, CancellationToken ct = default);
+    Task<ComponentQueryResult<ComponentLifecycleValidation>> ValidateLifecycleAsync(Guid documentId, Guid componentId, long revision, ComponentContractEdit edit, DocumentActor actor, CancellationToken ct = default);
+    Task<ComponentQueryResult<ComponentInstanceInspection>> InstanceAsync(Guid documentId, Guid nodeId, long? revision, DocumentActor actor, CancellationToken ct = default);
     Task<ComponentQueryResult<ComponentUsagesResponse>> UsagesAsync(Guid documentId, Guid componentId, long? revision, int offset, int limit, DocumentActor actor, CancellationToken ct = default);
 }
 
@@ -81,18 +92,75 @@ public sealed class DocumentComponentQueries(IDocumentAuthorization authorizatio
         });
     }
     public async Task<ComponentQueryResult<ComponentVisualResponse>> VisualAsync(Guid documentId, Guid componentId, long? revision,
-        Guid? variantId, TokenTheme theme, DocumentActor actor, CancellationToken ct = default)
+        Guid? variantId, TokenTheme theme, DocumentActor actor, CancellationToken ct = default, Guid? instanceId = null)
     {
         if (!Enum.IsDefined(theme) || variantId == Guid.Empty) return new("INVALID_QUERY");
         var read = await StateAsync(documentId, componentId, revision, 0, 1, actor, ct);
         if (read.State is not { } state) return new(read.Code);
         if (!read.Model!.ComponentsById.TryGetValue(componentId, out var definition)) return new("COMPONENT_NOT_FOUND");
+        var instance = instanceId.HasValue ? ComponentUsageIndex.For(state.Document).FindInstance(instanceId.Value) : null;
+        if (instanceId.HasValue && (instance is null || instance.DefinitionId != componentId || variantId.HasValue)) return new("INVALID_QUERY");
         if (variantId.HasValue && !definition.Variants.Any(v => v.Id == variantId)) return new("INVALID_QUERY");
         if (profile is null) return new("PROFILE_UNAVAILABLE");
         ct.ThrowIfCancellationRequested();
         var index = catalogIndexes.GetValue(state.Document, d => new ComponentCatalogIndex(d, read.Model!));
-        return ComponentVisualProjection.Calculate(state.Document, definition, index.TemplateKind(definition), state.Revision, variantId, theme, profile, ct);
+        return ComponentVisualProjection.Calculate(state.Document, definition, index.TemplateKind(definition), state.Revision, variantId, theme, profile, ct, instance);
     }
+    public async Task<ComponentQueryResult<ComponentReferencesResponse>> ReferencesAsync(Guid documentId, Guid componentId,
+        long? revision, string? mode, int offset, int limit, DocumentActor actor, CancellationToken ct = default)
+    {
+        var read = await StateAsync(documentId, componentId, revision, offset, limit, actor, ct);
+        if (read.State is not { } state) return new(read.Code);
+        var filter = mode?.Split(':');
+        var memberId = Guid.Empty;
+        var dependency = filter is { Length: 2 } && filter[0] is "parameter" or "variant" or "slot" or "role"
+            && Guid.TryParse(filter[1], out memberId);
+        if (!dependency && mode is not (null or "summary" or "direct" or "impact")) return new("INVALID_QUERY");
+        if (!read.Model!.ComponentsById.ContainsKey(componentId)) return new("COMPONENT_NOT_FOUND");
+        var index = ComponentUsageIndex.For(state.Document);
+        var direct = index.Direct(componentId);
+        var impact = index.Impact(componentId);
+        var items = dependency ? index.Dependencies(componentId, filter![0], memberId) : mode == "impact" ? impact : direct;
+        var counts = direct.GroupBy(r => r.Kind).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        var screens = direct.Concat(impact).Where(r => r.ScreenId.HasValue).Select(r => r.ScreenId).Distinct().Count();
+        ct.ThrowIfCancellationRequested();
+        return new("OK", new(documentId, state.Revision, componentId,
+            mode == "summary" ? [] : items.Skip(offset).Take(limit).ToArray(), offset, limit, items.Count,
+            direct.Count, impact.Count, screens, counts));
+    }
+
+    public async Task<ComponentQueryResult<ComponentLifecycleValidation>> ValidateLifecycleAsync(Guid documentId, Guid componentId,
+        long revision, ComponentContractEdit edit, DocumentActor actor, CancellationToken ct = default)
+    {
+        var read = await StateAsync(documentId, componentId, revision, 0, 1, actor, ct);
+        if (read.State is not { } state) return new(read.Code);
+        if (profile is null) return new("PROFILE_UNAVAILABLE");
+        if (edit.DefinitionId != componentId || edit.Action is not ("replace-usages" or "replace-and-delete" or "detach-and-delete" or "delete-definition" or "reset-template-usages" or "detach-usages"))
+            return new("INVALID_QUERY");
+        if (!read.Model!.ComponentsById.ContainsKey(componentId)) return new("COMPONENT_NOT_FOUND");
+        ct.ThrowIfCancellationRequested();
+        var result = ComponentContractEditing.Apply(state.Document, profile, edit);
+        return new("OK", new(documentId, state.Revision, componentId, result.Error is null,
+            edit.UsageKeys?.Length ?? ComponentUsageIndex.For(state.Document).Direct(componentId).Count, result.Error));
+    }
+
+    public async Task<ComponentQueryResult<ComponentInstanceInspection>> InstanceAsync(Guid documentId, Guid nodeId,
+        long? revision, DocumentActor actor, CancellationToken ct = default)
+    {
+        var read = await StateAsync(documentId, nodeId, revision, 0, 1, actor, ct);
+        if (read.State is not { } state) return new(read.Code);
+        var model = read.Model!;
+        if (!model.NodesById.TryGetValue(nodeId, out var anchor)) return new("NODE_NOT_FOUND");
+        var instance = ComponentUsageIndex.For(state.Document).FindInstance(nodeId);
+        if (instance is null) return new("NOT_COMPONENT_INSTANCE");
+        var definition = model.ComponentsById[instance.DefinitionId];
+        var parent = model.ParentByNodeId[nodeId];
+        var children = model.NodesById.TryGetValue(parent, out var node) ? node.ChildIds : model.ScreensById[parent].ChildIds;
+        return new("OK", new(documentId, state.Revision, definition, instance,
+            ComponentOperations.ResolveParameterSources(definition, instance.VariantId, instance.ParameterOverrides),
+            parent, Array.IndexOf(children.ToArray(), nodeId), anchor.Name));
+    }
+
     public async Task<ComponentQueryResult<ComponentUsagesResponse>> UsagesAsync(Guid documentId, Guid componentId, long? revision, int offset, int limit, DocumentActor actor, CancellationToken ct = default)
     {
         var read = await StateAsync(documentId, componentId, revision, offset, limit, actor, ct);

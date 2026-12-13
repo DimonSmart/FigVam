@@ -1258,3 +1258,5 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .component-visual-diagnostics {overflow-wrap:anywhere;}
 
 .component-visual-large [data-component-slot-highlight]{outline:2px solid #2979ff;outline-offset:-2px}
+.component-slot-virtual-highlight{position:absolute;z-index:100;box-sizing:border-box;border:2px dashed #7c3aed;background:rgba(124,58,237,.12);pointer-events:none}
+.component-slot-virtual-highlight::after{content:attr(data-slot-name);position:absolute;top:0;right:0;font:10px sans-serif;background:#7c3aed;color:white;padding:2px 4px;white-space:nowrap;pointer-events:none}

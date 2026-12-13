@@ -6,7 +6,20 @@ export interface Summary { id: string; name: string; templateKind: string | null
 export type Filter = 'all' | 'ordinary' | 'template';
 export type ViewMode = 'list' | 'grid';
 export type Detail = Schema['ComponentDefinition'];
-export type Usage = Pick<Schema['ComponentInstance'], 'nodeId' | 'variantId'>;
+export type Usage = Schema['ComponentUsageReference'];
+export interface UsageSummary {directTotal:number;indirectTotal:number;affectedScreenCount:number}
+export type UsageMode = 'direct'|'impact'|`parameter:${string}`|`variant:${string}`|`slot:${string}`|`role:${string}`;
+export function readUsageSummary(value:unknown):UsageSummary {
+  const obj=requiredRecord(value);
+  function count(v:unknown){if(typeof v!=='number'||!Number.isSafeInteger(v)||v<0)throw new TypeError('Некорректное число использований.');return v;}
+  return {directTotal:count(obj.directTotal),indirectTotal:count(obj.indirectTotal),affectedScreenCount:count(obj.affectedScreenCount)};
+}
+export const usageLabels:Readonly<Record<string,string>>={
+  Instance:'Экземпляр',NestedInstance:'Вложенный экземпляр',CollectionItem:'Элемент коллекции',
+  CollectionGroupHeader:'Заголовок группы коллекции',CollectionEmptyView:'Пустая коллекция',
+  TabHeaderTemplate:'Шаблон заголовков вкладок',TabItemTemplate:'Шаблон вкладки',
+  ControlFullTemplate:'Полный шаблон контрола',ControlPartTemplate:'Часть контрола'
+};
 export interface Group { name: string; path: string; groups: Group[]; items: Summary[] }
 export const parameterTypes = ['Text', 'Asset', 'Bool', 'Number', 'TokenReference', 'Enum', 'StyleReference'];
 export const variantKinds = ['Default', 'Hover', 'Disabled', 'Selected', 'Custom'];
@@ -29,7 +42,12 @@ export function detail(value: unknown): Detail {
 }
 export function usage(value: unknown): Usage {
   const obj = requiredRecord(value);
-  return { nodeId: text(obj.nodeId), variantId: obj.variantId == null ? null : text(obj.variantId) };
+  const nullable=(v:unknown)=>v==null?null:text(v);
+  return {usageKey:text(obj.usageKey),definitionId:text(obj.definitionId),kind:text(obj.kind),nodeId:text(obj.nodeId),
+    nodeName:text(obj.nodeName),pageId:nullable(obj.pageId),pageName:nullable(obj.pageName),screenId:nullable(obj.screenId),screenName:nullable(obj.screenName),
+    ownerComponentId:nullable(obj.ownerComponentId),ownerComponentName:nullable(obj.ownerComponentName),
+    variantId:nullable(obj.variantId),variantName:nullable(obj.variantName),targetKey:nullable(obj.targetKey),targetName:nullable(obj.targetName),
+    collectionId:nullable(obj.collectionId),collectionName:nullable(obj.collectionName),chain:array(obj.chain,text)};
 }
 export const readCatalog = (value: unknown) => page(value, summary);
 export function mergeCatalog(previous: readonly Summary[], next: readonly Summary[]): Summary[] {

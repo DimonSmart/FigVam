@@ -388,13 +388,14 @@ test('compact numeric control binds, switches and unlinks aliases with automatic
   await page.locator('[role=treeitem][data-id="' + frameId + '"]').press('Enter');
 
   const panel = page.locator('#visual-inspector');
+  const savedStatus = panel.locator('#visual-inspector-status');
   const row = panel.locator('.node-property--token').filter({
     has: page.locator('.token-value-label', { hasText: 'Между элементами' })
   });
   const direct = row.getByRole('spinbutton', { name: 'Между элементами' });
   await expect(row.getByText('Источник')).toHaveCount(0);
   await direct.fill('7.5');
-  await expect(panel.getByRole('status')).toHaveText('Свойства сохранены.');
+  await expect(savedStatus).toHaveText('Свойства сохранены.');
   expect((await readNodes(request, base, screenId)).find(node => node.id === frameId).properties.gap)
     .toEqual(number(7.5));
 
@@ -406,20 +407,20 @@ test('compact numeric control binds, switches and unlinks aliases with automatic
   await expect(row.locator('.token-value-resolved')).toContainText('12 px · Light');
   await expect(row.getByRole('button', { name: 'Изменить привязку токена' }))
     .toHaveAttribute('aria-pressed', 'true');
-  await expect(panel.getByRole('status')).toHaveText('Свойства сохранены.');
+  await expect(savedStatus).toHaveText('Свойства сохранены.');
   expect((await readNodes(request, base, screenId)).find(node => node.id === frameId).properties.gap)
     .toEqual({ type: 'token', tokenId: aliasId });
 
   await row.getByRole('button', { name: 'Изменить привязку токена' }).click();
   await menu.getByRole('button', { name: /space.small/ }).click();
-  await expect(panel.getByRole('status')).toHaveText('Свойства сохранены.');
+  await expect(savedStatus).toHaveText('Свойства сохранены.');
   expect((await readNodes(request, base, screenId)).find(node => node.id === frameId).properties.gap)
     .toEqual({ type: 'token', tokenId: alternateId });
 
   await row.getByRole('button', { name: 'Изменить привязку токена' }).click();
   await menu.getByRole('button', { name: 'Отвязать токен' }).click();
   await expect(direct).toHaveValue('4');
-  await expect(panel.getByRole('status')).toHaveText('Свойства сохранены.');
+  await expect(savedStatus).toHaveText('Свойства сохранены.');
   expect((await readNodes(request, base, screenId)).find(node => node.id === frameId).properties.gap)
     .toEqual(number(4));
 });

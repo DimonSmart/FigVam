@@ -347,15 +347,24 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
 
   let authoringHighlights=new Set<string>(),authoringSlots=new Map<string,string>();
+  let instanceSlotHighlight:{nodeId:string;name:string;regions:readonly {left:number;top:number;width:number;height:number}[]}|null=null;
   function paintAuthoringDecoration(){
     for(const wrapper of boundary.querySelectorAll<HTMLElement>('[data-visual-node]')){
       const id=wrapper.dataset.visualNode??'',slot=authoringSlots.get(id);
-      wrapper.toggleAttribute('data-component-binding-highlight',!!context?.authoringRoot&&authoringHighlights.has(id));
-      if(context?.authoringRoot&&slot)wrapper.dataset.componentSlot=slot;else delete wrapper.dataset.componentSlot;
+      wrapper.toggleAttribute('data-component-binding-highlight',!isPreview&&authoringHighlights.has(id));
+      if(!isPreview&&slot)wrapper.dataset.componentSlot=slot;else delete wrapper.dataset.componentSlot;
+      for(const existing of wrapper.querySelectorAll<HTMLElement>(':scope > .component-slot-virtual-highlight'))existing.remove();
+      if(!isPreview&&instanceSlotHighlight?.nodeId===id)for(const region of instanceSlotHighlight.regions){
+        const marker=document.createElement('span');marker.className='component-slot-virtual-highlight';marker.dataset.slotName=instanceSlotHighlight.name;marker.setAttribute('aria-hidden','true');
+        marker.style.left=(region.left*100)+'%';marker.style.top=(region.top*100)+'%';marker.style.width=(region.width*100)+'%';marker.style.height=(region.height*100)+'%';wrapper.append(marker);
+      }
     }
   }
   function decorateAuthoring(ids:readonly string[],slots:readonly {id:string;name:string}[]){
     authoringHighlights=new Set(ids);authoringSlots=new Map(slots.map(s=>[s.id,s.name]));paintAuthoringDecoration();
+  }
+  function decorateInstanceSlot(nodeId:string|null,name:string|null,regions:readonly {left:number;top:number;width:number;height:number}[]){
+    instanceSlotHighlight=nodeId&&name&&regions.length?{nodeId,name,regions}:null;paintAuthoringDecoration();
   }
   function syncSelection() {
     paintAuthoringDecoration();
@@ -1288,5 +1297,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     clearResourceReads();
     screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();localPasswordValues.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
-  return { decorateAuthoring, dispose, openPreview, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { decorateAuthoring,decorateInstanceSlot, dispose, openPreview, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

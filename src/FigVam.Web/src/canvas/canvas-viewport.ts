@@ -162,10 +162,10 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getFo
     onViewportChange();
   }
 
-  function fitScreen() {
+  function fitScreen(explicit?:{x:number;y:number;width:number;height:number}) {
     const screen = getScreen();
     if (!screen||guideDrag) return;
-    const area = element('viewport'), focus=getFocusBounds(), { width, height } = focus??screen.dimensions;
+    const area = element('viewport'), focus=explicit??getFocusBounds(), { width, height } = focus??screen.dimensions;
     if (!area.clientWidth || !area.clientHeight) return;
     const scale = Math.min(width ? (area.clientWidth - 48) / width : 4, height ? (area.clientHeight - 48) / height : 4, 4);
     viewport.scale = Math.max(0.05, scale);
@@ -265,7 +265,7 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getFo
 
   function scheduleFit() {
     cancelAnimationFrame(fitFrame);
-    fitFrame = requestAnimationFrame(fitScreen);
+    fitFrame = requestAnimationFrame(()=>fitScreen());
   }
   function resetDocument() {
     cancelAnimationFrame(fitFrame);
@@ -278,7 +278,8 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getFo
   }
   return {
     render: renderCanvas,
-    fit: fitScreen,
+    fit: ()=>fitScreen(),
+    focusBounds(bounds:{x:number;y:number;width:number;height:number}){cancelAnimationFrame(fitFrame);fitScreen(bounds);},
     capture:()=>({...viewport}),
     restore(next:{scale:number;x:number;y:number}){cancelAnimationFrame(fitFrame);viewport={...next};paintViewport();},
     scheduleFit,

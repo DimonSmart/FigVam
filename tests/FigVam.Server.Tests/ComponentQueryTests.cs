@@ -59,6 +59,12 @@ public sealed class ComponentQueryTests
         Assert.Equal("FORBIDDEN", (await service.ReadAsync(doc, a, null, new("stranger"))).Code);
         Assert.Equal("FORBIDDEN", (await service.UsagesAsync(doc, a, null, 0, 1, new("stranger"))).Code);
         Assert.Equal(calls, reader.Calls);
+        var summary = (await service.ReferencesAsync(doc, a, 2, "summary", 0, 10, actor)).Response!;
+        Assert.Empty(summary.Items); Assert.Equal(2, summary.DirectTotal);
+        var references = (await service.ReferencesAsync(doc, a, 2, "direct", 0, 10, actor)).Response!;
+        Assert.Equal(2, references.Items.Count);
+        Assert.Empty((await service.ReferencesAsync(doc, a, 2, "parameter:" + Guid.NewGuid(), 0, 10, actor)).Response!.Items);
+        Assert.Equal("FORBIDDEN", (await service.ReferencesAsync(doc, a, 2, "direct", 0, 10, new("stranger"))).Code);
     }
 
     [Theory]
@@ -120,6 +126,32 @@ public sealed class ComponentQueryTests
         var calls = reader.Calls;
         Assert.Equal("FORBIDDEN", (await service.VisualAsync(doc, component, 2, null, TokenTheme.Light, new("stranger"))).Code);
         Assert.Equal(calls, reader.Calls);
+    }
+
+    [Fact]
+    public async Task InstanceVisualUsesOverridesAndSlotsInIsolation()
+    {
+        var doc = Guid.NewGuid(); var page = Guid.NewGuid(); var screen = Guid.NewGuid();
+        var root = Guid.NewGuid(); var label = Guid.NewGuid(); var slotNode = Guid.NewGuid();
+        var parent = Guid.NewGuid(); var anchor = Guid.NewGuid(); var supplied = Guid.NewGuid();
+        var component = Guid.NewGuid(); var parameter = Guid.NewGuid(); var slot = Guid.NewGuid();
+        var definition = new ComponentDefinition(component, "Card", "", root,
+            [new(parameter, "Title", ComponentParameterType.Text, new ComponentText("Base"))],
+            [new(slot, "Content", slotNode)], []) { Bindings = [new(parameter, label, "text")] };
+        var instance = new ComponentInstance(anchor, component, null,
+            new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentText("Instance title") },
+            new Dictionary<Guid, IReadOnlyList<Guid>> { [slot] = new[] { supplied } });
+        var document = new DocumentStructure(doc, [new(page, [screen])], [new(screen, [root, parent], new(800, 600))],
+            [new(root, "Frame", [label, slotNode]), new(label, "Text", []), new(slotNode, "Frame", []),
+             new(parent, "Frame", [anchor]), new(anchor, "Frame", [supplied]), new(supplied, "Text", [])])
+            { ComponentDefinitions = [definition], ComponentInstances = [instance] };
+        var service = new DocumentComponentQueries(new Access(), new Reader(document, document), new VisualNodeProfile());
+        var before = JsonSerializer.Serialize(document);
+        var visual = await service.VisualAsync(doc, component, 2, null, TokenTheme.Light, new("reader"), instanceId: anchor);
+        Assert.Equal("OK", visual.Code);
+        Assert.Equal(new ComponentText("Instance title"), visual.Response!.Parameters[parameter].Value);
+        Assert.NotEmpty(visual.Response.SlotVisualNodes[slot]);
+        Assert.Equal(before, JsonSerializer.Serialize(document));
     }
 
     [Fact]

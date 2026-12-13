@@ -12,7 +12,7 @@ test('catalog searches, pages and reads detail and usages at the editor revision
     const url = new URL(route.request().url()); revisions.push(url.searchParams.get('revision'));
     const offset = Number(url.searchParams.get('offset') || 0);
     if (url.pathname.endsWith('/visual')) return route.fulfill({ status: 400, json: { code: 'COMPONENT_VISUAL_UNAVAILABLE' } });
-    if (url.pathname.endsWith('/usages')) return route.fulfill({ json: { items: Array.from({ length: offset ? 1 : 20 }, (_, i) => ({ nodeId: `node-${offset + i}` })), total: 21 } });
+    if (url.pathname.endsWith('/references')) return route.fulfill({ json: { items: Array.from({ length: offset ? 1 : 20 }, (_, i) => ({ usageKey: `instance:${offset+i}`,definitionId:componentId,kind:'Instance',nodeId: `node-${offset + i}`,nodeName:`Экземпляр ${offset+i+1}`,pageId:'page',pageName:'Catalog',screenId:'screen',screenName:'Products',chain:[] })), total: 21,directTotal:21,indirectTotal:0,affectedScreenCount:1 } });
     if (url.pathname.endsWith(componentId)) return route.fulfill({ json: { component } });
     const search = url.searchParams.get('search');
     return route.fulfill({ json: { items: search === 'missing' ? [] : items.slice(offset, offset + Number(url.searchParams.get('limit') || 20)), total: search === 'missing' ? 0 : 21 } });
@@ -22,7 +22,7 @@ test('catalog searches, pages and reads detail and usages at the editor revision
   await expect(page.locator('#component-description')).toHaveText('<script>description</script>');
   await expect(page.locator('#component-parameters')).toContainText('Label'); await expect(page.locator('#component-slots')).toContainText('Content'); await expect(page.locator('#component-variants')).toContainText('Hover');
   await page.getByRole('button', { name: 'Найти использования', exact: true }).click();
-  await expect(page.locator('#component-usages')).toContainText('Экземпляр 1'); await page.getByRole('button', { name: 'Следующие использования' }).click(); await expect(page.locator('#component-usages')).toContainText('Экземпляр 21');
+  await expect(page.locator('#component-usages')).toContainText('Экземпляр 1'); await expect(page.locator('#component-usages')).toContainText('Экземпляр 21');
   await expect(page.locator('#components-list')).toContainText('Second page');
   await page.getByRole('button', { name: 'Сетка компонентов' }).click();
   await expect(page.locator('.component-items-grid').first()).toBeVisible();

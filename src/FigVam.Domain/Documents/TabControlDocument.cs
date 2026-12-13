@@ -43,13 +43,14 @@ public static class TabControlDocument
         };
     }
 
-    private static DocumentStructure DefaultHeader(DocumentStructure document, out ControlTemplateAssignment assignment)
+    internal static DocumentStructure DefaultHeader(DocumentStructure document, out ControlTemplateAssignment assignment, Guid? excludedDefinition = null)
     {
         for (var generation = 0; ; generation++)
         {
             var seed = Derive(document.Id, $"tab-header-{generation}");
             Guid Id(string name) => Derive(seed, name);
             var definitionId = Id("component");
+            if (definitionId == excludedDefinition) continue;
             var rootId = Id("root");
             var textId = Id("text");
             var title = Id("title");
@@ -79,7 +80,7 @@ public static class TabControlDocument
             var pageId = Id("page");
             if (document.ComponentDefinitions.Any(d => d.Id == definitionId) ||
                 document.Nodes.Any(n => n.Id == rootId || n.Id == textId) ||
-                document.Screens.Any(s => s.Id == screenId) || document.Pages.Any(p => p.Id == pageId))
+                document.Screens.Any(s => s.Id == screenId) || document.Pages.Any(p => p.Id == pageId) || document.Tokens.Any(t => new[] { "Background", "Text", "Hover", "Pressed", "Selected", "SelectedText", "DisabledText" }.Any(key => t.Id == Id("token-" + key))))
                 continue;
 
             DesignToken Token(string key, ColorValue light, ColorValue dark) =>

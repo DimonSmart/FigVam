@@ -34,7 +34,7 @@ internal static class ComponentVisualProjection
 
     internal static ComponentQueryResult<ComponentVisualResponse> Calculate(DocumentStructure document,
         ComponentDefinition definition, string? templateKind, long revision, Guid? variantId, TokenTheme theme,
-        INodeProfile installedProfile, CancellationToken ct)
+        INodeProfile installedProfile, CancellationToken ct, ComponentInstance? actualInstance = null)
     {
         if (PortableUiProfileResolver.Resolve(document.Profile, installedProfile, out var resolved) is { } invalid)
             return new(invalid.Code);
@@ -43,11 +43,11 @@ internal static class ComponentVisualProjection
         if (root is null) return new("COMPONENT_NOT_FOUND");
 
         var screenId = Guid.NewGuid();
-        var anchorId = Guid.NewGuid();
+        var anchorId = actualInstance?.NodeId ?? Guid.NewGuid();
         // A deterministic available size for Fill and Content. Fixed dimensions
         // continue to come from the component, including variant bindings.
         var viewport = new ScreenDimensions(640, 480);
-        var anchor = new NodeStructure(anchorId, root.Kind, [])
+        var anchor = actualInstance is not null ? document.Nodes.Single(n => n.Id == anchorId) : new NodeStructure(anchorId, root.Kind, [])
         {
             Name = definition.Name,
             Properties = ImmutableSortedDictionary<string, NodePropertyValue>.Empty
@@ -55,7 +55,8 @@ internal static class ComponentVisualProjection
         foreach (var axis in new[] { "x", "y" })
             if (profile.GetProperty(root.Kind, axis) is not null)
                 anchor = anchor with { Properties = anchor.Properties.SetItem(axis, new NodeNumberValue(0)) };
-        var contextOverrides = new Dictionary<Guid, ComponentValue>();
+        var contextOverrides = actualInstance?.ParameterOverrides.ToDictionary(p => p.Key, p => p.Value) ?? new Dictionary<Guid, ComponentValue>();
+        if (actualInstance is not null) { templateKind = null; variantId = actualInstance.VariantId; }
         var contextBindings = new Dictionary<Guid, string>();
         if (templateKind is not null && ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == templateKind) is { } visualContract)
             contextBindings = DemoAssignment(document, definition.Id)?.ContextBindings.ToDictionary(p => p.Key, p => p.Value)
@@ -68,19 +69,20 @@ internal static class ComponentVisualProjection
             var context = TabControlSelection.HeaderContext(tab, 0, tab.ContentNodeId);
             foreach (var (id, field) in contextBindings) contextOverrides[id] = context[field];
         }
-        var instance = new ComponentInstance(anchorId, definition.Id, variantId,
+        var instance = actualInstance ?? new ComponentInstance(anchorId, definition.Id, variantId,
             contextOverrides, new Dictionary<Guid, IReadOnlyList<Guid>>());
         var temporary = document with
         {
             Screens = [new ScreenStructure(screenId, [anchorId], viewport)],
-            Nodes = [.. document.Nodes, anchor],
-            ComponentInstances = [.. document.ComponentInstances, instance]
+            Nodes = [.. document.Nodes.Where(n => n.Id != anchorId).Select(n => actualInstance is not null && n.ChildIds.Contains(anchorId)
+                ? n with { ChildIds = n.ChildIds.Where(id => id != anchorId).ToArray() } : n), anchor],
+            ComponentInstances = [.. document.ComponentInstances.Where(i => i.NodeId != anchorId), instance]
         };
 
         // For full control templates, run the actual control context/projection,
         // rather than painting the design tree as if it were an ordinary instance.
         // Partial templates remain inspectable as ordinary component definitions.
-        if (definition.ControlTemplate is { } metadata && metadata.ControlKind != "TabControl" &&
+        if (actualInstance is null && definition.ControlTemplate is { } metadata && metadata.ControlKind != "TabControl" &&
             ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == metadata.ControlKind) is { } contract &&
             contract.Parts.All(part =>
             {
@@ -147,7 +149,7 @@ internal static class ComponentVisualProjection
             var slotNames = definition.Slots.ToDictionary(s => s.Id,
                 s => document.Nodes.FirstOrDefault(n => n.Id == s.ContainerNodeId)?.Name ?? "");
             var parameters = ComponentOperations.ResolveParameterSources(definition, variantId,
-                contextOverrides).ToDictionary(p => p.Key, p => contextOverrides.ContainsKey(p.Key)
+                contextOverrides).ToDictionary(p => p.Key, p => actualInstance is null && contextOverrides.ContainsKey(p.Key)
                     ? p.Value with { Source = "context" } : p.Value);
             ct.ThrowIfCancellationRequested();
             var rendered = layout.Rows.Where(r => r.RenderNode is not null).Select(r => r.Box.ObjectId).ToHashSet();

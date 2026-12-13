@@ -20,6 +20,8 @@ public sealed class ComponentContractEdit
     public double? Height { get; init; }
     public Guid? VariantId { get; init; }
     public ComponentValue? Value { get; init; }
+    public ComponentReplacement? Replacement { get; init; }
+    public string[]? UsageKeys { get; init; }
 }
 
 public static class ComponentContractEditing
@@ -38,12 +40,51 @@ public static class ComponentContractEditing
             => (null, new(code, edit.DefinitionId, edit.TargetId, message, edit.Property));
         var definition = document.ComponentDefinitions.FirstOrDefault(d => d.Id == edit.DefinitionId);
         if (definition is null) return Reject("Component definition does not exist.", "COMPONENT_NOT_FOUND");
+        if (edit.Action is "replace-usages" or "replace-and-delete" or "detach-and-delete" or "delete-definition" or "reset-template-usages" or "detach-usages")
+            return ComponentLifecycle.Apply(document, profile, definition, edit);
         var parameter = definition.Parameters.FirstOrDefault(p => p.Id == edit.TargetId);
         var variant = definition.Variants.FirstOrDefault(v => v.Id == edit.TargetId);
         var slot = definition.Slots.FirstOrDefault(s => s.Id == edit.TargetId);
-        var instances = document.ComponentInstances.Where(i => i.DefinitionId == definition.Id);
-        var usedAsTemplate = document.Nodes.Any(n => ControlTemplateDocument.Dependencies(n.ControlTemplate)
-            .Concat(TabControlDocument.TemplateDependencies(n.TabControl)).Contains(definition.Id));
+        var usages = new Lazy<ComponentUsageIndex>(() => ComponentUsageIndex.For(document));
+        if (edit.Action is "set-instance-value" or "set-instance-variant" or "reset-instance-overrides" or "set-instance-slot")
+        {
+            var instance = document.ComponentInstances.FirstOrDefault(i => i.NodeId == edit.NodeId && i.DefinitionId == definition.Id);
+            if (instance is null) return Reject("Instance no longer refers to this component.", "NOT_COMPONENT_INSTANCE");
+            var anchor = document.Nodes.Single(n => n.Id == instance.NodeId);
+            var modified = instance;
+            switch (edit.Action)
+            {
+                case "set-instance-value":
+                    if (parameter is null) return Reject("Parameter does not exist.");
+                    var values = instance.ParameterOverrides.ToDictionary(p => p.Key, p => p.Value);
+                    if (edit.Value is null) values.Remove(parameter.Id); else values[parameter.Id] = edit.Value;
+                    modified = instance with { ParameterOverrides = values };
+                    break;
+                case "set-instance-variant":
+                    if (edit.VariantId is Guid id && !definition.Variants.Any(v => v.Id == id))
+                        return Reject("Variant does not exist.");
+                    modified = instance with { VariantId = edit.VariantId };
+                    break;
+                case "reset-instance-overrides":
+                    modified = instance with { ParameterOverrides = new Dictionary<Guid, ComponentValue>() };
+                    break;
+                case "set-instance-slot":
+                    if (slot is null || edit.NodeIds is not { } ids || ids.Distinct().Count() != ids.Length ||
+                        ids.Any(id => !anchor.ChildIds.Contains(id)))
+                        return Reject("Slot content must be distinct direct children of the instance.");
+                    var assigned = ids.ToHashSet();
+                    var slots = instance.SlotContent.Where(p => p.Key != slot.Id)
+                        .Select(p => (p.Key, Content: (IReadOnlyList<Guid>)p.Value.Where(id => !assigned.Contains(id)).ToArray()))
+                        .Where(p => p.Content.Count != 0).ToDictionary(p => p.Key, p => p.Content);
+                    if (ids.Length != 0) slots[slot.Id] = ids;
+                    modified = instance with { SlotContent = slots };
+                    break;
+            }
+            var next = document with { ComponentInstances = document.ComponentInstances.Select(i => i.NodeId == instance.NodeId ? modified : i).ToArray() };
+            if (DocumentStructureValidator.Validate(next, profile).FirstOrDefault() is { } failure)
+                return (null, failure with { Code = "INVALID_COMPONENT" });
+            return (next, null);
+        }
         ComponentDefinition updated = definition;
         switch (edit.Action)
         {
@@ -82,7 +123,7 @@ public static class ComponentContractEditing
             case "delete-parameter" when parameter is not null:
                 if (definition.Bindings.Any(b => b.ParameterId == parameter.Id) ||
                     definition.Variants.Any(v => v.ParameterChanges.ContainsKey(parameter.Id)) ||
-                    instances.Any(i => i.ParameterOverrides.ContainsKey(parameter.Id)) || usedAsTemplate)
+                    usages.Value.UsesParameter(definition.Id, parameter.Id))
                     return Reject("Parameter has bindings, overrides or template usages. Remove dependencies first.");
                 updated = definition with { Parameters = definition.Parameters.Where(p => p.Id != parameter.Id).ToArray() };
                 break;
@@ -93,18 +134,18 @@ public static class ComponentContractEditing
                 updated = definition with { Variants = definition.Variants.Select(v => v.Id == variant.Id ? v with { ParameterChanges = new Dictionary<Guid, ComponentValue>() } : v).ToArray() };
                 break;
             case "delete-variant" when variant is not null:
-                if (definition.Variants.Any(v => v.BaseVariantId == variant.Id) || instances.Any(i => i.VariantId == variant.Id) || usedAsTemplate)
+                if (definition.Variants.Any(v => v.BaseVariantId == variant.Id) || usages.Value.UsesVariant(definition.Id, variant.Id))
                     return Reject("Variant has dependent variants, instances or template usages.");
                 updated = definition with { Variants = definition.Variants.Where(v => v.Id != variant.Id).ToArray() };
                 break;
             case "edit-slot" when slot is not null && edit.Name is not null && edit.NodeId is Guid container:
-                if (container != slot.ContainerNodeId && instances.Any(i => i.SlotContent.TryGetValue(slot.Id, out var content) && content.Count != 0))
-                    return Reject("Slot contains instance content. Clear the assignments before changing its container.");
+                if (container != slot.ContainerNodeId && usages.Value.Dependencies(definition.Id, "slot", slot.Id).Count != 0)
+                    return Reject("Slot has assigned content or a template dependency. Clear assignments before changing its container.");
                 updated = definition with { Slots = definition.Slots.Select(s => s.Id == slot.Id ? s with { Name = edit.Name, ContainerNodeId = container } : s).ToArray() };
                 break;
             case "delete-slot" when slot is not null:
-                if (instances.Any(i => i.SlotContent.ContainsKey(slot.Id)) || usedAsTemplate)
-                    return Reject("Slot has instance content or template usages.");
+                if (usages.Value.Dependencies(definition.Id, "slot", slot.Id).Count != 0)
+                    return Reject("Slot has assigned content or is required by a control template. Clear dependencies first.");
                 updated = definition with { Slots = definition.Slots.Where(s => s.Id != slot.Id).ToArray() };
                 break;
             default:

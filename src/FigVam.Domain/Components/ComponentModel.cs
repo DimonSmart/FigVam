@@ -386,6 +386,15 @@ public static class ComponentOperations
             var definitionNodes = ComponentPropertyBindings.Resolve(source.Structure, definition, resolved.Parameters);
             var ids = definitionNodes.ToDictionary(n => n.Id,
                 n => n.Id == definition.RootNodeId ? anchorId : AllocateNodeId());
+            // Refuse to copy behavior that would retain references to the original source tree.
+            if (source.Structure.Scenarios.Any(s => ids.ContainsKey(s.NodeId)) ||
+                definitionNodes.Any(n => n.PrototypeBindings.Count != 0 || n.Repeater?.View is not null))
+                throw new InvalidOperationException("Detaching a component with authored prototype behavior or collection views is not supported. Remove these dependencies first.");
+            if (anchor.Repeater is not null || anchor.TabControl is not null || anchor.ControlTemplate is not null)
+                throw new InvalidOperationException("Detaching this instance would overwrite its own structural configuration.");
+            var definitionRoot = definitionNodes.Single(n => n.Id == definition.RootNodeId);
+            if (anchor.DataBindings.Any(b => definitionRoot.DataBindings.TryGetValue(b.Key, out var existing) && existing != b.Value))
+                throw new InvalidOperationException("Detaching would overwrite a data binding on the source root.");
             var supplied = instance.SlotContent.Values.SelectMany(c => c).ToHashSet();
             var copies = definitionNodes.Select(n =>
             {
@@ -396,6 +405,19 @@ public static class ComponentOperations
                 if (n.Id == definition.RootNodeId)
                     children.AddRange(anchor.ChildIds.Where(id => !supplied.Contains(id)));
                 return n with { Id = ids[n.Id], ChildIds = children.ToArray(),
+                    Name = n.Id == definition.RootNodeId && !string.IsNullOrWhiteSpace(anchor.Name) ? anchor.Name : n.Name,
+                    Properties = n.Id == definition.RootNodeId ? n.Properties.SetItems(anchor.Properties.Where(p =>
+                        !definition.Bindings.Any(b => b.NodeId == n.Id && b.Property == p.Key))) : n.Properties,
+                    SemanticKey = n.Id == definition.RootNodeId ? anchor.SemanticKey : null,
+                    DataBindings = n.Id == definition.RootNodeId ? n.DataBindings.SetItems(anchor.DataBindings) : n.DataBindings,
+                    PrototypeBindings = n.Id == definition.RootNodeId ? anchor.PrototypeBindings : n.PrototypeBindings,
+                    Repeater = n.Repeater is null ? null : n.Repeater with
+                    {
+                        TemplateNodeId = ids[n.Repeater.TemplateNodeId],
+                        EmptyViewNodeId = ids[n.Repeater.EmptyViewNodeId],
+                        GroupHeaderTemplateNodeId = n.Repeater.GroupHeaderTemplateNodeId is Guid group ? ids[group] : null,
+                        Bindings = n.Repeater.Bindings.Select(b => b with { NodeId = ids[b.NodeId] }).ToArray()
+                    },
                     TabControl = TabControlDocument.Remap(n.TabControl, id => ids[id]) };
             }).ToArray();
             var nested = source.Instances.Where(i => ids.ContainsKey(i.NodeId)).Select(i => i with
@@ -445,49 +467,11 @@ public static class ComponentOperations
             throw new InvalidOperationException("In-use component requires explicit replacement or prior detachment.");
         if (replacement is not null && (replacement.DefinitionId == definitionId || !model.Definitions.Any(d => d.Id == replacement.DefinitionId)))
             throw new InvalidOperationException("Replacement must be a different existing component.");
-        if (replacement is not null)
-        {
-            var source = model.Definitions.Single(d => d.Id == definitionId);
-            var target = model.Definitions.Single(d => d.Id == replacement.DefinitionId);
-            void ValidateMapping(IReadOnlyDictionary<Guid, Guid>? mapping, IEnumerable<Guid> sourceIds, IEnumerable<Guid> targetIds)
-            {
-                if (mapping is null || mapping.Values.Distinct().Count() != mapping.Count ||
-                    mapping.Any(p => !sourceIds.Contains(p.Key) || !targetIds.Contains(p.Value)))
-                    throw new InvalidOperationException("Replacement mappings must reference distinct members of the source and target definitions.");
-            }
-            ValidateMapping(replacement.ParameterIds, source.Parameters.Select(p => p.Id), target.Parameters.Select(p => p.Id));
-            ValidateMapping(replacement.SlotIds, source.Slots.Select(p => p.Id), target.Slots.Select(p => p.Id));
-            ValidateMapping(replacement.VariantIds, source.Variants.Select(p => p.Id), target.Variants.Select(p => p.Id));
-            foreach (var (sourceId, targetId) in replacement.ParameterIds)
-            {
-                var before = source.Parameters.Single(p => p.Id == sourceId);
-                var after = target.Parameters.Single(p => p.Id == targetId);
-                if (before.Type != after.Type || before.TokenType != after.TokenType ||
-                    before.TokenCategory != after.TokenCategory || before.StyleType != after.StyleType ||
-                    (before.Type == ComponentParameterType.Enum && before.EnumValues!.Except(after.EnumValues!).Any()))
-                    throw new InvalidOperationException("Mapped parameters must have compatible types and allowed values.");
-            }
-        }
-        Guid Map(Guid source, IReadOnlyDictionary<Guid, Guid> mapping)
-        {
-            if (!mapping.TryGetValue(source, out var target))
-                throw new InvalidOperationException($"Replacement requires an explicit mapping for {source}.");
-            return target;
-        }
-        ComponentInstance Replace(ComponentInstance instance)
-        {
-            if (instance.DefinitionId != definitionId) return instance;
-            var contract = replacement!;
-            var parameters = instance.ParameterOverrides.ToDictionary(p => Map(p.Key, contract.ParameterIds), p => p.Value);
-            var slots = instance.SlotContent.ToDictionary(p => Map(p.Key, contract.SlotIds), p => p.Value);
-            return instance with
-            {
-                DefinitionId = contract.DefinitionId,
-                VariantId = instance.VariantId is Guid variant ? Map(variant, contract.VariantIds) : null,
-                ParameterOverrides = parameters,
-                SlotContent = slots
-            };
-        }
+        var mapping = replacement is null ? null : new ComponentReplacementMapping(
+            model.Definitions.Single(d => d.Id == definitionId),
+            model.Definitions.Single(d => d.Id == replacement.DefinitionId), replacement);
+        ComponentInstance Replace(ComponentInstance instance) =>
+            instance.DefinitionId == definitionId && mapping is not null ? mapping.Instance(instance) : instance;
         var changed = model with
         {
             Definitions = model.Definitions.Where(d => d.Id != definitionId).ToArray(),

@@ -93,9 +93,9 @@ export function createComponentVisualLoader(request:ApiClient) {
         error=>{signal.removeEventListener('abort',abort);reject(error);});
     });
   }
-  function load(ctx:VisualContext,id:string,variant:string|null,signal:AbortSignal,priority:number|boolean=1,visualKey=''):Promise<ComponentVisualData>{
+  function load(ctx:VisualContext,id:string,variant:string|null,signal:AbortSignal,priority:number|boolean=1,visualKey='',instanceId?:string):Promise<ComponentVisualData>{
     ensureContext(ctx);
-    const scope=lifetime.signal,key=JSON.stringify([ctx.theme,id,variant,visualKey||ctx.revision]);
+    const scope=lifetime.signal,key=JSON.stringify([ctx.theme,id,variant,instanceId??null,visualKey||ctx.revision]);
     const found=cache.get(key);
     if(found){cache.delete(key);cache.set(key,found);return Promise.resolve(found);}
     return queue.enqueue(stamp+':'+key,typeof priority==='boolean'?(priority?3:1):priority,AbortSignal.any([signal,scope]),async jobSignal=>{
@@ -103,8 +103,8 @@ export function createComponentVisualLoader(request:ApiClient) {
         combined.throwIfAborted();
         const hit=cache.get(key);if(hit)return hit;
         const params=new URLSearchParams({revision:String(ctx.revision),theme:ctx.theme});
-        if(variant)params.set('variantId',variant);
-        const projectionKey=visualKey?[ctx.theme,id,variant??'',visualKey].join(':'):'';
+        if(instanceId)params.set('instanceId',instanceId);else if(variant)params.set('variantId',variant);
+        const projectionKey=visualKey&&!instanceId?[ctx.theme,id,variant??'',visualKey].join(':'):'';
         const cachedProjection=projectionKey?projections.get(projectionKey):undefined;
         const [raw,sharedData]=await Promise.all([
           cachedProjection??request('/api/v1/documents/'+encodeURIComponent(ctx.documentId)+'/components/'+encodeURIComponent(id)+'/visual?'+params,{},combined),
