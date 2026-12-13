@@ -68,7 +68,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   type ComponentSettings=Schema['ComponentPlaygroundStart'];
   interface Experiment {
     view:PlaygroundChromeState; initial:ComponentSettings; confirmed:ComponentSettings|null;
-    designContext:Context|null; designKey:string|null; focus:HTMLElement|null; serial:number;
+    designContext:Context|null; designKey:string|null; focus:HTMLElement|null; serial:number; running:boolean; queued:boolean; restoreQueued:boolean;
   }
   let playground:Experiment|null=null,playgroundTimer:ReturnType<typeof setTimeout>|undefined;
   let playgroundOpening=0;
@@ -348,7 +348,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       context=ended.designContext;contextKey=ended.designKey;
       chrome.patch({playground:undefined,theme:activeTheme});
       screenModels.clear();
-      requestAnimationFrame(()=>{if(ended.focus?.isConnected)ended.focus.focus();});
+      requestAnimationFrame(()=>{if(ended.focus?.isConnected&&getContext().documentId===ended.designContext?.documentId)ended.focus.focus();});
     }
     isPreview = next;
     publishMode(next);
@@ -415,10 +415,11 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
 
   function refresh(nodeEdit = false) {
     const next = getContext();
-    if(playground&&context?.documentId===next.documentId&&context.navigationEpoch===next.navigationEpoch){
+    if(playground&&context&&context.documentId===next.documentId&&context.navigationEpoch===next.navigationEpoch){
       publishPlayground(playground,{sourceChanged:next.revision!==playground.view.revision});
       return;
     }
+    if(playground)showMode(false);
     synchronizeModelScope(next);
     const nextContext:Context|null=next.screen&&next.documentId&&next.sourceNodes&&typeof next.revision==='number'&&Number.isSafeInteger(next.revision)?{...next,screen:next.screen,documentId:next.documentId,revision:next.revision,sourceNodes:next.sourceNodes}:null;
     const key = nextContext ?
@@ -1158,8 +1159,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const initial:ComponentSettings={definitionId:id,variantId,theme:activeTheme==='Dark'?1:0,viewport:{width:640,height:480},overrides:{}};
       const current:Experiment={view:{definition,configuration:initial,templateKind:templateKind??definition.controlTemplate?.controlKind??null,
         revision,editorTheme:activeTheme,busy:true,sourceChanged:false,effective:requiredRecord(result.effectiveParameters??{}) as Schema['ComponentResponse']['effectiveParameters']},
-        initial,confirmed:null,designContext:context,designKey:contextKey,focus:document.activeElement instanceof HTMLElement?document.activeElement:null,serial:0};
-      if(!context){
+        initial,confirmed:null,designContext:context,designKey:contextKey,focus:document.activeElement instanceof HTMLElement?document.activeElement:null,serial:0,running:false,queued:false,restoreQueued:false};
+      if(!context||context.documentId!==doc||context.revision!==revision||context.navigationEpoch!==source.navigationEpoch){
+        clearResourceReads();
         context={...source,documentId:doc,revision,screen:source.screen??{id,dimensions:{width:640,height:480}},sourceNodes:source.sourceNodes??[]};
         controller?.abort();controller=new AbortController();
       }
@@ -1186,17 +1188,21 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
 
   async function flushPlayground(p:Experiment,restore=false) {
     if(playground!==p||!context)return;
+    if(p.running){p.queued=true;p.restoreQueued=restore;return;}
+    p.running=true;
     const settings=restore?p.initial:p.view.configuration,serial=++p.serial;
     publishPlayground(p,{busy:true,error:undefined});
     try{
       const changed=!p.confirmed||structuralSettings(p.confirmed)!==structuralSettings(settings)||restore;
-      const result=!sessionController.confirmed
+      const opening=!sessionController.confirmed;
+      const result=opening
         ? await sessionController.openComponent(context.documentId,context.revision,settings)
         : restore?await sessionController.restoreComponent()
         : changed?await sessionController.configureComponent(settings)
         : await sessionController.execute(4,undefined,{theme:settings.theme,viewport:settings.viewport});
       if(playground!==p)return;
       p.confirmed=settings;
+      if(opening)p.initial=settings;
       if(p.serial!==serial)return;
       if(changed){clearPreviewDrafts();initializeScrollContainers(preview.host,true);}
       selectTheme(settings.theme===1?'Dark':'Light');
@@ -1208,6 +1214,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       if(playground!==p||p.serial!==serial||aborted(error))return;
       publishPlayground(p,{busy:false,error:errorMessage(error)});
       if(sessionController.confirmed){applyPlayback(sessionController.confirmed);renderActive();}
+    }finally{
+      p.running=false;
+      if(playground===p&&p.queued){const queuedRestore=p.restoreQueued;p.queued=false;p.restoreQueued=false;void flushPlayground(p,queuedRestore);}
     }
   }
 
@@ -1389,9 +1398,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   observer.observe(viewport);
   function invalidateDocumentAccess() {
     controller?.abort();
+    showMode(false);
     context = null;
     contextKey = null;
-    showMode(false);
     resetView(design);
     screenModels.clear();
     designDrawings.clear();
