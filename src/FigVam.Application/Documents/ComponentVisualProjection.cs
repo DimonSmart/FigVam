@@ -74,7 +74,8 @@ internal static class ComponentVisualProjection
         var temporary = document with
         {
             Screens = [new ScreenStructure(screenId, [anchorId], viewport)],
-            Nodes = [.. document.Nodes.Where(n => n.Id != anchorId), anchor],
+            Nodes = [.. document.Nodes.Where(n => n.Id != anchorId).Select(n => actualInstance is not null && n.ChildIds.Contains(anchorId)
+                ? n with { ChildIds = n.ChildIds.Where(id => id != anchorId).ToArray() } : n), anchor],
             ComponentInstances = [.. document.ComponentInstances.Where(i => i.NodeId != anchorId), instance]
         };
 

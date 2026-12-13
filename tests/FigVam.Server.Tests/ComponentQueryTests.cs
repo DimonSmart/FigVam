@@ -129,6 +129,32 @@ public sealed class ComponentQueryTests
     }
 
     [Fact]
+    public async Task InstanceVisualUsesOverridesAndSlotsInIsolation()
+    {
+        var doc = Guid.NewGuid(); var page = Guid.NewGuid(); var screen = Guid.NewGuid();
+        var root = Guid.NewGuid(); var label = Guid.NewGuid(); var slotNode = Guid.NewGuid();
+        var parent = Guid.NewGuid(); var anchor = Guid.NewGuid(); var supplied = Guid.NewGuid();
+        var component = Guid.NewGuid(); var parameter = Guid.NewGuid(); var slot = Guid.NewGuid();
+        var definition = new ComponentDefinition(component, "Card", "", root,
+            [new(parameter, "Title", ComponentParameterType.Text, new ComponentText("Base"))],
+            [new(slot, "Content", slotNode)], []) { Bindings = [new(parameter, label, "text")] };
+        var instance = new ComponentInstance(anchor, component, null,
+            new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentText("Instance title") },
+            new Dictionary<Guid, IReadOnlyList<Guid>> { [slot] = new[] { supplied } });
+        var document = new DocumentStructure(doc, [new(page, [screen])], [new(screen, [root, parent], new(800, 600))],
+            [new(root, "Frame", [label, slotNode]), new(label, "Text", []), new(slotNode, "Frame", []),
+             new(parent, "Frame", [anchor]), new(anchor, "Frame", [supplied]), new(supplied, "Text", [])])
+            { ComponentDefinitions = [definition], ComponentInstances = [instance] };
+        var service = new DocumentComponentQueries(new Access(), new Reader(document, document), new VisualNodeProfile());
+        var before = JsonSerializer.Serialize(document);
+        var visual = await service.VisualAsync(doc, component, 2, null, TokenTheme.Light, new("reader"), instanceId: anchor);
+        Assert.Equal("OK", visual.Code);
+        Assert.Equal(new ComponentText("Instance title"), visual.Response!.Parameters[parameter].Value);
+        Assert.NotEmpty(visual.Response.SlotVisualNodes[slot]);
+        Assert.Equal(before, JsonSerializer.Serialize(document));
+    }
+
+    [Fact]
     public async Task HttpPublishesContractsAndEnforcesIsolation()
     {
         using var key = RSA.Create(2048); var directory = Path.Combine(Path.GetTempPath(), "figvam-components-" + Guid.NewGuid()); var config = Production(key); config["Storage__Directory"] = directory; await using var server = new ServerProcess(config); await server.WaitUntilReadyAsync();

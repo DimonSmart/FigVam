@@ -3,9 +3,14 @@ namespace FigVam.Domain.Components;
 internal sealed class ComponentReplacementMapping
 {
     private readonly ComponentReplacement contract;
+    private readonly Dictionary<Guid, string> sourceMembers;
     public ComponentReplacementMapping(ComponentDefinition source, ComponentDefinition target, ComponentReplacement replacement)
     {
         contract = replacement;
+        sourceMembers = source.Parameters.Select(p => (p.Id, Name: $"parameter '{p.Name}'"))
+            .Concat(source.Variants.Select(v => (v.Id, Name: $"variant '{v.Name}'")))
+            .Concat(source.Slots.Select(s => (s.Id, Name: $"slot '{s.Name}'")))
+            .ToDictionary(p => p.Id, p => p.Name);
     void ValidateMapping(IReadOnlyDictionary<Guid, Guid>? mapping, IEnumerable<Guid> sourceIds, IEnumerable<Guid> targetIds)
     {
         if (mapping is null || mapping.Values.Distinct().Count() != mapping.Count ||
@@ -25,7 +30,7 @@ internal sealed class ComponentReplacementMapping
             throw new InvalidOperationException("Mapped parameters must have compatible types and allowed values.");
     }
     }
-    private static Guid Map(Guid source, IReadOnlyDictionary<Guid, Guid> mapping) => mapping.TryGetValue(source, out var target) ? target : throw new InvalidOperationException($"Replacement requires an explicit mapping for {source}.");
+    private Guid Map(Guid source, IReadOnlyDictionary<Guid, Guid> mapping) => mapping.TryGetValue(source, out var target) ? target : throw new InvalidOperationException($"Replacement requires an explicit mapping for {sourceMembers.GetValueOrDefault(source, source.ToString())}.");
     public IReadOnlyDictionary<Guid,T> Parameters<T>(IReadOnlyDictionary<Guid,T> values) => values.ToDictionary(p => Map(p.Key, contract.ParameterIds), p => p.Value);
     public ComponentInstance Instance(ComponentInstance instance) => instance with
     {
