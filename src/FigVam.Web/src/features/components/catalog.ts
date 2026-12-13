@@ -8,7 +8,7 @@ export type ViewMode = 'list' | 'grid';
 export type Detail = Schema['ComponentDefinition'];
 export type Usage = Schema['ComponentUsageReference'];
 export interface UsageSummary {directTotal:number;indirectTotal:number;affectedScreenCount:number}
-export type UsageMode = 'direct'|'impact';
+export type UsageMode = 'direct'|'impact'|`parameter:${string}`|`variant:${string}`|`slot:${string}`|`role:${string}`;
 export function readUsageSummary(value:unknown):UsageSummary {
   const obj=requiredRecord(value);
   function count(v:unknown){if(typeof v!=='number'||!Number.isSafeInteger(v)||v<0)throw new TypeError('Некорректное число использований.');return v;}

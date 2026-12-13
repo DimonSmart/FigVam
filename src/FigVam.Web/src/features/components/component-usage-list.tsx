@@ -30,6 +30,7 @@ export function ComponentUsageList(p:UsageListProps){
       <Button type="button" aria-pressed={p.mode==='direct'} onClick={()=>p.changeMode('direct')}>Прямые{p.summary?' ('+p.summary.directTotal+')':''}</Button>
       <Button type="button" aria-pressed={p.mode==='impact'} onClick={()=>p.changeMode('impact')}>Косвенные{p.summary?' ('+p.summary.indirectTotal+')':''}</Button>
     </div>
+    {p.mode!=='direct'&&p.mode!=='impact'&&<p role="status">Зависимости выбранного члена публичного контракта. Выберите «Прямые», чтобы увидеть все ссылки.</p>}
     <label>Поиск использований <input value={query} onChange={e=>setQuery(e.target.value)}/></label>
     <label>Вид использования <select value={kind} onChange={e=>setKind(e.target.value)}><option value="">Все виды</option>{Object.entries(usageLabels).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
     <StatusMessage id="component-usages-status">{p.status}</StatusMessage>

@@ -216,11 +216,11 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
   function insert(id:string){if(!isFresh()||!insertInstance(id))render({error:'Не удалось вставить компонент. Выберите доступный контейнер.'});}
   function startDrag(id:string){const ctx=getContext();if(!isFresh()||!ctx.documentId||ctx.revision===null||!getEditor().canInsert||!state.items.some(i=>i.id===id))return false;dragged={id,documentId:ctx.documentId,revision:ctx.revision};return true;}
   function getDrag(){const ctx=getContext();return dragged&&dragged.documentId===ctx.documentId&&dragged.revision===ctx.revision?dragged.id:null;}
-  function findUsages(id:string){if(state.selection===id){render({usageVisible:true});void readUsages();}else select(id,true);}
-  function select(id:string,show=false){
+  function findUsages(id:string,mode:UsageMode='direct'){if(state.selection===id){render({usageVisible:true,usageMode:mode});void readUsages();}else select(id,true,mode);}
+  function select(id:string,show=false,mode:UsageMode='direct'){
     if(state.selection===id)return;
     details?.abort();usages?.abort();
-    render({selection:id,component:null,detailTitle:'Загрузка…',detailError:'',usageVisible:show,usageOffset:0,usageTotal:0,usageSummary:null,usageMode:'direct',usages:[],usageError:''});
+    render({selection:id,component:null,detailTitle:'Загрузка…',detailError:'',usageVisible:show,usageOffset:0,usageTotal:0,usageSummary:null,usageMode:mode,usages:[],usageError:''});
     void readDetail();
   }
   async function load():Promise<void>{

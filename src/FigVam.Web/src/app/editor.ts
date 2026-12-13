@@ -567,7 +567,7 @@ const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisual
   previewProperties: visualScreens.setPropertyPreview,
   onDrawingToolsChanged: editorShell.setDrawingTools,
   removeSelection:()=>layers.deleteNode(),
-  openTemplate:rootId=>{void openTemplateSource(rootId);}, findComponentUsages:id=>{components.findUsages(id);editorShell.componentLibraryIntent.publish(editorShell.componentLibraryIntent.getSnapshot()+1);}, createSelectionComponent:()=>{components.startCreateFromSelection();editorShell.componentLibraryIntent.publish(editorShell.componentLibraryIntent.getSnapshot()+1);}, selectAuthoringVariant, decorateAuthoring:visualScreens.decorateAuthoring,
+  openTemplate:rootId=>{void openTemplateSource(rootId);}, findComponentUsages:(id,mode)=>{components.findUsages(id,mode);editorShell.componentLibraryIntent.publish(editorShell.componentLibraryIntent.getSnapshot()+1);}, createSelectionComponent:()=>{components.startCreateFromSelection();editorShell.componentLibraryIntent.publish(editorShell.componentLibraryIntent.getSnapshot()+1);}, selectAuthoringVariant, decorateAuthoring:visualScreens.decorateAuthoring,
   getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, screen: selectionState.selectedScreen,
     authoringRoot, authoringVariant, usageTarget:usageTarget?.nodeId===layers.selection?.id?usageTarget:undefined, variantId: screenVariants.selectedVariantId, selection: layers.selection, selectedIds:layers.selectedIds,selectionIntent,navigationEpoch: sessionState.navigationEpoch, token: sessionState.token, theme:visualScreens.currentTheme }),
   selectCommandResult: layers.selectCommandResult,

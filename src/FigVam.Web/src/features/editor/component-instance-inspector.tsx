@@ -12,7 +12,7 @@ type Inspection=S['ComponentInstanceInspection'];
 type Edit=Omit<S['ComponentContractEdit'],'definitionId'|'nodeId'>;
 export interface ComponentInspectorProps extends ComponentSourceProps {
   openDefinition?(rootId:string):void;
-  findUsages?(definitionId:string):void;
+
 }
 type Load={key:string;data:Inspection|null;error:string};
 export function ComponentInspector(p:ComponentInspectorProps){

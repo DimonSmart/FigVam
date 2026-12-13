@@ -109,12 +109,16 @@ public sealed class DocumentComponentQueries(IDocumentAuthorization authorizatio
     {
         var read = await StateAsync(documentId, componentId, revision, offset, limit, actor, ct);
         if (read.State is not { } state) return new(read.Code);
-        if (mode is not (null or "summary" or "direct" or "impact")) return new("INVALID_QUERY");
+        var filter = mode?.Split(':');
+        var memberId = Guid.Empty;
+        var dependency = filter is { Length: 2 } && filter[0] is "parameter" or "variant" or "slot" or "role"
+            && Guid.TryParse(filter[1], out memberId);
+        if (!dependency && mode is not (null or "summary" or "direct" or "impact")) return new("INVALID_QUERY");
         if (!read.Model!.ComponentsById.ContainsKey(componentId)) return new("COMPONENT_NOT_FOUND");
         var index = ComponentUsageIndex.For(state.Document);
         var direct = index.Direct(componentId);
         var impact = index.Impact(componentId);
-        var items = mode == "impact" ? impact : direct;
+        var items = dependency ? index.Dependencies(componentId, filter![0], memberId) : mode == "impact" ? impact : direct;
         var counts = direct.GroupBy(r => r.Kind).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
         var screens = direct.Concat(impact).Where(r => r.ScreenId.HasValue).Select(r => r.ScreenId).Distinct().Count();
         ct.ThrowIfCancellationRequested();

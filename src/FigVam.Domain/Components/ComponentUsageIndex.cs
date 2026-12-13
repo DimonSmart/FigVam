@@ -17,7 +17,7 @@ public sealed class ComponentUsageIndex
     private sealed record Location(PageStructure? Page, ScreenStructure Screen, Owner? Owner,
         string? CollectionKind, NodeStructure? Collection);
     private sealed record Entry(ComponentUsageReference Reference, ImmutableArray<Guid> Owners,
-        ImmutableHashSet<Guid> Parameters, ImmutableHashSet<Guid> Variants);
+        ImmutableHashSet<Guid> Parameters, ImmutableHashSet<Guid> Variants, ImmutableHashSet<Guid> Slots);
 
     private static readonly ConditionalWeakTable<DocumentStructure, ComponentUsageIndex> Indexes = new();
     public static ComponentUsageIndex For(DocumentStructure document) => Indexes.GetValue(document, d => new(d));
@@ -33,12 +33,13 @@ public sealed class ComponentUsageIndex
         instances = document.ComponentInstances.ToDictionary(i => i.NodeId);
         var pages = document.Pages.SelectMany(p => p.ScreenIds.Select(s => (Screen: s, Page: p)))
             .ToDictionary(p => p.Screen, p => p.Page);
+        var screenNames = document.Screens.Select((s, i) => (s.Id, Name: s.Name ?? $"Screen {i + 1}")).ToDictionary(s => s.Id, s => s.Name);
         var entries = new List<Entry>();
         var visited = new HashSet<Guid>();
 
         void Add(Guid definitionId, string kind, Guid nodeId, Location? location, Guid? variantId = null,
             string? targetKey = null, string? targetName = null, IEnumerable<Guid>? parameters = null,
-            IEnumerable<Guid>? variants = null)
+            IEnumerable<Guid>? variants = null, IEnumerable<Guid>? slots = null)
         {
             var node = nodes.GetValueOrDefault(nodeId);
             var definition = definitions.GetValueOrDefault(definitionId);
@@ -48,21 +49,22 @@ public sealed class ComponentUsageIndex
             var key = kind is "Instance" or "NestedInstance" or "CollectionItem" or "CollectionGroupHeader" or "CollectionEmptyView"
                 ? $"instance:{nodeId:D}" : $"{kind}:{nodeId:D}:{targetKey ?? ""}";
             var reference = new ComponentUsageReference(key, definitionId, kind, nodeId,
-                node is null ? "Component instance" : string.IsNullOrWhiteSpace(node.Name) ? node.Kind : node.Name,
-                location?.Page?.Id, location?.Page?.Name, location?.Screen.Id, location?.Screen.Name,
+                node is null || string.IsNullOrWhiteSpace(node.Name) ? definition?.Name ?? node?.Kind ?? "Component instance" : node.Name,
+                location?.Page?.Id, location?.Page?.Name, location?.Screen.Id, location is null ? null : screenNames[location.Screen.Id],
                 location?.Owner?.Definition.Id, location?.Owner?.Definition.Name, variantId,
                 definition?.Variants.FirstOrDefault(v => v.Id == variantId)?.Name, targetKey, targetName,
                 location?.Collection?.Id, location?.Collection is { } collection
                     ? string.IsNullOrWhiteSpace(collection.Name) ? collection.Kind : collection.Name : null, []);
             entries.Add(new(reference, owners.ToImmutable(), (parameters ?? []).ToImmutableHashSet(),
-                (variants ?? []).ToImmutableHashSet()));
+                (variants ?? []).ToImmutableHashSet(), (slots ?? []).ToImmutableHashSet()));
         }
 
         void AddInstance(ComponentInstance instance, Location? location)
         {
             Add(instance.DefinitionId, location?.CollectionKind ?? (location?.Owner is null ? "Instance" : "NestedInstance"),
                 instance.NodeId, location, instance.VariantId, parameters: instance.ParameterOverrides.Keys,
-                variants: instance.VariantId is Guid variant ? [variant] : []);
+                variants: instance.VariantId is Guid variant ? [variant] : [],
+                slots: instance.SlotContent.Where(s => s.Value.Count != 0).Select(s => s.Key));
         }
 
         void AddTemplates(NodeStructure node, Location? location)
@@ -71,7 +73,14 @@ public sealed class ComponentUsageIndex
                 IEnumerable<Guid> overrides)
                 => Add(assignment.DefinitionId, kind, node.Id, location, targetKey: key, targetName: name,
                     parameters: assignment.ContextBindings.Keys.Concat(overrides),
-                    variants: assignment.StateVariants.Select(v => v.VariantId));
+                    variants: assignment.StateVariants.Select(v => v.VariantId),
+                    slots: kind == "ControlFullTemplate" && definitions.TryGetValue(assignment.DefinitionId, out var templateDefinition)
+                        ? templateDefinition.Slots.Where(slot =>
+                            ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == node.Kind)?.ContentSlots
+                                .Any(s => s.Name == slot.Name && s.MinimumCount > 0) == true ||
+                            node.ChildIds.Any(id => nodes.TryGetValue(id, out var child) &&
+                                ((child.Properties.GetValueOrDefault("controlSlot") as NodeStringValue)?.Value ?? "Content") == slot.Name))
+                            .Select(s => s.Id) : []);
 
             if (node.TabControl is { } tabs)
             {
@@ -137,8 +146,17 @@ public sealed class ComponentUsageIndex
         => Entries(definitionId).Select(e => e.Reference).ToImmutableArray();
 
     public bool HasTemplateReferences(Guid definitionId) => Entries(definitionId).Any(e => e.Reference.Kind.EndsWith("Template", StringComparison.Ordinal));
-    public bool UsesParameter(Guid definitionId, Guid parameterId) => Entries(definitionId).Any(e => e.Parameters.Contains(parameterId));
-    public bool UsesVariant(Guid definitionId, Guid variantId) => Entries(definitionId).Any(e => e.Variants.Contains(variantId));
+    public bool UsesParameter(Guid definitionId, Guid parameterId) => Dependencies(definitionId, "parameter", parameterId).Count != 0;
+    public bool UsesVariant(Guid definitionId, Guid variantId) => Dependencies(definitionId, "variant", variantId).Count != 0;
+    public IReadOnlyList<ComponentUsageReference> Dependencies(Guid definitionId, string memberKind, Guid memberId) =>
+        Entries(definitionId).Where(e => memberKind switch
+        {
+            "parameter" => e.Parameters.Contains(memberId),
+            "variant" => e.Variants.Contains(memberId),
+            "slot" => e.Slots.Contains(memberId),
+            "role" => e.Reference.Kind.EndsWith("Template", StringComparison.Ordinal),
+            _ => false
+        }).Select(e => e.Reference).ToImmutableArray();
 
     // Breadth-first traversal returns a canonical shortest chain for each affected authored reference.
     // Direct references are excluded from impact; multiple dependency paths do not inflate counts.

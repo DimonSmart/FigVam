@@ -89,7 +89,7 @@ public sealed class McpDataReadTools(IHttpContextAccessor accessor, IDocumentDat
         return McpReadTools.Result(result.Code, result.Response);
     }
 
-    [McpServerTool(Name = "get_component_usages", ReadOnly = true), Description("List component instance usages at a revision (legacy default). Set mode to summary for counts, direct for all authored references, or impact for indirect usages.")]
+    [McpServerTool(Name = "get_component_usages", ReadOnly = true), Description("List component instance usages at a revision (legacy default). Set mode to summary for counts, direct for all authored references, or impact for indirect usages; parameter:<uuid>, variant:<uuid>, slot:<uuid> and role:<uuid> filter direct references by public contract member.")]
     public async Task<CallToolResult> GetComponentUsages(Guid componentId, long? revision = null, int offset = 0, int limit = 50, CancellationToken ct = default, string? mode = null)
     {
         if (McpReadTools.ValidatePage(offset, limit) is { } invalidPage) return invalidPage;

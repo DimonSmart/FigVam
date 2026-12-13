@@ -45,7 +45,6 @@ public static class ComponentContractEditing
         var parameter = definition.Parameters.FirstOrDefault(p => p.Id == edit.TargetId);
         var variant = definition.Variants.FirstOrDefault(v => v.Id == edit.TargetId);
         var slot = definition.Slots.FirstOrDefault(s => s.Id == edit.TargetId);
-        var instances = document.ComponentInstances.Where(i => i.DefinitionId == definition.Id);
         var usages = new Lazy<ComponentUsageIndex>(() => ComponentUsageIndex.For(document));
         if (edit.Action is "set-instance-value" or "set-instance-variant" or "reset-instance-overrides" or "set-instance-slot")
         {
@@ -140,13 +139,13 @@ public static class ComponentContractEditing
                 updated = definition with { Variants = definition.Variants.Where(v => v.Id != variant.Id).ToArray() };
                 break;
             case "edit-slot" when slot is not null && edit.Name is not null && edit.NodeId is Guid container:
-                if (container != slot.ContainerNodeId && instances.Any(i => i.SlotContent.TryGetValue(slot.Id, out var content) && content.Count != 0))
-                    return Reject("Slot contains instance content. Clear the assignments before changing its container.");
+                if (container != slot.ContainerNodeId && usages.Value.Dependencies(definition.Id, "slot", slot.Id).Count != 0)
+                    return Reject("Slot has assigned content or a template dependency. Clear assignments before changing its container.");
                 updated = definition with { Slots = definition.Slots.Select(s => s.Id == slot.Id ? s with { Name = edit.Name, ContainerNodeId = container } : s).ToArray() };
                 break;
             case "delete-slot" when slot is not null:
-                if (instances.Any(i => i.SlotContent.TryGetValue(slot.Id, out var contents) && contents.Count != 0))
-                    return Reject("Slot contains instance content. Clear its assignments first.");
+                if (usages.Value.Dependencies(definition.Id, "slot", slot.Id).Count != 0)
+                    return Reject("Slot has assigned content or is required by a control template. Clear dependencies first.");
                 updated = definition with { Slots = definition.Slots.Where(s => s.Id != slot.Id).ToArray() };
                 break;
             default:
