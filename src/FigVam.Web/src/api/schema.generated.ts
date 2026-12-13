@@ -15450,7 +15450,11 @@ export interface components {
                 [key: string]: components["schemas"]["ComponentPlaygroundSlotItem"][];
             };
             /** Format: uuid */
+            sourceControlId?: null | string;
+            /** Format: uuid */
             sourceInstanceId?: null | string;
+            /** Format: uuid */
+            sourceTabId?: null | string;
             templateRole?: null | string;
             theme: components["schemas"]["TokenTheme"];
             useSourceVariant?: null | boolean;

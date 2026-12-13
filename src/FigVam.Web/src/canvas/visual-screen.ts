@@ -1146,7 +1146,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     void executePreview(0,{nodeId,event:name,role,partKey,targetSurfaceId:surfaceId??emptyOverlayTarget,hasValue,...(hasValue?{value:raw==null?null:String(raw)}:{})});
   }
 
-  async function openComponentPlayground(id:string,variantId:string|null=null,templateKind:string|null=null,sourceInstanceId?:string) {
+  async function openComponentPlayground(id:string,variantId:string|null=null,templateKind:string|null=null,sourceInstanceId?:string,sourceTemplate?:import('./chrome-contracts').PlaygroundTemplateSource) {
     if(isPreview)return;
     const source=getContext(),doc=source.documentId,revision=source.revision;
     if(!doc||revision===null)return;
@@ -1161,8 +1161,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const sourceInstance=sourceInstanceId?requiredRecord(result.instance) as unknown as Schema['ComponentInstance']:undefined;
       if(sourceInstance&&(sourceInstance.nodeId!==sourceInstanceId||sourceInstance.definitionId!==id))throw new Error('Некорректный экземпляр.');
       const initial:ComponentSettings={definitionId:id,variantId:sourceInstance?sourceInstance.variantId:variantId,theme:activeTheme==='Dark'?1:0,viewport:{width:640,height:480},overrides:{},ignoreSourceOverrides:false,
-        ...(sourceInstance?{sourceInstanceId,useSourceVariant:false}:{})};
-      const current:Experiment={view:{definition,configuration:initial,sourceInstance,templateKind:sourceInstance?null:templateKind??definition.controlTemplate?.controlKind??null,
+        ...(sourceInstance?{sourceInstanceId,useSourceVariant:false}:{}),
+        ...(sourceTemplate?{sourceControlId:sourceTemplate.nodeId,sourceTabId:sourceTemplate.tabId??null,templateRole:sourceTemplate.role,useSourceVariant:false}:{})};
+      const current:Experiment={view:{definition,configuration:initial,sourceInstance,sourceTemplate,templateKind:sourceInstance?null:templateKind??definition.controlTemplate?.controlKind??null,
         revision,editorTheme:activeTheme,busy:true,sourceChanged:false,effective:requiredRecord(result.effectiveParameters??{}) as Schema['ComponentResponse']['effectiveParameters']},
         initial,confirmed:null,designContext:context,designKey:contextKey,focus:document.activeElement instanceof HTMLElement?document.activeElement:null,serial:0,running:false,queued:false,restoreQueued:false};
       if(!context||context.documentId!==doc||context.revision!==revision||context.navigationEpoch!==source.navigationEpoch){
@@ -1184,7 +1185,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
 
   function structuralSettings(value:ComponentSettings){
-    return JSON.stringify([value.definitionId,value.variantId,value.templateRole??null,value.datasetId??null,value.sourceInstanceId??null,value.ignoreSourceOverrides??false,value.useSourceVariant??false,value.overrides??{},value.slots??null]);
+    return JSON.stringify([value.definitionId,value.variantId,value.templateRole??null,value.datasetId??null,value.sourceInstanceId??null,value.sourceControlId??null,value.sourceTabId??null,value.ignoreSourceOverrides??false,value.useSourceVariant??false,value.overrides??{},value.slots??null]);
   }
 
   async function refreshPlaygroundParameters(p:Experiment,settings:ComponentSettings,serial:number) {

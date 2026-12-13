@@ -806,6 +806,44 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ComponentPlaygroundExistingNumericControlPreservesActualContextAndPartAssignment()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var control = Guid.NewGuid();
+        var part = Guid.NewGuid(); var partRoot = Guid.NewGuid(); var full = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, control, "NumericInput",
+            System.Collections.Immutable.ImmutableSortedDictionary<string, NodePropertyValue>.Empty
+                .Add("value", new NodeNumberValue(12)).Add("step", new NodeNumberValue(3)));
+        var profile = new VisualNodeProfile();
+        source = DefaultNumericTemplate.CreateEditableCopy(source, control, full, profile);
+        source = DocumentStructureEditor.AddNode(source, screen, partRoot, "Ellipse");
+        var definition = new ComponentDefinition(part, "Custom increment", "", partRoot, [], [], [])
+        { ControlTemplate = new("NumericInput", new Dictionary<Guid, string> { [partRoot] = "Increment" }) };
+        source = source with { ComponentDefinitions = [.. source.ComponentDefinitions, definition],
+            Nodes = source.Nodes.Select(n => n.Id == control ? n with
+            {
+                ControlTemplate = n.ControlTemplate! with { PartTemplates = new Dictionary<string, ControlTemplateUse>
+                {
+                    ["Increment"] = new(new(part, new Dictionary<Guid, string>(), []), new Dictionary<Guid, ComponentValue>())
+                } }
+            } : n).ToArray() };
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), profile, new NoRemoteReader());
+        var settings = new ComponentPlaygroundStart(part, null, TokenTheme.Light, new(400, 200),
+            TemplateRole: "Increment", SourceControlId: control);
+        var opened = await factory.CreateComponentAsync(source.Id, 7, settings, new("viewer"));
+        Assert.Equal("OK", opened.Code);
+        var preview = opened.Preview!; var anchor = preview.PlaygroundAnchorId!.Value;
+        var copy = preview.Data.RuntimeDocument.Nodes.Single(n => n.Id == anchor);
+        Assert.Equal(full, copy.ControlTemplate!.Full.Assignment.DefinitionId);
+        Assert.Equal(part, copy.ControlTemplate.PartTemplates["Increment"].Assignment.DefinitionId);
+        Assert.Equal("15", ControlInteractionEngine.Execute(preview, new(anchor, "Click", Role: "Increment")).Session.Values[anchor]);
+        Assert.Equal("INVALID_PLAYGROUND_SOURCE", (await factory.CreateComponentAsync(source.Id, 7,
+            settings with { TemplateRole = "Decrement" }, new("viewer"))).Code);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
     public async Task ComponentPlaygroundJournalIsBoundedRedactedAndClearedWithoutChangingRuntime()
     {
         var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();

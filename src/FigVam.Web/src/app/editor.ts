@@ -562,9 +562,9 @@ const visualScreens: ReturnType<typeof createVisualScreens> = createVisualScreen
     authoringRoot, authoringVariant, sourceNodes: layers.sourceNodes ?? (!pendingScreen?.signal.aborted ? pendingScreen ?? undefined : undefined),
     selection: layers.selection, selectedIds:layers.selectedIds,tokens: tokens.items, styles: styles.items, variantId: screenVariants.selectedVariantId })
 });
-function openComponentPlayground(id:string,variant:string|null,templateKind:string|null,sourceInstanceId?:string){
+function openComponentPlayground(id:string,variant:string|null,templateKind:string|null,sourceInstanceId?:string,sourceTemplate?:import('../canvas/chrome-contracts').PlaygroundTemplateSource){
   if(visualNodeEditor.editPending)return;
-  const open=()=>{void visualScreens.openComponentPlayground(id,variant,templateKind,sourceInstanceId);};
+  const open=()=>{void visualScreens.openComponentPlayground(id,variant,templateKind,sourceInstanceId,sourceTemplate);};
   if(scenarios.requestLeave(open))open();
 }
 const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisualNodeEditor({

@@ -503,13 +503,13 @@ export function createVisualNodeEditor({
       loadRetryHidden:!loadError,loadRetry:retryLoad,retryHidden:!editable||!adding||!retryable(op),retry:()=>retryOperation(false),
       error:loadError||palette?.error||'',status:adding?operationStatus(op,'Добавление элемента…'):loading||[palette?.status,paletteStatus].filter(Boolean).join(' ')});
     const tabInspector:TabInspectorProps|undefined = node?.tabControl&&context.documentId&&context.revision!==null&&!context.variantId?{
-      nodeId:node.id,config:node.tabControl,targetKey:context.usageTarget?.kind==='TabItemTemplate'?context.usageTarget.targetKey:undefined,showCommon:context.usageTarget?.kind==='TabHeaderTemplate',documentId:context.documentId,revision:context.revision,request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,
+      nodeId:node.id,config:node.tabControl,targetKey:context.usageTarget?.kind==='TabItemTemplate'?context.usageTarget.targetKey:undefined,showCommon:context.usageTarget?.kind==='TabHeaderTemplate',documentId:context.documentId,revision:context.revision,request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,openPlayground,
       apply:operations=>editBatch(operations,context.revision!),
     }:undefined;
     const controlTemplateInspector:ControlTemplateInspectorProps|undefined = node&&['NumericInput','Button','Checkbox','RadioButton','Switch','TextInput','Slider','ProgressBar','Select','ComboBox','DatePicker','TimePicker','ColorPicker'].includes(node.kind)&&context.documentId&&context.revision!==null&&!context.variantId?{
       nodeId:node.id,kind:node.kind,config:node.controlTemplate,targetRole:context.usageTarget?.kind==='ControlPartTemplate'?context.usageTarget.targetKey:undefined,showFull:context.usageTarget?.kind==='ControlFullTemplate',documentId:context.documentId,revision:context.revision,
       contentSlots:(node.kind==='Button'||node.kind==='TextInput')&&model?[...new Set([...model.nodes.values()].filter(child=>child.parentId===context.selection?.id).map(child=>child.properties.controlSlot?.type==='string'&&child.properties.controlSlot.value?child.properties.controlSlot.value:'Content'))]:[],
-      request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,
+      request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,openPlayground,
       apply:operations=>editBatch(operations,context.revision!),
     }:undefined;
     const componentSource:ComponentInspectorProps|undefined=node&&model&&context.documentId&&context.revision!==null&&!context.variantId?{

@@ -21,7 +21,7 @@ type GeometryBinding=S['NormalizedGeometryBinding'];
 type RangeBinding=S['RangeTextBinding'];
 type AddParameter=Omit<S['AddComponentParameterRequest'],'commandId'|'definitionId'|'parameterId'|'name'|'nodeId'|'property'>;
 export interface ComponentSourceProps extends PropertyModel {
-  openPlayground?(id:string,variant:string|null,templateKind:string|null,sourceInstanceId?:string):void;
+  openPlayground?(id:string,variant:string|null,templateKind:string|null,sourceInstanceId?:string,sourceTemplate?:import('../../canvas/chrome-contracts').PlaygroundTemplateSource):void;
   findUsages?(definitionId:string,mode?:import('../components/catalog').UsageMode):void;
   decorate?(ids:readonly string[],slots:readonly {id:string;name:string}[]):void;
   decorateInstanceSlot?(nodeId:string|null,name:string|null,regions:readonly {left:number;top:number;width:number;height:number}[]):void;

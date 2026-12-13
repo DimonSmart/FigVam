@@ -23,7 +23,7 @@ export function PlaygroundConfigurationPanel({state,configure,restore,retry}:{st
   };
   return <aside className="playground-configuration" aria-label="Конфигурация Playground">
     <strong>Конфигурация A</strong>
-    <p>{state.sourceInstance?'Экземпляр компонента':state.templateKind?'Шаблон · '+state.templateKind:'Определение компонента'} · rev {state.revision}</p>
+    <p>{state.sourceInstance?'Экземпляр компонента':state.sourceTemplate?'Исходный контрол · '+state.sourceTemplate.role:state.templateKind?'Шаблон · '+state.templateKind:'Определение компонента'} · rev {state.revision}</p>
     <small>Параметры и варианты перезапускают взаимодействия; тема и размеры сохраняют runtime.</small>
     {state.sourceChanged&&<p role="status">Источник изменился. Эксперимент остаётся на ревизии {state.revision}. Для обновления закройте и снова откройте Playground.</p>}
     {state.busy&&<p role="status">Обновление Playground…</p>}
@@ -32,7 +32,7 @@ export function PlaygroundConfigurationPanel({state,configure,restore,retry}:{st
       <label>Вариант<select value={c.variantId??''} onChange={e=>configure({variantId:e.target.value||null})}>
         <option value="">Base</option>{d.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
       </select></label>
-      {state.templateKind&&<label>Назначение шаблона<select value={c.templateRole??''} onChange={e=>configure({templateRole:e.target.value||null})}>
+      {state.templateKind&&<label>Назначение шаблона<select disabled={!!state.sourceTemplate} value={c.templateRole??''} onChange={e=>configure({templateRole:e.target.value||null})}>
         <option value="">Автоматически (если однозначно)</option>{roles.map(role=><option key={role} value={role}>{role}</option>)}
       </select></label>}
     </fieldset>
@@ -43,15 +43,17 @@ export function PlaygroundConfigurationPanel({state,configure,restore,retry}:{st
     <fieldset><legend>Параметры ({d.parameters.length})</legend>
       {!state.resources&&<p>Загрузка ресурсов…</p>}
       {state.resources&&d.parameters.map(p=>{
-        const effective=state.effective?.[p.id],temporary=c.overrides?.[p.id],saved=!c.ignoreSourceOverrides?state.sourceInstance?.parameterOverrides[p.id]:undefined;
+        const effective=state.effective?.[p.id],temporary=c.overrides?.[p.id],saved=!c.ignoreSourceOverrides?(state.sourceInstance?.parameterOverrides[p.id]??state.sourceTemplate?.overrides?.[p.id]):undefined;
+        const contextBinding=state.sourceTemplate?.assignment.contextBindings[p.id];
+        if(contextBinding)return <p key={p.id}>{p.name} · Контекст: {contextBinding} (только чтение)</p>;
         const value=temporary??saved??(effective?.source==='override'?p.defaultValue:effective?.value??p.defaultValue);
         return <ValueEditor key={p.id} parameter={p} value={value} source={temporary?'Playground':saved?'Исходный override':effective?.source==='variant'?'Вариант':'Base'}
           resources={state.resources!} bindings={d.bindings?.filter(b=>b.parameterId===p.id).map(b=>b.property)??[]}
           autoApply save={v=>override(p.id,v)} clear={temporary?()=>override(p.id,null):undefined}/>;
       })}
       <Button disabled={!Object.keys(c.overrides??{}).length} onClick={()=>configure({overrides:{}})}>Сбросить временные переопределения</Button>
-      <Button onClick={()=>configure({variantId:null,overrides:{},...(state.sourceInstance?{ignoreSourceOverrides:true}:{})})}>Base определения</Button>
-      {state.sourceInstance&&<label>Учитывать исходные overrides<input type="checkbox" checked={!c.ignoreSourceOverrides} onChange={e=>configure({ignoreSourceOverrides:!e.target.checked})}/></label>}
+      <Button onClick={()=>configure({variantId:null,overrides:{},...(state.sourceInstance||state.sourceTemplate?{ignoreSourceOverrides:true}:{})})}>Base определения</Button>
+      {(state.sourceInstance||state.sourceTemplate)&&<label>Учитывать исходные overrides<input type="checkbox" checked={!c.ignoreSourceOverrides} onChange={e=>configure({ignoreSourceOverrides:!e.target.checked})}/></label>}
     </fieldset>
     {!state.templateKind&&d.slots.length>0&&<PlaygroundSlotsPanel state={state} configure={configure}/>}
     <Button disabled={state.busy} onClick={restore}>Восстановить начальную конфигурацию</Button>

@@ -31,7 +31,8 @@ public sealed record ComponentPlaygroundStart(Guid DefinitionId, Guid? VariantId
     PreviewViewport Viewport, IReadOnlyDictionary<Guid, ComponentValue>? Overrides = null, Guid? DatasetId = null,
     string? TemplateRole = null, Guid? SourceInstanceId = null,
     bool IgnoreSourceOverrides = false, bool? UseSourceVariant = null,
-    IReadOnlyDictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>>? Slots = null)
+    IReadOnlyDictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>>? Slots = null,
+    Guid? SourceControlId = null, Guid? SourceTabId = null)
 {
     internal ComponentPlaygroundStart Snapshot() => this with
     {
@@ -44,7 +45,8 @@ public sealed record ComponentPlaygroundStart(Guid DefinitionId, Guid? VariantId
     internal bool SameAs(ComponentPlaygroundStart? other) => other is not null &&
         DefinitionId == other.DefinitionId && VariantId == other.VariantId && Theme == other.Theme &&
         Viewport == other.Viewport && DatasetId == other.DatasetId && TemplateRole == other.TemplateRole &&
-        SourceInstanceId == other.SourceInstanceId && IgnoreSourceOverrides == other.IgnoreSourceOverrides &&
+        SourceInstanceId == other.SourceInstanceId && SourceControlId == other.SourceControlId &&
+        SourceTabId == other.SourceTabId && IgnoreSourceOverrides == other.IgnoreSourceOverrides &&
         UseSourceVariant == other.UseSourceVariant &&
         (Slots?.Count ?? 0) == (other.Slots?.Count ?? 0) &&
         (Slots ?? new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>>()).All(p =>
@@ -136,6 +138,9 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         if (revision < 0) return new("INVALID_REVISION");
         if (previous is not null && (previous.PlaygroundConfiguration?.DefinitionId != configuration.DefinitionId ||
             previous.PlaygroundConfiguration?.SourceInstanceId != configuration.SourceInstanceId ||
+            previous.PlaygroundConfiguration?.SourceControlId != configuration.SourceControlId ||
+            previous.PlaygroundConfiguration?.SourceTabId != configuration.SourceTabId ||
+            previous.PlaygroundConfiguration?.SourceControlId is not null && previous.PlaygroundConfiguration.TemplateRole != configuration.TemplateRole ||
             previous.PlaygroundAnchorId is null))
             return new("INVALID_PLAYGROUND_CONFIGURATION");
         configuration = configuration.Snapshot();
@@ -148,7 +153,25 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         var definition = source.ComponentDefinitions.FirstOrDefault(d => d.Id == configuration.DefinitionId);
         if (definition is null) return new("COMPONENT_NOT_FOUND");
         ComponentInstance? existingInstance = null;
-        if (configuration.SourceInstanceId is Guid sourceInstanceId)
+        NodeStructure? existingControl = null;
+        if (configuration.SourceInstanceId is not null && configuration.SourceControlId is not null ||
+            configuration.SourceTabId is not null && configuration.SourceControlId is null)
+            return new("INVALID_PLAYGROUND_SOURCE");
+        if (configuration.SourceControlId is Guid sourceControlId)
+        {
+            existingControl = source.Nodes.FirstOrDefault(n => n.Id == sourceControlId);
+            var assignment = existingControl is null ? null : ComponentPlaygroundExistingControl.Assignment(existingControl, configuration);
+            if (assignment is null || assignment.DefinitionId != definition.Id)
+                return new("INVALID_PLAYGROUND_SOURCE");
+            if (configuration.UseSourceVariant == true ||
+                previous is null && configuration.UseSourceVariant is null && configuration.VariantId is null)
+                configuration = configuration with
+                {
+                    VariantId = assignment.StateVariants.FirstOrDefault(v => v.State == ControlVisualState.Default)?.VariantId,
+                    UseSourceVariant = false
+                };
+        }
+        else if (configuration.SourceInstanceId is Guid sourceInstanceId)
         {
             existingInstance = source.ComponentInstances.FirstOrDefault(i => i.NodeId == sourceInstanceId);
             if (existingInstance is null || existingInstance.DefinitionId != definition.Id || configuration.TemplateRole is not null)
@@ -191,7 +214,14 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         DocumentStructure validationDocument;
         var templateKind = definition.ControlTemplate?.ControlKind ??
             (source.Nodes.Any(n => TabControlDocument.TemplateDependencies(n.TabControl).Contains(definition.Id)) ? "TabControl" : null);
-        if (existingInstance is not null)
+        if (existingControl is not null)
+        {
+            var copied = ComponentPlaygroundExistingControl.Create(source, definition, existingControl, anchorId,
+                page, screen, configuration, overrides, effectiveProfile);
+            if (copied.Document is null) return new(copied.Code);
+            validationDocument = copied.Document;
+        }
+        else if (existingInstance is not null)
         {
             var copied = ComponentPlaygroundInstance.Create(source, definition, root, existingInstance, anchorId,
                 page, screen, configuration, overrides, effectiveProfile);
@@ -219,7 +249,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         }
         if (configuration.Slots is { Count: > 0 })
         {
-            if (templateKind is not null && existingInstance is null) return new("INVALID_PLAYGROUND_SLOT");
+            if (existingControl is not null || templateKind is not null && existingInstance is null) return new("INVALID_PLAYGROUND_SLOT");
             var changedSlots = ComponentPlaygroundSlots.Apply(source, validationDocument, definition, existingInstance,
                 anchorId, configuration.Slots, effectiveProfile);
             if (changedSlots is null) return new("INVALID_PLAYGROUND_SLOT");

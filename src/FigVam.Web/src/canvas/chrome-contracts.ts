@@ -4,12 +4,18 @@ import type { Theme } from '../core/tokens/token-model';
 import type { GridSettings } from './visual-geometry';
 export interface CanvasChromeState {authoring?:{rootId:string;name:string;depth:number;variantName?:string};caption:string;zoomPercent:number;available:boolean;canEditGuides?:boolean;hint:string;grid:GridSettings}
 export interface FeedbackState {status:string;diagnostics:readonly string[];canRetry:boolean}
+export interface PlaygroundTemplateSource {
+  nodeId:string;role:string;tabId?:string;
+  assignment:components['schemas']['ControlTemplateAssignment'];
+  overrides?:Record<string,components['schemas']['ComponentValue']>;
+}
 export interface PlaygroundChromeState {
   definition:components['schemas']['ComponentDefinition'];
   configuration:components['schemas']['ComponentPlaygroundStart'];
   templateKind:string|null;revision:number;editorTheme:Theme;busy:boolean;sourceChanged:boolean;error?:string;
   resources?:import('../ui/property-control-contract').PropertyModel;
   sourceInstance?:components['schemas']['ComponentInstance'];
+  sourceTemplate?:PlaygroundTemplateSource;
   slotComponents?:components['schemas']['ComponentDefinition'][];
   slotComponentsTotal?:number;
   journal?:readonly components['schemas']['PlaygroundEventEntry'][];
