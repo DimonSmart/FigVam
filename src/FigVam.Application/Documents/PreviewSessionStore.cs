@@ -76,6 +76,20 @@ public sealed class PreviewSessionStore : IDisposable
     {
         if (selection is null) return new("INVALID_PREVIEW_REQUEST");
         var created = await factory.CreateAsync(documentId, revision, selection, owner.Actor, ct);
+        return await RegisterAsync(documentId, created, owner, ct);
+    }
+
+    public async Task<PreviewSessionStoreResult> StartComponentAsync(Guid documentId, long? revision,
+        ComponentPlaygroundStart configuration, PreviewSessionOwner owner, CancellationToken ct = default)
+    {
+        if (configuration is null) return new("INVALID_PREVIEW_REQUEST");
+        var created = await factory.CreateComponentAsync(documentId, revision, configuration, owner.Actor, ct);
+        return await RegisterAsync(documentId, created, owner, ct);
+    }
+
+    private async Task<PreviewSessionStoreResult> RegisterAsync(Guid documentId, DocumentPreviewResult created,
+        PreviewSessionOwner owner, CancellationToken ct)
+    {
         if (created.Preview is not { } preview) return new(created.Code);
         if (preview.Data.DocumentBytes > MaxDocumentBytes || ValueBytes(preview.Session) > MaxValueBytes) return new("PREVIEW_SESSION_MEMORY_LIMIT");
         if (!await authorization.CanReadAsync(owner.Actor, documentId, ct)) return new("FORBIDDEN");
@@ -83,10 +97,14 @@ public sealed class PreviewSessionStore : IDisposable
         lock (sync)
         {
             SweepLocked();
+            // Starting a comparison must not evict an existing experiment.
+            // Retain legacy Screen Preview eviction only for ordinary sessions.
+            var playground = preview.PlaygroundAnchorId is not null;
             if (entries.Values.Count(e => e.Owner.Actor.Id == owner.Actor.Id) >= MaxSessionsPerActor &&
-                !EvictLocked(e => e.Owner.Actor.Id == owner.Actor.Id))
+                (playground || !EvictLocked(e => e.Owner.Actor.Id == owner.Actor.Id && e.State.Preview.PlaygroundAnchorId is null)))
                 return new("PREVIEW_SESSION_LIMIT");
-            if (entries.Count >= MaxSessions && !EvictLocked(_ => true)) return new("PREVIEW_SESSION_LIMIT");
+            if (entries.Count >= MaxSessions &&
+                (playground || !EvictLocked(e => e.State.Preview.PlaygroundAnchorId is null))) return new("PREVIEW_SESSION_LIMIT");
             var snapshot = new PreviewSessionSnapshot(Guid.NewGuid(), 0, preview, []);
             entries.Add(snapshot.SessionId, new(owner, snapshot, clock.GetUtcNow()));
             return new("OK", snapshot);
@@ -142,6 +160,9 @@ public sealed class PreviewSessionStore : IDisposable
             var steps = new List<PreviewInteractionStep>();
             if (command.Revision is long revision)
             {
+                // A component experiment is pinned until an explicit source refresh.
+                // Ordinary screen revision advancement cannot reconstruct its source.
+                if (preview.PlaygroundAnchorId is not null) return new("PREVIEW_REVISION_CONFLICT", original);
                 if (revision <= preview.Revision) return new("PREVIEW_REVISION_CONFLICT");
                 var advanced = await AdvanceAsync(preview, revision, owner.Actor, ct);
                 ct.ThrowIfCancellationRequested();

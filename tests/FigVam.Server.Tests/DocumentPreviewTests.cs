@@ -806,6 +806,59 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ComponentPlaygroundUsesPinnedIndependentPreviewSessionsWithoutChangingSource()
+    {
+        var screen = Guid.NewGuid(); var page = Guid.NewGuid(); var root = Guid.NewGuid();
+        var definitionId = Guid.NewGuid(); var parameter = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Checkbox");
+        source = source with
+        {
+            ComponentDefinitions = [new(definitionId, "Checkbox sample", "", root,
+                [new(parameter, "Checked", ComponentParameterType.Bool, new ComponentBool(false))], [], [])
+                { Bindings = [new(parameter, root, "checked")] }]
+        };
+        var serialized = JsonSerializer.Serialize(source);
+        var authorization = new Authorization();
+        var reader = new Reader(source);
+        var factory = new DocumentPreviewFactory(authorization, reader, new VisualNodeProfile(), new NoRemoteReader());
+        using var store = new PreviewSessionStore(factory, authorization, reader);
+        var owner = new PreviewSessionOwner(new("viewer"), Guid.NewGuid());
+        var configuration = new ComponentPlaygroundStart(definitionId, null, TokenTheme.Light, new(320, 200));
+        var a = await store.StartComponentAsync(source.Id, 7, configuration, owner);
+        Assert.Equal("OK", a.Code);
+        var first = a.State!;
+        var b = await store.StartComponentAsync(source.Id, 7, configuration with { Theme = TokenTheme.Dark }, owner);
+        Assert.Equal("OK", b.Code);
+        var second = b.State!;
+        var anchor = first.Preview.PlaygroundAnchorId!.Value;
+        Assert.NotEqual(root, anchor);
+        Assert.NotEqual(anchor, second.Preview.PlaygroundAnchorId!.Value);
+        Assert.NotEqual(screen, first.Preview.Session.Selection.ScreenId);
+        Assert.Equal(7, first.Preview.Revision);
+        Assert.True(first.Preview.Session.IsInteractiveNode(anchor));
+        Assert.False(first.Preview.Session.IsInteractiveNode(root));
+        var click = new PreviewSessionCommand(Guid.NewGuid(), 0, PreviewSessionOperation.Interact, [new(anchor, "Change", "true", HasValue: true)]);
+        var changed = await store.ExecuteAsync(source.Id, first.SessionId, owner, click);
+        Assert.Equal("OK", changed.Code);
+        Assert.Equal("true", changed.State!.Preview.Session.Values[anchor]);
+        Assert.Same(changed, await store.ExecuteAsync(source.Id, first.SessionId, owner, click));
+        Assert.Same(second, (await store.GetAsync(source.Id, second.SessionId, owner)).State);
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(source.Id, first.SessionId, owner with { Scope = Guid.NewGuid() })).Code);
+        var advance = await store.ExecuteAsync(source.Id, first.SessionId, owner,
+            new(Guid.NewGuid(), 1, PreviewSessionOperation.AdvanceRevision, Revision: 8));
+        Assert.Equal("PREVIEW_REVISION_CONFLICT", advance.Code);
+        Assert.Equal(7, (await store.GetAsync(source.Id, first.SessionId, owner)).State!.Preview.Revision);
+        var invalid = await store.StartComponentAsync(source.Id, 7, configuration with
+        { Overrides = new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentText("wrong type") } }, owner);
+        Assert.Equal("INVALID_PLAYGROUND_CONFIGURATION", invalid.Code);
+        Assert.Equal("FORBIDDEN", (await store.StartComponentAsync(source.Id, 7, configuration, new(new("outsider")))).Code);
+        Assert.Equal("OK", (await store.CloseAsync(source.Id, first.SessionId, owner)).Code);
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(source.Id, first.SessionId, owner)).Code);
+        Assert.Equal(serialized, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
     public async Task IncrementalStoreRejectsStaleAndForeignOperationsAndReplaysConfirmedRetry()
     {
         var f = new Fixture();

@@ -1,5 +1,7 @@
 using FigVam.Application.Connectors;
 using FigVam.Domain.Documents;
+using FigVam.Domain.Components;
+using FigVam.Domain.Tokens;
 using FigVam.Domain.Preview;
 
 namespace FigVam.Application.Documents;
@@ -8,14 +10,22 @@ public sealed record DocumentPreview(Guid DocumentId, long Revision, PreviewSess
     [property: System.Text.Json.Serialization.JsonIgnore] DocumentPreviewData Data)
 {
     public IReadOnlyList<OverlaySurfaceLayout> OverlaySurfaces => Data.ProjectSurfaces(Session).Surfaces;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? PlaygroundAnchorId { get; init; }
 }
 public sealed record DocumentPreviewResult(string Code, DocumentPreview? Preview = null,
     IReadOnlyList<StructureError>? DocumentDiagnostics = null, IReadOnlyList<PreviewDiagnostic>? PreviewDiagnostics = null);
 public sealed record PreviewTrigger(Guid NodeId, PreviewEvent Event, Guid? TabId = null, double? NumericValue = null, double? PointX = null, double? PointY = null, Guid? TargetSurfaceId = null);
 
+// Application-level start configuration for an ordinary component definition.
+public sealed record ComponentPlaygroundStart(Guid DefinitionId, Guid? VariantId, TokenTheme Theme,
+    PreviewViewport Viewport, IReadOnlyDictionary<Guid, ComponentValue>? Overrides = null, Guid? DatasetId = null);
+
 public interface IDocumentPreviewFactory
 {
     Task<DocumentPreviewResult> CreateAsync(Guid documentId, long? revision, PreviewSelection selection,
+        DocumentActor actor, CancellationToken cancellationToken = default);
+    Task<DocumentPreviewResult> CreateComponentAsync(Guid documentId, long? revision, ComponentPlaygroundStart configuration,
         DocumentActor actor, CancellationToken cancellationToken = default);
     Task<DocumentPreviewResult> ReplayAsync(Guid documentId, long revision, PreviewSelection selection, IReadOnlyList<PreviewTrigger> triggers,
         DocumentActor actor, CancellationToken cancellationToken = default);
@@ -70,9 +80,82 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         var document = state.Document;
         var errors = DocumentStructureValidator.Validate(document, profile);
         if (errors.Count > 0) return new("INVALID_DOCUMENT", DocumentDiagnostics: errors);
+        return CreateRuntime(document, state.Revision, selection);
+    }
+
+    public async Task<DocumentPreviewResult> CreateComponentAsync(Guid documentId, long? revision,
+        ComponentPlaygroundStart configuration, DocumentActor actor, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanReadAsync(actor, documentId, cancellationToken))
+            return new("FORBIDDEN");
+        if (documentId == Guid.Empty || configuration is null || configuration.DefinitionId == Guid.Empty)
+            return new("INVALID_ID");
+        if (revision < 0) return new("INVALID_REVISION");
+        if (!Enum.IsDefined(configuration.Theme) || configuration.Viewport is not { } viewport ||
+            !double.IsFinite(viewport.Width) || !double.IsFinite(viewport.Height) || viewport.Width <= 0 || viewport.Height <= 0)
+            return new("INVALID_PREVIEW_REQUEST");
+        var read = await reader.ReadAsync(documentId, revision, cancellationToken);
+        if (read.State is not { } state) return new(read.Code);
+        var source = state.Document;
+        var definition = source.ComponentDefinitions.FirstOrDefault(d => d.Id == configuration.DefinitionId);
+        if (definition is null) return new("COMPONENT_NOT_FOUND");
+        if (definition.ControlTemplate is not null)
+            return new("PLAYGROUND_TEMPLATE_SOURCE_NOT_SUPPORTED");
+        if (configuration.VariantId is Guid variant && !definition.Variants.Any(v => v.Id == variant) ||
+            configuration.DatasetId is Guid dataset && !source.Datasets.Any(d => d.Id == dataset))
+            return new("INVALID_PREVIEW_REQUEST");
+        var overrides = configuration.Overrides?.ToDictionary(p => p.Key, p => p.Value) ?? [];
+        // Check the contract through the ordinary component/document validator.
+        // Reject non-finite numeric values before JSON serialization.
+        if (overrides.Count > definition.Parameters.Count ||
+            overrides.Values.Any(v => v is null || v is ComponentNumber number && !double.IsFinite(number.Value)))
+            return new("INVALID_PREVIEW_REQUEST");
+        if (System.Text.Encoding.UTF8.GetByteCount(System.Text.Json.JsonSerializer.Serialize(overrides)) > 64 * 1024)
+            return new("PREVIEW_SESSION_MEMORY_LIMIT");
+        var sourceErrors = DocumentStructureValidator.Validate(source, profile);
+        if (sourceErrors.Count > 0) return new("INVALID_DOCUMENT", DocumentDiagnostics: sourceErrors);
+        var effectiveProfile = PortableUiProfileResolver.Require(source.Profile, profile);
+        var root = source.Nodes.Single(n => n.Id == definition.RootNodeId);
+        var anchorId = Guid.NewGuid();
+        var screenId = Guid.NewGuid();
+        var anchor = ComponentVisualProjection.CreateAnchor(definition, root, effectiveProfile, anchorId);
+        var instance = new ComponentInstance(anchorId, definition.Id, configuration.VariantId, overrides,
+            new Dictionary<Guid, IReadOnlyList<Guid>>());
+        var projected = ComponentVisualProjection.ProjectInstance(source, anchor, instance, screenId,
+            new(viewport.Width, viewport.Height));
+        // Validate the synthetic instance in an otherwise valid document. The
+        // actual runtime will see only the synthetic screen, never the source screens.
+        var validationDocument = projected with
+        {
+            Pages = [.. source.Pages, new PageStructure(Guid.NewGuid(), [screenId])],
+            Screens = [.. source.Screens, .. projected.Screens]
+        };
+        var errors = DocumentStructureValidator.Validate(validationDocument, profile);
+        if (errors.Count > 0) return new("INVALID_PLAYGROUND_CONFIGURATION", DocumentDiagnostics: errors);
+        cancellationToken.ThrowIfCancellationRequested();
+        var isolated = projected with
+        {
+            Pages = [new PageStructure(Guid.NewGuid(), [screenId])],
+            Scenarios = []
+        };
+        return CreateRuntime(isolated, state.Revision, new(screenId, null, configuration.DatasetId, configuration.Theme, viewport),
+            anchorId, source.Scenarios);
+    }
+
+    private DocumentPreviewResult CreateRuntime(DocumentStructure document, long revision, PreviewSelection selection,
+        Guid? playgroundAnchorId = null, IReadOnlyList<PreviewScenario>? authoredScenarios = null)
+    {
         PreviewTabRuntimeIndex runtime;
         try { runtime = PreviewTabRuntimeIndex.Build(document, profile, selection.Theme, selection.DatasetId); }
         catch (InvalidOperationException) { return new("INVALID_PREVIEW"); }
+        // Until scoped scenario remapping and diagnostics are implemented, refuse
+        // a component with authored scenarios rather than silently dropping behavior.
+        if (authoredScenarios is { Count: > 0 })
+        {
+            var sources = runtime.SourceIds.Values.Concat(runtime.Nodes.Keys).ToHashSet();
+            if (authoredScenarios.Any(s => sources.Contains(s.NodeId)))
+                return new("PLAYGROUND_SCENARIOS_NOT_SUPPORTED");
+        }
         var definition = BuildDefinition(document, profile, selection, runtime);
         var effectiveProfile = PortableUiProfileResolver.Require(document.Profile, profile);
         var diagnostics = PreviewValidator.Validate(definition);
@@ -82,7 +165,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         try { session = data.NormalizeSurfaces(session); }
         catch (BehaviorEvaluationException error)
         { return new(error.Code, PreviewDiagnostics: [new(error.Code, error.NodeId ?? Guid.Empty, null, error.Message)]); }
-        return new("OK", new(documentId, state.Revision, session, data));
+        return new("OK", new(document.Id, revision, session, data) { PlaygroundAnchorId = playgroundAnchorId });
     }
 
     internal static PreviewDefinition BuildDefinition(DocumentStructure document, INodeProfile profile, PreviewSelection selection, PreviewTabRuntimeIndex runtime, RuntimeDatasetState? datasets = null)
