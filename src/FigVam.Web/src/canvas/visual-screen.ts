@@ -1173,6 +1173,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       publishPlayground(current);
       showMode(true);
       startPreview();
+      if(definition.slots.length)void readPath('components',{limit:100,offset:0},documentSignal()).then(data=>
+        publishPlayground(current,{slotComponents:array(data.items,v=>requiredRecord(v) as unknown as Schema['ComponentDefinition']),slotComponentsTotal:Number(data.total)}),
+        error=>publishPlayground(current,{error:errorMessage(error)}));
       void readResources().then(resources=>publishPlayground(current,{resources:{...resources,theme:activeTheme}}),
         error=>publishPlayground(current,{error:errorMessage(error)}));
       document.getElementById('close-preview')?.focus();
@@ -1180,7 +1183,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
 
   function structuralSettings(value:ComponentSettings){
-    return JSON.stringify([value.definitionId,value.variantId,value.templateRole??null,value.datasetId??null,value.sourceInstanceId??null,value.ignoreSourceOverrides??false,value.useSourceVariant??false,value.overrides??{}]);
+    return JSON.stringify([value.definitionId,value.variantId,value.templateRole??null,value.datasetId??null,value.sourceInstanceId??null,value.ignoreSourceOverrides??false,value.useSourceVariant??false,value.overrides??{},value.slots??null]);
   }
 
   async function refreshPlaygroundParameters(p:Experiment,settings:ComponentSettings,serial:number) {

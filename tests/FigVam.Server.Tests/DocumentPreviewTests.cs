@@ -806,6 +806,49 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ComponentPlaygroundSlotsCanBeEditedReorderedAndRestoredWithoutPersistingNodes()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var other = Guid.NewGuid();
+        var slot = Guid.NewGuid(); var component = Guid.NewGuid(); var nested = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = DocumentStructureEditor.AddNode(source, screen, other, "Text");
+        source = source with { ComponentDefinitions = [
+            new(component, "Slot card", "", root, [], [new(slot, "Content", root)], []),
+            new(nested, "Nested text", "", other, [], [], [])] };
+        var before = JsonSerializer.Serialize(source);
+        var text = new ComponentPlaygroundSlotItem(Guid.NewGuid(), "Text", Text: "Temporary");
+        var frame = new ComponentPlaygroundSlotItem(Guid.NewGuid(), "Frame", Width: 50, Height: 20);
+        var child = new ComponentPlaygroundSlotItem(Guid.NewGuid(), "Component", DefinitionId: nested);
+        var initial = new ComponentPlaygroundStart(component, null, TokenTheme.Light, new(640, 480),
+            Slots: new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [text, frame, child] });
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var result = await factory.CreateComponentAsync(source.Id, 7, initial, new("viewer"));
+        Assert.Equal("OK", result.Code);
+        var preview = result.Preview!;
+        var anchor = preview.PlaygroundAnchorId!.Value;
+        var ids = preview.Data.RuntimeDocument.ComponentInstances.Single(i => i.NodeId == anchor).SlotContent[slot];
+        Assert.Equal(3, ids.Count);
+        Assert.Contains(preview.Data.RuntimeDocument.ComponentInstances, i => i.NodeId == ids[2] && i.DefinitionId == nested);
+        var reordered = await factory.ReconfigureComponentAsync(preview, initial with
+        { Slots = new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [child, text with { Text = "Edited" }, frame] } }, new("viewer"));
+        Assert.Equal("OK", reordered.Code);
+        var next = reordered.Preview!.Data.RuntimeDocument.ComponentInstances.Single(i => i.NodeId == anchor);
+        Assert.Equal(new[] { ids[2], ids[0], ids[1] }, next.SlotContent[slot]);
+        Assert.Equal("Edited", ((NodeStringValue)reordered.Preview.Data.RuntimeDocument.Nodes.Single(n => n.Id == ids[0]).Properties["text"]).Value);
+        var duplicate = await factory.ReconfigureComponentAsync(preview, initial with
+        { Slots = new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [text, text] } }, new("viewer"));
+        Assert.Equal("INVALID_PLAYGROUND_SLOT", duplicate.Code);
+        var recursive = await factory.ReconfigureComponentAsync(preview, initial with
+        { Slots = new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [child with { DefinitionId = component }] } }, new("viewer"));
+        Assert.Equal("INVALID_PLAYGROUND_SLOT", recursive.Code);
+        var cleared = await factory.ReconfigureComponentAsync(preview, initial with { Slots = null }, new("viewer"));
+        Assert.Equal("OK", cleared.Code);
+        Assert.Empty(cleared.Preview!.Data.RuntimeDocument.ComponentInstances.Single(i => i.NodeId == anchor).SlotContent);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
     public async Task ComponentPlaygroundCopiesSavedInstanceAndSlotContentWithStableTemporaryIds()
     {
         var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid();
@@ -881,7 +924,9 @@ public sealed class DocumentPreviewTests
         Assert.Equal(1, configured.State!.Version);
         Assert.Equal(anchor, configured.State.Preview.PlaygroundAnchorId);
         Assert.Equal(runtimeScreen, configured.State.Preview.Session.Selection.ScreenId);
-        Assert.Equal("true", configured.State.Preview.Session.Values[anchor]);
+        var layout = configured.State.Preview.Data.ReadSessionLayout(configured.State.Preview.Session, 7, runtimeScreen, null, 0, 100);
+        Assert.Equal("OK", layout.Code);
+        Assert.Equal(new NodeBooleanValue(true), layout.Response!.RenderNodes!.Single(n => n.Id == anchor).Properties["checked"]);
         Assert.Same(configured, await store.ExecuteAsync(source.Id, state.SessionId, owner, command with
             { Component = settings with { Overrides = new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentBool(true) } } }));
         Assert.Equal("PREVIEW_OPERATION_CONFLICT", (await store.ExecuteAsync(source.Id, state.SessionId, owner,
@@ -892,17 +937,24 @@ public sealed class DocumentPreviewTests
             Component: settings with { Overrides = new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentText("wrong") } }));
         Assert.Equal("INVALID_PLAYGROUND_CONFIGURATION", invalid.Code);
         Assert.Same(configured.State, (await store.GetAsync(source.Id, state.SessionId, owner)).State);
-        var presentation = await store.ExecuteAsync(source.Id, state.SessionId, owner, new(Guid.NewGuid(), 1, PreviewSessionOperation.Presentation,
+        var interacted = await store.ExecuteAsync(source.Id, state.SessionId, owner, new(Guid.NewGuid(), 1, PreviewSessionOperation.Interact,
+            [new(anchor, "Change", "false", HasValue: true)]));
+        Assert.Equal("OK", interacted.Code);
+        Assert.Equal("false", interacted.State!.Preview.Session.Values[anchor]);
+        var presentation = await store.ExecuteAsync(source.Id, state.SessionId, owner, new(Guid.NewGuid(), 2, PreviewSessionOperation.Presentation,
             Presentation: new(TokenTheme.Dark, new(480, 300))));
         Assert.Equal("OK", presentation.Code);
-        Assert.Equal("true", presentation.State!.Preview.Session.Values[anchor]);
-        var restored = await store.ExecuteAsync(source.Id, state.SessionId, owner, new(Guid.NewGuid(), 2, PreviewSessionOperation.RestoreComponent));
+        Assert.Equal("false", presentation.State!.Preview.Session.Values[anchor]);
+        var restored = await store.ExecuteAsync(source.Id, state.SessionId, owner, new(Guid.NewGuid(), 3, PreviewSessionOperation.RestoreComponent));
         Assert.Equal("OK", restored.Code);
-        Assert.Equal(3, restored.State!.Version);
+        Assert.Equal(4, restored.State!.Version);
         Assert.Equal(anchor, restored.State.Preview.PlaygroundAnchorId);
         Assert.Equal(initial.Viewport, restored.State.Preview.Session.Selection.Viewport);
         Assert.Equal(TokenTheme.Light, restored.State.Preview.Session.Selection.Theme);
-        Assert.Equal("false", restored.State.Preview.Session.Values[anchor]);
+        Assert.False(restored.State.Preview.Session.Values.ContainsKey(anchor));
+        var restoredLayout = restored.State.Preview.Data.ReadSessionLayout(restored.State.Preview.Session, 7, runtimeScreen, null, 0, 100);
+        Assert.Equal("OK", restoredLayout.Code);
+        Assert.Equal(new NodeBooleanValue(false), restoredLayout.Response!.RenderNodes!.Single(n => n.Id == anchor).Properties["checked"]);
     }
 
     [Fact]

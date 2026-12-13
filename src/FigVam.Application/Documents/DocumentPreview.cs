@@ -21,16 +21,24 @@ public sealed record DocumentPreviewResult(string Code, DocumentPreview? Preview
     IReadOnlyList<StructureError>? DocumentDiagnostics = null, IReadOnlyList<PreviewDiagnostic>? PreviewDiagnostics = null);
 public sealed record PreviewTrigger(Guid NodeId, PreviewEvent Event, Guid? TabId = null, double? NumericValue = null, double? PointX = null, double? PointY = null, Guid? TargetSurfaceId = null);
 
-// Application-level start configuration for an ordinary component definition.
+// Temporary slot content has no persisted node IDs. Source items refer only
+// to the original instance's assigned children; other items are client-local keys.
+public sealed record ComponentPlaygroundSlotItem(Guid ItemId, string Kind, string? Text = null,
+    double? Width = null, double? Height = null, Guid? AssetId = null, Guid? DefinitionId = null, Guid? VariantId = null);
+
+// Application-level start configuration for a component experiment.
 public sealed record ComponentPlaygroundStart(Guid DefinitionId, Guid? VariantId, TokenTheme Theme,
     PreviewViewport Viewport, IReadOnlyDictionary<Guid, ComponentValue>? Overrides = null, Guid? DatasetId = null,
     string? TemplateRole = null, Guid? SourceInstanceId = null,
-    bool IgnoreSourceOverrides = false, bool? UseSourceVariant = null)
+    bool IgnoreSourceOverrides = false, bool? UseSourceVariant = null,
+    IReadOnlyDictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>>? Slots = null)
 {
     internal ComponentPlaygroundStart Snapshot() => this with
     {
         Overrides = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, ComponentValue>(
-            Overrides?.ToDictionary(p => p.Key, p => p.Value) ?? [])
+            Overrides?.ToDictionary(p => p.Key, p => p.Value) ?? []),
+        Slots = Slots is null ? null : new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>>(
+            Slots.ToDictionary(p => p.Key, p => p.Value is null ? null! : (IReadOnlyList<ComponentPlaygroundSlotItem>)Array.AsReadOnly(p.Value.ToArray())))
     };
 
     internal bool SameAs(ComponentPlaygroundStart? other) => other is not null &&
@@ -38,6 +46,9 @@ public sealed record ComponentPlaygroundStart(Guid DefinitionId, Guid? VariantId
         Viewport == other.Viewport && DatasetId == other.DatasetId && TemplateRole == other.TemplateRole &&
         SourceInstanceId == other.SourceInstanceId && IgnoreSourceOverrides == other.IgnoreSourceOverrides &&
         UseSourceVariant == other.UseSourceVariant &&
+        (Slots?.Count ?? 0) == (other.Slots?.Count ?? 0) &&
+        (Slots ?? new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>>()).All(p =>
+            other.Slots is not null && other.Slots.TryGetValue(p.Key, out var items) && p.Value is not null && items is not null && p.Value.SequenceEqual(items)) &&
         (Overrides?.Count ?? 0) == (other.Overrides?.Count ?? 0) &&
         (Overrides ?? new Dictionary<Guid, ComponentValue>()).All(p =>
             other.Overrides is not null && other.Overrides.TryGetValue(p.Key, out var value) && p.Value == value);
@@ -124,7 +135,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             return new("INVALID_ID");
         if (revision < 0) return new("INVALID_REVISION");
         if (previous is not null && (previous.PlaygroundConfiguration?.DefinitionId != configuration.DefinitionId ||
-            previous.PlaygroundConfiguration.SourceInstanceId != configuration.SourceInstanceId ||
+            previous.PlaygroundConfiguration?.SourceInstanceId != configuration.SourceInstanceId ||
             previous.PlaygroundAnchorId is null))
             return new("INVALID_PLAYGROUND_CONFIGURATION");
         configuration = configuration.Snapshot();
@@ -157,7 +168,14 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         if (overrides.Count > definition.Parameters.Count ||
             overrides.Values.Any(v => v is null || v is ComponentNumber number && !double.IsFinite(number.Value)))
             return new("INVALID_PREVIEW_REQUEST");
-        if (System.Text.Encoding.UTF8.GetByteCount(System.Text.Json.JsonSerializer.Serialize(overrides)) > 64 * 1024)
+        if (configuration.Slots is { } slots && (slots.Count > definition.Slots.Count || slots.Any(p =>
+            !definition.Slots.Any(s => s.Id == p.Key) || p.Value is null || p.Value.Count > 64 ||
+            p.Value.Any(item => item is null || item.ItemId == Guid.Empty || item.Kind is not ("Source" or "Text" or "Frame" or "Image" or "Component") ||
+                item.Text?.Length > 4096 || item.Width is double w && (!double.IsFinite(w) || w <= 0 || w > 10000) ||
+                item.Height is double h && (!double.IsFinite(h) || h <= 0 || h > 10000))) ||
+            slots.Values.Sum(items => items.Count) > 64))
+            return new("INVALID_PLAYGROUND_SLOT");
+        if (System.Text.Encoding.UTF8.GetByteCount(System.Text.Json.JsonSerializer.Serialize(configuration)) > 64 * 1024)
             return new("PREVIEW_SESSION_MEMORY_LIMIT");
         var sourceErrors = DocumentStructureValidator.Validate(source, profile);
         if (sourceErrors.Count > 0) return new("INVALID_DOCUMENT", DocumentDiagnostics: sourceErrors);
@@ -198,6 +216,14 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
                 Pages = [.. source.Pages, page],
                 Screens = [.. source.Screens, screen]
             };
+        }
+        if (configuration.Slots is { Count: > 0 })
+        {
+            if (templateKind is not null && existingInstance is null) return new("INVALID_PLAYGROUND_SLOT");
+            var changedSlots = ComponentPlaygroundSlots.Apply(source, validationDocument, definition, existingInstance,
+                anchorId, configuration.Slots, effectiveProfile);
+            if (changedSlots is null) return new("INVALID_PLAYGROUND_SLOT");
+            validationDocument = changedSlots;
         }
         var errors = DocumentStructureValidator.Validate(validationDocument, profile);
         if (errors.Count > 0) return new("INVALID_PLAYGROUND_CONFIGURATION", DocumentDiagnostics: errors);

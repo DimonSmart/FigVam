@@ -15420,6 +15420,22 @@ export interface components {
             property: string;
         };
         ComponentParameterType: number;
+        ComponentPlaygroundSlotItem: {
+            /** Format: uuid */
+            assetId?: null | string;
+            /** Format: uuid */
+            definitionId?: null | string;
+            /** Format: double */
+            height?: null | number | string;
+            /** Format: uuid */
+            itemId: string;
+            kind: string;
+            text?: null | string;
+            /** Format: uuid */
+            variantId?: null | string;
+            /** Format: double */
+            width?: null | number | string;
+        };
         ComponentPlaygroundStart: {
             /** Format: uuid */
             datasetId?: null | string;
@@ -15428,6 +15444,9 @@ export interface components {
             ignoreSourceOverrides?: boolean;
             overrides?: null | {
                 [key: string]: components["schemas"]["ComponentValue"];
+            };
+            slots?: null | {
+                [key: string]: components["schemas"]["ComponentPlaygroundSlotItem"][];
             };
             /** Format: uuid */
             sourceInstanceId?: null | string;

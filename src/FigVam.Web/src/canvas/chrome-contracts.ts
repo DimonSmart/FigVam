@@ -10,6 +10,8 @@ export interface PlaygroundChromeState {
   templateKind:string|null;revision:number;editorTheme:Theme;busy:boolean;sourceChanged:boolean;error?:string;
   resources?:import('../ui/property-control-contract').PropertyModel;
   sourceInstance?:components['schemas']['ComponentInstance'];
+  slotComponents?:components['schemas']['ComponentDefinition'][];
+  slotComponentsTotal?:number;
   effective?:components['schemas']['ComponentResponse']['effectiveParameters'];
 }
 export interface PreviewChromeState {active:boolean;available:boolean;theme:Theme;canGoBack:boolean;playground?:PlaygroundChromeState;

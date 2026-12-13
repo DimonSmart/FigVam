@@ -1,6 +1,7 @@
 import { useState,useEffect } from 'react';
 import { Button } from '../../ui/Button';
 import { ValueEditor } from '../editor/component-source-editor';
+import { PlaygroundSlotsPanel } from './playground-slots';
 import type { PlaygroundChromeState } from '../../canvas/chrome-contracts';
 import type { components } from '../../api/schema.generated';
 type S=components['schemas'];
@@ -52,6 +53,7 @@ export function PlaygroundConfigurationPanel({state,configure,restore,retry}:{st
       <Button onClick={()=>configure({variantId:null,overrides:{},...(state.sourceInstance?{ignoreSourceOverrides:true}:{})})}>Base определения</Button>
       {state.sourceInstance&&<label>Учитывать исходные overrides<input type="checkbox" checked={!c.ignoreSourceOverrides} onChange={e=>configure({ignoreSourceOverrides:!e.target.checked})}/></label>}
     </fieldset>
+    {!state.templateKind&&d.slots.length>0&&<PlaygroundSlotsPanel state={state} configure={configure}/>}
     <Button disabled={state.busy} onClick={restore}>Восстановить начальную конфигурацию</Button>
   </aside>;
 }
