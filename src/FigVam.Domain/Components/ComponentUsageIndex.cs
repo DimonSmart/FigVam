@@ -22,13 +22,15 @@ public sealed class ComponentUsageIndex
     private static readonly ConditionalWeakTable<DocumentStructure, ComponentUsageIndex> Indexes = new();
     public static ComponentUsageIndex For(DocumentStructure document) => Indexes.GetValue(document, d => new(d));
     private readonly Dictionary<Guid, ImmutableArray<Entry>> incoming;
+    private readonly Dictionary<Guid, ComponentInstance> instances;
+    public ComponentInstance? FindInstance(Guid nodeId) => instances.GetValueOrDefault(nodeId);
 
     private ComponentUsageIndex(DocumentStructure document)
     {
         var nodes = document.Nodes.ToDictionary(n => n.Id);
         var definitions = document.ComponentDefinitions.ToDictionary(d => d.Id);
         var roots = document.ComponentDefinitions.ToLookup(d => d.RootNodeId);
-        var instances = document.ComponentInstances.ToDictionary(i => i.NodeId);
+        instances = document.ComponentInstances.ToDictionary(i => i.NodeId);
         var pages = document.Pages.SelectMany(p => p.ScreenIds.Select(s => (Screen: s, Page: p)))
             .ToDictionary(p => p.Screen, p => p.Page);
         var entries = new List<Entry>();

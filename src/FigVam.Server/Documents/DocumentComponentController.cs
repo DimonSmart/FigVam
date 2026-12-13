@@ -33,6 +33,21 @@ public sealed class DocumentComponentController(IDocumentComponentQueries querie
         var result = await queries.ReadAsync(documentId, componentId, revision, User.GetDocumentActor(), ct, variantId);
         return Result(result.Code, result.Response);
     }
+    [HttpGet("{componentId}/references"), EndpointSummary("List direct or indirect authored component references"), ProducesResponseType<ComponentReferencesResponse>(200)]
+    public async Task<IActionResult> References(Guid documentId, Guid componentId, [FromQuery] long? revision, [FromQuery] string? mode,
+        [FromQuery] int offset = 0, [FromQuery] int limit = 50, CancellationToken ct = default)
+    {
+        if (!ValidQuery("revision", "mode", "offset", "limit")) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+        var result = await queries.ReferencesAsync(documentId, componentId, revision, mode, offset, limit, User.GetDocumentActor(), ct);
+        return Result(result.Code, result.Response);
+    }
+    [HttpGet("instances/{nodeId}"), EndpointSummary("Inspect a component instance and effective parameters"), ProducesResponseType<ComponentInstanceInspection>(200)]
+    public async Task<IActionResult> Instance(Guid documentId, Guid nodeId, [FromQuery] long? revision, CancellationToken ct = default)
+    {
+        if (!ValidQuery("revision")) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+        var result = await queries.InstanceAsync(documentId, nodeId, revision, User.GetDocumentActor(), ct);
+        return Result(result.Code, result.Response);
+    }
     [HttpGet("{componentId}/usages"), EndpointSummary("List component instances at a document revision"), ProducesResponseType<ComponentUsagesResponse>(200)]
     public async Task<IActionResult> Usages(Guid documentId, Guid componentId, [FromQuery] long? revision, [FromQuery] int offset = 0, [FromQuery] int limit = 50, CancellationToken ct = default)
     {
@@ -52,7 +67,7 @@ public sealed class DocumentComponentController(IDocumentComponentQueries querie
     private IActionResult Result<T>(string code, T? response) where T : class
     {
         if (response is not null) return Ok(response);
-        var status = code switch { "FORBIDDEN" => 403, "REVISION_UNAVAILABLE" or "DOCUMENT_NOT_FOUND" or "COMPONENT_NOT_FOUND" => 404, _ => 400 };
+        var status = code switch { "FORBIDDEN" => 403, "REVISION_UNAVAILABLE" or "DOCUMENT_NOT_FOUND" or "COMPONENT_NOT_FOUND" or "NODE_NOT_FOUND" or "NOT_COMPONENT_INSTANCE" => 404, _ => 400 };
         return StatusCode(status, ApiErrors.Create(status, code));
     }
 }
