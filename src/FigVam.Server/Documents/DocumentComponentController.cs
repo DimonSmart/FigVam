@@ -1,5 +1,6 @@
 using FigVam.Application.Documents;
 using FigVam.Domain.Tokens;
+using FigVam.Domain.Components;
 using FigVam.Server.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -39,6 +40,13 @@ public sealed class DocumentComponentController(IDocumentComponentQueries querie
     {
         if (!ValidQuery("revision", "mode", "offset", "limit")) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
         var result = await queries.ReferencesAsync(documentId, componentId, revision, mode, offset, limit, User.GetDocumentActor(), ct);
+        return Result(result.Code, result.Response);
+    }
+    [HttpPost("{componentId}/validate-lifecycle"), EndpointSummary("Validate component lifecycle operation without mutation"), ProducesResponseType<ComponentLifecycleValidation>(200)]
+    public async Task<IActionResult> ValidateLifecycle(Guid documentId, Guid componentId, [FromQuery] long revision, [FromBody] ComponentContractEdit edit, CancellationToken ct)
+    {
+        if (!ValidQuery("revision")) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+        var result = await queries.ValidateLifecycleAsync(documentId, componentId, revision, edit, User.GetDocumentActor(), ct);
         return Result(result.Code, result.Response);
     }
     [HttpGet("instances/{nodeId}"), EndpointSummary("Inspect a component instance and effective parameters"), ProducesResponseType<ComponentInstanceInspection>(200)]

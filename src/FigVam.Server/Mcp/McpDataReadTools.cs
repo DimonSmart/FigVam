@@ -99,7 +99,14 @@ public sealed class McpDataReadTools(IHttpContextAccessor accessor, IDocumentDat
             return McpReadTools.Result(legacy.Code, legacy.Response);
         }
         var result = await components.ReferencesAsync(Grant.DocumentId, componentId, revision, mode, offset, limit, Actor, ct);
-        return McpReadTools.Result(result.Code, result.Response, availableFilters: ["mode", "offset", "limit"], suggestedArguments: new { mode = "summary" });
+        return McpReadTools.Result(result.Code, result.Response, requestedLimit: limit, availableFilters: ["mode", "offset", "limit"], suggestedArguments: new { mode = "summary" });
+    }
+
+    [McpServerTool(Name = "validate_component_lifecycle", ReadOnly = true), Description("Validate a replacement, deletion or mass detachment at an exact revision without changing the document. Use the same edit arguments as edit_component_contract.")]
+    public async Task<CallToolResult> ValidateComponentLifecycle(Guid componentId, long revision, ComponentContractEdit edit, CancellationToken ct = default)
+    {
+        var result = await components.ValidateLifecycleAsync(Grant.DocumentId, componentId, revision, edit, Actor, ct);
+        return McpReadTools.Result(result.Code, result.Response);
     }
 
     [McpServerTool(Name = "get_component_instance", ReadOnly = true), Description("Read component identity, explicit overrides, effective parameter values and sources, slots and structural position at a revision. Set includeDetails=false for identity and counts.")]

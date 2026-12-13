@@ -17,6 +17,8 @@ public sealed record ComponentUsagesResponse(Guid DocumentId, long Revision, Gui
 public sealed record ComponentReferencesResponse(Guid DocumentId, long Revision, Guid ComponentId,
     IReadOnlyList<ComponentUsageReference> Items, int Offset, int Limit, int Total,
     int DirectTotal, int IndirectTotal, int AffectedScreenCount, IReadOnlyDictionary<string, int> Counts);
+public sealed record ComponentLifecycleValidation(Guid DocumentId, long Revision, Guid ComponentId, bool Compatible,
+    int AffectedCount, StructureError? Diagnostic);
 public sealed record ComponentInstanceInspection(Guid DocumentId, long Revision, ComponentDefinition Component,
     ComponentInstance Instance, IReadOnlyDictionary<Guid, EffectiveComponentParameter> EffectiveParameters,
     Guid ParentId, int Position, string Name);
@@ -33,6 +35,7 @@ public interface IDocumentComponentQueries
     Task<ComponentQueryResult<ComponentResponse>> ReadAsync(Guid documentId, Guid componentId, long? revision, DocumentActor actor, CancellationToken ct = default, Guid? variantId = null);
     Task<ComponentQueryResult<ComponentVisualResponse>> VisualAsync(Guid documentId, Guid componentId, long? revision, Guid? variantId, TokenTheme theme, DocumentActor actor, CancellationToken ct = default);
     Task<ComponentQueryResult<ComponentReferencesResponse>> ReferencesAsync(Guid documentId, Guid componentId, long? revision, string? mode, int offset, int limit, DocumentActor actor, CancellationToken ct = default);
+    Task<ComponentQueryResult<ComponentLifecycleValidation>> ValidateLifecycleAsync(Guid documentId, Guid componentId, long revision, ComponentContractEdit edit, DocumentActor actor, CancellationToken ct = default);
     Task<ComponentQueryResult<ComponentInstanceInspection>> InstanceAsync(Guid documentId, Guid nodeId, long? revision, DocumentActor actor, CancellationToken ct = default);
     Task<ComponentQueryResult<ComponentUsagesResponse>> UsagesAsync(Guid documentId, Guid componentId, long? revision, int offset, int limit, DocumentActor actor, CancellationToken ct = default);
 }
@@ -118,6 +121,21 @@ public sealed class DocumentComponentQueries(IDocumentAuthorization authorizatio
         return new("OK", new(documentId, state.Revision, componentId,
             mode == "summary" ? [] : items.Skip(offset).Take(limit).ToArray(), offset, limit, items.Count,
             direct.Count, impact.Count, screens, counts));
+    }
+
+    public async Task<ComponentQueryResult<ComponentLifecycleValidation>> ValidateLifecycleAsync(Guid documentId, Guid componentId,
+        long revision, ComponentContractEdit edit, DocumentActor actor, CancellationToken ct = default)
+    {
+        var read = await StateAsync(documentId, componentId, revision, 0, 1, actor, ct);
+        if (read.State is not { } state) return new(read.Code);
+        if (profile is null) return new("PROFILE_UNAVAILABLE");
+        if (edit.DefinitionId != componentId || edit.Action is not ("replace-usages" or "replace-and-delete" or "detach-and-delete" or "delete-definition"))
+            return new("INVALID_QUERY");
+        if (!read.Model!.ComponentsById.ContainsKey(componentId)) return new("COMPONENT_NOT_FOUND");
+        ct.ThrowIfCancellationRequested();
+        var result = ComponentContractEditing.Apply(state.Document, profile, edit);
+        return new("OK", new(documentId, state.Revision, componentId, result.Error is null,
+            edit.UsageKeys?.Length ?? ComponentUsageIndex.For(state.Document).Direct(componentId).Count, result.Error));
     }
 
     public async Task<ComponentQueryResult<ComponentInstanceInspection>> InstanceAsync(Guid documentId, Guid nodeId,

@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 import {Button} from '../../ui/Button';
-import {page,errorMessage} from '../../api/decode';
+import {page,errorMessage,requiredRecord} from '../../api/decode';
 import type {ApiClient} from '../../api/api-client';
 import type {components} from '../../api/schema.generated';
 import {detail,readCatalog,usage,usageLabels,leafName,type Detail,type Summary,type Usage} from './catalog';
@@ -28,6 +28,7 @@ export function ComponentLifecyclePanel(p:Props){
   const [name,setName]=useState(p.mode==='group'?p.source.name.split('/').slice(0,-1).join('/').trim():p.source.name),[description,setDescription]=useState(p.source.description);
   const [catalog,setCatalog]=useState<Summary[]>([]),[references,setReferences]=useState<Usage[]>([]),[loaded,setLoaded]=useState(false),[error,setError]=useState('');
   const [targetId,setTargetId]=useState(''),[target,setTarget]=useState<Detail|null>(null),[parameters,setParameters]=useState<Mapping>({}),[slots,setSlots]=useState<Mapping>({}),[variants,setVariants]=useState<Mapping>({});
+  const [validation,setValidation]=useState<{key:string;compatible:boolean;message:string}|null>(null),[checking,setChecking]=useState(false);
   const [action,setAction]=useState(p.mode==='delete'?'delete-definition':'replace-usages'),[selected,setSelected]=useState<string[]|null>(null);
   const {documentId,revision}=p.context,base='/api/v1/documents/'+encodeURIComponent(documentId)+'/components';
   const lifecycle=p.mode==='replace'||p.mode==='delete';
@@ -57,13 +58,22 @@ export function ComponentLifecyclePanel(p:Props){
   const replace=action==='replace-usages'||action==='replace-and-delete';
   const count=selected?.length??references.length;
   const hasTemplates=references.some(u=>!u.usageKey.startsWith('instance:'));
-  function submit(){
+  function command():ContractEdit{
     let edit:ContractEdit;
     if(!lifecycle){const fullName=p.mode==='group'?(name.trim()?name.trim().replace(/\/+$/,'')+'/'+leafName(p.source.name):leafName(p.source.name)):name.trim();
       edit={action:'metadata',definitionId:p.source.id,name:fullName,description};}
     else {edit={action,definitionId:p.source.id,...(action==='replace-usages'&&selected!==null?{usageKeys:selected}:{}),...(replace&&target?{replacement:{definitionId:target.id,parameterIds:parameters,slotIds:slots,variantIds:variants}}:{})};}
-    if(p.edit(edit,revision))p.close();else setError('Не удалось начать изменение. Проверьте текущую ревизию и права.');
+    return edit;
   }
+  const validationKey=JSON.stringify(command());
+  async function check(){
+    setChecking(true);setError('');setValidation(null);
+    try{const response=requiredRecord(await p.request(base+'/'+encodeURIComponent(p.source.id)+'/validate-lifecycle?revision='+revision,{method:'POST',body:validationKey}));
+      const diagnostic=response.diagnostic?requiredRecord(response.diagnostic):null;
+      setValidation({key:validationKey,compatible:response.compatible===true,message:typeof diagnostic?.message==='string'?diagnostic.message:''});
+    }catch(e){setError(errorMessage(e));}finally{setChecking(false);}
+  }
+  function submit(){if(p.edit(command(),revision))p.close();else setError('Не удалось начать изменение. Проверьте текущую ревизию и права.');}
   const title={rename:'Переименовать компонент',group:'Переместить в группу',description:'Изменить описание',replace:'Заменить использования',delete:'Удалить компонент'}[p.mode];
   const valid=!lifecycle?(p.mode==='group'||!!name.trim()):loaded&&(!replace||!!target&&count>0)&&(action!=='delete-definition'||references.length===0)&&(action!=='detach-and-delete'||!hasTemplates);
   return <section className="component-lifecycle" aria-label={title}><h3>{title}</h3><p>{p.source.name}</p>
@@ -84,7 +94,9 @@ export function ComponentLifecyclePanel(p:Props){
       </>}
     </>}</>}
     {error&&<p role="alert">{error}</p>}
-    <Button type="button" disabled={!p.editable||!valid} onClick={()=>{if(!lifecycle||confirm('Подтвердить операцию над компонентом?'))submit();}}>Подтвердить</Button>
+    {lifecycle&&<><Button type="button" disabled={!valid||checking} onClick={()=>void check()}>Проверить совместимость</Button>
+      {validation?.key===validationKey&&<p role="status">{validation.compatible?'Операция совместима.':validation.message||'Операция несовместима.'}</p>}</>}
+    <Button type="button" disabled={!p.editable||!valid||lifecycle&&(checking||validation?.key!==validationKey||!validation.compatible)} onClick={()=>{if(!lifecycle||confirm('Подтвердить операцию над компонентом?'))submit();}}>Подтвердить</Button>
     <Button type="button" onClick={p.close}>Отмена</Button>
   </section>;
 }
