@@ -20,6 +20,8 @@ public sealed class ComponentContractEdit
     public double? Height { get; init; }
     public Guid? VariantId { get; init; }
     public ComponentValue? Value { get; init; }
+    public ComponentReplacement? Replacement { get; init; }
+    public string[]? UsageKeys { get; init; }
 }
 
 public static class ComponentContractEditing
@@ -38,6 +40,8 @@ public static class ComponentContractEditing
             => (null, new(code, edit.DefinitionId, edit.TargetId, message, edit.Property));
         var definition = document.ComponentDefinitions.FirstOrDefault(d => d.Id == edit.DefinitionId);
         if (definition is null) return Reject("Component definition does not exist.", "COMPONENT_NOT_FOUND");
+        if (edit.Action is "replace-usages" or "replace-and-delete" or "detach-and-delete" or "delete-definition")
+            return ComponentLifecycle.Apply(document, profile, definition, edit);
         var parameter = definition.Parameters.FirstOrDefault(p => p.Id == edit.TargetId);
         var variant = definition.Variants.FirstOrDefault(v => v.Id == edit.TargetId);
         var slot = definition.Slots.FirstOrDefault(s => s.Id == edit.TargetId);
