@@ -46,7 +46,7 @@ public static class McpServiceRegistration
             .WithRequestFilters(filters => filters.AddListToolsFilter(next => async (context, ct) =>
             {
                 var result = await next(context, ct);
-                foreach (var tool in result.Tools.Where(t => t.Name is "render_screen" or "get_node" or "get_screen_tree" or "get_screen_layout" or "simulate_preview"))
+                foreach (var tool in result.Tools.Where(t => t.Name is "render_screen" or "get_node" or "get_screen_tree" or "get_screen_layout" or "simulate_preview" or "start_component_playground"))
                 {
                     var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
                     schema["properties"]!["theme"] = System.Text.Json.Nodes.JsonNode.Parse(tool.Name == "render_screen"
@@ -71,7 +71,7 @@ public static class McpServiceRegistration
                 {
                     var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
                     schema["properties"]!["operation"] = System.Text.Json.Nodes.JsonNode.Parse(
-                        """{"type":"string","enum":["Inspect","Back","Restart","SetTheme"],"default":"Inspect"}""");
+                        """{"type":"string","enum":["Inspect","Back","Restart","SetTheme","Close"],"default":"Inspect"}""");
                     schema["properties"]!["theme"] = System.Text.Json.Nodes.JsonNode.Parse(
                         """{"anyOf":[{"type":"string","enum":["Light","Dark"]},{"type":"null"}],"description":"Required only for SetTheme."}""");
                     schema["allOf"] = System.Text.Json.Nodes.JsonNode.Parse("""[{"if":{"required":["operation"],"properties":{"operation":{"enum":["Back","Restart","SetTheme"]}}},"then":{"required":["sessionVersion","operationId"],"properties":{"sessionVersion":{"type":"integer","minimum":0},"operationId":{"type":"string","format":"uuid"}}},"else":{"properties":{"operationId":{"type":"null"}}}},{"if":{"required":["operation"],"properties":{"operation":{"const":"SetTheme"}}},"then":{"required":["theme"],"properties":{"theme":{"enum":["Light","Dark"]}}},"else":{"properties":{"theme":{"type":"null"}}}}]""");

@@ -12,6 +12,73 @@ namespace FigVam.Server.Tests;
 public sealed class McpControlTemplatePreviewTests
 {
     [Fact]
+    public async Task OrdinaryComponentPlaygroundUsesRealRuntimeAndRendererOverMcpAndRest()
+    {
+        using var key = RSA.Create(2048);
+        var config = ServerTestIdentity.Production(key);
+        config["Storage__Directory"] = Path.Combine(Path.GetTempPath(), "figvam-playground-" + Guid.NewGuid().ToString("N"));
+        config["RateLimiting__McpPermitLimit"] = "500";
+        await using var server = new ServerProcess(config);
+        await server.WaitUntilReadyAsync();
+        using var user = server.CreateClient();
+        user.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key, subject: "owner"));
+        var doc = Guid.NewGuid();
+        (await user.PostAsJsonAsync("/api/v1/documents", new { documentId = doc, name = "Playground test" })).EnsureSuccessStatusCode();
+        using var grant = await user.PostAsync($"/api/v1/documents/{doc}/mcp-access", null);
+        grant.EnsureSuccessStatusCode();
+        var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
+        await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
+        {
+            Endpoint = new Uri(access.GetProperty("endpoint").GetString()!),
+            TransportMode = HttpTransportMode.StreamableHttp,
+            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + access.GetProperty("token").GetString() }
+        }));
+        async Task<CallToolResult> Raw(string name, object? args = null)
+        {
+            var values = JsonSerializer.SerializeToElement(args ?? new { }).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
+            var result = await mcp.CallToolAsync(name, values);
+            Assert.False(result.IsError == true, result.StructuredContent?.GetRawText());
+            return result;
+        }
+        async Task<JsonElement> Call(string name, object? args = null) => (await Raw(name, args)).StructuredContent!.Value;
+        var page = (await Call("create_page", new { name = "Sources" })).GetProperty("pageId").GetGuid();
+        var screen = (await Call("create_screen", new { pageId = page, name = "Sources", width = 800, height = 600 })).GetProperty("screenId").GetGuid();
+        var root = (await Call("create_node", new { parentId = screen, kind = "Checkbox", properties = new { @checked = false } })).GetProperty("nodeId").GetGuid();
+        var componentId = Guid.NewGuid();
+        await Call("create_component", new { componentId, rootNodeId = root, name = "Checkbox sample", description = "" });
+        var revision = (await Call("get_document")).GetProperty("revision").GetInt64();
+        var started = await Call("start_component_playground", new { componentId, revision, width = 320, height = 200 });
+        var screenId = started.GetProperty("screenId").GetGuid();
+        var anchorId = started.GetProperty("anchorId").GetGuid();
+        var sessionId = started.GetProperty("sessionId").GetGuid();
+        var version = started.GetProperty("sessionVersion").GetInt64();
+        var result = await Raw("simulate_preview", new { screenId, sessionId, sessionVersion = version,
+            operationId = Guid.NewGuid(), events = new[] { new { nodeId = anchorId, @event = "Change", value = "true" } },
+            responseMode = "Full", includeImage = true });
+        var simulated = result.StructuredContent!.Value;
+        Assert.Equal("Completed", simulated.GetProperty("simulationStatus").GetString());
+        Assert.Equal("true", simulated.GetProperty("demoValues").GetProperty(anchorId.ToString()).GetString());
+        Assert.Contains(result.Content, item => item is ImageContentBlock);
+        await Call("manage_preview_session", new { sessionId, operation = "Close" });
+        await Call("manage_preview_session", new { sessionId, operation = "Close" });
+
+        var route = $"/api/v1/documents/{doc}/preview/sessions";
+        using var opened = await user.PostAsJsonAsync(route, new { revision, component = new
+            { definitionId = componentId, theme = "Light", viewport = new { width = 320, height = 200 } } });
+        opened.EnsureSuccessStatusCode();
+        var snapshot = await opened.Content.ReadFromJsonAsync<JsonElement>();
+        var preview = snapshot.GetProperty("preview");
+        var restId = snapshot.GetProperty("sessionId").GetGuid();
+        var restAnchor = preview.GetProperty("playgroundAnchorId").GetGuid();
+        var restScreen = preview.GetProperty("session").GetProperty("selection").GetProperty("screenId").GetGuid();
+        var layout = await user.GetFromJsonAsync<JsonElement>($"/api/v1/documents/{doc}/screens/{restScreen}/layout?revision={revision}&previewWidth=320&previewHeight=200&previewSessionId={restId}&previewSessionVersion=0");
+        Assert.Contains(layout.GetProperty("renderNodes").EnumerateArray(), n => n.GetProperty("id").GetGuid() == restAnchor);
+        (await user.DeleteAsync(route + "/" + restId)).EnsureSuccessStatusCode();
+        (await user.DeleteAsync(route + "/" + restId)).EnsureSuccessStatusCode();
+        Assert.Equal(revision, (await Call("get_document")).GetProperty("revision").GetInt64());
+    }
+
+    [Fact]
     public async Task SemanticActionsAreIndependentAndImagesUseTheSameProjection()
     {
         using var key = RSA.Create(2048);

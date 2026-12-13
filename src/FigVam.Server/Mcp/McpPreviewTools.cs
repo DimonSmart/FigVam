@@ -18,6 +18,37 @@ public sealed record McpPreviewEvent(Guid NodeId, string Event, string? Value = 
 public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStructureQueries queries,
     PreviewSessionStore sessions, IDocumentStateReader reader, INodeProfile profile, HeadlessPreviewCapture capture)
 {
+    [McpServerTool(Name = "start_component_playground", ReadOnly = true),
+     Description("Start a revision-pinned ephemeral Playground for an ordinary component definition. Discover component parameters and variants with the existing component tools. Pass typed parameterOverrides keyed by parameter ID, optional variantId and datasetId, theme, and logical container dimensions. Returns a compact session summary with temporary screenId and anchorId. Continue with simulate_preview using screenId, sessionId and sessionVersion; use manage_preview_session to inspect, restart, change theme or close. Currently rejects specialized template sources and components with authored scenarios. No document changes.")]
+    public async Task<CallToolResult> StartComponentPlayground(Guid componentId, long? revision = null,
+        Guid? variantId = null, string theme = "Light", double width = 640, double height = 480,
+        IReadOnlyDictionary<Guid, ComponentValue>? parameterOverrides = null, Guid? datasetId = null,
+        CancellationToken ct = default)
+    {
+        if (theme is not ("Light" or "Dark")) return McpReadTools.Result("INVALID_THEME", null);
+        var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, grant.CaptureRevoked);
+        var owner = new PreviewSessionOwner(new DocumentActor(grant.UserId), grant.PreviewScope);
+        if (grant.CaptureRevoked.IsCancellationRequested)
+            return McpReadTools.Result("ACCESS_DENIED", null);
+        var opened = await sessions.StartComponentAsync(grant.DocumentId, revision,
+            new(componentId, variantId, Enum.Parse<TokenTheme>(theme), new(width, height), parameterOverrides, datasetId),
+            owner, linked.Token);
+        if (opened.State is not { } snapshot) return McpReadTools.Result(opened.Code, null);
+        if (grant.CaptureRevoked.IsCancellationRequested ||
+            !await McpServiceRegistration.CanEditAsync(accessor.HttpContext!.RequestServices, grant.DocumentId, grant.UserId, linked.Token))
+        {
+            await sessions.CloseAsync(grant.DocumentId, snapshot.SessionId, owner, ct);
+            return McpReadTools.Result("ACCESS_DENIED", null);
+        }
+        return McpReadTools.Result("OK", new
+        {
+            componentId, revision = snapshot.Preview.Revision, sessionId = snapshot.SessionId,
+            sessionVersion = snapshot.Version, screenId = snapshot.Preview.Session.Selection.ScreenId,
+            anchorId = snapshot.Preview.PlaygroundAnchorId, theme, width, height
+        });
+    }
+
     [McpServerTool(Name = "simulate_preview", ReadOnly = true),
      Description("Apply up to 128 events per request on an isolated Preview session. The response includes sessionId and sessionVersion. On a new session, optionally select variantId and datasetId. Continue with sessionId, sessionVersion and a fresh operationId; reuse the same operationId and version for retries. ScrollTo and ScrollBy target a scroll container with pointX and pointY in logical units. ScrollIntoView targets a descendant. scrollStates lists the visible ranges and offsets with nodeId and surfaceId, including materialized popup scroll containers. Use targetSurfaceId to disambiguate ScrollTo, ScrollBy and ScrollIntoView; omit it only for a unique visible occurrence. Split sets the temporary ratio of a split Frame (value from 0 to 1). Click, Change and Submit target controls; role addresses a functional part (including Trigger, InputEditor, OptionItem, CalendarDay, HourOption, MinuteOption, TimeOption, ColorField, HexEditor, HueSlider, AlphaSlider, PresetSwatch, Apply and Cancel). Dynamic roles accept partKey (or the value as an alias) to identify an item. KeyDown accepts a key name in value and performs keyboard navigation for disclosure controls. Hover, Pressed, Focused, Default or SetState set transient part states without actions. ScenarioHover, Leave, Focus and ContextMenu execute authored scenarios. ContextMenu accepts pointX and pointY in viewport logical units for event-point placement. Omit role for Button (equivalent to ClickSurface). SetState takes a comma-separated flag list in value. Escape and BackdropClick use the empty UUID as nodeId; targetSurfaceId identifies the surface containing the event target for control and scenario events (empty UUID identifies the base screen); OutsideClick uses it to route dismissal and pass-through. CloseOverlay accepts a runtime overlay ID (empty UUID for the top overlay). Returns overlayInstances and interactiveScreenIds. SetCollectionView targets a keyed repeater; value is a JSON string containing the complete CollectionView configuration (null restores authored view; omitted members use defaults, not a patch). Read collectionViewSchema from get_behavior_schema and the current view from discover_preview_collections. SelectCollectionItem toggles a visible canonical item key (null clears); SelectAllCollectionItems selects all filtered records, including other pages, in Multiple mode. The collections overview and individual collection expose source, filtered and visible counts. Use collectionRepeaterId, collectionItemKey, collectionOffset and collectionLimit to discover record occurrences and their stable keys. Events may specify collectionAddress (repeaterId, itemKey, nodeId) instead of a nonempty nodeId. Use the discovered occurrenceId to disambiguate reused component parts. Nested collections are addressed by their discovered runtime repeater ID. Empty events discovers functional parts; functionalPartOffset and functionalPartLimit page the result (maximum 128). Returns execution status, completedEventCount, trace and separate inspectionDiagnostics. After events execute, unavailable inspection targets, renderer failures or oversized projections do not reject the executed events; a compact response may omit details. Recover session metadata with manage_preview_session Inspect and request details without events. includeBehaviorTrace includes the actual selected branches and changed variable IDs. effectiveNodeIds requests computed properties, up to 32 nodes per surface. previewSurfaceId selects the surface for effective properties (base by default) and functional parts (all interactive surfaces by default). surfaceValues contains per-surface values without password entries. includeImage renders the final state. Does not modify the document; password values are not returned. Summary is the default response mode. Changes reports the net state difference; Inspection returns requested discovery details; Full is diagnostic. Inspection defaults to a compact screen overview when no selectors are supplied. includeFunctionalParts, includeCollections, includeSurfaces and includeScrollStates select sections; effectiveNodeIds targets specific controls.")]
     public async Task<CallToolResult> SimulatePreview(Guid screenId, IReadOnlyList<McpPreviewEvent> events,
@@ -73,9 +104,16 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         if (snapshot.Preview.Session.InitialSelection().ScreenId != screenId ||
             revision is long requestedRevision && requestedRevision != pinned)
             return McpReadTools.Result("PREVIEW_SESSION_CONTEXT_CONFLICT", null);
-        var read = await reader.ReadAsync(grant.DocumentId, pinned, ct);
-        if (read.State is not { } state) return McpReadTools.Result(read.Code, null);
-        var selected = PortableUiProfileResolver.Require(state.Document.Profile, profile);
+        DocumentStructure runtimeDocument;
+        if (snapshot.Preview.PlaygroundAnchorId is not null)
+            runtimeDocument = snapshot.Preview.Data.RuntimeDocument;
+        else
+        {
+            var read = await reader.ReadAsync(grant.DocumentId, pinned, ct);
+            if (read.State is not { } state) return McpReadTools.Result(read.Code, null);
+            runtimeDocument = state.Document;
+        }
+        var selected = PortableUiProfileResolver.Require(runtimeDocument.Profile, profile);
         IReadOnlyList<PreviewInteractionStep> operationSteps = [];
         PreviewSessionSnapshot? previousSnapshot = null;
 
@@ -138,8 +176,8 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
 
         async Task<CallToolResult> ProjectAsync()
         {
-            var resolver = new Lazy<DesignStyleResolver>(() => new(state.Document, selected));
-            var authoredNodes = new Lazy<Dictionary<Guid, NodeStructure>>(() => state.Document.Nodes.ToDictionary(n => n.Id));
+            var resolver = new Lazy<DesignStyleResolver>(() => new(runtimeDocument, selected));
+            var authoredNodes = new Lazy<Dictionary<Guid, NodeStructure>>(() => runtimeDocument.Nodes.ToDictionary(n => n.Id));
             var steps = new List<object>();
             foreach (var step in mode == "Full" || includeBehaviorTrace ? operationSteps : Array.Empty<PreviewInteractionStep>())
             {
@@ -165,7 +203,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 if (session.SourceNodeId(id) != id || !authoredNodes.Value.TryGetValue(id, out var node)) return true;
                 if (node.Kind != "TextInput") return false;
                 // Do not expose a value entered while a variant displayed this node as a password.
-                if (state.Document.Screens.SelectMany(s => s.Variants).SelectMany(v => v.Overrides)
+                if (runtimeDocument.Screens.SelectMany(s => s.Variants).SelectMany(v => v.Overrides)
                     .Any(o => o.NodeId == id && o.Property == "inputType" && o.Value is NodeEnumValue { Value: "Password" })) return true;
                 try
                 {
@@ -182,7 +220,8 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                         ? new string('•', pair.Value.Length) : pair.Value);
                     try
                     {
-                        image = await capture.CaptureAsync(grant, pinned, session, values, ct, new(PartStates: partStates.Values.ToArray()), snapshot.Preview.OverlaySurfaces);
+                        image = await capture.CaptureAsync(grant, pinned, session, values, ct, new(PartStates: partStates.Values.ToArray()), snapshot.Preview.OverlaySurfaces,
+                            snapshot.Preview.PlaygroundAnchorId is not null ? snapshot.Preview.Data : null);
                     }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested && !grant.CaptureRevoked.IsCancellationRequested)
                     {
@@ -242,7 +281,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 if (wantParts)
                 {
                 var scoped = previewSurfaceId is Guid surface ? session.ForSurface(surface) : session;
-                var projection = PreviewRuntimeProjection.Create(state.Document, selected, scoped, partStates.Values.ToArray());
+                var projection = PreviewRuntimeProjection.Create(runtimeDocument, selected, scoped, partStates.Values.ToArray());
                 foreach (var control in projection.Nodes.Where(node => !node.TemplateVisual && node.DisclosureOwner is not null))
                     if (control.DisclosureOwner is { } disclosure && !session.IsSensitiveTextInput(control.Id))
                         disclosureValues[control.Id] = disclosure.Value;
@@ -275,7 +314,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 try
                 {
                     var requested = effectiveNodeIds.ToHashSet();
-                    var available = PreviewRuntimeProjection.InspectEffectiveNodes(state.Document, selected, session, surfaceId, requested, partStates.Values.ToArray());
+                    var available = PreviewRuntimeProjection.InspectEffectiveNodes(runtimeDocument, selected, session, surfaceId, requested, partStates.Values.ToArray());
                     var missing = requested.Except(available.Select(n => (Guid)n["occurrenceId"]!)).Order().ToArray();
                     if (missing.Length > 0)
                         inspectionDiagnostics.Add(new { code = "PREVIEW_NODE_UNAVAILABLE", nodeIds = missing,
@@ -426,22 +465,28 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
     }
 
     [McpServerTool(Name = "manage_preview_session", ReadOnly = true),
-     Description("Inspect or manage an existing isolated Preview session. Inspect reads compact session metadata. Back restores the preceding engine history snapshot (not necessarily a different screen); empty history leaves the domain snapshot unchanged; Back still clears transient part states and advances the version. Restart restores the initial flow and clears history and transient states; The existing ResetPreview scenario has the same reset semantics; no second lifecycle command is needed. SetTheme changes presentation only, retaining the viewport, values and history. Mutations require sessionVersion and a fresh operationId; retry the last operation with the original arguments. Use simulate_preview for authored navigation and detailed interaction state. No document changes.")]
+     Description("Inspect or manage an existing isolated Preview session. Inspect reads compact session metadata. Back restores the preceding engine history snapshot (not necessarily a different screen); empty history leaves the domain snapshot unchanged; Back still clears transient part states and advances the version. Restart restores the initial flow and clears history and transient states; The existing ResetPreview scenario has the same reset semantics; no second lifecycle command is needed. SetTheme changes presentation only, retaining the viewport, values and history. Close releases a session and is idempotent. Other mutations require sessionVersion and a fresh operationId; retry the last operation with the original arguments. Use simulate_preview for authored navigation and detailed interaction state. No document changes.")]
     public async Task<CallToolResult> ManagePreviewSession(Guid sessionId, string operation = "Inspect",
         long? sessionVersion = null, Guid? operationId = null, string? theme = null, CancellationToken ct = default)
     {
-        if (sessionId == Guid.Empty || operation is not ("Inspect" or "Back" or "Restart" or "SetTheme") ||
+        if (sessionId == Guid.Empty || operation is not ("Inspect" or "Back" or "Restart" or "SetTheme" or "Close") ||
             (operation == "SetTheme" ? theme is not ("Light" or "Dark") : theme is not null) ||
             sessionVersion is < 0 || operationId == Guid.Empty ||
-            (operation == "Inspect" ? operationId is not null : sessionVersion is null || operationId is null))
+            (operation is "Inspect" or "Close" ? operationId is not null : sessionVersion is null || operationId is null))
             return McpReadTools.Result("INVALID_PREVIEW_REQUEST", null,
-                "Use Inspect, Back, Restart or SetTheme. Mutations require sessionVersion and operationId; SetTheme requires Light or Dark.");
+                "Use Inspect, Back, Restart, SetTheme or Close. Back, Restart and SetTheme require sessionVersion and operationId; SetTheme requires Light or Dark.");
 
         var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, grant.CaptureRevoked);
         var owner = new PreviewSessionOwner(new DocumentActor(grant.UserId), grant.PreviewScope);
         if (grant.CaptureRevoked.IsCancellationRequested)
             return McpReadTools.Result("ACCESS_DENIED", null);
+        if (operation == "Close")
+        {
+            var closed = await sessions.CloseAsync(grant.DocumentId, sessionId, owner, linked.Token);
+            if (closed.Code is not ("OK" or "PREVIEW_SESSION_NOT_FOUND")) return McpReadTools.Result(closed.Code, null);
+            return McpReadTools.Result("OK", new { status = "Closed", sessionId });
+        }
         var opened = await sessions.GetAsync(grant.DocumentId, sessionId, owner, linked.Token);
         if (opened.State is not { } snapshot)
             return McpReadTools.Result(opened.Code, null);
@@ -478,7 +523,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             initialScreenId = session.InitialSelection().ScreenId, activeScreenId = session.Selection.ScreenId,
             theme = session.Selection.Theme, historyDepth = session.HistoryDepth(), canGoBack = session.CanGoBack,
             overlayCount = session.OverlayInstances.Count,
-            availableOperations = new[] { "Inspect", "Back", "Restart", "SetTheme" }
+            availableOperations = new[] { "Inspect", "Back", "Restart", "SetTheme", "Close" }
         });
     }
 
@@ -517,11 +562,10 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             var total = 0;
             if (repeaterId is Guid repeater && (itemKey is not null || groupKey is not null))
             {
-                var read = await reader.ReadAsync(grant.DocumentId, snapshot.Preview.Revision, ct);
-                if (read.State is not { } state) return McpReadTools.Result(read.Code, null);
-                var selected = PortableUiProfileResolver.Require(state.Document.Profile, profile);
+                var runtimeDocument = snapshot.Preview.Data.RuntimeDocument;
+                var selected = PortableUiProfileResolver.Require(runtimeDocument.Profile, profile);
                 var scoped = session.ForSurface(surface);
-                var projection = PreviewRuntimeProjection.Create(state.Document, selected, scoped, snapshot.PartStates);
+                var projection = PreviewRuntimeProjection.Create(runtimeDocument, selected, scoped, snapshot.PartStates);
                 var recordNodes = groupKey is not null ? session.GroupOccurrences(surface, repeater, groupKey).ToHashSet() :
                     session.CollectionOccurrences(surface, repeater, itemKey).Select(item => item.OccurrenceId).ToHashSet();
                 var matches = projection.Nodes.Where(node => FunctionalOwner(node) is Guid id && recordNodes.Contains(id)).ToArray();
@@ -529,7 +573,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 var scopedStates = ControlPartStateOverride.ForSurface(snapshot.PartStates, surface) ?? [];
                 parts = matches.Skip(functionalPartOffset).Take(functionalPartLimit)
                     .Select(node => DescribePart(node, scopedStates)).ToArray();
-                var effective = PreviewRuntimeProjection.InspectEffectiveNodes(state.Document, selected, session, surface,
+                var effective = PreviewRuntimeProjection.InspectEffectiveNodes(runtimeDocument, selected, session, surface,
                     inspection.Controls.Select(control => control.OccurrenceId).ToHashSet(), snapshot.PartStates)
                     .ToDictionary(control => (Guid)control["occurrenceId"]!);
                 effectiveControls = inspection.Controls.Select(control =>
