@@ -17526,6 +17526,7 @@ export interface components {
             };
         };
         PreviewSessionCommand: {
+            component?: null | components["schemas"]["ComponentPlaygroundStart"];
             /** Format: int64 */
             expectedVersion: number | string;
             interactions?: null | components["schemas"]["ControlInteraction"][];

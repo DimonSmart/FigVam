@@ -10,10 +10,11 @@ public sealed record PreviewSessionOwner(DocumentActor Actor, Guid? Scope = null
 public sealed record PreviewSessionSnapshot(Guid SessionId, long Version, DocumentPreview Preview,
     IReadOnlyList<ControlPartStateOverride> PartStates);
 
-public enum PreviewSessionOperation { Interact, Back, Reset, Restart, Presentation, AdvanceRevision }
+public enum PreviewSessionOperation { Interact, Back, Reset, Restart, Presentation, AdvanceRevision, ConfigureComponent, RestoreComponent }
 
 public sealed record PreviewSessionCommand(Guid OperationId, long ExpectedVersion, PreviewSessionOperation Operation,
-    IReadOnlyList<ControlInteraction>? Interactions = null, PreviewPresentation? Presentation = null, long? Revision = null);
+    IReadOnlyList<ControlInteraction>? Interactions = null, PreviewPresentation? Presentation = null, long? Revision = null,
+    ComponentPlaygroundStart? Component = null);
 
 public sealed record PreviewPresentation(FigVam.Domain.Tokens.TokenTheme Theme, PreviewViewport Viewport);
 
@@ -133,7 +134,8 @@ public sealed class PreviewSessionStore : IDisposable
                     i.Event.Length > 32 || i.Value?.Length > 4096 || i.Role?.Length > 32 || i.PartKey?.Length > 256 || i.TabId == Guid.Empty)) ||
             command.Operation != PreviewSessionOperation.Interact && command.Interactions is { Count: > 0 } ||
             (command.Operation == PreviewSessionOperation.AdvanceRevision) != (command.Revision is not null) || command.Revision < 0 ||
-            (command.Operation == PreviewSessionOperation.Presentation) != (command.Presentation is not null))
+            (command.Operation == PreviewSessionOperation.Presentation) != (command.Presentation is not null) ||
+            (command.Operation == PreviewSessionOperation.ConfigureComponent) != (command.Component is not null))
             return new("INVALID_PREVIEW_REQUEST");
 
         if (command.Presentation is { } presentation && (!Enum.IsDefined(presentation.Theme) || presentation.Viewport is null ||
@@ -142,7 +144,7 @@ public sealed class PreviewSessionStore : IDisposable
             return new("INVALID_PREVIEW_REQUEST");
 
         // Detach caller-owned collections, including the idempotency fingerprint.
-        command = command with { Interactions = command.Interactions?.ToArray() };
+        command = command with { Interactions = command.Interactions?.ToArray(), Component = command.Component?.Snapshot() };
         return await AccessAsync(documentId, sessionId, owner, async entry =>
         {
             if (entry.LastCommand is { } previous && previous.OperationId == command.OperationId)
@@ -172,6 +174,20 @@ public sealed class PreviewSessionStore : IDisposable
                     return new(advanced.Code);
                 }
                 preview = advanced.Preview;
+            }
+            else if (command.Operation is PreviewSessionOperation.ConfigureComponent or PreviewSessionOperation.RestoreComponent)
+            {
+                if (preview.PlaygroundConfiguration is null || preview.PlaygroundInitialConfiguration is null)
+                    return new("INVALID_PLAYGROUND_CONFIGURATION", original);
+                var configuration = command.Component ?? preview.PlaygroundInitialConfiguration;
+                var configured = await factory.ReconfigureComponentAsync(preview, configuration, owner.Actor, ct);
+                ct.ThrowIfCancellationRequested();
+                if (configured.Preview is not { } replacement)
+                    return new(configured.Code, original);
+                if (replacement.Data.DocumentBytes > MaxDocumentBytes || ValueBytes(replacement.Session) > MaxValueBytes)
+                    return new("PREVIEW_SESSION_MEMORY_LIMIT", original);
+                preview = replacement;
+                partStates = [];
             }
             else if (command.Operation == PreviewSessionOperation.Interact)
             {
@@ -218,6 +234,11 @@ public sealed class PreviewSessionStore : IDisposable
                 } };
                 preview = preview with { Session = preview.Data.NormalizeSurfaces(preview.Session) };
                 if (command.Operation != PreviewSessionOperation.Presentation) partStates = [];
+                else if (preview.PlaygroundConfiguration is { } configuration)
+                    preview = preview with { PlaygroundConfiguration = configuration with
+                    {
+                        Theme = command.Presentation!.Theme, Viewport = command.Presentation.Viewport
+                    } };
             }
 
             ct.ThrowIfCancellationRequested();
@@ -225,7 +246,13 @@ public sealed class PreviewSessionStore : IDisposable
             var changed = command.Operation != PreviewSessionOperation.Interact || steps.Any(step => step.Code is null);
             if (changed)
                 entry.State = original with { Version = original.Version + 1, Preview = preview, PartStates = partStates };
-            var result = new PreviewSessionStoreResult(rejection ?? "OK", entry.State, steps.ToArray()) { PreviousState = original };
+            // The old projected document is not needed for a configuration
+            // operation; do not retain another full document through retry metadata.
+            var result = new PreviewSessionStoreResult(rejection ?? "OK", entry.State, steps.ToArray())
+            {
+                PreviousState = command.Operation is PreviewSessionOperation.ConfigureComponent or PreviewSessionOperation.RestoreComponent
+                    ? null : original
+            };
             entry.CompletedOperationIds.Add(command.OperationId);
             entry.LastCommand = command;
             entry.LastResult = result;
@@ -327,6 +354,7 @@ public sealed class PreviewSessionStore : IDisposable
     private static bool SameCommand(PreviewSessionCommand first, PreviewSessionCommand second) =>
         first.ExpectedVersion == second.ExpectedVersion && first.Operation == second.Operation && first.Presentation == second.Presentation &&
         first.Revision == second.Revision &&
+        (first.Component is null ? second.Component is null : first.Component.SameAs(second.Component)) &&
         (first.Interactions ?? []).SequenceEqual(second.Interactions ?? []);
 
     private static long ValueBytes(PreviewSession session) =>

@@ -52,11 +52,26 @@ export class PreviewSessionController {
   }
 
   open(documentId: string, revision: number, selection: Schema['PreviewSelection']): Promise<ConfirmedPreviewSession> {
+    return this.openSource(documentId, revision, { revision, selection });
+  }
+
+  openComponent(documentId: string, revision: number, component: Schema['ComponentPlaygroundStart']): Promise<ConfirmedPreviewSession> {
+    return this.openSource(documentId, revision, { revision, selection: null, component });
+  }
+
+  configureComponent(component: Schema['ComponentPlaygroundStart']): Promise<ConfirmedPreviewSession> {
+    return this.enqueue({ operation: 6, component });
+  }
+
+  restoreComponent(): Promise<ConfirmedPreviewSession> {
+    return this.enqueue({ operation: 7 });
+  }
+
+  private openSource(documentId: string, revision: number, body: Schema['PreviewSessionStartRequest']): Promise<ConfirmedPreviewSession> {
     this.close();
     const scope: Scope = { documentId, revision, abort: new AbortController(), tail: Promise.resolve(), state: null,
       sessionId: null, advanceFailure: null, startFailure: null, needsReconcile: false, visualQueue: new Map(), pending: 1 };
     this.scope = scope;
-    const body: Schema['PreviewSessionStartRequest'] = { revision, selection };
     const started = this.request(this.path(scope), { method: 'POST', body: JSON.stringify(body) }, scope.abort.signal)
       .then(result => {
         const state = this.decode(scope, result);

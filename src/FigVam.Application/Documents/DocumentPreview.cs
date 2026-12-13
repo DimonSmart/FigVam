@@ -12,6 +12,10 @@ public sealed record DocumentPreview(Guid DocumentId, long Revision, PreviewSess
     public IReadOnlyList<OverlaySurfaceLayout> OverlaySurfaces => Data.ProjectSurfaces(Session).Surfaces;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? PlaygroundAnchorId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal ComponentPlaygroundStart? PlaygroundConfiguration { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal ComponentPlaygroundStart? PlaygroundInitialConfiguration { get; init; }
 }
 public sealed record DocumentPreviewResult(string Code, DocumentPreview? Preview = null,
     IReadOnlyList<StructureError>? DocumentDiagnostics = null, IReadOnlyList<PreviewDiagnostic>? PreviewDiagnostics = null);
@@ -20,13 +24,29 @@ public sealed record PreviewTrigger(Guid NodeId, PreviewEvent Event, Guid? TabId
 // Application-level start configuration for an ordinary component definition.
 public sealed record ComponentPlaygroundStart(Guid DefinitionId, Guid? VariantId, TokenTheme Theme,
     PreviewViewport Viewport, IReadOnlyDictionary<Guid, ComponentValue>? Overrides = null, Guid? DatasetId = null,
-    string? TemplateRole = null);
+    string? TemplateRole = null)
+{
+    internal ComponentPlaygroundStart Snapshot() => this with
+    {
+        Overrides = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, ComponentValue>(
+            Overrides?.ToDictionary(p => p.Key, p => p.Value) ?? [])
+    };
+
+    internal bool SameAs(ComponentPlaygroundStart? other) => other is not null &&
+        DefinitionId == other.DefinitionId && VariantId == other.VariantId && Theme == other.Theme &&
+        Viewport == other.Viewport && DatasetId == other.DatasetId && TemplateRole == other.TemplateRole &&
+        (Overrides?.Count ?? 0) == (other.Overrides?.Count ?? 0) &&
+        (Overrides ?? new Dictionary<Guid, ComponentValue>()).All(p =>
+            other.Overrides is not null && other.Overrides.TryGetValue(p.Key, out var value) && p.Value == value);
+}
 
 public interface IDocumentPreviewFactory
 {
     Task<DocumentPreviewResult> CreateAsync(Guid documentId, long? revision, PreviewSelection selection,
         DocumentActor actor, CancellationToken cancellationToken = default);
     Task<DocumentPreviewResult> CreateComponentAsync(Guid documentId, long? revision, ComponentPlaygroundStart configuration,
+        DocumentActor actor, CancellationToken cancellationToken = default);
+    Task<DocumentPreviewResult> ReconfigureComponentAsync(DocumentPreview previous, ComponentPlaygroundStart configuration,
         DocumentActor actor, CancellationToken cancellationToken = default);
     Task<DocumentPreviewResult> ReplayAsync(Guid documentId, long revision, PreviewSelection selection, IReadOnlyList<PreviewTrigger> triggers,
         DocumentActor actor, CancellationToken cancellationToken = default);
@@ -84,14 +104,26 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         return CreateRuntime(document, state.Revision, selection);
     }
 
-    public async Task<DocumentPreviewResult> CreateComponentAsync(Guid documentId, long? revision,
+    public Task<DocumentPreviewResult> CreateComponentAsync(Guid documentId, long? revision,
         ComponentPlaygroundStart configuration, DocumentActor actor, CancellationToken cancellationToken = default)
+        => CreateComponentCoreAsync(documentId, revision, configuration, actor, null, cancellationToken);
+
+    public Task<DocumentPreviewResult> ReconfigureComponentAsync(DocumentPreview previous, ComponentPlaygroundStart configuration,
+        DocumentActor actor, CancellationToken cancellationToken = default)
+        => CreateComponentCoreAsync(previous.DocumentId, previous.Revision, configuration, actor, previous, cancellationToken);
+
+    private async Task<DocumentPreviewResult> CreateComponentCoreAsync(Guid documentId, long? revision,
+        ComponentPlaygroundStart configuration, DocumentActor actor, DocumentPreview? previous, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanReadAsync(actor, documentId, cancellationToken))
             return new("FORBIDDEN");
         if (documentId == Guid.Empty || configuration is null || configuration.DefinitionId == Guid.Empty)
             return new("INVALID_ID");
         if (revision < 0) return new("INVALID_REVISION");
+        if (previous is not null && (previous.PlaygroundConfiguration?.DefinitionId != configuration.DefinitionId ||
+            previous.PlaygroundAnchorId is null))
+            return new("INVALID_PLAYGROUND_CONFIGURATION");
+        configuration = configuration.Snapshot();
         if (!Enum.IsDefined(configuration.Theme) || configuration.Viewport is not { } viewport ||
             !double.IsFinite(viewport.Width) || !double.IsFinite(viewport.Height) || viewport.Width <= 0 || viewport.Height <= 0)
             return new("INVALID_PREVIEW_REQUEST");
@@ -115,8 +147,10 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         if (sourceErrors.Count > 0) return new("INVALID_DOCUMENT", DocumentDiagnostics: sourceErrors);
         var effectiveProfile = PortableUiProfileResolver.Require(source.Profile, profile);
         var root = source.Nodes.Single(n => n.Id == definition.RootNodeId);
-        var anchorId = Guid.NewGuid();
-        var screenId = Guid.NewGuid();
+        // A non-structural experiment retains the same owner and screen IDs.
+        // Nested occurrences and the standard template derive their IDs from the owner.
+        var anchorId = previous?.PlaygroundAnchorId ?? Guid.NewGuid();
+        var screenId = previous?.Session.InitialSelection().ScreenId ?? Guid.NewGuid();
         var anchor = ComponentVisualProjection.CreateAnchor(definition, root, effectiveProfile, anchorId);
         var page = new PageStructure(Guid.NewGuid(), [screenId]);
         var screen = new ScreenStructure(screenId, [anchorId], new(viewport.Width, viewport.Height));
@@ -153,8 +187,13 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         };
         // AddNode initializes real TabControl content; retain its updated screen.
         isolated = isolated with { Screens = [validationDocument.Screens.Single(s => s.Id == screenId)] };
-        return CreateRuntime(isolated, state.Revision, new(screenId, null, configuration.DatasetId, configuration.Theme, viewport),
+        var result = CreateRuntime(isolated, state.Revision, new(screenId, null, configuration.DatasetId, configuration.Theme, viewport),
             anchorId, source.Scenarios);
+        return result.Preview is { } preview ? result with { Preview = preview with
+        {
+            PlaygroundConfiguration = configuration,
+            PlaygroundInitialConfiguration = previous?.PlaygroundInitialConfiguration ?? configuration
+        } } : result;
     }
 
     private DocumentPreviewResult CreateRuntime(DocumentStructure document, long revision, PreviewSelection selection,

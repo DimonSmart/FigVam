@@ -806,6 +806,55 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ComponentPlaygroundConfigurationIsVersionedAndRestoreKeepsOwnerIdentity()
+    {
+        var screen = Guid.NewGuid(); var page = Guid.NewGuid(); var root = Guid.NewGuid();
+        var definitionId = Guid.NewGuid(); var parameter = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Checkbox");
+        source = source with { ComponentDefinitions = [new(definitionId, "Checkbox sample", "", root,
+            [new(parameter, "Checked", ComponentParameterType.Bool, new ComponentBool(false))], [], [])
+            { Bindings = [new(parameter, root, "checked")] }] };
+        var authorization = new Authorization();
+        var reader = new Reader(source);
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new VisualNodeProfile(), new NoRemoteReader()), authorization, reader);
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var initial = new ComponentPlaygroundStart(definitionId, null, TokenTheme.Light, new(320, 200));
+        var state = (await store.StartComponentAsync(source.Id, 7, initial, owner)).State!;
+        var anchor = state.Preview.PlaygroundAnchorId!.Value;
+        var runtimeScreen = state.Preview.Session.Selection.ScreenId;
+        var settings = initial with { Overrides = new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentBool(true) } };
+        var command = new PreviewSessionCommand(Guid.NewGuid(), 0, PreviewSessionOperation.ConfigureComponent, Component: settings);
+        var configured = await store.ExecuteAsync(source.Id, state.SessionId, owner, command);
+        Assert.Equal("OK", configured.Code);
+        Assert.Equal(1, configured.State!.Version);
+        Assert.Equal(anchor, configured.State.Preview.PlaygroundAnchorId);
+        Assert.Equal(runtimeScreen, configured.State.Preview.Session.Selection.ScreenId);
+        Assert.Equal("true", configured.State.Preview.Session.Values[anchor]);
+        Assert.Same(configured, await store.ExecuteAsync(source.Id, state.SessionId, owner, command with
+            { Component = settings with { Overrides = new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentBool(true) } } }));
+        Assert.Equal("PREVIEW_OPERATION_CONFLICT", (await store.ExecuteAsync(source.Id, state.SessionId, owner,
+            command with { Component = initial })).Code);
+        Assert.Equal("PREVIEW_VERSION_CONFLICT", (await store.ExecuteAsync(source.Id, state.SessionId, owner,
+            command with { OperationId = Guid.NewGuid() })).Code);
+        var invalid = await store.ExecuteAsync(source.Id, state.SessionId, owner, new(Guid.NewGuid(), 1, PreviewSessionOperation.ConfigureComponent,
+            Component: settings with { Overrides = new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentText("wrong") } }));
+        Assert.Equal("INVALID_PLAYGROUND_CONFIGURATION", invalid.Code);
+        Assert.Same(configured.State, (await store.GetAsync(source.Id, state.SessionId, owner)).State);
+        var presentation = await store.ExecuteAsync(source.Id, state.SessionId, owner, new(Guid.NewGuid(), 1, PreviewSessionOperation.Presentation,
+            Presentation: new(TokenTheme.Dark, new(480, 300))));
+        Assert.Equal("OK", presentation.Code);
+        Assert.Equal("true", presentation.State!.Preview.Session.Values[anchor]);
+        var restored = await store.ExecuteAsync(source.Id, state.SessionId, owner, new(Guid.NewGuid(), 2, PreviewSessionOperation.RestoreComponent));
+        Assert.Equal("OK", restored.Code);
+        Assert.Equal(3, restored.State!.Version);
+        Assert.Equal(anchor, restored.State.Preview.PlaygroundAnchorId);
+        Assert.Equal(initial.Viewport, restored.State.Preview.Session.Selection.Viewport);
+        Assert.Equal(TokenTheme.Light, restored.State.Preview.Session.Selection.Theme);
+        Assert.Equal("false", restored.State.Preview.Session.Values[anchor]);
+    }
+
+    [Fact]
     public async Task ComponentPlaygroundNumericPartUsesRealIncrementAndLeavesDocumentUnchanged()
     {
         var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();

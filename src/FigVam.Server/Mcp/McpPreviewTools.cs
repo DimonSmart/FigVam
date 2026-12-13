@@ -465,16 +465,19 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
     }
 
     [McpServerTool(Name = "manage_preview_session", ReadOnly = true),
-     Description("Inspect or manage an existing isolated Preview session. Inspect reads compact session metadata. Back restores the preceding engine history snapshot (not necessarily a different screen); empty history leaves the domain snapshot unchanged; Back still clears transient part states and advances the version. Restart restores the initial flow and clears history and transient states; The existing ResetPreview scenario has the same reset semantics; no second lifecycle command is needed. SetTheme changes presentation only, retaining the viewport, values and history. Close releases a session and is idempotent. Other mutations require sessionVersion and a fresh operationId; retry the last operation with the original arguments. Use simulate_preview for authored navigation and detailed interaction state. No document changes.")]
+     Description("Inspect or manage an existing isolated Preview session. Inspect reads compact session metadata. Back restores the preceding engine history snapshot (not necessarily a different screen); empty history leaves the domain snapshot unchanged; Back still clears transient part states and advances the version. Restart restores the initial flow and clears history and transient states; The existing ResetPreview scenario has the same reset semantics; no second lifecycle command is needed. SetTheme changes presentation only, retaining the viewport, values and history. SetPresentation changes theme and dimensions without resetting runtime. ConfigureComponent replaces the Playground test configuration and reinitializes runtime; RestoreComponent restores the opening configuration. Close releases a session and is idempotent. Other mutations require sessionVersion and a fresh operationId; retry the last operation with the original arguments. Use simulate_preview for authored navigation and detailed interaction state. No document changes.")]
     public async Task<CallToolResult> ManagePreviewSession(Guid sessionId, string operation = "Inspect",
-        long? sessionVersion = null, Guid? operationId = null, string? theme = null, CancellationToken ct = default)
+        long? sessionVersion = null, Guid? operationId = null, string? theme = null, CancellationToken ct = default,
+        ComponentPlaygroundStart? component = null, double? width = null, double? height = null)
     {
-        if (sessionId == Guid.Empty || operation is not ("Inspect" or "Back" or "Restart" or "SetTheme" or "Close") ||
-            (operation == "SetTheme" ? theme is not ("Light" or "Dark") : theme is not null) ||
+        if (sessionId == Guid.Empty || operation is not ("Inspect" or "Back" or "Restart" or "SetTheme" or "SetPresentation" or "ConfigureComponent" or "RestoreComponent" or "Close") ||
+            (operation is "SetTheme" or "SetPresentation" ? theme is not ("Light" or "Dark") : theme is not null) ||
+            (operation == "ConfigureComponent") != (component is not null) ||
+            (operation == "SetPresentation" ? width is null || height is null : width is not null || height is not null) ||
             sessionVersion is < 0 || operationId == Guid.Empty ||
             (operation is "Inspect" or "Close" ? operationId is not null : sessionVersion is null || operationId is null))
             return McpReadTools.Result("INVALID_PREVIEW_REQUEST", null,
-                "Use Inspect, Back, Restart, SetTheme or Close. Back, Restart and SetTheme require sessionVersion and operationId; SetTheme requires Light or Dark.");
+                "Use Inspect, Back, Restart, SetTheme, SetPresentation, ConfigureComponent, RestoreComponent or Close. Mutations except Close require sessionVersion and operationId.");
 
         var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, grant.CaptureRevoked);
@@ -502,12 +505,15 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             {
                 "Back" => PreviewSessionOperation.Back,
                 "Restart" => PreviewSessionOperation.Restart,
+                "ConfigureComponent" => PreviewSessionOperation.ConfigureComponent,
+                "RestoreComponent" => PreviewSessionOperation.RestoreComponent,
                 _ => PreviewSessionOperation.Presentation
             };
             var presentation = command == PreviewSessionOperation.Presentation
-                ? new PreviewPresentation(Enum.Parse<TokenTheme>(theme!), snapshot.Preview.Session.Selection.Viewport) : null;
+                ? new PreviewPresentation(Enum.Parse<TokenTheme>(theme!), width is double w && height is double h
+                    ? new PreviewViewport(w, h) : snapshot.Preview.Session.Selection.Viewport) : null;
             var executed = await sessions.ExecuteAsync(grant.DocumentId, sessionId, owner,
-                new(operationId!.Value, sessionVersion!.Value, command, Presentation: presentation), linked.Token);
+                new(operationId!.Value, sessionVersion!.Value, command, Presentation: presentation, Component: component), linked.Token);
             if (executed.Code != "OK" || executed.State is not { } next)
                 return McpReadTools.Result(executed.Code, null, executed.State is { } current
                     ? $"The current Preview session version is {current.Version}." : null);
@@ -523,7 +529,9 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             initialScreenId = session.InitialSelection().ScreenId, activeScreenId = session.Selection.ScreenId,
             theme = session.Selection.Theme, historyDepth = session.HistoryDepth(), canGoBack = session.CanGoBack,
             overlayCount = session.OverlayInstances.Count,
-            availableOperations = new[] { "Inspect", "Back", "Restart", "SetTheme", "Close" }
+            availableOperations = snapshot.Preview.PlaygroundAnchorId is not null
+                ? new[] { "Inspect", "Back", "Restart", "SetTheme", "SetPresentation", "ConfigureComponent", "RestoreComponent", "Close" }
+                : new[] { "Inspect", "Back", "Restart", "SetTheme", "SetPresentation", "Close" }
         });
     }
 
