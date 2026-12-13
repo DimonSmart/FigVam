@@ -1,0 +1,52 @@
+using FigVam.Domain.Components;
+using FigVam.Domain.Documents;
+
+namespace FigVam.Server.Tests;
+
+public sealed class ComponentUsageIndexTests
+{
+    [Fact]
+    public void AuthoredReferencesHaveStableIdentityAndImpactDoesNotDuplicatePaths()
+    {
+        var source = Guid.NewGuid(); var owner = Guid.NewGuid(); var sourceRoot = Guid.NewGuid(); var ownerRoot = Guid.NewGuid();
+        var nested = Guid.NewGuid(); var direct = Guid.NewGuid(); var indirect = Guid.NewGuid();
+        var tab = Guid.NewGuid(); var tabContent = Guid.NewGuid(); var control = Guid.NewGuid();
+        var parameter = Guid.NewGuid(); var variant = Guid.NewGuid(); var page = Guid.NewGuid(); var screen = Guid.NewGuid();
+        var assignment = new ControlTemplateAssignment(source, new Dictionary<Guid, string> { [parameter] = "Title" },
+            [new(ControlVisualState.Hover, variant)]);
+        var use = new ControlTemplateUse(assignment, new Dictionary<Guid, ComponentValue>());
+        ComponentInstance Instance(Guid id, Guid definition) => new(id, definition, null,
+            new Dictionary<Guid, ComponentValue>(), new Dictionary<Guid, IReadOnlyList<Guid>>());
+        var document = new DocumentStructure(Guid.NewGuid(), [new PageStructure(page, [screen]) { Name = "Catalog" }],
+            [new ScreenStructure(screen, [sourceRoot, ownerRoot, direct, indirect, tab, control], new(800, 600)) { Name = "Products" }],
+            [new NodeStructure(sourceRoot, "Frame", []), new NodeStructure(ownerRoot, "Frame", [nested]),
+             new NodeStructure(nested, "Frame", []), new NodeStructure(direct, "Frame", []) { Name = "Featured" },
+             new NodeStructure(indirect, "Frame", []), new NodeStructure(tab, "TabControl", [tabContent])
+             { TabControl = new([new TabItem(tabContent, "Details", HeaderTemplate: assignment)], tabContent, TabHeaderPlacement.Top, assignment) },
+             new NodeStructure(tabContent, "Frame", []), new NodeStructure(control, "NumericInput", [])
+             { ControlTemplate = new(use, new Dictionary<string, ControlTemplateUse> { ["Value"] = use }) }])
+        {
+            ComponentDefinitions = [new(source, "Button", "", sourceRoot, [], [], []), new(owner, "Card", "", ownerRoot, [], [], [])],
+            ComponentInstances = [Instance(nested, source), Instance(direct, source), Instance(indirect, owner)]
+        };
+        var index = ComponentUsageIndex.For(document);
+        Assert.Same(index, ComponentUsageIndex.For(document));
+        var references = index.Direct(source);
+        Assert.Equal(6, references.Count);
+        Assert.Equal(6, references.Select(r => r.UsageKey).Distinct().Count());
+        Assert.Contains(references, r => r.Kind == "Instance" && r.NodeName == "Featured" && r.PageId == page && r.ScreenId == screen);
+        Assert.Contains(references, r => r.Kind == "NestedInstance" && r.OwnerComponentId == owner);
+        Assert.Contains(references, r => r.Kind == "TabHeaderTemplate");
+        Assert.Contains(references, r => r.Kind == "TabItemTemplate" && r.TargetKey == tabContent.ToString("D"));
+        Assert.Contains(references, r => r.Kind == "ControlFullTemplate");
+        Assert.Contains(references, r => r.Kind == "ControlPartTemplate" && r.TargetKey == "Value");
+        Assert.True(index.HasTemplateReferences(source));
+        Assert.True(index.UsesParameter(source, parameter));
+        Assert.True(index.UsesVariant(source, variant));
+        Assert.False(index.UsesParameter(source, Guid.NewGuid()));
+        var affected = Assert.Single(index.Impact(source));
+        Assert.Equal(indirect, affected.NodeId);
+        Assert.Equal(new[] { source, owner }, affected.Chain);
+        Assert.Empty(index.Impact(owner));
+    }
+}

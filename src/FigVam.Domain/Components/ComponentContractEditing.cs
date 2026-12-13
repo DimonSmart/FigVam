@@ -42,8 +42,7 @@ public static class ComponentContractEditing
         var variant = definition.Variants.FirstOrDefault(v => v.Id == edit.TargetId);
         var slot = definition.Slots.FirstOrDefault(s => s.Id == edit.TargetId);
         var instances = document.ComponentInstances.Where(i => i.DefinitionId == definition.Id);
-        var usedAsTemplate = document.Nodes.Any(n => ControlTemplateDocument.Dependencies(n.ControlTemplate)
-            .Concat(TabControlDocument.TemplateDependencies(n.TabControl)).Contains(definition.Id));
+        var usages = new Lazy<ComponentUsageIndex>(() => ComponentUsageIndex.For(document));
         ComponentDefinition updated = definition;
         switch (edit.Action)
         {
@@ -82,7 +81,7 @@ public static class ComponentContractEditing
             case "delete-parameter" when parameter is not null:
                 if (definition.Bindings.Any(b => b.ParameterId == parameter.Id) ||
                     definition.Variants.Any(v => v.ParameterChanges.ContainsKey(parameter.Id)) ||
-                    instances.Any(i => i.ParameterOverrides.ContainsKey(parameter.Id)) || usedAsTemplate)
+                    usages.Value.UsesParameter(definition.Id, parameter.Id))
                     return Reject("Parameter has bindings, overrides or template usages. Remove dependencies first.");
                 updated = definition with { Parameters = definition.Parameters.Where(p => p.Id != parameter.Id).ToArray() };
                 break;
@@ -93,7 +92,7 @@ public static class ComponentContractEditing
                 updated = definition with { Variants = definition.Variants.Select(v => v.Id == variant.Id ? v with { ParameterChanges = new Dictionary<Guid, ComponentValue>() } : v).ToArray() };
                 break;
             case "delete-variant" when variant is not null:
-                if (definition.Variants.Any(v => v.BaseVariantId == variant.Id) || instances.Any(i => i.VariantId == variant.Id) || usedAsTemplate)
+                if (definition.Variants.Any(v => v.BaseVariantId == variant.Id) || usages.Value.UsesVariant(definition.Id, variant.Id))
                     return Reject("Variant has dependent variants, instances or template usages.");
                 updated = definition with { Variants = definition.Variants.Where(v => v.Id != variant.Id).ToArray() };
                 break;
@@ -103,7 +102,7 @@ public static class ComponentContractEditing
                 updated = definition with { Slots = definition.Slots.Select(s => s.Id == slot.Id ? s with { Name = edit.Name, ContainerNodeId = container } : s).ToArray() };
                 break;
             case "delete-slot" when slot is not null:
-                if (instances.Any(i => i.SlotContent.ContainsKey(slot.Id)) || usedAsTemplate)
+                if (instances.Any(i => i.SlotContent.ContainsKey(slot.Id)) || usages.Value.HasTemplateReferences(definition.Id))
                     return Reject("Slot has instance content or template usages.");
                 updated = definition with { Slots = definition.Slots.Where(s => s.Id != slot.Id).ToArray() };
                 break;
