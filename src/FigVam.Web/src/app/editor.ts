@@ -187,6 +187,7 @@ const components: ReturnType<typeof createComponents> = createComponents({
   returnFromUsage:()=>{void returnFromComponentUsage();},
   getEditor: componentEditorContext,
   createComponent: createLibraryComponent,
+  editContract: (edit,revision) => componentEditorContext().canEdit&&visualNodeEditor.editLibraryContract(edit,revision),
   insertInstance: id => {
     const model=visualScreens.designModel,placement=componentInsertPlacement();
     return !!model&&!!placement&&componentEditorContext().canInsert&&visualNodeEditor.insertComponent(id,placement,model.revision);

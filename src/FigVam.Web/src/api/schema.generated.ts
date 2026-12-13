@@ -15221,8 +15221,10 @@ export interface components {
             nodeId?: null | string;
             nodeIds?: null | string[];
             property?: null | string;
+            replacement?: null | components["schemas"]["ComponentReplacement"];
             /** Format: uuid */
             targetId?: null | string;
+            usageKeys?: null | string[];
             value?: null | components["schemas"]["ComponentValue"];
             /** Format: uuid */
             variantId?: null | string;
@@ -15327,6 +15329,19 @@ export interface components {
             revision: number | string;
             /** Format: int32 */
             total: number | string;
+        };
+        ComponentReplacement: {
+            /** Format: uuid */
+            definitionId: string;
+            parameterIds: {
+                [key: string]: string;
+            };
+            slotIds: {
+                [key: string]: string;
+            };
+            variantIds: {
+                [key: string]: string;
+            };
         };
         ComponentReplacementRequest: {
             /** Format: uuid */

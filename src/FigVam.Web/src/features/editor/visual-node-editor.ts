@@ -910,6 +910,14 @@ export function createVisualNodeEditor({
     return begin('edit-nodes',{nodeId:current.selection?.id??current.screen,expectedRevision,operations},canvasDrafts.get(key),settle);
   }
 
+  function editLibraryContract(edit:components['schemas']['ComponentContractEdit'],expectedRevision:number):boolean {
+    const current=getContext(),key=scopeKey(current);
+    if(!key||!current.documentId||!current.screen||!canEdit(current.documentRole)||current.revision!==expectedRevision||current.variantId||current.authoringVariant||
+      [...automatic.values()].some(entry=>entry.target.documentId===current.documentId&&entry.fields.size>0)||uploads.has(current.documentId))return false;
+    if(!canvasDrafts.has(key))canvasDrafts.set(key,draft());
+    return begin('edit-nodes',{nodeId:current.selection?.id??current.screen,expectedRevision,operations:[{action:'edit-component-contract',nodeId:edit.definitionId,componentEdit:edit}]},canvasDrafts.get(key),()=>{});
+  }
+
   function insertComponent(definitionId:string,placement:ComponentPlacement,expectedRevision:number):boolean {
     const current=getContext(),key=scopeKey(current);
     if(!key||!current.documentId||!canEdit(current.documentRole)||current.revision!==expectedRevision||current.variantId||current.authoringVariant||
@@ -922,7 +930,7 @@ export function createVisualNodeEditor({
     return begin('component-authoring',{nodeId,expectedRevision},canvasDrafts.get(key),()=>{},mutation,true);
   }
   return {
-    refresh, editGeometry, editBatch, addFromToolbar, insertComponent,
+    refresh, editGeometry, editBatch, addFromToolbar, insertComponent, editLibraryContract,
     get editPending() { return operations.has(scopeKey(getContext())??''); },
     clearDocument(id:string) {
       clearTimeout(applyTimer);
