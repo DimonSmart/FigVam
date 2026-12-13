@@ -35,7 +35,7 @@ export function ComponentInspector(p:ComponentInspectorProps){
       });
     return()=>controller.abort();
   },[request,documentId,revision,node.id,key,attempt]);
-  if(load?.key!==key)return <small role="status">Загрузка сведений о компоненте…</small>;
+  if(load?.key!==key)return load?.data===null&&!load.error?<ComponentSourceEditor {...p} blocked/>:<small role="status">Загрузка сведений о компоненте…</small>;
   if(load.error)return <div><small role="alert">{load.error}</small><Button type="button" onClick={()=>retry(v=>v+1)}>Повторить загрузку компонента</Button></div>;
   if(!load.data)return <ComponentSourceEditor {...p}/>;
   return <InstanceView key={load.data.instance.nodeId} {...p} inspection={load.data}/>;

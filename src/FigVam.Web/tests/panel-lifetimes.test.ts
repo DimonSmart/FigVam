@@ -38,12 +38,15 @@ describe('independent panel lifetimes',()=>{
     finish();
     await vi.waitFor(()=>expect(usage.mock.lastCall?.[0]?.usages).toEqual([expect.objectContaining({ownerId:'node-2'})]));
   });
-  it('refreshes component usages at the current revision, preserving selection and pagination',async()=>{
+  it('refreshes component references at the current revision, preserving selection and automatic paging',async()=>{
     const ctx={...context()},model=createComponentsModel(),publish=vi.spyOn(model,'publish');
     const paths:string[]=[];
     const request=client(async path=>{
       paths.push(path);
-      if(path.includes('/usages?'))return {items:[{nodeId:`node-${ctx.revision}`}],total:20};
+      if(path.includes('/references?')){
+        const offset=Number(new URL(path,'http://localhost').searchParams.get('offset'));
+        return {items:[{usageKey:'instance:'+offset,definitionId:'chosen',kind:'Instance',nodeId:`node-${ctx.revision}-${offset}`,nodeName:'Node',chain:[]}],total:2,directTotal:2,indirectTotal:0,affectedScreenCount:1};
+      }
       if(path.includes('/components/chosen?'))return {component:{id:'chosen',name:'Chosen',description:'',rootNodeId:'root',parameters:[],slots:[],variants:[]}};
       return {items:[{id:'chosen',name:'Chosen'}],total:1};
     });
@@ -53,19 +56,18 @@ describe('independent panel lifetimes',()=>{
       await vi.waitFor(()=>expect(publish.mock.lastCall?.[0]?.state.component?.id).toBe('chosen'));
       expect(publish.mock.lastCall?.[0]?.state.usages).toEqual([]);
       publish.mock.lastCall?.[0]?.showUsages();
-    await vi.waitFor(()=>expect(publish.mock.lastCall?.[0]?.state.usages).toEqual([{nodeId:'node-1',variantId:null}]));
-    publish.mock.lastCall?.[0]?.moveUsage(1);
-    await vi.waitFor(()=>expect(paths.some(path=>path.includes('/usages?')&&path.includes('offset=10'))).toBe(true));
+    await vi.waitFor(()=>expect(publish.mock.lastCall?.[0]?.state.usages.map(u=>u.nodeId)).toEqual(['node-1-0','node-1-1']));
+    expect(paths.some(path=>path.includes('/references?')&&path.includes('offset=1'))).toBe(true);
     ctx.revision=2;
     components.refresh();
-    await vi.waitFor(()=>expect(publish.mock.lastCall?.[0]?.state).toMatchObject({selection:'chosen',usageOffset:10,usages:[{nodeId:'node-2',variantId:null}]}));
-    expect(paths.some(path=>path.includes('/usages?')&&path.includes('revision=2')&&path.includes('offset=10'))).toBe(true);
+    await vi.waitFor(()=>expect(publish.mock.lastCall?.[0]?.state).toMatchObject({selection:'chosen',usages:[{nodeId:'node-2-0'},{nodeId:'node-2-1'}]}));
+    expect(paths.some(path=>path.includes('/references?')&&path.includes('revision=2')&&path.includes('offset=1'))).toBe(true);
   });
   it('discards component reads after revision, selection, or document changes',async()=>{
     const ctx={...context()},model=createComponentsModel(),publish=vi.spyOn(model,'publish');
     let finish:((value:unknown)=>void)|undefined;
     const request=client(async path=>{
-      if(path.includes('/usages?'))return new Promise(resolve=>{finish=resolve;});
+      if(path.includes('/references?'))return new Promise(resolve=>{finish=resolve;});
       if(path.includes('/components/chosen?'))return {component:{id:'chosen',name:'Chosen',description:'',rootNodeId:'root',parameters:[],slots:[],variants:[]}};
       return {items:[{id:'chosen',name:'Chosen'}],total:1};
     });
@@ -79,9 +81,9 @@ describe('independent panel lifetimes',()=>{
       publish.mock.lastCall?.[0]?.showUsages();
       await vi.waitFor(()=>expect(finish).toBeTypeOf('function'));
       const resolve=finish; finish=undefined;
-      change(); resolve?.({items:[{nodeId:'stale'}],total:1});
+      change(); resolve?.({items:[{usageKey:'instance:stale',definitionId:'chosen',kind:'Instance',nodeId:'stale',nodeName:'Stale',chain:[]}],total:1,directTotal:1,indirectTotal:0,affectedScreenCount:1});
       await new Promise(resolve=>setTimeout(resolve,0));
-      expect(publish.mock.lastCall?.[0]?.state.usages).not.toContainEqual({nodeId:'stale',variantId:null});
+      expect(publish.mock.lastCall?.[0]?.state.usages.some(u=>u.nodeId==='stale')).toBeFalsy();
     }
   });
   it('cancels only superseded panel reads, and aborts both on document reset',async()=>{
