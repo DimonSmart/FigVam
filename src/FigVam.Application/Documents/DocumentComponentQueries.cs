@@ -16,7 +16,8 @@ public sealed record ComponentResponse(Guid DocumentId, long Revision, Component
 public sealed record ComponentUsagesResponse(Guid DocumentId, long Revision, Guid ComponentId, IReadOnlyList<ComponentInstance> Items, int Offset, int Limit, int Total);
 public sealed record ComponentVisualResponse(ScreenLayoutResponse Layout,
     IReadOnlyDictionary<Guid, EffectiveComponentParameter> Parameters,
-    IReadOnlyDictionary<Guid, string> SlotNames);
+    IReadOnlyDictionary<Guid, string> SlotNames,
+    IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> SlotVisualNodes);
 public sealed record ComponentQueryResult<T>(string Code, T? Response = default) where T : class;
 
 public interface IDocumentComponentQueries

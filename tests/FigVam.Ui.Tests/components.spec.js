@@ -108,3 +108,34 @@ test('authoring isolates source nodes, resolves variants and restores the former
   expect(definition.rootNodeId).toBe(rootId);
   expect(definition.parameters[0].defaultValue.value).toBe('Base title');
 });
+
+// A real document: no catalog or visual endpoint is intercepted.
+test('CV-01 CV-10 CV-13 CV-32: library renders authored variant without modifying the document', async ({page,request},testInfo)=>{
+  const id=randomUUID(),pageId=randomUUID(),screenId=randomUUID(),rootId=randomUUID(),childId=randomUUID(),definitionId=randomUUID(),parameterId=randomUUID(),variantId=randomUUID();
+  const headers={Authorization:`Bearer ${bearer}`},base='/api/v1/documents/'+id;
+  async function command(name,data){const res=await request.post(base+'/commands/'+name,{headers,data:{commandId:randomUUID(),...data}});expect(res.ok(),await res.text()).toBeTruthy();return res.json();}
+  expect((await request.post('/api/v1/documents',{headers,data:{documentId:id,name:'Component Visualization Gallery'}})).ok()).toBeTruthy();
+  await command('add-page',{pageId});
+  await command('add-screen',{pageId,screenId,dimensions:{width:800,height:600}});
+  await command('add-node',{nodeId:rootId,parentId:screenId,kind:'Frame',name:'Card'});
+  await command('add-node',{nodeId:childId,parentId:rootId,kind:'Text',name:'Title',properties:{text:{type:'string',value:'Original'}}});
+  await command('add-component-definition',{componentId:definitionId,rootNodeId:rootId,name:'Gallery / Card',description:'Variant changes title'});
+  await command('add-component-parameter',{definitionId,parameterId,nodeId:childId,property:'text',name:'Title',type:0,defaultValue:{valueType:'text',value:'Base title'}});
+  await command('add-component-variant',{definitionId,variantId,name:'Hover',kind:1,baseVariantId:null,parameterChanges:{[parameterId]:{valueType:'text',value:'Hover title'}}});
+  const before=await (await request.get(base+'/components/'+definitionId,{headers})).json();
+  await page.goto('/documents/'+id);await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await show(page,'components');await page.getByRole('button',{name:'Gallery / Card',exact:true}).click();
+  const preview=page.locator('#component-detail .component-visual-large');
+  await expect(preview.locator('[data-visual-node]').filter({hasText:'Base title'}).first()).toBeVisible();
+  await expect(page.locator('#components-list .component-visual-host [data-visual-node]').first()).toBeVisible();
+  await page.locator('#component-detail select').first().selectOption(variantId);
+  await expect(preview.locator('[data-visual-node]').filter({hasText:'Hover title'}).first()).toBeVisible();
+  await expect(page.locator('#component-parameters')).toContainText('Hover title');
+  await expect(page.locator('#component-parameters')).toContainText('Задано вариантом');
+  await preview.screenshot({path:testInfo.outputPath('component-gallery-hover.png'),animations:'disabled'});
+  const toolbar=page.locator('#component-detail .component-preview-toolbar');
+  await toolbar.getByRole('button',{name:'Увеличить',exact:true}).click();await expect(preview).toHaveClass(/component-visual-expanded/);
+  await toolbar.getByRole('button',{name:'100%',exact:true}).click();await expect(preview.locator('.component-visual-content')).toHaveCSS('transform','matrix(1, 0, 0, 1, 0, 0)');
+  await toolbar.getByRole('button',{name:'Fit',exact:true}).click();
+  const after=await (await request.get(base+'/components/'+definitionId,{headers})).json();expect(after).toEqual(before);
+});

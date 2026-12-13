@@ -3,7 +3,7 @@ import { number } from './render-model';
 import { DocumentFontRegistry, type FontAssetLoader, type FontContentType, type DocumentFontStyle } from './document-font-registry';
 
 // Both render paths resolve user-facing family names to isolated, revision-specific CSS names.
-export async function loadPreviewFonts(registry: DocumentFontRegistry, documentId: string, rawFamilies: unknown, rawAssets: unknown, loader: FontAssetLoader): Promise<ReadonlyMap<string, string>> {
+export async function loadPreviewFonts(registry: DocumentFontRegistry, documentId: string, rawFamilies: unknown, rawAssets: unknown, loader: FontAssetLoader, report?: (name:string,error:unknown)=>void): Promise<ReadonlyMap<string, string>> {
   const assets = new Map(array(rawAssets, item => { const a = requiredRecord(item); return [text(a.id), a] as const; }));
   const families = array(rawFamilies ?? [], item => {
     const family = requiredRecord(item);
@@ -18,6 +18,9 @@ export async function loadPreviewFonts(registry: DocumentFontRegistry, documentI
   });
   registry.replace(documentId, families, loader);
   const names = new Map<string, string>();
-  for (const family of families) names.set(family.name.toLowerCase(), await registry.ensure(family.id));
+  for (const family of families) {
+    try{names.set(family.name.toLowerCase(), await registry.ensure(family.id));}
+    catch(error){if(!report)throw error;report(family.name,error);}
+  }
   return names;
 }

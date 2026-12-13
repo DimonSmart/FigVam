@@ -62,6 +62,8 @@ internal sealed class ComponentCatalogIndex
         if (fingerprints.TryGetValue(definition.Id, out var known)) return known;
         if (!path.Add(definition.Id)) return "cycle";
         var parts = new List<string> { commonHash, Hash(definition), TemplateKind(definition) ?? "ordinary" };
+        if (TemplateKind(definition) is not null && ComponentVisualProjection.DemoAssignment(document, definition.Id) is { } assignment)
+            parts.Add(Hash(assignment.ContextBindings));
         var visited = new HashSet<Guid>();
         var pending = new Stack<Guid>();
         pending.Push(definition.RootNodeId);

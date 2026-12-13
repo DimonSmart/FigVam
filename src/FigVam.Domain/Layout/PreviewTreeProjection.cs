@@ -31,7 +31,8 @@ public static class PreviewTreeProjection
         Func<Guid, PrototypeValue>? collectionVariable = null,
         Action<Guid, RepeaterCollectionInfo>? runtimeCollection = null,
         Func<Guid, string, bool>? groupExpanded = null,
-        Action<Guid, RepeaterGroupContext>? runtimeGroup = null)
+        Action<Guid, RepeaterGroupContext>? runtimeGroup = null,
+        Action<Guid, Guid>? visualOccurrence = null)
     {
         if (applyBehavior is null && !document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) &&
             semanticPartStates?.Count is not > 0 && controlPartStates?.Count is not > 0 &&
@@ -148,6 +149,7 @@ public static class PreviewTreeProjection
             var source = Source(sourceId, context);
             var id = map(sourceId);
             runtimeOccurrence?.Invoke(scope, sourceId, id);
+            visualOccurrence?.Invoke(sourceId, id);
             if ((expandComponents || forceExpand) && instances.TryGetValue(sourceId, out var instance))
             {
                 changed = true;
@@ -270,6 +272,7 @@ public static class PreviewTreeProjection
                 var visualRoot = templateContext[definition.RootNodeId];
                 if (visualRoot.Kind == "Button" && visualRoot.ControlTemplate is null && !instances.ContainsKey(visualRoot.Id))
                 {
+                    visualOccurrence?.Invoke(visualRoot.Id, id);
                     // A native root needs no wrapper or temporary visual identity.
                     // Both implicit and authored native roots follow this path.
                     var nativeChildren = visualRoot.ChildIds.Select(child => Visit(child, templateContext, Map, depth + 1,
@@ -1276,6 +1279,7 @@ public static class PreviewTreeProjection
                     node = node with { Properties = node.Properties.SetItems(values.Select(v =>
                         new KeyValuePair<string, NodePropertyValue>(v.Property, v.Value))) };
                 var occurrenceScope = ComponentScope(expanded.InstancePath);
+                visualOccurrence?.Invoke(expanded.SourceNodeId, id);
                 if (itemContext is not null) runtimeItem?.Invoke(id, itemContext);
                 if (groupContext is not null) runtimeGroup?.Invoke(id, groupContext);
                 if (runtimeOccurrence is not null)

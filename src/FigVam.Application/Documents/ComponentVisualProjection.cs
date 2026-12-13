@@ -9,6 +9,29 @@ namespace FigVam.Application.Documents;
 // projection/layout used by Preview resolves component occurrences and styles.
 internal static class ComponentVisualProjection
 {
+    // A configured assignment is preferred over the same name/type convention
+    // used by the inspector to create a new assignment. Choose deterministically
+    // if several uses exist; never copy per-instance parameter overrides.
+    internal static ControlTemplateAssignment? DemoAssignment(DocumentStructure document, Guid definitionId)
+    {
+        foreach (var node in document.Nodes.OrderBy(n => n.Id))
+        {
+            if (node.TabControl is { } tabs)
+            {
+                if (tabs.HeaderTemplate.DefinitionId == definitionId) return tabs.HeaderTemplate;
+                foreach (var tab in tabs.Tabs.OrderBy(t => t.ContentNodeId))
+                    if (tab.HeaderTemplate is { } header && header.DefinitionId == definitionId) return header;
+            }
+            if (node.ControlTemplate is { } control)
+            {
+                if (control.Full.Assignment.DefinitionId == definitionId) return control.Full.Assignment;
+                foreach (var part in control.PartTemplates.OrderBy(p => p.Key, StringComparer.Ordinal))
+                    if (part.Value.Assignment.DefinitionId == definitionId) return part.Value.Assignment;
+            }
+        }
+        return null;
+    }
+
     internal static ComponentQueryResult<ComponentVisualResponse> Calculate(DocumentStructure document,
         ComponentDefinition definition, string? templateKind, long revision, Guid? variantId, TokenTheme theme,
         INodeProfile installedProfile, CancellationToken ct)
@@ -35,12 +58,13 @@ internal static class ComponentVisualProjection
         var contextOverrides = new Dictionary<Guid, ComponentValue>();
         var contextBindings = new Dictionary<Guid, string>();
         if (templateKind is not null && ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == templateKind) is { } visualContract)
-            contextBindings = definition.Parameters.Where(p => visualContract.Context.TryGetValue(p.Name, out var type) && type == p.Type)
-                .ToDictionary(p => p.Id, p => p.Name);
+            contextBindings = DemoAssignment(document, definition.Id)?.ContextBindings.ToDictionary(p => p.Key, p => p.Value)
+                ?? definition.Parameters.Where(p => visualContract.Context.TryGetValue(p.Name, out var type) && type == p.Type)
+                    .ToDictionary(p => p.Id, p => p.Name);
         if (templateKind == "TabControl")
         {
             // Use the existing tab header context, not a stored tab or guessed label.
-            var tab = new TabItem(Guid.NewGuid(), "Overview");
+            var tab = new TabItem(definition.Id, "Overview");
             var context = TabControlSelection.HeaderContext(tab, 0, tab.ContentNodeId);
             foreach (var (id, field) in contextBindings) contextOverrides[id] = context[field];
         }
@@ -68,6 +92,18 @@ internal static class ComponentVisualProjection
                 contextBindings,
                 variantId is Guid variant ? [new(ControlVisualState.Default, variant)] : []);
             var properties = anchor.Properties;
+            // Fixed sample data; the existing control context derives normalized and
+            // dependent values from these authored properties, not guessed parameters.
+            var examples = new Dictionary<string, NodePropertyValue>
+            {
+                ["minimum"] = new NodeNumberValue(0), ["maximum"] = new NodeNumberValue(100),
+                ["step"] = new NodeNumberValue(1), ["value"] = new NodeNumberValue(42),
+                ["text"] = new NodeStringValue(metadata.ControlKind == "Button" ? "Continue" : "Example"),
+                ["placeholder"] = new NodeStringValue("Enter value"), ["enabled"] = new NodeBooleanValue(true)
+            };
+            foreach (var (key, value) in examples)
+                if (profile.GetProperty(metadata.ControlKind, key)?.DefaultValue is { } fallback && fallback.GetType() == value.GetType())
+                    properties = properties.SetItem(key, value);
             foreach (var key in new[] { "width", "height", "widthMode", "heightMode" })
                 if (profile.GetProperty(metadata.ControlKind, key) is not null && root.Properties.TryGetValue(key, out var value))
                     properties = properties.SetItem(key, value);
@@ -83,20 +119,41 @@ internal static class ComponentVisualProjection
         {
             ct.ThrowIfCancellationRequested();
             var query = new ScreenLayoutQuery(screenId, revision, Viewport: viewport, Theme: theme);
-            var calculated = DocumentStructureQueries.CalculateScreenLayout(temporary, temporary.Screens[0], query, installedProfile);
+            var occurrences = new Dictionary<Guid, HashSet<Guid>>();
+            var slotSources = definition.Slots.Select(s => s.ContainerNodeId).ToHashSet();
+            var calculated = DocumentStructureQueries.CalculateScreenLayout(temporary, temporary.Screens[0], query, installedProfile,
+                (source, visual) =>
+                {
+                    if (!slotSources.Contains(source)) return;
+                    if (!occurrences.TryGetValue(source, out var ids)) occurrences[source] = ids = [];
+                    ids.Add(visual);
+                });
             if (calculated.Layout is not { } layout) return new(calculated.Code);
-            if (layout.Rows.Count <= 1 || layout.Rows.Any(r => r.Box.ObjectId != screenId && r.RenderNode is null))
+            if (layout.Rows.Any(r => r.Box.ObjectId != screenId && r.RenderNode is null))
                 return new("COMPONENT_VISUAL_UNAVAILABLE");
             // Do not return incomplete drawings: the browser needs the whole
             // projected tree and its layout in parent-first order.
             var response = layout.Page(document.Id, revision, query with { Limit = layout.Rows.Count });
+            // An unfinished template remains inspectable as a component. Distinguish
+            // a valid standalone part from a missing required role.
+            if (definition.ControlTemplate is { } declared && ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == declared.ControlKind) is { } declaredContract)
+            {
+                var roles = declared.Roles.Values.ToArray();
+                var full = declaredContract.Parts.All(p => roles.Count(r => r == p.Name) >= p.MinimumCount && roles.Count(r => r == p.Name) <= p.MaximumCount);
+                var part = roles.Length == 1 && declaredContract.Parts.Any(p => p.Name == roles[0] && p.SupportsPartTemplate && p.MinimumCount == 0);
+                if (!full && !part)
+                    response = response with { Diagnostics = [.. response.Diagnostics, new("INCOMPLETE_CONTROL_TEMPLATE", anchorId, "controlTemplate", "Template is missing required control roles; showing its authored design.")] };
+            }
             var slotNames = definition.Slots.ToDictionary(s => s.Id,
                 s => document.Nodes.FirstOrDefault(n => n.Id == s.ContainerNodeId)?.Name ?? "");
             var parameters = ComponentOperations.ResolveParameterSources(definition, variantId,
                 contextOverrides).ToDictionary(p => p.Key, p => contextOverrides.ContainsKey(p.Key)
                     ? p.Value with { Source = "context" } : p.Value);
             ct.ThrowIfCancellationRequested();
-            return new("OK", new(response, parameters, slotNames));
+            var rendered = layout.Rows.Where(r => r.RenderNode is not null).Select(r => r.Box.ObjectId).ToHashSet();
+            var slotVisualNodes = definition.Slots.ToDictionary(s => s.Id, s => (IReadOnlyList<Guid>)
+                (occurrences.TryGetValue(s.ContainerNodeId, out var ids) ? ids.Where(rendered.Contains).Order().ToArray() : []));
+            return new("OK", new(response, parameters, slotNames, slotVisualNodes));
         }
         catch (InvalidOperationException)
         {

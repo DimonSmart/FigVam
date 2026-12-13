@@ -1188,8 +1188,8 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .component-items > li { min-width: 0; }
 .component-library .component-row { display: flex; align-items: center; justify-content: flex-start; width: 100%; gap: 8px; padding: 6px; height: auto; min-width: 0; text-align: left; color: var(--ui-text); border: 1px solid transparent; background: transparent; border-radius: var(--ui-radius); }
 .component-library .component-row:hover { background: var(--ui-hover); }
-.component-library .component-row[aria-pressed=true] { background: var(--ui-selected); color: var(--ui-selected-text); border-color: var(--ui-accent); }
-.component-library .component-row:focus-visible, .component-library .component-group-toggle:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
+.component-library .component-row[data-selected=true] { background: var(--ui-selected); color: var(--ui-selected-text); border-color: var(--ui-accent); }
+.component-library .component-row:focus-within, .component-library .component-group-toggle:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
 .component-type-icon { color: var(--ui-muted); flex-shrink: 0; }
 .component-row-label { display: grid; min-width: 0; flex: 1; }
 .component-row-label > span, .component-row-label > small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -1249,3 +1249,12 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .component-variant-tile[aria-pressed=true]{outline:2px solid #6366f1;outline-offset:-2px}
 [data-component-binding-highlight]{outline:2px solid #6366f1!important;outline-offset:2px}
 [data-component-slot]::after{content:attr(data-component-slot);position:absolute;top:0;right:0;font:10px sans-serif;background:#6366f1;color:white;padding:2px 4px;pointer-events:none;z-index:5}
+
+.component-visual-expanded .component-visual-viewport {height: min(60vh, 500px); min-height: 240px; resize: vertical; overflow: auto;}
+.component-variant-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:4px;}
+.component-variant-list button {display:flex;flex-direction:column;align-items:center;width:100%;height:auto;white-space:normal;gap:4px;}
+.component-variant-list button[aria-pressed=true] {border-color:var(--ui-accent);background:var(--ui-selected);color:var(--ui-selected-text);}
+
+.component-visual-diagnostics {overflow-wrap:anywhere;}
+
+.component-visual-large [data-component-slot-highlight]{outline:2px solid #2979ff;outline-offset:-2px}
