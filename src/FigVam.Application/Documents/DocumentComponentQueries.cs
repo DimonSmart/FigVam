@@ -129,7 +129,7 @@ public sealed class DocumentComponentQueries(IDocumentAuthorization authorizatio
         var read = await StateAsync(documentId, componentId, revision, 0, 1, actor, ct);
         if (read.State is not { } state) return new(read.Code);
         if (profile is null) return new("PROFILE_UNAVAILABLE");
-        if (edit.DefinitionId != componentId || edit.Action is not ("replace-usages" or "replace-and-delete" or "detach-and-delete" or "delete-definition"))
+        if (edit.DefinitionId != componentId || edit.Action is not ("replace-usages" or "replace-and-delete" or "detach-and-delete" or "delete-definition" or "reset-template-usages" or "detach-usages"))
             return new("INVALID_QUERY");
         if (!read.Model!.ComponentsById.ContainsKey(componentId)) return new("COMPONENT_NOT_FOUND");
         ct.ThrowIfCancellationRequested();

@@ -386,6 +386,12 @@ public static class ComponentOperations
             var definitionNodes = ComponentPropertyBindings.Resolve(source.Structure, definition, resolved.Parameters);
             var ids = definitionNodes.ToDictionary(n => n.Id,
                 n => n.Id == definition.RootNodeId ? anchorId : AllocateNodeId());
+            // Refuse to copy behavior that would retain references to the original source tree.
+            if (source.Structure.Scenarios.Any(s => ids.ContainsKey(s.NodeId)) ||
+                definitionNodes.Any(n => n.PrototypeBindings.Count != 0 || n.Repeater?.View is not null))
+                throw new InvalidOperationException("Detaching a component with authored prototype behavior or collection views is not supported. Remove these dependencies first.");
+            if (anchor.Repeater is not null || anchor.TabControl is not null || anchor.ControlTemplate is not null)
+                throw new InvalidOperationException("Detaching this instance would overwrite its own structural configuration.");
             var supplied = instance.SlotContent.Values.SelectMany(c => c).ToHashSet();
             var copies = definitionNodes.Select(n =>
             {
@@ -399,6 +405,16 @@ public static class ComponentOperations
                     Name = n.Id == definition.RootNodeId && !string.IsNullOrWhiteSpace(anchor.Name) ? anchor.Name : n.Name,
                     Properties = n.Id == definition.RootNodeId ? n.Properties.SetItems(anchor.Properties.Where(p =>
                         !definition.Bindings.Any(b => b.NodeId == n.Id && b.Property == p.Key))) : n.Properties,
+                    SemanticKey = n.Id == definition.RootNodeId ? anchor.SemanticKey : null,
+                    DataBindings = n.Id == definition.RootNodeId ? n.DataBindings.SetItems(anchor.DataBindings) : n.DataBindings,
+                    PrototypeBindings = n.Id == definition.RootNodeId ? anchor.PrototypeBindings : n.PrototypeBindings,
+                    Repeater = n.Repeater is null ? null : n.Repeater with
+                    {
+                        TemplateNodeId = ids[n.Repeater.TemplateNodeId],
+                        EmptyViewNodeId = ids[n.Repeater.EmptyViewNodeId],
+                        GroupHeaderTemplateNodeId = n.Repeater.GroupHeaderTemplateNodeId is Guid group ? ids[group] : null,
+                        Bindings = n.Repeater.Bindings.Select(b => b with { NodeId = ids[b.NodeId] }).ToArray()
+                    },
                     TabControl = TabControlDocument.Remap(n.TabControl, id => ids[id]) };
             }).ToArray();
             var nested = source.Instances.Where(i => ids.ContainsKey(i.NodeId)).Select(i => i with

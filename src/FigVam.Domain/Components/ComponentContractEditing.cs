@@ -40,7 +40,7 @@ public static class ComponentContractEditing
             => (null, new(code, edit.DefinitionId, edit.TargetId, message, edit.Property));
         var definition = document.ComponentDefinitions.FirstOrDefault(d => d.Id == edit.DefinitionId);
         if (definition is null) return Reject("Component definition does not exist.", "COMPONENT_NOT_FOUND");
-        if (edit.Action is "replace-usages" or "replace-and-delete" or "detach-and-delete" or "delete-definition")
+        if (edit.Action is "replace-usages" or "replace-and-delete" or "detach-and-delete" or "delete-definition" or "reset-template-usages" or "detach-usages")
             return ComponentLifecycle.Apply(document, profile, definition, edit);
         var parameter = definition.Parameters.FirstOrDefault(p => p.Id == edit.TargetId);
         var variant = definition.Variants.FirstOrDefault(v => v.Id == edit.TargetId);
