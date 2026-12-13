@@ -20,7 +20,7 @@ import type { CanvasModel, CanvasNode, CanvasKind, NodeProperties, PropertyDefin
 import type { NodePropertyValue, ResolvableValue, Theme } from '../../core/tokens/token-model';
 import type { RawValue, PropertyModel, ControlDefinition } from '../../ui/property-control-contract';
 
-interface Context {authoringRoot?:string|null;authoringVariant?:string|null;documentId:string|null;documentRole:string|null;revision:number|null;screen:string|null;variantId:string|null;selection?:{id:string;name?:string|null;kind:string}|null;selectedIds?:readonly string[];selectionIntent:number;navigationEpoch:number;token:string|null;theme:Theme}
+interface Context {usageTarget?:import('../components/catalog').Usage|null;authoringRoot?:string|null;authoringVariant?:string|null;documentId:string|null;documentRole:string|null;revision:number|null;screen:string|null;variantId:string|null;selection?:{id:string;name?:string|null;kind:string}|null;selectedIds?:readonly string[];selectionIntent:number;navigationEpoch:number;token:string|null;theme:Theme}
 interface Target extends Context {documentId:string;screen:string;revision:number;nodeId:string}
 interface Model extends PropertyModel {authoringDefinition?:ComponentDefinition;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind & {kind:string}>;overridden?:ReadonlyMap<string,ReadonlySet<string>>}
 interface CommandSelection {intent:number;nodeIds:readonly string[]}
@@ -503,11 +503,11 @@ export function createVisualNodeEditor({
       loadRetryHidden:!loadError,loadRetry:retryLoad,retryHidden:!editable||!adding||!retryable(op),retry:()=>retryOperation(false),
       error:loadError||palette?.error||'',status:adding?operationStatus(op,'Добавление элемента…'):loading||[palette?.status,paletteStatus].filter(Boolean).join(' ')});
     const tabInspector:TabInspectorProps|undefined = node?.tabControl&&context.documentId&&context.revision!==null&&!context.variantId?{
-      nodeId:node.id,config:node.tabControl,documentId:context.documentId,revision:context.revision,request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,
+      nodeId:node.id,config:node.tabControl,targetKey:context.usageTarget?.kind==='TabItemTemplate'?context.usageTarget.targetKey:undefined,showCommon:context.usageTarget?.kind==='TabHeaderTemplate',documentId:context.documentId,revision:context.revision,request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,
       apply:operations=>editBatch(operations,context.revision!),
     }:undefined;
     const controlTemplateInspector:ControlTemplateInspectorProps|undefined = node&&['NumericInput','Button','Checkbox','RadioButton','Switch','TextInput','Slider','ProgressBar'].includes(node.kind)&&context.documentId&&context.revision!==null&&!context.variantId?{
-      nodeId:node.id,kind:node.kind,config:node.controlTemplate,documentId:context.documentId,revision:context.revision,
+      nodeId:node.id,kind:node.kind,config:node.controlTemplate,targetRole:context.usageTarget?.kind==='ControlPartTemplate'?context.usageTarget.targetKey:undefined,showFull:context.usageTarget?.kind==='ControlFullTemplate',documentId:context.documentId,revision:context.revision,
       contentSlots:(node.kind==='Button'||node.kind==='TextInput')&&model?[...new Set([...model.nodes.values()].filter(child=>child.parentId===context.selection?.id).map(child=>child.properties.controlSlot?.type==='string'&&child.properties.controlSlot.value?child.properties.controlSlot.value:'Content'))]:[],
       request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,
       apply:operations=>editBatch(operations,context.revision!),

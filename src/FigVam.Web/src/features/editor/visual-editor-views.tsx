@@ -76,6 +76,7 @@ function InspectorView(p:InspectorViewProps){return (              <section id="
                   <div id="visual-properties"><p.Fields/></div>
                   {p.repeaterInspector&&<RepeaterInspector {...p.repeaterInspector} key={p.repeaterInspector.node.id+':'+p.repeaterInspector.revision}/>}
                   {p.tabInspector&&<TabInspector {...p.tabInspector} key={p.tabInspector.nodeId}/>}
+                  {p.controlTemplateInspector&&<ControlTemplateInspector {...p.controlTemplateInspector} key={p.controlTemplateInspector.nodeId}/>}
                   {p.componentSource&&<ComponentInspector {...p.componentSource} key={p.componentSource.authoringRoot??p.componentSource.node.id}/>}
                   <Button id="visual-properties-reset" type="button" hidden={p.resetHidden} disabled={p.blocked} onClick={p.reset}>{"Сбросить изменения свойств"}</Button>
                 </form>

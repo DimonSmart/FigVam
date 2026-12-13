@@ -95,6 +95,7 @@ const authoringStack:{root:string|null;variant:string|null;variantName?:string;p
 let authoringFit=false;
 let usageReturn:(typeof authoringStack)[number]|null=null;
 let usageFocus:string|null=null;
+let usageTarget:import('../features/components/catalog').Usage|null=null;
 let screenRead: AbortController | null = null;
 let pendingScreen: { signal: AbortSignal; nodes: Promise<NonNullable<typeof layers.sourceNodes>> } | null = null;
 function cancelScreenRead() {
@@ -254,7 +255,7 @@ function setDocumentRole(role: string) {
 }
 /** All document-scoped views and subscriptions are reset through one transition. */
 function resetWorkspaceViews(previousDocument: string | null) {
-  authoringRoot=null;authoringVariant=null;authoringStack.length=0;authoringFit=false;usageReturn=null;usageFocus=null;canvasChrome.patch({authoring:undefined});layers.setAuthoringRoot(null);
+  authoringRoot=null;authoringVariant=null;authoringStack.length=0;authoringFit=false;usageReturn=null;usageFocus=null;usageTarget=null;canvasChrome.patch({authoring:undefined});layers.setAuthoringRoot(null);
   requestRunner.clearRetry();
   message();
   shellState.patch({ busy: false, controlsDisabled: false });
@@ -568,7 +569,7 @@ const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisual
   removeSelection:()=>layers.deleteNode(),
   openTemplate:rootId=>{void openTemplateSource(rootId);}, findComponentUsages:id=>{components.findUsages(id);editorShell.componentLibraryIntent.publish(editorShell.componentLibraryIntent.getSnapshot()+1);}, createSelectionComponent:()=>{components.startCreateFromSelection();editorShell.componentLibraryIntent.publish(editorShell.componentLibraryIntent.getSnapshot()+1);}, selectAuthoringVariant, decorateAuthoring:visualScreens.decorateAuthoring,
   getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, screen: selectionState.selectedScreen,
-    authoringRoot, authoringVariant, variantId: screenVariants.selectedVariantId, selection: layers.selection, selectedIds:layers.selectedIds,selectionIntent,navigationEpoch: sessionState.navigationEpoch, token: sessionState.token, theme:visualScreens.currentTheme }),
+    authoringRoot, authoringVariant, usageTarget:usageTarget?.nodeId===layers.selection?.id?usageTarget:undefined, variantId: screenVariants.selectedVariantId, selection: layers.selection, selectedIds:layers.selectedIds,selectionIntent,navigationEpoch: sessionState.navigationEpoch, token: sessionState.token, theme:visualScreens.currentTheme }),
   selectCommandResult: layers.selectCommandResult,
   synchronize: async (newRevision, isCurrent) => {
     let synced = false;
@@ -821,7 +822,7 @@ async function navigateToComponentUsage(usage:import('../features/components/cat
       authoringRoot=root;layers.setAuthoringRoot(root);
       canvasChrome.patch({authoring:{rootId:root,name:usage.ownerComponentName??'Компонент',depth:authoringStack.length}});
     }
-    layers.selectCommandResult([usage.nodeId]);editorShell.showEditor();editorShell.rightTab.publish('design');
+    usageTarget=usage;layers.selectCommandResult([usage.nodeId]);editorShell.showEditor();editorShell.rightTab.publish('design');
     usageFocus=usage.nodeId;renderCanvas();
     const bounds=visualScreens.designModel?.boxes.get(usage.nodeId)?.bounds;
     if(bounds){usageFocus=null;canvasViewport.focusBounds(bounds);}
@@ -830,7 +831,7 @@ async function navigateToComponentUsage(usage:import('../features/components/cat
 }
 async function returnFromComponentUsage(){
   const previous=usageReturn;if(!previous||visualNodeEditor.editPending)return;
-  usageReturn=null;usageFocus=null;
+  usageReturn=null;usageFocus=null;usageTarget=null;
   authoringStack.push(previous);
   await leaveComponentAuthoring();
   components.refreshView();

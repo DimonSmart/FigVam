@@ -10,6 +10,7 @@ type Definition=S['ComponentDefinition'];
 type Use=S['ControlTemplateUse'];
 type Config=S['ControlTemplateConfiguration'];
 export interface ControlTemplateInspectorProps {
+  targetRole?:string|null;showFull?:boolean;
   nodeId:string;kind:string;config?:Config;contentSlots?:readonly string[];documentId:string;revision:number;request:ApiClient;blocked:boolean;
   apply(operations:NodeEdit[]):boolean;openTemplate?(rootId:string):void;
 }
@@ -56,13 +57,13 @@ export function ControlTemplateInspector(p:ControlTemplateInspectorProps){
     }}><option value="">Standard template</option>{fulls.map(d=>{const missing=(p.contentSlots??[]).filter(name=>!d.slots.some(s=>s.name===name));return <option key={d.id} value={d.id} disabled={p.kind==='Button'&&missing.length>0}>{d.name}{missing.length>0?' — missing '+missing.join(', '):''}</option>;})}</select></label>
     <Button type="button" onClick={()=>p.apply([{action:'create-default-control-template',nodeId:p.nodeId,nodeIds:[crypto.randomUUID()]}])}>Create editable standard template</Button>
     {p.config&&<><Button type="button" onClick={()=>save(null)}>Restore default template</Button>
-      <details><summary>Template parameters and states</summary>{edit(p.config.full,use=>save({...p.config!,full:use}),fulls)}</details>
+      <details open={p.showFull||undefined}><summary>Template parameters and states</summary>{edit(p.config.full,use=>save({...p.config!,full:use}),fulls)}</details>
       {p.kind==='TextInput'&&<p>Preview passwords are temporary demonstration values. Do not enter real passwords.</p>}
       {p.kind!=='Button'&&<strong>Control Parts</strong>}
       {contract.parts.filter(part=>p.kind!=='Button'&&part.supportsPartTemplate!==false&&Object.values(full?.controlTemplate?.roles??{}).includes(part.name)).map(part=>{
         const parts=compatible.filter(d=>{const roles=Object.values(d.controlTemplate?.roles??{});return roles.length===1&&roles[0]===part.name;});
         const current=p.config?.partTemplates[part.name];
-        return <details key={part.name}><summary>{part.name}</summary><label>Part Template <select aria-label={part.name+' template'} value={current?.assignment.definitionId??''} onChange={e=>{
+        return <details key={part.name} open={p.targetRole===part.name||undefined}><summary>{part.name}</summary><label>Part Template <select aria-label={part.name+' template'} value={current?.assignment.definitionId??''} onChange={e=>{
           const next={...p.config!.partTemplates};const d=parts.find(d=>d.id===e.target.value);if(d)next[part.name]=createTemplateUse(d,contract);else delete next[part.name];save({...p.config!,partTemplates:next});
         }}><option value="">From full template</option>{parts.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
         {current&&edit(current,use=>save({...p.config!,partTemplates:{...p.config!.partTemplates,[part.name]:use}}),parts)}

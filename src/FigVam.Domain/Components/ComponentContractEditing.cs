@@ -145,8 +145,8 @@ public static class ComponentContractEditing
                 updated = definition with { Slots = definition.Slots.Select(s => s.Id == slot.Id ? s with { Name = edit.Name, ContainerNodeId = container } : s).ToArray() };
                 break;
             case "delete-slot" when slot is not null:
-                if (instances.Any(i => i.SlotContent.ContainsKey(slot.Id)) || usages.Value.HasTemplateReferences(definition.Id))
-                    return Reject("Slot has instance content or template usages.");
+                if (instances.Any(i => i.SlotContent.TryGetValue(slot.Id, out var contents) && contents.Count != 0))
+                    return Reject("Slot contains instance content. Clear its assignments first.");
                 updated = definition with { Slots = definition.Slots.Where(s => s.Id != slot.Id).ToArray() };
                 break;
             default:
