@@ -167,3 +167,29 @@ test('Playground edits component parameters and variants without changing the so
   await page.locator('#close-preview').click();await expect(panel).toHaveCount(0);await expect(page.locator('#component-detail')).toBeVisible();
   const after=await (await request.get(base+'/components/'+definitionId,{headers})).json();expect(after).toEqual(before);
 });
+
+
+// Real document and real session, including an empty slot and a temporary node.
+test('Playground slot content is temporary and can be cleared', async ({page,request},testInfo)=>{
+  const id=randomUUID(),pageId=randomUUID(),screenId=randomUUID(),rootId=randomUUID(),definitionId=randomUUID(),slotId=randomUUID();
+  const headers={Authorization:`Bearer ${bearer}`},base='/api/v1/documents/'+id;
+  async function command(name,data){const res=await request.post(base+'/commands/'+name,{headers,data:{commandId:randomUUID(),...data}});expect(res.ok(),await res.text()).toBeTruthy();return res.json();}
+  expect((await request.post('/api/v1/documents',{headers,data:{documentId:id,name:'Playground slots'}})).ok()).toBeTruthy();
+  await command('add-page',{pageId});await command('add-screen',{pageId,screenId,dimensions:{width:800,height:600}});
+  await command('add-node',{nodeId:rootId,parentId:screenId,kind:'Frame',name:'Card'});
+  await command('add-component-definition',{componentId:definitionId,rootNodeId:rootId,name:'Playground / Slotted card',description:''});
+  await command('add-component-slot',{definitionId,slotId,containerNodeId:rootId,name:'Content'});
+  const before=await (await request.get(base+'/components/'+definitionId,{headers})).json();
+  await page.goto('/documents/'+id);await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await show(page,'components');await page.getByRole('button',{name:'Playground / Slotted card',exact:true}).click();
+  await page.locator('#component-detail').getByRole('button',{name:'Открыть Playground',exact:true}).click();
+  const panel=page.getByRole('complementary',{name:'Конфигурация Playground'}),viewport=page.locator('#preview-viewport');
+  await expect(panel.getByText('Пустой слот',{exact:true})).toBeVisible();await expect(viewport.locator('.preview-screen')).toBeVisible();
+  await panel.getByRole('button',{name:'Добавить в Content',exact:true}).click();await expect(viewport).toContainText('Sample text');
+  await panel.getByLabel('Текст',{exact:true}).fill('Transient slot text');await expect(viewport).toContainText('Transient slot text');
+  await panel.getByRole('button',{name:'Очистить слот',exact:true}).click();await expect(viewport).not.toContainText('Transient slot text');
+  await expect(panel.getByText('Пустой слот',{exact:true})).toBeVisible();
+  await page.locator('#editor-preview').screenshot({path:testInfo.outputPath('playground-empty-slot.png'),animations:'disabled'});
+  await page.locator('#close-preview').click();
+  expect(await (await request.get(base+'/components/'+definitionId,{headers})).json()).toEqual(before);
+});

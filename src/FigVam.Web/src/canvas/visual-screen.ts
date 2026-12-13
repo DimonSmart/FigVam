@@ -1159,8 +1159,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       if(definition.id!==id||result.revision!==revision)throw new Error('Некорректный ответ компонента.');
       const sourceInstance=sourceInstanceId?requiredRecord(result.instance) as unknown as Schema['ComponentInstance']:undefined;
       if(sourceInstance&&(sourceInstance.nodeId!==sourceInstanceId||sourceInstance.definitionId!==id))throw new Error('Некорректный экземпляр.');
-      const initial:ComponentSettings={definitionId:id,variantId:sourceInstance?sourceInstance.variantId:variantId,theme:activeTheme==='Dark'?1:0,viewport:{width:640,height:480},overrides:{},
-        ...(sourceInstance?{sourceInstanceId,ignoreSourceOverrides:false,useSourceVariant:false}:{})};
+      const initial:ComponentSettings={definitionId:id,variantId:sourceInstance?sourceInstance.variantId:variantId,theme:activeTheme==='Dark'?1:0,viewport:{width:640,height:480},overrides:{},ignoreSourceOverrides:false,
+        ...(sourceInstance?{sourceInstanceId,useSourceVariant:false}:{})};
       const current:Experiment={view:{definition,configuration:initial,sourceInstance,templateKind:sourceInstance?null:templateKind??definition.controlTemplate?.controlKind??null,
         revision,editorTheme:activeTheme,busy:true,sourceChanged:false,effective:requiredRecord(result.effectiveParameters??{}) as Schema['ComponentResponse']['effectiveParameters']},
         initial,confirmed:null,designContext:context,designKey:contextKey,focus:document.activeElement instanceof HTMLElement?document.activeElement:null,serial:0,running:false,queued:false,restoreQueued:false};

@@ -926,7 +926,7 @@ public sealed class DocumentPreviewTests
         Assert.Equal(runtimeScreen, configured.State.Preview.Session.Selection.ScreenId);
         var layout = configured.State.Preview.Data.ReadSessionLayout(configured.State.Preview.Session, 7, runtimeScreen, null, 0, 100);
         Assert.Equal("OK", layout.Code);
-        Assert.Equal(new NodeBooleanValue(true), layout.Response!.RenderNodes!.Single(n => n.Id == anchor).Properties["checked"]);
+        Assert.Equal(new NodeBooleanValue(true), layout.Response!.RenderNodes!.Single(n => n.Id == anchor).Properties!["checked"]);
         Assert.Same(configured, await store.ExecuteAsync(source.Id, state.SessionId, owner, command with
             { Component = settings with { Overrides = new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentBool(true) } } }));
         Assert.Equal("PREVIEW_OPERATION_CONFLICT", (await store.ExecuteAsync(source.Id, state.SessionId, owner,
@@ -954,7 +954,7 @@ public sealed class DocumentPreviewTests
         Assert.False(restored.State.Preview.Session.Values.ContainsKey(anchor));
         var restoredLayout = restored.State.Preview.Data.ReadSessionLayout(restored.State.Preview.Session, 7, runtimeScreen, null, 0, 100);
         Assert.Equal("OK", restoredLayout.Code);
-        Assert.Equal(new NodeBooleanValue(false), restoredLayout.Response!.RenderNodes!.Single(n => n.Id == anchor).Properties["checked"]);
+        Assert.Equal(new NodeBooleanValue(false), restoredLayout.Response!.RenderNodes!.Single(n => n.Id == anchor).Properties!["checked"]);
     }
 
     [Fact]

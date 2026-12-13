@@ -15441,7 +15441,8 @@ export interface components {
             datasetId?: null | string;
             /** Format: uuid */
             definitionId: string;
-            ignoreSourceOverrides?: boolean;
+            /** @default false */
+            ignoreSourceOverrides: boolean;
             overrides?: null | {
                 [key: string]: components["schemas"]["ComponentValue"];
             };

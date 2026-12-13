@@ -16,8 +16,8 @@ No CP scenario is marked PASS without full evidence. BLOCKED below means impleme
 
 | ID | Expected | Status | Observed / remaining |
 |---|---|---|---|
-| CP-01 | All five UI entry points and separate workspace | BLOCKED | Library menu and detail entry points added; other entry points unimplemented |
-| CP-02 | Existing instance, variant, overrides and slots | BLOCKED | Definition source only |
+| CP-01 | All five UI entry points and separate workspace | BLOCKED | Library menu/detail, authoring and instance entry points added; specialized inspector entry point missing |
+| CP-02 | Existing instance, variant, overrides and slots | BLOCKED | Saved instance copying added; tests unverified |
 | CP-03 | Seven typed parameter editors and validation | BLOCKED | Typed ValueEditor reused; matrix unrun |
 | CP-04 | Base/inherited variants and override provenance | BLOCKED | No complete provenance workflow |
 | CP-05 | Individual/all override reset and Base semantics | BLOCKED | Versioned configure, per-value/all reset and restore added; full matrix unrun |
@@ -25,10 +25,10 @@ No CP scenario is marked PASS without full evidence. BLOCKED below means impleme
 | CP-07 | Light/Dark and resources/background | BLOCKED | Theme input exists; full workflow untested |
 | CP-08 | Fixed/Fill/Content, min/max, Grid/Wrap, Auto Layout | BLOCKED | Shared layout used; matrix untested |
 | CP-09 | Resize, Fit/100%, scale and scroll | BLOCKED | Workspace added; Fit/100% and scale missing |
-| CP-10 | Empty/populated slot and highlight | BLOCKED | Slot editing/highlight missing |
-| CP-11 | Text, Frame, Image and nested component slot entries | BLOCKED | Slot editing missing |
+| CP-10 | Empty/populated slot and highlight | BLOCKED | Slot editing added; runtime highlight missing |
+| CP-11 | Text, Frame, Image and nested component slot entries | BLOCKED | Temporary slot editing added; full matrix unverified |
 | CP-12 | Slot reorder/move/remove/restore and stable IDs | BLOCKED | Slot editing missing |
-| CP-13 | Invalid slot/resource/cycle rejection | BLOCKED | Full configuration validation missing |
+| CP-13 | Invalid slot/resource/cycle rejection | BLOCKED | Slot ownership, source IDs, recursion and resource checks added; full matrix unverified |
 | CP-14 | Button, Checkbox, RadioButton, Switch | BLOCKED | One Checkbox smoke test added; full matrix unrun |
 | CP-15 | NumericInput interactions and hover | BLOCKED | Real temporary control/template role support added; full matrix unrun |
 | CP-16 | TextInput, Slider, ProgressBar and sensitive data | BLOCKED | Full matrix unrun |
@@ -66,3 +66,9 @@ Run 49163852555 (a519a901) confirmed the generated OpenAPI contract. Server test
 ## Workspace continuation
 
 Commits 232c5172 and 31deb998 connect the existing Preview renderer and session controller to the component library and detail panel, including typed temporary parameters, variant selection, template role selection, theme and viewport changes, restore, revision pinning and close. Configuration requests are serialized and document access revocation clears the active context. A real REST/UI regression test is added to components.spec.js. Run 49165515825 confirmed frontend, Aspire tunnel, server build, OpenAPI and production publish at ed4fada7; server/Playwright tests were superseded. Run 49166231142 confirmed frontend at 232c5172; latest UI and regression test need full CI. No CP scenario promoted to PASS. Source instance/control entry points, slots, full context, A/B, event log, gallery, IDD and full acceptance remain incomplete.
+
+## Saved instance and slot continuation
+
+Commits 584e5089 and 6b512a4d add saved-instance projection with stable cloned node IDs, source override precedence and authoring/instance entry points. They add temporary slot items (Source, Text, Frame, Image, Component), validation of ownership, resource scope and recursive dependencies, order/move/remove/reset UI, and regression tests. The nested component picker currently exposes the first 100 definitions; full discovery, live slot highlighting and specialized existing-control source remain incomplete.
+
+Run 49166663635 (06307a87): frontend and Aspire tunnel passed; server build/OpenAPI passed. A server regression test failed at line 833 because it read an initial authored checkbox value from the sparse runtime change dictionary. Corrected to inspect the actual rendered initial value, exercise a Change event and assert that presentation preserves the changed value. The complete test run was superseded. Run 49167290811 (584e5089): frontend and Aspire tunnel passed; server build passed but OpenAPI generator identified the default-false required TypeScript member ignoreSourceOverrides; the exact generated change is applied in the subsequent fix. Run 49167876163 (6b512a4d): frontend and dependent builds failed because strict indexed access detected potentially undefined slot arrays. Corrected with explicit empty-array fallbacks and added a real UI slot test. All new behavior still requires successful CI and acceptance; no CP case is promoted to PASS. IDD skills remain unavailable (see AGENTS.md installation instructions).

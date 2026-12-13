@@ -14,7 +14,7 @@ export function PlaygroundSlotsPanel({state,configure}:{state:PlaygroundChromeSt
   const available=(state.slotComponents??[]).filter(d=>d.id!==definition.id&&!d.controlTemplate);
   const assets=[...state.resources?.assets.values()??[]].filter(a=>a.width>0&&a.height>0);
   const setSlot=(id:string,items:Item[])=>configure({slots:{...slots,[id]:items}});
-  const replace=(id:string,index:number,patch:Partial<Item>)=>setSlot(id,slots[id].map((item,i)=>i===index?{...item,...patch}:item));
+  const replace=(id:string,index:number,patch:Partial<Item>)=>setSlot(id,(slots[id]??[]).map((item,i)=>i===index?{...item,...patch}:item));
   const count=Object.values(slots).reduce((n,items)=>n+items.length,0);
   function add(id:string,kind:string){
     const item:Item={itemId:crypto.randomUUID(),kind};
@@ -22,11 +22,11 @@ export function PlaygroundSlotsPanel({state,configure}:{state:PlaygroundChromeSt
     if(kind==='Frame'){item.width=120;item.height=60;}
     if(kind==='Image'){if(!assets[0])return;item.assetId=assets[0].id;}
     if(kind==='Component'){if(!available[0])return;item.definitionId=available[0].id;}
-    setSlot(id,[...slots[id],item]);
+    setSlot(id,[...(slots[id]??[]),item]);
   }
   return <fieldset><legend>Слоты ({definition.slots.length})</legend>
     {definition.slots.map(slot=>{
-      const items=slots[slot.id],kind=kinds[slot.id]??'Text';
+      const items=slots[slot.id]??[],kind=kinds[slot.id]??'Text';
       return <fieldset key={slot.id}><legend>{slot.name}</legend>
         {!items.length&&<small>Пустой слот</small>}
         {items.map((item,index)=>{
@@ -41,7 +41,7 @@ export function PlaygroundSlotsPanel({state,configure}:{state:PlaygroundChromeSt
             <div><Button disabled={index===0} aria-label={'Выше: '+slot.name+' '+(index+1)} onClick={()=>{const next=[...items];[next[index-1],next[index]]=[next[index]!,next[index-1]!];setSlot(slot.id,next);}}>↑</Button>
               <Button disabled={index===items.length-1} aria-label={'Ниже: '+slot.name+' '+(index+1)} onClick={()=>{const next=[...items];[next[index],next[index+1]]=[next[index+1]!,next[index]!];setSlot(slot.id,next);}}>↓</Button>
               <Button onClick={()=>setSlot(slot.id,items.filter((_,i)=>i!==index))}>Удалить</Button></div>
-            {definition.slots.length>1&&<label>Переместить в<select value="" onChange={e=>{const target=e.target.value;if(target)configure({slots:{...slots,[slot.id]:items.filter((_,i)=>i!==index),[target]:[...slots[target],item]}});}}><option value="">Выберите слот</option>{definition.slots.filter(s=>s.id!==slot.id).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
+            {definition.slots.length>1&&<label>Переместить в<select value="" onChange={e=>{const target=e.target.value;if(target)configure({slots:{...slots,[slot.id]:items.filter((_,i)=>i!==index),[target]:[...(slots[target]??[]),item]}});}}><option value="">Выберите слот</option>{definition.slots.filter(s=>s.id!==slot.id).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
           </div>;
         })}
         <label>Демонстрационный элемент<select value={kind} onChange={e=>setKinds(v=>({...v,[slot.id]:e.target.value}))}><option>Text</option><option>Frame</option><option disabled={!assets.length}>Image</option><option disabled={!available.length}>Component</option></select></label>
