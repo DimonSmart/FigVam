@@ -316,5 +316,5 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
     }catch(error){if(ctx.valid()&&!aborted(error))render({loading:false,status:'',error:errorMessage(error),retry:true});}
   }
   function refresh(){if(loaded)void synchronize();}
-  render();return {startCreateFromSelection,reset,load,refresh,refreshView:()=>render(),getDrag,endDrag:()=>{dragged=null;}};
+  render();return {findUsages,startCreateFromSelection,reset,load,refresh,refreshView:()=>render(),getDrag,endDrag:()=>{dragged=null;}};
 }

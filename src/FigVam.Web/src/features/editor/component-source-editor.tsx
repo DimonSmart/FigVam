@@ -71,7 +71,7 @@ function parse(p:Parameter,v:string):Value|null{
     default:return null;
   }
 }
-function ValueEditor({parameter,value,save,clear,resources,source,bindings,allowExplicitOverride=false}:{parameter:Parameter;value:Value;save(value:Value):void;clear?:()=>void;resources:PropertyModel;source:string;bindings:readonly string[];allowExplicitOverride?:boolean}){
+export function ValueEditor({parameter,value,save,clear,resources,source,bindings,allowExplicitOverride=false}:{parameter:Parameter;value:Value;save(value:Value):void;clear?:()=>void;resources:PropertyModel;source:string;bindings:readonly string[];allowExplicitOverride?:boolean}){
   const [input,setInput]=useState(raw(value));
   useEffect(()=>setInput(raw(value)),[value]);
   const options=parameter.type===2?[{id:'false',name:'false'},{id:'true',name:'true'}]:

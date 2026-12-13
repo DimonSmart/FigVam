@@ -43,6 +43,45 @@ public static class ComponentContractEditing
         var slot = definition.Slots.FirstOrDefault(s => s.Id == edit.TargetId);
         var instances = document.ComponentInstances.Where(i => i.DefinitionId == definition.Id);
         var usages = new Lazy<ComponentUsageIndex>(() => ComponentUsageIndex.For(document));
+        if (edit.Action is "set-instance-value" or "set-instance-variant" or "reset-instance-overrides" or "set-instance-slot")
+        {
+            var instance = document.ComponentInstances.FirstOrDefault(i => i.NodeId == edit.NodeId && i.DefinitionId == definition.Id);
+            if (instance is null) return Reject("Instance no longer refers to this component.", "NOT_COMPONENT_INSTANCE");
+            var anchor = document.Nodes.Single(n => n.Id == instance.NodeId);
+            var modified = instance;
+            switch (edit.Action)
+            {
+                case "set-instance-value":
+                    if (parameter is null) return Reject("Parameter does not exist.");
+                    var values = instance.ParameterOverrides.ToDictionary(p => p.Key, p => p.Value);
+                    if (edit.Value is null) values.Remove(parameter.Id); else values[parameter.Id] = edit.Value;
+                    modified = instance with { ParameterOverrides = values };
+                    break;
+                case "set-instance-variant":
+                    if (edit.VariantId is Guid id && !definition.Variants.Any(v => v.Id == id))
+                        return Reject("Variant does not exist.");
+                    modified = instance with { VariantId = edit.VariantId };
+                    break;
+                case "reset-instance-overrides":
+                    modified = instance with { ParameterOverrides = new Dictionary<Guid, ComponentValue>() };
+                    break;
+                case "set-instance-slot":
+                    if (slot is null || edit.NodeIds is not { } ids || ids.Distinct().Count() != ids.Length ||
+                        ids.Any(id => !anchor.ChildIds.Contains(id)))
+                        return Reject("Slot content must be distinct direct children of the instance.");
+                    var assigned = ids.ToHashSet();
+                    var slots = instance.SlotContent.Where(p => p.Key != slot.Id)
+                        .Select(p => (p.Key, Content: (IReadOnlyList<Guid>)p.Value.Where(id => !assigned.Contains(id)).ToArray()))
+                        .Where(p => p.Content.Count != 0).ToDictionary(p => p.Key, p => p.Content);
+                    if (ids.Length != 0) slots[slot.Id] = ids;
+                    modified = instance with { SlotContent = slots };
+                    break;
+            }
+            var next = document with { ComponentInstances = document.ComponentInstances.Select(i => i.NodeId == instance.NodeId ? modified : i).ToArray() };
+            if (DocumentStructureValidator.Validate(next, profile).FirstOrDefault() is { } failure)
+                return (null, failure with { Code = "INVALID_COMPONENT" });
+            return (next, null);
+        }
         ComponentDefinition updated = definition;
         switch (edit.Action)
         {

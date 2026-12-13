@@ -13,7 +13,7 @@ import { aborted, errorMessage } from '../../api/decode';
 import { alignment, grouping, ungrouping, copyAppearance, pasteAppearance, pasteVariantAppearance, commonPropertyEligible, commonPropertyEdit, type VisualAction, type AlignAction, type AppearanceClipboard } from './visual-tools';
 import type { TabInspectorProps } from './tab-inspector';
 import type { ControlTemplateInspectorProps } from './control-template-inspector';
-import type { ComponentSourceProps } from './component-source-editor';
+import type { ComponentInspectorProps } from './component-instance-inspector';
 import type { CommonField } from './visual-editor-views';
 import { proportionalSize, inheritedLock } from '../../canvas/visual-geometry';
 import type { CanvasModel, CanvasNode, CanvasKind, NodeProperties, PropertyDefinitions } from '../../canvas/canvas-model';
@@ -24,7 +24,7 @@ interface Context {authoringRoot?:string|null;authoringVariant?:string|null;docu
 interface Target extends Context {documentId:string;screen:string;revision:number;nodeId:string}
 interface Model extends PropertyModel {authoringDefinition?:ComponentDefinition;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind & {kind:string}>;overridden?:ReadonlyMap<string,ReadonlySet<string>>}
 interface CommandSelection {intent:number;nodeIds:readonly string[]}
-interface Options {createSelectionComponent?():void;decorateAuthoring?(ids:readonly string[],slots:readonly {id:string;name:string}[]):void;selectAuthoringVariant?(id:string|null,name:string):void;models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup?():boolean;synchronize(revision:number,isCurrent:()=>boolean):Promise<boolean>;selectCommandResult(nodeIds:readonly string[]):void;closeInaccessibleDocument(status:number):void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void;removeSelection?():void;openTemplate?(rootId:string):void}
+interface Options {findComponentUsages?(id:string):void;createSelectionComponent?():void;decorateAuthoring?(ids:readonly string[],slots:readonly {id:string;name:string}[]):void;selectAuthoringVariant?(id:string|null,name:string):void;models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup?():boolean;synchronize(revision:number,isCurrent:()=>boolean):Promise<boolean>;selectCommandResult(nodeIds:readonly string[]):void;closeInaccessibleDocument(status:number):void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void;removeSelection?():void;openTemplate?(rootId:string):void}
 interface Draft {values:Map<string,RawValue>;error:string;status:string;coordinateParentId?:string}
 interface Palette extends Draft {kind:string;parent:string|null|undefined;selectionId?:string;uploadStatus?:string;uploadError?:string}
 interface Field extends ValueField {baseline:RawValue;signature:string;valueSignature?:string;hasValue?:boolean;lastRaw?:RawValue}
@@ -51,7 +51,7 @@ const scopeKey = (context:Context) => context.documentId && context.screen && Nu
   `${context.documentId}:${context.screen}` : null;
 
 export function createVisualNodeEditor({
-  models, request, getContext, readModel, getCanvasModel, synchronize, selectCommandResult, closeInaccessibleDocument, previewProperties = () => {}, onDrawingToolsChanged = () => {}, removeSelection, openTemplate, selectAuthoringVariant, decorateAuthoring, createSelectionComponent
+  models, request, getContext, readModel, getCanvasModel, synchronize, selectCommandResult, closeInaccessibleDocument, previewProperties = () => {}, onDrawingToolsChanged = () => {}, removeSelection, openTemplate, selectAuthoringVariant, decorateAuthoring, createSelectionComponent, findComponentUsages
 }:Options) {
   let assetFile:File|null=null,fileReset=0,optionalOpen=false,optionalHidden=true,addDisabled=true,paletteBlocked=true;
   function resetAssetFile(){assetFile=null;fileReset++;}
@@ -512,8 +512,8 @@ export function createVisualNodeEditor({
       request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,
       apply:operations=>editBatch(operations,context.revision!),
     }:undefined;
-    const componentSource:ComponentSourceProps|undefined=node&&model&&context.documentId&&context.revision!==null&&!context.variantId?{
-      node, authoringRoot:context.authoringRoot, authoringVariant:context.authoringVariant, selectVariant:selectAuthoringVariant, decorate:decorateAuthoring, selectLayer:id=>selectCommandResult([id]), nodes:model.nodes, properties:model.kinds.get(node.kind)?.properties??{}, tokens:model.tokens, assets:model.assets,styles:model.styles,theme:context.theme,
+    const componentSource:ComponentInspectorProps|undefined=node&&model&&context.documentId&&context.revision!==null&&!context.variantId?{
+      node, openDefinition:openTemplate,findUsages:findComponentUsages,authoringRoot:context.authoringRoot, authoringVariant:context.authoringVariant, selectVariant:selectAuthoringVariant, decorate:decorateAuthoring, selectLayer:id=>selectCommandResult([id]), nodes:model.nodes, properties:model.kinds.get(node.kind)?.properties??{}, tokens:model.tokens, assets:model.assets,styles:model.styles,theme:context.theme,
       documentId:context.documentId,revision:context.revision,request,blocked:blocked||inheritedLock(model,node.id),
       apply:operations=>editBatch(operations,context.revision!),
       submit:mutation=>{if([...automatic.values()].some(entry=>entry.target.documentId===context.documentId&&entry.fields.size))return false;return begin('component-authoring',{nodeId:node!.id,expectedRevision:context.revision},inspector,null,mutation);}
@@ -873,6 +873,8 @@ export function createVisualNodeEditor({
     const result:NodeEdit[]=[],changes=new Map<string,ComponentValue>();
     for(const op of operations){
       if(op.action==='edit-component-contract'){
+        const instanceAction=op.componentEdit?.action.startsWith('set-instance-')||op.componentEdit?.action==='reset-instance-overrides';
+        if(instanceAction){if(current.authoringVariant||op.componentEdit?.nodeId!==current.selection?.id)return null;result.push(op);continue;}
         if(op.componentEdit?.definitionId!==def.id)return null;
         if(current.authoringVariant&&!['edit-variant','reset-variant','delete-variant','set-value'].includes(op.componentEdit.action))return null;
         result.push(op);continue;

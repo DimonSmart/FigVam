@@ -1,0 +1,94 @@
+import { useEffect,useState } from 'react';
+import { ApiError } from '../../api/api-client';
+import { errorMessage,requiredRecord } from '../../api/decode';
+import { createDocumentCommand } from '../../api/document-commands';
+import type { components } from '../../api/schema.generated';
+import { Button } from '../../ui/Button';
+import { ComponentSourceEditor,ValueEditor,type ComponentSourceProps } from './component-source-editor';
+import type { NodeEdit } from './node-command';
+
+type S=components['schemas'];
+type Inspection=S['ComponentInstanceInspection'];
+type Edit=Omit<S['ComponentContractEdit'],'definitionId'|'nodeId'>;
+export interface ComponentInspectorProps extends ComponentSourceProps {
+  openDefinition?(rootId:string):void;
+  findUsages?(definitionId:string):void;
+}
+type Load={key:string;data:Inspection|null;error:string};
+export function ComponentInspector(p:ComponentInspectorProps){
+  const key=JSON.stringify([p.documentId,p.revision,p.node.id]);
+  const [load,setLoad]=useState<Load|null>(null),[attempt,retry]=useState(0);
+  const {request,documentId,revision,node}=p;
+  useEffect(()=>{
+    const controller=new AbortController();
+    const active=()=>!controller.signal.aborted;
+    void request('/api/v1/documents/'+encodeURIComponent(documentId)+'/components/instances/'+encodeURIComponent(node.id)+'?revision='+revision,{},controller.signal,active)
+      .then(value=>{
+        if(!active())return;
+        const obj=requiredRecord(value),instance=requiredRecord(obj.instance),definition=requiredRecord(obj.component);
+        if(obj.documentId!==documentId||obj.revision!==revision||instance.nodeId!==node.id||instance.definitionId!==definition.id)
+          throw new TypeError('Некорректный ответ инспекции экземпляра.');
+        setLoad({key,data:obj as unknown as Inspection,error:''});
+      }).catch(error=>{
+        if(!active())return;
+        setLoad({key,data:null,error:error instanceof ApiError&&error.code==='NOT_COMPONENT_INSTANCE'?'':errorMessage(error)});
+      });
+    return()=>controller.abort();
+  },[request,documentId,revision,node.id,key,attempt]);
+  if(load?.key!==key)return <small role="status">Загрузка сведений о компоненте…</small>;
+  if(load.error)return <div><small role="alert">{load.error}</small><Button type="button" onClick={()=>retry(v=>v+1)}>Повторить загрузку компонента</Button></div>;
+  if(!load.data)return <ComponentSourceEditor {...p}/>;
+  return <InstanceView key={load.data.instance.nodeId} {...p} inspection={load.data}/>;
+}
+function InstanceView(p:ComponentInspectorProps&{inspection:Inspection}){
+  const {component,instance,effectiveParameters}=p.inspection;
+  const [error,setError]=useState(''),[addChild,setAddChild]=useState<Record<string,string>>({});
+  const edit=(change:Edit,extra:NodeEdit[]=[])=>
+    p.apply?.([...extra,{action:'edit-component-contract',nodeId:component.id,componentEdit:{...change,definitionId:component.id,nodeId:instance.nodeId}}])===true;
+  function save(change:Edit,extra:NodeEdit[]=[]){setError(edit(change,extra)?'':'Не удалось начать изменение. Завершите текущую операцию.');}
+  const children=[...p.nodes.values()].filter(n=>n.parentId===instance.nodeId);
+  const childName=(id:string)=>{const n=p.nodes.get(id);return n?.name||n?.kind||'Элемент недоступен';};
+  function slotChange(slotId:string,ids:string[]){save({action:'set-instance-slot',targetId:slotId,nodeIds:ids});}
+  return <section className="component-instance-inspector" aria-label="Экземпляр компонента">
+    <h3>{component.name}</h3><small>Экземпляр компонента</small>
+    <div><Button type="button" onClick={()=>p.openDefinition?.(component.rootNodeId)}>Перейти к исходному компоненту</Button>
+      <Button type="button" onClick={()=>p.findUsages?.(component.id)}>Найти другие использования</Button></div>
+    <fieldset disabled={p.blocked}>
+      <legend>Настройки экземпляра</legend>
+      <label>Вариант <select value={instance.variantId??''} onChange={e=>save({action:'set-instance-variant',variantId:e.target.value||null})}>
+        <option value="">Base</option>{component.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
+      </select></label>
+      <h4>Параметры</h4>
+      {component.parameters.map(parameter=>{
+        const local=Object.hasOwn(instance.parameterOverrides,parameter.id),effective=effectiveParameters[parameter.id];
+        const source=local?'Переопределено':effective?.source==='variant'?'Унаследовано: '+(component.variants.find(v=>v.id===effective.variantId)?.name??'Вариант'):'По умолчанию';
+        return <ValueEditor key={parameter.id} parameter={parameter} value={effective?.value??parameter.defaultValue} resources={p}
+          source={source} bindings={[]} allowExplicitOverride={!local} save={value=>save({action:'set-instance-value',targetId:parameter.id,value})}
+          clear={local?()=>save({action:'set-instance-value',targetId:parameter.id,value:null}):undefined}/>;
+      })}
+      <Button type="button" disabled={!Object.keys(instance.parameterOverrides).length} onClick={()=>save({action:'reset-instance-overrides'})}>Сбросить все переопределения</Button>
+      <h4>Области содержимого</h4>
+      {component.slots.map(slot=>{
+        const ids=instance.slotContent[slot.id]??[],available=children.filter(n=>!ids.includes(n.id));
+        const selected=available.find(n=>n.id===addChild[slot.id])?.id??available[0]?.id??'';
+        return <fieldset key={slot.id}><legend>{slot.name}</legend>
+          {ids.length===0&&<small>Нет содержимого</small>}
+          <ol>{ids.map((id,i)=><li key={id}><Button type="button" onClick={()=>p.selectLayer?.(id)}>{childName(id)}</Button>
+            <Button type="button" disabled={i===0} aria-label={'Выше: '+childName(id)} onClick={()=>{const next=[...ids];const before=next[i-1];if(before){next[i-1]=id;next[i]=before;slotChange(slot.id,next);}}}>↑</Button>
+            <Button type="button" disabled={i===ids.length-1} aria-label={'Ниже: '+childName(id)} onClick={()=>{const next=[...ids];const after=next[i+1];if(after){next[i+1]=id;next[i]=after;slotChange(slot.id,next);}}}>↓</Button>
+            <Button type="button" onClick={()=>slotChange(slot.id,ids.filter(item=>item!==id))}>Исключить</Button></li>)}</ol>
+          {available.length>0&&<><label>Существующий дочерний слой <select value={selected} onChange={e=>setAddChild(v=>({...v,[slot.id]:e.target.value}))}>
+            {available.map(n=><option key={n.id} value={n.id}>{n.name||n.kind}</option>)}
+          </select></label><Button type="button" disabled={!selected} onClick={()=>slotChange(slot.id,[...ids,selected])}>Назначить в слот</Button></>}
+          <Button type="button" disabled={p.node.canContainChildren!==true} onClick={()=>{const id=crypto.randomUUID();save({action:'set-instance-slot',targetId:slot.id,nodeIds:[...ids,id]},[{action:'add',nodeId:id,parentId:instance.nodeId,kind:'Frame',name:slot.name+' content'}]);}}>Добавить Frame в слот</Button>
+        </fieldset>;
+      })}
+      <Button type="button" onClick={()=>{
+        if(!confirm('Отсоединить экземпляр? Изменения исходного компонента больше не будут применяться.'))return;
+        if(!p.submit(createDocumentCommand(p.documentId,'detach-component-instance',{nodeId:instance.nodeId,expectedRevision:p.revision})))
+          setError('Не удалось начать отсоединение.');
+      }}>Отсоединить экземпляр</Button>
+    </fieldset>
+    {error&&<p role="alert">{error}</p>}
+  </section>;
+}
