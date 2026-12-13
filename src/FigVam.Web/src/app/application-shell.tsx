@@ -9,6 +9,7 @@ import type { components } from '../api/schema.generated';
 import type { PreviewChromeState } from '../canvas/chrome-contracts';
 import type { ApplicationViews } from './application-views';
 import { EditorShell, type EditorShellController } from '../features/editor/editor-shell';
+import { PlaygroundConfigurationPanel } from '../features/components/playground-configuration';
 
 function CollectionInspector({shell,preview}:{shell:EditorShellController;preview:PreviewChromeState}){
   const [open,setOpen]=useState(false);
@@ -184,19 +185,23 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
       </div>
       <div id="editor-view" hidden={state.view !== 'editor'}>
         <StableEditorShell shell={shell} views={views}/>
-        <section id="editor-preview" aria-labelledby="preview-title" hidden={!preview.active}>
+        <section id="editor-preview" className={preview.playground?'playground-mode':undefined} aria-labelledby="preview-title" hidden={!preview.active}>
           <header className="document-panel">
-            <h1 id="preview-title">{"Preview"}</h1>
+            <h1 id="preview-title">{preview.playground?'Component Playground · '+preview.playground.definition.name+' · rev '+preview.playground.revision:'Preview'}</h1>
             <Button id="close-preview" type="button" onClick={shell.closePreview}>{"Вернуться в Design"}</Button>
             <Button id="preview-back" type="button" disabled={!preview.canGoBack} onClick={shell.previewBack}>{"Назад по сценарию"}</Button>
-            <Button id="preview-reset" type="button" onClick={shell.resetPreview}>{"Сбросить Preview"}</Button>
+            <Button id="preview-reset" type="button" onClick={shell.resetPreview}>{preview.playground?'Перезапустить взаимодействие':'Сбросить Preview'}</Button>
             <ApplicationThemeSelect/>
             <div className="preview-theme-control">
-              <span id="preview-theme-label">{"Тема документа"}</span>
+              <span id="preview-theme-label">{preview.playground?'Тема эксперимента':'Тема документа'}</span>
               <ThemeSwitch id="preview-theme" label="Тема" theme={preview.theme} onChange={shell.changePreviewTheme}/>
             </div>
           </header>
           <RenderFeedback model={shell.previewChrome.preview} mode="preview" retry={shell.retryRender}/>
+          <div className="preview-layout">
+          {preview.playground&&<PlaygroundConfigurationPanel key={preview.playground.definition.id} state={preview.playground}
+            configure={patch=>shell.configurePlayground?.(patch)} restore={()=>shell.restorePlayground?.()} retry={shell.retryRender}/>}
+          <div className="preview-stage"><div id="preview-viewport" role="region" aria-label="Экран Preview"/></div>
           <details className="preview-behavior-inspector" id="preview-state-inspector" onToggle={event=>{if(event.target===event.currentTarget)shell.inspectPreview(event.currentTarget.open);}}>
             <summary>Preview State Inspector</summary>
             <div className="preview-inspector-body">
@@ -226,7 +231,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
               {preview.behaviorError&&<p role="alert">{preview.behaviorError}</p>}
             </div>
           </details>
-          <div id="preview-viewport" role="region" aria-label="Экран Preview"/>
+          </div>
         </section>
       </div>
     </main>

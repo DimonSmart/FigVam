@@ -1,0 +1,55 @@
+import { useState,useEffect } from 'react';
+import { Button } from '../../ui/Button';
+import { ValueEditor } from '../editor/component-source-editor';
+import type { PlaygroundChromeState } from '../../canvas/chrome-contracts';
+import type { components } from '../../api/schema.generated';
+type S=components['schemas'];
+type Settings=S['ComponentPlaygroundStart'];
+
+export function PlaygroundConfigurationPanel({state,configure,restore,retry}:{state:PlaygroundChromeState;
+  configure(patch:Partial<Settings>):void;restore():void;retry():void}){
+  const c=state.configuration,d=state.definition;
+  const [width,setWidth]=useState(String(c.viewport.width)),[height,setHeight]=useState(String(c.viewport.height));
+  useEffect(()=>{setWidth(String(c.viewport.width));setHeight(String(c.viewport.height));},[c.viewport.width,c.viewport.height]);
+  const dimensions=(w:string,h:string)=>{
+    const x=Number(w),y=Number(h);if(w.trim()&&h.trim()&&Number.isFinite(x)&&Number.isFinite(y)&&x>0&&y>0&&x<=10000&&y<=10000)
+      configure({viewport:{width:x,height:y}});
+  };
+  const roles=state.templateKind==='TabControl'?['Header','IndividualHeader']:['Full',...new Set(Object.values(d.controlTemplate?.roles??{}))];
+  const override=(id:string,value:S['ComponentValue']|null)=>{
+    const overrides={...c.overrides};if(value)overrides[id]=value;else delete overrides[id];
+    configure({overrides});
+  };
+  return <aside className="playground-configuration" aria-label="Конфигурация Playground">
+    <strong>Конфигурация A</strong>
+    <p>{state.templateKind?'Шаблон · '+state.templateKind:'Определение компонента'} · rev {state.revision}</p>
+    <small>Параметры и варианты перезапускают взаимодействия; тема и размеры сохраняют runtime.</small>
+    {state.sourceChanged&&<p role="status">Источник изменился. Эксперимент остаётся на ревизии {state.revision}. Для обновления закройте и снова откройте Playground.</p>}
+    {state.busy&&<p role="status">Обновление Playground…</p>}
+    {state.error&&<><p role="alert">{state.error}</p><Button onClick={retry}>Повторить</Button></>}
+    <fieldset><legend>Вариант и назначение</legend>
+      <label>Вариант<select value={c.variantId??''} onChange={e=>configure({variantId:e.target.value||null})}>
+        <option value="">Base</option>{d.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
+      </select></label>
+      {state.templateKind&&<label>Назначение шаблона<select value={c.templateRole??''} onChange={e=>configure({templateRole:e.target.value||null})}>
+        <option value="">Автоматически (если однозначно)</option>{roles.map(role=><option key={role} value={role}>{role}</option>)}
+      </select></label>}
+    </fieldset>
+    <fieldset><legend>Размер контейнера</legend>
+      <label>Ширина<input aria-label="Ширина Playground" type="number" min={1} max={10000} value={width} onChange={e=>{setWidth(e.target.value);dimensions(e.target.value,height);}}/></label>
+      <label>Высота<input aria-label="Высота Playground" type="number" min={1} max={10000} value={height} onChange={e=>{setHeight(e.target.value);dimensions(width,e.target.value);}}/></label>
+    </fieldset>
+    <fieldset><legend>Параметры ({d.parameters.length})</legend>
+      {!state.resources&&<p>Загрузка ресурсов…</p>}
+      {state.resources&&d.parameters.map(p=>{
+        const effective=state.effective?.[p.id],temporary=c.overrides?.[p.id],value=temporary??effective?.value??p.defaultValue;
+        return <ValueEditor key={p.id} parameter={p} value={value} source={temporary?'Playground':effective?.source??'Base'}
+          resources={state.resources!} bindings={d.bindings?.filter(b=>b.parameterId===p.id).map(b=>b.property)??[]}
+          autoApply save={v=>override(p.id,v)} clear={temporary?()=>override(p.id,null):undefined}/>;
+      })}
+      <Button disabled={!Object.keys(c.overrides??{}).length} onClick={()=>configure({overrides:{}})}>Сбросить временные переопределения</Button>
+      <Button onClick={()=>configure({variantId:null,overrides:{}})}>Base определения</Button>
+    </fieldset>
+    <Button disabled={state.busy} onClick={restore}>Восстановить начальную конфигурацию</Button>
+  </aside>;
+}

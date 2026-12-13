@@ -73,7 +73,7 @@ function parse(p:Parameter,v:string):Value|null{
     default:return null;
   }
 }
-export function ValueEditor({parameter,value,save,clear,resources,source,bindings,allowExplicitOverride=false}:{parameter:Parameter;value:Value;save(value:Value):void;clear?:()=>void;resources:PropertyModel;source:string;bindings:readonly string[];allowExplicitOverride?:boolean}){
+export function ValueEditor({parameter,value,save,clear,resources,source,bindings,allowExplicitOverride=false,autoApply=false}:{parameter:Parameter;value:Value;save(value:Value):void;clear?:()=>void;resources:PropertyModel;source:string;bindings:readonly string[];allowExplicitOverride?:boolean;autoApply?:boolean}){
   const [input,setInput]=useState(raw(value));
   useEffect(()=>setInput(raw(value)),[value]);
   const options=parameter.type===2?[{id:'false',name:'false'},{id:'true',name:'true'}]:
@@ -84,13 +84,17 @@ export function ValueEditor({parameter,value,save,clear,resources,source,binding
   const next=parse(parameter,input);
   const token=parameter.type===4?resolveTokenValue({type:'token',tokenId:input},resources.tokens,resources.theme).value:null;
   const missing=options!==null&&!options.some(o=>o.id===input);
+  function change(rawValue:string){
+    setInput(rawValue);
+    if(autoApply){const parsed=parse(parameter,rawValue);if(parsed&&(!options||options.some(o=>o.id===rawValue)))save(parsed);}
+  }
   return <div className="node-property"><label>{parameter.name} <small>{parameterTypes[parameter.type]} · {source}</small>
-    {parameter.type===2?<input type="checkbox" checked={input==='true'} onChange={e=>setInput(String(e.target.checked))}/>:options?<select value={input} onChange={e=>setInput(e.target.value)}>{missing&&<option value={input} disabled>Значение недоступно</option>}{options.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select>:
-    <input type={parameter.type===3?'number':'text'} value={input} onChange={e=>setInput(e.target.value)}/>}
+    {parameter.type===2?<input type="checkbox" checked={input==='true'} onChange={e=>change(String(e.target.checked))}/>:options?<select value={input} onChange={e=>change(e.target.value)}>{missing&&<option value={input} disabled>Значение недоступно</option>}{options.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select>:
+    <input type={parameter.type===3?'number':'text'} value={input} onChange={e=>change(e.target.value)}/>}
     </label>
     {token?.type==='color'&&<span className="component-color-sample" style={{background:tokenColorHex(token)}} aria-label={tokenValueText(token)}/>}
     {missing&&<small role="status">Выберите доступное совместимое значение.</small>}
-    <Button type="button" disabled={!next||missing||raw(value)===input&&!allowExplicitOverride} onClick={()=>{if(next)save(next)}}>Применить</Button>{clear&&<Button type="button" onClick={clear}>Наследовать</Button>}
+    {!autoApply&&<Button type="button" disabled={!next||missing||raw(value)===input&&!allowExplicitOverride} onClick={()=>{if(next)save(next)}}>Применить</Button>}{clear&&<Button type="button" onClick={clear}>Наследовать</Button>}
     <details><summary>Привязки ({bindings.length})</summary>{bindings.length?<ul>{bindings.map((binding,i)=><li key={i}>{binding}</li>)}</ul>:<small>Нет привязок</small>}</details>
     </div>;
 }

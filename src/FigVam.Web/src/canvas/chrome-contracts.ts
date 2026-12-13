@@ -4,7 +4,14 @@ import type { Theme } from '../core/tokens/token-model';
 import type { GridSettings } from './visual-geometry';
 export interface CanvasChromeState {authoring?:{rootId:string;name:string;depth:number;variantName?:string};caption:string;zoomPercent:number;available:boolean;canEditGuides?:boolean;hint:string;grid:GridSettings}
 export interface FeedbackState {status:string;diagnostics:readonly string[];canRetry:boolean}
-export interface PreviewChromeState {active:boolean;available:boolean;theme:Theme;canGoBack:boolean;
+export interface PlaygroundChromeState {
+  definition:components['schemas']['ComponentDefinition'];
+  configuration:components['schemas']['ComponentPlaygroundStart'];
+  templateKind:string|null;revision:number;editorTheme:Theme;busy:boolean;sourceChanged:boolean;error?:string;
+  resources?:import('../ui/property-control-contract').PropertyModel;
+  effective?:components['schemas']['ComponentResponse']['effectiveParameters'];
+}
+export interface PreviewChromeState {active:boolean;available:boolean;theme:Theme;canGoBack:boolean;playground?:PlaygroundChromeState;
   collectionInspection?:components['schemas']['PreviewCollectionInspection'];
   collectionRepeater?:string;collectionItem?:string;collectionLoading?:boolean;collectionError?:string;
   behavior?:readonly {id:string;name:string;initial:string;current:string;changed:boolean}[];lastAction?:string;

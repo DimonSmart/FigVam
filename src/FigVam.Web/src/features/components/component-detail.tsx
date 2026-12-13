@@ -17,7 +17,7 @@ export interface DetailProps {
   loader:ComponentVisualLoader; visualContext:VisualContext|null; editor:LibraryEditorContext; templateKind:string|null; visualKey:string; insert():void; apply(target:TemplateTarget):void;
   usages: Usage[]; usageStatus: string; usageError: string; usageVisible: boolean;
   usageSummary:UsageSummary|null;usageMode:UsageMode;navigateUsage(usage:Usage):void;goBack?():void;
-  resourceName: ResourceName; openSource(id: string): void; retry(): void;
+  resourceName: ResourceName; openSource(id: string): void; openPlayground?(id:string,variant:string|null,templateKind:string|null):void; retry(): void;
   showUsages(): void; changeUsageMode(mode:UsageMode):void;
 }
 export function ComponentDetail(p: DetailProps) {
@@ -69,6 +69,7 @@ function SelectedDetail(p: DetailProps) {
       {variantNotice&&<StatusMessage>Выбранный вариант удалён. Показан Base.</StatusMessage>}
       <ComponentVisual expanded={expanded} loader={p.loader} context={p.visualContext} id={c.id} visualKey={p.visualKey} variant={variant} actual={actual} large highlightedIds={selectedSlot?visual?.slotVisualNodes[selectedSlot]:undefined} onData={data=>setVisualResult(data?{key:visualStamp,data}:null)}/>
       <div className="component-detail-actions">
+      {p.openPlayground&&<Button onClick={()=>p.openPlayground?.(c.id,variant,p.templateKind)}>Открыть Playground</Button>}
       <Button disabled={!p.editor.canInsert} onClick={p.insert}>Вставить экземпляр</Button>
       {p.templateKind&&<>{targets.length>1&&<label>Назначение <select value={chosen?.id??''} onChange={e=>setTarget(e.target.value)}>{targets.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></label>}<Button disabled={!p.editor.canEdit||!chosen} onClick={()=>{if(chosen)p.apply(chosen);}}>Применить шаблон</Button>{!chosen&&<small>Выберите совместимый контрол и назначение шаблона.</small>}</>}
       {!p.editor.canEdit&&<small>{p.editor.reason}</small>}

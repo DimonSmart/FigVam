@@ -14,7 +14,7 @@ import { ApiError, type ApiClient } from '../api/api-client';
 import { PreviewSessionController, type ConfirmedPreviewSession, type ControlInteraction, type PreviewOperation } from './preview-session-controller';
 import type { components } from '../api/schema.generated';
 import type { DesignToken, NodePropertyValue, ResolvableValue, Theme } from '../core/tokens/token-model';
-import type { PreviewChromeSink as PreviewChrome, RenderFeedbackSink as RenderFeedback } from './chrome-contracts';
+import type { PreviewChromeSink as PreviewChrome, RenderFeedbackSink as RenderFeedback, PlaygroundChromeState } from './chrome-contracts';
 import type { CanvasNode, CanvasKind, LayoutBox, NodeProperties } from './canvas-model';
 type Schema=components['schemas'];
 type PreviewAction={type:'setDemoValue';nodeId:string}|{type:'resetPreview'}|{type:'other'};
@@ -65,6 +65,18 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   const preview=newView(viewport,chrome.preview);
   let context:Context|null=null,contextKey:string|null=null,controller:AbortController|null=null;
   let isPreview=false,playback:Playback|null=null,resizeTimer:ReturnType<typeof setTimeout>|undefined;
+  type ComponentSettings=Schema['ComponentPlaygroundStart'];
+  interface Experiment {
+    view:PlaygroundChromeState; initial:ComponentSettings; confirmed:ComponentSettings|null;
+    designContext:Context|null; designKey:string|null; focus:HTMLElement|null; serial:number;
+  }
+  let playground:Experiment|null=null,playgroundTimer:ReturnType<typeof setTimeout>|undefined;
+  let playgroundOpening=0;
+  function publishPlayground(p:Experiment,patch:Partial<PlaygroundChromeState>={}) {
+    if(playground!==p)return;
+    p.view={...p.view,...patch};
+    chrome.patch({playground:p.view});
+  }
   const sessionController = new PreviewSessionController(request);
   let previewTransition: { revision: number } | null = null;
   let previewLifetime = 0;
@@ -198,6 +210,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   /** Advance only when the server proved that other screens and shared resources
    * are unchanged. Keep the existing LRU/weight limits and discard affected drawings. */
   function advanceKnownRevision(previous: number, revision: number, affected: ReadonlySet<string>, nextTokens?: unknown[], nextStyles?: unknown[]) {
+    if(playground)return; // A running experiment remains on its source revision.
     const next = getContext();
     retainedDesignRevision = null;
     if (next.revision !== previous ||
@@ -329,6 +342,14 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
 
   function showMode(next:boolean) {
     cancelDesignSplit();clearSplitPreviewTimer();
+    if(!next&&playground){
+      const ended=playground;playground=null;clearTimeout(playgroundTimer);playgroundOpening++;
+      activeTheme=ended.view.editorTheme;
+      context=ended.designContext;contextKey=ended.designKey;
+      chrome.patch({playground:undefined,theme:activeTheme});
+      screenModels.clear();
+      requestAnimationFrame(()=>{if(ended.focus?.isConnected)ended.focus.focus();});
+    }
     isPreview = next;
     publishMode(next);
     onDesignChange();
@@ -394,6 +415,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
 
   function refresh(nodeEdit = false) {
     const next = getContext();
+    if(playground&&context?.documentId===next.documentId&&context.navigationEpoch===next.navigationEpoch){
+      publishPlayground(playground,{sourceChanged:next.revision!==playground.view.revision});
+      return;
+    }
     synchronizeModelScope(next);
     const nextContext:Context|null=next.screen&&next.documentId&&next.sourceNodes&&typeof next.revision==='number'&&Number.isSafeInteger(next.revision)?{...next,screen:next.screen,documentId:next.documentId,revision:next.revision,sourceNodes:next.sourceNodes}:null;
     const key = nextContext ?
@@ -557,9 +582,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const currentSignal = documentSignal();
     const [shared, structure, layout, scenarios] = await Promise.all([
       readResources(),
-      readNodes(screen),
+      playground&&parameters?.previewSessionId ? Promise.resolve([] as ScreenSourceNode[]) : readNodes(screen),
       readScreenLayout(request, start.documentId, screen, start.revision, parameters ?? {}, signal),
-      parameters?.previewWidth != null ? readCached(screenScenarios, screen, () => readScenarios(screen, currentSignal)) : null
+      parameters?.previewWidth != null && !playground ? readCached(screenScenarios, screen, () => readScenarios(screen, currentSignal)) : null
     ]);
     signal.throwIfAborted();
     currentSignal.throwIfAborted();
@@ -609,6 +634,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
 
   function sizePreview() {
+    if(playground){
+      const size=playground.confirmed?.viewport??playground.view.configuration.viewport;
+      const width=Number(size.width),height=Number(size.height);
+      viewport.style.width=width+'px';viewport.style.height=height+'px';
+      return {width,height};
+    }
     const { width, height } = currentContext().screen.dimensions;
     viewport.style.width = `min(100%, ${width}px)`;
     viewport.style.height = `min(${height}px, max(1px, calc(100dvh - 12rem)))`;
@@ -647,7 +678,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const drawingPreviewLifetime = previewLifetime;
     const drawingSessionVersion = sessionController.confirmed?.version;
     const current = () => !signal.aborted && context === drawingContext && isPreview === previewMode;
-    const acceptsSurfaceInteraction = (index:number) => isPreview === previewMode && (previewMode
+    const acceptsSurfaceInteraction = (index:number) => isPreview === previewMode && !playground?.view.busy && (previewMode
       ? previewLifetime === drawingPreviewLifetime && (playback?.surfaces.length
         ? playback.surfaces.some(s=>s.instanceId===(presentations[index]?.instanceId??null) && s.screenId===screens[index] && s.interactive)
         : index===screens.length-1 && screens[index]===(playback?.overlays.at(-1) ?? playback?.selection.screenId ?? context?.screen.id))
@@ -1038,6 +1069,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
 
   function startPreview(resetNotice=false) {
     if(!context||!isPreview)return;
+    if(playground){void flushPlayground(playground);return;}
     const size=sizePreview();
     const selection:Schema['PreviewSelection']={
       screenId:context.screen.id,variantId:context.variantId,datasetId:null,theme:activeTheme==='Dark'?1:0,
@@ -1112,6 +1144,92 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     void executePreview(0,{nodeId,event:name,role,partKey,targetSurfaceId:surfaceId??emptyOverlayTarget,hasValue,...(hasValue?{value:raw==null?null:String(raw)}:{})});
   }
 
+  async function openComponentPlayground(id:string,variantId:string|null=null,templateKind:string|null=null) {
+    if(isPreview)return;
+    const source=getContext(),doc=source.documentId,revision=source.revision;
+    if(!doc||revision===null)return;
+    const attempt=++playgroundOpening;
+    try {
+      const result=requiredRecord(await request(`/api/v1/documents/${doc}/components/${id}?revision=${revision}${variantId?'&variantId='+variantId:''}`,{}));
+      const latest=getContext();
+      if(attempt!==playgroundOpening||isPreview||latest.documentId!==doc||latest.revision!==revision||latest.navigationEpoch!==source.navigationEpoch)return;
+      const definition=requiredRecord(result.component) as unknown as Schema['ComponentDefinition'];
+      if(definition.id!==id||result.revision!==revision)throw new Error('Некорректный ответ компонента.');
+      const initial:ComponentSettings={definitionId:id,variantId,theme:activeTheme==='Dark'?1:0,viewport:{width:640,height:480},overrides:{}};
+      const current:Experiment={view:{definition,configuration:initial,templateKind:templateKind??definition.controlTemplate?.controlKind??null,
+        revision,editorTheme:activeTheme,busy:true,sourceChanged:false,effective:requiredRecord(result.effectiveParameters??{}) as Schema['ComponentResponse']['effectiveParameters']},
+        initial,confirmed:null,designContext:context,designKey:contextKey,focus:document.activeElement instanceof HTMLElement?document.activeElement:null,serial:0};
+      if(!context){
+        context={...source,documentId:doc,revision,screen:source.screen??{id,dimensions:{width:640,height:480}},sourceNodes:source.sourceNodes??[]};
+        controller?.abort();controller=new AbortController();
+      }
+      playground=current;screenModels.clear();
+      publishPlayground(current);
+      showMode(true);
+      startPreview();
+      void readResources().then(resources=>publishPlayground(current,{resources:{...resources,theme:activeTheme}}),
+        error=>publishPlayground(current,{error:errorMessage(error)}));
+      document.getElementById('close-preview')?.focus();
+    }catch(error){if(attempt===playgroundOpening&&!aborted(error))design.feedback.patch({status:'Не удалось открыть Playground. '+errorMessage(error),canRetry:false});}
+  }
+
+  function structuralSettings(value:ComponentSettings){
+    return JSON.stringify([value.definitionId,value.variantId,value.templateRole??null,value.datasetId??null,value.overrides??{}]);
+  }
+
+  async function refreshPlaygroundParameters(p:Experiment,settings:ComponentSettings,serial:number) {
+    try {
+      const result=await readPath('components/'+settings.definitionId,settings.variantId?{variantId:settings.variantId}:{},documentSignal());
+      if(playground===p&&p.serial===serial)publishPlayground(p,{effective:requiredRecord(result.effectiveParameters??{}) as Schema['ComponentResponse']['effectiveParameters']});
+    }catch(error){if(playground===p&&p.serial===serial&&!aborted(error))publishPlayground(p,{error:errorMessage(error)});}
+  }
+
+  async function flushPlayground(p:Experiment,restore=false) {
+    if(playground!==p||!context)return;
+    const settings=restore?p.initial:p.view.configuration,serial=++p.serial;
+    publishPlayground(p,{busy:true,error:undefined});
+    try{
+      const changed=!p.confirmed||structuralSettings(p.confirmed)!==structuralSettings(settings)||restore;
+      const result=!sessionController.confirmed
+        ? await sessionController.openComponent(context.documentId,context.revision,settings)
+        : restore?await sessionController.restoreComponent()
+        : changed?await sessionController.configureComponent(settings)
+        : await sessionController.execute(4,undefined,{theme:settings.theme,viewport:settings.viewport});
+      if(playground!==p)return;
+      p.confirmed=settings;
+      if(p.serial!==serial)return;
+      if(changed){clearPreviewDrafts();initializeScrollContainers(preview.host,true);}
+      selectTheme(settings.theme===1?'Dark':'Light');
+      if(p.view.resources)publishPlayground(p,{resources:{...p.view.resources,theme:activeTheme}});
+      publishPlayground(p,{configuration:settings,busy:false,error:undefined});
+      applyPlayback(result);
+      void refreshPlaygroundParameters(p,settings,serial);
+    }catch(error){
+      if(playground!==p||p.serial!==serial||aborted(error))return;
+      publishPlayground(p,{busy:false,error:errorMessage(error)});
+      if(sessionController.confirmed){applyPlayback(sessionController.confirmed);renderActive();}
+    }
+  }
+
+  function configurePlayground(patch:Partial<ComponentSettings>) {
+    const p=playground;if(!p)return;
+    p.serial++;clearTimeout(playgroundTimer);
+    publishPlayground(p,{configuration:{...p.view.configuration,...patch},busy:true,error:undefined});
+    playgroundTimer=setTimeout(()=>void flushPlayground(p),180);
+  }
+
+  function restorePlayground() {
+    const p=playground;if(!p)return;
+    clearTimeout(playgroundTimer);
+    publishPlayground(p,{configuration:p.initial,busy:true,error:undefined});
+    void flushPlayground(p,true);
+  }
+
+  function retryPlayground() {
+    const p=playground;if(p){clearTimeout(playgroundTimer);void flushPlayground(p);}
+    else renderActive();
+  }
+
   function openPreview() {
     if(!context||isPreview)return;
     if(design.feedback.getSnapshot().status==='Загрузка экрана…')cancelView(design);
@@ -1123,11 +1241,14 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   function closePreview() {
     inspectPreview(false);(document.getElementById('preview-state-inspector') as HTMLDetailsElement|null)?.removeAttribute('open');
     inspectCollections(false);(document.getElementById('preview-collection-inspector') as HTMLDetailsElement|null)?.removeAttribute('open');chrome.patch({inspection:undefined,behavior:[],lastAction:undefined,behaviorError:undefined,collectionError:undefined});
+    const wasPlayground=playground!==null;
     showMode(false);
+    if(wasPlayground)refresh();
     renderActive();
-    document.getElementById('open-preview')?.focus();
+    if(!wasPlayground)document.getElementById('open-preview')?.focus();
   }
   function changeTheme(theme:Theme) {
+    if(playground){configurePlayground({theme:theme==='Dark'?1:0});return;}
     if(activeTheme===theme)return;
     selectTheme(theme);
     cancelView(design);
@@ -1143,7 +1264,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(isPreview)void executePreview(1);
   }
   function updatePresentation() {
-    if(!isPreview||!context)return;
+    if(!isPreview||!context||playground)return;
     const size=sizePreview();
     void executePreview(4,undefined,undefined,{theme:activeTheme==='Dark'?1:0,
       viewport:{width:Math.max(1,size.width),height:Math.max(1,size.height)}});
@@ -1261,7 +1382,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
 
   const observer = new ResizeObserver(() => {
     clearTimeout(resizeTimer);
-    if (isPreview) resizeTimer = setTimeout(() => {
+    if (isPreview&&!playground) resizeTimer = setTimeout(() => {
       if(isPreview){updatePresentation();renderActive();}
     }, 120);
   });
@@ -1284,6 +1405,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     inspectionAbort?.abort();inspectionAbort=null;
     previewLifetime++;
     previewTransition=null;
+    playgroundOpening++;clearTimeout(playgroundTimer);playground=null;
     fonts.dispose();
     viewport.removeEventListener('pointerover',scenarioPointerOver);
     viewport.removeEventListener('pointerout',scenarioPointerOut);
@@ -1297,5 +1419,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     clearResourceReads();
     screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();localPasswordValues.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
-  return { decorateAuthoring,decorateInstanceSlot, dispose, openPreview, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:renderActive, get currentTheme() { return activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, configurePlayground, restorePlayground, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }
