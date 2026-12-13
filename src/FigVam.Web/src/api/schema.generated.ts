@@ -10274,8 +10274,8 @@ export interface paths {
         /** Validate component lifecycle operation without mutation */
         post: {
             parameters: {
-                query: {
-                    revision: number | string;
+                query?: {
+                    revision?: number | string;
                 };
                 header?: never;
                 path: {
@@ -10330,33 +10330,6 @@ export interface paths {
                 };
                 /** @description Not Found */
                 404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Conflict */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Payload Too Large */
-                413: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unsupported Media Type */
-                415: {
                     headers: {
                         [name: string]: unknown;
                     };
