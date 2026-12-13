@@ -45,7 +45,12 @@ public sealed class McpControlTemplatePreviewTests
         var screen = (await Call("create_screen", new { pageId = page, name = "Sources", width = 800, height = 600 })).GetProperty("screenId").GetGuid();
         var root = (await Call("create_node", new { parentId = screen, kind = "Checkbox", properties = new { @checked = false } })).GetProperty("nodeId").GetGuid();
         var componentId = Guid.NewGuid();
-        await Call("create_component", new { componentId, rootNodeId = root, name = "Checkbox sample", description = "" });
+        var beforeCreate = (await Call("get_document")).GetProperty("revision").GetInt64();
+        await Call("execute_batch", new { expectedRevision = beforeCreate, operations = new[]
+        {
+            new { id = "component", command = "create_component",
+                arguments = new { componentId, rootNodeId = root, name = "Checkbox sample", description = "" } }
+        } });
         var revision = (await Call("get_document")).GetProperty("revision").GetInt64();
         var started = await Call("start_component_playground", new { componentId, revision, width = 320, height = 200 });
         var screenId = started.GetProperty("screenId").GetGuid();

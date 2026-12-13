@@ -74,6 +74,7 @@ public sealed class DocumentPreviewData
 
     // Server-side projection input only; DocumentPreview.Data is never serialized.
     // The pinned, detached document includes the transient screen and dependencies.
+    [System.Text.Json.Serialization.JsonIgnore]
     public DocumentStructure RuntimeDocument => document;
 
     public ScreenLayoutQueryResult ReadSessionLayout(PreviewSession session, long revision,

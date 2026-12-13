@@ -58,3 +58,7 @@ No CP scenario is marked PASS without full evidence. BLOCKED below means impleme
 | CP-40 | Full regression and CI | BLOCKED | Latest CI not confirmed |
 
 **PASS 0 / FAIL 0 / BLOCKED 40.** No visual artifacts or verified gallery. See component-playground-acceptance.md for reproduction. Re-run the whole matrix on the final implementation SHA.
+
+## Follow-up verification and changes
+
+Run 49163852555 (a519a901) confirmed the generated OpenAPI contract. Server test output: 1047 passed, 2 failed, 0 skipped (1049 total). The failures were PreviewRemoteDataTests.ExplicitRefreshEvaluatesRemoteDataAndRetainsOnlyEphemeralPayloads (new RuntimeDocument property serialized private preview data) and OrdinaryComponentPlaygroundUsesRealRuntimeAndRendererOverMcpAndRest (test called a batch-only create_component as a standalone tool). Fixed by excluding RuntimeDocument from JSON and creating the component through execute_batch. The fixes require rerun. Playwright was superseded, not accepted. Follow-up commits a0edb8da and 90a9e03f add temporary full/part/template owners (including tab header assignment), role validation, versioned configuration replacement and initial restore, stable screen/owner identity, MCP management and client session-controller entry points. Tests are added but no PASS is claimed until CI confirms their results. Incomplete template static fallback, full role matrix, source instances, context editor and workspace remain incomplete.
