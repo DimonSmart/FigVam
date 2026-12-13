@@ -28,7 +28,7 @@ export async function createComponentLifecycleGallery(url,bearer) {
     op('add_component_parameter',{definitionId:componentId,parameterId,name:'Title',type:'Text',defaultValue:{valueType:'text',value:'Product card'},nodeId:title,property:'text'});
     op('add_component_slot',{definitionId:componentId,slotId,name:'Content',containerNodeId:slot});
     op('add_component_variant',{definitionId:componentId,variantId,name:'Featured',kind:'Selected',baseVariantId:null,parameterChanges:{[parameterId]:{valueType:'text',value:'Featured product'}}});
-    return {componentId,parameterId,slotId,variantId};
+    return {componentId,rootNodeId:root,parameterId,slotId,variantId};
   }
   const library=screen('01 — Source definitions');
   label(library,'Instructions','Use Gallery / Card as source and Gallery / Card v2 as compatible replacement.',20,10);
@@ -41,7 +41,7 @@ export async function createComponentLifecycleGallery(url,bearer) {
   const ordinary=screen('02 — Instance overrides and slots');
   label(ordinary,'Instructions','Select the first card: edit Title, switch Featured, reset overrides, inspect Content.',20,10);
   const row=node(ordinary,'Frame','Cards',{...geometry(20,80,850,220),layout:'Horizontal',gap:20});
-  const first=instance(row,a.componentId,0,'Espresso Pro instance');instance(row,a.componentId,1,'Inherited card');
+  const first=instance(row,a.componentId,0,'Espresso Pro instance'),inherited=instance(row,a.componentId,1,'Inherited card');
   op('set_instance_variant',{nodeId:first,variantId:a.variantId});
   op('set_instance_parameter',{nodeId:first,parameterId:a.parameterId,value:{valueType:'text',value:'Espresso Pro'}});
   const child=label(first,'Supplied content','In stock',0,0,200);
@@ -65,9 +65,11 @@ export async function createComponentLifecycleGallery(url,bearer) {
   const datasetId=id();op('create_dataset',{datasetId,name:'Products',fixtureJson:JSON.stringify({rows:[{id:1,name:'Espresso',group:'Coffee'},{id:2,name:'Latte',group:'Coffee'},{id:3,name:'Matcha',group:'Tea'}]})});
   op('set_repeater',{nodeId:owner,repeater:{datasetId,items:field('rows','Array'),templateNodeId:template,emptyViewNodeId:empty,groupHeaderTemplateNodeId:header,itemKey:'id',bindings:[{nodeId:boundChild,property:'text',binding:field('name')}],view:{groupBy:field('group'),pageSize:10}}});
   const controls=screen('05 — Control template references');
-  label(controls,'Instructions','Find uses of the generated Button and TabControl templates; navigate to the control.',20,10);
+  label(controls,'Instructions','Find uses of the Button, Select and TabControl templates; navigate to each control.',20,10);
   const button=node(controls,'Button','Custom button',{...geometry(20,80,200,45),text:'Buy now'});
   const buttonComponent=id();op('create_default_control_template',{nodeId:button,componentId:buttonComponent});
+  const disclosureId=node(controls,'Select','Disclosure selector',{...geometry(530,80,260,45),value:'coffee',options:'coffee=Coffee\ntea=Tea',placeholder:'Choose a drink'});
+  const disclosureComponent=id();op('create_default_control_template',{nodeId:disclosureId,componentId:disclosureComponent});
   const tabsId=node(controls,'TabControl','Product tabs',{...geometry(20,210,800,370)});
   const numericId=node(controls,'NumericInput','Custom quantity',{...geometry(250,80,240,45)});
   const numericComponent=id();op('create_default_control_template',{nodeId:numericId,componentId:numericComponent});
@@ -96,7 +98,7 @@ export async function createComponentLifecycleGallery(url,bearer) {
   label(destructive,'Undo instructions','Detach the second card; confirm appearance is retained. Undo and redo the operation.',20,310);
   label(destructive,'Deletion instructions','Deleting a referenced definition must be blocked or offer a safe resolution. Use Undo.',20,365);
   await flush();
-  return {documentId,revision,source:a.componentId,replacement:b.componentId,parameterId:a.parameterId,slotId:a.slotId,first,child,collection:{owner,template,empty,header,boundChild},controls:{tabsId,tabComponent:tabs.headerTemplate.definitionId,buttonComponent,numericComponent,partComponent,numericId}};
+  return {documentId,pageId,revision,screens:{library,ordinary,nested:nestedScreen,collection,controls,destructive},source:a.componentId,rootNodeId:a.rootNodeId,replacement:b.componentId,parameterId:a.parameterId,variantId:a.variantId,slotId:a.slotId,first,inherited,child,collection:{owner,template,empty,header,boundChild,datasetId},controls:{tabsId,tabComponent:tabs.headerTemplate.definitionId,tabContentIds:tabs.tabs.map(tab=>tab.contentNodeId),buttonId:button,buttonComponent,disclosureId,disclosureComponent,numericComponent,partComponent,partRootId:partRoot,numericId}};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const [url,bearer]=process.argv.slice(2);

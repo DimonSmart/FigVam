@@ -63,7 +63,7 @@ export function ComponentLifecyclePanel(p:Props){
   const hasTemplates=references.some(u=>!u.usageKey.startsWith('instance:'));
   function command():ContractEdit{
     let edit:ContractEdit;
-    if(!lifecycle){const fullName=p.mode==='group'?(name.trim()?name.trim().replace(/\/+$/,'')+'/'+leafName(p.source.name):leafName(p.source.name)):name.trim();
+    if(!lifecycle){const fullName=p.mode==='group'?(name.trim()?name.trim().replace(/\s*\/+\s*$/,'')+' / '+leafName(p.source.name):leafName(p.source.name)):name.trim();
       edit={action:'metadata',definitionId:p.source.id,name:fullName,description};}
     else {edit={action,definitionId:p.source.id,...(resetting?{usageKeys:resetKeys}:action==='replace-usages'&&selected!==null?{usageKeys:selected}:{}),...(replace&&target?{replacement:{definitionId:target.id,parameterIds:parameters,slotIds:slots,variantIds:variants}}:{})};}
     return edit;

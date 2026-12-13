@@ -75,4 +75,45 @@ public sealed class ComponentUsageIndexTests
         Assert.Equal(new[] { source, owner }, affected.Chain);
         Assert.Empty(index.Impact(owner));
     }
+
+    [Fact]
+    public void ImpactTraversesThreeDefinitionsAndDeduplicatesConvergingPaths()
+    {
+        var source = Guid.NewGuid(); var middle = Guid.NewGuid(); var outer = Guid.NewGuid();
+        var sourceRoot = Guid.NewGuid(); var middleRoot = Guid.NewGuid(); var outerRoot = Guid.NewGuid();
+        var firstPath = Guid.NewGuid(); var secondPath = Guid.NewGuid(); var directOuterPath = Guid.NewGuid();
+        var middleInOuter = Guid.NewGuid(); var directSource = Guid.NewGuid(); var firstOuter = Guid.NewGuid(); var secondOuter = Guid.NewGuid();
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid();
+        ComponentInstance Instance(Guid id, Guid definition) => new(id, definition, null,
+            new Dictionary<Guid, ComponentValue>(), new Dictionary<Guid, IReadOnlyList<Guid>>());
+        var document = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])],
+            [new(screen, [sourceRoot, middleRoot, outerRoot, directSource, firstOuter, secondOuter], new(800, 600))],
+            [new(sourceRoot, "Frame", []), new(middleRoot, "Frame", [firstPath, secondPath]),
+             new(outerRoot, "Frame", [middleInOuter, directOuterPath]), new(firstPath, "Frame", []),
+             new(secondPath, "Frame", []), new(directOuterPath, "Frame", []), new(middleInOuter, "Frame", []),
+             new(directSource, "Frame", []), new(firstOuter, "Frame", []), new(secondOuter, "Frame", [])])
+        {
+            ComponentDefinitions = [
+                new(source, "A", "", sourceRoot, [], [], []),
+                new(middle, "B", "", middleRoot, [], [], []),
+                new(outer, "C", "", outerRoot, [], [], [])
+            ],
+            ComponentInstances = [
+                Instance(firstPath, source), Instance(secondPath, source), Instance(directOuterPath, source),
+                Instance(middleInOuter, middle), Instance(directSource, source), Instance(firstOuter, outer), Instance(secondOuter, outer)
+            ]
+        };
+
+        var index = ComponentUsageIndex.For(document);
+        var direct = index.Direct(source);
+        var impact = index.Impact(source);
+        Assert.Equal(4, direct.Count);
+        Assert.Equal(direct.Count, direct.Select(reference => reference.UsageKey).Distinct().Count());
+        Assert.Equal(3, impact.Count);
+        Assert.Equal(impact.Count, impact.Select(reference => reference.UsageKey).Distinct().Count());
+        Assert.Empty(direct.Select(reference => reference.UsageKey).Intersect(impact.Select(reference => reference.UsageKey)));
+        Assert.Contains(impact, reference => reference.NodeId == middleInOuter && reference.Chain.SequenceEqual([source, middle]));
+        Assert.Contains(impact, reference => reference.NodeId == firstOuter && reference.Chain.SequenceEqual([source, outer]));
+        Assert.Contains(impact, reference => reference.NodeId == secondOuter && reference.Chain.SequenceEqual([source, outer]));
+    }
 }

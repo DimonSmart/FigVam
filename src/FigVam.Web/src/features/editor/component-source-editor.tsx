@@ -23,6 +23,7 @@ type AddParameter=Omit<S['AddComponentParameterRequest'],'commandId'|'definition
 export interface ComponentSourceProps extends PropertyModel {
   findUsages?(definitionId:string,mode?:import('../components/catalog').UsageMode):void;
   decorate?(ids:readonly string[],slots:readonly {id:string;name:string}[]):void;
+  decorateInstanceSlot?(nodeId:string|null,name:string|null,regions:readonly {left:number;top:number;width:number;height:number}[]):void;
   authoringRoot?:string|null;authoringVariant?:string|null;selectVariant?(id:string|null,name:string):void;selectLayer?(id:string):void;
   node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;properties:PropertyDefinitions;
   documentId:string;revision:number;request:ApiClient;blocked:boolean;apply?(operations:NodeEdit[]):boolean;submit(operation:DocumentCommandOperation):boolean;

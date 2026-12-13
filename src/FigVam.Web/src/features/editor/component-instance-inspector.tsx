@@ -51,12 +51,29 @@ function InstanceView(p:ComponentInspectorProps&{inspection:Inspection}){
   const slotIds=highlight?instance.slotContent[highlight]??[]:[];
   const slotName=component.slots.find(s=>s.id===highlight)?.name;
   const slotKey=slotIds.join(':');
+  const slotRegions=useMemo(()=>{
+    if(!highlight||!visual)return[];
+    const anchor=visual.model.boxes.get(instance.nodeId)?.bounds;
+    if(!anchor||anchor.width<=0||anchor.height<=0)return[];
+    return (visual.slotVisualNodes[highlight]??[]).flatMap(id=>{
+      const bounds=visual.model.boxes.get(id)?.bounds;
+      if(!bounds||bounds.width<=0||bounds.height<=0)return[];
+      const left=Math.max(0,(bounds.x-anchor.x)/anchor.width),top=Math.max(0,(bounds.y-anchor.y)/anchor.height);
+      const right=Math.min(1,(bounds.x+bounds.width-anchor.x)/anchor.width),bottom=Math.min(1,(bounds.y+bounds.height-anchor.y)/anchor.height);
+      return right>left&&bottom>top?[{left,top,width:right-left,height:bottom-top}]:[];
+    });
+  },[highlight,visual,instance.nodeId]);
   useEffect(()=>{
     if(!highlight||!slotName)return;
     const ids=slotKey?slotKey.split(':'):[];
     p.decorate?.(ids,ids.map(id=>({id,name:slotName})));
     return()=>p.decorate?.([],[]);
   },[p.decorate,highlight,slotKey,slotName]);
+  useEffect(()=>{
+    if(!highlight||!slotName){p.decorateInstanceSlot?.(null,null,[]);return;}
+    p.decorateInstanceSlot?.(instance.nodeId,slotName,slotRegions);
+    return()=>p.decorateInstanceSlot?.(instance.nodeId,null,[]);
+  },[p.decorateInstanceSlot,highlight,instance.nodeId,slotName,slotRegions]);
   const [detach,setDetach]=useState<{key:string;compatible:boolean;message:string}|null>(null);
   const detachKey=JSON.stringify([p.documentId,p.revision,instance.nodeId,component.id]);
   useEffect(()=>{
