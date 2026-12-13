@@ -59,6 +59,12 @@ public sealed class ComponentQueryTests
         Assert.Equal("FORBIDDEN", (await service.ReadAsync(doc, a, null, new("stranger"))).Code);
         Assert.Equal("FORBIDDEN", (await service.UsagesAsync(doc, a, null, 0, 1, new("stranger"))).Code);
         Assert.Equal(calls, reader.Calls);
+        var summary = (await service.ReferencesAsync(doc, a, 2, "summary", 0, 10, actor)).Response!;
+        Assert.Empty(summary.Items); Assert.Equal(2, summary.DirectTotal);
+        var references = (await service.ReferencesAsync(doc, a, 2, "direct", 0, 10, actor)).Response!;
+        Assert.Equal(2, references.Items.Count);
+        Assert.Empty((await service.ReferencesAsync(doc, a, 2, "parameter:" + Guid.NewGuid(), 0, 10, actor)).Response!.Items);
+        Assert.Equal("FORBIDDEN", (await service.ReferencesAsync(doc, a, 2, "direct", 0, 10, new("stranger"))).Code);
     }
 
     [Theory]

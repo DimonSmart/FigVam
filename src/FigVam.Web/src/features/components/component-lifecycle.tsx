@@ -58,13 +58,14 @@ export function ComponentLifecyclePanel(p:Props){
   const replace=action==='replace-usages'||action==='replace-and-delete';
   const resetting=action==='reset-template-usages';
   const templates=references.filter(u=>!u.usageKey.startsWith('instance:'));
-  const count=resetting?templates.length:selected?.length??references.length;
+  const resetKeys=selected===null?templates.map(u=>u.usageKey):selected.filter(k=>templates.some(u=>u.usageKey===k));
+  const count=resetting?resetKeys.length:selected?.length??references.length;
   const hasTemplates=references.some(u=>!u.usageKey.startsWith('instance:'));
   function command():ContractEdit{
     let edit:ContractEdit;
     if(!lifecycle){const fullName=p.mode==='group'?(name.trim()?name.trim().replace(/\/+$/,'')+'/'+leafName(p.source.name):leafName(p.source.name)):name.trim();
       edit={action:'metadata',definitionId:p.source.id,name:fullName,description};}
-    else {edit={action,definitionId:p.source.id,...(resetting?{usageKeys:templates.map(u=>u.usageKey)}:action==='replace-usages'&&selected!==null?{usageKeys:selected}:{}),...(replace&&target?{replacement:{definitionId:target.id,parameterIds:parameters,slotIds:slots,variantIds:variants}}:{})};}
+    else {edit={action,definitionId:p.source.id,...(resetting?{usageKeys:resetKeys}:action==='replace-usages'&&selected!==null?{usageKeys:selected}:{}),...(replace&&target?{replacement:{definitionId:target.id,parameterIds:parameters,slotIds:slots,variantIds:variants}}:{})};}
     return edit;
   }
   const validationKey=JSON.stringify(command());
@@ -81,20 +82,20 @@ export function ComponentLifecyclePanel(p:Props){
   }
   function submit(){if(p.edit(command(),revision))p.close();else setError('Не удалось начать изменение. Проверьте текущую ревизию и права.');}
   const title={rename:'Переименовать компонент',group:'Переместить в группу',description:'Изменить описание',replace:'Заменить использования',delete:'Удалить компонент'}[p.mode];
-  const valid=!lifecycle?(p.mode==='group'||!!name.trim()):loaded&&(!replace||!!target&&count>0)&&(action!=='delete-definition'||references.length===0)&&(action!=='detach-and-delete'||!hasTemplates)&&(!resetting||templates.length>0);
+  const valid=!lifecycle?(p.mode==='group'||!!name.trim()):loaded&&(!replace||!!target&&count>0)&&(action!=='delete-definition'||references.length===0)&&(action!=='detach-and-delete'||!hasTemplates)&&(!resetting||resetKeys.length>0);
   return <section className="component-lifecycle" aria-label={title}><h3>{title}</h3><p>{p.source.name}</p>
     {!lifecycle&&<>{p.mode!=='description'&&<label>{p.mode==='group'?'Путь группы':'Название'}<input value={name} onChange={e=>setName(e.target.value)} maxLength={256}/></label>}{p.mode==='description'&&<label>Описание<textarea value={description} onChange={e=>setDescription(e.target.value)} maxLength={4096}/></label>}</>}
     {lifecycle&&<>{!loaded&&<p role="status">Загрузка использований…</p>}{loaded&&<>
       <p>Прямых ссылок: {references.length}. Исходное визуальное дерево сохраняется при удалении определения.</p>
       <ul>{[...new Set(references.map(u=>u.kind))].map(kind=><li key={kind}>{usageLabels[kind]??kind}: {references.filter(u=>u.kind===kind).length}</li>)}</ul>
       <Button type="button" onClick={p.findUsages}>Просмотреть использования</Button>
-      {p.mode==='delete'&&<label>Действие<select value={action} onChange={e=>setAction(e.target.value)}>
+      {p.mode==='delete'&&<label>Действие<select value={action} onChange={e=>{setAction(e.target.value);setSelected(null);}}>
         <option value="delete-definition" disabled={references.length>0}>Удалить определение</option>
         <option value="replace-and-delete" disabled={!references.length}>Заменить все и удалить</option>
         <option value="detach-and-delete" disabled={hasTemplates||!references.length}>Отсоединить все и удалить</option>
         <option value="reset-template-usages" disabled={!hasTemplates}>Вернуть стандартное оформление шаблонов</option>
       </select></label>}
-      {resetting&&<p role="status">Будут сброшены {count} ссылок на специализированные шаблоны, включая их локальные параметры и состояния. Определение и обычные экземпляры останутся. После этого удаление можно выполнить отдельно.</p>}
+      {resetting&&<fieldset><legend>Ссылки для сброса ({count})</legend><p role="status">Локальные параметры и состояния выбранных шаблонов будут сброшены. Определение и обычные экземпляры останутся.</p>{templates.map(u=><label key={u.usageKey}><input type="checkbox" checked={resetKeys.includes(u.usageKey)} onChange={e=>setSelected(e.target.checked?[...resetKeys,u.usageKey]:resetKeys.filter(k=>k!==u.usageKey))}/>{[u.pageName,u.screenName,u.nodeName,usageLabels[u.kind],u.targetName].filter(Boolean).join(' / ')}</label>)}</fieldset>}
       {hasTemplates&&p.mode==='delete'&&<p>Для отсоединения сначала переназначьте шаблоны контролов. Можно заменить все ссылки совместимым компонентом.</p>}
       {p.mode==='replace'&&<fieldset><legend>Область замены ({count})</legend><label><input type="checkbox" checked={selected===null} onChange={e=>setSelected(e.target.checked?null:[])}/>Все использования</label>
         {selected!==null&&references.map(u=><label key={u.usageKey}><input type="checkbox" checked={selected.includes(u.usageKey)} onChange={e=>setSelected(e.target.checked?[...selected,u.usageKey]:selected.filter(k=>k!==u.usageKey))}/>{[u.pageName,u.screenName,u.nodeName,usageLabels[u.kind],u.targetName].filter(Boolean).join(' / ')}</label>)}

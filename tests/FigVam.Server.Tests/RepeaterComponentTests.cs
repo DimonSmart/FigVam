@@ -162,4 +162,63 @@ public sealed partial class NodeRepeaterTests
         Assert.False((await Handler().HandleAsync(new AddComponentDefinitionCommand(doc, Guid.NewGuid(), Guid.NewGuid(), "Invalid definition", "", content), actor)).Accepted);
         Assert.Equal(1, (await Journal().ReadAsync(doc))!.Revision);
     }
+
+    [Fact]
+    public void LifecycleKeepsRelativeBindingsAndAuthoredCollectionReferences()
+    {
+        var document = ComponentDocument("""{"rows":[{"id":"a","person":{"name":"Alice"}},{"id":"b","person":{"name":"Bob"}}]}""");
+        var source = document.ComponentDefinitions.Single();
+        var originalInstance = document.ComponentInstances[0];
+        var content = originalInstance.SlotContent.Single().Value.Single();
+        var binding = Config().Bindings[0];
+        var config = Config() with { Bindings = [binding, binding with { NodeId = content }] };
+        var sourceNodes = document.Nodes.Where(n => n.Id == source.RootNodeId ||
+            document.Nodes.Single(r => r.Id == source.RootNodeId).ChildIds.Contains(n.Id)).ToArray();
+        var map = sourceNodes.ToDictionary(n => n.Id, _ => Guid.NewGuid());
+        var target = source with { Id = Guid.NewGuid(), Name = "Card replacement", RootNodeId = map[source.RootNodeId],
+            Parameters = source.Parameters.Select(p => p with { Id = Guid.NewGuid() }).ToArray(),
+            Slots = source.Slots.Select(s => s with { Id = Guid.NewGuid(), ContainerNodeId = map[s.ContainerNodeId] }).ToArray(),
+            Variants = [] };
+        target = target with { Variants = source.Variants.Select(v => v with
+            { Id = Guid.NewGuid(), ParameterChanges = new Dictionary<Guid, ComponentValue> { [target.Parameters[0].Id] = v.ParameterChanges.Values.Single() } }).ToArray(),
+            Bindings = source.Bindings.Select(b => b with { NodeId = map[b.NodeId], ParameterId = target.Parameters[0].Id }).ToArray() };
+        document = document with
+        {
+            Nodes = [.. document.Nodes.Select(n => n.Id == owner ? n with { Repeater = config } : n),
+                .. sourceNodes.Select(n => n with { Id = map[n.Id], ChildIds = n.ChildIds.Select(id => map[id]).ToArray() })],
+            Screens = [document.Screens[0] with { ChildIds = [.. document.Screens[0].ChildIds, target.RootNodeId] }],
+            ComponentDefinitions = [source, target]
+        };
+        var profile = new Profile();
+        var index = ComponentUsageIndex.For(document);
+        Assert.Equal(2, index.Direct(source.Id).Count);
+        Assert.Contains(index.Direct(source.Id), u => u.Kind == "CollectionItem");
+        Assert.Contains(index.Direct(source.Id), u => u.Kind == "CollectionEmptyView");
+        Assert.Single(index.Dependencies(source.Id, "parameter", source.Parameters[0].Id));
+        Assert.Equal(2, index.Dependencies(source.Id, "variant", source.Variants[0].Id).Count);
+        var replacement = new ComponentReplacement(target.Id,
+            new Dictionary<Guid, Guid> { [source.Parameters[0].Id] = target.Parameters[0].Id },
+            new Dictionary<Guid, Guid> { [source.Slots[0].Id] = target.Slots[0].Id },
+            new Dictionary<Guid, Guid> { [source.Variants[0].Id] = target.Variants[0].Id });
+        var before = NodeRepeaterEvaluator.Evaluate(document, document.Nodes.Single(n => n.Id == owner), config, profile);
+        Assert.Null(before.Diagnostic);
+        var replaced = ComponentContractEditing.Apply(document, profile, new()
+        { Action = "replace-and-delete", DefinitionId = source.Id, Replacement = replacement });
+        Assert.Null(replaced.Error);
+        var next = replaced.Document!;
+        Assert.All(next.ComponentInstances, i => Assert.Equal(target.Id, i.DefinitionId));
+        var after = NodeRepeaterEvaluator.Evaluate(next, next.Nodes.Single(n => n.Id == owner), config, profile);
+        Assert.Null(after.Diagnostic);
+        Assert.Equal(JsonSerializer.Serialize(before.Items), JsonSerializer.Serialize(after.Items));
+        var detached = ComponentContractEditing.Apply(next, profile, new()
+        { Action = "detach-and-delete", DefinitionId = target.Id });
+        Assert.Null(detached.Error);
+        var final = detached.Document!;
+        Assert.Empty(final.ComponentInstances);
+        Assert.Empty(final.ComponentDefinitions);
+        Assert.Contains(final.Nodes, n => n.Id == content);
+        var materialized = NodeRepeaterEvaluator.Evaluate(final, final.Nodes.Single(n => n.Id == owner), config, profile);
+        Assert.Null(materialized.Diagnostic);
+        Assert.Equal(JsonSerializer.Serialize(before.Items), JsonSerializer.Serialize(materialized.Items));
+    }
 }

@@ -775,7 +775,24 @@ async function leaveComponentAuthoring(){
     layers.onScreenContextChanged();layers.reset();
     if(previous.page)selectionState.selectPage(previous.page);if(previous.screen)selectionState.selectScreen(previous.screen);
     const nav=selectionState.navigationSignal,valid=()=>current()&&!nav.aborted&&workspace.documentId===id;
-    const synced=await documentSync.refreshForegroundWorkspace(signal,0,valid,[]);
+    const ancestors=new Set<string>();
+    const rev=revisions.revision;
+    if(previous.screen&&rev!==null){
+      for(const nodeId of [...previous.selection,...(previous.root?[previous.root]:[])]){
+        let cursor=nodeId;const seen=new Set<string>();
+        while(cursor!==previous.screen&&seen.size<128&&!seen.has(cursor)&&valid()){
+          seen.add(cursor);
+          try{
+            const data=requiredRecord(await request('/api/v1/documents/'+encodeURIComponent(id)+'/nodes/'+encodeURIComponent(cursor)+'?fields=parentId&revision='+rev,{},signal,valid));
+            const item=array(data.items,requiredRecord)[0];
+            if(!item||item.parentId==null)break;
+            cursor=text(item.parentId);
+            if(cursor!==previous.screen)ancestors.add(cursor);
+          }catch(error){if(!valid())return;if(error instanceof ApiError&&error.status===404)break;throw error;}
+        }
+      }
+    }
+    const synced=await documentSync.refreshForegroundWorkspace(signal,0,valid,[...ancestors]);
     if(!synced||!valid())return;
     if(previous.root&&layers.findLayer(previous.root)){authoringRoot=previous.root;authoringVariant=previous.variant;layers.setAuthoringRoot(previous.root);canvasChrome.patch({authoring:{rootId:previous.root,name:layers.findLayer(previous.root)?.name||'Компонент',depth:authoringStack.length,variantName:previous.variantName}});}
     layers.selectCommandResult(previous.selection);renderCanvas();canvasViewport.restore(previous.viewport);

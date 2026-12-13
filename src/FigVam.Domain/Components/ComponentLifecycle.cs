@@ -15,6 +15,8 @@ internal static class ComponentLifecycle
             !keys.IsSubsetOf(direct.Select(u => u.UsageKey))))
             return Reject("Selected usages no longer exist or are duplicated.");
         var selected = direct.Where(u => keys is null || keys.Contains(u.UsageKey)).ToArray();
+        if (selected.Length == 0 && edit.Action is "replace-usages" or "detach-usages")
+            return Reject("No references selected.");
         var delete = edit.Action is "replace-and-delete" or "detach-and-delete" or "delete-definition";
         if (delete && selected.Length != direct.Count) return Reject("Deletion requires all direct usages.");
         try
@@ -28,6 +30,28 @@ internal static class ComponentLifecycle
                 var instanceIds = selected.Where(u => u.UsageKey.StartsWith("instance:", StringComparison.Ordinal)).Select(u => u.NodeId).ToHashSet();
                 if (instanceIds.Count != 0 && document.Nodes.Single(n => n.Id == source.RootNodeId).Kind != document.Nodes.Single(n => n.Id == target.RootNodeId).Kind)
                     return Reject("Instance replacement requires compatible root node kinds.");
+                if (selected.Any(u => u.Kind.EndsWith("Template", StringComparison.Ordinal)) &&
+                    source.ControlTemplate is { } sourceTemplate && target.ControlTemplate is { } targetTemplate)
+                {
+                    if (sourceTemplate.ControlKind != targetTemplate.ControlKind)
+                        return Reject("The replacement declares a different control type.");
+                    var contract = ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == sourceTemplate.ControlKind);
+                    if (contract is not null && selected.Any(u => u.Kind == "ControlFullTemplate"))
+                    {
+                        foreach (var role in contract.Parts.Where(p => p.IsFunctional))
+                            if (sourceTemplate.Roles.Values.Count(r => r == role.Name) >
+                                targetTemplate.Roles.Values.Count(r => r == role.Name))
+                                return Reject($"Replacement would remove functional role '{role.Name}'.");
+                        var owners = selected.Where(u => u.Kind == "ControlFullTemplate").Select(u => u.NodeId).ToHashSet();
+                        var suppliedSlots = document.Nodes.Where(n => owners.Contains(n.Id)).SelectMany(n => n.ChildIds).ToHashSet();
+                        foreach (var child in document.Nodes.Where(n => suppliedSlots.Contains(n.Id)))
+                        {
+                            var slotName = (child.Properties.GetValueOrDefault("controlSlot") as NodeStringValue)?.Value ?? "Content";
+                            if (source.Slots.Any(s => s.Name == slotName) && !target.Slots.Any(s => s.Name == slotName))
+                                return Reject($"Replacement would hide supplied content in semantic slot '{slotName}'.");
+                        }
+                    }
+                }
                 var byNode = selected.Where(u => !instanceIds.Contains(u.NodeId) || !u.UsageKey.StartsWith("instance:", StringComparison.Ordinal)).ToLookup(u => u.NodeId);
                 NodeStructure ReplaceNode(NodeStructure node)
                 {

@@ -392,6 +392,9 @@ public static class ComponentOperations
                 throw new InvalidOperationException("Detaching a component with authored prototype behavior or collection views is not supported. Remove these dependencies first.");
             if (anchor.Repeater is not null || anchor.TabControl is not null || anchor.ControlTemplate is not null)
                 throw new InvalidOperationException("Detaching this instance would overwrite its own structural configuration.");
+            var definitionRoot = definitionNodes.Single(n => n.Id == definition.RootNodeId);
+            if (anchor.DataBindings.Any(b => definitionRoot.DataBindings.TryGetValue(b.Key, out var existing) && existing != b.Value))
+                throw new InvalidOperationException("Detaching would overwrite a data binding on the source root.");
             var supplied = instance.SlotContent.Values.SelectMany(c => c).ToHashSet();
             var copies = definitionNodes.Select(n =>
             {

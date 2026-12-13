@@ -52,4 +52,27 @@ public sealed class ComponentLifecycleTests
         Assert.DoesNotContain(deleted.Document.ComponentDefinitions, d => d.Id == source);
         Assert.Contains(deleted.Document.Nodes, n => n.Id == root);
     }
+
+    [Fact]
+    public void ResettingStandardTabHeaderPreservesTabsAndFreesOldDefinition()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var control = Guid.NewGuid();
+        var document = TabControlDocument.Initialize(new DocumentStructure(Guid.NewGuid(), [new(page, [screen])],
+            [new(screen, [control], new(800, 600))], [new(control, "TabControl", [])]), control);
+        var original = document.Nodes.Single(n => n.Id == control).TabControl!;
+        var source = original.HeaderTemplate.DefinitionId;
+        var profile = new VisualNodeProfile();
+        var result = ComponentContractEditing.Apply(document, profile, new()
+        { Action = "reset-template-usages", DefinitionId = source });
+        Assert.Null(result.Error);
+        var next = result.Document!;
+        var tabs = next.Nodes.Single(n => n.Id == control).TabControl!;
+        Assert.Equal(original.Tabs.Select(t => t.ContentNodeId), tabs.Tabs.Select(t => t.ContentNodeId));
+        Assert.Equal(original.DefaultTabId, tabs.DefaultTabId);
+        Assert.NotEqual(source, tabs.HeaderTemplate.DefinitionId);
+        Assert.Empty(ComponentUsageIndex.For(next).Direct(source));
+        Assert.Contains(next.ComponentDefinitions, d => d.Id == source);
+        var deletion = ComponentContractEditing.Apply(next, profile, new() { Action = "delete-definition", DefinitionId = source });
+        Assert.Null(deletion.Error);
+    }
 }
