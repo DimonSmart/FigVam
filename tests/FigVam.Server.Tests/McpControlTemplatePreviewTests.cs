@@ -64,7 +64,7 @@ public sealed class McpControlTemplatePreviewTests
 
         var route = $"/api/v1/documents/{doc}/preview/sessions";
         using var opened = await user.PostAsJsonAsync(route, new { revision, component = new
-            { definitionId = componentId, theme = "Light", viewport = new { width = 320, height = 200 } } });
+            { definitionId = componentId, theme = 0, viewport = new { width = 320, height = 200 } } });
         opened.EnsureSuccessStatusCode();
         var snapshot = await opened.Content.ReadFromJsonAsync<JsonElement>();
         var preview = snapshot.GetProperty("preview");
