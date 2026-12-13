@@ -93,6 +93,8 @@ let authoringRoot:string|null=null,authoringVariant:string|null=null;
 function selectAuthoringVariant(id:string|null,name:string){if(!authoringRoot||visualNodeEditor.editPending)return;authoringVariant=id;const state=canvasChrome.getSnapshot().authoring;if(state)canvasChrome.patch({authoring:{...state,variantName:name}});layers.refreshMoveAvailability();renderCanvas();}
 const authoringStack:{root:string|null;variant:string|null;variantName?:string;page:string|null;screen:string|null;selection:string[];viewport:{scale:number;x:number;y:number}}[]=[];
 let authoringFit=false;
+let usageReturn:(typeof authoringStack)[number]|null=null;
+let usageFocus:string|null=null;
 let screenRead: AbortController | null = null;
 let pendingScreen: { signal: AbortSignal; nodes: Promise<NonNullable<typeof layers.sourceNodes>> } | null = null;
 function cancelScreenRead() {
@@ -180,6 +182,9 @@ const styles: ReturnType<typeof createStyles> = createStyles({
 const components: ReturnType<typeof createComponents> = createComponents({
   model: views.components, request, pageSize,
   openSource: rootId => { void openTemplateSource(rootId); },
+  navigateUsage: usage => { void navigateToComponentUsage(usage); },
+  canReturnFromUsage:()=>usageReturn!==null,
+  returnFromUsage:()=>{void returnFromComponentUsage();},
   getEditor: componentEditorContext,
   createComponent: createLibraryComponent,
   insertInstance: id => {
@@ -248,7 +253,7 @@ function setDocumentRole(role: string) {
 }
 /** All document-scoped views and subscriptions are reset through one transition. */
 function resetWorkspaceViews(previousDocument: string | null) {
-  authoringRoot=null;authoringVariant=null;authoringStack.length=0;authoringFit=false;canvasChrome.patch({authoring:undefined});layers.setAuthoringRoot(null);
+  authoringRoot=null;authoringVariant=null;authoringStack.length=0;authoringFit=false;usageReturn=null;usageFocus=null;canvasChrome.patch({authoring:undefined});layers.setAuthoringRoot(null);
   requestRunner.clearRetry();
   message();
   shellState.patch({ busy: false, controlsDisabled: false });
@@ -549,7 +554,7 @@ const canvasViewport: ReturnType<typeof createCanvasViewport> = createCanvasView
 });
 const visualScreens: ReturnType<typeof createVisualScreens> = createVisualScreens({
   chrome:previewChrome,publishMode:active=>{if(previewChrome.getSnapshot().active!==active)flushSync(()=>previewChrome.patch({active}));},
-  element, request, closeInaccessibleDocument, onDesignChange: () => {if(authoringFit&&authoringRoot&&visualScreens.designModel?.boxes.has(authoringRoot)){authoringFit=false;canvasViewport.scheduleFit();}canvasNodes.sync();visualNodeEditor.refresh();components.refreshView();},
+  element, request, closeInaccessibleDocument, onDesignChange: () => {if(usageFocus){const bounds=visualScreens.designModel?.boxes.get(usageFocus)?.bounds;if(bounds){usageFocus=null;canvasViewport.focusBounds(bounds);}}if(authoringFit&&authoringRoot&&visualScreens.designModel?.boxes.has(authoringRoot)){authoringFit=false;canvasViewport.scheduleFit();}canvasNodes.sync();visualNodeEditor.refresh();components.refreshView();},
   getContext: () => ({ documentId: workspace.documentId, revision: revisions.revision, navigationEpoch: sessionState.navigationEpoch, screen: selectionState.activeScreen,
     authoringRoot, authoringVariant, sourceNodes: layers.sourceNodes ?? (!pendingScreen?.signal.aborted ? pendingScreen ?? undefined : undefined),
     selection: layers.selection, selectedIds:layers.selectedIds,tokens: tokens.items, styles: styles.items, variantId: screenVariants.selectedVariantId })
@@ -773,6 +778,61 @@ async function leaveComponentAuthoring(){
     if(previous.root&&layers.findLayer(previous.root)){authoringRoot=previous.root;authoringVariant=previous.variant;layers.setAuthoringRoot(previous.root);canvasChrome.patch({authoring:{rootId:previous.root,name:layers.findLayer(previous.root)?.name||'Компонент',depth:authoringStack.length,variantName:previous.variantName}});}
     layers.selectCommandResult(previous.selection);renderCanvas();canvasViewport.restore(previous.viewport);
   });
+}
+async function navigateToComponentUsage(usage:import('../features/components/catalog').Usage):Promise<void>{
+  if(!usage.pageId||!usage.screenId||visualNodeEditor.editPending)return;
+  if(!scenarios.requestLeave(()=>{void navigateToComponentUsage(usage);}))return;
+  const id=workspace.documentId,revision=revisions.revision,page=usage.pageId,screen=usage.screenId;
+  if(!id||revision===null)return;
+  const previous={root:authoringRoot,variant:authoringVariant,variantName:canvasChrome.getSnapshot().authoring?.variantName,page:selectionState.selectedPage,screen:selectionState.selectedScreen,selection:[...layers.selectedIds],viewport:canvasViewport.capture()};
+  selectionIntent++;
+  await run(()=>navigateToComponentUsage(usage),async(signal,current)=>{
+    const original=selectionState.navigationSignal;
+    const valid=()=>current()&&!original.aborted&&workspace.documentId===id&&revisions.revision===revision;
+    const base='/api/v1/documents/'+encodeURIComponent(id);
+    let root:string|null=null;
+    if(usage.ownerComponentId){
+      const response=requiredRecord(await request(base+'/components/'+encodeURIComponent(usage.ownerComponentId)+'?revision='+revision,{},signal,valid));
+      root=text(requiredRecord(response.component).rootNodeId);
+    }
+    const ancestors:string[]=[],seen=new Set<string>();
+    let cursor=usage.nodeId;
+    while(cursor!==screen){
+      if(!valid())return;
+      if(seen.has(cursor)||seen.size>128)throw new Error('Не удалось определить путь к использованию.');
+      seen.add(cursor);
+      const response=requiredRecord(await request(base+'/nodes/'+encodeURIComponent(cursor)+'?fields=parentId&revision='+revision,{},signal,valid));
+      if(!valid())return;
+      const item=array(response.items,requiredRecord)[0];
+      if(!item||item.parentId==null)throw new Error('Использование больше недоступно.');
+      cursor=text(item.parentId);
+      if(cursor!==screen)ancestors.push(cursor);
+    }
+    if(!valid())return;
+    authoringRoot=null;authoringVariant=null;authoringFit=false;layers.setAuthoringRoot(null);canvasChrome.patch({authoring:undefined});
+    layers.onScreenContextChanged();layers.reset();selectionState.selectPage(page);selectionState.selectScreen(screen);
+    diagnostics.reset();scenarios.reset();screenVariants.reset();
+    const nav=selectionState.navigationSignal,active=()=>current()&&!nav.aborted&&workspace.documentId===id;
+    const synced=await documentSync.refreshForegroundWorkspace(signal,0,active,ancestors);
+    if(!synced||!active()||!layers.findLayer(usage.nodeId))return;
+    usageReturn=previous;
+    if(root&&layers.findLayer(root)){
+      authoringRoot=root;layers.setAuthoringRoot(root);
+      canvasChrome.patch({authoring:{rootId:root,name:usage.ownerComponentName??'Компонент',depth:authoringStack.length}});
+    }
+    layers.selectCommandResult([usage.nodeId]);editorShell.showEditor();editorShell.rightTab.publish('design');
+    usageFocus=usage.nodeId;renderCanvas();
+    const bounds=visualScreens.designModel?.boxes.get(usage.nodeId)?.bounds;
+    if(bounds){usageFocus=null;canvasViewport.focusBounds(bounds);}
+    components.refreshView();
+  });
+}
+async function returnFromComponentUsage(){
+  const previous=usageReturn;if(!previous||visualNodeEditor.editPending)return;
+  usageReturn=null;usageFocus=null;
+  authoringStack.push(previous);
+  await leaveComponentAuthoring();
+  components.refreshView();
 }
 async function openTemplateSource(rootId:string):Promise<void>{
   if(authoringRoot===rootId){layers.selectById(rootId);return;}

@@ -6,7 +6,7 @@ import { createViewModel } from '../../app/view-model';
 import { Button } from '../../ui/Button';
 import { page, errorMessage, aborted } from '../../api/decode';
 import type { ApiClient } from '../../api/api-client';
-import { detail, groupCatalog, leafName, matchesFilter, mergeCatalog, readCatalog, usage, type Detail, type Filter, type Group, type ResourceName, type Summary, type Usage, type ViewMode } from './catalog';
+import { detail, groupCatalog, leafName, matchesFilter, mergeCatalog, readCatalog, usage, readUsageSummary, type UsageMode, type UsageSummary, type Detail, type Filter, type Group, type ResourceName, type Summary, type Usage, type ViewMode } from './catalog';
 import { type LibraryEditorContext, type TemplateTarget } from './component-actions';
 import { ComponentDetail } from './component-detail';
 import { ComponentVisual } from './component-visual';
@@ -19,11 +19,11 @@ interface State {
   items: Summary[]; selection: string | null; query: string; filter: Filter;
   status: string; error: string; retry: boolean; loading: boolean; total: number;
   component: Detail | null; detailTitle: string; detailError: string;
-  usages: Usage[]; usageStatus: string; usageError: string; usageVisible: boolean; usageOffset: number; usageTotal: number;
+  usages: Usage[]; usageStatus: string; usageError: string; usageVisible: boolean; usageOffset: number; usageTotal: number; usageSummary:UsageSummary|null;usageMode:UsageMode;
 }
 const initial = (): State => ({
   items: [], selection: null, query: '', filter: 'all', status: '', error: '', retry: false, loading: false, total: 0,
-  component: null, detailTitle: '', detailError: '', usages: [], usageStatus: '', usageError: '', usageVisible: false, usageOffset: 0, usageTotal: 0
+  component: null, detailTitle: '', detailError: '', usages: [], usageStatus: '', usageError: '', usageVisible: false, usageOffset: 0, usageTotal: 0,usageSummary:null,usageMode:'direct'
 });
 export interface ComponentCreationInput {name:string;description:string;fromSelection:boolean;width:number;height:number}
 interface ViewProps {
@@ -31,7 +31,7 @@ interface ViewProps {
   loader: ComponentVisualLoader; visualContext: VisualContext|null; editor:LibraryEditorContext;
   insert(id:string):void; apply(target:TemplateTarget):void; findUsages(id:string):void; startDrag(id:string):boolean; endDrag():void;
   search(value: string): void; filter(value: Filter): void; select(id: string): void;
-  load(): void; more(): void; loadDetail(): void; showUsages(): void; moveUsage(delta: number): void;
+  load(): void; more(): void; loadDetail(): void; showUsages(): void; changeUsageMode(mode:UsageMode):void; navigateUsage(usage:Usage):void;goBack?():void;
   openSource(id: string): void; resourceName: ResourceName;
   create(input:ComponentCreationInput):Promise<boolean>;
 }
@@ -148,14 +148,14 @@ function View(p: ViewProps) {
     </div>
     {state.selection && <ComponentDetail component={state.component} title={state.detailTitle} error={state.detailError}
       usages={state.usages} usageStatus={state.usageStatus} usageError={state.usageError} usageVisible={state.usageVisible}
-      usageOffset={state.usageOffset} usageTotal={state.usageTotal} pageSize={p.pageSize} resourceName={p.resourceName}
-      loader={p.loader} visualContext={p.visualContext} editor={p.editor} templateKind={state.items.find(i=>i.id===state.selection)?.templateKind??null} visualKey={state.items.find(i=>i.id===state.selection)?.visualKey??''} insert={()=>{if(state.selection)p.insert(state.selection);}} apply={p.apply} openSource={id=>p.openSource(id)} retry={p.loadDetail} showUsages={p.showUsages} moveUsage={p.moveUsage}/>}
+      usageSummary={state.usageSummary} usageMode={state.usageMode} navigateUsage={p.navigateUsage} goBack={p.goBack} resourceName={p.resourceName}
+      loader={p.loader} visualContext={p.visualContext} editor={p.editor} templateKind={state.items.find(i=>i.id===state.selection)?.templateKind??null} visualKey={state.items.find(i=>i.id===state.selection)?.visualKey??''} insert={()=>{if(state.selection)p.insert(state.selection);}} apply={p.apply} openSource={id=>p.openSource(id)} retry={p.loadDetail} showUsages={p.showUsages} changeUsageMode={p.changeUsageMode}/>}
   </div>;
 }
 export function createComponentsModel(){return createViewModel(View);}
-export function createComponents({model,request,pageSize,getContext,openSource=()=>{},resourceName=()=>undefined,getEditor=()=>({canEdit:false,canInsert:false,selected:null,reason:'Выберите экран'}),insertInstance=()=>false,applyTemplate=()=>false,createComponent=async()=>false}:{
+export function createComponents({model,request,pageSize,getContext,openSource=()=>{},navigateUsage=()=>{},returnFromUsage,canReturnFromUsage=()=>false,resourceName=()=>undefined,getEditor=()=>({canEdit:false,canInsert:false,selected:null,reason:'Выберите экран'}),insertInstance=()=>false,applyTemplate=()=>false,createComponent=async()=>false}:{
   model: ReturnType<typeof createComponentsModel>; request: ApiClient; pageSize: number; getContext(): Context;
-  openSource?(id: string): void; resourceName?: ResourceName;
+  openSource?(id: string): void; navigateUsage?(usage:Usage):void;returnFromUsage?():void;canReturnFromUsage?():boolean; resourceName?: ResourceName;
   createComponent?(input:ComponentCreationInput):Promise<boolean>;
   getEditor?():LibraryEditorContext; insertInstance?(id:string):boolean; applyTemplate?(target:TemplateTarget):boolean;
 }) {
@@ -175,7 +175,7 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
     const currentEditor=isFresh()?editor:{...editor,canEdit:false,canInsert:false,reason:'Каталог обновляется.'};
     model.publish({state,pageSize,resetKey,creationIntent,loader,visualContext,editor:currentEditor,create:createComponent,insert,apply:target=>{if(!isFresh()||!applyTemplate(target))render({detailError:'Не удалось применить шаблон. Проверьте выбранный контрол и завершите другие изменения.'});},findUsages,startDrag,endDrag:()=>{dragged=null;},search,filter,select,load:()=>void (snapshot&&!isFresh()?synchronize():load()),more:()=>void more(),
       loadDetail:()=>void readDetail(),showUsages:()=>{render({usageVisible:true});void readUsages();},
-      moveUsage:delta=>{render({usageOffset:Math.max(0,state.usageOffset+delta*pageSize)});void readUsages();},
+      changeUsageMode:mode=>{if(state.usageMode!==mode){render({usageMode:mode,usages:[]});void readUsages();}},navigateUsage:usage=>{if(isFresh())navigateUsage(usage);},goBack:canReturnFromUsage()?returnFromUsage:undefined,
       openSource: id=>{if(state.items.some(i=>i.id===id)){void openDefinition(id);}else openSource(id);},resourceName});
   }
   function context(controller: AbortController) {
@@ -213,7 +213,7 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
   function select(id:string,show=false){
     if(state.selection===id)return;
     details?.abort();usages?.abort();
-    render({selection:id,component:null,detailTitle:'Загрузка…',detailError:'',usageVisible:show,usageOffset:0,usageTotal:0,usages:[],usageError:''});
+    render({selection:id,component:null,detailTitle:'Загрузка…',detailError:'',usageVisible:show,usageOffset:0,usageTotal:0,usageSummary:null,usageMode:'direct',usages:[],usageError:''});
     void readDetail();
   }
   async function load():Promise<void>{
@@ -273,13 +273,20 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
     const id=state.selection,ctx=context(controller);
     if(!id||!ctx)return;
     const active=()=>ctx.valid()&&state.selection===id;
-    render({usages:[],usageStatus:'Загрузка использований…',usageError:''});
+    const mode=state.usageMode;
+    render({usages:[],usageStatus:'Загрузка использований…',usageError:'',usageSummary:null});
     try {
-      const params=new URLSearchParams({revision:String(ctx.revision),offset:String(state.usageOffset),limit:String(pageSize)});
-      const result=page(await request(ctx.base+'/'+encodeURIComponent(id)+'/usages?'+params,{},controller.signal,active),usage);
-      if(!active())return;
-      if(state.usageOffset&&state.usageOffset>=result.total){render({usageOffset:Math.max(0,Math.floor((result.total-1)/pageSize)*pageSize)});return readUsages();}
-      render({usages:result.items,usageTotal:result.total,usageStatus:'Обычных экземпляров: '+result.total});
+      let items:Usage[]=[],total=0;
+      do{
+        const params=new URLSearchParams({revision:String(ctx.revision),mode,offset:String(items.length),limit:'100'});
+        const data=await request(ctx.base+'/'+encodeURIComponent(id)+'/references?'+params,{},controller.signal,active);
+        if(!active()||state.usageMode!==mode)return;
+        const result=page(data,usage);
+        total=result.total;
+        if(!result.items.length&&items.length<total)throw new Error('Не удалось загрузить использования.');
+        items=[...items,...result.items];
+        render({usages:items,usageTotal:total,usageSummary:readUsageSummary(data),usageStatus:items.length<total?'Загрузка использований…':'Использований: '+total});
+      }while(items.length<total);
     }catch(error){if(active()&&!aborted(error))render({usageStatus:'',usageError:errorMessage(error)});}
   }
   async function synchronize():Promise<void>{

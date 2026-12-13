@@ -9,16 +9,16 @@ import { resolveStyleSample, styleType, type DesignStyle } from '../styles/style
 import { record } from '../../api/decode';
 import { Button } from '../../ui/Button';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
-import { Pagination } from '../../ui/Pagination';
-import { displayValue, enumLabel, parameterTypes, variantKinds, type Detail, type ResourceName, type Usage } from './catalog';
+import { ComponentUsageList } from './component-usage-list';
+import { displayValue, enumLabel, parameterTypes, variantKinds, type Detail, type ResourceName, type Usage, type UsageMode, type UsageSummary } from './catalog';
 
 export interface DetailProps {
   component: Detail | null; title: string; error: string;
   loader:ComponentVisualLoader; visualContext:VisualContext|null; editor:LibraryEditorContext; templateKind:string|null; visualKey:string; insert():void; apply(target:TemplateTarget):void;
   usages: Usage[]; usageStatus: string; usageError: string; usageVisible: boolean;
-  usageOffset: number; usageTotal: number; pageSize: number;
+  usageSummary:UsageSummary|null;usageMode:UsageMode;navigateUsage(usage:Usage):void;goBack?():void;
   resourceName: ResourceName; openSource(id: string): void; retry(): void;
-  showUsages(): void; moveUsage(delta: number): void;
+  showUsages(): void; changeUsageMode(mode:UsageMode):void;
 }
 export function ComponentDetail(p: DetailProps) {
   return <SelectedDetail key={p.component?.id??'loading'} {...p}/>;
@@ -102,16 +102,7 @@ function SelectedDetail(p: DetailProps) {
         </li>)}</ul>{!c.variants.length && <p>Вариантов нет.</p>}
       </details>
       <Button aria-expanded={p.usageVisible} onClick={p.showUsages}>Найти использования</Button>
-      {p.usageVisible && <section aria-label="Обычные экземпляры компонента">
-        <h4>Обычные экземпляры</h4>
-        <StatusMessage id="component-usages-status">{p.usageStatus}</StatusMessage>
-        <InlineError id="component-usages-error">{p.usageError}</InlineError>
-        {p.usageError && <Button onClick={p.showUsages}>Повторить загрузку использований</Button>}
-        <ul id="component-usages" aria-label="Использования компонента">{p.usages.map((u,i) => <li key={u.nodeId}>
-          <Button onClick={() => p.openSource(u.nodeId)}>Экземпляр {p.usageOffset+i+1}{u.variantId ? ' · ' + (c.variants.find(v=>v.id===u.variantId)?.name ?? 'Вариант') : ''}</Button>
-        </li>)}</ul>
-        <Pagination label="Навигация по использованиям" prefix="usages" previousLabel="Предыдущие использования" nextLabel="Следующие использования" offset={p.usageOffset} total={p.usageTotal} pageSize={p.pageSize} previous={()=>p.moveUsage(-1)} next={()=>p.moveUsage(1)}/>
-      </section>}
+      {p.usageVisible && <ComponentUsageList usages={p.usages} summary={p.usageSummary} mode={p.usageMode} status={p.usageStatus} error={p.usageError} changeMode={p.changeUsageMode} navigate={p.navigateUsage} retry={p.showUsages} goBack={p.goBack}/>}
     </>}
   </section>;
 }
