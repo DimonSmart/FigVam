@@ -72,6 +72,39 @@ public sealed class DocumentPreviewData
 
     internal INodeProfile Profile => profile;
 
+    // Server-side projection input only; DocumentPreview.Data is never serialized.
+    // The pinned, detached document includes the transient screen and dependencies.
+    public DocumentStructure RuntimeDocument => document;
+
+    public ScreenLayoutQueryResult ReadSessionLayout(PreviewSession session, long revision,
+        Guid screenId, Guid? surfaceId, int offset, int limit,
+        IReadOnlyList<ControlPartStateOverride>? partStates = null)
+    {
+        if (offset < 0 || limit is < 1 or > 100) return new("INVALID_QUERY");
+        var surface = ProjectSurfaces(session).Surfaces.FirstOrDefault(s =>
+            s.ScreenId == screenId && (s.InstanceId ?? Guid.Empty) == (surfaceId ?? Guid.Empty));
+        if (surface is null) return new("PREVIEW_SURFACE_NOT_FOUND");
+        var states = ControlPartStateOverride.ForSurface(partStates, surfaceId ?? Guid.Empty);
+        var scoped = session.ForSurface(surfaceId ?? Guid.Empty);
+        var variant = surfaceId.GetValueOrDefault() == Guid.Empty ? scoped.Selection.VariantId : null;
+        var query = new ScreenLayoutQuery(screenId, revision, offset, limit,
+            new(surface.Bounds.Width, surface.Bounds.Height), variant, scoped.Selection.DatasetId, scoped.Selection.Theme)
+        {
+            SplitRatios = scoped.SplitRatiosFor(screenId, variant), TabSelections = scoped.TabSelections(),
+            NumericValues = scoped.NumericValues(), ToggleValues = scoped.ToggleValues(), TextValues = scoped.TextInputValues(),
+            SemanticPartStates = surface.Interactive ? states : null, PreviewSession = scoped
+        };
+        if (surface.ContentSource == "ControlTemplatePart" && surface.InstanceId is Guid popupId)
+        {
+            var popup = ProjectControlPopup(session, popupId, partStates);
+            if (popup is null) return new("PREVIEW_SURFACE_NOT_FOUND");
+            return new("OK", DocumentStructureQueries.CalculatePopupRows(popup).Page(document.Id, revision, query));
+        }
+        var calculated = DocumentStructureQueries.CalculateScreenLayout(document,
+            document.Screens.FirstOrDefault(s => s.Id == screenId), query, profile);
+        return new(calculated.Code, calculated.Layout?.Page(document.Id, revision, query), calculated.StateDiagnostic);
+    }
+
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<FigVam.Domain.Preview.PreviewSession, OverlayLayoutProjection> surfaceLayouts = new();
 
     internal OverlayLayoutProjection ProjectSurfaces(FigVam.Domain.Preview.PreviewSession session) =>

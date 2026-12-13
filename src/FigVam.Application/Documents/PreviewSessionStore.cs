@@ -278,8 +278,17 @@ public sealed class PreviewSessionStore : IDisposable
     private async Task<PreviewSessionStoreResult> AccessAsync(Guid documentId, Guid id, PreviewSessionOwner owner,
         Func<Entry, ValueTask<PreviewSessionStoreResult>> operation, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(owner.Actor.Id) ||
-            !await authorization.CanReadAsync(owner.Actor, documentId, ct)) return new("FORBIDDEN");
+        if (string.IsNullOrWhiteSpace(owner.Actor.Id)) return new("FORBIDDEN");
+        if (!await authorization.CanReadAsync(owner.Actor, documentId, ct))
+        {
+            // Access revocation releases every retained session for this actor
+            // and document, even when the denial occurs before lookup.
+            lock (sync)
+                foreach (var pair in entries.Where(p => p.Value.Owner.Actor.Id == owner.Actor.Id &&
+                    p.Value.State.Preview.DocumentId == documentId).ToArray())
+                    entries.Remove(pair.Key);
+            return new("FORBIDDEN");
+        }
         Entry? entry;
         lock (sync)
         {

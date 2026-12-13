@@ -10,7 +10,7 @@ public sealed record DocumentPreview(Guid DocumentId, long Revision, PreviewSess
     [property: System.Text.Json.Serialization.JsonIgnore] DocumentPreviewData Data)
 {
     public IReadOnlyList<OverlaySurfaceLayout> OverlaySurfaces => Data.ProjectSurfaces(Session).Surfaces;
-    [System.Text.Json.Serialization.JsonIgnore]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? PlaygroundAnchorId { get; init; }
 }
 public sealed record DocumentPreviewResult(string Code, DocumentPreview? Preview = null,

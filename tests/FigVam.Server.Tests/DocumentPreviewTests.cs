@@ -838,6 +838,12 @@ public sealed class DocumentPreviewTests
         Assert.Equal(7, first.Preview.Revision);
         Assert.True(first.Preview.Session.IsInteractiveNode(anchor));
         Assert.False(first.Preview.Session.IsInteractiveNode(root));
+        var visual = first.Preview.Data.ReadSessionLayout(first.Preview.Session, first.Preview.Revision,
+            first.Preview.Session.Selection.ScreenId, null, 0, 100);
+        Assert.Equal("OK", visual.Code);
+        Assert.Contains(visual.Response!.RenderNodes!, n => n.Id == anchor);
+        Assert.Equal("PREVIEW_SURFACE_NOT_FOUND", first.Preview.Data.ReadSessionLayout(first.Preview.Session,
+            first.Preview.Revision, screen, null, 0, 100).Code);
         var click = new PreviewSessionCommand(Guid.NewGuid(), 0, PreviewSessionOperation.Interact, [new(anchor, "Change", "true", HasValue: true)]);
         var changed = await store.ExecuteAsync(source.Id, first.SessionId, owner, click);
         Assert.Equal("OK", changed.Code);

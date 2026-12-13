@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace FigVam.Server.Documents;
 
-public sealed record PreviewSessionStartRequest(long Revision, PreviewSelection Selection);
+public sealed record PreviewSessionStartRequest(long Revision, PreviewSelection? Selection, ComponentPlaygroundStart? Component = null);
 
 [ApiController, Authorize, Route("api/v1/documents/{documentId}/preview/sessions")]
 [Produces("application/json")]
@@ -18,7 +18,13 @@ public sealed class PreviewSessionsController(PreviewSessionStore sessions) : Co
     [HttpPost, RequestSizeLimit(16 * 1024), ProducesResponseType<PreviewSessionSnapshot>(200)]
     [EndpointSummary("Start a revision-pinned ephemeral preview session")]
     public async Task<IActionResult> Start(Guid documentId, PreviewSessionStartRequest request, CancellationToken ct)
-        => Respond(await sessions.StartAsync(documentId, request.Revision, request.Selection, Owner, ct));
+    {
+        if ((request.Selection is null) == (request.Component is null))
+            return BadRequest(ApiErrors.Create(400, "INVALID_PREVIEW_REQUEST"));
+        return Respond(request.Component is { } component
+            ? await sessions.StartComponentAsync(documentId, request.Revision, component, Owner, ct)
+            : await sessions.StartAsync(documentId, request.Revision, request.Selection!, Owner, ct));
+    }
 
     [HttpGet("{sessionId}"), ProducesResponseType<PreviewSessionSnapshot>(200)]
     [EndpointSummary("Read the confirmed state of a preview session")]
@@ -78,7 +84,9 @@ public sealed class PreviewSessionsController(PreviewSessionStore sessions) : Co
     public async Task<IActionResult> Close(Guid documentId, Guid sessionId, CancellationToken ct)
     {
         var result = await sessions.CloseAsync(documentId, sessionId, Owner, ct);
-        return result.Code == "OK" ? NoContent() : Respond(result);
+        // A missing session and a foreign session are deliberately indistinguishable.
+        // Repeated close requests from an authorized caller are harmless.
+        return result.Code is "OK" or "PREVIEW_SESSION_NOT_FOUND" ? NoContent() : Respond(result);
     }
 
     private IActionResult Respond(PreviewSessionStoreResult result)

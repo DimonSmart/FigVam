@@ -97,6 +97,15 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
             if (confirmed.Version != previewSessionVersion || confirmed.Preview.Revision != revision)
                 return StatusCode(409, ApiErrors.Create(409, "PREVIEW_VERSION_CONFLICT"));
             var session = confirmed.Preview.Session;
+            if (confirmed.Preview.PlaygroundAnchorId is not null)
+            {
+                // A synthetic screen has no entry in the persisted document.
+                // All geometry and visual states come from the confirmed session.
+                var layout = confirmed.Preview.Data.ReadSessionLayout(session, confirmed.Preview.Revision,
+                    screenId, previewSurfaceId, offset, limit, confirmed.PartStates);
+                if (layout.Response is { } projected) return Ok(projected);
+                return BadRequest(ApiErrors.Create(400, layout.Code));
+            }
             var surface = confirmed.Preview.OverlaySurfaces.FirstOrDefault(s => s.ScreenId == screenId && s.InstanceId == previewSurfaceId);
             // Legacy callers may omit the surface only if a non-base screen has one instance.
             if (surface is null && previewSurfaceId is null)
