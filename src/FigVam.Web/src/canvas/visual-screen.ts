@@ -350,8 +350,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   function paintAuthoringDecoration(){
     for(const wrapper of boundary.querySelectorAll<HTMLElement>('[data-visual-node]')){
       const id=wrapper.dataset.visualNode??'',slot=authoringSlots.get(id);
-      wrapper.toggleAttribute('data-component-binding-highlight',!!context?.authoringRoot&&authoringHighlights.has(id));
-      if(context?.authoringRoot&&slot)wrapper.dataset.componentSlot=slot;else delete wrapper.dataset.componentSlot;
+      wrapper.toggleAttribute('data-component-binding-highlight',!isPreview&&authoringHighlights.has(id));
+      if(!isPreview&&slot)wrapper.dataset.componentSlot=slot;else delete wrapper.dataset.componentSlot;
     }
   }
   function decorateAuthoring(ids:readonly string[],slots:readonly {id:string;name:string}[]){

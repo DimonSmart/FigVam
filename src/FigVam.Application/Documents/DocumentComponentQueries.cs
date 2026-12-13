@@ -33,7 +33,7 @@ public interface IDocumentComponentQueries
     Task<ComponentQueryResult<ComponentCatalogResponse>> CatalogAsync(Guid documentId, long? revision, string? search, string? kind, int offset, int limit, DocumentActor actor, CancellationToken ct = default);
     Task<ComponentQueryResult<ComponentListResponse>> ListAsync(Guid documentId, long? revision, string? search, int offset, int limit, DocumentActor actor, CancellationToken ct = default, Guid? rootNodeId = null);
     Task<ComponentQueryResult<ComponentResponse>> ReadAsync(Guid documentId, Guid componentId, long? revision, DocumentActor actor, CancellationToken ct = default, Guid? variantId = null);
-    Task<ComponentQueryResult<ComponentVisualResponse>> VisualAsync(Guid documentId, Guid componentId, long? revision, Guid? variantId, TokenTheme theme, DocumentActor actor, CancellationToken ct = default);
+    Task<ComponentQueryResult<ComponentVisualResponse>> VisualAsync(Guid documentId, Guid componentId, long? revision, Guid? variantId, TokenTheme theme, DocumentActor actor, CancellationToken ct = default, Guid? instanceId = null);
     Task<ComponentQueryResult<ComponentReferencesResponse>> ReferencesAsync(Guid documentId, Guid componentId, long? revision, string? mode, int offset, int limit, DocumentActor actor, CancellationToken ct = default);
     Task<ComponentQueryResult<ComponentLifecycleValidation>> ValidateLifecycleAsync(Guid documentId, Guid componentId, long revision, ComponentContractEdit edit, DocumentActor actor, CancellationToken ct = default);
     Task<ComponentQueryResult<ComponentInstanceInspection>> InstanceAsync(Guid documentId, Guid nodeId, long? revision, DocumentActor actor, CancellationToken ct = default);
@@ -92,17 +92,19 @@ public sealed class DocumentComponentQueries(IDocumentAuthorization authorizatio
         });
     }
     public async Task<ComponentQueryResult<ComponentVisualResponse>> VisualAsync(Guid documentId, Guid componentId, long? revision,
-        Guid? variantId, TokenTheme theme, DocumentActor actor, CancellationToken ct = default)
+        Guid? variantId, TokenTheme theme, DocumentActor actor, CancellationToken ct = default, Guid? instanceId = null)
     {
         if (!Enum.IsDefined(theme) || variantId == Guid.Empty) return new("INVALID_QUERY");
         var read = await StateAsync(documentId, componentId, revision, 0, 1, actor, ct);
         if (read.State is not { } state) return new(read.Code);
         if (!read.Model!.ComponentsById.TryGetValue(componentId, out var definition)) return new("COMPONENT_NOT_FOUND");
+        var instance = instanceId.HasValue ? ComponentUsageIndex.For(state.Document).FindInstance(instanceId.Value) : null;
+        if (instanceId.HasValue && (instance is null || instance.DefinitionId != componentId || variantId.HasValue)) return new("INVALID_QUERY");
         if (variantId.HasValue && !definition.Variants.Any(v => v.Id == variantId)) return new("INVALID_QUERY");
         if (profile is null) return new("PROFILE_UNAVAILABLE");
         ct.ThrowIfCancellationRequested();
         var index = catalogIndexes.GetValue(state.Document, d => new ComponentCatalogIndex(d, read.Model!));
-        return ComponentVisualProjection.Calculate(state.Document, definition, index.TemplateKind(definition), state.Revision, variantId, theme, profile, ct);
+        return ComponentVisualProjection.Calculate(state.Document, definition, index.TemplateKind(definition), state.Revision, variantId, theme, profile, ct, instance);
     }
     public async Task<ComponentQueryResult<ComponentReferencesResponse>> ReferencesAsync(Guid documentId, Guid componentId,
         long? revision, string? mode, int offset, int limit, DocumentActor actor, CancellationToken ct = default)

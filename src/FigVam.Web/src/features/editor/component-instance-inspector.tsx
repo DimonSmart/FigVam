@@ -1,9 +1,11 @@
-import { useEffect,useState } from 'react';
+import { useEffect,useMemo,useState } from 'react';
 import { ApiError } from '../../api/api-client';
 import { errorMessage,requiredRecord } from '../../api/decode';
 import { createDocumentCommand } from '../../api/document-commands';
 import type { components } from '../../api/schema.generated';
 import { Button } from '../../ui/Button';
+import { ComponentVisual } from '../components/component-visual';
+import { createComponentVisualLoader,type ComponentVisualData } from '../../canvas/component-visual';
 import { ComponentSourceEditor,ValueEditor,type ComponentSourceProps } from './component-source-editor';
 import type { NodeEdit } from './node-command';
 
@@ -43,6 +45,29 @@ export function ComponentInspector(p:ComponentInspectorProps){
 function InstanceView(p:ComponentInspectorProps&{inspection:Inspection}){
   const {component,instance,effectiveParameters}=p.inspection;
   const [error,setError]=useState(''),[addChild,setAddChild]=useState<Record<string,string>>({});
+  const [highlight,setHighlight]=useState<string|null>(null),[visual,setVisual]=useState<ComponentVisualData|null>(null);
+  const loader=useMemo(()=>createComponentVisualLoader(p.request),[p.request]);
+  useEffect(()=>()=>loader.reset(),[loader]);
+  const slotIds=highlight?instance.slotContent[highlight]??[]:[];
+  const slotName=component.slots.find(s=>s.id===highlight)?.name;
+  const slotKey=slotIds.join(':');
+  useEffect(()=>{
+    if(!highlight||!slotName)return;
+    const ids=slotKey?slotKey.split(':'):[];
+    p.decorate?.(ids,ids.map(id=>({id,name:slotName})));
+    return()=>p.decorate?.([],[]);
+  },[p.decorate,highlight,slotKey,slotName]);
+  const [detach,setDetach]=useState<{key:string;compatible:boolean;message:string}|null>(null);
+  const detachKey=JSON.stringify([p.documentId,p.revision,instance.nodeId,component.id]);
+  useEffect(()=>{
+    const controller=new AbortController(),active=()=>!controller.signal.aborted;
+    const body=JSON.stringify({action:'detach-usages',definitionId:component.id,usageKeys:['instance:'+instance.nodeId]});
+    void p.request('/api/v1/documents/'+encodeURIComponent(p.documentId)+'/components/'+encodeURIComponent(component.id)+'/validate-lifecycle?revision='+p.revision,{method:'POST',body},controller.signal,active).then(v=>{
+      if(!active())return;const response=requiredRecord(v),diagnostic=response.diagnostic?requiredRecord(response.diagnostic):null;
+      setDetach({key:detachKey,compatible:response.compatible===true,message:typeof diagnostic?.message==='string'?diagnostic.message:''});
+    }).catch(e=>{if(active())setDetach({key:detachKey,compatible:false,message:errorMessage(e)});});
+    return()=>controller.abort();
+  },[p.request,p.documentId,p.revision,instance.nodeId,component.id,detachKey]);
   const edit=(change:Edit,extra:NodeEdit[]=[])=>
     p.apply?.([...extra,{action:'edit-component-contract',nodeId:component.id,componentEdit:{...change,definitionId:component.id,nodeId:instance.nodeId}}])===true;
   function save(change:Edit,extra:NodeEdit[]=[]){setError(edit(change,extra)?'':'Не удалось начать изменение. Завершите текущую операцию.');}
@@ -51,6 +76,7 @@ function InstanceView(p:ComponentInspectorProps&{inspection:Inspection}){
   function slotChange(slotId:string,ids:string[]){save({action:'set-instance-slot',targetId:slotId,nodeIds:ids});}
   return <section className="component-instance-inspector" aria-label="Экземпляр компонента">
     <h3>{component.name}</h3><small>Экземпляр компонента</small>
+    <ComponentVisual loader={loader} context={{documentId:p.documentId,revision:p.revision,theme:p.theme??'Light'}} id={component.id} instanceId={instance.nodeId} large highlightedIds={highlight?visual?.slotVisualNodes[highlight]:undefined} onData={setVisual}/>
     <div><Button type="button" onClick={()=>p.openDefinition?.(component.rootNodeId)}>Перейти к исходному компоненту</Button>
       <Button type="button" onClick={()=>p.findUsages?.(component.id)}>Найти другие использования</Button></div>
     <fieldset disabled={p.blocked}>
@@ -72,6 +98,7 @@ function InstanceView(p:ComponentInspectorProps&{inspection:Inspection}){
         const ids=instance.slotContent[slot.id]??[],available=children.filter(n=>!ids.includes(n.id));
         const selected=available.find(n=>n.id===addChild[slot.id])?.id??available[0]?.id??'';
         return <fieldset key={slot.id}><legend>{slot.name}</legend>
+          <Button type="button" aria-pressed={highlight===slot.id} onClick={()=>setHighlight(v=>v===slot.id?null:slot.id)}>Показать область {slot.name}</Button>
           {ids.length===0&&<small>Нет содержимого</small>}
           <ol>{ids.map((id,i)=><li key={id}><Button type="button" onClick={()=>p.selectLayer?.(id)}>{childName(id)}</Button>
             <Button type="button" disabled={i===0} aria-label={'Выше: '+childName(id)} onClick={()=>{const next=[...ids];const before=next[i-1];if(before){next[i-1]=id;next[i]=before;slotChange(slot.id,next);}}}>↑</Button>
@@ -83,11 +110,12 @@ function InstanceView(p:ComponentInspectorProps&{inspection:Inspection}){
           <Button type="button" disabled={p.node.canContainChildren!==true} onClick={()=>{const id=crypto.randomUUID();save({action:'set-instance-slot',targetId:slot.id,nodeIds:[...ids,id]},[{action:'add',nodeId:id,parentId:instance.nodeId,kind:'Frame',name:slot.name+' content'}]);}}>Добавить Frame в слот</Button>
         </fieldset>;
       })}
-      <Button type="button" onClick={()=>{
+      <Button type="button" disabled={detach?.key!==detachKey||!detach.compatible} onClick={()=>{
         if(!confirm('Отсоединить экземпляр? Изменения исходного компонента больше не будут применяться.'))return;
         if(!p.submit(createDocumentCommand(p.documentId,'detach-component-instance',{nodeId:instance.nodeId,expectedRevision:p.revision})))
           setError('Не удалось начать отсоединение.');
       }}>Отсоединить экземпляр</Button>
+      {detach?.key!==detachKey?<small role="status">Проверка возможности отсоединения…</small>:!detach.compatible&&<small role="status">{detach.message||'Отсоединение в этом контексте недоступно.'}</small>}
     </fieldset>
     {error&&<p role="alert">{error}</p>}
   </section>;

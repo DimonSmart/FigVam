@@ -152,7 +152,7 @@ function View(p: ViewProps) {
         <p className="component-empty">{state.query || state.filter!=='all' ? 'Нет подходящих компонентов.' : 'Создайте первый компонент из слоя в инспекторе.'}</p>}
       <div ref={sentinel} aria-hidden="true"/>
     </div>
-    {lifecycle&&state.component?.id===lifecycle.id&&p.visualContext&&<ComponentLifecyclePanel key={lifecycle.id+':'+lifecycle.mode+':'+p.visualContext.revision} source={state.component} mode={lifecycle.mode} context={p.visualContext} request={p.request} editable={p.editor.canEdit} edit={p.editContract} close={()=>setLifecycle(null)}/>}
+    {lifecycle&&state.component?.id===lifecycle.id&&p.visualContext&&<ComponentLifecyclePanel key={lifecycle.id+':'+lifecycle.mode+':'+p.visualContext.revision} source={state.component} mode={lifecycle.mode} context={p.visualContext} request={p.request} editable={p.editor.canEdit} edit={p.editContract} findUsages={()=>{setLifecycle(null);p.findUsages(lifecycle.id);}} close={()=>setLifecycle(null)}/>}
     {state.selection && <ComponentDetail component={state.component} title={state.detailTitle} error={state.detailError}
       usages={state.usages} usageStatus={state.usageStatus} usageError={state.usageError} usageVisible={state.usageVisible}
       usageSummary={state.usageSummary} usageMode={state.usageMode} navigateUsage={p.navigateUsage} goBack={p.goBack} resourceName={p.resourceName}

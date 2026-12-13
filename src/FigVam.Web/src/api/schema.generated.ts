@@ -10374,6 +10374,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    instanceId?: string;
                     revision?: number | string;
                     theme?: components["schemas"]["TokenTheme"];
                     variantId?: string;

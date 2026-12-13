@@ -9,7 +9,7 @@ export type ContractEdit=S['ComponentContractEdit'];
 export type LifecycleMode='rename'|'group'|'description'|'replace'|'delete';
 type Mapping=Record<string,string>;
 type Member={id:string;name:string};
-type Props={source:Detail;mode:LifecycleMode;context:{documentId:string;revision:number};request:ApiClient;editable:boolean;edit(edit:ContractEdit,revision:number):boolean;close():void};
+type Props={findUsages():void;source:Detail;mode:LifecycleMode;context:{documentId:string;revision:number};request:ApiClient;editable:boolean;edit(edit:ContractEdit,revision:number):boolean;close():void};
 function compatible(a:S['ComponentParameter'],b:S['ComponentParameter']){
   return a.type===b.type&&a.tokenType===b.tokenType&&a.tokenCategory===b.tokenCategory&&a.styleType===b.styleType&&
     (a.enumValues??[]).every(v=>b.enumValues?.includes(v));
@@ -56,35 +56,45 @@ export function ComponentLifecyclePanel(p:Props){
     return()=>controller.abort();
   },[p.request,p.source,base,revision,targetId]);
   const replace=action==='replace-usages'||action==='replace-and-delete';
-  const count=selected?.length??references.length;
+  const resetting=action==='reset-template-usages';
+  const templates=references.filter(u=>!u.usageKey.startsWith('instance:'));
+  const count=resetting?templates.length:selected?.length??references.length;
   const hasTemplates=references.some(u=>!u.usageKey.startsWith('instance:'));
   function command():ContractEdit{
     let edit:ContractEdit;
     if(!lifecycle){const fullName=p.mode==='group'?(name.trim()?name.trim().replace(/\/+$/,'')+'/'+leafName(p.source.name):leafName(p.source.name)):name.trim();
       edit={action:'metadata',definitionId:p.source.id,name:fullName,description};}
-    else {edit={action,definitionId:p.source.id,...(action==='replace-usages'&&selected!==null?{usageKeys:selected}:{}),...(replace&&target?{replacement:{definitionId:target.id,parameterIds:parameters,slotIds:slots,variantIds:variants}}:{})};}
+    else {edit={action,definitionId:p.source.id,...(resetting?{usageKeys:templates.map(u=>u.usageKey)}:action==='replace-usages'&&selected!==null?{usageKeys:selected}:{}),...(replace&&target?{replacement:{definitionId:target.id,parameterIds:parameters,slotIds:slots,variantIds:variants}}:{})};}
     return edit;
   }
   const validationKey=JSON.stringify(command());
+  const [checkController,setCheckController]=useState<AbortController|null>(null);
+  useEffect(()=>()=>checkController?.abort(),[checkController]);
   async function check(){
+    checkController?.abort();const controller=new AbortController();setCheckController(controller);
     setChecking(true);setError('');setValidation(null);
-    try{const response=requiredRecord(await p.request(base+'/'+encodeURIComponent(p.source.id)+'/validate-lifecycle?revision='+revision,{method:'POST',body:validationKey}));
+    try{const response=requiredRecord(await p.request(base+'/'+encodeURIComponent(p.source.id)+'/validate-lifecycle?revision='+revision,{method:'POST',body:validationKey},controller.signal,()=>!controller.signal.aborted));
+      if(controller.signal.aborted)return;
       const diagnostic=response.diagnostic?requiredRecord(response.diagnostic):null;
       setValidation({key:validationKey,compatible:response.compatible===true,message:typeof diagnostic?.message==='string'?diagnostic.message:''});
-    }catch(e){setError(errorMessage(e));}finally{setChecking(false);}
+    }catch(e){if(!controller.signal.aborted)setError(errorMessage(e));}finally{if(!controller.signal.aborted)setChecking(false);}
   }
   function submit(){if(p.edit(command(),revision))p.close();else setError('Не удалось начать изменение. Проверьте текущую ревизию и права.');}
   const title={rename:'Переименовать компонент',group:'Переместить в группу',description:'Изменить описание',replace:'Заменить использования',delete:'Удалить компонент'}[p.mode];
-  const valid=!lifecycle?(p.mode==='group'||!!name.trim()):loaded&&(!replace||!!target&&count>0)&&(action!=='delete-definition'||references.length===0)&&(action!=='detach-and-delete'||!hasTemplates);
+  const valid=!lifecycle?(p.mode==='group'||!!name.trim()):loaded&&(!replace||!!target&&count>0)&&(action!=='delete-definition'||references.length===0)&&(action!=='detach-and-delete'||!hasTemplates)&&(!resetting||templates.length>0);
   return <section className="component-lifecycle" aria-label={title}><h3>{title}</h3><p>{p.source.name}</p>
     {!lifecycle&&<>{p.mode!=='description'&&<label>{p.mode==='group'?'Путь группы':'Название'}<input value={name} onChange={e=>setName(e.target.value)} maxLength={256}/></label>}{p.mode==='description'&&<label>Описание<textarea value={description} onChange={e=>setDescription(e.target.value)} maxLength={4096}/></label>}</>}
     {lifecycle&&<>{!loaded&&<p role="status">Загрузка использований…</p>}{loaded&&<>
       <p>Прямых ссылок: {references.length}. Исходное визуальное дерево сохраняется при удалении определения.</p>
+      <ul>{[...new Set(references.map(u=>u.kind))].map(kind=><li key={kind}>{usageLabels[kind]??kind}: {references.filter(u=>u.kind===kind).length}</li>)}</ul>
+      <Button type="button" onClick={p.findUsages}>Просмотреть использования</Button>
       {p.mode==='delete'&&<label>Действие<select value={action} onChange={e=>setAction(e.target.value)}>
         <option value="delete-definition" disabled={references.length>0}>Удалить определение</option>
         <option value="replace-and-delete" disabled={!references.length}>Заменить все и удалить</option>
         <option value="detach-and-delete" disabled={hasTemplates||!references.length}>Отсоединить все и удалить</option>
+        <option value="reset-template-usages" disabled={!hasTemplates}>Вернуть стандартное оформление шаблонов</option>
       </select></label>}
+      {resetting&&<p role="status">Будут сброшены {count} ссылок на специализированные шаблоны, включая их локальные параметры и состояния. Определение и обычные экземпляры останутся. После этого удаление можно выполнить отдельно.</p>}
       {hasTemplates&&p.mode==='delete'&&<p>Для отсоединения сначала переназначьте шаблоны контролов. Можно заменить все ссылки совместимым компонентом.</p>}
       {p.mode==='replace'&&<fieldset><legend>Область замены ({count})</legend><label><input type="checkbox" checked={selected===null} onChange={e=>setSelected(e.target.checked?null:[])}/>Все использования</label>
         {selected!==null&&references.map(u=><label key={u.usageKey}><input type="checkbox" checked={selected.includes(u.usageKey)} onChange={e=>setSelected(e.target.checked?[...selected,u.usageKey]:selected.filter(k=>k!==u.usageKey))}/>{[u.pageName,u.screenName,u.nodeName,usageLabels[u.kind],u.targetName].filter(Boolean).join(' / ')}</label>)}
@@ -96,7 +106,7 @@ export function ComponentLifecyclePanel(p:Props){
     {error&&<p role="alert">{error}</p>}
     {lifecycle&&<><Button type="button" disabled={!valid||checking} onClick={()=>void check()}>Проверить совместимость</Button>
       {validation?.key===validationKey&&<p role="status">{validation.compatible?'Операция совместима.':validation.message||'Операция несовместима.'}</p>}</>}
-    <Button type="button" disabled={!p.editable||!valid||lifecycle&&(checking||validation?.key!==validationKey||!validation.compatible)} onClick={()=>{if(!lifecycle||confirm('Подтвердить операцию над компонентом?'))submit();}}>Подтвердить</Button>
+    <Button type="button" disabled={!p.editable||!valid||lifecycle&&(checking||validation?.key!==validationKey||!validation.compatible)} onClick={()=>{if(!lifecycle||confirm(resetting?'Сбросить выбранные шаблоны и их индивидуальное оформление?':'Подтвердить операцию над компонентом?'))submit();}}>Подтвердить</Button>
     <Button type="button" onClick={p.close}>Отмена</Button>
   </section>;
 }
