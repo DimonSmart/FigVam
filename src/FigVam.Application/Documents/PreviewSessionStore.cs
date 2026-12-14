@@ -116,7 +116,7 @@ public sealed class PreviewSessionStore : IDisposable
             if (entries.Count >= MaxSessions &&
                 (playground || !EvictLocked(e => e.State.Preview.PlaygroundAnchorId is null))) return new("PREVIEW_SESSION_LIMIT");
             var snapshot = new PreviewSessionSnapshot(Guid.NewGuid(), 0, preview, [])
-            { PlaygroundEvents = playground ? [] : null };
+            { PlaygroundEvents = playground ? [] : null, PlaygroundInspecting = preview.PlaygroundDiagnostics is { Count: > 0 } };
             entries.Add(snapshot.SessionId, new(owner, snapshot, clock.GetUtcNow()));
             return new("OK", snapshot);
         }
@@ -197,6 +197,8 @@ public sealed class PreviewSessionStore : IDisposable
             else if (command.Operation == PreviewSessionOperation.InspectState)
             {
                 if (preview.PlaygroundAnchorId is null) return new("INVALID_PLAYGROUND_CONFIGURATION", original);
+                if (preview.PlaygroundDiagnostics is { Count: > 0 } && command.InspectStates is not { Count: 0 })
+                    return new("PLAYGROUND_VISUAL_ONLY", original);
                 var states = new List<ControlPartStateOverride>();
                 try
                 {
@@ -250,7 +252,7 @@ public sealed class PreviewSessionStore : IDisposable
                     return new("PREVIEW_SESSION_MEMORY_LIMIT", original);
                 preview = replacement;
                 partStates = [];
-                inspecting = false;
+                inspecting = preview.PlaygroundDiagnostics is { Count: > 0 };
             }
             else if (command.Operation == PreviewSessionOperation.Interact)
             {
@@ -297,7 +299,7 @@ public sealed class PreviewSessionStore : IDisposable
                 } };
                 preview = preview with { Session = preview.Data.NormalizeSurfaces(preview.Session) };
                 if (command.Operation != PreviewSessionOperation.Presentation)
-                { partStates = []; inspecting = false; }
+                { partStates = []; inspecting = preview.PlaygroundDiagnostics is { Count: > 0 }; }
                 else if (preview.PlaygroundConfiguration is { } configuration)
                     preview = preview with { PlaygroundConfiguration = configuration with
                     {

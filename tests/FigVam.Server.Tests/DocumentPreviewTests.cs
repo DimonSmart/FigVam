@@ -1268,8 +1268,16 @@ public sealed class DocumentPreviewTests
         var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
         var result = await factory.CreateComponentAsync(source.Id, 7,
             new(component, null, TokenTheme.Light, new(400, 200), TemplateRole: "Full"), new("viewer"));
-        Assert.Equal("INVALID_PLAYGROUND_TEMPLATE", result.Code);
-        Assert.Contains(result.DocumentDiagnostics!, e => e.Code == "INVALID_CONTROL_PART_COUNT" && e.Message.Contains("ValueEditor"));
+        Assert.Equal("OK", result.Code);
+        var preview = Assert.IsType<DocumentPreview>(result.Preview);
+        Assert.Contains(preview.PlaygroundDiagnostics!, e => e.Code == "INVALID_CONTROL_PART_COUNT" && e.Message.Contains("ValueEditor"));
+        Assert.Null(preview.PlaygroundContext);
+        Assert.Equal("Frame", preview.Data.RuntimeDocument.Nodes.Single(n => n.Id == preview.PlaygroundAnchorId).Kind);
+        Assert.Equal("PLAYGROUND_VISUAL_ONLY", Assert.Throws<PreviewInteractionException>(() =>
+            ControlInteractionEngine.Execute(preview, new(preview.PlaygroundAnchorId!.Value, "Click"))).Code);
+        var layout = preview.Data.ReadSessionLayout(preview.Session, 7, preview.Session.Selection.ScreenId, Guid.Empty, 0, 100);
+        Assert.Equal("OK", layout.Code);
+        Assert.Contains(layout.Response!.Boxes, b => b.ObjectId == preview.PlaygroundAnchorId);
     }
 
     [Fact]

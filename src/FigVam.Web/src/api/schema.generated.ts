@@ -16505,6 +16505,7 @@ export interface components {
             playgroundAnchorId?: null | string;
             playgroundContext?: null | components["schemas"]["PlaygroundControlContext"];
             playgroundDatasets?: null | components["schemas"]["PlaygroundDatasetChoice"][];
+            playgroundDiagnostics?: null | components["schemas"]["StructureError"][];
             playgroundScenarioEvents?: null | components["schemas"]["PreviewScenarioEvent"][];
             /** Format: int64 */
             revision: number | string;

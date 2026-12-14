@@ -20,6 +20,8 @@ public sealed record DocumentPreview(Guid DocumentId, long Revision, PreviewSess
     public IReadOnlyList<PlaygroundDatasetChoice>? PlaygroundDatasets { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     internal ComponentPlaygroundStart? PlaygroundConfiguration { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<StructureError>? PlaygroundDiagnostics { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     internal ComponentPlaygroundStart? PlaygroundInitialConfiguration { get; init; }
 }
@@ -257,6 +259,14 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         var page = new PageStructure(Guid.NewGuid(), [screenId]);
         var screen = new ScreenStructure(screenId, [anchorId], new(viewport.Width, viewport.Height));
         DocumentStructure validationDocument;
+        IReadOnlyList<StructureError>? visualOnlyDiagnostics = null;
+        DocumentStructure ProjectDesign()
+        {
+            var instance = new ComponentInstance(anchorId, definition.Id, configuration.VariantId, overrides,
+                new Dictionary<Guid, IReadOnlyList<Guid>>());
+            return ComponentVisualProjection.ProjectInstance(source, anchor, instance, screenId, screen.Dimensions) with
+            { Pages = [.. source.Pages, page], Screens = [.. source.Screens, screen] };
+        }
         var templateKind = definition.ControlTemplate?.ControlKind ??
             (source.Nodes.Any(n => TabControlDocument.TemplateDependencies(n.TabControl).Contains(definition.Id)) ? "TabControl" : null);
         if (existingControl is not null)
@@ -277,20 +287,23 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         {
             var template = ComponentPlaygroundTemplate.Create(source, definition, root, anchor, page, screen,
                 templateKind, configuration, overrides, effectiveProfile);
-            if (template.Document is null) return new(template.Code, DocumentDiagnostics: template.Diagnostics);
-            validationDocument = template.Document;
+            if (template.Document is null)
+            {
+                // Incomplete unassigned full templates are authored designs,
+                // never substitute a native control or claim functional success.
+                if (template.Code != "INVALID_PLAYGROUND_TEMPLATE" ||
+                    configuration.TemplateRole is not (null or "Full") ||
+                    template.Diagnostics is not { Count: > 0 } diagnostics)
+                    return new(template.Code, DocumentDiagnostics: template.Diagnostics);
+                visualOnlyDiagnostics = diagnostics;
+                validationDocument = ProjectDesign();
+            }
+            else validationDocument = template.Document;
         }
         else
         {
             if (configuration.TemplateRole is not null) return new("INVALID_PLAYGROUND_CONFIGURATION");
-            var instance = new ComponentInstance(anchorId, definition.Id, configuration.VariantId, overrides,
-                new Dictionary<Guid, IReadOnlyList<Guid>>());
-            var projected = ComponentVisualProjection.ProjectInstance(source, anchor, instance, screenId, screen.Dimensions);
-            validationDocument = projected with
-            {
-                Pages = [.. source.Pages, page],
-                Screens = [.. source.Screens, screen]
-            };
+            validationDocument = ProjectDesign();
         }
         if (configuration.Slots is { Count: > 0 })
         {
@@ -300,7 +313,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             if (changedSlots is null) return new("INVALID_PLAYGROUND_SLOT");
             validationDocument = changedSlots;
         }
-        var specialized = existingControl is not null || templateKind is not null && existingInstance is null;
+        var specialized = visualOnlyDiagnostics is null && (existingControl is not null || templateKind is not null && existingInstance is null);
         PlaygroundControlContext? contextInfo = null;
         if (specialized)
         {
@@ -348,6 +361,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             PlaygroundConfiguration = configuration,
             PlaygroundInitialConfiguration = previous?.PlaygroundInitialConfiguration ?? configuration,
             PlaygroundContext = contextInfo,
+            PlaygroundDiagnostics = visualOnlyDiagnostics,
             PlaygroundDatasets = source.Datasets.Take(100).Select(d => new PlaygroundDatasetChoice(d.Id, d.Name)).ToArray()
         } } : result;
     }

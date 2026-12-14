@@ -58,7 +58,12 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
       <label>Ширина<input aria-label="Ширина Playground" type="number" min={1} max={10000} value={width} onChange={e=>{setWidth(e.target.value);dimensions(e.target.value,height);}}/></label>
       <label>Высота<input aria-label="Высота Playground" type="number" min={1} max={10000} value={height} onChange={e=>{setHeight(e.target.value);dimensions(width,e.target.value);}}/></label>
     </fieldset>
-    <fieldset disabled={state.busy}><legend>Режим</legend>
+    {!!state.diagnostics?.length&&<section aria-label="Диагностика шаблона" role="status">
+      <strong>Незавершённый шаблон · только визуализация</strong>
+      <p>Показано авторское определение, а не стандартный контрол. Для исправления ролей вернитесь к исходному компоненту.</p>
+      {state.diagnostics.map((diagnostic,i)=><p key={i}>{diagnostic.code}: {diagnostic.message}</p>)}
+    </section>}
+    <fieldset disabled={state.busy||!!state.diagnostics?.length}><legend>Режим</legend>
       <label>Проверка<select aria-label="Режим Playground" value={state.inspecting?'Inspect State':'Interactive'} onChange={e=>inspectState(e.target.value==='Inspect State'?[]:null)}>
         <option>Interactive</option><option>Inspect State</option>
       </select></label>

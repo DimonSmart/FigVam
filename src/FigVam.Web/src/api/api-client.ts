@@ -42,6 +42,7 @@ const codes: Readonly<Partial<Record<string, string>>> = {
   INVALID_PLAYGROUND_SOURCE: 'Исходный компонент, экземпляр или назначение шаблона недоступны.',
   INVALID_PLAYGROUND_FIXTURE: 'Недопустимый JSON временного Dataset или Dataset не выбран.',
   INVALID_PLAYGROUND_VARIABLE: 'Значение не соответствует типу или ограничениям переменной.',
+  PLAYGROUND_VISUAL_ONLY: 'Незавершённый шаблон доступен только для визуальной проверки.',
   INVALID_PLAYGROUND_CONTEXT: 'Некорректные контекстные значения контрола.',
   INVALID_PLAYGROUND_SLOT: 'Недопустимое содержимое слота.',
   PLAYGROUND_CONTEXT_PARAMETER_READ_ONLY: 'Параметр управляется функциональным контекстом контрола.',

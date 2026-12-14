@@ -40,6 +40,7 @@ export interface PlaygroundChromeState {
   runtimeTargets?:readonly PlaygroundRuntimeTarget[];runtimeSelected?:string;
   runtimeInspection?:Readonly<Record<string,unknown>>;runtimeInspectionError?:string;runtimeInspectionLoading?:boolean;
   controlContext?:components['schemas']['PlaygroundControlContext'];
+  diagnostics?:readonly components['schemas']['StructureError'][];
   datasets?:readonly components['schemas']['PlaygroundDatasetChoice'][];
   zoom?:number|'Fit';background?:string;
   effective?:components['schemas']['ComponentResponse']['effectiveParameters'];

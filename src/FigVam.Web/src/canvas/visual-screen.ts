@@ -1055,6 +1055,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(playground)publishPlayground(playground,{journal:result.playgroundEvents??[],inspecting:result.playgroundInspecting===true,
       forcedStates:result.playgroundInspecting?result.partStates:[],
       controlContext:result.preview.playgroundContext as Schema['PlaygroundControlContext']|undefined,
+      diagnostics:Array.isArray(result.preview.playgroundDiagnostics)?result.preview.playgroundDiagnostics as Schema['StructureError'][]:[],
       ...(playground.view.datasetTotal===undefined&&!playground.view.datasetLoading?{datasets:Array.isArray(result.preview.playgroundDatasets)?result.preview.playgroundDatasets as Schema['PlaygroundDatasetChoice'][]:[]}: {})});
     reconcileVisualStates(result);
     const sessionState=requiredRecord(result.preview.session);

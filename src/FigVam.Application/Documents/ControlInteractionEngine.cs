@@ -29,6 +29,8 @@ public static class ControlInteractionEngine
     private static ControlInteractionResult ExecuteCore(DocumentPreview preview, ControlInteraction interaction,
         IReadOnlyList<ControlPartStateOverride>? states, PreviewTrigger? legacy, bool routeOutsideClick = true)
     {
+        if (preview.PlaygroundDiagnostics is { Count: > 0 })
+            throw new PreviewInteractionException("PLAYGROUND_VISUAL_ONLY", "Incomplete template: only its authored design is available.");
         if (interaction.CollectionAddress is { } collectionAddress)
         {
             if (interaction.NodeId != Guid.Empty)
