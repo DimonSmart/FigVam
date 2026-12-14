@@ -370,8 +370,17 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         {
             if (configuration.TemplateRole != "IndividualHeader" && resolvedTabs.HeaderTemplate.DefinitionId == definition.Id)
                 (actualRole, resolvedAssignment) = ("Header", resolvedTabs.HeaderTemplate);
-            else if (resolvedTabs.Tabs.FirstOrDefault(t => t.HeaderTemplate?.DefinitionId == definition.Id)?.HeaderTemplate is { } individual)
-                (actualRole, resolvedAssignment) = ("IndividualHeader", individual);
+            else
+            {
+                var mappedTab = configuration.SourceTabId is Guid sourceTab
+                    ? ComponentPlaygroundInstance.TemporaryId(anchorId, sourceTab.ToString("D"))
+                    : (Guid?)null;
+                var individual = resolvedTabs.Tabs.FirstOrDefault(t =>
+                    (mappedTab is null || t.ContentNodeId == mappedTab) &&
+                    t.HeaderTemplate?.DefinitionId == definition.Id)?.HeaderTemplate;
+                if (individual is not null)
+                    (actualRole, resolvedAssignment) = ("IndividualHeader", individual);
+            }
         }
         // Apply only to the temporary projection. A custom fixture must not
         // access a remote connector or mutate the saved dataset.

@@ -56,6 +56,8 @@ public sealed class PreviewSessionStore : IDisposable
 {
     private const int MaxSessions = 16;
     private const int MaxSessionsPerActor = 4;
+    // Projection construction can allocate far more than the retained snapshot.
+    private const int MaxConcurrentStarts = 2;
     private const int MaxDocumentBytes = 8 * 1024 * 1024;
     private const int MaxValueBytes = 64 * 1024;
     private readonly IDocumentPreviewFactory factory;
@@ -66,6 +68,8 @@ public sealed class PreviewSessionStore : IDisposable
     private readonly ITimer timer;
     private readonly object sync = new();
     private readonly Dictionary<Guid, Entry> entries = [];
+    private readonly Dictionary<string, int> startingByActor = new(StringComparer.Ordinal);
+    private int starting;
 
     private sealed class Entry(PreviewSessionOwner owner, PreviewSessionSnapshot state, DateTimeOffset lastAccess)
     {
@@ -93,16 +97,57 @@ public sealed class PreviewSessionStore : IDisposable
         PreviewSessionOwner owner, CancellationToken ct = default)
     {
         if (selection is null) return new("INVALID_PREVIEW_REQUEST");
-        var created = await factory.CreateAsync(documentId, revision, selection, owner.Actor, ct);
-        return await RegisterAsync(documentId, created, owner, ct);
+        return await StartReservedAsync(documentId, owner, false,
+            () => factory.CreateAsync(documentId, revision, selection, owner.Actor, ct), ct);
     }
 
     public async Task<PreviewSessionStoreResult> StartComponentAsync(Guid documentId, long? revision,
         ComponentPlaygroundStart configuration, PreviewSessionOwner owner, CancellationToken ct = default)
     {
         if (configuration is null) return new("INVALID_PREVIEW_REQUEST");
-        var created = await factory.CreateComponentAsync(documentId, revision, configuration, owner.Actor, ct);
-        return await RegisterAsync(documentId, created, owner, ct);
+        return await StartReservedAsync(documentId, owner, true,
+            () => factory.CreateComponentAsync(documentId, revision, configuration, owner.Actor, ct), ct);
+    }
+
+    private async Task<PreviewSessionStoreResult> StartReservedAsync(Guid documentId, PreviewSessionOwner owner,
+        bool playground, Func<Task<DocumentPreviewResult>> create, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(owner.Actor.Id) || !await authorization.CanReadAsync(owner.Actor, documentId, ct))
+            return new("FORBIDDEN");
+        ct.ThrowIfCancellationRequested();
+        var actor = owner.Actor.Id;
+        lock (sync)
+        {
+            SweepLocked();
+            var actorStarts = startingByActor.GetValueOrDefault(actor);
+            var owned = entries.Values.Where(e => e.Owner.Actor.Id == actor).ToArray();
+            // Reserve capacity before projection. Screen starts can still replace idle screen
+            // sessions, but never evict a Playground; defer actual eviction until success.
+            static int Evictable(IEnumerable<Entry> candidates) =>
+                candidates.Count(e => e.State.Preview.PlaygroundAnchorId is null && e.Gate.CurrentCount > 0);
+            if (starting >= MaxConcurrentStarts ||
+                owned.Length + actorStarts >= MaxSessionsPerActor &&
+                    (playground || owned.Length + actorStarts - Evictable(owned) >= MaxSessionsPerActor) ||
+                entries.Count + starting >= MaxSessions &&
+                    (playground || entries.Count + starting - Evictable(entries.Values) >= MaxSessions))
+                return new("PREVIEW_SESSION_LIMIT");
+            starting++;
+            startingByActor[actor] = actorStarts + 1;
+        }
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            return await RegisterAsync(documentId, await create(), owner, ct);
+        }
+        finally
+        {
+            lock (sync)
+            {
+                starting--;
+                if (startingByActor[actor] == 1) startingByActor.Remove(actor);
+                else startingByActor[actor]--;
+            }
+        }
     }
 
     private async Task<PreviewSessionStoreResult> RegisterAsync(Guid documentId, DocumentPreviewResult created,
@@ -128,6 +173,15 @@ public sealed class PreviewSessionStore : IDisposable
             entries.Add(snapshot.SessionId, new(owner, snapshot, clock.GetUtcNow()));
             return new("OK", snapshot);
         }
+    }
+
+    // Called after the MCP grant's admitted operation has drained. Scope IDs
+    // are unique to grants; browser sessions and other grants are unaffected.
+    public void ReleaseScope(Guid scope)
+    {
+        lock (sync)
+            foreach (var pair in entries.Where(p => p.Value.Owner.Scope == scope).ToArray())
+                entries.Remove(pair.Key);
     }
 
     public Task<PreviewSessionStoreResult> GetAsync(Guid documentId, Guid sessionId, PreviewSessionOwner owner,

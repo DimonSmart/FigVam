@@ -1565,8 +1565,21 @@ public sealed class DocumentPreviewTests
         { Overrides = new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentText("wrong type") } }, owner);
         Assert.Equal("INVALID_PLAYGROUND_CONFIGURATION", invalid.Code);
         Assert.Equal("FORBIDDEN", (await store.StartComponentAsync(source.Id, 7, configuration, new(new("outsider")))).Code);
+        Assert.Equal("OK", (await store.StartComponentAsync(source.Id, 7, configuration, owner)).Code);
+        Assert.Equal("OK", (await store.StartComponentAsync(source.Id, 7, configuration, owner)).Code);
+        var readsAtCapacity = reader.Reads;
+        Assert.All(await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
+            store.StartComponentAsync(source.Id, 7, configuration, owner))),
+            result => Assert.Equal("PREVIEW_SESSION_LIMIT", result.Code));
+        Assert.Equal(readsAtCapacity, reader.Reads);
         Assert.Equal("OK", (await store.CloseAsync(source.Id, first.SessionId, owner)).Code);
         Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(source.Id, first.SessionId, owner)).Code);
+        var reopened = await store.StartComponentAsync(source.Id, 7, configuration, owner);
+        Assert.Equal("OK", reopened.Code);
+        store.ReleaseScope(owner.Scope!.Value);
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(source.Id, reopened.State!.SessionId, owner)).Code);
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(source.Id, second.SessionId, owner)).Code);
+        Assert.Equal("OK", (await store.StartComponentAsync(source.Id, 7, configuration, owner with { Scope = Guid.NewGuid() })).Code);
         Assert.Equal(serialized, JsonSerializer.Serialize(source));
     }
 
