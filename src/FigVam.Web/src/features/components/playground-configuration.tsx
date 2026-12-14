@@ -50,6 +50,10 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
       </select></label>}
     </fieldset>
     <fieldset><legend>Размер контейнера</legend>
+      <label>Стандартный размер<select aria-label="Стандартный размер Playground" value={['320×240','640×480','768×1024','1280×720','1440×900'].find(v=>v===width+'×'+height)??''}
+        onChange={e=>{const [w,h]=e.target.value.split('×');if(w&&h){setWidth(w);setHeight(h);dimensions(w,h);}}}>
+        <option value="">Произвольный</option>{['320×240','640×480','768×1024','1280×720','1440×900'].map(v=><option key={v}>{v}</option>)}
+      </select></label>
       <label>Ширина<input aria-label="Ширина Playground" type="number" min={1} max={10000} value={width} onChange={e=>{setWidth(e.target.value);dimensions(e.target.value,height);}}/></label>
       <label>Высота<input aria-label="Высота Playground" type="number" min={1} max={10000} value={height} onChange={e=>{setHeight(e.target.value);dimensions(width,e.target.value);}}/></label>
     </fieldset>

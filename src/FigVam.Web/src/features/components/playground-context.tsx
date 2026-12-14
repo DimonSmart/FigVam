@@ -42,11 +42,21 @@ export function PlaygroundContextPanel({state,configure}:{state:PlaygroundChrome
     const selected=items[previous]?.enabled?previous:items.findIndex(i=>i.enabled);
     configure({tabs:{...tabs,items,selectedIndex:selected<0?null:selected}});
   }
+  function resizeTabs(count:number){
+    if(!tabs||state.sourceTemplate||!Number.isInteger(count)||count<(c.templateRole==='IndividualHeader'?2:1)||count>32)return;
+    const items=Array.from({length:count},(_,i)=>tabs.items[i]??{title:'Tab '+(i+1),enabled:true});
+    const old=tabs.selectedIndex==null?-1:Number(tabs.selectedIndex);
+    const selected=items[old]?.enabled?old:items.findIndex(i=>i.enabled);
+    configure({tabs:{...tabs,items,selectedIndex:selected<0?null:selected}});
+  }
   return <fieldset><legend>Контекст · {context.kind}</legend>
     <small>Начальные значения реального контрола. Изменение переинициализирует текущую конфигурацию.</small>
     {context.fields.map(field=><ContextField key={field.name} field={field} value={c.controlContext?.[field.name]??field.value}
       save={value=>edit(field.name,value)} clear={Object.hasOwn(c.controlContext??{},field.name)?()=>edit(field.name,null):undefined}/>)}
     {tabs&&<fieldset><legend>Вкладки</legend>
+      <label>Количество вкладок<input aria-label="Количество вкладок Playground" type="number" min={c.templateRole==='IndividualHeader'?2:1} max={32}
+        disabled={!!state.sourceTemplate} value={tabs.items.length} onChange={e=>resizeTabs(Number(e.target.value))}/></label>
+      {state.sourceTemplate&&<small>Количество исходных вкладок сохранено; изменяйте названия, доступность и выбранную вкладку.</small>}
       <label>Положение<select aria-label="Положение вкладок Playground" value={tabs.placement} onChange={e=>configure({tabs:{...tabs,placement:Number(e.target.value)}})}>{['Top','Bottom','Left','Right'].map((name,i)=><option key={i} value={i}>{name}</option>)}</select></label>
       {tabs.items.map((tab,i)=><div key={i} className="node-property"><label>Название {i+1}<input value={tab.title} maxLength={256} onChange={e=>{if(e.target.value.trim())changeTab(i,{title:e.target.value});}}/></label><label>Доступна<input type="checkbox" checked={tab.enabled} onChange={e=>changeTab(i,{enabled:e.target.checked})}/></label></div>)}
       <label>Начальная вкладка<select value={tabs.selectedIndex??''} onChange={e=>configure({tabs:{...tabs,selectedIndex:e.target.value===''?null:Number(e.target.value)}})}>

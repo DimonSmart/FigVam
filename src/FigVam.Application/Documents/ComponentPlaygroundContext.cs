@@ -69,12 +69,36 @@ internal static class ComponentPlaygroundContext
 
         if (configuration.Tabs is { } settings)
         {
-            if (owner.TabControl is not { } authored || settings.Items.Count != authored.Tabs.Count ||
-                settings.SelectedIndex is int index && (index >= settings.Items.Count || !settings.Items[index].Enabled) ||
+            if (owner.TabControl is not { } authored ||
+                configuration.SourceControlId is not null && settings.Items.Count != authored.Tabs.Count ||
+                configuration.TemplateRole == "IndividualHeader" && configuration.SourceControlId is null && settings.Items.Count < 2 ||
+                settings.SelectedIndex is int index && (index < 0 || index >= settings.Items.Count || !settings.Items[index].Enabled) ||
                 settings.SelectedIndex is null && settings.Items.Any(t => t.Enabled))
                 return new("INVALID_PLAYGROUND_CONTEXT");
-            var items = authored.Tabs.Select((tab, i) => tab with { Title = settings.Items[i].Title, Enabled = settings.Items[i].Enabled }).ToArray();
-            owner = owner with { TabControl = authored with
+            // A definition-only demonstration owns all generated tab content.
+            // Retain original temporary IDs and assignments; additional tabs
+            // use deterministic IDs. Existing controls keep their authored count.
+            var removed = new HashSet<Guid>();
+            var byId = document.Nodes.ToDictionary(n => n.Id);
+            void RemoveDemoContent(Guid id)
+            {
+                if (!removed.Add(id)) return;
+                foreach (var child in byId[id].ChildIds) RemoveDemoContent(child);
+            }
+            foreach (var tab in authored.Tabs.Skip(settings.Items.Count))
+                RemoveDemoContent(tab.ContentNodeId);
+            var added = new List<NodeStructure>();
+            var items = settings.Items.Select((item, i) =>
+            {
+                if (i < authored.Tabs.Count)
+                    return authored.Tabs[i] with { Title = item.Title, Enabled = item.Enabled };
+                var id = ComponentPlaygroundInstance.TemporaryId(anchorId, $"demo-tab-{i}");
+                added.Add(new NodeStructure(id, "Frame", []) { Name = item.Title });
+                return new TabItem(id, item.Title) { Enabled = item.Enabled };
+            }).ToArray();
+            if (removed.Count > 0 || added.Count > 0)
+                document = document with { Nodes = document.Nodes.Where(n => !removed.Contains(n.Id)).Concat(added).ToArray() };
+            owner = owner with { ChildIds = items.Select(t => t.ContentNodeId).ToArray(), TabControl = authored with
             {
                 Tabs = items, Placement = settings.Placement,
                 DefaultTabId = settings.SelectedIndex is int selected ? items[selected].ContentNodeId : null

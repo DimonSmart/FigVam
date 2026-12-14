@@ -874,6 +874,38 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ComponentPlaygroundDemoTabCountPreservesRetainedIdentitiesAndSource()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var control = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, control, "TabControl");
+        var component = source.Nodes.Single(n => n.Id == control).TabControl!.HeaderTemplate.DefinitionId;
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var settings = new ComponentPlaygroundStart(component, null, TokenTheme.Light, new(640, 480), TemplateRole: "Header");
+        var opened = await factory.CreateComponentAsync(source.Id, 7, settings, new("viewer"));
+        Assert.Equal("OK", opened.Code);
+        var preview = opened.Preview!; var anchor = preview.PlaygroundAnchorId!.Value;
+        TabControlDefinition Tabs(DocumentPreview p) => p.Data.RuntimeDocument.Nodes.Single(n => n.Id == anchor).TabControl!;
+        var initial = Tabs(preview).Tabs.Select(t => t.ContentNodeId).ToArray();
+        var five = new PlaygroundTabSettings(Enumerable.Range(1, 5).Select(i => new PlaygroundTabItem($"Tab {i}", true)).ToArray(), TabHeaderPlacement.Bottom, 4);
+        var expanded = await factory.ReconfigureComponentAsync(preview, settings with { Tabs = five }, new("viewer"));
+        Assert.Equal("OK", expanded.Code);
+        var expandedTabs = Tabs(expanded.Preview!);
+        Assert.Equal(5, expandedTabs.Tabs.Count);
+        Assert.Equal(initial, expandedTabs.Tabs.Take(3).Select(t => t.ContentNodeId));
+        Assert.Equal(expandedTabs.Tabs[4].ContentNodeId, expandedTabs.DefaultTabId);
+        var shrunk = await factory.ReconfigureComponentAsync(expanded.Preview!, settings with
+        { Tabs = five with { Items = five.Items.Take(2).ToArray(), SelectedIndex = 0 } }, new("viewer"));
+        Assert.Equal("OK", shrunk.Code);
+        Assert.Equal(initial.Take(2), Tabs(shrunk.Preview!).Tabs.Select(t => t.ContentNodeId));
+        var repeated = await factory.ReconfigureComponentAsync(shrunk.Preview!, settings with { Tabs = five }, new("viewer"));
+        Assert.Equal("OK", repeated.Code);
+        Assert.Equal(expandedTabs.Tabs.Select(t => t.ContentNodeId), Tabs(repeated.Preview!).Tabs.Select(t => t.ContentNodeId));
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
     public async Task ComponentPlaygroundInspectStateUsesVisualFlagsWithoutExecutingRuntimeEvents()
     {
         var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();
