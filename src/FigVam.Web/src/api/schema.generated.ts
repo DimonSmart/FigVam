@@ -17377,9 +17377,7 @@ export interface components {
             variableId?: null | string;
         };
         PreviewBehaviorInspection: {
-            effectiveNode?: null | {
-                [key: string]: unknown;
-            };
+            effectiveNode?: null | Record<string, never>;
             items: components["schemas"]["PreviewBindingValue"][];
             lastActions: components["schemas"]["PreviewBehaviorActionTrace"][];
             /** Format: int32 */
