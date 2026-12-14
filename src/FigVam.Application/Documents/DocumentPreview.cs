@@ -356,22 +356,22 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
                     .SetItem("text", new NodeStringValue("Another option")).SetItem("y", new NodeNumberValue(Math.Clamp(height + 12, 0, 10000)))
             }).ToArray() };
         }
-        ControlTemplateAssignment? assignment = null;
+        ControlTemplateAssignment? resolvedAssignment = null;
         string? actualRole = null;
         if (specialized && owner.ControlTemplate is { } templates)
         {
             if (templates.Full.Assignment.DefinitionId == definition.Id && configuration.TemplateRole is null or "Full")
-                (actualRole, assignment) = ("Full", templates.Full.Assignment);
+                (actualRole, resolvedAssignment) = ("Full", templates.Full.Assignment);
             else foreach (var part in templates.PartTemplates)
                 if (part.Value.Assignment.DefinitionId == definition.Id && (configuration.TemplateRole is null || configuration.TemplateRole == part.Key))
-                { (actualRole, assignment) = (part.Key, part.Value.Assignment); break; }
+                { (actualRole, resolvedAssignment) = (part.Key, part.Value.Assignment); break; }
         }
-        else if (specialized && owner.TabControl is { } tabs)
+        else if (specialized && owner.TabControl is { } resolvedTabs)
         {
-            if (configuration.TemplateRole != "IndividualHeader" && tabs.HeaderTemplate.DefinitionId == definition.Id)
-                (actualRole, assignment) = ("Header", tabs.HeaderTemplate);
-            else if (tabs.Tabs.FirstOrDefault(t => t.HeaderTemplate?.DefinitionId == definition.Id)?.HeaderTemplate is { } individual)
-                (actualRole, assignment) = ("IndividualHeader", individual);
+            if (configuration.TemplateRole != "IndividualHeader" && resolvedTabs.HeaderTemplate.DefinitionId == definition.Id)
+                (actualRole, resolvedAssignment) = ("Header", resolvedTabs.HeaderTemplate);
+            else if (resolvedTabs.Tabs.FirstOrDefault(t => t.HeaderTemplate?.DefinitionId == definition.Id)?.HeaderTemplate is { } individual)
+                (actualRole, resolvedAssignment) = ("IndividualHeader", individual);
         }
         // Apply only to the temporary projection. A custom fixture must not
         // access a remote connector or mutate the saved dataset.
@@ -407,7 +407,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             PlaygroundConfiguration = configuration,
             PlaygroundInitialConfiguration = previous?.PlaygroundInitialConfiguration ?? configuration,
             PlaygroundContext = contextInfo,
-            PlaygroundContextBindings = assignment?.ContextBindings,
+            PlaygroundContextBindings = resolvedAssignment?.ContextBindings,
             PlaygroundTemplateRole = actualRole,
             PlaygroundTemplateContract = templateKind is null ? null : ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == templateKind),
             PlaygroundDiagnostics = visualOnlyDiagnostics,

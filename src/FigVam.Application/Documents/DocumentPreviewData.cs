@@ -86,7 +86,7 @@ public sealed class DocumentPreviewData
     {
         if (!session.IsKnownSurface(surfaceId)) return null;
         var item = PreviewRuntimeProjection.InspectEffectiveNodes(document, profile, session, surfaceId,
-            new HashSet<Guid> { occurrenceId }, partStates).SingleOrDefault();
+            new HashSet<Guid> { occurrenceId }, partStates, includeLayoutProperties: playgroundSources is not null).SingleOrDefault();
         if (item is null) return null;
         if (playgroundSources is not null && item.GetValueOrDefault("nodeId") is Guid source)
             foreach (var pair in playgroundSources)

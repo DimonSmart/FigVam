@@ -58,7 +58,7 @@ public sealed class PreviewRuntimeProjection
     // A control's visual template can have a different kind and properties from its owner.
     public static IReadOnlyList<Dictionary<string, object?>> InspectEffectiveNodes(DocumentStructure document,
         INodeProfile profile, PreviewSession session, Guid surfaceId, IReadOnlySet<Guid> requested,
-        IReadOnlyList<ControlPartStateOverride>? partStates = null)
+        IReadOnlyList<ControlPartStateOverride>? partStates = null, bool includeLayoutProperties = false)
     {
         if (requested.Count == 0) return [];
         var scoped = session.ForSurface(surfaceId);
@@ -97,6 +97,18 @@ public sealed class PreviewRuntimeProjection
                 NodeNumberValue value => value.Value, NodeEnumValue value => value.Value,
                 NodeAssetValue value => value.AssetId, _ => null
             };
+            if (includeLayoutProperties)
+            {
+                // Inspect resolved scalar layout values, never arbitrary strings from the tree.
+                foreach (var name in new[] { "x", "y", "width", "height", "widthMode", "heightMode",
+                    "minWidth", "maxWidth", "minHeight", "maxHeight", "layout", "gap", "padding",
+                    "paddingLeft", "paddingRight", "paddingTop", "paddingBottom", "opacity",
+                    "horizontalAlignment", "verticalAlignment", "rotation", "overflow" })
+                {
+                    if (Property(name) is NodeNumberValue or NodeEnumValue or NodeBooleanValue)
+                        Set("layout." + name, Scalar(name));
+                }
+            }
             Set("text", Scalar("text"));
             Set("enabled", Scalar("enabled"));
             Set("invalid", Scalar("invalid"));
