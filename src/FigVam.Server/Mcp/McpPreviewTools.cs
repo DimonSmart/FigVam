@@ -142,19 +142,14 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         // The store has already committed (and cached) the interaction result.
         // Everything below is an optional representation of that immutable snapshot.
         var session = snapshot.Preview.Session;
-        var failed = operationSteps.Any(step => step.Code is not null);
-        var simulationStatus = failed ? "Rejected" : "Completed";
-        var completedEventCount = operationSteps.Count(step => step.Code is null);
-        var executionDiagnostics = operationSteps.Where(step => step.Code is not null)
-            .Select(step => new { code = step.Code, step.NodeId, step.Event, step.Role, step.TabId, message = step.Message }).ToArray();
+        var receipt = PreviewSimulationReceipt.From(operationSteps, events.Count);
+        var simulationStatus = receipt.SimulationStatus;
+        var failed = simulationStatus == "Rejected";
+        var completedEventCount = receipt.CompletedEventCount;
+        var executionDiagnostics = receipt.Diagnostics;
         var inspectionDiagnostics = new List<object>();
         ScreenCaptureResult? image = null;
-        var compactSteps = operationSteps.Select(step => new
-        {
-            step.NodeId, step.Event, step.Role, step.TabId,
-            status = step.Code is null ? "Completed" : "Rejected", code = step.Code,
-            screenIdBefore = step.ScreenIdBefore, screenIdAfter = step.ScreenIdAfter
-        }).ToArray();
+        var compactSteps = receipt.Steps;
         var suggestedArguments = new { screenId, sessionId = snapshot.SessionId, sessionVersion = snapshot.Version, responseMode = "Inspection",
             events = Array.Empty<object>(), functionalPartLimit = Math.Max(1, functionalPartLimit / 2),
             collectionLimit = Math.Max(1, collectionLimit / 2), includeBehaviorTrace = false, includeImage = false };

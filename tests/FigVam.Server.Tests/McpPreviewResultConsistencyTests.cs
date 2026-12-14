@@ -264,5 +264,52 @@ public sealed class McpPreviewResultConsistencyTests
         Assert.Equal("Completed", partial.GetProperty("steps")[0].GetProperty("status").GetString());
         Assert.Equal("Rejected", partial.GetProperty("steps")[1].GetProperty("status").GetString());
         Diagnostic(partial, "PREVIEW_COLLECTION_NOT_FOUND");
+
+        // A processed rejection is a simulation receipt, not an HTTP error.
+        // Compare both channels using the same ordered interactions; the third
+        // event must not execute even when the first event committed.
+        var prefixEvents = new[] { Click(open), Click(disabled), Click(navigate) };
+        var mcpPrefix = await Apply(await Start(), prefixEvents, status: "Rejected", completed: 1, retry: true);
+        Assert.Equal(main, mcpPrefix.GetProperty("activeScreenId").GetGuid());
+        Assert.Equal(1, mcpPrefix.GetProperty("overlayCount").GetInt32());
+        var route = $"/api/v1/documents/{documentId}/preview/sessions";
+        async Task CompareRest(object[] events, JsonElement expected, long expectedVersion)
+        {
+            using var started = await user.PostAsJsonAsync(route, new { revision,
+                selection = new { screenId = main, datasetId = dataset, theme = 0, viewport = new { width = 800, height = 600 } } });
+            started.EnsureSuccessStatusCode();
+            var initial = await started.Content.ReadFromJsonAsync<JsonElement>();
+            var id = initial.GetProperty("sessionId").GetGuid();
+            var path = route + "/" + id;
+            var operationId = Guid.NewGuid();
+            var command = new { operationId, expectedVersion = 0, operation = 0, interactions = events };
+            async Task<JsonElement> Execute()
+            {
+                using var response = await user.PostAsJsonAsync(path + "/interact", command);
+                response.EnsureSuccessStatusCode();
+                return await response.Content.ReadFromJsonAsync<JsonElement>();
+            }
+            var applied = await Execute();
+            var receipt = applied.GetProperty("simulation");
+            Assert.Equal(expected.GetProperty("simulationStatus").GetString(), receipt.GetProperty("simulationStatus").GetString());
+            Assert.Equal(expected.GetProperty("completedEventCount").GetInt32(), receipt.GetProperty("completedEventCount").GetInt32());
+            Assert.Equal(events.Length, receipt.GetProperty("requestedEventCount").GetInt32());
+            Assert.Equal(expectedVersion, applied.GetProperty("version").GetInt64());
+            Assert.Equal(expected.GetProperty("activeScreenId").GetGuid(), applied.GetProperty("preview").GetProperty("session")
+                .GetProperty("selection").GetProperty("screenId").GetGuid());
+            Assert.Equal(expected.GetProperty("steps").EnumerateArray().Select(x => x.GetProperty("status").GetString()),
+                receipt.GetProperty("steps").EnumerateArray().Select(x => x.GetProperty("status").GetString()));
+            Assert.Equal(expected.GetProperty("diagnostics")[0].GetProperty("code").GetString(),
+                receipt.GetProperty("diagnostics")[0].GetProperty("code").GetString());
+            var retry = await Execute();
+            Assert.Equal(receipt.GetRawText(), retry.GetProperty("simulation").GetRawText());
+            Assert.Equal(expectedVersion, retry.GetProperty("version").GetInt64());
+            Assert.Equal(expectedVersion, (await user.GetFromJsonAsync<JsonElement>(path)).GetProperty("version").GetInt64());
+            using var conflict = await user.PostAsJsonAsync(path + "/interact", new { operationId, expectedVersion = 0, operation = 1 });
+            Assert.Equal(System.Net.HttpStatusCode.Conflict, conflict.StatusCode);
+            (await user.DeleteAsync(path)).EnsureSuccessStatusCode();
+        }
+        await CompareRest([Click(disabled)], rejected, 0);
+        await CompareRest(prefixEvents, mcpPrefix, 1);
     }
 }

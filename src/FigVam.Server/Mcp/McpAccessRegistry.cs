@@ -1,3 +1,4 @@
+using FigVam.Application.Documents;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.WebUtilities;
@@ -21,12 +22,13 @@ public sealed class McpDocumentGrant
     public DateTimeOffset CreatedAt { get; }
     internal Guid PreviewScope { get; } = Guid.NewGuid();
     internal SemaphoreSlim Gate { get; } = new(1, 1);
+    internal volatile bool Revoking;
     private readonly CancellationTokenSource captureRevocation = new();
     public CancellationToken CaptureRevoked => captureRevocation.Token;
     internal void CancelCapture() => captureRevocation.Cancel();
 }
 
-public sealed class McpAccessRegistry
+public sealed class McpAccessRegistry(PreviewSessionStore? sessions = null)
 {
     private readonly object sync = new();
     private readonly Dictionary<(Guid, string), McpDocumentGrant> grants = new();
@@ -44,7 +46,7 @@ public sealed class McpAccessRegistry
         lock (sync)
         {
             if (tunnelGrant is not null)
-                return tunnelGrant.DocumentId == documentId && tunnelGrant.UserId == userId ? tunnelGrant : null;
+                return !tunnelGrant.Revoking && tunnelGrant.DocumentId == documentId && tunnelGrant.UserId == userId ? tunnelGrant : null;
             return tunnelGrant = new McpDocumentGrant(documentId, userId);
         }
     }
@@ -74,23 +76,24 @@ public sealed class McpAccessRegistry
 
     public McpDocumentGrant? GetStatus(Guid documentId, string userId)
     {
-        lock (sync) return grants.GetValueOrDefault((documentId, userId));
+        lock (sync) return grants.GetValueOrDefault((documentId, userId)) is { Revoking: false } grant ? grant : null;
     }
 
     public McpDocumentGrant? Resolve(string token)
     {
         if (token.Length != 47 || !token.StartsWith("fvm_", StringComparison.Ordinal)) return null;
-        lock (sync) return tokens.GetValueOrDefault(Fingerprint(token));
+        lock (sync) return tokens.GetValueOrDefault(Fingerprint(token)) is { Revoking: false } grant ? grant : null;
     }
 
     // Hold the lease until the domain operation has completed, including its durable commit.
     // Revocation waits for an admitted operation and prevents queued operations from starting.
     public async Task<IDisposable?> EnterAsync(McpDocumentGrant grant, CancellationToken ct)
     {
+        if (grant.Revoking) return null;
         await grant.Gate.WaitAsync(ct);
         lock (sync)
         {
-            if (ReferenceEquals(tunnelGrant, grant) || ReferenceEquals(grants.GetValueOrDefault((grant.DocumentId, grant.UserId)), grant))
+            if (!grant.Revoking && (ReferenceEquals(tunnelGrant, grant) || ReferenceEquals(grants.GetValueOrDefault((grant.DocumentId, grant.UserId)), grant)))
                 return new Lease(grant.Gate);
         }
         grant.Gate.Release();
@@ -103,17 +106,32 @@ public sealed class McpAccessRegistry
 
     public async Task RevokeDirectAsync(Guid documentId, string userId, CancellationToken ct)
     {
-        var grant = GetStatus(documentId, userId);
+        McpDocumentGrant? grant;
+        lock (sync) grant = grants.GetValueOrDefault((documentId, userId));
         if (grant is not null) await RevokeAsync(grant, ct);
     }
 
     public async Task RevokeAsync(McpDocumentGrant grant, CancellationToken ct)
     {
-        // Cancel rendering before waiting for the existing operation lease. Writes keep their original semantics.
-        grant.CancelCapture();
-        using var lease = await EnterAsync(grant, ct);
-        if (lease is null) return;
-        Remove(grant);
+        // Once revocation starts, finish even if the HTTP caller disconnects.
+        // Mark before waiting so queued operations cannot acquire a new lease.
+        lock (sync)
+        {
+            ct.ThrowIfCancellationRequested();
+            grant.Revoking = true;
+        }
+        await DrainRevocationAsync(grant);
+    }
+
+    private async Task DrainRevocationAsync(McpDocumentGrant grant)
+    {
+        try { grant.CancelCapture(); }
+        finally
+        {
+            await grant.Gate.WaitAsync(CancellationToken.None);
+            try { Remove(grant); }
+            finally { grant.Gate.Release(); }
+        }
     }
 
     public Task RevokeDocumentAsync(Guid documentId, CancellationToken ct) => RevokeMatchingAsync(g => g.DocumentId == documentId, ct);
@@ -127,16 +145,20 @@ public sealed class McpAccessRegistry
         {
             var active = grants.Values.AsEnumerable();
             if (tunnelGrant is { } tunnel) active = active.Append(tunnel);
+            ct.ThrowIfCancellationRequested();
             snapshot = active.Where(matches).ToArray();
+            foreach (var grant in snapshot) grant.Revoking = true;
         }
-        foreach (var grant in snapshot) grant.CancelCapture();
-        foreach (var grant in snapshot) await RevokeAsync(grant, ct);
+        await Task.WhenAll(snapshot.Select(DrainRevocationAsync));
     }
 
     // Only call while holding this grant's operation lease.
     internal void Remove(McpDocumentGrant grant)
     {
+        grant.Revoking = true;
         grant.CancelCapture();
+        // No operation with this grant can register a new session after the lease drains.
+        sessions?.ReleaseScope(grant.PreviewScope);
         lock (sync)
         {
             if (ReferenceEquals(tunnelGrant, grant))

@@ -54,6 +54,64 @@ public sealed class McpAccessRegistryTests
         Assert.Same(replacement, registry.Resolve(replacement.Token));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CallerCancellationAfterRevocationStartsCannotRetainGrant(bool tunnel)
+    {
+        var registry = new McpAccessRegistry();
+        var doc = Guid.NewGuid();
+        var grant = tunnel ? registry.GrantTunnel(doc, "alice")! : registry.Grant(doc, "alice");
+        var other = registry.Grant(doc, "bob");
+        using var lease = await registry.EnterAsync(grant, CancellationToken.None);
+        Assert.NotNull(lease);
+        using var cancellation = new CancellationTokenSource();
+        var revoke = tunnel
+            ? registry.RevokeTunnelAsync(doc, "alice", cancellation.Token)
+            : registry.RevokeDirectAsync(doc, "alice", cancellation.Token);
+        Assert.False(revoke.IsCompleted);
+        cancellation.Cancel();
+        Assert.Null(await registry.EnterAsync(grant, CancellationToken.None));
+        Assert.Null(registry.Resolve(grant.Token));
+        lease!.Dispose();
+        await revoke;
+        Assert.Null(await registry.EnterAsync(grant, CancellationToken.None));
+        var replacement = tunnel ? registry.GrantTunnel(doc, "alice")! : registry.Grant(doc, "alice");
+        Assert.NotEqual(grant.Token, replacement.Token);
+        using var next = await registry.EnterAsync(replacement, CancellationToken.None);
+        Assert.NotNull(next);
+        Assert.Same(other, registry.Resolve(other.Token));
+    }
+
+    [Fact]
+    public async Task MembershipRevocationMarksBothGrantsBeforeWaitingAndSurvivesCallerCancellation()
+    {
+        var registry = new McpAccessRegistry();
+        var doc = Guid.NewGuid();
+        var direct = registry.Grant(doc, "alice");
+        var tunnel = registry.GrantTunnel(doc, "alice")!;
+        var other = registry.Grant(doc, "bob");
+        using var directLease = await registry.EnterAsync(direct, CancellationToken.None);
+        using var tunnelLease = await registry.EnterAsync(tunnel, CancellationToken.None);
+        Assert.NotNull(directLease);
+        Assert.NotNull(tunnelLease);
+        using var cancellation = new CancellationTokenSource();
+        var revoke = registry.RevokeAsync(doc, "alice", cancellation.Token);
+        Assert.False(revoke.IsCompleted);
+        cancellation.Cancel();
+        Assert.Null(await registry.EnterAsync(direct, CancellationToken.None));
+        Assert.Null(await registry.EnterAsync(tunnel, CancellationToken.None));
+        directLease!.Dispose();
+        Assert.False(revoke.IsCompleted);
+        tunnelLease!.Dispose();
+        await revoke;
+        Assert.Null(registry.Resolve(direct.Token));
+        Assert.Null(registry.GetTunnelGrant());
+        Assert.Same(other, registry.Resolve(other.Token));
+        Assert.NotEqual(direct.Token, registry.Grant(doc, "alice").Token);
+        Assert.NotEqual(tunnel.Token, registry.GrantTunnel(doc, "alice")!.Token);
+    }
+
     [Fact]
     public async Task TunnelGrantIsExclusiveAndRevocationWaitsForItsOwnLease()
     {

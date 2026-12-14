@@ -1136,6 +1136,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       if(operation!==0&&operation!==4&&operation!==8){clearPreviewDrafts();initializeScrollContainers(preview.host,true);}
       if(draftKey&&draftKey!==(interaction?interactionKey(interaction):undefined)&&draftEpochs.get(draftKey)===submittedEpoch){inputValues.delete(draftKey);draftEpochs.delete(draftKey);}
       applyPlayback(result,interaction?.event==='SetState'?undefined:interaction,submittedEpoch);
+      if(result.simulation?.simulationStatus==='Rejected'){
+        const diagnostic=result.simulation.diagnostics[0];
+        // The confirmed snapshot (including any completed prefix) has already
+        // been applied. Report the simulation outcome, not a render/HTTP failure.
+        chrome.patch({behaviorError:diagnostic?.message??diagnostic?.code??'Действие Preview отклонено.'});
+      }
     } catch(error) {
       if(lifetime!==previewLifetime||aborted(error))return;
       if(draftKey&&draftKey!==(interaction?interactionKey(interaction):undefined)&&draftEpochs.get(draftKey)===submittedEpoch){inputValues.delete(draftKey);draftEpochs.delete(draftKey);}
@@ -1360,7 +1366,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       void refreshPlaygroundParameters(p,settings,serial);
     }catch(error){
       if(playground!==p||p.serial!==serial||aborted(error))return;
-      publishPlayground(p,{busy:false,error:errorMessage(error)});
+      // A definitive configuration rejection leaves the previous confirmed
+      // experiment intact. Do not label its runtime with an unapplied draft.
+      const rejected=error instanceof ApiError&&(error.status===400||error.status===413);
+      publishPlayground(p,{busy:false,error:errorMessage(error),...(rejected&&p.confirmed?{configuration:p.confirmed}:{})});
       if(sessionController.confirmed){applyPlayback(sessionController.confirmed);renderActive();}
     }finally{
       p.running=false;

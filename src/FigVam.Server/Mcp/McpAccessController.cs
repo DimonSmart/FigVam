@@ -58,7 +58,7 @@ public sealed class McpAccessController(McpAccessRegistry registry) : Controller
     {
         var configured = TunnelConfigured();
         var grant = configured ? registry.GetTunnelGrant() : null;
-        var enabled = grant is not null && grant.DocumentId == documentId && grant.UserId == userId;
+        var enabled = grant is not null && !grant.Revoking && grant.DocumentId == documentId && grant.UserId == userId;
         return new { configured, enabled, occupied = grant is not null && !enabled };
     }
 
@@ -78,6 +78,7 @@ public sealed class McpAccessController(McpAccessRegistry registry) : Controller
         var grant = create ? registry.Grant(documentId, userId) : registry.GetStatus(documentId, userId);
         var tunnel = TunnelStatus(documentId, userId);
         if (grant is null) return Ok(new { enabled = false, tunnel });
+        if (grant.Revoking) return Conflict(new { code = "MCP_ACCESS_REVOKING" });
         return Ok(new { enabled = true, endpoint = endpoint.AbsoluteUri, token = grant.Token, createdAt = grant.CreatedAt, tunnel });
     }
 }

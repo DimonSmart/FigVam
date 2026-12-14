@@ -15,6 +15,7 @@ export interface ConfirmedPreviewSession {
   playgroundInspecting?:boolean;
   playgroundInspectControl?:Schema['ControlPartStateOverride'];
   playgroundInspectVariant?:string;
+  simulation?: Schema['PreviewSimulationReceipt'];
 }
 interface Scope {
   documentId: string;
@@ -23,6 +24,8 @@ interface Scope {
   tail: Promise<unknown>;
   state: ConfirmedPreviewSession | null;
   sessionId: string | null;
+  startId: string;
+  cleanupRequested: boolean;
   advanceFailure: { error: unknown } | null;
   startFailure: { error: unknown } | null;
   needsReconcile: boolean;
@@ -30,6 +33,9 @@ interface Scope {
   pending: number;
 }
 const cancelled = () => new DOMException('Cancelled', 'AbortError');
+// A/B experiments have different controllers but share one browser API client
+// and the same server-side actor quota.
+const pendingCleanup = new WeakMap<ApiClient, Promise<void>>();
 
 // Transitions and interactions share the queue for one server session.
 export class PreviewSessionController {
@@ -58,7 +64,8 @@ export class PreviewSessionController {
     return { sessionId, version, preview, partStates, ...(playgroundEvents?{playgroundEvents}:{}),
       ...(result.playgroundInspecting===true?{playgroundInspecting:true}:{}),
       ...(result.playgroundInspectControl?{playgroundInspectControl:result.playgroundInspectControl as Schema['ControlPartStateOverride']}: {}),
-      ...(typeof result.playgroundInspectVariant==='string'?{playgroundInspectVariant:result.playgroundInspectVariant}: {}) };
+      ...(typeof result.playgroundInspectVariant==='string'?{playgroundInspectVariant:result.playgroundInspectVariant}: {}),
+      ...(result.simulation?{simulation:result.simulation as Schema['PreviewSimulationReceipt']}: {}) };
   }
 
   open(documentId: string, revision: number, selection: Schema['PreviewSelection']): Promise<ConfirmedPreviewSession> {
@@ -87,9 +94,17 @@ export class PreviewSessionController {
   private openSource(documentId: string, revision: number, body: Schema['PreviewSessionStartRequest']): Promise<ConfirmedPreviewSession> {
     this.close();
     const scope: Scope = { documentId, revision, abort: new AbortController(), tail: Promise.resolve(), state: null,
-      sessionId: null, advanceFailure: null, startFailure: null, needsReconcile: false, visualQueue: new Map(), pending: 1 };
+      sessionId: null, startId: crypto.randomUUID(), cleanupRequested: false,
+      advanceFailure: null, startFailure: null, needsReconcile: false, visualQueue: new Map(), pending: 1 };
     this.scope = scope;
-    const started = this.request(this.path(scope), { method: 'POST', body: JSON.stringify(body) }, scope.abort.signal)
+    const send = () => {
+      if (this.scope !== scope || scope.abort.signal.aborted) throw cancelled();
+      return this.request(this.path(scope), { method: 'POST', body: JSON.stringify({ ...body, startId: scope.startId }) }, scope.abort.signal);
+    };
+    // Finish old-session cleanup before admitting a replacement. Otherwise
+    // repeated A/B switches can transiently exhaust the actor's quota.
+    const cleanup = pendingCleanup.get(this.request);
+    const started = (cleanup ? cleanup.then(send) : send())
       .then(result => {
         const state = this.decode(scope, result);
         scope.sessionId = state.sessionId;
@@ -98,6 +113,10 @@ export class PreviewSessionController {
       .catch(error => {
         if (this.scope !== scope || scope.abort.signal.aborted) throw cancelled();
         scope.startFailure = { error };
+        // Transport failure or malformed response does not prove that the server
+        // failed to register the session. Cancel by the preallocated start ID.
+        if (!(error instanceof ApiError) || error.status >= 500) this.release(scope);
+        else scope.cleanupRequested = true;
         throw error;
       })
       .finally(() => scope.pending--);
@@ -177,7 +196,19 @@ export class PreviewSessionController {
           response = await send();
         }
         const state = this.decode(scope, response, revision ?? scope.revision);
-        if (state.version !== expectedVersion + 1)
+        // A processed rejection can retain the version (no completed event)
+        // while still changing the journal and returning a definitive receipt.
+        const receipt = state.simulation;
+        const completed = Number(receipt?.completedEventCount);
+        const requested = command.interactions?.length ?? 0;
+        if (receipt && (command.operation !== 0 ||
+            Number(receipt.requestedEventCount) !== requested ||
+            !Number.isSafeInteger(completed) || completed < 0 || completed > requested ||
+            (receipt.simulationStatus === 'Completed' ? completed !== requested :
+              receipt.simulationStatus !== 'Rejected' || completed >= requested)))
+          throw new Error('Получен некорректный результат взаимодействия Preview.');
+        const nextVersion = expectedVersion + (receipt?.simulationStatus === 'Rejected' && completed === 0 ? 0 : 1);
+        if (state.version !== nextVersion)
           throw new Error('Получена некорректная версия сессии Preview.');
         if (revision != null) scope.revision = revision;
         return scope.state = state;
@@ -204,11 +235,33 @@ export class PreviewSessionController {
     return !!scope && !scope.needsReconcile && scope.state === state && !scope.abort.signal.aborted;
   }
 
+  private release(scope: Scope) {
+    if (scope.cleanupRequested) return;
+    scope.cleanupRequested = true;
+    const path = scope.sessionId ? `${this.path(scope)}/${scope.sessionId}`
+      : `${this.path(scope)}/starts/${scope.startId}`;
+    const send = async () => {
+      try { await this.request(path, { method: 'DELETE' }); }
+      catch (error) {
+        // Retry only ambiguous/transient cleanup failures; TTL is the final fallback.
+        if (!(error instanceof ApiError) || error.status >= 500 || error.status === 429) {
+          try { await this.request(path, { method: 'DELETE' }); } catch { /* TTL */ }
+        }
+      }
+    };
+    const previous = pendingCleanup.get(this.request);
+    const cleanup = previous ? previous.then(send) : send();
+    pendingCleanup.set(this.request, cleanup);
+    void cleanup.finally(() => {
+      if (pendingCleanup.get(this.request) === cleanup) pendingCleanup.delete(this.request);
+    });
+  }
+
   close() {
     const scope = this.scope;
     this.scope = null;
     if (!scope) return;
     scope.abort.abort();
-    if (scope.sessionId) void this.request(`${this.path(scope)}/${scope.sessionId}`, { method: 'DELETE' }).catch(() => undefined);
+    this.release(scope);
   }
 }

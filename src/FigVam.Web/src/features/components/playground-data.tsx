@@ -21,7 +21,7 @@ export function PlaygroundFixtureEditor({datasetId,value,load,apply}:{datasetId:
     }catch(e){setError(e instanceof Error?e.message:String(e));}
   }
   return <details><summary>Временный fixture {value!==null?'· изменён':''}</summary>
-    <p>Применяется только к выбранному Dataset в эксперименте. Удалите строки массива для проверки пустого состояния.</p>
+    <p>Применяется только к выбранному Dataset в эксперименте. Лимит 64 KiB действует на всю сериализованную конфигурацию, включая JSON-экранирование fixture. Удалите строки массива для проверки пустого состояния.</p>
     <Button disabled={busy} onClick={()=>void read()}>Загрузить исходный fixture</Button>
     <label>JSON fixture<textarea aria-label="JSON fixture Playground" rows={6} maxLength={65536} value={draft} onChange={e=>setDraft(e.target.value)}/></label>
     {error&&<p role="alert">{error}</p>}

@@ -23,6 +23,9 @@ public sealed record PreviewSessionSnapshot(Guid SessionId, long Version, Docume
     public string? PlaygroundInspectVariant { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     internal PreviewSession? InteractiveSession { get; init; }
+    // A transport receipt, not part of retained runtime state.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PreviewSimulationReceipt? Simulation { get; init; }
 }
 
 public enum PreviewSessionOperation { Interact, Back, Reset, Restart, Presentation, AdvanceRevision, ConfigureComponent, RestoreComponent, ClearJournal, InspectState, SetPlaygroundVariable }
@@ -43,6 +46,23 @@ public sealed record PreviewInteractionStep(Guid NodeId, string Event, string? R
     public IReadOnlyList<Guid> ChangedVariableIds { get; init; } = [];
 }
 
+// Compact execution receipt shared by both transports; never include interaction values,
+// authored scenario actions, or raw runtime state.
+public sealed record PreviewSimulationStep(Guid NodeId, string Event, string? Role, Guid? TabId,
+    string Status, string? Code, Guid ScreenIdBefore, Guid ScreenIdAfter);
+public sealed record PreviewSimulationDiagnostic(string? Code, Guid NodeId, string Event, string? Role, Guid? TabId, string? Message);
+public sealed record PreviewSimulationReceipt(string SimulationStatus, int CompletedEventCount, int RequestedEventCount,
+    IReadOnlyList<PreviewSimulationStep> Steps, IReadOnlyList<PreviewSimulationDiagnostic> Diagnostics)
+{
+    public static PreviewSimulationReceipt From(IReadOnlyList<PreviewInteractionStep> steps, int requested) =>
+        new(steps.Any(step => step.Code is not null) ? "Rejected" : "Completed",
+            steps.Count(step => step.Code is null), requested,
+            steps.Select(step => new PreviewSimulationStep(step.NodeId, step.Event, step.Role, step.TabId,
+                step.Code is null ? "Completed" : "Rejected", step.Code, step.ScreenIdBefore, step.ScreenIdAfter)).ToArray(),
+            steps.Where(step => step.Code is not null).Select(step => new PreviewSimulationDiagnostic(
+                step.Code, step.NodeId, step.Event, step.Role, step.TabId, step.Message)).ToArray());
+}
+
 public sealed record PreviewSessionStoreResult(string Code, PreviewSessionSnapshot? State = null,
     IReadOnlyList<PreviewInteractionStep>? Steps = null)
 {
@@ -56,6 +76,9 @@ public sealed class PreviewSessionStore : IDisposable
 {
     private const int MaxSessions = 16;
     private const int MaxSessionsPerActor = 4;
+    // Projection construction can allocate far more than the retained snapshot.
+    private const int MaxConcurrentStarts = 2;
+    private const int MaxEarlyCancellations = 8192;
     private const int MaxDocumentBytes = 8 * 1024 * 1024;
     private const int MaxValueBytes = 64 * 1024;
     private readonly IDocumentPreviewFactory factory;
@@ -66,10 +89,24 @@ public sealed class PreviewSessionStore : IDisposable
     private readonly ITimer timer;
     private readonly object sync = new();
     private readonly Dictionary<Guid, Entry> entries = [];
+    private readonly Dictionary<string, int> startingByActor = new(StringComparer.Ordinal);
+    private int starting;
+    private readonly record struct StartKey(Guid DocumentId, string ActorId, Guid? Scope, Guid StartId);
+    private sealed class PendingStart
+    {
+        public bool Cancelled { get; set; }
+        public TaskCompletionSource Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+    private readonly Dictionary<StartKey, PendingStart> pendingStarts = [];
+    // A close can arrive before the corresponding POST. Keep only a bounded,
+    // expiring marker, never a document or configuration, for that case.
+    private readonly HashSet<StartKey> earlyCancellations = [];
+    private readonly Queue<(StartKey Key, DateTimeOffset Created)> cancellationExpiry = new();
 
-    private sealed class Entry(PreviewSessionOwner owner, PreviewSessionSnapshot state, DateTimeOffset lastAccess)
+    private sealed class Entry(PreviewSessionOwner owner, PreviewSessionSnapshot state, DateTimeOffset lastAccess, Guid? startId = null)
     {
         public PreviewSessionOwner Owner { get; } = owner;
+        public Guid? StartId { get; } = startId;
         public PreviewSessionSnapshot State { get; set; } = state;
         public DateTimeOffset LastAccess { get; set; } = lastAccess;
         public SemaphoreSlim Gate { get; } = new(1, 1);
@@ -90,23 +127,78 @@ public sealed class PreviewSessionStore : IDisposable
     }
 
     public async Task<PreviewSessionStoreResult> StartAsync(Guid documentId, long? revision, PreviewSelection selection,
-        PreviewSessionOwner owner, CancellationToken ct = default)
+        PreviewSessionOwner owner, CancellationToken ct = default, Guid? startId = null)
     {
-        if (selection is null) return new("INVALID_PREVIEW_REQUEST");
-        var created = await factory.CreateAsync(documentId, revision, selection, owner.Actor, ct);
-        return await RegisterAsync(documentId, created, owner, ct);
+        if (selection is null || startId == Guid.Empty) return new("INVALID_PREVIEW_REQUEST");
+        return await StartReservedAsync(documentId, owner, false,
+            () => factory.CreateAsync(documentId, revision, selection, owner.Actor, ct), ct, startId);
     }
 
     public async Task<PreviewSessionStoreResult> StartComponentAsync(Guid documentId, long? revision,
-        ComponentPlaygroundStart configuration, PreviewSessionOwner owner, CancellationToken ct = default)
+        ComponentPlaygroundStart configuration, PreviewSessionOwner owner, CancellationToken ct = default, Guid? startId = null)
     {
-        if (configuration is null) return new("INVALID_PREVIEW_REQUEST");
-        var created = await factory.CreateComponentAsync(documentId, revision, configuration, owner.Actor, ct);
-        return await RegisterAsync(documentId, created, owner, ct);
+        if (configuration is null || startId == Guid.Empty) return new("INVALID_PREVIEW_REQUEST");
+        return await StartReservedAsync(documentId, owner, true,
+            () => factory.CreateComponentAsync(documentId, revision, configuration, owner.Actor, ct), ct, startId);
+    }
+
+    private async Task<PreviewSessionStoreResult> StartReservedAsync(Guid documentId, PreviewSessionOwner owner,
+        bool playground, Func<Task<DocumentPreviewResult>> create, CancellationToken ct, Guid? startId)
+    {
+        if (string.IsNullOrWhiteSpace(owner.Actor.Id) || !await authorization.CanReadAsync(owner.Actor, documentId, ct))
+            return new("FORBIDDEN");
+        ct.ThrowIfCancellationRequested();
+        var actor = owner.Actor.Id;
+        StartKey? key = startId is Guid correlation ? new(documentId, actor, owner.Scope, correlation) : null;
+        lock (sync)
+        {
+            SweepLocked();
+            if (key is { } start)
+            {
+                if (earlyCancellations.Contains(start)) return new("PREVIEW_SESSION_NOT_FOUND");
+                if (pendingStarts.ContainsKey(start) || FindStartLocked(start) is not null)
+                    return new("PREVIEW_OPERATION_CONFLICT");
+            }
+            var actorStarts = startingByActor.GetValueOrDefault(actor);
+            var owned = entries.Values.Where(e => e.Owner.Actor.Id == actor).ToArray();
+            // Reserve capacity before projection. Screen starts can still replace idle screen
+            // sessions, but never evict a Playground; defer actual eviction until success.
+            static bool CanEvict(IEnumerable<Entry> candidates) =>
+                candidates.Any(e => e.State.Preview.PlaygroundAnchorId is null && e.Gate.CurrentCount > 0);
+            // Do not admit a start that would consume another in-flight
+            // reservation. Legacy replacement is possible only when the
+            // corresponding retained quota is full and no competing start
+            // is already reserving it.
+            if (starting >= MaxConcurrentStarts ||
+                owned.Length + actorStarts >= MaxSessionsPerActor &&
+                    (playground || actorStarts != 0 || !CanEvict(owned)) ||
+                entries.Count + starting >= MaxSessions &&
+                    (playground || starting != 0 || !CanEvict(entries.Values)))
+                return new("PREVIEW_SESSION_LIMIT");
+            starting++;
+            startingByActor[actor] = actorStarts + 1;
+            if (key is { } admitted) pendingStarts.Add(admitted, new());
+        }
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            return await RegisterAsync(documentId, await create(), owner, ct, key);
+        }
+        finally
+        {
+            lock (sync)
+            {
+                starting--;
+                if (key is { } finished && pendingStarts.Remove(finished, out var pending))
+                    pending.Completed.TrySetResult();
+                if (startingByActor[actor] == 1) startingByActor.Remove(actor);
+                else startingByActor[actor]--;
+            }
+        }
     }
 
     private async Task<PreviewSessionStoreResult> RegisterAsync(Guid documentId, DocumentPreviewResult created,
-        PreviewSessionOwner owner, CancellationToken ct)
+        PreviewSessionOwner owner, CancellationToken ct, StartKey? key)
     {
         if (created.Preview is not { } preview) return new(created.Code);
         if (preview.Data.DocumentBytes > MaxDocumentBytes || ValueBytes(preview.Session) > MaxValueBytes) return new("PREVIEW_SESSION_MEMORY_LIMIT");
@@ -115,6 +207,9 @@ public sealed class PreviewSessionStore : IDisposable
         lock (sync)
         {
             SweepLocked();
+            ct.ThrowIfCancellationRequested();
+            if (key is { } start && pendingStarts.GetValueOrDefault(start)?.Cancelled == true)
+                return new("PREVIEW_SESSION_NOT_FOUND");
             // Starting a comparison must not evict an existing experiment.
             // Retain legacy Screen Preview eviction only for ordinary sessions.
             var playground = preview.PlaygroundAnchorId is not null;
@@ -125,9 +220,59 @@ public sealed class PreviewSessionStore : IDisposable
                 (playground || !EvictLocked(e => e.State.Preview.PlaygroundAnchorId is null))) return new("PREVIEW_SESSION_LIMIT");
             var snapshot = new PreviewSessionSnapshot(Guid.NewGuid(), 0, preview, [])
             { PlaygroundEvents = playground ? [] : null, PlaygroundInspecting = preview.PlaygroundDiagnostics is { Count: > 0 } };
-            entries.Add(snapshot.SessionId, new(owner, snapshot, clock.GetUtcNow()));
+            entries.Add(snapshot.SessionId, new(owner, snapshot, clock.GetUtcNow(), key?.StartId));
             return new("OK", snapshot);
         }
+    }
+
+    private Entry? FindStartLocked(StartKey key) => entries.Values.FirstOrDefault(e =>
+        e.StartId == key.StartId && e.Owner.Actor.Id == key.ActorId && e.Owner.Scope == key.Scope &&
+        e.State.Preview.DocumentId == key.DocumentId);
+
+    public async Task<PreviewSessionStoreResult> CancelStartAsync(Guid documentId, Guid startId,
+        PreviewSessionOwner owner, CancellationToken ct = default)
+    {
+        if (startId == Guid.Empty) return new("INVALID_PREVIEW_REQUEST");
+        if (string.IsNullOrWhiteSpace(owner.Actor.Id) || !await authorization.CanReadAsync(owner.Actor, documentId, ct))
+            return new("FORBIDDEN");
+        ct.ThrowIfCancellationRequested();
+        var key = new StartKey(documentId, owner.Actor.Id, owner.Scope, startId);
+        Guid? registeredId;
+        Task? pendingCompletion = null;
+        lock (sync)
+        {
+            SweepLocked();
+            registeredId = FindStartLocked(key)?.State.SessionId;
+            if (pendingStarts.TryGetValue(key, out var pending))
+            {
+                pending.Cancelled = true;
+                pendingCompletion = pending.Completed.Task;
+            }
+            else if (registeredId is null && !earlyCancellations.Contains(key))
+            {
+                if (earlyCancellations.Count >= MaxEarlyCancellations) return new("PREVIEW_SESSION_LIMIT");
+                earlyCancellations.Add(key);
+                cancellationExpiry.Enqueue((key, clock.GetUtcNow()));
+            }
+        }
+        // A registered session may already exist even if the response was lost.
+        // Drain its operation gate as for an ordinary close; never use an
+        // unrelated request-aborted token after recording cancellation.
+        // The acknowledged cancellation also releases its in-flight admission
+        // slot. A replacement can start immediately after this response.
+        if (pendingCompletion is not null) await pendingCompletion;
+        return registeredId is Guid sessionId
+            ? await CloseAsync(documentId, sessionId, owner, CancellationToken.None)
+            : new("OK");
+    }
+
+    // Called after the MCP grant's admitted operation has drained. Scope IDs
+    // are unique to grants; browser sessions and other grants are unaffected.
+    public void ReleaseScope(Guid scope)
+    {
+        lock (sync)
+            foreach (var pair in entries.Where(p => p.Value.Owner.Scope == scope).ToArray())
+                entries.Remove(pair.Key);
     }
 
     public Task<PreviewSessionStoreResult> GetAsync(Guid documentId, Guid sessionId, PreviewSessionOwner owner,
@@ -528,6 +673,11 @@ public sealed class PreviewSessionStore : IDisposable
         var cutoff = clock.GetUtcNow() - idleTimeout;
         foreach (var pair in entries.Where(p => p.Value.LastAccess <= cutoff).ToArray())
             RemoveIdleLocked(pair.Key, pair.Value);
+        while (cancellationExpiry.TryPeek(out var cancellation) && cancellation.Created <= cutoff)
+        {
+            cancellationExpiry.Dequeue();
+            earlyCancellations.Remove(cancellation.Key);
+        }
     }
 
     private bool EvictLocked(Func<Entry, bool> predicate)
@@ -547,6 +697,11 @@ public sealed class PreviewSessionStore : IDisposable
     public void Dispose()
     {
         timer.Dispose();
-        lock (sync) entries.Clear();
+        lock (sync)
+        {
+            entries.Clear();
+            earlyCancellations.Clear();
+            cancellationExpiry.Clear();
+        }
     }
 }

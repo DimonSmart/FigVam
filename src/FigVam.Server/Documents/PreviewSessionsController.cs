@@ -6,24 +6,27 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace FigVam.Server.Documents;
 
-public sealed record PreviewSessionStartRequest(long Revision, PreviewSelection? Selection, ComponentPlaygroundStart? Component = null);
+public sealed record PreviewSessionStartRequest(long Revision, PreviewSelection? Selection, ComponentPlaygroundStart? Component = null, Guid? StartId = null);
 
 [ApiController, Authorize, Route("api/v1/documents/{documentId}/preview/sessions")]
 [Produces("application/json")]
 [ProducesResponseType<ApiError>(400), ProducesResponseType<ApiError>(401), ProducesResponseType<ApiError>(403), ProducesResponseType<ApiError>(404)]
 public sealed class PreviewSessionsController(PreviewSessionStore sessions) : ControllerBase
 {
+    // The domain limits the serialized configuration to 64 KiB. Allow bounded
+    // space for the REST envelope and JSON escaping without raising the global cap.
+    private const int MaxPreviewRequestBytes = 128 * 1024;
     private PreviewSessionOwner Owner => new(User.GetDocumentActor());
 
-    [HttpPost, RequestSizeLimit(16 * 1024), ProducesResponseType<PreviewSessionSnapshot>(200)]
+    [HttpPost, RequestSizeLimit(MaxPreviewRequestBytes), ProducesResponseType<PreviewSessionSnapshot>(200)]
     [EndpointSummary("Start a revision-pinned ephemeral preview session")]
     public async Task<IActionResult> Start(Guid documentId, PreviewSessionStartRequest request, CancellationToken ct)
     {
         if ((request.Selection is null) == (request.Component is null))
             return BadRequest(ApiErrors.Create(400, "INVALID_PREVIEW_REQUEST"));
         return Respond(request.Component is { } component
-            ? await sessions.StartComponentAsync(documentId, request.Revision, component, Owner, ct)
-            : await sessions.StartAsync(documentId, request.Revision, request.Selection!, Owner, ct));
+            ? await sessions.StartComponentAsync(documentId, request.Revision, component, Owner, ct, request.StartId)
+            : await sessions.StartAsync(documentId, request.Revision, request.Selection!, Owner, ct, request.StartId));
     }
 
     [HttpGet("{sessionId}"), ProducesResponseType<PreviewSessionSnapshot>(200)]
@@ -31,11 +34,18 @@ public sealed class PreviewSessionsController(PreviewSessionStore sessions) : Co
     public async Task<IActionResult> Get(Guid documentId, Guid sessionId, CancellationToken ct)
         => Respond(await sessions.GetAsync(documentId, sessionId, Owner, ct));
 
-    [HttpPost("{sessionId}/interact"), RequestSizeLimit(16 * 1024), ProducesResponseType<PreviewSessionSnapshot>(200),
+    [HttpPost("{sessionId}/interact"), RequestSizeLimit(MaxPreviewRequestBytes), ProducesResponseType<PreviewSessionSnapshot>(200),
         ProducesResponseType<ApiError>(409)]
     [EndpointSummary("Apply a versioned preview interaction or session operation")]
     public async Task<IActionResult> Interact(Guid documentId, Guid sessionId, PreviewSessionCommand request, CancellationToken ct)
-        => Respond(await sessions.ExecuteAsync(documentId, sessionId, Owner, request, ct));
+    {
+        var result = await sessions.ExecuteAsync(documentId, sessionId, Owner, request, ct);
+        // Only a processed interaction has steps. Validation, authorization and
+        // optimistic concurrency errors remain ordinary transport errors.
+        if (request.Operation == PreviewSessionOperation.Interact && result.State is { } state && result.Steps is { } steps)
+            return Ok(state with { Simulation = PreviewSimulationReceipt.From(steps, request.Interactions!.Count) });
+        return Respond(result);
+    }
 
     [HttpGet("{sessionId}/behavior"), ProducesResponseType<PreviewBehaviorInspection>(200), ProducesResponseType<ApiError>(409)]
     [EndpointSummary("Inspect a bounded page of effective prototype bindings and the last action trace")]
@@ -93,6 +103,14 @@ public sealed class PreviewSessionsController(PreviewSessionStore sessions) : Co
         var result = await sessions.CloseAsync(documentId, sessionId, Owner, ct);
         // A missing session and a foreign session are deliberately indistinguishable.
         // Repeated close requests from an authorized caller are harmless.
+        return result.Code is "OK" or "PREVIEW_SESSION_NOT_FOUND" ? NoContent() : Respond(result);
+    }
+
+    [HttpDelete("starts/{startId}"), ProducesResponseType(204)]
+    [EndpointSummary("Cancel a preview start by its client correlation ID")]
+    public async Task<IActionResult> CancelStart(Guid documentId, Guid startId, CancellationToken ct)
+    {
+        var result = await sessions.CancelStartAsync(documentId, startId, Owner, ct);
         return result.Code is "OK" or "PREVIEW_SESSION_NOT_FOUND" ? NoContent() : Respond(result);
     }
 

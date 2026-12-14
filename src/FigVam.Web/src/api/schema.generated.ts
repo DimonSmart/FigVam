@@ -13064,6 +13064,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/preview/sessions/starts/{startId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Cancel a preview start by its client correlation ID */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                    startId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/profile": {
         parameters: {
             query?: never;
@@ -17648,6 +17723,7 @@ export interface components {
             preview: components["schemas"]["DocumentPreview"];
             /** Format: uuid */
             sessionId: string;
+            simulation?: null | components["schemas"]["PreviewSimulationReceipt"];
             /** Format: int64 */
             version: number | string;
         };
@@ -17656,6 +17732,41 @@ export interface components {
             /** Format: int64 */
             revision: number | string;
             selection: null | components["schemas"]["PreviewSelection"];
+            /** Format: uuid */
+            startId?: null | string;
+        };
+        PreviewSimulationDiagnostic: {
+            code: null | string;
+            event: string;
+            message: null | string;
+            /** Format: uuid */
+            nodeId: string;
+            role: null | string;
+            /** Format: uuid */
+            tabId: null | string;
+        };
+        PreviewSimulationReceipt: {
+            /** Format: int32 */
+            completedEventCount: number | string;
+            diagnostics: components["schemas"]["PreviewSimulationDiagnostic"][];
+            /** Format: int32 */
+            requestedEventCount: number | string;
+            simulationStatus: string;
+            steps: components["schemas"]["PreviewSimulationStep"][];
+        };
+        PreviewSimulationStep: {
+            code: null | string;
+            event: string;
+            /** Format: uuid */
+            nodeId: string;
+            role: null | string;
+            /** Format: uuid */
+            screenIdAfter: string;
+            /** Format: uuid */
+            screenIdBefore: string;
+            status: string;
+            /** Format: uuid */
+            tabId: null | string;
         };
         PreviewTrigger: {
             event: components["schemas"]["PreviewEvent"];

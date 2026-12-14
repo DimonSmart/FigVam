@@ -28,11 +28,35 @@ public sealed class DocumentPreviewTests
         public bool SupportsPreviewAction(PreviewAction action) => action is Navigate or ShowVariant or SelectDataset or SetDemoValue or OpenOverlay or CloseOverlay or ResetPreview;
         public bool SupportsDemoValue(string kind) => kind == "test";
     }
-    private sealed class Authorization : IDocumentAuthorization
+    private sealed class Authorization(bool allowSecond = false) : IDocumentAuthorization
     {
         public ValueTask<bool> CanDeleteAsync(DocumentActor actor, Guid id, CancellationToken token) => ValueTask.FromResult(false);
-        public ValueTask<bool> CanReadAsync(DocumentActor actor, Guid id, CancellationToken ct) => ValueTask.FromResult(actor.Id == "viewer");
+        public ValueTask<bool> CanReadAsync(DocumentActor actor, Guid id, CancellationToken ct) => ValueTask.FromResult(actor.Id == "viewer" || allowSecond && actor.Id == "second");
         public ValueTask<bool> CanEditAsync(DocumentActor actor, Guid id, CancellationToken ct) => ValueTask.FromResult(false);
+    }
+    private sealed class CountingFactory(IDocumentPreviewFactory inner) : IDocumentPreviewFactory
+    {
+        private int starts;
+        public int Starts => Volatile.Read(ref starts);
+        public Func<CancellationToken, Task>? BeforeStart { get; set; }
+        private async Task<DocumentPreviewResult> Count(Func<Task<DocumentPreviewResult>> create, CancellationToken ct)
+        {
+            Interlocked.Increment(ref starts);
+            if (BeforeStart is { } before) await before(ct);
+            return await create();
+        }
+        public Task<DocumentPreviewResult> CreateAsync(Guid id, long? revision, PreviewSelection selection,
+            DocumentActor actor, CancellationToken cancellationToken = default) =>
+            Count(() => inner.CreateAsync(id, revision, selection, actor, cancellationToken), cancellationToken);
+        public Task<DocumentPreviewResult> CreateComponentAsync(Guid id, long? revision, ComponentPlaygroundStart configuration,
+            DocumentActor actor, CancellationToken cancellationToken = default) =>
+            Count(() => inner.CreateComponentAsync(id, revision, configuration, actor, cancellationToken), cancellationToken);
+        public Task<DocumentPreviewResult> ReconfigureComponentAsync(DocumentPreview previous, ComponentPlaygroundStart configuration,
+            DocumentActor actor, CancellationToken cancellationToken = default) =>
+            inner.ReconfigureComponentAsync(previous, configuration, actor, cancellationToken);
+        public Task<DocumentPreviewResult> ReplayAsync(Guid id, long revision, PreviewSelection selection,
+            IReadOnlyList<PreviewTrigger> triggers, DocumentActor actor, CancellationToken cancellationToken = default) =>
+            inner.ReplayAsync(id, revision, selection, triggers, actor, cancellationToken);
     }
     private sealed class Reader(DocumentStructure document) : IDocumentStateReader, IDocumentReconnectReader
     {
@@ -1527,7 +1551,7 @@ public sealed class DocumentPreviewTests
         var serialized = JsonSerializer.Serialize(source);
         var authorization = new Authorization();
         var reader = new Reader(source);
-        var factory = new DocumentPreviewFactory(authorization, reader, new VisualNodeProfile(), new NoRemoteReader());
+        var factory = new CountingFactory(new DocumentPreviewFactory(authorization, reader, new VisualNodeProfile(), new NoRemoteReader()));
         using var store = new PreviewSessionStore(factory, authorization, reader);
         var owner = new PreviewSessionOwner(new("viewer"), Guid.NewGuid());
         var configuration = new ComponentPlaygroundStart(definitionId, null, TokenTheme.Light, new(320, 200));
@@ -1565,9 +1589,167 @@ public sealed class DocumentPreviewTests
         { Overrides = new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentText("wrong type") } }, owner);
         Assert.Equal("INVALID_PLAYGROUND_CONFIGURATION", invalid.Code);
         Assert.Equal("FORBIDDEN", (await store.StartComponentAsync(source.Id, 7, configuration, new(new("outsider")))).Code);
+        Assert.Equal("OK", (await store.StartComponentAsync(source.Id, 7, configuration, owner)).Code);
+        Assert.Equal("OK", (await store.StartComponentAsync(source.Id, 7, configuration, owner)).Code);
+        var readsAtCapacity = reader.Reads;
+        var startsAtCapacity = factory.Starts;
+        Assert.All(await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
+            store.StartComponentAsync(source.Id, 7, configuration, owner))),
+            result => Assert.Equal("PREVIEW_SESSION_LIMIT", result.Code));
+        Assert.Equal(readsAtCapacity, reader.Reads);
+        Assert.Equal(startsAtCapacity, factory.Starts);
         Assert.Equal("OK", (await store.CloseAsync(source.Id, first.SessionId, owner)).Code);
         Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(source.Id, first.SessionId, owner)).Code);
+        var reopened = await store.StartComponentAsync(source.Id, 7, configuration, owner);
+        Assert.Equal("OK", reopened.Code);
+        store.ReleaseScope(owner.Scope!.Value);
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(source.Id, reopened.State!.SessionId, owner)).Code);
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(source.Id, second.SessionId, owner)).Code);
+        Assert.Equal("OK", (await store.StartComponentAsync(source.Id, 7, configuration, owner with { Scope = Guid.NewGuid() })).Code);
         Assert.Equal(serialized, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
+    public async Task StartAdmissionIsBoundedAcrossActorsAndRollsBackOnFailureOrCancellation()
+    {
+        var fixture = new Fixture();
+        var authorization = new Authorization(allowSecond: true);
+        var reader = new Reader(fixture.Document);
+        var factory = new CountingFactory(new DocumentPreviewFactory(authorization, reader, new Profile(), new NoRemoteReader()));
+        using var store = new PreviewSessionStore(factory, authorization, reader);
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var second = new PreviewSessionOwner(new("second"));
+        var both = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var count = 0;
+        factory.BeforeStart = async ct =>
+        {
+            if (Interlocked.Increment(ref count) == 2) both.TrySetResult();
+            await release.Task.WaitAsync(ct);
+        };
+        using var cancellation = new CancellationTokenSource();
+        var one = store.StartAsync(fixture.Document.Id, 7, fixture.Selection, owner, cancellation.Token);
+        var two = store.StartAsync(fixture.Document.Id, 7, fixture.Selection, second);
+        await both.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("PREVIEW_SESSION_LIMIT", (await store.StartAsync(fixture.Document.Id, 7, fixture.Selection, owner)).Code);
+        Assert.Equal(2, factory.Starts);
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => one);
+        release.SetResult();
+        Assert.Equal("OK", (await two).Code);
+        factory.BeforeStart = _ => Task.FromException(new InvalidOperationException("test failure"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.StartAsync(fixture.Document.Id, 7, fixture.Selection, owner));
+        factory.BeforeStart = null;
+        Assert.Equal("OK", (await store.StartAsync(fixture.Document.Id, 7, fixture.Selection, owner)).Code);
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundStartCorrelationClosesBeforeDuringAndAfterRegistration()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = source with { ComponentDefinitions = [new(component, "Experiment", "", root, [], [], [])] };
+        var authorization = new Authorization(allowSecond: true);
+        var reader = new Reader(source);
+        var factory = new CountingFactory(new DocumentPreviewFactory(authorization, reader, new VisualNodeProfile(), new NoRemoteReader()));
+        using var store = new PreviewSessionStore(factory, authorization, reader);
+        var browser = new PreviewSessionOwner(new("viewer"));
+        var direct = browser with { Scope = Guid.NewGuid() };
+        var tunnel = browser with { Scope = Guid.NewGuid() };
+        var foreign = new PreviewSessionOwner(new("second"));
+        var settings = new ComponentPlaygroundStart(component, null, TokenTheme.Light, new(320, 200));
+        // A DELETE that overtakes the POST must not create a session later.
+        var early = Guid.NewGuid();
+        Assert.Equal("OK", (await store.CancelStartAsync(source.Id, early, browser)).Code);
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.StartComponentAsync(source.Id, 7, settings, browser, startId: early)).Code);
+        Assert.Equal(0, factory.Starts);
+
+        // Independent actors and grants may use the same correlation ID.
+        var other = (await store.StartComponentAsync(source.Id, 7, settings, foreign, startId: early)).State!;
+        var scoped = (await store.StartComponentAsync(source.Id, 7, settings, direct)).State!;
+        var neighbor = (await store.StartComponentAsync(source.Id, 7, settings, tunnel)).State!;
+
+        // Cancel while the factory is executing, with a deterministic barrier.
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        factory.BeforeStart = ct => { started.TrySetResult(); return release.Task.WaitAsync(ct); };
+        var inFlightId = Guid.NewGuid();
+        var opening = store.StartComponentAsync(source.Id, 7, settings, browser, startId: inFlightId);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var cancel = store.CancelStartAsync(source.Id, inFlightId, browser);
+        Assert.False(cancel.IsCompleted);
+        release.SetResult();
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await opening).Code);
+        Assert.Equal("OK", (await cancel).Code);
+        factory.BeforeStart = null;
+
+        // Treat every response as lost: the caller knows the correlation only.
+        // More cycles than the per-actor quota must all succeed.
+        for (var index = 0; index < 6; index++)
+        {
+            var correlation = Guid.NewGuid();
+            var registered = await store.StartComponentAsync(source.Id, 7, settings, browser, startId: correlation);
+            Assert.Equal("OK", registered.Code);
+            var id = registered.State!.SessionId;
+            Assert.Equal("OK", (await store.CancelStartAsync(source.Id, correlation, direct)).Code);
+            Assert.Equal("OK", (await store.GetAsync(source.Id, id, browser)).Code);
+            Assert.Equal("OK", (await store.CancelStartAsync(source.Id, correlation, browser)).Code);
+            Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(source.Id, id, browser)).Code);
+        }
+        store.ReleaseScope(direct.Scope!.Value);
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(source.Id, scoped.SessionId, direct)).Code);
+        Assert.Equal("OK", (await store.GetAsync(source.Id, neighbor.SessionId, tunnel)).Code);
+        Assert.Equal("OK", (await store.GetAsync(source.Id, other.SessionId, foreign)).Code);
+        Assert.Equal("OK", (await store.StartComponentAsync(source.Id, 7, settings, browser)).Code);
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundIndividualHeaderUsesTheExactAuthoredTabAssignment()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var control = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, control, "TabControl");
+        var original = source.Nodes.Single(n => n.Id == control).TabControl!;
+        var definition = source.ComponentDefinitions.Single(d => d.Id == original.HeaderTemplate.DefinitionId);
+        var title = definition.Parameters.Single(p => p.Name == "Title").Id;
+        var width = definition.Parameters.Single(p => p.Name == "Border width").Id;
+        var first = original.Tabs[0] with
+        {
+            HeaderTemplate = original.HeaderTemplate,
+            HeaderParameters = new Dictionary<Guid, ComponentValue> { [width] = new ComponentNumber(1) }
+        };
+        var second = original.Tabs[1] with
+        {
+            HeaderTemplate = original.HeaderTemplate with { ContextBindings = new Dictionary<Guid, string>() },
+            HeaderParameters = new Dictionary<Guid, ComponentValue> { [title] = new ComponentText("Second custom"), [width] = new ComponentNumber(2) }
+        };
+        source = TabControlDocument.SetDefinition(source, control, original with { Tabs = [first, second, .. original.Tabs.Skip(2)] });
+        Assert.Empty(DocumentStructureValidator.Validate(source, new VisualNodeProfile()));
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var settings = new ComponentPlaygroundStart(definition.Id, null, TokenTheme.Light, new(640, 480),
+            TemplateRole: "IndividualHeader", SourceControlId: control, SourceTabId: first.ContentNodeId);
+        var a = await factory.CreateComponentAsync(source.Id, 7, settings, new("viewer"));
+        var b = await factory.CreateComponentAsync(source.Id, 7, settings with { SourceTabId = second.ContentNodeId }, new("viewer"));
+        Assert.Equal("OK", a.Code);
+        Assert.Equal("OK", b.Code);
+        Assert.Equal("Title", a.Preview!.PlaygroundContextBindings![title]);
+        Assert.Empty(b.Preview!.PlaygroundContextBindings!);
+        var copied = b.Preview.Data.RuntimeDocument.Nodes.Single(n => n.Id == b.Preview.PlaygroundAnchorId).TabControl!;
+        Assert.Equal(new ComponentNumber(1), copied.Tabs[0].HeaderParameters![width]);
+        Assert.Equal(new ComponentNumber(2), copied.Tabs[1].HeaderParameters![width]);
+        Assert.Equal(new ComponentText("Second custom"), copied.Tabs[1].HeaderParameters![title]);
+        var edit = new Dictionary<Guid, ComponentValue> { [title] = new ComponentText("Temporary") };
+        Assert.Equal("PLAYGROUND_CONTEXT_PARAMETER_READ_ONLY", (await factory.ReconfigureComponentAsync(a.Preview,
+            settings with { Overrides = edit }, new("viewer"))).Code);
+        var changed = await factory.ReconfigureComponentAsync(b.Preview,
+            settings with { SourceTabId = second.ContentNodeId, Overrides = edit }, new("viewer"));
+        Assert.Equal("OK", changed.Code);
+        var updated = changed.Preview!.Data.RuntimeDocument.Nodes.Single(n => n.Id == changed.Preview.PlaygroundAnchorId).TabControl!;
+        Assert.Equal(new ComponentText("Temporary"), updated.Tabs[1].HeaderParameters![title]);
+        Assert.Equal(copied.Tabs.Select(t => t.ContentNodeId), updated.Tabs.Select(t => t.ContentNodeId));
+        Assert.Equal(before, JsonSerializer.Serialize(source));
     }
 
     [Fact]
