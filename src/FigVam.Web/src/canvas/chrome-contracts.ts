@@ -42,6 +42,10 @@ export interface PlaygroundChromeState {
   runtimeTargets?:readonly PlaygroundRuntimeTarget[];runtimeSelected?:string;
   runtimeInspection?:Readonly<Record<string,unknown>>;runtimeInspectionError?:string;runtimeInspectionLoading?:boolean;
   controlContext?:components['schemas']['PlaygroundControlContext'];
+  contextBindings?:Readonly<Record<string,string>>;
+  templateContract?:components['schemas']['ControlTemplateContract'];
+  templateRole?:string;
+  anchorId?:string;
   sizeFields?:readonly components['schemas']['PlaygroundContextField'][];
   diagnostics?:readonly components['schemas']['StructureError'][];
   datasets?:readonly components['schemas']['PlaygroundDatasetChoice'][];

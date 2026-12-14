@@ -102,10 +102,10 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
       {!state.resources&&<p>Загрузка ресурсов…</p>}
       {state.resources&&d.parameters.map(p=>{
         const effective=state.effective?.[p.id],temporary=c.overrides?.[p.id],saved=!c.ignoreSourceOverrides?(state.sourceInstance?.parameterOverrides[p.id]??state.sourceTemplate?.overrides?.[p.id]):undefined;
-        const contextBinding=state.sourceTemplate?.assignment.contextBindings[p.id];
+        const contextBinding=state.contextBindings?.[p.id]??state.sourceTemplate?.assignment.contextBindings[p.id];
         if(contextBinding)return <p key={p.id}>{p.name} · Контекст: {contextBinding} (только чтение)</p>;
         const value=temporary??saved??(effective?.source==='override'?p.defaultValue:effective?.value??p.defaultValue);
-        return <ValueEditor key={p.id} parameter={p} value={value} source={temporary?'Playground':saved?'Исходный override':effective?.source==='variant'?'Вариант':'Base'}
+        return <ValueEditor key={p.id} parameter={p} value={value} source={temporary?'Playground':saved?'Исходный override':effective?.source==='variant'?'Вариант: '+(d.variants.find(v=>v.id===effective.variantId)?.name??''):'Base'}
           resources={state.resources!} bindings={d.bindings?.filter(b=>b.parameterId===p.id).map(b=>b.property)??[]}
           autoApply save={v=>override(p.id,v)} clear={temporary?()=>override(p.id,null):undefined}/>;
       })}
@@ -124,6 +124,13 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
     </fieldset>}
     {!!state.variables?.length&&<PlaygroundVariablesPanel state={state} configure={configure} setRuntime={setRuntime}/>}
     {!state.templateKind&&d.slots.length>0&&<PlaygroundSlotsPanel state={state} configure={configure} highlightSlot={highlightSlot} loadMore={()=>loadChoices('components')}/>}
+    {state.templateContract&&<fieldset><legend>Контракт ролей {state.templateRole??state.templateKind}</legend>
+      <small>Требования к полному контролу и фактические вхождения в текущей проекции. Динамические роли могут отсутствовать до открытия контрола.</small>
+      {state.templateContract.parts.map(part=>{const targets=state.runtimeTargets?.filter(t=>t.occurrenceId===state.anchorId&&t.role===part.name)??[];return <div key={part.name}>
+        <p>{part.name} · {Number(part.minimumCount)>0?'обязательная':'необязательная'} · {part.isFunctional===false?'визуальная':'функциональная'}{part.isDynamic?' · динамическая':''}</p>
+        {targets.map(t=><Button key={t.id} onClick={()=>inspectTarget(t.id)}>{t.label}</Button>)}
+      </div>;})}
+    </fieldset>}
     <fieldset><legend>Runtime Inspector</legend>
       <label>Вхождение<select aria-label="Runtime Inspector" value={state.runtimeSelected??''} onChange={e=>inspectTarget(e.target.value)}>
         <option value="">Выберите элемент</option>{state.runtimeTargets?.map(t=><option key={t.id} value={t.id}>{t.label} · {t.visualNodeId.slice(0,8)}</option>)}

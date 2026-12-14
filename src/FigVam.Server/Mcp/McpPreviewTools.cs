@@ -53,7 +53,8 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             componentId, revision = snapshot.Preview.Revision, sessionId = snapshot.SessionId,
             sessionVersion = snapshot.Version, screenId = snapshot.Preview.Session.Selection.ScreenId,
             anchorId = snapshot.Preview.PlaygroundAnchorId, theme, width, height,
-            controlContext = snapshot.Preview.PlaygroundContext, sizeFields = snapshot.Preview.PlaygroundSizeFields, datasets = snapshot.Preview.PlaygroundDatasets,
+            controlContext = snapshot.Preview.PlaygroundContext, contextBindings = snapshot.Preview.PlaygroundContextBindings,
+            templateContract = snapshot.Preview.PlaygroundTemplateContract, templateRole = snapshot.Preview.PlaygroundTemplateRole, sizeFields = snapshot.Preview.PlaygroundSizeFields, datasets = snapshot.Preview.PlaygroundDatasets,
             diagnostics = snapshot.Preview.PlaygroundDiagnostics, visualOnly = snapshot.Preview.PlaygroundDiagnostics is { Count: > 0 }
         });
     }
@@ -552,7 +553,8 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             overlayCount = session.OverlayInstances.Count,
             inspecting = snapshot.PlaygroundInspecting,
             inspectControl = snapshot.PlaygroundInspectControl, inspectVariant = snapshot.PlaygroundInspectVariant,
-            controlContext = snapshot.Preview.PlaygroundContext, sizeFields = snapshot.Preview.PlaygroundSizeFields,
+            controlContext = snapshot.Preview.PlaygroundContext, contextBindings = snapshot.Preview.PlaygroundContextBindings,
+            templateContract = snapshot.Preview.PlaygroundTemplateContract, templateRole = snapshot.Preview.PlaygroundTemplateRole, sizeFields = snapshot.Preview.PlaygroundSizeFields,
             diagnostics = snapshot.Preview.PlaygroundDiagnostics,
             availableOperations = snapshot.Preview.PlaygroundAnchorId is not null
                 ? new[] { "Inspect", "Back", "Restart", "SetTheme", "SetPresentation", "ConfigureComponent", "RestoreComponent", "InspectJournal", "ClearJournal", "InspectState", "SetPlaygroundVariable", "Close" }

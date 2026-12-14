@@ -16507,10 +16507,15 @@ export interface components {
             /** Format: uuid */
             playgroundAnchorId?: null | string;
             playgroundContext?: null | components["schemas"]["PlaygroundControlContext"];
+            playgroundContextBindings?: null | {
+                [key: string]: string;
+            };
             playgroundDatasets?: null | components["schemas"]["PlaygroundDatasetChoice"][];
             playgroundDiagnostics?: null | components["schemas"]["StructureError"][];
             playgroundScenarioEvents?: null | components["schemas"]["PreviewScenarioEvent"][];
             playgroundSizeFields?: null | components["schemas"]["PlaygroundContextField"][];
+            playgroundTemplateContract?: null | components["schemas"]["ControlTemplateContract"];
+            playgroundTemplateRole?: null | string;
             /** Format: int64 */
             revision: number | string;
             session: components["schemas"]["PreviewSession"];

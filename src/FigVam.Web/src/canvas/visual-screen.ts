@@ -1055,6 +1055,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(playground)publishPlayground(playground,{journal:result.playgroundEvents??[],inspecting:result.playgroundInspecting===true,
       forcedStates:result.playgroundInspecting?result.partStates:[],inspectControl:result.playgroundInspectControl,inspectVariant:result.playgroundInspectVariant,
       controlContext:result.preview.playgroundContext as Schema['PlaygroundControlContext']|undefined,
+      anchorId:typeof result.preview.playgroundAnchorId==='string'?result.preview.playgroundAnchorId:undefined,
+      contextBindings:requiredRecord(result.preview.playgroundContextBindings??{}) as Record<string,string>,
+      templateContract:result.preview.playgroundTemplateContract as Schema['ControlTemplateContract']|undefined,
+      templateRole:typeof result.preview.playgroundTemplateRole==='string'?result.preview.playgroundTemplateRole:undefined,
       sizeFields:Array.isArray(result.preview.playgroundSizeFields)?result.preview.playgroundSizeFields as Schema['PlaygroundContextField'][]:[],
       diagnostics:Array.isArray(result.preview.playgroundDiagnostics)?result.preview.playgroundDiagnostics as Schema['StructureError'][]:[],
       ...(playground.view.datasetTotal===undefined&&!playground.view.datasetLoading?{datasets:Array.isArray(result.preview.playgroundDatasets)?result.preview.playgroundDatasets as Schema['PlaygroundDatasetChoice'][]:[]}: {})});
@@ -1484,7 +1488,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         const part=node.numericPart??node.textInputPart??node.disclosurePart??node.disclosureVisualPart;
         const owner=part?.controlId??node.tabHeader?.controlId??node.togglePart?.controlId??node.rangePart?.controlId;
         if(node.templateVisual&&!owner)continue;
-        const role=part?.role??(node.tabHeader?'Header':undefined);
+        const role=part?.role??(node.tabHeader?'Header':node.togglePart?'ClickSurface':node.rangePart?.kind==='Slider'?'SliderSurface':node.kind==='Button'&&!node.templateVisual?'ClickSurface':undefined);
         targets.push({id:JSON.stringify([visualSurfaceId,node.id]),label:(node.name||node.kind)+(role?' · '+role:''),
           visualNodeId:node.id,occurrenceId:owner??node.id,surfaceId,visualSurfaceId,role,bounds});
       }

@@ -15,6 +15,12 @@ public sealed record DocumentPreview(Guid DocumentId, long Revision, PreviewSess
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public PlaygroundControlContext? PlaygroundContext { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<Guid, string>? PlaygroundContextBindings { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ControlTemplateContract? PlaygroundTemplateContract { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? PlaygroundTemplateRole { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<PreviewScenarioEvent>? PlaygroundScenarioEvents => PlaygroundAnchorId is null ? null : Session.ScenarioEvents();
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<PlaygroundDatasetChoice>? PlaygroundDatasets { get; init; }
@@ -335,6 +341,38 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         var sizing = ComponentPlaygroundSizing.Apply(validationDocument, definition, root, anchorId, configuration.RootSize, specialized, effectiveProfile);
         if (sizing.Document is null) return new("INVALID_PLAYGROUND_SIZE");
         validationDocument = sizing.Document;
+        var owner = validationDocument.Nodes.Single(n => n.Id == anchorId);
+        if (specialized && owner.Kind == "RadioButton")
+        {
+            // A real second radio exercises the normal exclusive-selection engine.
+            var peerId = ComponentPlaygroundInstance.TemporaryId(anchorId, "radio-peer");
+            var group = owner.Properties.GetValueOrDefault("group") ?? effectiveProfile.GetProperty(owner.Kind, "group")?.DefaultValue ?? new NodeStringValue("group");
+            var height = (owner.Properties.GetValueOrDefault("height") as NodeNumberValue)?.Value ?? 32;
+            validationDocument = DocumentStructureEditor.AddNode(validationDocument, screenId, peerId, "RadioButton");
+            validationDocument = validationDocument with { Nodes = validationDocument.Nodes.Select(n => n.Id != peerId ? n : n with
+            {
+                Name = "Demonstration peer",
+                Properties = n.Properties.SetItem("group", group).SetItem("checked", new NodeBooleanValue(false))
+                    .SetItem("text", new NodeStringValue("Another option")).SetItem("y", new NodeNumberValue(Math.Clamp(height + 12, 0, 10000)))
+            }).ToArray() };
+        }
+        ControlTemplateAssignment? assignment = null;
+        string? actualRole = null;
+        if (specialized && owner.ControlTemplate is { } templates)
+        {
+            if (templates.Full.Assignment.DefinitionId == definition.Id && configuration.TemplateRole is null or "Full")
+                (actualRole, assignment) = ("Full", templates.Full.Assignment);
+            else foreach (var part in templates.PartTemplates)
+                if (part.Value.Assignment.DefinitionId == definition.Id && (configuration.TemplateRole is null || configuration.TemplateRole == part.Key))
+                { (actualRole, assignment) = (part.Key, part.Value.Assignment); break; }
+        }
+        else if (specialized && owner.TabControl is { } tabs)
+        {
+            if (configuration.TemplateRole != "IndividualHeader" && tabs.HeaderTemplate.DefinitionId == definition.Id)
+                (actualRole, assignment) = ("Header", tabs.HeaderTemplate);
+            else if (tabs.Tabs.FirstOrDefault(t => t.HeaderTemplate?.DefinitionId == definition.Id)?.HeaderTemplate is { } individual)
+                (actualRole, assignment) = ("IndividualHeader", individual);
+        }
         // Apply only to the temporary projection. A custom fixture must not
         // access a remote connector or mutate the saved dataset.
         if (configuration.DatasetFixtureJson is { } fixture)
@@ -369,6 +407,9 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             PlaygroundConfiguration = configuration,
             PlaygroundInitialConfiguration = previous?.PlaygroundInitialConfiguration ?? configuration,
             PlaygroundContext = contextInfo,
+            PlaygroundContextBindings = assignment?.ContextBindings,
+            PlaygroundTemplateRole = actualRole,
+            PlaygroundTemplateContract = templateKind is null ? null : ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == templateKind),
             PlaygroundDiagnostics = visualOnlyDiagnostics,
             PlaygroundSizeFields = sizing.Fields,
             PlaygroundDatasets = source.Datasets.Take(100).Select(d => new PlaygroundDatasetChoice(d.Id, d.Name)).ToArray()

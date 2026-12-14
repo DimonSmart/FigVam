@@ -1062,6 +1062,32 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ComponentPlaygroundRadioGroupUsesRealExclusiveSelectionAndReportsContextBindings()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var radio = Guid.NewGuid(); var component = Guid.NewGuid();
+        var profile = new VisualNodeProfile();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, radio, "RadioButton");
+        source = DefaultToggleTemplate.CreateEditableCopy(source, radio, component, profile);
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), profile, new NoRemoteReader());
+        var opened = await factory.CreateComponentAsync(source.Id, 7,
+            new(component, null, TokenTheme.Light, new(640, 480), TemplateRole: "Full"), new("viewer"));
+        Assert.Equal("OK", opened.Code);
+        var preview = opened.Preview!; var anchor = preview.PlaygroundAnchorId!.Value;
+        var peer = preview.Data.RuntimeDocument.Screens.Single(s => s.Id == preview.Session.Selection.ScreenId).ChildIds.Single(id => id != anchor);
+        Assert.Equal("Full", preview.PlaygroundTemplateRole);
+        Assert.Equal("RadioButton", preview.PlaygroundTemplateContract!.ControlKind);
+        Assert.Contains("Checked", preview.PlaygroundContextBindings!.Values);
+        var first = ControlInteractionEngine.Execute(preview, new(anchor, "Click")).Session;
+        Assert.Equal(true, preview.Data.InspectEffectiveNode(first, Guid.Empty, anchor)!["selected"]);
+        var second = ControlInteractionEngine.Execute(preview with { Session = first }, new(peer, "Click")).Session;
+        Assert.Equal(false, preview.Data.InspectEffectiveNode(second, Guid.Empty, anchor)!["selected"]);
+        Assert.Equal(true, preview.Data.InspectEffectiveNode(second, Guid.Empty, peer)!["selected"]);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
     public async Task ComponentPlaygroundRootSizeIsIndependentOfViewportAndProtectsPublicBindings()
     {
         var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid(); var parameter = Guid.NewGuid();
