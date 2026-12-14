@@ -1,4 +1,4 @@
-import { memo, useState, useSyncExternalStore } from 'react';
+import { memo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '../ui/Button';
 import { RenderFeedback } from '../features/editor/render-feedback';
 import { TextInput } from '../ui/Inputs';
@@ -10,6 +10,47 @@ import type { PreviewChromeState } from '../canvas/chrome-contracts';
 import type { ApplicationViews } from './application-views';
 import { EditorShell, type EditorShellController } from '../features/editor/editor-shell';
 import { PlaygroundConfigurationPanel } from '../features/components/playground-configuration';
+
+function PlaygroundResizeHandle({shell,state}:{shell:EditorShellController;state:NonNullable<PreviewChromeState['playground']>}){
+  const drag=useRef<{x:number;y:number;width:number;height:number;scale:number;pointer:number}|null>(null);
+  const [size,setSize]=useState<{width:number;height:number}|null>(null);
+  const dimensions=(dx:number,dy:number)=>{
+    const start=drag.current;if(!start)return null;
+    return {width:Math.min(10000,Math.max(1,Math.round(start.width+dx/start.scale))),height:Math.min(10000,Math.max(1,Math.round(start.height+dy/start.scale)))};
+  };
+  return <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:'flex-end'}}>
+    {size&&<small role="status">{size.width} × {size.height}</small>}
+    <button type="button" aria-label="Изменить размер контейнера перетаскиванием" disabled={state.busy}
+      title="Перетащите для изменения ширины и высоты; клавиши со стрелками изменяют размер на 10 px."
+      style={{cursor:'nwse-resize',touchAction:'none',userSelect:'none',padding:'4px 10px'}}
+      onPointerDown={e=>{
+        if(e.button!==0||state.busy)return;
+        const viewport=document.getElementById('preview-viewport');if(!viewport)return;
+        const width=Number(state.configuration.viewport.width),height=Number(state.configuration.viewport.height);
+        const scale=viewport.getBoundingClientRect().width/width;
+        if(!Number.isFinite(scale)||scale<=0)return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current={x:e.clientX,y:e.clientY,width,height,scale,pointer:e.pointerId};
+        setSize({width,height});
+      }}
+      onPointerMove={e=>{const start=drag.current;if(start?.pointer!==e.pointerId)return;setSize(dimensions(e.clientX-start.x,e.clientY-start.y));}}
+      onPointerUp={e=>{
+        const start=drag.current;if(start?.pointer!==e.pointerId)return;
+        const next=dimensions(e.clientX-start.x,e.clientY-start.y);
+        drag.current=null;setSize(null);
+        if(next)shell.configurePlayground?.({viewport:next});
+      }}
+      onPointerCancel={()=>{drag.current=null;setSize(null);}}
+      onLostPointerCapture={()=>{drag.current=null;setSize(null);}}
+      onKeyDown={e=>{
+        const delta=e.shiftKey?1:10;
+        const dx=e.key==='ArrowRight'?delta:e.key==='ArrowLeft'?-delta:0,dy=e.key==='ArrowDown'?delta:e.key==='ArrowUp'?-delta:0;
+        if(!dx&&!dy)return;e.preventDefault();
+        shell.configurePlayground?.({viewport:{width:Math.min(10000,Math.max(1,Number(state.configuration.viewport.width)+dx)),
+          height:Math.min(10000,Math.max(1,Number(state.configuration.viewport.height)+dy))}});
+      }}>↘ Размер</button>
+  </div>;
+}
 
 function CollectionInspector({shell,preview}:{shell:EditorShellController;preview:PreviewChromeState}){
   const [open,setOpen]=useState(false);
@@ -215,6 +256,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
               <div className={preview.playground?'playground-comparison-cell':undefined}>
                 {preview.playground&&<strong>Конфигурация {preview.playground.side??'A'} · {preview.playground.inspecting?'Inspect State':'Interactive'}</strong>}
                 <div id="preview-viewport" role="region" aria-label="Экран Preview"/>
+                {preview.playground&&<PlaygroundResizeHandle key={preview.playground.side} shell={shell} state={preview.playground}/>}
               </div>
               <div className="playground-comparison-cell" hidden={!preview.playground?.comparison}>
                 {preview.playground?.comparison&&<strong>Конфигурация {preview.playground.comparison.other} · сохранённое runtime-состояние</strong>}

@@ -224,6 +224,11 @@ test('Playground slot content is temporary and can be cleared', async ({page,req
   await expect(panel.getByText('Пустой слот',{exact:true})).toBeVisible();
   await expect(viewport.locator('.playground-slot-highlight')).toHaveCount(1);
   await page.locator('#editor-preview').screenshot({path:testInfo.outputPath('playground-empty-slot.png'),animations:'disabled'});
+  // Resize by keyboard on the same accessible resize handle used by pointer drag.
+  const resize=page.getByRole('button',{name:'Изменить размер контейнера перетаскиванием'});
+  await resize.focus();await resize.press('ArrowRight');
+  await expect(panel.getByLabel('Ширина Playground')).toHaveValue('650');
+  await expect(viewport).toHaveCSS('width','650px');
   await page.locator('#close-preview').click();
   expect(await (await request.get(base+'/components/'+definitionId,{headers})).json()).toEqual(before);
 });

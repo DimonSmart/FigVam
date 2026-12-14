@@ -389,10 +389,10 @@ public static class ControlInteractionEngine
                 if (selected is null) throw new PreviewInteractionException("INVALID_PART_STATE", "No enabled tab matches this inspection state.");
                 next = session.WithInput(address.NodeId, selected.ContentNodeId.ToString("D"));
                 break;
-            case "Closed" when ControlTemplateContracts.IsDisclosure(kind):
+            case "Closed" when ControlTemplateContracts.IsDisclosure(kind) && address.PartKey is null:
                 next = session.CloseControlPopup(address.NodeId);
                 break;
-            case "Open" when ControlTemplateContracts.IsDisclosure(kind):
+            case "Open" when ControlTemplateContracts.IsDisclosure(kind) && address.PartKey is null:
                 next = session.DisclosureState(address.NodeId).Expanded ? session :
                     ExecuteDisclosure(preview, projection, session, owner, new(address.NodeId, "Click",
                         Role: kind is "DatePicker" or "TimePicker" ? "InputEditor" : "Trigger",

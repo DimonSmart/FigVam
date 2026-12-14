@@ -1047,6 +1047,62 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ComponentPlaygroundDerivedInspectionDoesNotDispatchEventsAndRestoresInteractiveValues()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();
+        var checkbox = Guid.NewGuid(); var select = Guid.NewGuid(); var variable = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = DocumentStructureEditor.AddNode(source, root, checkbox, "Checkbox");
+        source = DocumentStructureEditor.AddNode(source, root, select, "Select");
+        source = source with
+        {
+            ComponentDefinitions = [new(component, "Inspection", "", root, [], [], [])],
+            PrototypeVariables = [new(variable, "Changed", PrototypeValueType.Boolean, PrototypeValue.From(false))],
+            Nodes = source.Nodes.Select(n => n.Id == select ? n with
+            { Properties = n.Properties.SetItem("options", new NodeStringValue("a=Alpha\nb=Beta")).SetItem("y", new NodeNumberValue(50)) } : n).ToArray(),
+            Scenarios = [
+                new(Guid.NewGuid(), screen, checkbox, PreviewEvent.Change, [new SetVariable(variable, new BehaviorLiteral(PrototypeValue.From(true)))]),
+                new(Guid.NewGuid(), screen, select, PreviewEvent.Change, [new SetVariable(variable, new BehaviorLiteral(PrototypeValue.From(true)))])
+            ]
+        };
+        var before = JsonSerializer.Serialize(source);
+        var authorization = new Authorization(); var reader = new Reader(source);
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new VisualNodeProfile(), new NoRemoteReader()), authorization, reader);
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var opened = await store.StartComponentAsync(source.Id, 7, new(component, null, TokenTheme.Light, new(640, 480)), owner);
+        Assert.Equal("OK", opened.Code);
+        var original = opened.State!;
+        var snapshot = original;
+        Guid Target(Guid authored) => original.Preview.PlaygroundScenarioEvents!.Single(e => original.Preview.Session.SourceNodeId(e.NodeId) == authored).NodeId;
+        async Task Inspect(Guid node, string role, string state)
+        {
+            var result = await store.ExecuteAsync(source.Id, snapshot.SessionId, owner,
+                new(Guid.NewGuid(), snapshot.Version, PreviewSessionOperation.InspectState, InspectStates: [], InspectControl: new(node, role, state)));
+            Assert.Equal("OK", result.Code);
+            snapshot = result.State!;
+            Assert.True(snapshot.PlaygroundInspecting);
+            Assert.Equal(PrototypeValue.From(false), snapshot.Preview.Session.VariableValues[variable]);
+        }
+        var toggle = Target(checkbox);
+        await Inspect(toggle, "ClickSurface", "Checked");
+        Assert.Equal(true, snapshot.Preview.Data.InspectEffectiveNode(snapshot.Preview.Session, Guid.Empty, toggle)!["selected"]);
+        await Inspect(toggle, "ClickSurface", "Unchecked");
+        Assert.Equal(false, snapshot.Preview.Data.InspectEffectiveNode(snapshot.Preview.Session, Guid.Empty, toggle)!["selected"]);
+        await Inspect(toggle, "ClickSurface", "Disabled");
+        Assert.Equal(false, snapshot.Preview.Data.InspectEffectiveNode(snapshot.Preview.Session, Guid.Empty, toggle)!["enabled"]);
+        var disclosure = Target(select);
+        await Inspect(disclosure, "Trigger", "Open");
+        Assert.NotEmpty(DisclosureLayout(snapshot.Preview).Nodes.Where(n => n.DisclosurePart?.Role == "OptionItem"));
+        await Inspect(disclosure, "Trigger", "Closed");
+        Assert.Empty(snapshot.Preview.Session.OverlayInstances);
+        var exit = await store.ExecuteAsync(source.Id, snapshot.SessionId, owner, new(Guid.NewGuid(), snapshot.Version, PreviewSessionOperation.InspectState));
+        Assert.Equal("OK", exit.Code);
+        Assert.Same(original.Preview.Session, exit.State!.Preview.Session);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
     public async Task ComponentPlaygroundInspectStateUsesVisualFlagsWithoutExecutingRuntimeEvents()
     {
         var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();
