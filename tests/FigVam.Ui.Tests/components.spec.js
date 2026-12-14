@@ -211,3 +211,18 @@ test('Playground slot content is temporary and can be cleared', async ({page,req
   await page.locator('#close-preview').click();
   expect(await (await request.get(base+'/components/'+definitionId,{headers})).json()).toEqual(before);
 });
+
+
+// The published generator must execute on an isolated real server, not a mock.
+test('Component Playground Gallery generator creates eight usable demo screens', async ({server,request})=>{
+  test.setTimeout(180000);
+  const {createComponentPlaygroundGallery}=await import('../../docs/examples/create-component-playground-gallery.mjs');
+  const gallery=await createComponentPlaygroundGallery(server.url,bearer);
+  expect(Object.keys(gallery.screens)).toHaveLength(8);
+  const headers={Authorization:`Bearer ${bearer}`},base='/api/v1/documents/'+gallery.documentId;
+  const result=await request.get(base+'/components/'+gallery.source,{headers});
+  expect(result.ok(),await result.text()).toBeTruthy();
+  const component=await result.json();
+  expect(component.component.parameters).toHaveLength(7);
+  expect(component.component.variants.map(v=>v.name)).toContain('Sale');
+});
