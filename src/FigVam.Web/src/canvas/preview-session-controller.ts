@@ -14,6 +14,7 @@ export interface ConfirmedPreviewSession {
   playgroundEvents?: Schema['PlaygroundEventEntry'][];
   playgroundInspecting?:boolean;
   playgroundInspectControl?:Schema['ControlPartStateOverride'];
+  playgroundInspectVariant?:string;
 }
 interface Scope {
   documentId: string;
@@ -56,7 +57,8 @@ export class PreviewSessionController {
     const playgroundEvents=Array.isArray(result.playgroundEvents)?result.playgroundEvents as Schema['PlaygroundEventEntry'][]:undefined;
     return { sessionId, version, preview, partStates, ...(playgroundEvents?{playgroundEvents}:{}),
       ...(result.playgroundInspecting===true?{playgroundInspecting:true}:{}),
-      ...(result.playgroundInspectControl?{playgroundInspectControl:result.playgroundInspectControl as Schema['ControlPartStateOverride']}: {}) };
+      ...(result.playgroundInspectControl?{playgroundInspectControl:result.playgroundInspectControl as Schema['ControlPartStateOverride']}: {}),
+      ...(typeof result.playgroundInspectVariant==='string'?{playgroundInspectVariant:result.playgroundInspectVariant}: {}) };
   }
 
   open(documentId: string, revision: number, selection: Schema['PreviewSelection']): Promise<ConfirmedPreviewSession> {
@@ -74,8 +76,8 @@ export class PreviewSessionController {
   setPlaygroundVariable(variableId:string,variableValue:Schema['PrototypeValue']):Promise<ConfirmedPreviewSession>{
     return this.enqueue({operation:10,variableId,variableValue});
   }
-  inspectState(inspectStates:Schema['ControlPartStateOverride'][]|null,inspectControl?:Schema['ControlPartStateOverride']|null):Promise<ConfirmedPreviewSession>{
-    return this.enqueue({operation:9,inspectStates,inspectControl});
+  inspectState(inspectStates:Schema['ControlPartStateOverride'][]|null,inspectControl?:Schema['ControlPartStateOverride']|null,inspectVariant?:string|null):Promise<ConfirmedPreviewSession>{
+    return this.enqueue({operation:9,inspectStates,inspectControl,inspectVariant});
   }
 
   restoreComponent(): Promise<ConfirmedPreviewSession> {

@@ -37,11 +37,9 @@ internal static class ComponentPlaygroundExistingControl
         var owner = ComponentVisualProjection.CreateAnchor(definition, original, profile, anchorId,
             tree.Nodes.Single(n => n.Id == anchorId));
 
-        ControlTemplateAssignment ChangeAssignment(ControlTemplateAssignment old) => old with
-        {
-            StateVariants = [.. old.StateVariants.Where(v => v.State != ControlVisualState.Default),
-                .. (configuration.VariantId is Guid variant ? new[] { new ControlTemplateVariant(ControlVisualState.Default, variant) } : [])]
-        };
+        // The saved assignment remains authoritative in Interactive.
+        // Manual variant inspection is applied only to a disposable view.
+        ControlTemplateAssignment ChangeAssignment(ControlTemplateAssignment old) => old;
         IReadOnlyDictionary<Guid, ComponentValue> Merge(IReadOnlyDictionary<Guid, ComponentValue>? saved)
         {
             var merged = configuration.IgnoreSourceOverrides || saved is null

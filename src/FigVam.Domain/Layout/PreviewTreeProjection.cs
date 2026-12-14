@@ -241,7 +241,7 @@ public static class PreviewTreeProjection
             try
             {
                 var contract = ControlTemplateContracts.Button;
-                var config = source.ControlTemplate;
+                var config = effective.ControlTemplate;
                 var templateModel = model;
                 var templateNodes = sourceNodes;
                 if (config is null)
@@ -382,7 +382,7 @@ public static class PreviewTreeProjection
             var previousCount = addedIds.Count;
             try
             {
-                var configuration = source.ControlTemplate;
+                var configuration = effective.ControlTemplate;
                 var templateModel = model;
                 var templateNodes = sourceNodes;
                 if (configuration is null)
@@ -606,7 +606,7 @@ public static class PreviewTreeProjection
             }
             try
             {
-                var configuration = source.ControlTemplate;
+                var configuration = effective.ControlTemplate;
                 var templateModel = model;
                 var templateNodes = sourceNodes;
                 if (configuration is null)
@@ -696,7 +696,7 @@ public static class PreviewTreeProjection
             }
             try
             {
-                var configuration = source.ControlTemplate;
+                var configuration = effective.ControlTemplate;
                 var templateModel = model;
                 var templateNodes = sourceNodes;
                 if (configuration is null)
@@ -780,6 +780,7 @@ public static class PreviewTreeProjection
         {
             changed = true;
             var effective = Effective(source, id);
+            configuration = effective.ControlTemplate ?? configuration;
             var values = ControlTemplateDocument.NumericContext(effective, profile);
             double Number(string key) => ((ComponentNumber)values[key]).Value;
             var initial = Number("Value");
@@ -964,7 +965,7 @@ public static class PreviewTreeProjection
             var previousCount = addedIds.Count;
             try
             {
-                var configuration = source.ControlTemplate;
+                var configuration = effective.ControlTemplate;
                 var templateModel = model;
                 ComponentNodeIndex templateNodes;
                 if (configuration is null)

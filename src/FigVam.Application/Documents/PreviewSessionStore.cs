@@ -19,6 +19,8 @@ public sealed record PreviewSessionSnapshot(Guid SessionId, long Version, Docume
     public bool PlaygroundInspecting { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ControlPartStateOverride? PlaygroundInspectControl { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? PlaygroundInspectVariant { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     internal PreviewSession? InteractiveSession { get; init; }
 }
@@ -28,7 +30,7 @@ public enum PreviewSessionOperation { Interact, Back, Reset, Restart, Presentati
 public sealed record PreviewSessionCommand(Guid OperationId, long ExpectedVersion, PreviewSessionOperation Operation,
     IReadOnlyList<ControlInteraction>? Interactions = null, PreviewPresentation? Presentation = null, long? Revision = null,
     ComponentPlaygroundStart? Component = null, IReadOnlyList<ControlPartStateOverride>? InspectStates = null, Guid? VariableId = null, PrototypeValue? VariableValue = null,
-    ControlPartStateOverride? InspectControl = null);
+    ControlPartStateOverride? InspectControl = null, string? InspectVariant = null);
 
 public sealed record PreviewPresentation(FigVam.Domain.Tokens.TokenTheme Theme, PreviewViewport Viewport);
 
@@ -159,6 +161,8 @@ public sealed class PreviewSessionStore : IDisposable
                 (command.Operation != PreviewSessionOperation.InspectState || command.InspectStates is null ||
                  !(inspectControl with { State = "Default" }).IsValid() ||
                  inspectControl.State is not ("Disabled" or "Checked" or "Unchecked" or "Indeterminate" or "Selected" or "Unselected" or "Open" or "Closed"))) ||
+            (command.InspectVariant is { } manualVariant && (command.Operation != PreviewSessionOperation.InspectState ||
+                command.InspectStates is null || manualVariant != "Base" && !Guid.TryParseExact(manualVariant, "D", out _))) ||
             !ControlPartStateOverride.ValidList(command.InspectStates))
             return new("INVALID_PREVIEW_REQUEST");
 
@@ -187,6 +191,7 @@ public sealed class PreviewSessionStore : IDisposable
             var inspecting = original.PlaygroundInspecting;
             var interactiveSession = original.InteractiveSession;
             var inspectControlState = original.PlaygroundInspectControl;
+            var inspectVariant = original.PlaygroundInspectVariant;
             if (inspecting && command.Operation is PreviewSessionOperation.Interact or PreviewSessionOperation.Back or PreviewSessionOperation.SetPlaygroundVariable)
                 return new("PLAYGROUND_INSPECT_ONLY", original);
             var steps = new List<PreviewInteractionStep>();
@@ -208,7 +213,7 @@ public sealed class PreviewSessionStore : IDisposable
             else if (command.Operation == PreviewSessionOperation.InspectState)
             {
                 if (preview.PlaygroundAnchorId is null) return new("INVALID_PLAYGROUND_CONFIGURATION", original);
-                if (preview.PlaygroundDiagnostics is { Count: > 0 } && (command.InspectStates is not { Count: 0 } || command.InspectControl is not null))
+                if (preview.PlaygroundDiagnostics is { Count: > 0 } && (command.InspectStates is not { Count: 0 } || command.InspectControl is not null || command.InspectVariant is not null))
                     return new("PLAYGROUND_VISUAL_ONLY", original);
                 var states = new List<ControlPartStateOverride>();
                 try
@@ -216,15 +221,29 @@ public sealed class PreviewSessionStore : IDisposable
                     var baseline = interactiveSession ?? preview.Session;
                     preview = preview with { Session = baseline };
                     if (command.InspectControl is { } control)
+                        preview = preview with { Session = ControlInteractionEngine.InspectControl(preview, control) };
+                    if (command.InspectVariant is { } manual)
                     {
-                        var derived = ControlInteractionEngine.InspectControl(preview, control);
-                        if (ValueBytes(baseline) + ValueBytes(derived) > MaxValueBytes)
+                        var settings = preview.PlaygroundConfiguration!;
+                        if (preview.PlaygroundContext is null) return new("INVALID_PLAYGROUND_CONFIGURATION", original);
+                        var definition = preview.Data.RuntimeDocument.ComponentDefinitions.Single(d => d.Id == settings.DefinitionId);
+                        Guid? variant = manual == "Base" ? null : Guid.ParseExact(manual, "D");
+                        if (variant is Guid id && !definition.Variants.Any(v => v.Id == id))
+                            return new("INVALID_PLAYGROUND_CONFIGURATION", original);
+                        var anchor = preview.PlaygroundAnchorId!.Value;
+                        var tab = settings.SourceTabId is Guid sourceTab ? ComponentPlaygroundInstance.TemporaryId(anchor, sourceTab.ToString("D")) : (Guid?)null;
+                        preview = preview with { Session = preview.Data.NormalizeSurfaces(preview.Session.WithInspectionVariant(
+                            anchor, settings.DefinitionId, settings.TemplateRole, tab, variant)) };
+                    }
+                    if (command.InspectControl is not null || command.InspectVariant is not null)
+                    {
+                        if (ValueBytes(baseline) + ValueBytes(preview.Session) > MaxValueBytes)
                             return new("PREVIEW_SESSION_MEMORY_LIMIT", original);
-                        preview = preview with { Session = derived };
                         interactiveSession = baseline;
                     }
                     else interactiveSession = null;
                     inspectControlState = command.InspectControl;
+                    inspectVariant = command.InspectVariant;
                     foreach (var requested in command.InspectStates ?? [])
                     {
                         ct.ThrowIfCancellationRequested();
@@ -276,6 +295,7 @@ public sealed class PreviewSessionStore : IDisposable
                 preview = replacement;
                 interactiveSession = null;
                 inspectControlState = null;
+                inspectVariant = null;
                 partStates = [];
                 inspecting = preview.PlaygroundDiagnostics is { Count: > 0 };
             }
@@ -326,7 +346,7 @@ public sealed class PreviewSessionStore : IDisposable
                 if (command.Operation != PreviewSessionOperation.Presentation)
                 {
                     partStates = []; inspecting = preview.PlaygroundDiagnostics is { Count: > 0 };
-                    interactiveSession = null; inspectControlState = null;
+                    interactiveSession = null; inspectControlState = null; inspectVariant = null;
                 }
                 else if (preview.PlaygroundConfiguration is { } configuration)
                 {
@@ -344,7 +364,7 @@ public sealed class PreviewSessionStore : IDisposable
             var changed = command.Operation != PreviewSessionOperation.Interact || steps.Any(step => step.Code is null);
             if (changed)
                 entry.State = original with { Version = original.Version + 1, Preview = preview, PartStates = partStates,
-                    PlaygroundInspecting = inspecting, InteractiveSession = interactiveSession, PlaygroundInspectControl = inspectControlState };
+                    PlaygroundInspecting = inspecting, InteractiveSession = interactiveSession, PlaygroundInspectControl = inspectControlState, PlaygroundInspectVariant = inspectVariant };
             if (original.PlaygroundEvents is { } events)
             {
                 if (command.Operation is PreviewSessionOperation.ClearJournal or PreviewSessionOperation.Restart or PreviewSessionOperation.Reset)
@@ -476,7 +496,7 @@ public sealed class PreviewSessionStore : IDisposable
 
     private static bool SameCommand(PreviewSessionCommand first, PreviewSessionCommand second) =>
         first.ExpectedVersion == second.ExpectedVersion && first.Operation == second.Operation && first.Presentation == second.Presentation &&
-        first.Revision == second.Revision && first.InspectControl == second.InspectControl && first.VariableId == second.VariableId && first.VariableValue == second.VariableValue &&
+        first.Revision == second.Revision && first.InspectControl == second.InspectControl && first.InspectVariant == second.InspectVariant && first.VariableId == second.VariableId && first.VariableValue == second.VariableValue &&
         (first.Component is null ? second.Component is null : first.Component.SameAs(second.Component)) &&
         (first.InspectStates is null) == (second.InspectStates is null) &&
         (first.InspectStates ?? []).SequenceEqual(second.InspectStates ?? []) &&

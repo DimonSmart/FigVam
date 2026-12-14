@@ -17614,6 +17614,7 @@ export interface components {
             expectedVersion: number | string;
             inspectControl?: null | components["schemas"]["ControlPartStateOverride"];
             inspectStates?: null | components["schemas"]["ControlPartStateOverride"][];
+            inspectVariant?: null | string;
             interactions?: null | components["schemas"]["ControlInteraction"][];
             operation: components["schemas"]["PreviewSessionOperation"];
             /** Format: uuid */
@@ -17631,6 +17632,7 @@ export interface components {
             playgroundEvents?: null | components["schemas"]["PlaygroundEventEntry"][];
             playgroundInspectControl?: null | components["schemas"]["ControlPartStateOverride"];
             playgroundInspecting?: boolean;
+            playgroundInspectVariant?: null | string;
             preview: components["schemas"]["DocumentPreview"];
             /** Format: uuid */
             sessionId: string;

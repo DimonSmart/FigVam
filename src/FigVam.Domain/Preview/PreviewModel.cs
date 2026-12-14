@@ -420,12 +420,14 @@ public sealed class PreviewSession
     private readonly record struct ItemVariableAddress(Guid SurfaceId, Guid RepeaterId, string ItemKey, Guid VariableId);
     private sealed record ItemPathPart(Guid RepeaterId, string Key, RuntimeItemAddress? Address);
     private sealed record ItemVariableEntry(PrototypeValue Value, IReadOnlyList<ItemPathPart> Path);
+    private sealed record InspectionVariant(Guid AnchorId, Guid DefinitionId, string? Role, Guid? TabId, Guid? VariantId);
     private sealed record Snapshot(PreviewSelection Selection, IReadOnlyDictionary<PreviewControlAddress, PreviewDemoValue?> Values, IReadOnlyList<PreviewOverlayInstance> OverlayInstances)
     {
         public IReadOnlyList<PreviewBehaviorActionTrace> ActionTrace { get; init; } = [];
         public RuntimeDatasetState Datasets { get; init; } = new(new Dictionary<Guid, string>());
         public IReadOnlyDictionary<Guid, RepeaterItemContext> CapturedItems { get; init; } = new Dictionary<Guid, RepeaterItemContext>();
         public ControlPartStateOverride? InspectionControl { get; init; }
+        public InspectionVariant? ManualVariant { get; init; }
         public IReadOnlyDictionary<Guid, PrototypeValue> Variables { get; init; } =
             new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PrototypeValue>(new Dictionary<Guid, PrototypeValue>());
         public IReadOnlyDictionary<PreviewControlAddress, IReadOnlyList<ItemPathPart>> ItemStatePaths { get; init; } = new Dictionary<PreviewControlAddress, IReadOnlyList<ItemPathPart>>();
@@ -1072,7 +1074,7 @@ public sealed class PreviewSession
     public IReadOnlyDictionary<Guid, PrototypeValue> InitialVariables => initial.Variables;
     public IReadOnlyList<PrototypeVariable> VariableDefinitions => definition.Variables;
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool HasBehaviorBindings => definition.BoundValues.Count > 0 || definition.HasBehaviorBindings || current.InspectionControl is not null;
+    public bool HasBehaviorBindings => definition.BoundValues.Count > 0 || definition.HasBehaviorBindings || current.InspectionControl is not null || current.ManualVariant is not null;
     public IReadOnlyDictionary<Guid, PrototypeValue> InitialVariableValues() => initial.Variables;
 
     public IReadOnlyDictionary<Guid, PrototypeValue> CollectionVariableValues(Guid surfaceId, Guid repeaterId, string itemKey)
@@ -1268,7 +1270,9 @@ public sealed class PreviewSession
     {
         var inspection = current.InspectionControl;
         if (inspection?.NodeId != runtimeNodeId || inspection.SurfaceId.GetValueOrDefault() != runtimeSurfaceId.GetValueOrDefault()) inspection = null;
-        if (node.PrototypeBindings.Count == 0 && inspection is null) return node;
+        var manual = runtimeSurfaceId.GetValueOrDefault() == Guid.Empty && current.ManualVariant?.AnchorId == runtimeNodeId
+            ? current.ManualVariant : null;
+        if (node.PrototypeBindings.Count == 0 && inspection is null && manual is null) return node;
         var properties = node.Properties;
         foreach (var (property, expression) in node.PrototypeBindings)
         {
@@ -1301,6 +1305,31 @@ public sealed class PreviewSession
         else if (inspection is { State: "Checked" or "Unchecked" or "Indeterminate" } && node.Kind == "Checkbox")
             result = result with { Properties = properties.SetItem("checked", new NodeBooleanValue(inspection.State == "Checked"))
                 .SetItem("indeterminate", new NodeBooleanValue(inspection.State == "Indeterminate")) };
+        if (manual is not null)
+        {
+            ControlTemplateAssignment Force(ControlTemplateAssignment assignment) => assignment.DefinitionId != manual.DefinitionId
+                ? assignment : assignment with
+                {
+                    StateVariants = manual.VariantId is Guid variant ? [new(ControlVisualState.Default, variant)] : []
+                };
+            ControlTemplateUse ForceUse(ControlTemplateUse use) => use with { Assignment = Force(use.Assignment) };
+            if (result.ControlTemplate is { } template)
+                result = result with { ControlTemplate = template with
+                {
+                    Full = manual.Role is null or "Full" ? ForceUse(template.Full) : template.Full,
+                    PartTemplates = template.PartTemplates.ToDictionary(p => p.Key,
+                        p => manual.Role is null || manual.Role == p.Key ? ForceUse(p.Value) : p.Value, StringComparer.Ordinal)
+                } };
+            if (result.TabControl is { } header)
+                result = result with { TabControl = header with
+                {
+                    HeaderTemplate = manual.Role is null or "Header" ? Force(header.HeaderTemplate) : header.HeaderTemplate,
+                    Tabs = header.Tabs.Select((item,index) => item.HeaderTemplate is { } assignment &&
+                        (manual.Role == "IndividualHeader" && (manual.TabId is Guid id ? ResolveTabId(runtimeNodeId,item.ContentNodeId) == id : index == 1) ||
+                         manual.Role is null)
+                        ? item with { HeaderTemplate = Force(assignment) } : item).ToArray()
+                } };
+        }
         return result;
     }
 
@@ -1673,6 +1702,9 @@ public sealed class PreviewSession
         var address = Address(current, inspection.NodeId, inspection.SurfaceId);
         return new(definition, initial, current with { InspectionControl = inspection with { SurfaceId = address.SurfaceId } }, history, runtimeSurfaceId);
     }
+
+    public PreviewSession WithInspectionVariant(Guid anchorId, Guid definitionId, string? role, Guid? tabId, Guid? variantId)
+        => new(definition, initial, current with { ManualVariant = new(anchorId, definitionId, role, tabId, variantId) }, history, runtimeSurfaceId);
 
     public PreviewSession WithNumericInput(Guid nodeId, double value)
     {

@@ -473,17 +473,17 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
     }
 
     [McpServerTool(Name = "manage_preview_session", ReadOnly = true),
-     Description("Inspect or manage an existing isolated Preview session. Inspect reads compact session metadata. Back restores the preceding engine history snapshot (not necessarily a different screen); empty history leaves the domain snapshot unchanged; Back still clears transient part states and advances the version. Restart restores the initial flow and clears history and transient states; The existing ResetPreview scenario has the same reset semantics; no second lifecycle command is needed. SetTheme changes presentation only, retaining the viewport, values and history. SetPresentation changes theme and dimensions without resetting runtime. ConfigureComponent replaces the Playground test configuration and reinitializes runtime; RestoreComponent restores the opening configuration. InspectJournal reads the bounded redacted Playground journal; ClearJournal clears only its entries. InspectState with inspectStates [] enters inspection; pass a list of supported transient state addresses (Default, Hover, Pressed, Focused and combinations) to force appearance without running any interaction. Optionally pass inspectControl with a functional occurrence address and derived state Disabled, Checked, Unchecked, Indeterminate, Selected, Unselected, Open or Closed when supported by that control. Pass null inspectStates to return to Interactive and restore its unchanged values. Functional interactions are blocked while inspecting. SetPlaygroundVariable changes a global runtime variable using variableId and typed variableValue without altering its initial value. Close releases a session and is idempotent. Other mutations require sessionVersion and a fresh operationId; retry the last operation with the original arguments. Use simulate_preview for authored navigation and detailed interaction state. No document changes.")]
+     Description("Inspect or manage an existing isolated Preview session. Inspect reads compact session metadata. Back restores the preceding engine history snapshot (not necessarily a different screen); empty history leaves the domain snapshot unchanged; Back still clears transient part states and advances the version. Restart restores the initial flow and clears history and transient states; The existing ResetPreview scenario has the same reset semantics; no second lifecycle command is needed. SetTheme changes presentation only, retaining the viewport, values and history. SetPresentation changes theme and dimensions without resetting runtime. ConfigureComponent replaces the Playground test configuration and reinitializes runtime; RestoreComponent restores the opening configuration. InspectJournal reads the bounded redacted Playground journal; ClearJournal clears only its entries. InspectState with inspectStates [] enters inspection; pass a list of supported transient state addresses (Default, Hover, Pressed, Focused and combinations) to force appearance without running any interaction. Optionally pass inspectControl with a functional occurrence address and derived state Disabled, Checked, Unchecked, Indeterminate, Selected, Unselected, Open or Closed when supported by that control. Use inspectVariant Base or a variant UUID to inspect the selected specialized template without replacing Interactive state mappings. Pass null inspectStates to return to Interactive and restore its unchanged values. Functional interactions are blocked while inspecting. SetPlaygroundVariable changes a global runtime variable using variableId and typed variableValue without altering its initial value. Close releases a session and is idempotent. Other mutations require sessionVersion and a fresh operationId; retry the last operation with the original arguments. Use simulate_preview for authored navigation and detailed interaction state. No document changes.")]
     public async Task<CallToolResult> ManagePreviewSession(Guid sessionId, string operation = "Inspect",
         long? sessionVersion = null, Guid? operationId = null, string? theme = null, CancellationToken ct = default,
         ComponentPlaygroundStart? component = null, double? width = null, double? height = null,
         IReadOnlyList<ControlPartStateOverride>? inspectStates = null, Guid? variableId = null, PrototypeValue? variableValue = null,
-        ControlPartStateOverride? inspectControl = null)
+        ControlPartStateOverride? inspectControl = null, string? inspectVariant = null)
     {
         if (sessionId == Guid.Empty || operation is not ("Inspect" or "Back" or "Restart" or "SetTheme" or "SetPresentation" or "ConfigureComponent" or "RestoreComponent" or "InspectJournal" or "ClearJournal" or "InspectState" or "SetPlaygroundVariable" or "Close") ||
             (operation is "SetTheme" or "SetPresentation" ? theme is not ("Light" or "Dark") : theme is not null) ||
             (operation == "ConfigureComponent") != (component is not null) ||
-            operation != "InspectState" && (inspectStates is not null || inspectControl is not null) ||
+            operation != "InspectState" && (inspectStates is not null || inspectControl is not null || inspectVariant is not null) ||
             (operation == "SetPlaygroundVariable" ? variableId is null || variableId == Guid.Empty || variableValue is null : variableId is not null || variableValue is not null) ||
             (operation == "SetPresentation" ? width is null || height is null : width is not null || height is not null) ||
             sessionVersion is < 0 || operationId == Guid.Empty ||
@@ -530,7 +530,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 ? new PreviewPresentation(Enum.Parse<TokenTheme>(theme!), width is double w && height is double h
                     ? new PreviewViewport(w, h) : snapshot.Preview.Session.Selection.Viewport) : null;
             var executed = await sessions.ExecuteAsync(grant.DocumentId, sessionId, owner,
-                new(operationId!.Value, sessionVersion!.Value, command, Presentation: presentation, Component: component, InspectStates: inspectStates, VariableId: variableId, VariableValue: variableValue, InspectControl: inspectControl), linked.Token);
+                new(operationId!.Value, sessionVersion!.Value, command, Presentation: presentation, Component: component, InspectStates: inspectStates, VariableId: variableId, VariableValue: variableValue, InspectControl: inspectControl, InspectVariant: inspectVariant), linked.Token);
             if (executed.Code != "OK" || executed.State is not { } next)
                 return McpReadTools.Result(executed.Code, null, executed.State is { } current
                     ? $"The current Preview session version is {current.Version}." : null);
@@ -549,7 +549,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             theme = session.Selection.Theme, historyDepth = session.HistoryDepth(), canGoBack = session.CanGoBack,
             overlayCount = session.OverlayInstances.Count,
             inspecting = snapshot.PlaygroundInspecting,
-            inspectControl = snapshot.PlaygroundInspectControl,
+            inspectControl = snapshot.PlaygroundInspectControl, inspectVariant = snapshot.PlaygroundInspectVariant,
             controlContext = snapshot.Preview.PlaygroundContext,
             diagnostics = snapshot.Preview.PlaygroundDiagnostics,
             availableOperations = snapshot.Preview.PlaygroundAnchorId is not null

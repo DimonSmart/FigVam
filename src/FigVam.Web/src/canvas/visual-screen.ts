@@ -1053,7 +1053,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }
     playback=nextPlayback;
     if(playground)publishPlayground(playground,{journal:result.playgroundEvents??[],inspecting:result.playgroundInspecting===true,
-      forcedStates:result.playgroundInspecting?result.partStates:[],inspectControl:result.playgroundInspectControl,
+      forcedStates:result.playgroundInspecting?result.partStates:[],inspectControl:result.playgroundInspectControl,inspectVariant:result.playgroundInspectVariant,
       controlContext:result.preview.playgroundContext as Schema['PlaygroundControlContext']|undefined,
       diagnostics:Array.isArray(result.preview.playgroundDiagnostics)?result.preview.playgroundDiagnostics as Schema['StructureError'][]:[],
       ...(playground.view.datasetTotal===undefined&&!playground.view.datasetLoading?{datasets:Array.isArray(result.preview.playgroundDatasets)?result.preview.playgroundDatasets as Schema['PlaygroundDatasetChoice'][]:[]}: {})});
@@ -1571,15 +1571,17 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }catch(error){if(playground===p&&!aborted(error))publishPlayground(p,{busy:false,error:errorMessage(error)});}
   }
 
-  async function setPlaygroundInspectState(states:Schema['ControlPartStateOverride'][]|null,control?:Schema['ControlPartStateOverride']|null){
+  async function setPlaygroundInspectState(states:Schema['ControlPartStateOverride'][]|null,control?:Schema['ControlPartStateOverride']|null,variant?:string|null){
     const p=playground;if(!p||p.view.busy||sessionController.pending)return;
     const lifetime=previewLifetime;
     publishPlayground(p,{busy:true,error:undefined});
     try{
-      const result=await p.session.inspectState(states,control);
+      const result=await p.session.inspectState(states,control,variant);
       if(playground!==p||lifetime!==previewLifetime)return;
       clearPreviewDrafts();preview.key=null;
       publishPlayground(p,{busy:false});applyPlayback(result);
+      const variantId=result.playgroundInspectVariant==='Base'?null:result.playgroundInspectVariant??p.view.configuration.variantId;
+      void refreshPlaygroundParameters(p,{...p.view.configuration,variantId},++p.serial);
     }catch(error){if(playground===p&&!aborted(error))publishPlayground(p,{busy:false,error:errorMessage(error)});}
   }
 

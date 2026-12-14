@@ -64,8 +64,7 @@ internal static class ComponentPlaygroundTemplate
                 };
                 if (state is { } flag && (flag & ~contract.States) == 0) states[flag] = variant.Id;
             }
-        if (configuration.VariantId is Guid selected) states[ControlVisualState.Default] = selected;
-        var assignment = new ControlTemplateAssignment(definition.Id, bindings,
+         var assignment = new ControlTemplateAssignment(definition.Id, bindings,
             states.Select(p => new ControlTemplateVariant(p.Key, p.Value)).ToArray());
         var use = new ControlTemplateUse(assignment, overrides);
         var owner = ComponentVisualProjection.CreateDemoControl(anchor,

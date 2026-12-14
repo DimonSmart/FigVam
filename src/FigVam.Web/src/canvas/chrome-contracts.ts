@@ -38,6 +38,7 @@ export interface PlaygroundChromeState {
   inspecting?:boolean;inspectTargets?:readonly PlaygroundStateTarget[];
   forcedStates?:readonly components['schemas']['ControlPartStateOverride'][];
   inspectControl?:components['schemas']['ControlPartStateOverride'];
+  inspectVariant?:string;
   runtimeTargets?:readonly PlaygroundRuntimeTarget[];runtimeSelected?:string;
   runtimeInspection?:Readonly<Record<string,unknown>>;runtimeInspectionError?:string;runtimeInspectionLoading?:boolean;
   controlContext?:components['schemas']['PlaygroundControlContext'];
