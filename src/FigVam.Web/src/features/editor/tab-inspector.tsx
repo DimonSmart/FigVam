@@ -11,7 +11,7 @@ type Item=Schema['TabItem'];
 type Parameter=Schema['ComponentParameter'];
 type Value=Schema['ComponentValue'];
 export type TemplateDefinition={id:string;name:string;rootNodeId:string;parameters:Parameter[];variants:{id:string;name:string}[]};
-export interface TabInspectorProps{targetKey?:string|null;showCommon?:boolean;nodeId:string;config:CanvasTabs;documentId:string;revision:number;request:ApiClient;blocked:boolean;apply(operations:NodeEdit[]):boolean;openTemplate?(rootId:string):void}
+export interface TabInspectorProps{targetKey?:string|null;showCommon?:boolean;nodeId:string;config:CanvasTabs;documentId:string;revision:number;request:ApiClient;blocked:boolean;apply(operations:NodeEdit[]):boolean;openTemplate?(rootId:string):void;openPlayground?:import('./component-source-editor').ComponentSourceProps['openPlayground']}
 const states=[['Default',0],['Hover',1],['Pressed',2],['Focused',4],['Selected',8],['Disabled',16],['Selected + Hover',9],['Selected + Pressed',10],['Selected + Focused',12]] as const;
 function valueText(value:Value|undefined){if(!value)return '';if('value' in value)return String(value.value);if('assetId' in value)return value.assetId;if('tokenId' in value)return value.tokenId;if('styleId' in value)return value.styleId;return '';}
 export function TemplateEditor({assignment,definitions,change,blocked,openTemplate,label='HeaderTemplate',contextChoices,stateOptions=states,hideSelect=false}:{assignment:Assignment;definitions:TemplateDefinition[];change(a:Assignment):void;blocked:boolean;openTemplate?(rootId:string):void;label?:string;contextChoices?:Record<string,number>;stateOptions?:readonly (readonly [string,number])[];hideSelect?:boolean}){
@@ -39,7 +39,7 @@ export function TemplateParameterEditor({values,assignment,definitions,change,bl
       </label>{value&&<Button type="button" disabled={blocked} onClick={()=>save(undefined)}>Сбросить</Button>}</div>;
   })}</>;
 }
-export function TabInspector({nodeId,config,documentId,revision,request,blocked,apply,openTemplate,targetKey,showCommon}:TabInspectorProps){
+export function TabInspector({nodeId,config,documentId,revision,request,blocked,apply,openTemplate,openPlayground,targetKey,showCommon}:TabInspectorProps){
   const [definitions,setDefinitions]=useState<TemplateDefinition[]>([]),[error,setError]=useState(''),[selected,setSelected]=useState<string|null>(targetKey??null);
   useEffect(()=>{if(targetKey)setSelected(targetKey);},[targetKey]);
   useEffect(()=>{
@@ -64,7 +64,13 @@ export function TabInspector({nodeId,config,documentId,revision,request,blocked,
   const change=(item:Item)=>save({...config,tabs:config.tabs.map(t=>t.contentNodeId===item.contentNodeId?item:t)});
   const item=config.tabs.find(t=>t.contentNodeId===selected);
   const move=(index:number,delta:number)=>{const next=[...config.tabs];const from=next[index],to=next[index+delta];if(from&&to){next[index]=to;next[index+delta]=from;save({...config,tabs:next});}};
-  return <fieldset disabled={blocked}><legend>TabControl</legend>
+  const open=(assignment:Assignment,role:string,tabId?:string,overrides?:Record<string,Value>|null)=>
+    openPlayground?.(assignment.definitionId,assignment.stateVariants.find(v=>v.state===0)?.variantId??null,'TabControl',undefined,
+      {nodeId,role,tabId,assignment,overrides:overrides??undefined});
+  return <>{openPlayground&&<div className="node-property">
+    <Button type="button" onClick={()=>open(config.headerTemplate,'Header')}>Открыть Playground: общий заголовок</Button>
+    {item?.headerTemplate&&<Button type="button" onClick={()=>open(item.headerTemplate!,'IndividualHeader',item.contentNodeId,item.headerParameters)}>Открыть Playground: {item.title}</Button>}
+  </div>}<fieldset disabled={blocked}><legend>TabControl</legend>
     <label>Положение <select value={config.placement} onChange={e=>save({...config,placement:Number(e.target.value)})}>{['Top','Bottom','Left','Right'].map((p,i)=><option key={p} value={i}>{p}</option>)}</select></label>
     <label>Активная по умолчанию <select value={config.defaultTabId??''} onChange={e=>save({...config,defaultTabId:e.target.value||null})}>{!config.tabs.some(t=>t.enabled)&&<option value="">Нет</option>}{config.tabs.filter(t=>t.enabled).map(t=><option key={t.contentNodeId} value={t.contentNodeId}>{t.title}</option>)}</select></label>
     {config.tabs.map((t,i)=><div className="node-property" key={t.contentNodeId}>
@@ -83,5 +89,5 @@ export function TabInspector({nodeId,config,documentId,revision,request,blocked,
       <TemplateParameterEditor values={item.headerParameters} assignment={item.headerTemplate??config.headerTemplate} definitions={definitions} change={headerParameters=>change({...item,headerParameters})} blocked={blocked}/>
     </details>}
     {error&&<p role="alert">{error}</p>}
-  </fieldset>;
+  </fieldset></>;
 }

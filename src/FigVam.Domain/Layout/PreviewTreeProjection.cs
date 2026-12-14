@@ -133,10 +133,11 @@ public static class PreviewTreeProjection
                 catch (DesignStyleException error)
                 { diagnostics.Add(new(error.Code, node.Id, error.Field, error.Message)); }
             }
-            if (applyBehavior is not null && node.PrototypeBindings.Count > 0)
+            if (applyBehavior is not null)
             {
-                node = applyBehavior(node, runtimeId ?? node.Id);
-                changed = true;
+                var projected = applyBehavior(node, runtimeId ?? node.Id);
+                changed |= !ReferenceEquals(node, projected);
+                node = projected;
             }
             return node;
         }
@@ -240,7 +241,7 @@ public static class PreviewTreeProjection
             try
             {
                 var contract = ControlTemplateContracts.Button;
-                var config = source.ControlTemplate;
+                var config = effective.ControlTemplate;
                 var templateModel = model;
                 var templateNodes = sourceNodes;
                 if (config is null)
@@ -381,7 +382,7 @@ public static class PreviewTreeProjection
             var previousCount = addedIds.Count;
             try
             {
-                var configuration = source.ControlTemplate;
+                var configuration = effective.ControlTemplate;
                 var templateModel = model;
                 var templateNodes = sourceNodes;
                 if (configuration is null)
@@ -605,7 +606,7 @@ public static class PreviewTreeProjection
             }
             try
             {
-                var configuration = source.ControlTemplate;
+                var configuration = effective.ControlTemplate;
                 var templateModel = model;
                 var templateNodes = sourceNodes;
                 if (configuration is null)
@@ -695,7 +696,7 @@ public static class PreviewTreeProjection
             }
             try
             {
-                var configuration = source.ControlTemplate;
+                var configuration = effective.ControlTemplate;
                 var templateModel = model;
                 var templateNodes = sourceNodes;
                 if (configuration is null)
@@ -779,6 +780,7 @@ public static class PreviewTreeProjection
         {
             changed = true;
             var effective = Effective(source, id);
+            configuration = effective.ControlTemplate ?? configuration;
             var values = ControlTemplateDocument.NumericContext(effective, profile);
             double Number(string key) => ((ComponentNumber)values[key]).Value;
             var initial = Number("Value");
@@ -963,7 +965,7 @@ public static class PreviewTreeProjection
             var previousCount = addedIds.Count;
             try
             {
-                var configuration = source.ControlTemplate;
+                var configuration = effective.ControlTemplate;
                 var templateModel = model;
                 ComponentNodeIndex templateNodes;
                 if (configuration is null)
@@ -1104,6 +1106,7 @@ public static class PreviewTreeProjection
                 return id;
             }
             var effective = Effective(source, id);
+            tabs = effective.TabControl ?? tabs;
             var active = TabControlSelection.Initial(tabs);
             if (tabSelections?.TryGetValue(id, out var proposed) == true)
             {

@@ -806,6 +806,771 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ComponentPlaygroundRemapsLocalScenariosAndBlocksExternalNavigation()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var destination = Guid.NewGuid();
+        var root = Guid.NewGuid(); var button = Guid.NewGuid(); var input = Guid.NewGuid();
+        var externalButton = Guid.NewGuid(); var overlayButton = Guid.NewGuid(); var component = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen, destination])],
+            [new(screen, [], new(800, 600)), new(destination, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = DocumentStructureEditor.AddNode(source, root, button, "Button");
+        source = DocumentStructureEditor.AddNode(source, root, externalButton, "Button");
+        source = DocumentStructureEditor.AddNode(source, root, overlayButton, "Button");
+        source = DocumentStructureEditor.AddNode(source, root, input, "TextInput");
+        source = source with
+        {
+            ComponentDefinitions = [new(component, "Behavior sample", "", root, [], [], [])],
+            Scenarios = [
+                new(Guid.NewGuid(), screen, button, PreviewEvent.Click, [new SetDemoValue(input, "local")]),
+                new(Guid.NewGuid(), screen, externalButton, PreviewEvent.Click,
+                    [new SetDemoValue(input, "must not commit"), new Navigate(destination)]),
+                new(Guid.NewGuid(), screen, overlayButton, PreviewEvent.Click,
+                    [new SetDemoValue(input, "must not commit"), new OpenOverlay(destination)])]
+        };
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var opened = await factory.CreateComponentAsync(source.Id, 7,
+            new(component, null, TokenTheme.Light, new(400, 200)), new("viewer"));
+        Assert.Equal("OK", opened.Code);
+        var preview = opened.Preview!;
+        var events = preview.PlaygroundScenarioEvents!;
+        var local = Assert.Single(events.Where(e => e.Diagnostic is null));
+        var external = events.Where(e => e.Diagnostic == "PLAYGROUND_EXTERNAL_ACTION").ToArray();
+        Assert.Equal(2, external.Length);
+        Assert.NotEqual(button, local.NodeId);
+        var changed = ControlInteractionEngine.Execute(preview, new(local.NodeId, "Click"));
+        Assert.Contains("local", changed.Session.Values.Values);
+        foreach (var blocked in external)
+            Assert.Equal("PLAYGROUND_EXTERNAL_ACTION", Assert.Throws<BehaviorEvaluationException>(() =>
+                ControlInteractionEngine.Execute(preview, new(blocked.NodeId, "Click"))).Code);
+        Assert.Empty(preview.Session.OverlayInstances);
+        Assert.DoesNotContain("must not commit", preview.Session.Values.Values);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundRuntimeVariableIsVersionedAndResetIndependently()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid();
+        var component = Guid.NewGuid(); var variable = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = source with
+        {
+            ComponentDefinitions = [new(component, "Experiment", "", root, [], [], [])],
+            PrototypeVariables = [new(variable, "Count", PrototypeValueType.Number, PrototypeValue.From(1.0))]
+        };
+        var before = JsonSerializer.Serialize(source);
+        var authorization = new Authorization(); var reader = new Reader(source);
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new VisualNodeProfile(), new NoRemoteReader()), authorization, reader);
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var settings = new ComponentPlaygroundStart(component, null, TokenTheme.Light, new(400, 200),
+            InitialVariables: new Dictionary<Guid, PrototypeValue> { [variable] = PrototypeValue.From(12.0) });
+        var opened = await store.StartComponentAsync(source.Id, 7, settings, owner);
+        var independent = await store.StartComponentAsync(source.Id, 7, settings, owner);
+        Assert.Equal("OK", opened.Code);
+        Assert.Equal("OK", independent.Code);
+        var id = opened.State!.SessionId;
+        var command = new PreviewSessionCommand(Guid.NewGuid(), 0, PreviewSessionOperation.SetPlaygroundVariable,
+            VariableId: variable, VariableValue: PrototypeValue.From(42.0));
+        var changed = await store.ExecuteAsync(source.Id, id, owner, command);
+        Assert.Equal("OK", changed.Code);
+        Assert.Equal(1, changed.State!.Version);
+        Assert.Equal(PrototypeValue.From(42.0), changed.State.Preview.Session.VariableValues[variable]);
+        Assert.Equal(PrototypeValue.From(12.0), changed.State.Preview.Session.InitialVariables[variable]);
+        Assert.Same(changed, await store.ExecuteAsync(source.Id, id, owner, command));
+        Assert.Equal("PREVIEW_OPERATION_CONFLICT", (await store.ExecuteAsync(source.Id, id, owner,
+            command with { VariableValue = PrototypeValue.From(43.0) })).Code);
+        var invalid = await store.ExecuteAsync(source.Id, id, owner, command with
+            { OperationId = Guid.NewGuid(), ExpectedVersion = 1, VariableValue = PrototypeValue.From("invalid") });
+        Assert.NotEqual("OK", invalid.Code);
+        Assert.Same(changed.State, invalid.State);
+        var reset = await store.ExecuteAsync(source.Id, id, owner, new(Guid.NewGuid(), 1, PreviewSessionOperation.Restart));
+        Assert.Equal("OK", reset.Code);
+        Assert.Equal(PrototypeValue.From(12.0), reset.State!.Preview.Session.VariableValues[variable]);
+        Assert.Equal(PrototypeValue.From(12.0), independent.State!.Preview.Session.VariableValues[variable]);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundCollectionActionsUseLocalOccurrencesAndBlockExternalTargets()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid();
+        var owner = Guid.NewGuid(); var row = Guid.NewGuid(); var empty = Guid.NewGuid(); var checkbox = Guid.NewGuid();
+        var search = Guid.NewGuid(); var selectAll = Guid.NewGuid(); var external = Guid.NewGuid();
+        var outside = Guid.NewGuid(); var outsideRow = Guid.NewGuid(); var outsideEmpty = Guid.NewGuid();
+        var dataset = Guid.NewGuid(); var component = Guid.NewGuid(); var itemVariable = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = DocumentStructureEditor.AddNode(source, root, owner, "Frame");
+        source = DocumentStructureEditor.AddNode(source, owner, row, "Frame");
+        source = DocumentStructureEditor.AddNode(source, owner, empty, "Text");
+        source = DocumentStructureEditor.AddNode(source, row, checkbox, "Checkbox");
+        source = DocumentStructureEditor.AddNode(source, root, search, "TextInput");
+        source = DocumentStructureEditor.AddNode(source, root, selectAll, "Button");
+        source = DocumentStructureEditor.AddNode(source, root, external, "Button");
+        source = DocumentStructureEditor.AddNode(source, screen, outside, "Frame");
+        source = DocumentStructureEditor.AddNode(source, outside, outsideRow, "Frame");
+        source = DocumentStructureEditor.AddNode(source, outside, outsideEmpty, "Text");
+        var config = new NodeRepeater(dataset, new([new DataProperty("rows")], ExpectedType: DataExpectedType.Array), row, empty, [])
+        {
+            ItemKey = "id",
+            View = new() { SearchFields = [new([new DataProperty("name")], ExpectedType: DataExpectedType.String)], Selection = CollectionSelectionMode.Multiple }
+        };
+        source = source with
+        {
+            ComponentDefinitions = [new(component, "Collection", "", root, [], [], [])],
+            PrototypeVariables = [new PrototypeVariable(itemVariable, "Item state", PrototypeValueType.Boolean, PrototypeValue.From(false)) { Scope = PrototypeVariableScope.Item }],
+            Datasets = [new(dataset, "Rows", """{"rows":[{"id":"a","name":"Alice"},{"id":"b","name":"Bob"}]}""")],
+            Nodes = source.Nodes.Select(n => n.Id == owner || n.Id == outside ? n with
+            {
+                Repeater = n.Id == owner ? config : config with { TemplateNodeId = outsideRow, EmptyViewNodeId = outsideEmpty },
+                Properties = n.Properties.SetItem("layout", new NodeEnumValue("Vertical"))
+            } : n.Id == checkbox ? n with { PrototypeBindings = n.PrototypeBindings.SetItem("checked",
+                new BehaviorCollectionReference(owner, CollectionStateField.IsItemSelected)) } : n).ToArray(),
+            Scenarios = [
+                new(Guid.NewGuid(), screen, search, PreviewEvent.Change, [new CollectionAction(owner, CollectionActionOperation.SetSearch) { Expression = new BehaviorEventReference() }]),
+                new(Guid.NewGuid(), screen, selectAll, PreviewEvent.Click, [new CollectionAction(owner, CollectionActionOperation.SelectAll) { Scope = CollectionSelectionScope.Filtered }]),
+                new(Guid.NewGuid(), screen, checkbox, PreviewEvent.Change, [new CollectionAction(owner, CollectionActionOperation.ToggleItem)]),
+                new(Guid.NewGuid(), screen, external, PreviewEvent.Click, [new CollectionAction(outside, CollectionActionOperation.SelectAll) { Scope = CollectionSelectionScope.Filtered }])
+            ]
+        };
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var opened = await factory.CreateComponentAsync(source.Id, 7, new(component, null, TokenTheme.Light, new(400, 200)), new("viewer"));
+        Assert.True(opened.Preview is not null, opened.Code + ": " + JsonSerializer.Serialize(opened.PreviewDiagnostics ?? []));
+        var preview = opened.Preview!;
+        var repeater = Assert.Single(preview.Session.CollectionIds(Guid.Empty));
+        Assert.NotEqual(owner, repeater);
+        var collection = Assert.IsType<RepeaterCollectionInfo>(preview.Session.CollectionInfo(Guid.Empty, repeater));
+        Assert.True(collection.Diagnostic is null, JsonSerializer.Serialize(collection.Diagnostic));
+        Assert.Equal(2, collection.SourceCount);
+        Assert.Equal("PREVIEW_SURFACE_NOT_FOUND", preview.Data.ReadSessionLayout(preview.Session, 7, screen, null, 0, 100).Code);
+        Assert.Throws<InvalidOperationException>(() => preview.Session.Select(preview.Session.Selection with { ScreenId = screen }));
+        Guid Target(Guid authored) => preview.PlaygroundScenarioEvents!.Single(e => preview.Session.SourceNodeId(e.NodeId) == authored).NodeId;
+        void Interact(ControlInteraction action) => preview = preview with { Session = ControlInteractionEngine.Execute(preview, action).Session };
+        var occurrence = preview.Session.ResolveCollectionNode(new(repeater, "s:a", checkbox), Guid.Empty);
+        var address = new PreviewCollectionAddress(repeater, "s:a", occurrence);
+        var edited = preview.Session.WithItemVariable(itemVariable, PrototypeValue.From(true), address, Guid.Empty);
+        Assert.Equal(PrototypeValue.From(true), edited.CollectionVariableValues(Guid.Empty, repeater, "s:a")[itemVariable]);
+        Assert.Equal(PrototypeValue.From(false), edited.CollectionVariableValues(Guid.Empty, repeater, "s:b")[itemVariable]);
+        Assert.Equal(PrototypeValue.From(false), preview.Session.CollectionVariableValues(Guid.Empty, repeater, "s:a")[itemVariable]);
+        Assert.Equal(preview.Session.HistoryDepth(), edited.HistoryDepth());
+        Assert.Equal(PrototypeValue.From(false), edited.Reset().CollectionVariableValues(Guid.Empty, repeater, "s:a")[itemVariable]);
+        Assert.Throws<InvalidOperationException>(() => edited.WithItemVariable(itemVariable, PrototypeValue.From(true), address with { ItemKey = "s:unknown" }, Guid.Empty));
+        Interact(new(Target(selectAll), "Click"));
+        Assert.Equal(2, preview.Session.SelectedCollectionKeys(Guid.Empty, repeater).Count);
+        Interact(new(Guid.Empty, "Click") { CollectionAddress = new(repeater, "s:b", checkbox) });
+        Assert.Equal("s:a", Assert.Single(preview.Session.SelectedCollectionKeys(Guid.Empty, repeater)));
+        Interact(new(Target(search), "Change", "Alice"));
+        Assert.Equal(1, preview.Session.CollectionInfo(Guid.Empty, repeater)!.FilteredCount);
+        Assert.Equal("PLAYGROUND_EXTERNAL_ACTION", Assert.Throws<BehaviorEvaluationException>(() =>
+            ControlInteractionEngine.Execute(preview, new(Target(external), "Click"))).Code);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundFixtureAndInitialVariablesAreTemporaryAndTyped()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();
+        var dataset = Guid.NewGuid(); var variable = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = source with
+        {
+            ComponentDefinitions = [new(component, "Experiment", "", root, [], [], [])],
+            Datasets = [new(dataset, "Rows", "{\"rows\":[1]}")],
+            PrototypeVariables = [new(variable, "Count", PrototypeValueType.Number, PrototypeValue.From(1.0))]
+        };
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var settings = new ComponentPlaygroundStart(component, null, TokenTheme.Light, new(400, 200),
+            DatasetId: dataset, DatasetFixtureJson: "{\"rows\":[]}",
+            InitialVariables: new Dictionary<Guid, PrototypeValue> { [variable] = PrototypeValue.From(12.0) });
+        var opened = await factory.CreateComponentAsync(source.Id, 7, settings, new("viewer"));
+        Assert.Equal("OK", opened.Code);
+        var preview = opened.Preview!;
+        Assert.Equal("{\"rows\":[]}", preview.Data.RuntimeDocument.Datasets.Single().FixtureJson);
+        Assert.Equal(PrototypeValue.From(12.0), preview.Session.InitialVariables[variable]);
+        Assert.Equal("INVALID_PLAYGROUND_FIXTURE", (await factory.ReconfigureComponentAsync(preview,
+            settings with { DatasetFixtureJson = "{\"rows\":[],\"rows\":[]}" }, new("viewer"))).Code);
+        Assert.Equal("INVALID_PLAYGROUND_VARIABLE", (await factory.ReconfigureComponentAsync(preview,
+            settings with { InitialVariables = new Dictionary<Guid, PrototypeValue> { [variable] = PrototypeValue.From("bad") } }, new("viewer"))).Code);
+        var restored = await factory.ReconfigureComponentAsync(preview, settings with
+            { DatasetFixtureJson = null, InitialVariables = null }, new("viewer"));
+        Assert.Equal("OK", restored.Code);
+        Assert.Equal("{\"rows\":[1]}", restored.Preview!.Data.RuntimeDocument.Datasets.Single().FixtureJson);
+        Assert.Equal(PrototypeValue.From(1.0), restored.Preview.Session.InitialVariables[variable]);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundControlContextUsesActualNumericConstraints()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var part = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Ellipse");
+        source = source with { ComponentDefinitions = [new(part, "Increment", "", root, [], [], [])
+            { ControlTemplate = new("NumericInput", new Dictionary<Guid, string> { [root] = "Increment" }) }] };
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var settings = new ComponentPlaygroundStart(part, null, TokenTheme.Light, new(400, 200), TemplateRole: "Increment",
+            ControlContext: new Dictionary<string, NodePropertyValue> { ["minimum"] = new NodeNumberValue(0),
+                ["maximum"] = new NodeNumberValue(20), ["value"] = new NodeNumberValue(12), ["step"] = new NodeNumberValue(3) });
+        var opened = await factory.CreateComponentAsync(source.Id, 7, settings, new("viewer"));
+        Assert.Equal("OK", opened.Code);
+        var preview = opened.Preview!; var anchor = preview.PlaygroundAnchorId!.Value;
+        Assert.Equal("NumericInput", preview.PlaygroundContext!.Kind);
+        var inspected = preview.Data.InspectEffectiveNode(preview.Session, Guid.Empty, anchor);
+        Assert.NotNull(inspected);
+        Assert.Equal(anchor, inspected!["occurrenceId"]);
+        Assert.Equal("NumericInput", inspected["kind"]);
+        Assert.Null(preview.Data.InspectEffectiveNode(preview.Session, Guid.Empty, Guid.NewGuid()));
+        Assert.Equal(new NodeNumberValue(3), preview.PlaygroundContext.Fields.Single(f => f.Name == "step").Value);
+        Assert.Equal("15", ControlInteractionEngine.Execute(preview, new(anchor, "Click", Role: "Increment")).Session.Values[anchor]);
+        var forbidden = await factory.ReconfigureComponentAsync(preview, settings with
+        { ControlContext = new Dictionary<string, NodePropertyValue> { ["backgroundColor"] = new NodeStringValue("bad") } }, new("viewer"));
+        Assert.Equal("INVALID_PLAYGROUND_CONTEXT", forbidden.Code);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundDemoTabCountPreservesRetainedIdentitiesAndSource()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var control = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, control, "TabControl");
+        var component = source.Nodes.Single(n => n.Id == control).TabControl!.HeaderTemplate.DefinitionId;
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var settings = new ComponentPlaygroundStart(component, null, TokenTheme.Light, new(640, 480), TemplateRole: "Header");
+        var opened = await factory.CreateComponentAsync(source.Id, 7, settings, new("viewer"));
+        Assert.Equal("OK", opened.Code);
+        var preview = opened.Preview!; var anchor = preview.PlaygroundAnchorId!.Value;
+        TabControlDefinition Tabs(DocumentPreview p) => p.Data.RuntimeDocument.Nodes.Single(n => n.Id == anchor).TabControl!;
+        var initial = Tabs(preview).Tabs.Select(t => t.ContentNodeId).ToArray();
+        var five = new PlaygroundTabSettings(Enumerable.Range(1, 5).Select(i => new PlaygroundTabItem($"Tab {i}", true)).ToArray(), TabHeaderPlacement.Bottom, 4);
+        var expanded = await factory.ReconfigureComponentAsync(preview, settings with { Tabs = five }, new("viewer"));
+        Assert.Equal("OK", expanded.Code);
+        var expandedTabs = Tabs(expanded.Preview!);
+        Assert.Equal(5, expandedTabs.Tabs.Count);
+        Assert.Equal(initial, expandedTabs.Tabs.Take(3).Select(t => t.ContentNodeId));
+        Assert.Equal(expandedTabs.Tabs[4].ContentNodeId, expandedTabs.DefaultTabId);
+        var shrunk = await factory.ReconfigureComponentAsync(expanded.Preview!, settings with
+        { Tabs = five with { Items = five.Items.Take(2).ToArray(), SelectedIndex = 0 } }, new("viewer"));
+        Assert.Equal("OK", shrunk.Code);
+        Assert.Equal(initial.Take(2), Tabs(shrunk.Preview!).Tabs.Select(t => t.ContentNodeId));
+        var repeated = await factory.ReconfigureComponentAsync(shrunk.Preview!, settings with { Tabs = five }, new("viewer"));
+        Assert.Equal("OK", repeated.Code);
+        Assert.Equal(expandedTabs.Tabs.Select(t => t.ContentNodeId), Tabs(repeated.Preview!).Tabs.Select(t => t.ContentNodeId));
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundRadioGroupUsesRealExclusiveSelectionAndReportsContextBindings()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var radio = Guid.NewGuid(); var component = Guid.NewGuid();
+        var profile = new VisualNodeProfile();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, radio, "RadioButton");
+        source = DefaultToggleTemplate.CreateEditableCopy(source, radio, component, profile);
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), profile, new NoRemoteReader());
+        var opened = await factory.CreateComponentAsync(source.Id, 7,
+            new(component, null, TokenTheme.Light, new(640, 480), TemplateRole: "Full"), new("viewer"));
+        Assert.Equal("OK", opened.Code);
+        var preview = opened.Preview!; var anchor = preview.PlaygroundAnchorId!.Value;
+        var peer = preview.Data.RuntimeDocument.Screens.Single(s => s.Id == preview.Session.Selection.ScreenId).ChildIds.Single(id => id != anchor);
+        Assert.Equal("Full", preview.PlaygroundTemplateRole);
+        Assert.Equal("RadioButton", preview.PlaygroundTemplateContract!.ControlKind);
+        Assert.Contains("Checked", preview.PlaygroundContextBindings!.Values);
+        var first = ControlInteractionEngine.Execute(preview, new(anchor, "Click")).Session;
+        Assert.Equal(true, preview.Data.InspectEffectiveNode(first, Guid.Empty, anchor)!["selected"]);
+        var second = ControlInteractionEngine.Execute(preview with { Session = first }, new(peer, "Click")).Session;
+        Assert.Equal(false, preview.Data.InspectEffectiveNode(second, Guid.Empty, anchor)!["selected"]);
+        Assert.Equal(true, preview.Data.InspectEffectiveNode(second, Guid.Empty, peer)!["selected"]);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundRootSizeIsIndependentOfViewportAndProtectsPublicBindings()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid(); var parameter = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = source with { ComponentDefinitions = [new(component, "Sized frame", "", root,
+            [new(parameter, "Width", ComponentParameterType.Number, new ComponentNumber(200))], [], [])
+            { Bindings = [new(parameter, root, "width")] }] };
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var settings = new ComponentPlaygroundStart(component, null, TokenTheme.Light, new(640, 480), RootSize:
+            new Dictionary<string, NodePropertyValue> { ["heightMode"] = new NodeEnumValue("Fixed"), ["height"] = new NodeNumberValue(123) });
+        var result = await factory.CreateComponentAsync(source.Id, 7, settings, new("viewer"));
+        Assert.Equal("OK", result.Code);
+        var preview = result.Preview!;
+        Assert.True(preview.PlaygroundSizeFields!.Single(f => f.Name == "width").ReadOnly);
+        var anchor = preview.PlaygroundAnchorId!.Value;
+        var layout = preview.Data.ReadSessionLayout(preview.Session, 7, preview.Session.Selection.ScreenId, null, 0, 100);
+        Assert.Equal("OK", layout.Code);
+        Assert.Equal(new NodeNumberValue(123), layout.Response!.RenderNodes!.Single(n => n.Id == anchor).Properties!["height"]);
+        Assert.Equal(123.0, preview.Data.InspectEffectiveNode(preview.Session, Guid.Empty, anchor)!["layout.height"]);
+        Assert.Equal(640, preview.Session.Selection.Viewport.Width);
+        var invalid = await factory.CreateComponentAsync(source.Id, 7, settings with
+        { RootSize = new Dictionary<string, NodePropertyValue> { ["width"] = new NodeNumberValue(300) } }, new("viewer"));
+        Assert.Equal("INVALID_PLAYGROUND_SIZE", invalid.Code);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundDerivedInspectionDoesNotDispatchEventsAndRestoresInteractiveValues()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();
+        var checkbox = Guid.NewGuid(); var select = Guid.NewGuid(); var variable = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = DocumentStructureEditor.AddNode(source, root, checkbox, "Checkbox");
+        source = DocumentStructureEditor.AddNode(source, root, select, "Select");
+        source = source with
+        {
+            ComponentDefinitions = [new(component, "Inspection", "", root, [], [], [])],
+            PrototypeVariables = [new(variable, "Changed", PrototypeValueType.Boolean, PrototypeValue.From(false))],
+            Nodes = source.Nodes.Select(n => n.Id == select ? n with
+            { Properties = n.Properties.SetItem("options", new NodeStringValue("a=Alpha\nb=Beta")).SetItem("y", new NodeNumberValue(50)) } : n).ToArray(),
+            Scenarios = [
+                new(Guid.NewGuid(), screen, checkbox, PreviewEvent.Change, [new SetVariable(variable, new BehaviorLiteral(PrototypeValue.From(true)))]),
+                new(Guid.NewGuid(), screen, select, PreviewEvent.Change, [new SetVariable(variable, new BehaviorLiteral(PrototypeValue.From(true)))])
+            ]
+        };
+        var before = JsonSerializer.Serialize(source);
+        var authorization = new Authorization(); var reader = new Reader(source);
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new VisualNodeProfile(), new NoRemoteReader()), authorization, reader);
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var opened = await store.StartComponentAsync(source.Id, 7, new(component, null, TokenTheme.Light, new(640, 480)), owner);
+        Assert.Equal("OK", opened.Code);
+        var original = opened.State!;
+        var snapshot = original;
+        Guid Target(Guid authored) => original.Preview.PlaygroundScenarioEvents!.Single(e => original.Preview.Session.SourceNodeId(e.NodeId) == authored).NodeId;
+        async Task Inspect(Guid node, string role, string state)
+        {
+            var result = await store.ExecuteAsync(source.Id, snapshot.SessionId, owner,
+                new(Guid.NewGuid(), snapshot.Version, PreviewSessionOperation.InspectState, InspectStates: [], InspectControl: new(node, role, state)));
+            Assert.Equal("OK", result.Code);
+            snapshot = result.State!;
+            Assert.True(snapshot.PlaygroundInspecting);
+            Assert.Equal(PrototypeValue.From(false), snapshot.Preview.Session.VariableValues[variable]);
+        }
+        var toggle = Target(checkbox);
+        await Inspect(toggle, "ClickSurface", "Checked");
+        Assert.Equal(true, snapshot.Preview.Data.InspectEffectiveNode(snapshot.Preview.Session, Guid.Empty, toggle)!["selected"]);
+        await Inspect(toggle, "ClickSurface", "Unchecked");
+        Assert.Equal(false, snapshot.Preview.Data.InspectEffectiveNode(snapshot.Preview.Session, Guid.Empty, toggle)!["selected"]);
+        await Inspect(toggle, "ClickSurface", "Disabled");
+        Assert.Equal(false, snapshot.Preview.Data.InspectEffectiveNode(snapshot.Preview.Session, Guid.Empty, toggle)!["enabled"]);
+        var disclosure = Target(select);
+        await Inspect(disclosure, "Trigger", "Open");
+        Assert.NotEmpty(DisclosureLayout(snapshot.Preview).Nodes.Where(n => n.DisclosurePart?.Role == "OptionItem"));
+        await Inspect(disclosure, "Trigger", "Closed");
+        Assert.Empty(snapshot.Preview.Session.OverlayInstances);
+        var exit = await store.ExecuteAsync(source.Id, snapshot.SessionId, owner, new(Guid.NewGuid(), snapshot.Version, PreviewSessionOperation.InspectState));
+        Assert.Equal("OK", exit.Code);
+        Assert.Same(original.Preview.Session, exit.State!.Preview.Session);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundInspectStateUsesVisualFlagsWithoutExecutingRuntimeEvents()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Button");
+        source = source with { ComponentDefinitions = [new(component, "Button sample", "", root, [], [], [])] };
+        var authorization = new Authorization(); var reader = new Reader(source);
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new VisualNodeProfile(), new NoRemoteReader()), authorization, reader);
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var opened = await store.StartComponentAsync(source.Id, 7, new(component, null, TokenTheme.Light, new(320, 200)), owner);
+        Assert.Equal("OK", opened.Code);
+        var snapshot = opened.State!; var anchor = snapshot.Preview.PlaygroundAnchorId!.Value;
+        var command = new PreviewSessionCommand(Guid.NewGuid(), 0, PreviewSessionOperation.InspectState,
+            InspectStates: [new(anchor, "ClickSurface", "Hover, Pressed")]);
+        var inspected = await store.ExecuteAsync(source.Id, snapshot.SessionId, owner, command);
+        Assert.Equal("OK", inspected.Code);
+        var state = inspected.State!;
+        Assert.True(state.PlaygroundInspecting);
+        Assert.Same(snapshot.Preview.Session, state.Preview.Session);
+        Assert.Equal(ControlVisualState.Hover | ControlVisualState.Pressed, Assert.Single(state.PartStates).Flags);
+        Assert.Same(inspected, await store.ExecuteAsync(source.Id, snapshot.SessionId, owner, command));
+        var rejected = await store.ExecuteAsync(source.Id, snapshot.SessionId, owner, new(Guid.NewGuid(), 1, PreviewSessionOperation.Interact,
+            [new(anchor, "Click")]));
+        Assert.Equal("PLAYGROUND_INSPECT_ONLY", rejected.Code);
+        Assert.Same(state, rejected.State);
+        var exited = await store.ExecuteAsync(source.Id, snapshot.SessionId, owner, new(Guid.NewGuid(), 1, PreviewSessionOperation.InspectState));
+        Assert.Equal("OK", exited.Code);
+        Assert.False(exited.State!.PlaygroundInspecting);
+        Assert.Empty(exited.State.PartStates);
+        Assert.Same(state.Preview.Session, exited.State.Preview.Session);
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundManualVariantDoesNotReplaceInteractiveTemplateMappings()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var control = Guid.NewGuid(); var component = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, control, "Button");
+        var profile = new VisualNodeProfile();
+        source = DefaultButtonTemplate.CreateEditableCopy(source, control, component, profile);
+        var definition = source.ComponentDefinitions.Single(d => d.Id == component);
+        var hover = definition.Variants.Single(v => v.Name == "Hover").Id;
+        var before = JsonSerializer.Serialize(source);
+        var authorization = new Authorization(); var reader = new Reader(source);
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, profile, new NoRemoteReader()), authorization, reader);
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var opened = await store.StartComponentAsync(source.Id, 7, new(component, null, TokenTheme.Light, new(320, 200),
+            TemplateRole: "Full", SourceControlId: control), owner);
+        Assert.Equal("OK", opened.Code);
+        var original = opened.State!; var anchor = original.Preview.PlaygroundAnchorId!.Value;
+        NodePropertyValue VisualState(PreviewSessionSnapshot state)
+        {
+            var layout = state.Preview.Data.ReadSessionLayout(state.Preview.Session, 7, state.Preview.Session.Selection.ScreenId, null, 0, 100);
+            Assert.Equal("OK", layout.Code);
+            return layout.Response!.RenderNodes!.Single(n => n.Id == anchor).Properties!["designState"];
+        }
+        Assert.Equal(new NodeEnumValue("Default"), VisualState(original));
+        var manual = await store.ExecuteAsync(source.Id, original.SessionId, owner,
+            new(Guid.NewGuid(), original.Version, PreviewSessionOperation.InspectState, InspectStates: [], InspectVariant: hover.ToString("D")));
+        Assert.Equal("OK", manual.Code);
+        Assert.Equal(new NodeEnumValue("Hover"), VisualState(manual.State!));
+        var exit = await store.ExecuteAsync(source.Id, original.SessionId, owner,
+            new(Guid.NewGuid(), manual.State!.Version, PreviewSessionOperation.InspectState));
+        Assert.Equal("OK", exit.Code);
+        Assert.Same(original.Preview.Session, exit.State!.Preview.Session);
+        Assert.Equal(new NodeEnumValue("Default"), VisualState(exit.State));
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundExistingNumericControlPreservesActualContextAndPartAssignment()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var control = Guid.NewGuid();
+        var part = Guid.NewGuid(); var partRoot = Guid.NewGuid(); var full = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, control, "NumericInput",
+            System.Collections.Immutable.ImmutableSortedDictionary<string, NodePropertyValue>.Empty
+                .Add("value", new NodeNumberValue(12)).Add("step", new NodeNumberValue(3)));
+        var profile = new VisualNodeProfile();
+        source = DefaultNumericTemplate.CreateEditableCopy(source, control, full, profile);
+        source = DocumentStructureEditor.AddNode(source, screen, partRoot, "Ellipse");
+        var definition = new ComponentDefinition(part, "Custom increment", "", partRoot, [], [], [])
+        { ControlTemplate = new("NumericInput", new Dictionary<Guid, string> { [partRoot] = "Increment" }) };
+        source = source with { ComponentDefinitions = [.. source.ComponentDefinitions, definition],
+            Nodes = source.Nodes.Select(n => n.Id == control ? n with
+            {
+                ControlTemplate = n.ControlTemplate! with { PartTemplates = new Dictionary<string, ControlTemplateUse>
+                {
+                    ["Increment"] = new(new(part, new Dictionary<Guid, string>(), []), new Dictionary<Guid, ComponentValue>())
+                } }
+            } : n).ToArray() };
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), profile, new NoRemoteReader());
+        var settings = new ComponentPlaygroundStart(part, null, TokenTheme.Light, new(400, 200),
+            TemplateRole: "Increment", SourceControlId: control);
+        var opened = await factory.CreateComponentAsync(source.Id, 7, settings, new("viewer"));
+        Assert.Equal("OK", opened.Code);
+        var preview = opened.Preview!; var anchor = preview.PlaygroundAnchorId!.Value;
+        var copy = preview.Data.RuntimeDocument.Nodes.Single(n => n.Id == anchor);
+        Assert.Equal(full, copy.ControlTemplate!.Full.Assignment.DefinitionId);
+        Assert.Equal(part, copy.ControlTemplate.PartTemplates["Increment"].Assignment.DefinitionId);
+        Assert.Equal("15", ControlInteractionEngine.Execute(preview, new(anchor, "Click", Role: "Increment")).Session.Values[anchor]);
+        Assert.Equal("INVALID_PLAYGROUND_SOURCE", (await factory.CreateComponentAsync(source.Id, 7,
+            settings with { TemplateRole = "Decrement" }, new("viewer"))).Code);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundJournalIsBoundedRedactedAndClearedWithoutChangingRuntime()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "TextInput",
+            System.Collections.Immutable.ImmutableSortedDictionary<string, NodePropertyValue>.Empty.Add("inputType", new NodeEnumValue("Password")));
+        source = source with { ComponentDefinitions = [new(component, "Password input", "", root, [], [], [])] };
+        var authorization = new Authorization(); var reader = new Reader(source);
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new VisualNodeProfile(), new NoRemoteReader()), authorization, reader);
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var opened = await store.StartComponentAsync(source.Id, 7, new(component, null, TokenTheme.Light, new(320, 200)), owner);
+        Assert.Equal("OK", opened.Code);
+        var snapshot = opened.State!; var anchor = snapshot.Preview.PlaygroundAnchorId!.Value;
+        var interactions = Enumerable.Range(0, 101).Select(i => new ControlInteraction(anchor, "Change", "private-" + i, HasValue: true)).ToArray();
+        var command = new PreviewSessionCommand(Guid.NewGuid(), 0, PreviewSessionOperation.Interact, interactions);
+        var changed = await store.ExecuteAsync(source.Id, snapshot.SessionId, owner, command);
+        Assert.Equal("OK", changed.Code);
+        var state = changed.State!;
+        Assert.Equal(100, state.PlaygroundEvents!.Count);
+        Assert.All(state.PlaygroundEvents, item => { Assert.Equal("Change", item.Event); Assert.Equal("Completed", item.Result); });
+        Assert.DoesNotContain("private-", JsonSerializer.Serialize(state.PlaygroundEvents));
+        Assert.Same(changed, await store.ExecuteAsync(source.Id, snapshot.SessionId, owner, command));
+        var cleared = await store.ExecuteAsync(source.Id, snapshot.SessionId, owner, new(Guid.NewGuid(), state.Version, PreviewSessionOperation.ClearJournal));
+        Assert.Equal("OK", cleared.Code);
+        Assert.Empty(cleared.State!.PlaygroundEvents!);
+        Assert.Same(state.Preview.Session, cleared.State.Preview.Session);
+        Assert.Equal(state.Version + 1, cleared.State.Version);
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundSlotsCanBeEditedReorderedAndRestoredWithoutPersistingNodes()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var other = Guid.NewGuid();
+        var slot = Guid.NewGuid(); var component = Guid.NewGuid(); var nested = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = DocumentStructureEditor.AddNode(source, screen, other, "Text");
+        source = source with { ComponentDefinitions = [
+            new(component, "Slot card", "", root, [], [new(slot, "Content", root)], []),
+            new(nested, "Nested text", "", other, [], [], [])] };
+        var before = JsonSerializer.Serialize(source);
+        var text = new ComponentPlaygroundSlotItem(Guid.NewGuid(), "Text", Text: "Temporary");
+        var frame = new ComponentPlaygroundSlotItem(Guid.NewGuid(), "Frame", Width: 50, Height: 20);
+        var child = new ComponentPlaygroundSlotItem(Guid.NewGuid(), "Component", DefinitionId: nested);
+        var initial = new ComponentPlaygroundStart(component, null, TokenTheme.Light, new(640, 480),
+            Slots: new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [text, frame, child] });
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var result = await factory.CreateComponentAsync(source.Id, 7, initial, new("viewer"));
+        Assert.Equal("OK", result.Code);
+        var preview = result.Preview!;
+        var anchor = preview.PlaygroundAnchorId!.Value;
+        var ids = preview.Data.RuntimeDocument.ComponentInstances.Single(i => i.NodeId == anchor).SlotContent[slot];
+        Assert.Equal(3, ids.Count);
+        Assert.Contains(preview.Data.RuntimeDocument.ComponentInstances, i => i.NodeId == ids[2] && i.DefinitionId == nested);
+        var reordered = await factory.ReconfigureComponentAsync(preview, initial with
+        { Slots = new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [child, text with { Text = "Edited" }, frame] } }, new("viewer"));
+        Assert.Equal("OK", reordered.Code);
+        var next = reordered.Preview!.Data.RuntimeDocument.ComponentInstances.Single(i => i.NodeId == anchor);
+        Assert.Equal(new[] { ids[2], ids[0], ids[1] }, next.SlotContent[slot]);
+        Assert.Equal("Edited", ((NodeStringValue)reordered.Preview.Data.RuntimeDocument.Nodes.Single(n => n.Id == ids[0]).Properties["text"]).Value);
+        var duplicate = await factory.ReconfigureComponentAsync(preview, initial with
+        { Slots = new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [text, text] } }, new("viewer"));
+        Assert.Equal("INVALID_PLAYGROUND_SLOT", duplicate.Code);
+        var recursive = await factory.ReconfigureComponentAsync(preview, initial with
+        { Slots = new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [child with { DefinitionId = component }] } }, new("viewer"));
+        Assert.Equal("INVALID_PLAYGROUND_SLOT", recursive.Code);
+        var cleared = await factory.ReconfigureComponentAsync(preview, initial with { Slots = null }, new("viewer"));
+        Assert.Equal("OK", cleared.Code);
+        Assert.Empty(cleared.Preview!.Data.RuntimeDocument.ComponentInstances.Single(i => i.NodeId == anchor).SlotContent);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundCopiesSavedInstanceAndSlotContentWithStableTemporaryIds()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid();
+        var component = Guid.NewGuid(); var parameter = Guid.NewGuid(); var variant = Guid.NewGuid();
+        var slot = Guid.NewGuid(); var instance = Guid.NewGuid(); var content = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = DocumentStructureEditor.AddNode(source, screen, instance, "Frame");
+        source = DocumentStructureEditor.AddNode(source, instance, content, "Text",
+            System.Collections.Immutable.ImmutableSortedDictionary<string, NodePropertyValue>.Empty.Add("text", new NodeStringValue("Saved content")));
+        source = source with
+        {
+            ComponentDefinitions = [new(component, "Card", "", root,
+                [new(parameter, "Width", ComponentParameterType.Number, new ComponentNumber(200))],
+                [new(slot, "Content", root)], [new(variant, "Wide", ComponentVariantKind.Custom, null,
+                    new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentNumber(300) })])
+                { Bindings = [new(parameter, root, "width")] }],
+            ComponentInstances = [new(instance, component, variant,
+                new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentNumber(400) },
+                new Dictionary<Guid, IReadOnlyList<Guid>> { [slot] = [content] })]
+        };
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var settings = new ComponentPlaygroundStart(component, null, TokenTheme.Light, new(640, 480), SourceInstanceId: instance);
+        var result = await factory.CreateComponentAsync(source.Id, 7, settings, new("viewer"));
+        Assert.Equal("OK", result.Code);
+        var preview = result.Preview!;
+        var anchor = preview.PlaygroundAnchorId!.Value;
+        Assert.NotEqual(instance, anchor);
+        var copy = preview.Data.RuntimeDocument.ComponentInstances.Single(i => i.NodeId == anchor);
+        var copiedContent = Assert.Single(copy.SlotContent[slot]);
+        Assert.NotEqual(content, copiedContent);
+        Assert.Equal(variant, copy.VariantId);
+        Assert.Equal(new ComponentNumber(400), copy.ParameterOverrides[parameter]);
+        Assert.Equal("Saved content", ((NodeStringValue)preview.Data.RuntimeDocument.Nodes.Single(n => n.Id == copiedContent).Properties["text"]).Value);
+        var changed = await factory.ReconfigureComponentAsync(preview, settings with
+        {
+            VariantId = null, UseSourceVariant = false, IgnoreSourceOverrides = true,
+            Overrides = new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentNumber(250) }
+        }, new("viewer"));
+        Assert.Equal("OK", changed.Code);
+        var next = changed.Preview!.Data.RuntimeDocument.ComponentInstances.Single(i => i.NodeId == anchor);
+        Assert.Null(next.VariantId);
+        Assert.Equal(copiedContent, Assert.Single(next.SlotContent[slot]));
+        Assert.Equal(new ComponentNumber(250), next.ParameterOverrides[parameter]);
+        Assert.Equal("INVALID_PLAYGROUND_SOURCE", (await factory.CreateComponentAsync(source.Id, 7,
+            settings with { SourceInstanceId = Guid.NewGuid() }, new("viewer"))).Code);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundConfigurationIsVersionedAndRestoreKeepsOwnerIdentity()
+    {
+        var screen = Guid.NewGuid(); var page = Guid.NewGuid(); var root = Guid.NewGuid();
+        var definitionId = Guid.NewGuid(); var parameter = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Checkbox");
+        source = source with { ComponentDefinitions = [new(definitionId, "Checkbox sample", "", root,
+            [new(parameter, "Checked", ComponentParameterType.Bool, new ComponentBool(false))], [], [])
+            { Bindings = [new(parameter, root, "checked")] }] };
+        var authorization = new Authorization();
+        var reader = new Reader(source);
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new VisualNodeProfile(), new NoRemoteReader()), authorization, reader);
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var initial = new ComponentPlaygroundStart(definitionId, null, TokenTheme.Light, new(320, 200));
+        var state = (await store.StartComponentAsync(source.Id, 7, initial, owner)).State!;
+        var anchor = state.Preview.PlaygroundAnchorId!.Value;
+        var runtimeScreen = state.Preview.Session.Selection.ScreenId;
+        var settings = initial with { Overrides = new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentBool(true) } };
+        var command = new PreviewSessionCommand(Guid.NewGuid(), 0, PreviewSessionOperation.ConfigureComponent, Component: settings);
+        var configured = await store.ExecuteAsync(source.Id, state.SessionId, owner, command);
+        Assert.Equal("OK", configured.Code);
+        Assert.Equal(1, configured.State!.Version);
+        Assert.Equal(anchor, configured.State.Preview.PlaygroundAnchorId);
+        Assert.Equal(runtimeScreen, configured.State.Preview.Session.Selection.ScreenId);
+        var layout = configured.State.Preview.Data.ReadSessionLayout(configured.State.Preview.Session, 7, runtimeScreen, null, 0, 100);
+        Assert.Equal("OK", layout.Code);
+        Assert.Equal(new NodeBooleanValue(true), layout.Response!.RenderNodes!.Single(n => n.Id == anchor).Properties!["checked"]);
+        Assert.Same(configured, await store.ExecuteAsync(source.Id, state.SessionId, owner, command with
+            { Component = settings with { Overrides = new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentBool(true) } } }));
+        Assert.Equal("PREVIEW_OPERATION_CONFLICT", (await store.ExecuteAsync(source.Id, state.SessionId, owner,
+            command with { Component = initial })).Code);
+        Assert.Equal("PREVIEW_VERSION_CONFLICT", (await store.ExecuteAsync(source.Id, state.SessionId, owner,
+            command with { OperationId = Guid.NewGuid() })).Code);
+        var invalid = await store.ExecuteAsync(source.Id, state.SessionId, owner, new(Guid.NewGuid(), 1, PreviewSessionOperation.ConfigureComponent,
+            Component: settings with { Overrides = new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentText("wrong") } }));
+        Assert.Equal("INVALID_PLAYGROUND_CONFIGURATION", invalid.Code);
+        Assert.Same(configured.State, (await store.GetAsync(source.Id, state.SessionId, owner)).State);
+        var interacted = await store.ExecuteAsync(source.Id, state.SessionId, owner, new(Guid.NewGuid(), 1, PreviewSessionOperation.Interact,
+            [new(anchor, "Change", "false", HasValue: true)]));
+        Assert.Equal("OK", interacted.Code);
+        Assert.Equal("false", interacted.State!.Preview.Session.Values[anchor]);
+        var presentation = await store.ExecuteAsync(source.Id, state.SessionId, owner, new(Guid.NewGuid(), 2, PreviewSessionOperation.Presentation,
+            Presentation: new(TokenTheme.Dark, new(480, 300))));
+        Assert.Equal("OK", presentation.Code);
+        Assert.Equal("false", presentation.State!.Preview.Session.Values[anchor]);
+        var restored = await store.ExecuteAsync(source.Id, state.SessionId, owner, new(Guid.NewGuid(), 3, PreviewSessionOperation.RestoreComponent));
+        Assert.Equal("OK", restored.Code);
+        Assert.Equal(4, restored.State!.Version);
+        Assert.Equal(anchor, restored.State.Preview.PlaygroundAnchorId);
+        Assert.Equal(initial.Viewport, restored.State.Preview.Session.Selection.Viewport);
+        Assert.Equal(TokenTheme.Light, restored.State.Preview.Session.Selection.Theme);
+        Assert.False(restored.State.Preview.Session.Values.ContainsKey(anchor));
+        var restoredLayout = restored.State.Preview.Data.ReadSessionLayout(restored.State.Preview.Session, 7, runtimeScreen, null, 0, 100);
+        Assert.Equal("OK", restoredLayout.Code);
+        Assert.Equal(new NodeBooleanValue(false), restoredLayout.Response!.RenderNodes!.Single(n => n.Id == anchor).Properties!["checked"]);
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundNumericPartUsesRealIncrementAndLeavesDocumentUnchanged()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Ellipse");
+        source = source with { ComponentDefinitions = [new(component, "Round increment", "", root, [], [], [])
+            { ControlTemplate = new("NumericInput", new Dictionary<Guid, string> { [root] = "Increment" }) }] };
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var result = await factory.CreateComponentAsync(source.Id, 7,
+            new(component, null, TokenTheme.Light, new(400, 200), TemplateRole: "Increment"), new("viewer"));
+        Assert.Equal("OK", result.Code);
+        var preview = result.Preview!;
+        var anchor = preview.PlaygroundAnchorId!.Value;
+        var changed = ControlInteractionEngine.Execute(preview, new(anchor, "Click", Role: "Increment"));
+        Assert.Equal("43", changed.Session.Values[anchor]);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundIncompleteFullTemplateIsNotSubstitutedByNativeControl()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = source with { ComponentDefinitions = [new(component, "Incomplete", "", root, [], [], [])
+            { ControlTemplate = new("NumericInput", new Dictionary<Guid, string>()) }] };
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var result = await factory.CreateComponentAsync(source.Id, 7,
+            new(component, null, TokenTheme.Light, new(400, 200), TemplateRole: "Full"), new("viewer"));
+        Assert.Equal("OK", result.Code);
+        var preview = Assert.IsType<DocumentPreview>(result.Preview);
+        Assert.Contains(preview.PlaygroundDiagnostics!, e => e.Code == "INVALID_CONTROL_PART_COUNT" && e.Message.Contains("ValueEditor"));
+        Assert.Null(preview.PlaygroundContext);
+        Assert.Equal("Frame", preview.Data.RuntimeDocument.Nodes.Single(n => n.Id == preview.PlaygroundAnchorId).Kind);
+        Assert.Equal("PLAYGROUND_VISUAL_ONLY", Assert.Throws<PreviewInteractionException>(() =>
+            ControlInteractionEngine.Execute(preview, new(preview.PlaygroundAnchorId!.Value, "Click"))).Code);
+        var layout = preview.Data.ReadSessionLayout(preview.Session, 7, preview.Session.Selection.ScreenId, Guid.Empty, 0, 100);
+        Assert.Equal("OK", layout.Code);
+        Assert.Contains(layout.Response!.Boxes, b => b.ObjectId == preview.PlaygroundAnchorId);
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundUsesPinnedIndependentPreviewSessionsWithoutChangingSource()
+    {
+        var screen = Guid.NewGuid(); var page = Guid.NewGuid(); var root = Guid.NewGuid();
+        var definitionId = Guid.NewGuid(); var parameter = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Checkbox");
+        source = source with
+        {
+            ComponentDefinitions = [new(definitionId, "Checkbox sample", "", root,
+                [new(parameter, "Checked", ComponentParameterType.Bool, new ComponentBool(false))], [], [])
+                { Bindings = [new(parameter, root, "checked")] }]
+        };
+        var serialized = JsonSerializer.Serialize(source);
+        var authorization = new Authorization();
+        var reader = new Reader(source);
+        var factory = new DocumentPreviewFactory(authorization, reader, new VisualNodeProfile(), new NoRemoteReader());
+        using var store = new PreviewSessionStore(factory, authorization, reader);
+        var owner = new PreviewSessionOwner(new("viewer"), Guid.NewGuid());
+        var configuration = new ComponentPlaygroundStart(definitionId, null, TokenTheme.Light, new(320, 200));
+        var a = await store.StartComponentAsync(source.Id, 7, configuration, owner);
+        Assert.Equal("OK", a.Code);
+        var first = a.State!;
+        var b = await store.StartComponentAsync(source.Id, 7, configuration with { Theme = TokenTheme.Dark }, owner);
+        Assert.Equal("OK", b.Code);
+        var second = b.State!;
+        var anchor = first.Preview.PlaygroundAnchorId!.Value;
+        Assert.NotEqual(root, anchor);
+        Assert.NotEqual(anchor, second.Preview.PlaygroundAnchorId!.Value);
+        Assert.NotEqual(screen, first.Preview.Session.Selection.ScreenId);
+        Assert.Equal(7, first.Preview.Revision);
+        Assert.True(first.Preview.Session.IsInteractiveNode(anchor));
+        Assert.False(first.Preview.Session.IsInteractiveNode(root));
+        var visual = first.Preview.Data.ReadSessionLayout(first.Preview.Session, first.Preview.Revision,
+            first.Preview.Session.Selection.ScreenId, null, 0, 100);
+        Assert.Equal("OK", visual.Code);
+        Assert.Contains(visual.Response!.RenderNodes!, n => n.Id == anchor);
+        Assert.Equal("PREVIEW_SURFACE_NOT_FOUND", first.Preview.Data.ReadSessionLayout(first.Preview.Session,
+            first.Preview.Revision, screen, null, 0, 100).Code);
+        var click = new PreviewSessionCommand(Guid.NewGuid(), 0, PreviewSessionOperation.Interact, [new(anchor, "Change", "true", HasValue: true)]);
+        var changed = await store.ExecuteAsync(source.Id, first.SessionId, owner, click);
+        Assert.Equal("OK", changed.Code);
+        Assert.Equal("true", changed.State!.Preview.Session.Values[anchor]);
+        Assert.Same(changed, await store.ExecuteAsync(source.Id, first.SessionId, owner, click));
+        Assert.Same(second, (await store.GetAsync(source.Id, second.SessionId, owner)).State);
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(source.Id, first.SessionId, owner with { Scope = Guid.NewGuid() })).Code);
+        var advance = await store.ExecuteAsync(source.Id, first.SessionId, owner,
+            new(Guid.NewGuid(), 1, PreviewSessionOperation.AdvanceRevision, Revision: 8));
+        Assert.Equal("PREVIEW_REVISION_CONFLICT", advance.Code);
+        Assert.Equal(7, (await store.GetAsync(source.Id, first.SessionId, owner)).State!.Preview.Revision);
+        var invalid = await store.StartComponentAsync(source.Id, 7, configuration with
+        { Overrides = new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentText("wrong type") } }, owner);
+        Assert.Equal("INVALID_PLAYGROUND_CONFIGURATION", invalid.Code);
+        Assert.Equal("FORBIDDEN", (await store.StartComponentAsync(source.Id, 7, configuration, new(new("outsider")))).Code);
+        Assert.Equal("OK", (await store.CloseAsync(source.Id, first.SessionId, owner)).Code);
+        Assert.Equal("PREVIEW_SESSION_NOT_FOUND", (await store.GetAsync(source.Id, first.SessionId, owner)).Code);
+        Assert.Equal(serialized, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
     public async Task IncrementalStoreRejectsStaleAndForeignOperationsAndReplaysConfirmedRetry()
     {
         var f = new Fixture();

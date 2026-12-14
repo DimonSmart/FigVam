@@ -1,4 +1,5 @@
 using FigVam.Domain.Tokens;
+using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
 
 namespace FigVam.Domain.Preview;
@@ -157,10 +158,13 @@ public static class PreviewDemoValues
 }
 
 public sealed record TabContentAncestor(Guid ControlId, Guid TabId);
+public sealed record PreviewScenarioEvent(Guid NodeId, PreviewEvent Event, string? Diagnostic);
 
 public sealed record PreviewDefinition(IReadOnlyList<PreviewScreen> Screens, IReadOnlyList<PreviewVariant> Variants,
     IReadOnlyList<Guid> DatasetIds, IReadOnlyList<PreviewScenario> Scenarios, PreviewSelection InitialSelection)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlySet<(Guid NodeId, PreviewEvent Event)> BlockedScenarioEvents { get; init; } = new HashSet<(Guid, PreviewEvent)>();
     public DateOnly PreviewToday { get; init; } = DateOnly.FromDateTime(DateTime.UtcNow);
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<PrototypeVariable> Variables { get; init; } = [];
@@ -307,8 +311,10 @@ public static class PreviewValidator
                 ? PrototypeBehavior.DatasetType(binding) : throw new BehaviorEvaluationException("BEHAVIOR_DATASET_NOT_FOUND", "Dataset does not exist.");
             PrototypeValueType? eventType = PrototypeBehavior.EventHasValue(scenario.Event) && !definition.SensitiveTextInputs.Contains(scenario.NodeId) &&
                 definition.ValueKinds.TryGetValue(scenario.NodeId, out var eventKind) ? PrototypeBehavior.ControlType(eventKind) : null;
+            bool KnownCollection(Guid id) => definition.AuthoredCollectionViews.ContainsKey(id) ||
+                definition.CollectionContexts.Any(p => p.Key.NodeId == id && p.Value.Keyed);
             var context = new BehaviorTypeContext(VariableType, ControlType, DatasetType, eventType,
-                hasItem, definition.AuthoredCollectionViews.ContainsKey, definition.GroupSourceNodeIds.Contains(scenario.NodeId) || definition.GroupContexts.Keys.Any(a => a.NodeId == scenario.NodeId));
+                hasItem, KnownCollection, definition.GroupSourceNodeIds.Contains(scenario.NodeId) || definition.GroupContexts.Keys.Any(a => a.NodeId == scenario.NodeId));
             void CheckExpression(BehaviorExpression expression, PrototypeValueType type)
             {
                 try { PrototypeBehavior.RequireType(BehaviorExpressions.Infer(expression, context), type); }
@@ -360,7 +366,7 @@ public static class PreviewValidator
                             catch (BehaviorEvaluationException error) { errors.Add(new(error.Code, scenario.Id, null, error.Message)); }
                         break;
                     case CollectionAction collection:
-                        if (!definition.AuthoredCollectionViews.ContainsKey(collection.RepeaterId))
+                        if (!KnownCollection(collection.RepeaterId))
                             errors.Add(new("INVALID_COLLECTION_ACTION", scenario.Id, null, "Collection target does not exist or is not keyed."));
                         try { collection.Validate(context, definition.Variables); }
                         catch (BehaviorEvaluationException error) { errors.Add(new(error.Code, scenario.Id, null, error.Message)); }
@@ -416,11 +422,14 @@ public sealed class PreviewSession
     private readonly record struct ItemVariableAddress(Guid SurfaceId, Guid RepeaterId, string ItemKey, Guid VariableId);
     private sealed record ItemPathPart(Guid RepeaterId, string Key, RuntimeItemAddress? Address);
     private sealed record ItemVariableEntry(PrototypeValue Value, IReadOnlyList<ItemPathPart> Path);
+    private sealed record InspectionVariant(Guid AnchorId, Guid DefinitionId, string? Role, Guid? TabId, Guid? VariantId);
     private sealed record Snapshot(PreviewSelection Selection, IReadOnlyDictionary<PreviewControlAddress, PreviewDemoValue?> Values, IReadOnlyList<PreviewOverlayInstance> OverlayInstances)
     {
         public IReadOnlyList<PreviewBehaviorActionTrace> ActionTrace { get; init; } = [];
         public RuntimeDatasetState Datasets { get; init; } = new(new Dictionary<Guid, string>());
         public IReadOnlyDictionary<Guid, RepeaterItemContext> CapturedItems { get; init; } = new Dictionary<Guid, RepeaterItemContext>();
+        public ControlPartStateOverride? InspectionControl { get; init; }
+        public InspectionVariant? ManualVariant { get; init; }
         public IReadOnlyDictionary<Guid, PrototypeValue> Variables { get; init; } =
             new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PrototypeValue>(new Dictionary<Guid, PrototypeValue>());
         public IReadOnlyDictionary<PreviewControlAddress, IReadOnlyList<ItemPathPart>> ItemStatePaths { get; init; } = new Dictionary<PreviewControlAddress, IReadOnlyList<ItemPathPart>>();
@@ -1067,7 +1076,7 @@ public sealed class PreviewSession
     public IReadOnlyDictionary<Guid, PrototypeValue> InitialVariables => initial.Variables;
     public IReadOnlyList<PrototypeVariable> VariableDefinitions => definition.Variables;
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool HasBehaviorBindings => definition.BoundValues.Count > 0 || definition.HasBehaviorBindings;
+    public bool HasBehaviorBindings => definition.BoundValues.Count > 0 || definition.HasBehaviorBindings || current.InspectionControl is not null || current.ManualVariant is not null;
     public IReadOnlyDictionary<Guid, PrototypeValue> InitialVariableValues() => initial.Variables;
 
     public IReadOnlyDictionary<Guid, PrototypeValue> CollectionVariableValues(Guid surfaceId, Guid repeaterId, string itemKey)
@@ -1261,7 +1270,11 @@ public sealed class PreviewSession
 
     public NodeStructure ApplyBehaviorProperties(NodeStructure node, Guid runtimeNodeId, INodeProfile profile)
     {
-        if (node.PrototypeBindings.Count == 0) return node;
+        var inspection = current.InspectionControl;
+        if (inspection?.NodeId != runtimeNodeId || inspection.SurfaceId.GetValueOrDefault() != runtimeSurfaceId.GetValueOrDefault()) inspection = null;
+        var manual = runtimeSurfaceId.GetValueOrDefault() == Guid.Empty && current.ManualVariant?.AnchorId == runtimeNodeId
+            ? current.ManualVariant : null;
+        if (node.PrototypeBindings.Count == 0 && inspection is null && manual is null) return node;
         var properties = node.Properties;
         foreach (var (property, expression) in node.PrototypeBindings)
         {
@@ -1281,7 +1294,45 @@ public sealed class PreviewSession
                 throw new BehaviorEvaluationException(error.Code, error.Message, runtimeNodeId, property);
             }
         }
-        return node with { Properties = properties };
+        var result = node with { Properties = properties };
+        // Inspection is a separate, disposable snapshot. Apply a derived
+        // context override after normal bindings, only to the addressed occurrence.
+        if (inspection is { State: "Disabled", TabId: Guid tab } && node.TabControl is { } tabs)
+        {
+            var items = tabs.Tabs.Select(t => ResolveTabId(runtimeNodeId, t.ContentNodeId) == tab ? t with { Enabled = false } : t).ToArray();
+            result = result with { TabControl = tabs with { Tabs = items, DefaultTabId = TabControlSelection.Normalize(items, tabs.DefaultTabId) } };
+        }
+        else if (inspection is { State: "Disabled" })
+            result = result with { Properties = properties.SetItem("enabled", new NodeBooleanValue(false)) };
+        else if (inspection is { State: "Checked" or "Unchecked" or "Indeterminate" } && node.Kind == "Checkbox")
+            result = result with { Properties = properties.SetItem("checked", new NodeBooleanValue(inspection.State == "Checked"))
+                .SetItem("indeterminate", new NodeBooleanValue(inspection.State == "Indeterminate")) };
+        if (manual is not null)
+        {
+            ControlTemplateAssignment Force(ControlTemplateAssignment assignment) => assignment.DefinitionId != manual.DefinitionId
+                ? assignment : assignment with
+                {
+                    StateVariants = manual.VariantId is Guid variant ? [new(ControlVisualState.Default, variant)] : []
+                };
+            ControlTemplateUse ForceUse(ControlTemplateUse use) => use with { Assignment = Force(use.Assignment) };
+            if (result.ControlTemplate is { } template)
+                result = result with { ControlTemplate = template with
+                {
+                    Full = manual.Role is null or "Full" ? ForceUse(template.Full) : template.Full,
+                    PartTemplates = template.PartTemplates.ToDictionary(p => p.Key,
+                        p => manual.Role is null || manual.Role == p.Key ? ForceUse(p.Value) : p.Value, StringComparer.Ordinal)
+                } };
+            if (result.TabControl is { } header)
+                result = result with { TabControl = header with
+                {
+                    HeaderTemplate = manual.Role is null or "Header" ? Force(header.HeaderTemplate) : header.HeaderTemplate,
+                    Tabs = header.Tabs.Select((item,index) => item.HeaderTemplate is { } assignment &&
+                        (manual.Role == "IndividualHeader" && (manual.TabId is Guid id ? ResolveTabId(runtimeNodeId,item.ContentNodeId) == id : index == 1) ||
+                         manual.Role is null)
+                        ? item with { HeaderTemplate = Force(assignment) } : item).ToArray()
+                } };
+        }
+        return result;
     }
 
     private PrototypeValue? EventValue(Snapshot state, Guid nodeId, PreviewEvent @event, Guid? owner) =>
@@ -1506,6 +1557,7 @@ public sealed class PreviewSession
             Variants = Array.AsReadOnly(definition.Variants.ToArray()), DatasetIds = Array.AsReadOnly(definition.DatasetIds.ToArray()),
             Scenarios = Array.AsReadOnly(definition.Scenarios.Select(s => s with { Actions = PrototypeBehavior.FreezeActions(s.Actions) }).ToArray()),
             Variables = Array.AsReadOnly(definition.Variables.ToArray()),
+            BlockedScenarioEvents = definition.BlockedScenarioEvents.ToHashSet(),
             DatasetFixtures = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, string>(new Dictionary<Guid, string>(definition.DatasetFixtures)),
             ItemContexts = new Dictionary<Guid, RepeaterItemContext>(definition.ItemContexts),
             CollectionContexts = new Dictionary<PreviewControlAddress, RepeaterCollectionInfo>(definition.CollectionContexts),
@@ -1608,6 +1660,11 @@ public sealed class PreviewSession
     private bool VisibleInTabs(Guid nodeId, Guid surfaceId) => !definition.TabAncestors.TryGetValue(nodeId, out var ancestors) || ancestors.All(a =>
         (current.Values.TryGetValue(new(surfaceId, a.ControlId), out var selected) ? PreviewDemoValues.Serialize(selected) : definition.TabDefaults.GetValueOrDefault(a.ControlId)?.ToString("D")) == a.TabId.ToString("D"));
 
+    public IReadOnlyList<PreviewScenarioEvent> ScenarioEvents() =>
+        definition.Scenarios.Select(s => (s.NodeId, s.Event)).Concat(definition.BlockedScenarioEvents)
+            .Distinct().Select(e => new PreviewScenarioEvent(e.NodeId, e.Event,
+                definition.BlockedScenarioEvents.Contains(e) ? "PLAYGROUND_EXTERNAL_ACTION" : null)).ToArray();
+
     public IReadOnlyList<PreviewScenario> MatchingScenarios(Guid nodeId, PreviewEvent @event, Guid? sourceSurfaceId = null)
     {
         if (!Enum.IsDefined(@event)) throw new ArgumentOutOfRangeException(nameof(@event));
@@ -1616,6 +1673,9 @@ public sealed class PreviewSession
             : current.OverlayInstances.Single(o => o.Id == address.SurfaceId).ScreenId;
         if (!VisibleInTabs(nodeId, address.SurfaceId)) throw new InvalidOperationException("Event node is not in active tab content on an interactive surface.");
         var screen = definition.Screens.Single(s => s.Id == screenId);
+        if (definition.BlockedScenarioEvents.Contains((nodeId, @event)))
+            throw new BehaviorEvaluationException("PLAYGROUND_EXTERNAL_ACTION",
+                "The event contains an action or reference outside the supported Playground scope.", nodeId);
         return definition.Scenarios.Where(s => s.ScreenId == screen.Id && s.NodeId == nodeId && s.Event == @event).ToArray();
     }
 
@@ -1630,6 +1690,36 @@ public sealed class PreviewSession
         var next = SetDemoValue(current, address, ParseDemoValue(current, nodeId, value, address.SurfaceId));
         return new(definition, initial, next, history, runtimeSurfaceId);
     }
+
+    // A Playground runtime override is not an authored interaction or a new history entry.
+    public PreviewSession WithGlobalVariable(Guid id, PrototypeValue value)
+    {
+        if (Variable(id).Scope == PrototypeVariableScope.Item)
+            throw new BehaviorEvaluationException("BEHAVIOR_VARIABLE_SCOPE", "Item variables require a collection occurrence.");
+        return new(definition, initial, AssignVariable(current, id, value, null, Guid.Empty), history, runtimeSurfaceId);
+    }
+
+    public PreviewSession WithItemVariable(Guid id, PrototypeValue value, PreviewCollectionAddress target, Guid surfaceId)
+    {
+        if (Variable(id).Scope != PrototypeVariableScope.Item)
+            throw new BehaviorEvaluationException("BEHAVIOR_VARIABLE_SCOPE", "A collection address requires an item-scoped variable.");
+        var node = ResolveCollectionNode(target, surfaceId);
+        _ = Address(current, node, surfaceId);
+        if (!VisibleInTabs(node, surfaceId) ||
+            ContextFor(current, surfaceId, node) is not { } item ||
+            item.RepeaterId != target.RepeaterId || item.Key != target.ItemKey)
+            throw new BehaviorEvaluationException("BEHAVIOR_ITEM_CONTEXT", "The target record occurrence is unavailable.");
+        return new(definition, initial, AssignVariable(current, id, value, surfaceId, node), history, runtimeSurfaceId);
+    }
+
+    public PreviewSession WithInspectionControl(ControlPartStateOverride inspection)
+    {
+        var address = Address(current, inspection.NodeId, inspection.SurfaceId);
+        return new(definition, initial, current with { InspectionControl = inspection with { SurfaceId = address.SurfaceId } }, history, runtimeSurfaceId);
+    }
+
+    public PreviewSession WithInspectionVariant(Guid anchorId, Guid definitionId, string? role, Guid? tabId, Guid? variantId)
+        => new(definition, initial, current with { ManualVariant = new(anchorId, definitionId, role, tabId, variantId) }, history, runtimeSurfaceId);
 
     public PreviewSession WithNumericInput(Guid nodeId, double value)
     {

@@ -7,13 +7,31 @@ namespace FigVam.Application.Documents;
 // Scope is null for an authenticated browser actor; MCP uses a unique grant ID.
 public sealed record PreviewSessionOwner(DocumentActor Actor, Guid? Scope = null);
 
-public sealed record PreviewSessionSnapshot(Guid SessionId, long Version, DocumentPreview Preview,
-    IReadOnlyList<ControlPartStateOverride> PartStates);
+// No raw interaction values, expressions, messages, item keys or password data.
+public sealed record PlaygroundEventEntry(long Version, string Event, Guid? NodeId, string? Role, string Result);
 
-public enum PreviewSessionOperation { Interact, Back, Reset, Restart, Presentation, AdvanceRevision }
+public sealed record PreviewSessionSnapshot(Guid SessionId, long Version, DocumentPreview Preview,
+    IReadOnlyList<ControlPartStateOverride> PartStates)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<PlaygroundEventEntry>? PlaygroundEvents { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PlaygroundInspecting { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ControlPartStateOverride? PlaygroundInspectControl { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? PlaygroundInspectVariant { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal PreviewSession? InteractiveSession { get; init; }
+}
+
+public enum PreviewSessionOperation { Interact, Back, Reset, Restart, Presentation, AdvanceRevision, ConfigureComponent, RestoreComponent, ClearJournal, InspectState, SetPlaygroundVariable }
 
 public sealed record PreviewSessionCommand(Guid OperationId, long ExpectedVersion, PreviewSessionOperation Operation,
-    IReadOnlyList<ControlInteraction>? Interactions = null, PreviewPresentation? Presentation = null, long? Revision = null);
+    IReadOnlyList<ControlInteraction>? Interactions = null, PreviewPresentation? Presentation = null, long? Revision = null,
+    ComponentPlaygroundStart? Component = null, IReadOnlyList<ControlPartStateOverride>? InspectStates = null, Guid? VariableId = null, PrototypeValue? VariableValue = null,
+    ControlPartStateOverride? InspectControl = null, string? InspectVariant = null,
+    PreviewCollectionAddress? VariableItem = null, Guid? VariableSurfaceId = null);
 
 public sealed record PreviewPresentation(FigVam.Domain.Tokens.TokenTheme Theme, PreviewViewport Viewport);
 
@@ -76,6 +94,20 @@ public sealed class PreviewSessionStore : IDisposable
     {
         if (selection is null) return new("INVALID_PREVIEW_REQUEST");
         var created = await factory.CreateAsync(documentId, revision, selection, owner.Actor, ct);
+        return await RegisterAsync(documentId, created, owner, ct);
+    }
+
+    public async Task<PreviewSessionStoreResult> StartComponentAsync(Guid documentId, long? revision,
+        ComponentPlaygroundStart configuration, PreviewSessionOwner owner, CancellationToken ct = default)
+    {
+        if (configuration is null) return new("INVALID_PREVIEW_REQUEST");
+        var created = await factory.CreateComponentAsync(documentId, revision, configuration, owner.Actor, ct);
+        return await RegisterAsync(documentId, created, owner, ct);
+    }
+
+    private async Task<PreviewSessionStoreResult> RegisterAsync(Guid documentId, DocumentPreviewResult created,
+        PreviewSessionOwner owner, CancellationToken ct)
+    {
         if (created.Preview is not { } preview) return new(created.Code);
         if (preview.Data.DocumentBytes > MaxDocumentBytes || ValueBytes(preview.Session) > MaxValueBytes) return new("PREVIEW_SESSION_MEMORY_LIMIT");
         if (!await authorization.CanReadAsync(owner.Actor, documentId, ct)) return new("FORBIDDEN");
@@ -83,11 +115,16 @@ public sealed class PreviewSessionStore : IDisposable
         lock (sync)
         {
             SweepLocked();
+            // Starting a comparison must not evict an existing experiment.
+            // Retain legacy Screen Preview eviction only for ordinary sessions.
+            var playground = preview.PlaygroundAnchorId is not null;
             if (entries.Values.Count(e => e.Owner.Actor.Id == owner.Actor.Id) >= MaxSessionsPerActor &&
-                !EvictLocked(e => e.Owner.Actor.Id == owner.Actor.Id))
+                (playground || !EvictLocked(e => e.Owner.Actor.Id == owner.Actor.Id && e.State.Preview.PlaygroundAnchorId is null)))
                 return new("PREVIEW_SESSION_LIMIT");
-            if (entries.Count >= MaxSessions && !EvictLocked(_ => true)) return new("PREVIEW_SESSION_LIMIT");
-            var snapshot = new PreviewSessionSnapshot(Guid.NewGuid(), 0, preview, []);
+            if (entries.Count >= MaxSessions &&
+                (playground || !EvictLocked(e => e.State.Preview.PlaygroundAnchorId is null))) return new("PREVIEW_SESSION_LIMIT");
+            var snapshot = new PreviewSessionSnapshot(Guid.NewGuid(), 0, preview, [])
+            { PlaygroundEvents = playground ? [] : null, PlaygroundInspecting = preview.PlaygroundDiagnostics is { Count: > 0 } };
             entries.Add(snapshot.SessionId, new(owner, snapshot, clock.GetUtcNow()));
             return new("OK", snapshot);
         }
@@ -115,7 +152,22 @@ public sealed class PreviewSessionStore : IDisposable
                     i.Event.Length > 32 || i.Value?.Length > 4096 || i.Role?.Length > 32 || i.PartKey?.Length > 256 || i.TabId == Guid.Empty)) ||
             command.Operation != PreviewSessionOperation.Interact && command.Interactions is { Count: > 0 } ||
             (command.Operation == PreviewSessionOperation.AdvanceRevision) != (command.Revision is not null) || command.Revision < 0 ||
-            (command.Operation == PreviewSessionOperation.Presentation) != (command.Presentation is not null))
+            (command.Operation == PreviewSessionOperation.Presentation) != (command.Presentation is not null) ||
+            (command.Operation == PreviewSessionOperation.ConfigureComponent) != (command.Component is not null) ||
+            command.Operation != PreviewSessionOperation.InspectState && command.InspectStates is not null ||
+            (command.Operation == PreviewSessionOperation.SetPlaygroundVariable
+                ? command.VariableId is null || command.VariableId == Guid.Empty || command.VariableValue is null
+                : command.VariableId is not null || command.VariableValue is not null || command.VariableItem is not null || command.VariableSurfaceId is not null) ||
+            (command.VariableItem is null && command.VariableSurfaceId is not null) ||
+            (command.VariableItem is { } item && (item.RepeaterId == Guid.Empty || item.NodeId == Guid.Empty ||
+                string.IsNullOrEmpty(item.ItemKey) || item.ItemKey.Length > DataBindingEvaluator.MaxPropertyLength + 2)) ||
+            (command.InspectControl is { } inspectControl &&
+                (command.Operation != PreviewSessionOperation.InspectState || command.InspectStates is null ||
+                 !(inspectControl with { State = "Default" }).IsValid() ||
+                 inspectControl.State is not ("Disabled" or "Checked" or "Unchecked" or "Indeterminate" or "Selected" or "Unselected" or "Open" or "Closed"))) ||
+            (command.InspectVariant is { } manualVariant && (command.Operation != PreviewSessionOperation.InspectState ||
+                command.InspectStates is null || manualVariant != "Base" && !Guid.TryParseExact(manualVariant, "D", out _))) ||
+            !ControlPartStateOverride.ValidList(command.InspectStates))
             return new("INVALID_PREVIEW_REQUEST");
 
         if (command.Presentation is { } presentation && (!Enum.IsDefined(presentation.Theme) || presentation.Viewport is null ||
@@ -124,7 +176,8 @@ public sealed class PreviewSessionStore : IDisposable
             return new("INVALID_PREVIEW_REQUEST");
 
         // Detach caller-owned collections, including the idempotency fingerprint.
-        command = command with { Interactions = command.Interactions?.ToArray() };
+        command = command with { Interactions = command.Interactions?.ToArray(), Component = command.Component?.Snapshot(),
+            InspectStates = command.InspectStates?.ToArray() };
         return await AccessAsync(documentId, sessionId, owner, async entry =>
         {
             if (entry.LastCommand is { } previous && previous.OperationId == command.OperationId)
@@ -139,9 +192,18 @@ public sealed class PreviewSessionStore : IDisposable
             var original = entry.State;
             var preview = original.Preview;
             var partStates = original.PartStates;
+            var inspecting = original.PlaygroundInspecting;
+            var interactiveSession = original.InteractiveSession;
+            var inspectControlState = original.PlaygroundInspectControl;
+            var inspectVariant = original.PlaygroundInspectVariant;
+            if (inspecting && command.Operation is PreviewSessionOperation.Interact or PreviewSessionOperation.Back or PreviewSessionOperation.SetPlaygroundVariable)
+                return new("PLAYGROUND_INSPECT_ONLY", original);
             var steps = new List<PreviewInteractionStep>();
             if (command.Revision is long revision)
             {
+                // A component experiment is pinned until an explicit source refresh.
+                // Ordinary screen revision advancement cannot reconstruct its source.
+                if (preview.PlaygroundAnchorId is not null) return new("PREVIEW_REVISION_CONFLICT", original);
                 if (revision <= preview.Revision) return new("PREVIEW_REVISION_CONFLICT");
                 var advanced = await AdvanceAsync(preview, revision, owner.Actor, ct);
                 ct.ThrowIfCancellationRequested();
@@ -151,6 +213,97 @@ public sealed class PreviewSessionStore : IDisposable
                     return new(advanced.Code);
                 }
                 preview = advanced.Preview;
+            }
+            else if (command.Operation == PreviewSessionOperation.InspectState)
+            {
+                if (preview.PlaygroundAnchorId is null) return new("INVALID_PLAYGROUND_CONFIGURATION", original);
+                if (preview.PlaygroundDiagnostics is { Count: > 0 } && (command.InspectStates is not { Count: 0 } || command.InspectControl is not null || command.InspectVariant is not null))
+                    return new("PLAYGROUND_VISUAL_ONLY", original);
+                var states = new List<ControlPartStateOverride>();
+                try
+                {
+                    var baseline = interactiveSession ?? preview.Session;
+                    preview = preview with { Session = baseline };
+                    if (command.InspectControl is { } control)
+                        preview = preview with { Session = ControlInteractionEngine.InspectControl(preview, control) };
+                    if (command.InspectVariant is { } manual)
+                    {
+                        var settings = preview.PlaygroundConfiguration!;
+                        if (preview.PlaygroundContext is null) return new("INVALID_PLAYGROUND_CONFIGURATION", original);
+                        var definition = preview.Data.RuntimeDocument.ComponentDefinitions.Single(d => d.Id == settings.DefinitionId);
+                        Guid? variant = manual == "Base" ? null : Guid.ParseExact(manual, "D");
+                        if (variant is Guid id && !definition.Variants.Any(v => v.Id == id))
+                            return new("INVALID_PLAYGROUND_CONFIGURATION", original);
+                        var anchor = preview.PlaygroundAnchorId!.Value;
+                        var tab = settings.SourceTabId is Guid sourceTab ? ComponentPlaygroundInstance.TemporaryId(anchor, sourceTab.ToString("D")) : (Guid?)null;
+                        preview = preview with { Session = preview.Data.NormalizeSurfaces(preview.Session.WithInspectionVariant(
+                            anchor, settings.DefinitionId, settings.TemplateRole, tab, variant)) };
+                    }
+                    if (command.InspectControl is not null || command.InspectVariant is not null)
+                    {
+                        if (ValueBytes(baseline) + ValueBytes(preview.Session) > MaxValueBytes)
+                            return new("PREVIEW_SESSION_MEMORY_LIMIT", original);
+                        interactiveSession = baseline;
+                    }
+                    else interactiveSession = null;
+                    inspectControlState = command.InspectControl;
+                    inspectVariant = command.InspectVariant;
+                    foreach (var requested in command.InspectStates ?? [])
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var scoped = preview.Session.ForSurface(requested.SurfaceId ?? Guid.Empty);
+                        var projection = preview.Data.ProjectRuntime(scoped);
+                        var state = projection.ResolveState(requested, requireAvailability: false);
+                        if (states.Any(s => s.NodeId == state.NodeId && s.Role == state.Role &&
+                            s.TabId == state.TabId && s.PartKey == state.PartKey && s.SurfaceId == state.SurfaceId))
+                            return new("INVALID_PART_STATE", original);
+                        states.Add(state);
+                    }
+                }
+                catch (InvalidOperationException error)
+                { return new(error is PreviewInteractionException e ? e.Code : "INVALID_PREVIEW_TARGET", original); }
+                inspecting = command.InspectStates is not null;
+                partStates = Array.AsReadOnly(states.ToArray());
+            }
+            else if (command.Operation == PreviewSessionOperation.SetPlaygroundVariable)
+            {
+                if (preview.PlaygroundAnchorId is null) return new("INVALID_PLAYGROUND_CONFIGURATION", original);
+                try
+                {
+                    var next = preview.Data.NormalizeSurfaces(command.VariableItem is { } target
+                        ? preview.Session.WithItemVariable(command.VariableId!.Value, command.VariableValue!, target, command.VariableSurfaceId ?? Guid.Empty)
+                        : preview.Session.WithGlobalVariable(command.VariableId!.Value, command.VariableValue!));
+                    if (ValueBytes(next) > MaxValueBytes) return new("PREVIEW_SESSION_MEMORY_LIMIT", original);
+                    preview = preview with { Session = next };
+                }
+                catch (InvalidOperationException error)
+                {
+                    return new(error is BehaviorEvaluationException behavior ? behavior.Code :
+                        error is PreviewInteractionException interaction ? interaction.Code : "INVALID_PREVIEW_REQUEST", original);
+                }
+            }
+            else if (command.Operation == PreviewSessionOperation.ClearJournal)
+            {
+                if (preview.PlaygroundAnchorId is null) return new("INVALID_PLAYGROUND_CONFIGURATION", original);
+                // Journal clearing changes neither runtime state nor transient visual flags.
+            }
+            else if (command.Operation is PreviewSessionOperation.ConfigureComponent or PreviewSessionOperation.RestoreComponent)
+            {
+                if (preview.PlaygroundConfiguration is null || preview.PlaygroundInitialConfiguration is null)
+                    return new("INVALID_PLAYGROUND_CONFIGURATION", original);
+                var configuration = command.Component ?? preview.PlaygroundInitialConfiguration;
+                var configured = await factory.ReconfigureComponentAsync(preview, configuration, owner.Actor, ct);
+                ct.ThrowIfCancellationRequested();
+                if (configured.Preview is not { } replacement)
+                    return new(configured.Code, original);
+                if (replacement.Data.DocumentBytes > MaxDocumentBytes || ValueBytes(replacement.Session) > MaxValueBytes)
+                    return new("PREVIEW_SESSION_MEMORY_LIMIT", original);
+                preview = replacement;
+                interactiveSession = null;
+                inspectControlState = null;
+                inspectVariant = null;
+                partStates = [];
+                inspecting = preview.PlaygroundDiagnostics is { Count: > 0 };
             }
             else if (command.Operation == PreviewSessionOperation.Interact)
             {
@@ -196,15 +349,49 @@ public sealed class PreviewSessionStore : IDisposable
                     _ => throw new InvalidOperationException("Unsupported preview operation.")
                 } };
                 preview = preview with { Session = preview.Data.NormalizeSurfaces(preview.Session) };
-                if (command.Operation != PreviewSessionOperation.Presentation) partStates = [];
+                if (command.Operation != PreviewSessionOperation.Presentation)
+                {
+                    partStates = []; inspecting = preview.PlaygroundDiagnostics is { Count: > 0 };
+                    interactiveSession = null; inspectControlState = null; inspectVariant = null;
+                }
+                else if (preview.PlaygroundConfiguration is { } configuration)
+                {
+                    preview = preview with { PlaygroundConfiguration = configuration with
+                    {
+                        Theme = command.Presentation!.Theme, Viewport = command.Presentation.Viewport
+                    } };
+                    if (interactiveSession is not null)
+                        interactiveSession = preview.Data.NormalizeSurfaces(interactiveSession.WithPresentation(command.Presentation.Theme, command.Presentation.Viewport));
+                }
             }
 
             ct.ThrowIfCancellationRequested();
             var rejection = steps.LastOrDefault()?.Code;
             var changed = command.Operation != PreviewSessionOperation.Interact || steps.Any(step => step.Code is null);
             if (changed)
-                entry.State = original with { Version = original.Version + 1, Preview = preview, PartStates = partStates };
-            var result = new PreviewSessionStoreResult(rejection ?? "OK", entry.State, steps.ToArray()) { PreviousState = original };
+                entry.State = original with { Version = original.Version + 1, Preview = preview, PartStates = partStates,
+                    PlaygroundInspecting = inspecting, InteractiveSession = interactiveSession, PlaygroundInspectControl = inspectControlState, PlaygroundInspectVariant = inspectVariant };
+            if (original.PlaygroundEvents is { } events)
+            {
+                if (command.Operation is PreviewSessionOperation.ClearJournal or PreviewSessionOperation.Restart or PreviewSessionOperation.Reset)
+                    entry.State = entry.State with { PlaygroundEvents = [] };
+                else if (command.Operation != PreviewSessionOperation.Presentation)
+                {
+                    var next = command.Operation == PreviewSessionOperation.Interact
+                        ? steps.Select(step => new PlaygroundEventEntry(entry.State.Version,
+                            JournalEvent(step.Event), step.NodeId == Guid.Empty ? null : step.NodeId,
+                            step.Code is null ? JournalRole(step.Role) : null, step.Code is null ? "Completed" : "Rejected"))
+                        : new[] { new PlaygroundEventEntry(entry.State.Version, command.Operation.ToString(), null, null, "Completed") };
+                    entry.State = entry.State with { PlaygroundEvents = Array.AsReadOnly(events.Concat(next).TakeLast(100).ToArray()) };
+                }
+            }
+            // The old projected document is not needed for a configuration
+            // operation; do not retain another full document through retry metadata.
+            var result = new PreviewSessionStoreResult(rejection ?? "OK", entry.State, steps.ToArray())
+            {
+                PreviousState = command.Operation is PreviewSessionOperation.ConfigureComponent or PreviewSessionOperation.RestoreComponent
+                    ? null : original
+            };
             entry.CompletedOperationIds.Add(command.OperationId);
             entry.LastCommand = command;
             entry.LastResult = result;
@@ -257,8 +444,17 @@ public sealed class PreviewSessionStore : IDisposable
     private async Task<PreviewSessionStoreResult> AccessAsync(Guid documentId, Guid id, PreviewSessionOwner owner,
         Func<Entry, ValueTask<PreviewSessionStoreResult>> operation, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(owner.Actor.Id) ||
-            !await authorization.CanReadAsync(owner.Actor, documentId, ct)) return new("FORBIDDEN");
+        if (string.IsNullOrWhiteSpace(owner.Actor.Id)) return new("FORBIDDEN");
+        if (!await authorization.CanReadAsync(owner.Actor, documentId, ct))
+        {
+            // Access revocation releases every retained session for this actor
+            // and document, even when the denial occurs before lookup.
+            lock (sync)
+                foreach (var pair in entries.Where(p => p.Value.Owner.Actor.Id == owner.Actor.Id &&
+                    p.Value.State.Preview.DocumentId == documentId).ToArray())
+                    entries.Remove(pair.Key);
+            return new("FORBIDDEN");
+        }
         Entry? entry;
         lock (sync)
         {
@@ -294,9 +490,23 @@ public sealed class PreviewSessionStore : IDisposable
         finally { entry.Gate.Release(); }
     }
 
+    private static string JournalEvent(string name) => name is
+        "Click" or "Change" or "Submit" or "SetState" or "Hover" or "Pressed" or "Focused" or "Default" or
+        "ScenarioHover" or "Leave" or "Focus" or "ContextMenu" or "KeyDown" or "ScrollTo" or "ScrollBy" or
+        "ScrollIntoView" or "Split" or "Escape" or "OutsideClick" or "BackdropClick" or "CloseOverlay" or
+        "SetCollectionView" or "SelectCollectionItem" or "SelectAllCollectionItems"
+        ? name : "Interaction";
+
+    private static string? JournalRole(string? role) => role is not null &&
+        ControlTemplateContracts.All.Any(contract => contract.Parts.Any(part => part.Name == role)) ? role : null;
+
     private static bool SameCommand(PreviewSessionCommand first, PreviewSessionCommand second) =>
         first.ExpectedVersion == second.ExpectedVersion && first.Operation == second.Operation && first.Presentation == second.Presentation &&
-        first.Revision == second.Revision &&
+        first.Revision == second.Revision && first.InspectControl == second.InspectControl && first.InspectVariant == second.InspectVariant && first.VariableId == second.VariableId && first.VariableValue == second.VariableValue &&
+        first.VariableItem == second.VariableItem && first.VariableSurfaceId == second.VariableSurfaceId &&
+        (first.Component is null ? second.Component is null : first.Component.SameAs(second.Component)) &&
+        (first.InspectStates is null) == (second.InspectStates is null) &&
+        (first.InspectStates ?? []).SequenceEqual(second.InspectStates ?? []) &&
         (first.Interactions ?? []).SequenceEqual(second.Interactions ?? []);
 
     private static long ValueBytes(PreviewSession session) =>

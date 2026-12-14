@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace FigVam.Server.Documents;
 
-public sealed record PreviewSessionStartRequest(long Revision, PreviewSelection Selection);
+public sealed record PreviewSessionStartRequest(long Revision, PreviewSelection? Selection, ComponentPlaygroundStart? Component = null);
 
 [ApiController, Authorize, Route("api/v1/documents/{documentId}/preview/sessions")]
 [Produces("application/json")]
@@ -18,7 +18,13 @@ public sealed class PreviewSessionsController(PreviewSessionStore sessions) : Co
     [HttpPost, RequestSizeLimit(16 * 1024), ProducesResponseType<PreviewSessionSnapshot>(200)]
     [EndpointSummary("Start a revision-pinned ephemeral preview session")]
     public async Task<IActionResult> Start(Guid documentId, PreviewSessionStartRequest request, CancellationToken ct)
-        => Respond(await sessions.StartAsync(documentId, request.Revision, request.Selection, Owner, ct));
+    {
+        if ((request.Selection is null) == (request.Component is null))
+            return BadRequest(ApiErrors.Create(400, "INVALID_PREVIEW_REQUEST"));
+        return Respond(request.Component is { } component
+            ? await sessions.StartComponentAsync(documentId, request.Revision, component, Owner, ct)
+            : await sessions.StartAsync(documentId, request.Revision, request.Selection!, Owner, ct));
+    }
 
     [HttpGet("{sessionId}"), ProducesResponseType<PreviewSessionSnapshot>(200)]
     [EndpointSummary("Read the confirmed state of a preview session")]
@@ -34,7 +40,7 @@ public sealed class PreviewSessionsController(PreviewSessionStore sessions) : Co
     [HttpGet("{sessionId}/behavior"), ProducesResponseType<PreviewBehaviorInspection>(200), ProducesResponseType<ApiError>(409)]
     [EndpointSummary("Inspect a bounded page of effective prototype bindings and the last action trace")]
     public async Task<IActionResult> Behavior(Guid documentId, Guid sessionId, long version, CancellationToken ct,
-        Guid? surfaceId = null, int offset = 0, int limit = 32)
+        Guid? surfaceId = null, int offset = 0, int limit = 32, Guid? occurrenceId = null)
     {
         if (version < 0 || offset < 0 || limit is < 1 or > 64)
             return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
@@ -47,6 +53,13 @@ public sealed class PreviewSessionsController(PreviewSessionStore sessions) : Co
             return BadRequest(ApiErrors.Create(400, "PREVIEW_SURFACE_NOT_FOUND"));
         try
         {
+            if (occurrenceId is Guid occurrence)
+            {
+                var node = state.Preview.Data.InspectEffectiveNode(session, surface, occurrence, state.PartStates);
+                if (node is null) return BadRequest(ApiErrors.Create(400, "PREVIEW_NODE_UNAVAILABLE"));
+                return Ok(new PreviewBehaviorInspection(state.Version, surface, [], 0, 0, limit, [])
+                    { EffectiveNode = node });
+            }
             var items = state.Preview.Data.InspectBehaviorBindings(session, surface);
             return Ok(new PreviewBehaviorInspection(state.Version, surface, items.Skip(offset).Take(limit).ToArray(),
                 items.Count, offset, limit, session.ActionTrace));
@@ -78,7 +91,9 @@ public sealed class PreviewSessionsController(PreviewSessionStore sessions) : Co
     public async Task<IActionResult> Close(Guid documentId, Guid sessionId, CancellationToken ct)
     {
         var result = await sessions.CloseAsync(documentId, sessionId, Owner, ct);
-        return result.Code == "OK" ? NoContent() : Respond(result);
+        // A missing session and a foreign session are deliberately indistinguishable.
+        // Repeated close requests from an authorized caller are harmless.
+        return result.Code is "OK" or "PREVIEW_SESSION_NOT_FOUND" ? NoContent() : Respond(result);
     }
 
     private IActionResult Respond(PreviewSessionStoreResult result)

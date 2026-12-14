@@ -33,14 +33,14 @@ interface ViewProps {
   insert(id:string):void; apply(target:TemplateTarget):void; findUsages(id:string):void; startDrag(id:string):boolean; endDrag():void;
   search(value: string): void; filter(value: Filter): void; select(id: string): void;
   load(): void; more(): void; loadDetail(): void; showUsages(): void; changeUsageMode(mode:UsageMode):void; navigateUsage(usage:Usage):void;goBack?():void;
-  openSource(id: string): void; resourceName: ResourceName;
+  openSource(id: string): void; openPlayground?(id:string,variant:string|null,templateKind:string|null):void; resourceName: ResourceName;
   create(input:ComponentCreationInput):Promise<boolean>;
   request:ApiClient;editContract(edit:ContractEdit,revision:number):boolean;
 }
 function savedMode(): ViewMode {
   try { return localStorage.getItem('figvam.component-library.mode') === 'grid' ? 'grid' : 'list'; } catch { return 'list'; }
 }
-type RowProps=Pick<ViewProps,'state'|'select'|'openSource'|'loader'|'visualContext'|'editor'|'insert'|'findUsages'|'startDrag'|'endDrag'>&{openLifecycle(id:string,mode:LifecycleMode):void};
+type RowProps=Pick<ViewProps,'state'|'select'|'openSource'|'loader'|'visualContext'|'editor'|'insert'|'findUsages'|'startDrag'|'endDrag'|'openPlayground'>&{openLifecycle(id:string,mode:LifecycleMode):void};
 function ComponentRow(p:RowProps&{item:Summary}){
   const {item,state}=p;
   const [menu,setMenu]=useState(false),[dragging,setDragging]=useState(false);
@@ -65,6 +65,7 @@ function ComponentRow(p:RowProps&{item:Summary}){
     {menu&&<div className="component-context-menu" aria-label={'Действия '+item.name}>
       <Button disabled={!p.editor.canInsert} onClick={()=>{setMenu(false);p.insert(item.id);}}>Вставить экземпляр</Button>
       {item.templateKind&&<Button onClick={()=>{setMenu(false);p.select(item.id);}}>Применить шаблон…</Button>}
+      {p.openPlayground&&<Button onClick={()=>{setMenu(false);p.openPlayground?.(item.id,null,item.templateKind??null);}}>Открыть Playground</Button>}
       <Button onClick={()=>{setMenu(false);p.openSource(item.id);}}>Редактировать исходный компонент</Button>
       <Button onClick={()=>{setMenu(false);p.findUsages(item.id);}}>Найти использования</Button>
       {(['rename','group','description','replace','delete'] as const).map((mode,i)=><Button key={mode} disabled={!p.editor.canEdit} onClick={()=>{setMenu(false);p.openLifecycle(item.id,mode);}}>{['Переименовать','Переместить в группу','Изменить описание','Заменить использования…','Удалить компонент…'][i]}</Button>)}
@@ -156,13 +157,13 @@ function View(p: ViewProps) {
     {state.selection && <ComponentDetail component={state.component} title={state.detailTitle} error={state.detailError}
       usages={state.usages} usageStatus={state.usageStatus} usageError={state.usageError} usageVisible={state.usageVisible}
       usageSummary={state.usageSummary} usageMode={state.usageMode} navigateUsage={p.navigateUsage} goBack={p.goBack} resourceName={p.resourceName}
-      loader={p.loader} visualContext={p.visualContext} editor={p.editor} templateKind={state.items.find(i=>i.id===state.selection)?.templateKind??null} visualKey={state.items.find(i=>i.id===state.selection)?.visualKey??''} insert={()=>{if(state.selection)p.insert(state.selection);}} apply={p.apply} openSource={id=>p.openSource(id)} retry={p.loadDetail} showUsages={p.showUsages} changeUsageMode={p.changeUsageMode}/>}
+      loader={p.loader} visualContext={p.visualContext} editor={p.editor} templateKind={state.items.find(i=>i.id===state.selection)?.templateKind??null} visualKey={state.items.find(i=>i.id===state.selection)?.visualKey??''} insert={()=>{if(state.selection)p.insert(state.selection);}} apply={p.apply} openPlayground={p.openPlayground} openSource={id=>p.openSource(id)} retry={p.loadDetail} showUsages={p.showUsages} changeUsageMode={p.changeUsageMode}/>}
   </div>;
 }
 export function createComponentsModel(){return createViewModel(View);}
-export function createComponents({model,request,pageSize,getContext,openSource=()=>{},navigateUsage=()=>{},returnFromUsage,canReturnFromUsage=()=>false,resourceName=()=>undefined,getEditor=()=>({canEdit:false,canInsert:false,selected:null,reason:'Выберите экран'}),insertInstance=()=>false,applyTemplate=()=>false,createComponent=async()=>false,editContract=()=>false}:{
+export function createComponents({model,request,pageSize,getContext,openSource=()=>{},openPlayground,navigateUsage=()=>{},returnFromUsage,canReturnFromUsage=()=>false,resourceName=()=>undefined,getEditor=()=>({canEdit:false,canInsert:false,selected:null,reason:'Выберите экран'}),insertInstance=()=>false,applyTemplate=()=>false,createComponent=async()=>false,editContract=()=>false}:{
   model: ReturnType<typeof createComponentsModel>; request: ApiClient; pageSize: number; getContext(): Context;
-  openSource?(id: string): void; navigateUsage?(usage:Usage):void;returnFromUsage?():void;canReturnFromUsage?():boolean; resourceName?: ResourceName;
+  openSource?(id: string): void; openPlayground?(id:string,variant:string|null,templateKind:string|null):void; navigateUsage?(usage:Usage):void;returnFromUsage?():void;canReturnFromUsage?():boolean; resourceName?: ResourceName;
   createComponent?(input:ComponentCreationInput):Promise<boolean>;editContract?(edit:ContractEdit,revision:number):boolean;
   getEditor?():LibraryEditorContext; insertInstance?(id:string):boolean; applyTemplate?(target:TemplateTarget):boolean;
 }) {
@@ -183,7 +184,8 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
     model.publish({state,pageSize,resetKey,creationIntent,loader,visualContext,editor:currentEditor,request,editContract:(edit,revision)=>isFresh()&&editContract(edit,revision),create:createComponent,insert,apply:target=>{if(!isFresh()||!applyTemplate(target))render({detailError:'Не удалось применить шаблон. Проверьте выбранный контрол и завершите другие изменения.'});},findUsages,startDrag,endDrag:()=>{dragged=null;},search,filter,select,load:()=>void (snapshot&&!isFresh()?synchronize():load()),more:()=>void more(),
       loadDetail:()=>void readDetail(),showUsages:()=>{render({usageVisible:true});void readUsages();},
       changeUsageMode:mode=>{if(state.usageMode!==mode){render({usageMode:mode,usages:[]});void readUsages();}},navigateUsage:usage=>{if(isFresh())navigateUsage(usage);},goBack:canReturnFromUsage()?returnFromUsage:undefined,
-      openSource: id=>{if(state.items.some(i=>i.id===id)){void openDefinition(id);}else openSource(id);},resourceName});
+      openSource: id=>{if(state.items.some(i=>i.id===id)){void openDefinition(id);}else openSource(id);},
+      openPlayground:openPlayground?(id,variant,templateKind)=>{if(isFresh())openPlayground(id,variant,templateKind);}:undefined,resourceName});
   }
   function context(controller: AbortController) {
     const {documentId,revision}=getContext();

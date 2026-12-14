@@ -12803,6 +12803,7 @@ export interface paths {
             parameters: {
                 query?: {
                     limit?: number | string;
+                    occurrenceId?: string;
                     offset?: number | string;
                     surfaceId?: string;
                     version?: number | string;
@@ -15420,6 +15421,59 @@ export interface components {
             property: string;
         };
         ComponentParameterType: number;
+        ComponentPlaygroundSlotItem: {
+            /** Format: uuid */
+            assetId?: null | string;
+            /** Format: uuid */
+            definitionId?: null | string;
+            /** Format: double */
+            height?: null | number | string;
+            /** Format: uuid */
+            itemId: string;
+            kind: string;
+            text?: null | string;
+            /** Format: uuid */
+            variantId?: null | string;
+            /** Format: double */
+            width?: null | number | string;
+        };
+        ComponentPlaygroundStart: {
+            controlContext?: null | {
+                [key: string]: components["schemas"]["NodePropertyValue"];
+            };
+            datasetFixtureJson?: null | string;
+            /** Format: uuid */
+            datasetId?: null | string;
+            /** Format: uuid */
+            definitionId: string;
+            /** @default false */
+            ignoreSourceOverrides: boolean;
+            initialVariables?: null | {
+                [key: string]: components["schemas"]["PrototypeValue"];
+            };
+            overrides?: null | {
+                [key: string]: components["schemas"]["ComponentValue"];
+            };
+            rootSize?: null | {
+                [key: string]: components["schemas"]["NodePropertyValue"];
+            };
+            slots?: null | {
+                [key: string]: components["schemas"]["ComponentPlaygroundSlotItem"][];
+            };
+            /** Format: uuid */
+            sourceControlId?: null | string;
+            /** Format: uuid */
+            sourceInstanceId?: null | string;
+            /** Format: uuid */
+            sourceTabId?: null | string;
+            tabs?: null | components["schemas"]["PlaygroundTabSettings"];
+            templateRole?: null | string;
+            theme: components["schemas"]["TokenTheme"];
+            useSourceVariant?: null | boolean;
+            /** Format: uuid */
+            variantId: null | string;
+            viewport: components["schemas"]["PreviewViewport"];
+        };
         ComponentReferencesResponse: {
             /** Format: int32 */
             affectedScreenCount: number | string;
@@ -16450,6 +16504,18 @@ export interface components {
             /** Format: uuid */
             documentId: string;
             overlaySurfaces?: null | components["schemas"]["OverlaySurfaceLayout"][];
+            /** Format: uuid */
+            playgroundAnchorId?: null | string;
+            playgroundContext?: null | components["schemas"]["PlaygroundControlContext"];
+            playgroundContextBindings?: null | {
+                [key: string]: string;
+            };
+            playgroundDatasets?: null | components["schemas"]["PlaygroundDatasetChoice"][];
+            playgroundDiagnostics?: null | components["schemas"]["StructureError"][];
+            playgroundScenarioEvents?: null | components["schemas"]["PreviewScenarioEvent"][];
+            playgroundSizeFields?: null | components["schemas"]["PlaygroundContextField"][];
+            playgroundTemplateContract?: null | components["schemas"]["ControlTemplateContract"];
+            playgroundTemplateRole?: null | string;
             /** Format: int64 */
             revision: number | string;
             session: components["schemas"]["PreviewSession"];
@@ -17120,6 +17186,41 @@ export interface components {
             name?: string;
             screenIds: string[];
         };
+        PlaygroundContextField: {
+            definition: components["schemas"]["NodePropertyDefinition"];
+            name: string;
+            readOnly: boolean;
+            value: null | components["schemas"]["NodePropertyValue"];
+        };
+        PlaygroundControlContext: {
+            fields: components["schemas"]["PlaygroundContextField"][];
+            kind: string;
+            tabs: null | components["schemas"]["PlaygroundTabSettings"];
+        };
+        PlaygroundDatasetChoice: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        PlaygroundEventEntry: {
+            event: string;
+            /** Format: uuid */
+            nodeId: null | string;
+            result: string;
+            role: null | string;
+            /** Format: int64 */
+            version: number | string;
+        };
+        PlaygroundTabItem: {
+            enabled: boolean;
+            title: string;
+        };
+        PlaygroundTabSettings: {
+            items: components["schemas"]["PlaygroundTabItem"][];
+            placement: components["schemas"]["TabHeaderPlacement"];
+            /** Format: int32 */
+            selectedIndex: null | number | string;
+        };
         PortableResourceSnapshot: {
             diagnostics: string[];
             /** Format: uuid */
@@ -17290,6 +17391,7 @@ export interface components {
             variableId?: null | string;
         };
         PreviewBehaviorInspection: {
+            effectiveNode?: null | Record<string, never>;
             items: components["schemas"]["PreviewBindingValue"][];
             lastActions: components["schemas"]["PreviewBehaviorActionTrace"][];
             /** Format: int32 */
@@ -17457,6 +17559,12 @@ export interface components {
             /** Format: uuid */
             screenId: string;
         };
+        PreviewScenarioEvent: {
+            diagnostic: null | string;
+            event: components["schemas"]["PreviewEvent"];
+            /** Format: uuid */
+            nodeId: string;
+        };
         PreviewScrollState: {
             /** Format: double */
             maximumX: number | string;
@@ -17510,8 +17618,12 @@ export interface components {
             };
         };
         PreviewSessionCommand: {
+            component?: null | components["schemas"]["ComponentPlaygroundStart"];
             /** Format: int64 */
             expectedVersion: number | string;
+            inspectControl?: null | components["schemas"]["ControlPartStateOverride"];
+            inspectStates?: null | components["schemas"]["ControlPartStateOverride"][];
+            inspectVariant?: null | string;
             interactions?: null | components["schemas"]["ControlInteraction"][];
             operation: components["schemas"]["PreviewSessionOperation"];
             /** Format: uuid */
@@ -17519,10 +17631,20 @@ export interface components {
             presentation?: null | components["schemas"]["PreviewPresentation"];
             /** Format: int64 */
             revision?: null | number | string;
+            /** Format: uuid */
+            variableId?: null | string;
+            variableItem?: null | components["schemas"]["PreviewCollectionAddress"];
+            /** Format: uuid */
+            variableSurfaceId?: null | string;
+            variableValue?: null | components["schemas"]["PrototypeValue"];
         };
         PreviewSessionOperation: number;
         PreviewSessionSnapshot: {
             partStates: components["schemas"]["ControlPartStateOverride"][];
+            playgroundEvents?: null | components["schemas"]["PlaygroundEventEntry"][];
+            playgroundInspectControl?: null | components["schemas"]["ControlPartStateOverride"];
+            playgroundInspecting?: boolean;
+            playgroundInspectVariant?: null | string;
             preview: components["schemas"]["DocumentPreview"];
             /** Format: uuid */
             sessionId: string;
@@ -17530,9 +17652,10 @@ export interface components {
             version: number | string;
         };
         PreviewSessionStartRequest: {
+            component?: null | components["schemas"]["ComponentPlaygroundStart"];
             /** Format: int64 */
             revision: number | string;
-            selection: components["schemas"]["PreviewSelection"];
+            selection: null | components["schemas"]["PreviewSelection"];
         };
         PreviewTrigger: {
             event: components["schemas"]["PreviewEvent"];
@@ -17893,6 +18016,9 @@ export interface components {
             revision: number | string;
             /** Format: uuid */
             screenId: string;
+            slotVisualNodes?: null | {
+                [key: string]: string[];
+            };
             /** Format: int32 */
             total: number | string;
         };

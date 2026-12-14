@@ -34,8 +34,17 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
         return await CaptureAsync(grant, revision, state.Session, state.Session.Values, ct, overrides);
     }
 
+    // Keep the interface signature explicit: the isolated-document overload
+    // must not accidentally fall through to IScreenCaptureService's default
+    // RENDER_UNAVAILABLE implementation for ordinary runtime captures.
+    Task<ScreenCaptureResult> IScreenCaptureService.CaptureAsync(McpDocumentGrant grant, long revision,
+        PreviewSession session, IReadOnlyDictionary<Guid, string?> values, CancellationToken ct,
+        ScreenCaptureOverrides? runtimeOverrides, IReadOnlyList<OverlaySurfaceLayout>? overlaySurfaces)
+        => CaptureAsync(grant, revision, session, values, ct, runtimeOverrides, overlaySurfaces);
+
     public async Task<ScreenCaptureResult> CaptureAsync(McpDocumentGrant grant, long revision, PreviewSession session,
-        IReadOnlyDictionary<Guid, string?> values, CancellationToken ct, ScreenCaptureOverrides? runtimeOverrides = null, IReadOnlyList<OverlaySurfaceLayout>? overlaySurfaces = null)
+        IReadOnlyDictionary<Guid, string?> values, CancellationToken ct, ScreenCaptureOverrides? runtimeOverrides = null,
+        IReadOnlyList<OverlaySurfaceLayout>? overlaySurfaces = null, DocumentPreviewData? isolated = null)
     {
         var screen = session.Selection.ScreenId;
         if (runtimeOverrides?.PartStates is { Count: > 0 } requestedStates)
@@ -48,9 +57,15 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
             }
         }
         var actor = new DocumentActor(grant.UserId);
-        var info = await queries.QueryAsync(grant.DocumentId, new("screen", screen, Fields: "dimensions", Revision: revision), actor, ct);
-        if (info.Response is null) return new(info.Code);
-        var dimensions = info.Response.Items.Single().Dimensions!;
+        ScreenDimensions dimensions;
+        if (isolated is not null)
+            dimensions = new(session.Selection.Viewport.Width, session.Selection.Viewport.Height);
+        else
+        {
+            var info = await queries.QueryAsync(grant.DocumentId, new("screen", screen, Fields: "dimensions", Revision: revision), actor, ct);
+            if (info.Response is null) return new(info.Code);
+            dimensions = info.Response.Items.Single().Dimensions!;
+        }
         if (dimensions.Width < 1 || dimensions.Height < 1 || dimensions.Width > 4096 || dimensions.Height > 4096 ||
             Math.Ceiling(dimensions.Width) * Math.Ceiling(dimensions.Height) > 4 * 1024 * 1024)
             return new("IMAGE_TOO_LARGE");
@@ -92,6 +107,7 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                 var boxes = new List<LayoutBox>();
                 var overrides = new List<ScreenLayoutOverride>();
                 List<StructureItem>? renderNodes = null;
+                if (isolated is null)
                 do
                 {
                     var page = await queries.QueryAsync(grant.DocumentId, new("nodes", Offset: nodes.Count, Limit: 100,
@@ -103,7 +119,9 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                 } while (nodes.Count < total);
                 do
                 {
-                    var page = await queries.ReadScreenLayoutAsync(grant.DocumentId, new(id, revision, boxes.Count, 100,
+                    var page = isolated is not null
+                        ? isolated.ReadSessionLayout(session, revision, id, surfaceId, boxes.Count, 100, runtimeOverrides?.PartStates)
+                        : await queries.ReadScreenLayoutAsync(grant.DocumentId, new(id, revision, boxes.Count, 100,
                         surfaceDimensions, index == 0 ? session.Selection.VariantId : null, session.Selection.DatasetId, theme)
                     {
                         SplitRatios = scoped.SplitRatiosFor(id, index == 0 ? session.Selection.VariantId : null),

@@ -94,7 +94,8 @@ function InstanceView(p:ComponentInspectorProps&{inspection:Inspection}){
   return <section className="component-instance-inspector" aria-label="Экземпляр компонента">
     <h3>{component.name}</h3><small>Экземпляр компонента</small>
     <ComponentVisual loader={loader} context={{documentId:p.documentId,revision:p.revision,theme:p.theme??'Light'}} id={component.id} instanceId={instance.nodeId} large highlightedIds={highlight?visual?.slotVisualNodes[highlight]:undefined} onData={setVisual}/>
-    <div><Button type="button" onClick={()=>p.openDefinition?.(component.rootNodeId)}>Перейти к исходному компоненту</Button>
+    <div>{p.openPlayground&&<Button type="button" onClick={()=>p.openPlayground?.(component.id,instance.variantId,null,instance.nodeId)}>Открыть Playground</Button>}
+      <Button type="button" onClick={()=>p.openDefinition?.(component.rootNodeId)}>Перейти к исходному компоненту</Button>
       <Button type="button" onClick={()=>p.findUsages?.(component.id)}>Найти другие использования</Button></div>
     <fieldset disabled={p.blocked}>
       <legend>Настройки экземпляра</legend>

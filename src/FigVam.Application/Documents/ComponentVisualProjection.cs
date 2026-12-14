@@ -32,6 +32,53 @@ internal static class ComponentVisualProjection
         return null;
     }
 
+    // Keep construction shared by static component visuals and the isolated
+    // interactive Preview context. The caller owns the temporary identifiers.
+    internal static NodeStructure CreateAnchor(ComponentDefinition definition, NodeStructure root, INodeProfile profile,
+        Guid anchorId, NodeStructure? existing = null)
+    {
+        var anchor = existing ?? new NodeStructure(anchorId, root.Kind, [])
+        {
+            Name = definition.Name,
+            Properties = ImmutableSortedDictionary<string, NodePropertyValue>.Empty
+        };
+        foreach (var axis in new[] { "x", "y" })
+            if (profile.GetProperty(root.Kind, axis) is not null)
+                anchor = anchor with { Properties = anchor.Properties.SetItem(axis, new NodeNumberValue(0)) };
+        return anchor;
+    }
+
+    internal static DocumentStructure ProjectInstance(DocumentStructure document, NodeStructure anchor,
+        ComponentInstance instance, Guid screenId, ScreenDimensions viewport, bool detachExistingAnchor = false) =>
+        document with
+        {
+            Screens = [new ScreenStructure(screenId, [anchor.Id], viewport)],
+            Nodes = [.. document.Nodes.Where(n => n.Id != anchor.Id).Select(n => detachExistingAnchor && n.ChildIds.Contains(anchor.Id)
+                ? n with { ChildIds = n.ChildIds.Where(id => id != anchor.Id).ToArray() } : n), anchor],
+            ComponentInstances = [.. document.ComponentInstances.Where(i => i.NodeId != anchor.Id), instance]
+        };
+
+    internal static NodeStructure CreateDemoControl(NodeStructure anchor, NodeStructure root, string kind, INodeProfile profile)
+    {
+        var properties = anchor.Properties;
+        // Fixed sample data; the existing control context derives normalized and
+        // dependent values from these authored properties, not guessed parameters.
+        var examples = new Dictionary<string, NodePropertyValue>
+        {
+            ["minimum"] = new NodeNumberValue(0), ["maximum"] = new NodeNumberValue(100),
+            ["step"] = new NodeNumberValue(1), ["value"] = new NodeNumberValue(42),
+            ["text"] = new NodeStringValue(kind == "Button" ? "Continue" : "Example"),
+            ["placeholder"] = new NodeStringValue("Enter value"), ["enabled"] = new NodeBooleanValue(true)
+        };
+        foreach (var (key, value) in examples)
+            if (profile.GetProperty(kind, key)?.DefaultValue is { } fallback && fallback.GetType() == value.GetType())
+                properties = properties.SetItem(key, value);
+        foreach (var key in new[] { "width", "height", "widthMode", "heightMode" })
+            if (profile.GetProperty(kind, key) is not null && root.Properties.TryGetValue(key, out var value))
+                properties = properties.SetItem(key, value);
+        return anchor with { Kind = kind, Properties = properties };
+    }
+
     internal static ComponentQueryResult<ComponentVisualResponse> Calculate(DocumentStructure document,
         ComponentDefinition definition, string? templateKind, long revision, Guid? variantId, TokenTheme theme,
         INodeProfile installedProfile, CancellationToken ct, ComponentInstance? actualInstance = null)
@@ -47,14 +94,8 @@ internal static class ComponentVisualProjection
         // A deterministic available size for Fill and Content. Fixed dimensions
         // continue to come from the component, including variant bindings.
         var viewport = new ScreenDimensions(640, 480);
-        var anchor = actualInstance is not null ? document.Nodes.Single(n => n.Id == anchorId) : new NodeStructure(anchorId, root.Kind, [])
-        {
-            Name = definition.Name,
-            Properties = ImmutableSortedDictionary<string, NodePropertyValue>.Empty
-        };
-        foreach (var axis in new[] { "x", "y" })
-            if (profile.GetProperty(root.Kind, axis) is not null)
-                anchor = anchor with { Properties = anchor.Properties.SetItem(axis, new NodeNumberValue(0)) };
+        var anchor = CreateAnchor(definition, root, profile, anchorId,
+            actualInstance is not null ? document.Nodes.Single(n => n.Id == anchorId) : null);
         var contextOverrides = actualInstance?.ParameterOverrides.ToDictionary(p => p.Key, p => p.Value) ?? new Dictionary<Guid, ComponentValue>();
         if (actualInstance is not null) { templateKind = null; variantId = actualInstance.VariantId; }
         var contextBindings = new Dictionary<Guid, string>();
@@ -71,13 +112,7 @@ internal static class ComponentVisualProjection
         }
         var instance = actualInstance ?? new ComponentInstance(anchorId, definition.Id, variantId,
             contextOverrides, new Dictionary<Guid, IReadOnlyList<Guid>>());
-        var temporary = document with
-        {
-            Screens = [new ScreenStructure(screenId, [anchorId], viewport)],
-            Nodes = [.. document.Nodes.Where(n => n.Id != anchorId).Select(n => actualInstance is not null && n.ChildIds.Contains(anchorId)
-                ? n with { ChildIds = n.ChildIds.Where(id => id != anchorId).ToArray() } : n), anchor],
-            ComponentInstances = [.. document.ComponentInstances.Where(i => i.NodeId != anchorId), instance]
-        };
+        var temporary = ProjectInstance(document, anchor, instance, screenId, viewport, actualInstance is not null);
 
         // For full control templates, run the actual control context/projection,
         // rather than painting the design tree as if it were an ordinary instance.
@@ -93,24 +128,8 @@ internal static class ComponentVisualProjection
             var assignment = new ControlTemplateAssignment(definition.Id,
                 contextBindings,
                 variantId is Guid variant ? [new(ControlVisualState.Default, variant)] : []);
-            var properties = anchor.Properties;
-            // Fixed sample data; the existing control context derives normalized and
-            // dependent values from these authored properties, not guessed parameters.
-            var examples = new Dictionary<string, NodePropertyValue>
-            {
-                ["minimum"] = new NodeNumberValue(0), ["maximum"] = new NodeNumberValue(100),
-                ["step"] = new NodeNumberValue(1), ["value"] = new NodeNumberValue(42),
-                ["text"] = new NodeStringValue(metadata.ControlKind == "Button" ? "Continue" : "Example"),
-                ["placeholder"] = new NodeStringValue("Enter value"), ["enabled"] = new NodeBooleanValue(true)
-            };
-            foreach (var (key, value) in examples)
-                if (profile.GetProperty(metadata.ControlKind, key)?.DefaultValue is { } fallback && fallback.GetType() == value.GetType())
-                    properties = properties.SetItem(key, value);
-            foreach (var key in new[] { "width", "height", "widthMode", "heightMode" })
-                if (profile.GetProperty(metadata.ControlKind, key) is not null && root.Properties.TryGetValue(key, out var value))
-                    properties = properties.SetItem(key, value);
-            var control = anchor with { Kind = metadata.ControlKind, Properties = properties,
-                ControlTemplate = new(new(assignment, new Dictionary<Guid, ComponentValue>()), new Dictionary<string, ControlTemplateUse>()) };
+            var control = CreateDemoControl(anchor, root, metadata.ControlKind, profile) with
+            { ControlTemplate = new(new(assignment, new Dictionary<Guid, ComponentValue>()), new Dictionary<string, ControlTemplateUse>()) };
             var context = ControlTemplateDocument.Context(control, profile);
             foreach (var (id, field) in contextBindings)
                 if (context.TryGetValue(field, out var value)) contextOverrides[id] = value;

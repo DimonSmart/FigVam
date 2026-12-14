@@ -61,8 +61,21 @@ try {
     Invoke-Aspire @('resource', 'mcp-tunnel', 'start')
     $first = Wait-Probe
     Write-Host "Manual start connected to $($first.endpoint)"
-    Invoke-Aspire @('resource', 'mcp-tunnel', 'stop')
+    # DCP on Windows can time out while stopping the process tree. Retry the
+    # actual stop once if the resource has not reached Down; never accept a
+    # running probe or skip the lifecycle checks.
+    try {
+        Invoke-Aspire @('resource', 'mcp-tunnel', 'stop')
+    }
+    catch {
+        Write-Warning "Initial resource stop failed: $($_.Exception.Message)"
+        & $AspireExecutable wait mcp-tunnel --status down --timeout 15 --apphost $apphost --non-interactive
+        if ($LASTEXITCODE -ne 0) { Invoke-Aspire @('resource', 'mcp-tunnel', 'stop') }
+    }
     Invoke-Aspire @('wait', 'mcp-tunnel', '--status', 'down', '--timeout', '60')
+    if (Get-Process -Id $first.pid -ErrorAction SilentlyContinue) {
+        throw 'The stopped tunnel probe process is still alive.'
+    }
     Invoke-Aspire @('wait', 'server', '--status', 'up', '--timeout', '30')
     Remove-Item $report
     Invoke-Aspire @('resource', 'mcp-tunnel', 'start')

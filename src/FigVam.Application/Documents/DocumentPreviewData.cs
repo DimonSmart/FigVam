@@ -17,7 +17,11 @@ public sealed record PreviewBindingResult(string Code, NodeDataResult? Evaluatio
 public sealed record PreviewRepeaterResult(string Code, NodeRepeaterResult? Evaluation = null);
 public sealed record PreviewBindingValue(Guid NodeId, string Name, string Property, NodePropertyValue Value);
 public sealed record PreviewBehaviorInspection(long Version, Guid SurfaceId, IReadOnlyList<PreviewBindingValue> Items,
-    int Total, int Offset, int Limit, IReadOnlyList<PreviewBehaviorActionTrace> LastActions);
+    int Total, int Offset, int Limit, IReadOnlyList<PreviewBehaviorActionTrace> LastActions)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, object?>? EffectiveNode { get; init; }
+}
 
 
 public sealed record PreviewCollectionSummary(Guid RepeaterId, Guid SourceNodeId, string Name, bool Keyed,
@@ -54,12 +58,15 @@ public sealed class DocumentPreviewData
     private readonly IDocumentAuthorization authorization;
     private readonly INodeProfile profile;
     private readonly IRemoteJsonReader reader;
+    private readonly IReadOnlyDictionary<Guid, Guid>? playgroundSources;
+    private readonly Guid? playgroundScreenId;
     private readonly object gate = new();
     private readonly Dictionary<Guid, Entry> entries = [];
 
     internal int DocumentBytes { get; }
 
-    internal DocumentPreviewData(DocumentStructure document, IDocumentAuthorization authorization, INodeProfile profile, IRemoteJsonReader reader)
+    internal DocumentPreviewData(DocumentStructure document, IDocumentAuthorization authorization, INodeProfile profile, IRemoteJsonReader reader,
+        IReadOnlyDictionary<Guid, Guid>? playgroundSources = null, Guid? playgroundScreenId = null)
     {
         // Detach mutable collection implementations supplied by a state reader.
         var serialized = JsonSerializer.Serialize(document);
@@ -68,9 +75,80 @@ public sealed class DocumentPreviewData
         this.authorization = authorization;
         this.profile = profile;
         this.reader = reader;
+        this.playgroundSources = playgroundSources is null ? null : new Dictionary<Guid, Guid>(playgroundSources);
+        this.playgroundScreenId = playgroundScreenId;
     }
 
     internal INodeProfile Profile => profile;
+
+    public IReadOnlyDictionary<string, object?>? InspectEffectiveNode(PreviewSession session, Guid surfaceId, Guid occurrenceId,
+        IReadOnlyList<ControlPartStateOverride>? partStates = null)
+    {
+        if (!session.IsKnownSurface(surfaceId)) return null;
+        var item = PreviewRuntimeProjection.InspectEffectiveNodes(document, profile, session, surfaceId,
+            new HashSet<Guid> { occurrenceId }, partStates, includeLayoutProperties: playgroundSources is not null).SingleOrDefault();
+        if (item is null) return null;
+        if (playgroundSources is not null && item.GetValueOrDefault("nodeId") is Guid source)
+            foreach (var pair in playgroundSources)
+                if (pair.Value == source) { item["nodeId"] = pair.Key; break; }
+        return item;
+    }
+
+    // Server-side projection input only; DocumentPreview.Data is never serialized.
+    // The pinned, detached document includes the transient screen and dependencies.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DocumentStructure RuntimeDocument => document;
+
+    public ScreenLayoutQueryResult ReadSessionLayout(PreviewSession session, long revision,
+        Guid screenId, Guid? surfaceId, int offset, int limit,
+        IReadOnlyList<ControlPartStateOverride>? partStates = null)
+    {
+        if (offset < 0 || limit is < 1 or > 100) return new("INVALID_QUERY");
+        var surface = ProjectSurfaces(session).Surfaces.FirstOrDefault(s =>
+            s.ScreenId == screenId && (s.InstanceId ?? Guid.Empty) == (surfaceId ?? Guid.Empty));
+        if (surface is null) return new("PREVIEW_SURFACE_NOT_FOUND");
+        var states = ControlPartStateOverride.ForSurface(partStates, surfaceId ?? Guid.Empty);
+        var scoped = session.ForSurface(surfaceId ?? Guid.Empty);
+        var variant = surfaceId.GetValueOrDefault() == Guid.Empty ? scoped.Selection.VariantId : null;
+        var query = new ScreenLayoutQuery(screenId, revision, offset, limit,
+            new(surface.Bounds.Width, surface.Bounds.Height), variant, scoped.Selection.DatasetId, scoped.Selection.Theme)
+        {
+            SplitRatios = scoped.SplitRatiosFor(screenId, variant), TabSelections = scoped.TabSelections(),
+            NumericValues = scoped.NumericValues(), ToggleValues = scoped.ToggleValues(), TextValues = scoped.TextInputValues(),
+            SemanticPartStates = surface.Interactive ? states : null, PreviewSession = scoped
+        };
+        if (surface.ContentSource == "ControlTemplatePart" && surface.InstanceId is Guid popupId)
+        {
+            var popup = ProjectControlPopup(session, popupId, partStates);
+            if (popup is null) return new("PREVIEW_SURFACE_NOT_FOUND");
+            return new("OK", DocumentStructureQueries.CalculatePopupRows(popup).Page(document.Id, revision, query));
+        }
+        var screen = document.Screens.FirstOrDefault(s => s.Id == screenId);
+        // Only the isolated component anchor owns the public slots shown by the
+        // Playground. Collect actual projected occurrences from the common layout.
+        var anchor = screen?.ChildIds.Count == 1 ? screen.ChildIds[0] : Guid.Empty;
+        var instance = document.ComponentInstances.FirstOrDefault(i => i.NodeId == anchor);
+        var definition = instance is null ? null : document.ComponentDefinitions.FirstOrDefault(d => d.Id == instance.DefinitionId);
+        var slots = definition?.Slots.ToDictionary(s => s.Id, s => s.ContainerNodeId);
+        var sources = slots?.Values.ToHashSet() ?? [];
+        var occurrences = new Dictionary<Guid, HashSet<Guid>>();
+        var calculated = DocumentStructureQueries.CalculateScreenLayout(document, screen, query, profile,
+            (source, visual) =>
+            {
+                if (!sources.Contains(source)) return;
+                if (!occurrences.TryGetValue(source, out var ids)) occurrences[source] = ids = [];
+                ids.Add(visual);
+            });
+        var response = calculated.Layout?.Page(document.Id, revision, query);
+        if (response is not null && slots is { Count: > 0 })
+        {
+            var rendered = response.RenderNodes?.Select(n => n.Id).ToHashSet() ?? [];
+            response = response with { SlotVisualNodes = slots.ToDictionary(s => s.Key, s =>
+                (IReadOnlyList<Guid>)(occurrences.TryGetValue(s.Value, out var ids)
+                    ? ids.Where(rendered.Contains).Order().ToArray() : [])) };
+        }
+        return new(calculated.Code, response, calculated.StateDiagnostic);
+    }
 
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<FigVam.Domain.Preview.PreviewSession, OverlayLayoutProjection> surfaceLayouts = new();
 
@@ -82,7 +160,7 @@ public sealed class DocumentPreviewData
         if (document.Nodes.Any(n => n.Repeater is not null) && session.NeedsCollectionProjection(
             document.Nodes.Any(n => n.Repeater?.View?.Filter is not null) || session.HasCollectionViewOverrides))
         {
-            var runtime = PreviewTabRuntimeIndex.Build(document, profile, session.Selection.Theme, session.Selection.DatasetId, session);
+            var runtime = PreviewTabRuntimeIndex.Build(document, profile, session.Selection.Theme, session.Selection.DatasetId, session, playgroundSources, playgroundScreenId);
             var definition = DocumentPreviewFactory.BuildDefinition(document, profile, session.Selection, runtime, session.RuntimeDatasets);
             foreach (var (address, info) in definition.CollectionContexts)
                 if (info.Diagnostic is { } diagnostic && (session.HasCollectionViewOverride(address.SurfaceId, address.NodeId) ||

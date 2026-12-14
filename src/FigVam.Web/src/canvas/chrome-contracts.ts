@@ -4,7 +4,55 @@ import type { Theme } from '../core/tokens/token-model';
 import type { GridSettings } from './visual-geometry';
 export interface CanvasChromeState {authoring?:{rootId:string;name:string;depth:number;variantName?:string};caption:string;zoomPercent:number;available:boolean;canEditGuides?:boolean;hint:string;grid:GridSettings}
 export interface FeedbackState {status:string;diagnostics:readonly string[];canRetry:boolean}
-export interface PreviewChromeState {active:boolean;available:boolean;theme:Theme;canGoBack:boolean;
+export interface PlaygroundTemplateSource {
+  nodeId:string;role:string;tabId?:string;
+  assignment:components['schemas']['ControlTemplateAssignment'];
+  overrides?:Record<string,components['schemas']['ComponentValue']>;
+}
+export interface PlaygroundStateTarget {
+  id:string;label:string;address:components['schemas']['ControlPartStateOverride'];visualNodeId:string;flags:readonly string[];derived:readonly string[];
+}
+export interface PlaygroundRuntimeTarget {
+  id:string;label:string;visualNodeId:string;occurrenceId:string;surfaceId:string;visualSurfaceId:string;role?:string;
+  bounds:import('./canvas-model').Bounds;
+}
+export interface PlaygroundChromeState {
+  definition:components['schemas']['ComponentDefinition'];
+  configuration:components['schemas']['ComponentPlaygroundStart'];
+  templateKind:string|null;revision:number;editorTheme:Theme;busy:boolean;sourceChanged:boolean;error?:string;
+  resources?:import('../ui/property-control-contract').PropertyModel;
+  sourceInstance?:components['schemas']['ComponentInstance'];
+  sourceTemplate?:PlaygroundTemplateSource;
+  slotComponents?:components['schemas']['ComponentDefinition'][];
+  slotComponentsTotal?:number;
+  datasetTotal?:number;
+  variables?:readonly components['schemas']['PrototypeVariable'][];
+  runtimeVariables?:Readonly<Record<string,components['schemas']['PrototypeValue']>>;
+  slotComponentsLoading?:boolean;datasetLoading?:boolean;
+  slotComponentsError?:string;datasetError?:string;
+  slotHighlight?:string;
+  slotVisualNodes?:Readonly<Record<string,readonly string[]>>;
+  journal?:readonly components['schemas']['PlaygroundEventEntry'][];
+  comparison?:{active:'A'|'B';other:'A'|'B';busy:boolean;error?:string};
+  side?:'A'|'B';
+  inspecting?:boolean;inspectTargets?:readonly PlaygroundStateTarget[];
+  forcedStates?:readonly components['schemas']['ControlPartStateOverride'][];
+  inspectControl?:components['schemas']['ControlPartStateOverride'];
+  inspectVariant?:string;
+  runtimeTargets?:readonly PlaygroundRuntimeTarget[];runtimeSelected?:string;
+  runtimeInspection?:Readonly<Record<string,unknown>>;runtimeInspectionError?:string;runtimeInspectionLoading?:boolean;
+  controlContext?:components['schemas']['PlaygroundControlContext'];
+  contextBindings?:Readonly<Record<string,string>>;
+  templateContract?:components['schemas']['ControlTemplateContract'];
+  templateRole?:string;
+  anchorId?:string;
+  sizeFields?:readonly components['schemas']['PlaygroundContextField'][];
+  diagnostics?:readonly components['schemas']['StructureError'][];
+  datasets?:readonly components['schemas']['PlaygroundDatasetChoice'][];
+  zoom?:number|'Fit';background?:string;
+  effective?:components['schemas']['ComponentResponse']['effectiveParameters'];
+}
+export interface PreviewChromeState {active:boolean;available:boolean;theme:Theme;canGoBack:boolean;playground?:PlaygroundChromeState;
   collectionInspection?:components['schemas']['PreviewCollectionInspection'];
   collectionRepeater?:string;collectionItem?:string;collectionLoading?:boolean;collectionError?:string;
   behavior?:readonly {id:string;name:string;initial:string;current:string;changed:boolean}[];lastAction?:string;

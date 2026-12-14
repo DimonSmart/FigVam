@@ -13,6 +13,7 @@ export interface ControlTemplateInspectorProps {
   targetRole?:string|null;showFull?:boolean;
   nodeId:string;kind:string;config?:Config;contentSlots?:readonly string[];documentId:string;revision:number;request:ApiClient;blocked:boolean;
   apply(operations:NodeEdit[]):boolean;openTemplate?(rootId:string):void;
+  openPlayground?:import('./component-source-editor').ComponentSourceProps['openPlayground'];
 }
 const stateOptions=[['Default',0],['Hover',1],['Pressed',2],['Focused',4],['Selected',8],['Disabled',16],['Invalid',32],['Indeterminate',64],['HasValue',128],['Expanded',256],['Active',512],['Today',1024],['AdjacentMonth',2048]] as const;
 export function createTemplateUse(definition:Definition,contract:S['ControlTemplateContract']):Use {
@@ -51,7 +52,12 @@ export function ControlTemplateInspector(p:ControlTemplateInspectorProps){
     return <><TemplateEditor hideSelect assignment={use.assignment} definitions={choices} change={a=>change({...use,assignment:a})} blocked={p.blocked} openTemplate={p.openTemplate} stateOptions={states} contextChoices={contract.context}/>
       <TemplateParameterEditor values={use.parameterOverrides} assignment={use.assignment} definitions={choices} change={parameterOverrides=>change({...use,parameterOverrides})} blocked={p.blocked}/></>;
   };
-  return <fieldset disabled={p.blocked}><legend>Control Template</legend>
+  const open=(role:string,use:Use)=>p.openPlayground?.(use.assignment.definitionId,use.assignment.stateVariants.find(v=>v.state===0)?.variantId??null,p.kind,undefined,
+    {nodeId:p.nodeId,role,assignment:use.assignment,overrides:use.parameterOverrides});
+  return <>{p.config&&p.openPlayground&&<div className="node-property">
+    <Button type="button" onClick={()=>open('Full',p.config!.full)}>Открыть Playground: полный шаблон</Button>
+    {Object.entries(p.config.partTemplates).map(([role,use])=><Button key={role} type="button" onClick={()=>open(role,use)}>Открыть Playground: {role}</Button>)}
+  </div>}<fieldset disabled={p.blocked}><legend>Control Template</legend>
     <label>Template <select aria-label="Control Template" value={p.config?.full.assignment.definitionId??''} onChange={e=>{
       const d=fulls.find(d=>d.id===e.target.value);save(d?{full:createTemplateUse(d,contract),partTemplates:{}}:null);
     }}><option value="">Standard template</option>{fulls.map(d=>{const missing=(p.contentSlots??[]).filter(name=>!d.slots.some(s=>s.name===name));return <option key={d.id} value={d.id} disabled={p.kind==='Button'&&missing.length>0}>{d.name}{missing.length>0?' — missing '+missing.join(', '):''}</option>;})}</select></label>
@@ -71,5 +77,5 @@ export function ControlTemplateInspector(p:ControlTemplateInspectorProps){
       })}
     </>}
     {error&&<p role="alert">{error}</p>}
-  </fieldset>;
+  </fieldset></>;
 }

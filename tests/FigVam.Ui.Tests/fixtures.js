@@ -1,6 +1,7 @@
 const { test: base, expect } = require('@playwright/test');
 const { spawn } = require('node:child_process');
 const { createWriteStream } = require('node:fs');
+const { readFile } = require('node:fs/promises');
 const path = require('node:path');
 
 const bearer = 'figvam-ui-test-token-only-at-loopback-5397';
@@ -36,6 +37,11 @@ async function startServer(testInfo, logName, tunnelKey) {
     await exited;
     await new Promise(resolve => log.end(resolve));
     await testInfo.attach(logName, { path: logPath, contentType: 'text/plain' });
+    // Surface only the server's fixed Chromium failure classification in CI.
+    // The full server log remains an attached test artifact.
+    const logged=await readFile(logPath,'utf8');
+    for(const category of new Set(logged.match(/Server Chromium launch failed \((?:ExecutableMissing|LaunchTimeout|Sandbox|BrowserClosed|Other), (?:PlaywrightException|IOException|InvalidOperationException)\)\./g)??[]))
+      console.warn(category);
   }
   try {
     const url = await new Promise((resolve, reject) => {

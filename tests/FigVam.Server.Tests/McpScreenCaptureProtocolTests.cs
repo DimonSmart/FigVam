@@ -64,6 +64,15 @@ public sealed class McpScreenCaptureProtocolTests
         Assert.Equal("Light", light.StructuredContent!.Value.GetProperty("theme").GetString());
         Assert.NotEqual(true, (await Call("get_document")).IsError);
 
+        var opened = await Call("simulate_preview", new { screenId, revision, events = Array.Empty<object>() });
+        Assert.NotEqual(true, opened.IsError);
+        var runtime = opened.StructuredContent!.Value;
+        var runtimeCapture = await Call("render_screen", new { screenId, revision,
+            previewSessionId = runtime.GetProperty("sessionId").GetGuid(),
+            previewSessionVersion = runtime.GetProperty("sessionVersion").GetInt64() });
+        Assert.NotEqual(true, runtimeCapture.IsError);
+        Assert.Single(runtimeCapture.Content.OfType<ImageContentBlock>());
+
         var imageScreen = (await Call("create_screen", new { pageId, width = 300, height = 100, name = "Animated images" }))
             .StructuredContent!.Value.GetProperty("screenId").GetGuid();
         var imageX = 0;

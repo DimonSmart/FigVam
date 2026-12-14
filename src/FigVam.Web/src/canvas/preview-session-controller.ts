@@ -11,6 +11,10 @@ export interface ConfirmedPreviewSession {
   version: number;
   preview: Record<string, unknown>;
   partStates: Schema['ControlPartStateOverride'][];
+  playgroundEvents?: Schema['PlaygroundEventEntry'][];
+  playgroundInspecting?:boolean;
+  playgroundInspectControl?:Schema['ControlPartStateOverride'];
+  playgroundInspectVariant?:string;
 }
 interface Scope {
   documentId: string;
@@ -32,6 +36,8 @@ export class PreviewSessionController {
   private scope: Scope | null = null;
   constructor(private readonly request: ApiClient) {}
   get pending() { return (this.scope?.pending ?? 0) > 0; }
+  // A temporarily unconfirmed snapshot does not mean the session was lost.
+  get hasSession() { return this.scope?.sessionId != null; }
   get confirmed() { return this.scope && !this.scope.needsReconcile ? this.scope.state : null; }
 
   private path(scope: Scope) {
@@ -48,15 +54,41 @@ export class PreviewSessionController {
         scope.sessionId && scope.sessionId !== sessionId)
       throw new Error('Получен некорректный результат Preview.');
     const partStates = Array.isArray(result.partStates) ? result.partStates as Schema['ControlPartStateOverride'][] : [];
-    return { sessionId, version, preview, partStates };
+    const playgroundEvents=Array.isArray(result.playgroundEvents)?result.playgroundEvents as Schema['PlaygroundEventEntry'][]:undefined;
+    return { sessionId, version, preview, partStates, ...(playgroundEvents?{playgroundEvents}:{}),
+      ...(result.playgroundInspecting===true?{playgroundInspecting:true}:{}),
+      ...(result.playgroundInspectControl?{playgroundInspectControl:result.playgroundInspectControl as Schema['ControlPartStateOverride']}: {}),
+      ...(typeof result.playgroundInspectVariant==='string'?{playgroundInspectVariant:result.playgroundInspectVariant}: {}) };
   }
 
   open(documentId: string, revision: number, selection: Schema['PreviewSelection']): Promise<ConfirmedPreviewSession> {
+    return this.openSource(documentId, revision, { revision, selection });
+  }
+
+  openComponent(documentId: string, revision: number, component: Schema['ComponentPlaygroundStart']): Promise<ConfirmedPreviewSession> {
+    return this.openSource(documentId, revision, { revision, selection: null, component });
+  }
+
+  configureComponent(component: Schema['ComponentPlaygroundStart']): Promise<ConfirmedPreviewSession> {
+    return this.enqueue({ operation: 6, component });
+  }
+
+  setPlaygroundVariable(variableId:string,variableValue:Schema['PrototypeValue'],variableItem?:Schema['PreviewCollectionAddress'],variableSurfaceId?:string):Promise<ConfirmedPreviewSession>{
+    return this.enqueue({operation:10,variableId,variableValue,variableItem,variableSurfaceId});
+  }
+  inspectState(inspectStates:Schema['ControlPartStateOverride'][]|null,inspectControl?:Schema['ControlPartStateOverride']|null,inspectVariant?:string|null):Promise<ConfirmedPreviewSession>{
+    return this.enqueue({operation:9,inspectStates,inspectControl,inspectVariant});
+  }
+
+  restoreComponent(): Promise<ConfirmedPreviewSession> {
+    return this.enqueue({ operation: 7 });
+  }
+
+  private openSource(documentId: string, revision: number, body: Schema['PreviewSessionStartRequest']): Promise<ConfirmedPreviewSession> {
     this.close();
     const scope: Scope = { documentId, revision, abort: new AbortController(), tail: Promise.resolve(), state: null,
       sessionId: null, advanceFailure: null, startFailure: null, needsReconcile: false, visualQueue: new Map(), pending: 1 };
     this.scope = scope;
-    const body: Schema['PreviewSessionStartRequest'] = { revision, selection };
     const started = this.request(this.path(scope), { method: 'POST', body: JSON.stringify(body) }, scope.abort.signal)
       .then(result => {
         const state = this.decode(scope, result);

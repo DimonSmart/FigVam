@@ -97,7 +97,8 @@ public sealed record ScreenLayoutResponse(Guid DocumentId, long Revision, Guid S
     [property: System.ComponentModel.Description("Screen-local bounds and accumulated clipping rectangles in tree order, beginning with the screen itself.")]
     IReadOnlyList<LayoutBox> Boxes, IReadOnlyList<LayoutDiagnostic> Diagnostics, int Offset, int Limit, int Total,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ScreenLayoutOverride>? Overrides = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<StructureItem>? RenderNodes = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<StructureItem>? RenderNodes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>? SlotVisualNodes = null);
 public sealed record SemanticStateDiagnostic(string Code, Guid NodeId, string? Role, Guid? TabId, string Message);
 public sealed record ScreenLayoutQueryResult(string Code, ScreenLayoutResponse? Response = null, SemanticStateDiagnostic? StateDiagnostic = null);
 

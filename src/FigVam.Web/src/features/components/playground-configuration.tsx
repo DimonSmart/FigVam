@@ -1,0 +1,149 @@
+import { useState,useEffect } from 'react';
+import { Button } from '../../ui/Button';
+import { ValueEditor } from '../editor/component-source-editor';
+import { PlaygroundSlotsPanel } from './playground-slots';
+import { ContextField, PlaygroundContextPanel } from './playground-context';
+import { PlaygroundFixtureEditor, PlaygroundVariablesPanel } from './playground-data';
+import type { PlaygroundChromeState } from '../../canvas/chrome-contracts';
+import type { components } from '../../api/schema.generated';
+type S=components['schemas'];
+type Settings=S['ComponentPlaygroundStart'];
+
+export function PlaygroundConfigurationPanel({state,configure,restore,refreshSource,retry,environment,inspectState,inspectTarget,highlightSlot,loadChoices,loadFixture,setRuntime}:{state:PlaygroundChromeState;
+  configure(patch:Partial<Settings>):void;restore():void;refreshSource():void;retry():void;environment(patch:{zoom?:number|'Fit';background?:string}):void;inspectState(states:S['ControlPartStateOverride'][]|null,control?:S['ControlPartStateOverride']|null,variant?:string|null):void;inspectTarget(id:string):void;highlightSlot(id:string):void;loadChoices(kind:'components'|'datasets'):void;loadFixture(id:string):Promise<string>;setRuntime(id:string,value:S['PrototypeValue']):void}){
+  const c=state.configuration,d=state.definition;
+  const [targetId,setTargetId]=useState('');
+  const [confirmRefresh,setConfirmRefresh]=useState(false);
+  const target=state.inspectTargets?.find(t=>t.id===targetId)??state.inspectTargets?.[0];
+  const forced=target?state.forcedStates?.find(s=>s.nodeId===target.address.nodeId&&s.role===target.address.role&&
+    (s.tabId??null)===(target.address.tabId??null)&&(s.partKey??null)===(target.address.partKey??null)&&
+    (s.surfaceId??'00000000-0000-0000-0000-000000000000')===(target.address.surfaceId??'00000000-0000-0000-0000-000000000000')):undefined;
+  const flags=forced?.state.split(',').map(s=>s.trim())??[];
+  function setFlag(name:string,enabled:boolean){
+    if(!target)return;
+    const next=target.flags.filter(flag=>flag===name?enabled:flags.includes(flag));
+    inspectState([{...target.address,state:next.join(', ')||'Default'}],state.inspectControl,state.inspectVariant);
+  }
+  const [width,setWidth]=useState(String(c.viewport.width)),[height,setHeight]=useState(String(c.viewport.height));
+  useEffect(()=>{setWidth(String(c.viewport.width));setHeight(String(c.viewport.height));},[c.viewport.width,c.viewport.height]);
+  const dimensions=(w:string,h:string)=>{
+    const x=Number(w),y=Number(h);if(w.trim()&&h.trim()&&Number.isFinite(x)&&Number.isFinite(y)&&x>0&&y>0&&x<=10000&&y<=10000)
+      configure({viewport:{width:x,height:y}});
+  };
+  const roles=state.templateKind==='TabControl'?['Header','IndividualHeader']:['Full',...new Set(Object.values(d.controlTemplate?.roles??{}))];
+  const override=(id:string,value:S['ComponentValue']|null)=>{
+    const overrides={...c.overrides};if(value)overrides[id]=value;else delete overrides[id];
+    configure({overrides});
+  };
+  return <aside className="playground-configuration" aria-label="Конфигурация Playground">
+    <strong>Конфигурация {state.side??'A'}</strong>
+    <p>{state.sourceInstance?'Экземпляр компонента':state.sourceTemplate?'Исходный контрол · '+state.sourceTemplate.role:state.templateKind?'Шаблон · '+state.templateKind:'Определение компонента'} · rev {state.revision}</p>
+    <small>Параметры и варианты перезапускают взаимодействия; тема и размеры сохраняют runtime.</small>
+    {state.sourceChanged&&<section aria-label="Обновление источника"><p role="status">Источник изменился. Эксперимент остаётся на ревизии {state.revision}.</p>{confirmRefresh?<><p>Обновление сбросит тестовые настройки и runtime обеих конфигураций. Вторая конфигурация будет закрыта.</p><Button disabled={state.busy} onClick={()=>{setConfirmRefresh(false);refreshSource();}}>Подтвердить обновление</Button><Button onClick={()=>setConfirmRefresh(false)}>Отмена</Button></>:<Button disabled={state.busy||state.comparison?.busy} onClick={()=>setConfirmRefresh(true)}>Обновить источник</Button>}</section>}
+    {state.busy&&<p role="status">Обновление Playground…</p>}
+    {state.error&&<><p role="alert">{state.error}</p><Button onClick={retry}>Повторить</Button></>}
+    <fieldset><legend>Вариант и назначение</legend>
+      {(!state.templateKind||!!state.diagnostics?.length)&&<label>Вариант<select aria-label="Вариант" value={c.variantId??''} onChange={e=>configure({variantId:e.target.value||null})}>
+        <option value="">Base</option>{d.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
+      </select></label>}
+      {state.templateKind&&!state.diagnostics?.length&&<small>Interactive использует штатные сопоставления состояний. Ручной вариант доступен в Inspect State.</small>}
+      {state.templateKind&&<label>Назначение шаблона<select disabled={!!state.sourceTemplate} value={c.templateRole??''} onChange={e=>configure({templateRole:e.target.value||null})}>
+        <option value="">Автоматически (если однозначно)</option>{roles.map(role=><option key={role} value={role}>{role}</option>)}
+      </select></label>}
+    </fieldset>
+    <fieldset><legend>Размер контейнера</legend>
+      <label>Стандартный размер<select aria-label="Стандартный размер Playground" value={['320×240','640×480','768×1024','1280×720','1440×900'].find(v=>v===width+'×'+height)??''}
+        onChange={e=>{const [w,h]=e.target.value.split('×');if(w&&h){setWidth(w);setHeight(h);dimensions(w,h);}}}>
+        <option value="">Произвольный</option>{['320×240','640×480','768×1024','1280×720','1440×900'].map(v=><option key={v}>{v}</option>)}
+      </select></label>
+      <label>Ширина<input aria-label="Ширина Playground" type="number" min={1} max={10000} value={width} onChange={e=>{setWidth(e.target.value);dimensions(e.target.value,height);}}/></label>
+      <label>Высота<input aria-label="Высота Playground" type="number" min={1} max={10000} value={height} onChange={e=>{setHeight(e.target.value);dimensions(width,e.target.value);}}/></label>
+    </fieldset>
+    {!!state.sizeFields?.length&&<fieldset><legend>Размер экземпляра</legend>
+      <small>Независимо от размера контейнера. Связанные параметры изменяйте через их публичный контракт.</small>
+      {state.sizeFields.map(field=><ContextField key={field.name} field={field} value={c.rootSize?.[field.name]??field.value}
+        save={value=>configure({rootSize:{...c.rootSize,[field.name]:value}})}
+        clear={Object.hasOwn(c.rootSize??{},field.name)?()=>{const fields={...c.rootSize};delete fields[field.name];configure({rootSize:fields});}:undefined}/>)}
+      <Button disabled={!Object.keys(c.rootSize??{}).length} onClick={()=>configure({rootSize:null})}>Восстановить размер экземпляра</Button>
+    </fieldset>}
+    {!!state.diagnostics?.length&&<section aria-label="Диагностика шаблона" role="status">
+      <strong>Незавершённый шаблон · только визуализация</strong>
+      <p>Показано авторское определение, а не стандартный контрол. Для исправления ролей вернитесь к исходному компоненту.</p>
+      {state.diagnostics.map((diagnostic,i)=><p key={i}>{diagnostic.code}: {diagnostic.message}</p>)}
+    </section>}
+    <fieldset disabled={state.busy||!!state.diagnostics?.length}><legend>Режим</legend>
+      <label>Проверка<select aria-label="Режим Playground" value={state.inspecting?'Inspect State':'Interactive'} onChange={e=>inspectState(e.target.value==='Inspect State'?[]:null)}>
+        <option>Interactive</option><option>Inspect State</option>
+      </select></label>
+      {state.inspecting&&<>
+        <small>Действия на холсте отключены. Принудительные состояния используют отдельный временный снимок. При выходе возвращаются исходные runtime-значения.</small>
+        {state.controlContext&&<label>Вариант шаблона<select aria-label="Вариант шаблона Inspect State" value={state.inspectVariant??''}
+          onChange={e=>inspectState([...state.forcedStates??[]],state.inspectControl,e.target.value||null)}>
+          <option value="">По state mappings</option><option value="Base">Base</option>
+          {d.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
+        </select></label>}
+        <label>Функциональная часть<select aria-label="Функциональная часть Playground" value={target?.id??''} onChange={e=>{setTargetId(e.target.value);inspectState([],null,state.inspectVariant);}}>
+          {state.inspectTargets?.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}
+        </select></label>
+        {!target&&<p>Нет доступных функциональных частей.</p>}
+        {!!target?.derived.length&&<label>Производное состояние<select aria-label="Производное состояние Playground" value={state.inspectControl?.state??''}
+          onChange={e=>inspectState(flags.length?[{...target.address,state:flags.join(', ')}]:[],e.target.value?{...target.address,state:e.target.value}:null,state.inspectVariant)}>
+          <option value="">Runtime</option>{target.derived.map(flag=><option key={flag}>{flag}</option>)}</select></label>}
+        {target?.flags.map(flag=><label key={flag}><input type="checkbox" checked={flags.includes(flag)} onChange={e=>setFlag(flag,e.target.checked)}/>{flag}</label>)}
+        <Button onClick={()=>inspectState([],null,state.inspectVariant)}>Снять фиксацию</Button>
+      </>}
+    </fieldset>
+    <fieldset><legend>Окружение</legend>
+      <label>Масштаб<select aria-label="Масштаб Playground" value={state.zoom??'Fit'} onChange={e=>environment({zoom:e.target.value==='Fit'?'Fit':Number(e.target.value)})}><option>Fit</option>{[25,50,75,100,125,150,200].map(n=><option key={n} value={n}>{n}%</option>)}</select></label>
+      <label>Фон<select aria-label="Фон Playground" value={['Default','Light','Dark','Checker'].includes(state.background??'Default')?state.background??'Default':'Custom'} onChange={e=>environment({background:e.target.value==='Custom'?'#e0e0e0':e.target.value})}><option value="Default">Стандартный</option><option value="Light">Светлый</option><option value="Dark">Тёмный</option><option value="Checker">Шахматный</option><option value="Custom">Цвет</option></select></label>
+      {state.background?.startsWith('#')&&<label>Цвет фона<input type="color" value={state.background} onChange={e=>environment({background:e.target.value})}/></label>}
+    </fieldset>
+    <fieldset><legend>Параметры ({d.parameters.length})</legend>
+      {!state.resources&&<p>Загрузка ресурсов…</p>}
+      {state.resources&&d.parameters.map(p=>{
+        const effective=state.effective?.[p.id],temporary=c.overrides?.[p.id],saved=!c.ignoreSourceOverrides?(state.sourceInstance?.parameterOverrides[p.id]??state.sourceTemplate?.overrides?.[p.id]):undefined;
+        const contextBinding=state.contextBindings?.[p.id]??state.sourceTemplate?.assignment.contextBindings[p.id];
+        if(contextBinding)return <p key={p.id}>{p.name} · Контекст: {contextBinding} (только чтение)</p>;
+        const value=temporary??saved??(effective?.source==='override'?p.defaultValue:effective?.value??p.defaultValue);
+        return <ValueEditor key={p.id} parameter={p} value={value} source={temporary?'Playground':saved?'Исходный override':effective?.source==='variant'?'Вариант: '+(d.variants.find(v=>v.id===effective.variantId)?.name??''):'Base'}
+          resources={state.resources!} bindings={d.bindings?.filter(b=>b.parameterId===p.id).map(b=>b.property)??[]}
+          autoApply save={v=>override(p.id,v)} clear={temporary?()=>override(p.id,null):undefined}/>;
+      })}
+      <Button disabled={!Object.keys(c.overrides??{}).length} onClick={()=>configure({overrides:{}})}>Сбросить временные переопределения</Button>
+      <Button onClick={()=>configure({variantId:null,overrides:{},...(state.sourceInstance||state.sourceTemplate?{ignoreSourceOverrides:true}:{})})}>Base определения</Button>
+      {(state.sourceInstance||state.sourceTemplate)&&<label>Учитывать исходные overrides<input type="checkbox" checked={!c.ignoreSourceOverrides} onChange={e=>configure({ignoreSourceOverrides:!e.target.checked})}/></label>}
+    </fieldset>
+    {state.controlContext&&<PlaygroundContextPanel state={state} configure={configure}/>}
+    {(!!state.datasets?.length||state.datasetLoading||state.datasetError)&&<fieldset><legend>Данные</legend><label>Dataset<select aria-label="Dataset Playground" value={c.datasetId??''} onChange={e=>configure({datasetId:e.target.value||null,datasetFixtureJson:null})}>
+      <option value="">По умолчанию</option>{state.datasets?.map(dataset=><option key={dataset.id} value={dataset.id}>{dataset.name}</option>)}
+    </select></label>
+      {state.datasetError&&<small role="alert">{state.datasetError}</small>}
+      {state.datasetLoading&&<small role="status">Загрузка Dataset…</small>}
+      {(state.datasetError||state.datasetTotal!==undefined&&state.datasetTotal>(state.datasets?.length??0))&&<Button disabled={state.datasetLoading} onClick={()=>loadChoices('datasets')}>Загрузить ещё Dataset</Button>}
+      {c.datasetId&&<PlaygroundFixtureEditor key={c.datasetId} datasetId={c.datasetId} value={c.datasetFixtureJson??null} load={loadFixture} apply={value=>configure({datasetFixtureJson:value})}/>}
+    </fieldset>}
+    {!!state.variables?.length&&<PlaygroundVariablesPanel state={state} configure={configure} setRuntime={setRuntime}/>}
+    {!state.templateKind&&d.slots.length>0&&<PlaygroundSlotsPanel state={state} configure={configure} highlightSlot={highlightSlot} loadMore={()=>loadChoices('components')}/>}
+    {state.templateContract&&<fieldset><legend>Контракт ролей {state.templateRole??state.templateKind}</legend>
+      <small>Требования к полному контролу и фактические вхождения в текущей проекции. Динамические роли могут отсутствовать до открытия контрола.</small>
+      {state.templateContract.parts.map(part=>{const targets=state.runtimeTargets?.filter(t=>t.occurrenceId===state.anchorId&&t.role===part.name)??[];return <div key={part.name}>
+        <p>{part.name} · {Number(part.minimumCount)>0?'обязательная':'необязательная'} · {part.isFunctional===false?'визуальная':'функциональная'}{part.isDynamic?' · динамическая':''}</p>
+        {targets.map(t=><Button key={t.id} onClick={()=>inspectTarget(t.id)}>{t.label}</Button>)}
+      </div>;})}
+    </fieldset>}
+    <fieldset><legend>Runtime Inspector</legend>
+      <label>Вхождение<select aria-label="Runtime Inspector" value={state.runtimeSelected??''} onChange={e=>inspectTarget(e.target.value)}>
+        <option value="">Выберите элемент</option>{state.runtimeTargets?.map(t=><option key={t.id} value={t.id}>{t.label} · {t.visualNodeId.slice(0,8)}</option>)}
+      </select></label>
+      {(state.runtimeTargets?.length??0)>=200&&<small>Показаны первые 200 визуальных элементов.</small>}
+      {state.runtimeTargets?.filter(t=>t.id===state.runtimeSelected).map(t=><dl key={t.id}>
+        <dt>Геометрия</dt><dd>{t.bounds.width.toFixed(1)} × {t.bounds.height.toFixed(1)}; x={t.bounds.x.toFixed(1)}, y={t.bounds.y.toFixed(1)}</dd>
+        {t.role&&<><dt>Роль</dt><dd>{t.role}</dd></>}
+      </dl>)}
+      {state.runtimeInspectionLoading&&<small role="status">Чтение runtime…</small>}
+      {state.runtimeInspectionError&&<p role="alert">{state.runtimeInspectionError}</p>}
+      {state.runtimeInspection&&<dl>{Object.entries(state.runtimeInspection).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value===null?'null':String(value)}</dd></div>)}</dl>}
+    </fieldset>
+    <Button disabled={state.busy} onClick={restore}>Восстановить начальную конфигурацию</Button>
+  </aside>;
+}
