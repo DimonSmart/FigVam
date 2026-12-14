@@ -60,7 +60,8 @@ public sealed class McpScreenCaptureTests
             ["Mcp:RenderConcurrency"] = "2"
         }).Build();
         var assets = new BlockingAssets();
-        var service = new HeadlessPreviewCapture(configuration, new TestQueries(), null!, assets, null!, browser);
+        // Exercise the same interface dispatch used by render_screen.
+        IScreenCaptureService service = new HeadlessPreviewCapture(configuration, new TestQueries(), null!, assets, null!, browser);
         var doc = Guid.NewGuid();
         var screen = Guid.NewGuid();
         var registry = new McpAccessRegistry();

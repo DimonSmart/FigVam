@@ -34,6 +34,14 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
         return await CaptureAsync(grant, revision, state.Session, state.Session.Values, ct, overrides);
     }
 
+    // Keep the interface signature explicit: the isolated-document overload
+    // must not accidentally fall through to IScreenCaptureService's default
+    // RENDER_UNAVAILABLE implementation for ordinary runtime captures.
+    Task<ScreenCaptureResult> IScreenCaptureService.CaptureAsync(McpDocumentGrant grant, long revision,
+        PreviewSession session, IReadOnlyDictionary<Guid, string?> values, CancellationToken ct,
+        ScreenCaptureOverrides? runtimeOverrides, IReadOnlyList<OverlaySurfaceLayout>? overlaySurfaces)
+        => CaptureAsync(grant, revision, session, values, ct, runtimeOverrides, overlaySurfaces);
+
     public async Task<ScreenCaptureResult> CaptureAsync(McpDocumentGrant grant, long revision, PreviewSession session,
         IReadOnlyDictionary<Guid, string?> values, CancellationToken ct, ScreenCaptureOverrides? runtimeOverrides = null,
         IReadOnlyList<OverlaySurfaceLayout>? overlaySurfaces = null, DocumentPreviewData? isolated = null)
