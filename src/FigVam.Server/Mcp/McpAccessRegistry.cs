@@ -106,7 +106,8 @@ public sealed class McpAccessRegistry(PreviewSessionStore? sessions = null)
 
     public async Task RevokeDirectAsync(Guid documentId, string userId, CancellationToken ct)
     {
-        var grant = GetStatus(documentId, userId);
+        McpDocumentGrant? grant;
+        lock (sync) grant = grants.GetValueOrDefault((documentId, userId));
         if (grant is not null) await RevokeAsync(grant, ct);
     }
 

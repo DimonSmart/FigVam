@@ -51,6 +51,22 @@ describe('Preview session recovery and ordering (FV-713)', () => {
     await expect(controller.execute(0, [click])).resolves.toMatchObject({ version: 3 });
   });
 
+  it('accepts processed rejection and completed prefix without reconciliation', async () => {
+    const { request, controller } = setup();
+    const rejected = (completedEventCount: number, requestedEventCount: number, version: number) => ({
+      ...snapshot(version), simulation: { simulationStatus: 'Rejected', completedEventCount,
+        requestedEventCount, steps: [], diagnostics: [{ code: 'PREVIEW_CONTROL_DISABLED' }] },
+    });
+    request.mockResolvedValueOnce(snapshot(0)).mockResolvedValueOnce(rejected(0, 1, 0))
+      .mockResolvedValueOnce(rejected(1, 3, 1)).mockResolvedValueOnce(snapshot(2));
+    await controller.open('document', 1, selection);
+    await expect(controller.execute(0, [click])).resolves.toMatchObject({ version: 0, simulation: { simulationStatus: 'Rejected' } });
+    await expect(controller.execute(0, [click, click, click])).resolves.toMatchObject({ version: 1, simulation: { completedEventCount: 1 } });
+    await expect(controller.execute(0, [click])).resolves.toMatchObject({ version: 2 });
+    expect(request.mock.calls.map(([,options])=>options?.method ?? 'GET')).toEqual(['POST','POST','POST','POST']);
+    expect(request.mock.calls.slice(1).map(([,options])=>JSON.parse(String(options?.body)).expectedVersion)).toEqual([0,0,1]);
+  });
+
   it('supersedes unsent visual states without crossing a functional action', async () => {
     const { request, controller } = setup();
     request.mockResolvedValueOnce(snapshot(0)).mockResolvedValueOnce(snapshot(1))

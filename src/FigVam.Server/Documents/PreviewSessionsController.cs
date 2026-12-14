@@ -38,7 +38,14 @@ public sealed class PreviewSessionsController(PreviewSessionStore sessions) : Co
         ProducesResponseType<ApiError>(409)]
     [EndpointSummary("Apply a versioned preview interaction or session operation")]
     public async Task<IActionResult> Interact(Guid documentId, Guid sessionId, PreviewSessionCommand request, CancellationToken ct)
-        => Respond(await sessions.ExecuteAsync(documentId, sessionId, Owner, request, ct));
+    {
+        var result = await sessions.ExecuteAsync(documentId, sessionId, Owner, request, ct);
+        // Only a processed interaction has steps. Validation, authorization and
+        // optimistic concurrency errors remain ordinary transport errors.
+        if (request.Operation == PreviewSessionOperation.Interact && result.State is { } state && result.Steps is { } steps)
+            return Ok(state with { Simulation = PreviewSimulationReceipt.From(steps, request.Interactions!.Count) });
+        return Respond(result);
+    }
 
     [HttpGet("{sessionId}/behavior"), ProducesResponseType<PreviewBehaviorInspection>(200), ProducesResponseType<ApiError>(409)]
     [EndpointSummary("Inspect a bounded page of effective prototype bindings and the last action trace")]

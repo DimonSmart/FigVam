@@ -15,6 +15,7 @@ export interface ConfirmedPreviewSession {
   playgroundInspecting?:boolean;
   playgroundInspectControl?:Schema['ControlPartStateOverride'];
   playgroundInspectVariant?:string;
+  simulation?: Schema['PreviewSimulationReceipt'];
 }
 interface Scope {
   documentId: string;
@@ -58,7 +59,8 @@ export class PreviewSessionController {
     return { sessionId, version, preview, partStates, ...(playgroundEvents?{playgroundEvents}:{}),
       ...(result.playgroundInspecting===true?{playgroundInspecting:true}:{}),
       ...(result.playgroundInspectControl?{playgroundInspectControl:result.playgroundInspectControl as Schema['ControlPartStateOverride']}: {}),
-      ...(typeof result.playgroundInspectVariant==='string'?{playgroundInspectVariant:result.playgroundInspectVariant}: {}) };
+      ...(typeof result.playgroundInspectVariant==='string'?{playgroundInspectVariant:result.playgroundInspectVariant}: {}),
+      ...(result.simulation?{simulation:result.simulation as Schema['PreviewSimulationReceipt']}: {}) };
   }
 
   open(documentId: string, revision: number, selection: Schema['PreviewSelection']): Promise<ConfirmedPreviewSession> {
@@ -177,7 +179,19 @@ export class PreviewSessionController {
           response = await send();
         }
         const state = this.decode(scope, response, revision ?? scope.revision);
-        if (state.version !== expectedVersion + 1)
+        // A processed rejection can retain the version (no completed event)
+        // while still changing the journal and returning a definitive receipt.
+        const receipt = state.simulation;
+        const completed = Number(receipt?.completedEventCount);
+        const requested = command.interactions?.length ?? 0;
+        if (receipt && (command.operation !== 0 ||
+            Number(receipt.requestedEventCount) !== requested ||
+            !Number.isSafeInteger(completed) || completed < 0 || completed > requested ||
+            (receipt.simulationStatus === 'Completed' ? completed !== requested :
+              receipt.simulationStatus !== 'Rejected' || completed >= requested)))
+          throw new Error('Получен некорректный результат взаимодействия Preview.');
+        const nextVersion = expectedVersion + (receipt?.simulationStatus === 'Rejected' && completed === 0 ? 0 : 1);
+        if (state.version !== nextVersion)
           throw new Error('Получена некорректная версия сессии Preview.');
         if (revision != null) scope.revision = revision;
         return scope.state = state;

@@ -23,6 +23,9 @@ public sealed record PreviewSessionSnapshot(Guid SessionId, long Version, Docume
     public string? PlaygroundInspectVariant { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     internal PreviewSession? InteractiveSession { get; init; }
+    // A transport receipt, not part of retained runtime state.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PreviewSimulationReceipt? Simulation { get; init; }
 }
 
 public enum PreviewSessionOperation { Interact, Back, Reset, Restart, Presentation, AdvanceRevision, ConfigureComponent, RestoreComponent, ClearJournal, InspectState, SetPlaygroundVariable }
@@ -41,6 +44,23 @@ public sealed record PreviewInteractionStep(Guid NodeId, string Event, string? R
 {
     public IReadOnlyList<PreviewBehaviorActionTrace> BehaviorTrace { get; init; } = [];
     public IReadOnlyList<Guid> ChangedVariableIds { get; init; } = [];
+}
+
+// Compact execution receipt shared by both transports; never include interaction values,
+ // authored scenario actions, or raw runtime state.
+public sealed record PreviewSimulationStep(Guid NodeId, string Event, string? Role, Guid? TabId,
+    string Status, string? Code, Guid ScreenIdBefore, Guid ScreenIdAfter);
+public sealed record PreviewSimulationDiagnostic(string? Code, Guid NodeId, string Event, string? Role, Guid? TabId, string? Message);
+public sealed record PreviewSimulationReceipt(string SimulationStatus, int CompletedEventCount, int RequestedEventCount,
+    IReadOnlyList<PreviewSimulationStep> Steps, IReadOnlyList<PreviewSimulationDiagnostic> Diagnostics)
+{
+    public static PreviewSimulationReceipt From(IReadOnlyList<PreviewInteractionStep> steps, int requested) =>
+        new(steps.Any(step => step.Code is not null) ? "Rejected" : "Completed",
+            steps.Count(step => step.Code is null), requested,
+            steps.Select(step => new PreviewSimulationStep(step.NodeId, step.Event, step.Role, step.TabId,
+                step.Code is null ? "Completed" : "Rejected", step.Code, step.ScreenIdBefore, step.ScreenIdAfter)).ToArray(),
+            steps.Where(step => step.Code is not null).Select(step => new PreviewSimulationDiagnostic(
+                step.Code, step.NodeId, step.Event, step.Role, step.TabId, step.Message)).ToArray());
 }
 
 public sealed record PreviewSessionStoreResult(string Code, PreviewSessionSnapshot? State = null,

@@ -17648,6 +17648,7 @@ export interface components {
             preview: components["schemas"]["DocumentPreview"];
             /** Format: uuid */
             sessionId: string;
+            simulation?: null | components["schemas"]["PreviewSimulationReceipt"];
             /** Format: int64 */
             version: number | string;
         };
@@ -17656,6 +17657,39 @@ export interface components {
             /** Format: int64 */
             revision: number | string;
             selection: null | components["schemas"]["PreviewSelection"];
+        };
+        PreviewSimulationDiagnostic: {
+            code: null | string;
+            event: string;
+            message: null | string;
+            /** Format: uuid */
+            nodeId: string;
+            role: null | string;
+            /** Format: uuid */
+            tabId: null | string;
+        };
+        PreviewSimulationReceipt: {
+            /** Format: int32 */
+            completedEventCount: number | string;
+            diagnostics: components["schemas"]["PreviewSimulationDiagnostic"][];
+            /** Format: int32 */
+            requestedEventCount: number | string;
+            simulationStatus: string;
+            steps: components["schemas"]["PreviewSimulationStep"][];
+        };
+        PreviewSimulationStep: {
+            code: null | string;
+            event: string;
+            /** Format: uuid */
+            nodeId: string;
+            role: null | string;
+            /** Format: uuid */
+            screenIdAfter: string;
+            /** Format: uuid */
+            screenIdBefore: string;
+            status: string;
+            /** Format: uuid */
+            tabId: null | string;
         };
         PreviewTrigger: {
             event: components["schemas"]["PreviewEvent"];
