@@ -1493,13 +1493,14 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const visualSurfaceId=presentation?.instanceId??baseSurface;
       const surfaceId=stateSurface(presentation?.instanceId);
       for(const node of model.orderedNodes){
-        const bounds=model.boxes.get(node.id)?.bounds;if(!bounds||targets.length>=200)continue;
+        const bounds=model.boxes.get(node.id)?.bounds;if(!bounds)continue;
         const part=node.numericPart??node.textInputPart??node.disclosurePart??node.disclosureVisualPart;
         const owner=part?.controlId??node.tabHeader?.controlId??node.togglePart?.controlId??node.rangePart?.controlId;
         if(node.templateVisual&&!owner)continue;
         const role=part?.role??(node.tabHeader?'Header':node.togglePart?'ClickSurface':node.rangePart?.kind==='Slider'?'SliderSurface':node.kind==='Button'&&!node.templateVisual?'ClickSurface':undefined);
         targets.push({id:JSON.stringify([visualSurfaceId,node.id]),label:(node.name||node.kind)+(role?' · '+role:''),
-          visualNodeId:node.id,occurrenceId:owner??node.id,surfaceId,visualSurfaceId,role,bounds});
+          visualNodeId:node.id,occurrenceId:owner??node.id,surfaceId,visualSurfaceId,role,bounds,
+          tabId:node.tabHeader?.tabId,partKey:node.disclosurePart?.key??undefined});
       }
     }
     return targets;

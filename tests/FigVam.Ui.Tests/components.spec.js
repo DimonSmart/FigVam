@@ -220,6 +220,7 @@ test('Playground slot content is temporary and can be cleared', async ({page,req
   await expect(viewport.locator('.playground-slot-highlight')).toHaveCount(1);
   await panel.getByRole('button',{name:'Добавить в Content',exact:true}).click();await expect(viewport).toContainText('Sample text');
   await panel.getByLabel('Текст',{exact:true}).fill('Transient slot text');await expect(viewport).toContainText('Transient slot text');
+  await page.locator('#editor-preview').screenshot({path:testInfo.outputPath('playground-filled-slot.png'),animations:'disabled'});
   await panel.getByRole('button',{name:'Очистить слот',exact:true}).click();await expect(viewport).not.toContainText('Transient slot text');
   await expect(panel.getByText('Пустой слот',{exact:true})).toBeVisible();
   await expect(viewport.locator('.playground-slot-highlight')).toHaveCount(1);
@@ -246,4 +247,59 @@ test('Component Playground Gallery generator creates eight usable demo screens',
   const component=await result.json();
   expect(component.component.parameters).toHaveLength(7);
   expect(component.component.variants.map(v=>v.name)).toContain('Sale');
+});
+
+
+// The renderer already reads the complete paged layout. Inspection must not
+// make the 201st live occurrence unreachable or execute a user action.
+test('Playground Runtime Inspector pages live occurrences beyond the first 200',async({page,request},testInfo)=>{
+  const id=randomUUID(),pageId=randomUUID(),screenId=randomUUID(),rootId=randomUUID(),definitionId=randomUUID();
+  const headers={Authorization:`Bearer ${bearer}`},base='/api/v1/documents/'+id;
+  let revision=0;
+  async function command(name,data){const res=await request.post(base+'/commands/'+name,{headers,data:{commandId:randomUUID(),...data}});expect(res.ok(),await res.text()).toBeTruthy();const result=await res.json();revision=result.revision;return result;}
+  expect((await request.post('/api/v1/documents',{headers,data:{documentId:id,name:'Inspector paging'}})).ok()).toBeTruthy();
+  await command('add-page',{pageId});
+  await command('add-screen',{pageId,screenId,dimensions:{width:800,height:600}});
+  const n=value=>({type:'number',value});
+  await command('add-node',{nodeId:rootId,parentId:screenId,kind:'Frame',name:'Inspector root',properties:{width:n(620),height:n(460)}});
+  for(let offset=0;offset<205;offset+=40){
+    const operations=Array.from({length:Math.min(40,205-offset)},(_,index)=>{
+      const i=offset+index;
+      return {action:'add',nodeId:randomUUID(),parentId:rootId,kind:'Text',name:'Entry '+i,properties:{
+        x:n(i%16*38),y:n(Math.floor(i/16)*30),width:n(36),height:n(28),text:{type:'string',value:'Entry '+i}
+      }};
+    });
+    await command('edit-nodes',{expectedRevision:revision,operations});
+  }
+  await command('add-component-definition',{componentId:definitionId,rootNodeId:rootId,name:'Inspector paging',description:''});
+  const pinned=revision;
+  await page.setViewportSize({width:1500,height:1000});
+  await page.goto('/documents/'+id);
+  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await show(page,'components');
+  await page.getByRole('button',{name:'Inspector paging',exact:true}).click();
+  await page.locator('#component-detail').getByRole('button',{name:'Открыть Playground',exact:true}).click();
+  const panel=page.getByRole('complementary',{name:'Конфигурация Playground'}),viewport=page.locator('#preview-viewport');
+  const select=panel.getByLabel('Runtime Inspector',{exact:true});
+  await expect(select.locator('option')).toHaveCount(101);
+  const sessionId=await viewport.getAttribute('data-preview-session-id'),version=await viewport.getAttribute('data-preview-session-version');
+  expect(sessionId).toBeTruthy();expect(version).not.toBeNull();
+  const next=panel.getByRole('button',{name:'Следующие вхождения',exact:true});
+  await next.click();await next.click();
+  await expect(panel.getByRole('status').filter({hasText:'201–206 / 206'})).toBeVisible();
+  const option=select.locator('option').last();
+  const label=await option.textContent(),target=await option.getAttribute('value');
+  expect(target).toBeTruthy();expect(label).toMatch(/^Entry \d+ · /);
+  await select.selectOption(target);
+  await expect(viewport.locator('.playground-inspection-highlight')).toHaveCount(1);
+  await expect(panel.locator('dd').filter({hasText:new RegExp('^'+label.split(' · ')[0]+'$')}).first()).toBeVisible();
+  await expect(viewport).toHaveAttribute('data-preview-session-id',sessionId);
+  await expect(viewport).toHaveAttribute('data-preview-session-version',version);
+  await page.locator('#editor-preview').screenshot({path:testInfo.outputPath('playground-runtime-inspector.png'),animations:'disabled'});
+  await panel.getByRole('button',{name:'Предыдущие вхождения',exact:true}).click();
+  await expect(select).toHaveValue(target);
+  await page.locator('#close-preview').click();
+  const response=await request.get(base+'/components/'+definitionId,{headers});
+  expect(response.ok(),await response.text()).toBeTruthy();expect((await response.json()).revision).toBe(pinned);
 });

@@ -14,6 +14,7 @@ export interface PlaygroundStateTarget {
 }
 export interface PlaygroundRuntimeTarget {
   id:string;label:string;visualNodeId:string;occurrenceId:string;surfaceId:string;visualSurfaceId:string;role?:string;
+  tabId?:string;partKey?:string;
   bounds:import('./canvas-model').Bounds;
 }
 export interface PlaygroundChromeState {

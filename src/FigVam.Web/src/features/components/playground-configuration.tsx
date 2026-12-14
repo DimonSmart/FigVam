@@ -14,6 +14,15 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
   const c=state.configuration,d=state.definition;
   const [targetId,setTargetId]=useState('');
   const [confirmRefresh,setConfirmRefresh]=useState(false);
+  const [runtimePage,setRuntimePage]=useState(0);
+  const runtimeTargets=state.runtimeTargets??[];
+  const runtimePageSize=100;
+  const lastRuntimePage=Math.max(0,Math.ceil(runtimeTargets.length/runtimePageSize)-1);
+  const currentRuntimePage=Math.min(runtimePage,lastRuntimePage);
+  const pageTargets=runtimeTargets.slice(currentRuntimePage*runtimePageSize,(currentRuntimePage+1)*runtimePageSize);
+  const selectedRuntimeTarget=runtimeTargets.find(t=>t.id===state.runtimeSelected);
+  useEffect(()=>{setRuntimePage(0);},[state.anchorId,state.side,d.id]);
+  const runtimeOption=(t:typeof runtimeTargets[number])=><option key={t.id} value={t.id}>{t.label} · {t.visualNodeId.slice(0,8)}</option>;
   const target=state.inspectTargets?.find(t=>t.id===targetId)??state.inspectTargets?.[0];
   const forced=target?state.forcedStates?.find(s=>s.nodeId===target.address.nodeId&&s.role===target.address.role&&
     (s.tabId??null)===(target.address.tabId??null)&&(s.partKey??null)===(target.address.partKey??null)&&
@@ -133,13 +142,25 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
     </fieldset>}
     <fieldset><legend>Runtime Inspector</legend>
       <label>Вхождение<select aria-label="Runtime Inspector" value={state.runtimeSelected??''} onChange={e=>inspectTarget(e.target.value)}>
-        <option value="">Выберите элемент</option>{state.runtimeTargets?.map(t=><option key={t.id} value={t.id}>{t.label} · {t.visualNodeId.slice(0,8)}</option>)}
+        <option value="">Выберите элемент</option>
+        {selectedRuntimeTarget&&!pageTargets.some(t=>t.id===selectedRuntimeTarget.id)&&runtimeOption(selectedRuntimeTarget)}
+        {pageTargets.map(runtimeOption)}
       </select></label>
-      {(state.runtimeTargets?.length??0)>=200&&<small>Показаны первые 200 визуальных элементов.</small>}
-      {state.runtimeTargets?.filter(t=>t.id===state.runtimeSelected).map(t=><dl key={t.id}>
-        <dt>Геометрия</dt><dd>{t.bounds.width.toFixed(1)} × {t.bounds.height.toFixed(1)}; x={t.bounds.x.toFixed(1)}, y={t.bounds.y.toFixed(1)}</dd>
-        {t.role&&<><dt>Роль</dt><dd>{t.role}</dd></>}
-      </dl>)}
+      {runtimeTargets.length>runtimePageSize&&<div aria-label="Страницы Runtime Inspector">
+        <Button type="button" disabled={currentRuntimePage===0} onClick={()=>setRuntimePage(currentRuntimePage-1)}>Предыдущие вхождения</Button>
+        <span role="status">{currentRuntimePage*runtimePageSize+1}–{Math.min((currentRuntimePage+1)*runtimePageSize,runtimeTargets.length)} / {runtimeTargets.length}</span>
+        <Button type="button" disabled={currentRuntimePage===lastRuntimePage} onClick={()=>setRuntimePage(currentRuntimePage+1)}>Следующие вхождения</Button>
+      </div>}
+      {selectedRuntimeTarget&&<dl>
+        <dt>Геометрия</dt><dd>{selectedRuntimeTarget.bounds.width.toFixed(1)} × {selectedRuntimeTarget.bounds.height.toFixed(1)}; x={selectedRuntimeTarget.bounds.x.toFixed(1)}, y={selectedRuntimeTarget.bounds.y.toFixed(1)}</dd>
+        <dt>Визуальный узел</dt><dd>{selectedRuntimeTarget.visualNodeId}</dd>
+        <dt>Runtime occurrence</dt><dd>{selectedRuntimeTarget.occurrenceId}</dd>
+        <dt>Runtime surface</dt><dd>{selectedRuntimeTarget.surfaceId}</dd>
+        <dt>Visual surface</dt><dd>{selectedRuntimeTarget.visualSurfaceId}</dd>
+        {selectedRuntimeTarget.role&&<><dt>Роль</dt><dd>{selectedRuntimeTarget.role}</dd></>}
+        {selectedRuntimeTarget.tabId&&<><dt>Tab ID</dt><dd>{selectedRuntimeTarget.tabId}</dd></>}
+        {selectedRuntimeTarget.partKey&&<><dt>Dynamic part key</dt><dd>{selectedRuntimeTarget.partKey}</dd></>}
+      </dl>}
       {state.runtimeInspectionLoading&&<small role="status">Чтение runtime…</small>}
       {state.runtimeInspectionError&&<p role="alert">{state.runtimeInspectionError}</p>}
       {state.runtimeInspection&&<dl>{Object.entries(state.runtimeInspection).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value===null?'null':String(value)}</dd></div>)}</dl>}
