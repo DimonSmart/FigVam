@@ -1136,6 +1136,43 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ComponentPlaygroundManualVariantDoesNotReplaceInteractiveTemplateMappings()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var control = Guid.NewGuid(); var component = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, control, "Button");
+        var profile = new VisualNodeProfile();
+        source = DefaultButtonTemplate.CreateEditableCopy(source, control, component, profile);
+        var definition = source.ComponentDefinitions.Single(d => d.Id == component);
+        var hover = definition.Variants.Single(v => v.Name == "Hover").Id;
+        var before = JsonSerializer.Serialize(source);
+        var authorization = new Authorization(); var reader = new Reader(source);
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, profile, new NoRemoteReader()), authorization, reader);
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var opened = await store.StartComponentAsync(source.Id, 7, new(component, null, TokenTheme.Light, new(320, 200),
+            TemplateRole: "Full", SourceControlId: control), owner);
+        Assert.Equal("OK", opened.Code);
+        var original = opened.State!; var anchor = original.Preview.PlaygroundAnchorId!.Value;
+        NodePropertyValue VisualState(PreviewSessionSnapshot state)
+        {
+            var layout = state.Preview.Data.ReadSessionLayout(state.Preview.Session, 7, state.Preview.Session.Selection.ScreenId, null, 0, 100);
+            Assert.Equal("OK", layout.Code);
+            return layout.Response!.RenderNodes!.Single(n => n.Id == anchor).Properties!["designState"];
+        }
+        Assert.Equal(new NodeEnumValue("Default"), VisualState(original));
+        var manual = await store.ExecuteAsync(source.Id, original.SessionId, owner,
+            new(Guid.NewGuid(), original.Version, PreviewSessionOperation.InspectState, InspectStates: [], InspectVariant: hover.ToString("D")));
+        Assert.Equal("OK", manual.Code);
+        Assert.Equal(new NodeEnumValue("Hover"), VisualState(manual.State!));
+        var exit = await store.ExecuteAsync(source.Id, original.SessionId, owner,
+            new(Guid.NewGuid(), manual.State!.Version, PreviewSessionOperation.InspectState));
+        Assert.Equal("OK", exit.Code);
+        Assert.Same(original.Preview.Session, exit.State!.Preview.Session);
+        Assert.Equal(new NodeEnumValue("Default"), VisualState(exit.State));
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
     public async Task ComponentPlaygroundExistingNumericControlPreservesActualContextAndPartAssignment()
     {
         var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var control = Guid.NewGuid();
