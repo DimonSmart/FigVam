@@ -6,7 +6,7 @@ type S=components['schemas'];
 type Item=S['ComponentPlaygroundSlotItem'];
 type Settings=S['ComponentPlaygroundStart'];
 
-export function PlaygroundSlotsPanel({state,configure,highlightSlot}:{state:PlaygroundChromeState;configure(patch:Partial<Settings>):void;highlightSlot(id:string):void}){
+export function PlaygroundSlotsPanel({state,configure,highlightSlot,loadMore}:{state:PlaygroundChromeState;configure(patch:Partial<Settings>):void;highlightSlot(id:string):void;loadMore():void}){
   const [kinds,setKinds]=useState<Record<string,string>>({});
   const definition=state.definition,c=state.configuration;
   const initial=(id:string):Item[]=>(state.sourceInstance?.slotContent[id]??[]).map(itemId=>({itemId,kind:'Source'}));
@@ -52,7 +52,9 @@ export function PlaygroundSlotsPanel({state,configure,highlightSlot}:{state:Play
         <Button onClick={()=>{const restored=initial(slot.id),ids=new Set(restored.map(i=>i.itemId));configure({slots:{...Object.fromEntries(Object.entries(slots).map(([id,list])=>[id,list.filter(i=>!ids.has(i.itemId))])),[slot.id]:restored}});}}>Восстановить слот</Button>
       </fieldset>;
     })}
-    {state.slotComponentsTotal!==undefined&&state.slotComponentsTotal>(state.slotComponents?.length??0)&&<small>В списке вложенных компонентов показаны первые 100 определений.</small>}
+    {state.slotComponentsError&&<small role="alert">{state.slotComponentsError}</small>}
+    {state.slotComponentsLoading&&<small role="status">Загрузка компонентов…</small>}
+    {(state.slotComponentsError||state.slotComponentsTotal!==undefined&&state.slotComponentsTotal>(state.slotComponents?.length??0))&&<Button disabled={state.slotComponentsLoading} onClick={loadMore}>Загрузить ещё компоненты</Button>}
     <Button onClick={()=>configure({slots:null})}>Восстановить все слоты</Button>
   </fieldset>;
 }

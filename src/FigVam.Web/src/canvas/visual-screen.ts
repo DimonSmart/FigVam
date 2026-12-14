@@ -1055,7 +1055,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(playground)publishPlayground(playground,{journal:result.playgroundEvents??[],inspecting:result.playgroundInspecting===true,
       forcedStates:result.playgroundInspecting?result.partStates:[],
       controlContext:result.preview.playgroundContext as Schema['PlaygroundControlContext']|undefined,
-      datasets:Array.isArray(result.preview.playgroundDatasets)?result.preview.playgroundDatasets as Schema['PlaygroundDatasetChoice'][]:[]});
+      ...(playground.view.datasetTotal===undefined&&!playground.view.datasetLoading?{datasets:Array.isArray(result.preview.playgroundDatasets)?result.preview.playgroundDatasets as Schema['PlaygroundDatasetChoice'][]:[]}: {})});
     reconcileVisualStates(result);
     const sessionState=requiredRecord(result.preview.session);
     const values=requiredRecord(sessionState.variableValues??{});
@@ -1210,13 +1210,47 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       publishPlayground(current);
       showMode(true);
       startPreview();
-      if(definition.slots.length)void readPath('components',{limit:100,offset:0},documentSignal()).then(data=>
-        publishPlayground(current,{slotComponents:array(data.items,v=>requiredRecord(v) as unknown as Schema['ComponentDefinition']),slotComponentsTotal:Number(data.total)}),
-        error=>publishPlayground(current,{error:errorMessage(error)}));
+      if(definition.slots.length)void loadPlaygroundChoices('components');
+      void loadPlaygroundChoices('datasets');
       void readResources().then(resources=>publishPlayground(current,{resources:{...resources,theme:activeTheme}}),
         error=>publishPlayground(current,{error:errorMessage(error)}));
       document.getElementById('close-preview')?.focus();
     }catch(error){if(attempt===playgroundOpening&&!aborted(error))design.feedback.patch({status:'Не удалось открыть Playground. '+errorMessage(error),canRetry:false});}
+  }
+
+  async function loadPlaygroundChoices(kind:'components'|'datasets'){
+    const p=playground;if(!p||!context)return;
+    const source=context,component=kind==='components';
+    if(component?p.view.slotComponentsLoading:p.view.datasetLoading)return;
+    const old=component?p.view.slotComponents??[]:p.view.datasetTotal===undefined?[]:p.view.datasets??[];
+    const total=component?p.view.slotComponentsTotal:p.view.datasetTotal;
+    if(total!==undefined&&old.length>=total)return;
+    const current=()=>context===source&&(playground===p||otherExperiment===p);
+    const patch=(value:Partial<PlaygroundChromeState>)=>{
+      if(!current())return;
+      // Choices are revision-pinned metadata shared by both experiments.
+      for(const experiment of [playground,otherExperiment])if(experiment){
+        if(experiment===playground)publishPlayground(experiment,value);
+        else experiment.view={...experiment.view,...value};
+      }
+    };
+    patch(component?{slotComponentsLoading:true,slotComponentsError:undefined}:{datasetLoading:true,datasetError:undefined});
+    try{
+      const data=await readPath(kind,{offset:old.length,limit:100},documentSignal());
+      const total=Number(data.total);
+      if(!Array.isArray(data.items)||Number(data.offset)!==old.length||!Number.isSafeInteger(total)||
+        total<old.length+data.items.length||!data.items.length&&old.length<total)
+        throw new Error('Сервер вернул неполный список.');
+      const rows=data.items.map(requiredRecord);
+      const ids=new Set(old.map(d=>d.id));
+      for(const row of rows){const id=text(row.id);if(ids.has(id))throw new Error('Повторяющийся идентификатор.');ids.add(id);}
+      if(component)patch({slotComponents:[...p.view.slotComponents??[],...rows as unknown as Schema['ComponentDefinition'][]],slotComponentsTotal:total});
+      else patch({datasets:[...(p.view.datasetTotal===undefined?[]:p.view.datasets??[]),...rows.map(row=>({id:text(row.id),name:text(row.name)}))],datasetTotal:total});
+    }catch(error){
+      if(!aborted(error))patch(component?{slotComponentsError:errorMessage(error)}:{datasetError:errorMessage(error)});
+    }finally{
+      patch(component?{slotComponentsLoading:false}:{datasetLoading:false});
+    }
   }
 
   async function refreshPlaygroundSource() {
@@ -1729,5 +1763,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     clearResourceReads();
     screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();localPasswordValues.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
-  return { decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, refreshPlaygroundSource, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, setPlaygroundInspectState, selectPlaygroundRuntimeTarget, selectPlaygroundSlot, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, loadPlaygroundChoices, refreshPlaygroundSource, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, setPlaygroundInspectState, selectPlaygroundRuntimeTarget, selectPlaygroundSlot, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

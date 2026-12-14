@@ -8,8 +8,8 @@ import type { components } from '../../api/schema.generated';
 type S=components['schemas'];
 type Settings=S['ComponentPlaygroundStart'];
 
-export function PlaygroundConfigurationPanel({state,configure,restore,refreshSource,retry,environment,inspectState,inspectTarget,highlightSlot}:{state:PlaygroundChromeState;
-  configure(patch:Partial<Settings>):void;restore():void;refreshSource():void;retry():void;environment(patch:{zoom?:number|'Fit';background?:string}):void;inspectState(states:S['ControlPartStateOverride'][]|null):void;inspectTarget(id:string):void;highlightSlot(id:string):void}){
+export function PlaygroundConfigurationPanel({state,configure,restore,refreshSource,retry,environment,inspectState,inspectTarget,highlightSlot,loadChoices}:{state:PlaygroundChromeState;
+  configure(patch:Partial<Settings>):void;restore():void;refreshSource():void;retry():void;environment(patch:{zoom?:number|'Fit';background?:string}):void;inspectState(states:S['ControlPartStateOverride'][]|null):void;inspectTarget(id:string):void;highlightSlot(id:string):void;loadChoices(kind:'components'|'datasets'):void}){
   const c=state.configuration,d=state.definition;
   const [targetId,setTargetId]=useState('');
   const [confirmRefresh,setConfirmRefresh]=useState(false);
@@ -92,10 +92,14 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
       {(state.sourceInstance||state.sourceTemplate)&&<label>Учитывать исходные overrides<input type="checkbox" checked={!c.ignoreSourceOverrides} onChange={e=>configure({ignoreSourceOverrides:!e.target.checked})}/></label>}
     </fieldset>
     {state.controlContext&&<PlaygroundContextPanel state={state} configure={configure}/>}
-    {!!state.datasets?.length&&<fieldset><legend>Данные</legend><label>Dataset<select aria-label="Dataset Playground" value={c.datasetId??''} onChange={e=>configure({datasetId:e.target.value||null})}>
-      <option value="">По умолчанию</option>{state.datasets.map(dataset=><option key={dataset.id} value={dataset.id}>{dataset.name}</option>)}
-    </select></label></fieldset>}
-    {!state.templateKind&&d.slots.length>0&&<PlaygroundSlotsPanel state={state} configure={configure} highlightSlot={highlightSlot}/>}
+    {(!!state.datasets?.length||state.datasetLoading||state.datasetError)&&<fieldset><legend>Данные</legend><label>Dataset<select aria-label="Dataset Playground" value={c.datasetId??''} onChange={e=>configure({datasetId:e.target.value||null})}>
+      <option value="">По умолчанию</option>{state.datasets?.map(dataset=><option key={dataset.id} value={dataset.id}>{dataset.name}</option>)}
+    </select></label>
+      {state.datasetError&&<small role="alert">{state.datasetError}</small>}
+      {state.datasetLoading&&<small role="status">Загрузка Dataset…</small>}
+      {(state.datasetError||state.datasetTotal!==undefined&&state.datasetTotal>(state.datasets?.length??0))&&<Button disabled={state.datasetLoading} onClick={()=>loadChoices('datasets')}>Загрузить ещё Dataset</Button>}
+    </fieldset>}
+    {!state.templateKind&&d.slots.length>0&&<PlaygroundSlotsPanel state={state} configure={configure} highlightSlot={highlightSlot} loadMore={()=>loadChoices('components')}/>}
     <fieldset><legend>Runtime Inspector</legend>
       <label>Вхождение<select aria-label="Runtime Inspector" value={state.runtimeSelected??''} onChange={e=>inspectTarget(e.target.value)}>
         <option value="">Выберите элемент</option>{state.runtimeTargets?.map(t=><option key={t.id} value={t.id}>{t.label} · {t.visualNodeId.slice(0,8)}</option>)}

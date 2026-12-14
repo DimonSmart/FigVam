@@ -94,7 +94,8 @@ internal static class ComponentPlaygroundContext
                     return authored.Tabs[i] with { Title = item.Title, Enabled = item.Enabled };
                 var id = ComponentPlaygroundInstance.TemporaryId(anchorId, $"demo-tab-{i}");
                 added.Add(new NodeStructure(id, "Frame", []) { Name = item.Title });
-                return new TabItem(id, item.Title) { Enabled = item.Enabled };
+                return new TabItem(id, item.Title) { Enabled = item.Enabled,
+                    HeaderParameters = configuration.TemplateRole == "IndividualHeader" ? null : configuration.Overrides };
             }).ToArray();
             if (removed.Count > 0 || added.Count > 0)
                 document = document with { Nodes = document.Nodes.Where(n => !removed.Contains(n.Id)).Concat(added).ToArray() };
