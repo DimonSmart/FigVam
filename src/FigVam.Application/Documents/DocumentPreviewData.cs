@@ -54,12 +54,14 @@ public sealed class DocumentPreviewData
     private readonly IDocumentAuthorization authorization;
     private readonly INodeProfile profile;
     private readonly IRemoteJsonReader reader;
+    private readonly IReadOnlyDictionary<Guid, Guid>? playgroundSources;
     private readonly object gate = new();
     private readonly Dictionary<Guid, Entry> entries = [];
 
     internal int DocumentBytes { get; }
 
-    internal DocumentPreviewData(DocumentStructure document, IDocumentAuthorization authorization, INodeProfile profile, IRemoteJsonReader reader)
+    internal DocumentPreviewData(DocumentStructure document, IDocumentAuthorization authorization, INodeProfile profile, IRemoteJsonReader reader,
+        IReadOnlyDictionary<Guid, Guid>? playgroundSources = null)
     {
         // Detach mutable collection implementations supplied by a state reader.
         var serialized = JsonSerializer.Serialize(document);
@@ -68,6 +70,7 @@ public sealed class DocumentPreviewData
         this.authorization = authorization;
         this.profile = profile;
         this.reader = reader;
+        this.playgroundSources = playgroundSources is null ? null : new Dictionary<Guid, Guid>(playgroundSources);
     }
 
     internal INodeProfile Profile => profile;
@@ -116,7 +119,7 @@ public sealed class DocumentPreviewData
         if (document.Nodes.Any(n => n.Repeater is not null) && session.NeedsCollectionProjection(
             document.Nodes.Any(n => n.Repeater?.View?.Filter is not null) || session.HasCollectionViewOverrides))
         {
-            var runtime = PreviewTabRuntimeIndex.Build(document, profile, session.Selection.Theme, session.Selection.DatasetId, session);
+            var runtime = PreviewTabRuntimeIndex.Build(document, profile, session.Selection.Theme, session.Selection.DatasetId, session, playgroundSources);
             var definition = DocumentPreviewFactory.BuildDefinition(document, profile, session.Selection, runtime, session.RuntimeDatasets);
             foreach (var (address, info) in definition.CollectionContexts)
                 if (info.Diagnostic is { } diagnostic && (session.HasCollectionViewOverride(address.SurfaceId, address.NodeId) ||

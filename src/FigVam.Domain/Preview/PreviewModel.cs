@@ -157,10 +157,13 @@ public static class PreviewDemoValues
 }
 
 public sealed record TabContentAncestor(Guid ControlId, Guid TabId);
+public sealed record PreviewScenarioEvent(Guid NodeId, PreviewEvent Event, string? Diagnostic);
 
 public sealed record PreviewDefinition(IReadOnlyList<PreviewScreen> Screens, IReadOnlyList<PreviewVariant> Variants,
     IReadOnlyList<Guid> DatasetIds, IReadOnlyList<PreviewScenario> Scenarios, PreviewSelection InitialSelection)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlySet<(Guid NodeId, PreviewEvent Event)> BlockedScenarioEvents { get; init; } = new HashSet<(Guid, PreviewEvent)>();
     public DateOnly PreviewToday { get; init; } = DateOnly.FromDateTime(DateTime.UtcNow);
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<PrototypeVariable> Variables { get; init; } = [];
@@ -1506,6 +1509,7 @@ public sealed class PreviewSession
             Variants = Array.AsReadOnly(definition.Variants.ToArray()), DatasetIds = Array.AsReadOnly(definition.DatasetIds.ToArray()),
             Scenarios = Array.AsReadOnly(definition.Scenarios.Select(s => s with { Actions = PrototypeBehavior.FreezeActions(s.Actions) }).ToArray()),
             Variables = Array.AsReadOnly(definition.Variables.ToArray()),
+            BlockedScenarioEvents = definition.BlockedScenarioEvents.ToHashSet(),
             DatasetFixtures = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, string>(new Dictionary<Guid, string>(definition.DatasetFixtures)),
             ItemContexts = new Dictionary<Guid, RepeaterItemContext>(definition.ItemContexts),
             CollectionContexts = new Dictionary<PreviewControlAddress, RepeaterCollectionInfo>(definition.CollectionContexts),
@@ -1608,6 +1612,11 @@ public sealed class PreviewSession
     private bool VisibleInTabs(Guid nodeId, Guid surfaceId) => !definition.TabAncestors.TryGetValue(nodeId, out var ancestors) || ancestors.All(a =>
         (current.Values.TryGetValue(new(surfaceId, a.ControlId), out var selected) ? PreviewDemoValues.Serialize(selected) : definition.TabDefaults.GetValueOrDefault(a.ControlId)?.ToString("D")) == a.TabId.ToString("D"));
 
+    public IReadOnlyList<PreviewScenarioEvent> ScenarioEvents() =>
+        definition.Scenarios.Select(s => (s.NodeId, s.Event)).Concat(definition.BlockedScenarioEvents)
+            .Distinct().Select(e => new PreviewScenarioEvent(e.NodeId, e.Event,
+                definition.BlockedScenarioEvents.Contains(e) ? "PLAYGROUND_EXTERNAL_ACTION" : null)).ToArray();
+
     public IReadOnlyList<PreviewScenario> MatchingScenarios(Guid nodeId, PreviewEvent @event, Guid? sourceSurfaceId = null)
     {
         if (!Enum.IsDefined(@event)) throw new ArgumentOutOfRangeException(nameof(@event));
@@ -1616,6 +1625,9 @@ public sealed class PreviewSession
             : current.OverlayInstances.Single(o => o.Id == address.SurfaceId).ScreenId;
         if (!VisibleInTabs(nodeId, address.SurfaceId)) throw new InvalidOperationException("Event node is not in active tab content on an interactive surface.");
         var screen = definition.Screens.Single(s => s.Id == screenId);
+        if (definition.BlockedScenarioEvents.Contains((nodeId, @event)))
+            throw new BehaviorEvaluationException("PLAYGROUND_EXTERNAL_ACTION",
+                "The event contains an action or reference outside the supported Playground scope.", nodeId);
         return definition.Scenarios.Where(s => s.ScreenId == screen.Id && s.NodeId == nodeId && s.Event == @event).ToArray();
     }
 

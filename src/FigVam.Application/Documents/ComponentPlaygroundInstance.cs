@@ -29,8 +29,6 @@ internal static class ComponentPlaygroundInstance
                 return new("INVALID_PLAYGROUND_SOURCE");
             foreach (var child in node.ChildIds) pending.Push(child);
         }
-        if (source.Scenarios.Any(s => reachable.Contains(s.NodeId)))
-            return new("PLAYGROUND_SCENARIOS_NOT_SUPPORTED");
         var ids = reachable.ToDictionary(id => id, id => id == rootId ? anchorId : TemporaryId(anchorId, id.ToString("D")));
         Guid Local(Guid id) => ids.TryGetValue(id, out var mapped) ? mapped
             : throw new InvalidOperationException("A reference escapes the source subtree.");

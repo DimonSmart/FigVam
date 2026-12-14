@@ -729,7 +729,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         const interactiveModels=models.filter((_,index)=>interactive(index));
         activePreviewOccurrences=models.flatMap((model,index)=>interactive(index)?model.orderedNodes.map(node=>({node,surface:stateSurface(presentations[index]?.instanceId)})):[]);
         activePreviewNodes=activePreviewOccurrences.map(o=>o.node);
-        activeScenarioEvents=new Set(interactiveModels.flatMap(model=>model.scenarios.map(s=>s.nodeId+':'+s.event)));
+        const projectedEvents=playground?sessionController.confirmed?.preview.playgroundScenarioEvents:undefined;
+        activeScenarioEvents=new Set(Array.isArray(projectedEvents)
+          ?projectedEvents.map(raw=>{const e=requiredRecord(raw);return text(e.nodeId)+':'+String(e.event);})
+          :interactiveModels.flatMap(model=>model.scenarios.map(s=>s.nodeId+':'+s.event)));
       }
       if (previewMode && (controlPartStates.size || headerStates.size)) {
         const parts = new Set<string>(), headers = new Set<string>();

@@ -806,6 +806,44 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ComponentPlaygroundRemapsLocalScenariosAndBlocksExternalNavigation()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var destination = Guid.NewGuid();
+        var root = Guid.NewGuid(); var button = Guid.NewGuid(); var input = Guid.NewGuid();
+        var externalButton = Guid.NewGuid(); var component = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen, destination])],
+            [new(screen, [], new(800, 600)), new(destination, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = DocumentStructureEditor.AddNode(source, root, button, "Button");
+        source = DocumentStructureEditor.AddNode(source, root, externalButton, "Button");
+        source = DocumentStructureEditor.AddNode(source, root, input, "TextInput");
+        source = source with
+        {
+            ComponentDefinitions = [new(component, "Behavior sample", "", root, [], [], [])],
+            Scenarios = [
+                new(Guid.NewGuid(), screen, button, PreviewEvent.Click, [new SetDemoValue(input, "local")]),
+                new(Guid.NewGuid(), screen, externalButton, PreviewEvent.Click,
+                    [new SetDemoValue(input, "must not commit"), new Navigate(destination)])]
+        };
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var opened = await factory.CreateComponentAsync(source.Id, 7,
+            new(component, null, TokenTheme.Light, new(400, 200)), new("viewer"));
+        Assert.Equal("OK", opened.Code);
+        var preview = opened.Preview!;
+        var events = preview.PlaygroundScenarioEvents!;
+        var local = Assert.Single(events.Where(e => e.Diagnostic is null));
+        var external = Assert.Single(events.Where(e => e.Diagnostic == "PLAYGROUND_EXTERNAL_ACTION"));
+        Assert.NotEqual(button, local.NodeId);
+        var changed = ControlInteractionEngine.Execute(preview, new(local.NodeId, "Click"));
+        Assert.Contains("local", changed.Session.Values.Values);
+        Assert.Equal("PLAYGROUND_EXTERNAL_ACTION", Assert.Throws<BehaviorEvaluationException>(() =>
+            ControlInteractionEngine.Execute(preview, new(external.NodeId, "Click"))).Code);
+        Assert.DoesNotContain("must not commit", preview.Session.Values.Values);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
     public async Task ComponentPlaygroundControlContextUsesActualNumericConstraints()
     {
         var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var part = Guid.NewGuid();

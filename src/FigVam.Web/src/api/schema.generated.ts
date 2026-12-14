@@ -16500,6 +16500,7 @@ export interface components {
             playgroundAnchorId?: null | string;
             playgroundContext?: null | components["schemas"]["PlaygroundControlContext"];
             playgroundDatasets?: null | components["schemas"]["PlaygroundDatasetChoice"][];
+            playgroundScenarioEvents?: null | components["schemas"]["PreviewScenarioEvent"][];
             /** Format: int64 */
             revision: number | string;
             session: components["schemas"]["PreviewSession"];
@@ -17555,6 +17556,12 @@ export interface components {
             x: number | string;
             /** Format: double */
             y: number | string;
+        };
+        PreviewScenarioEvent: {
+            diagnostic: null | string;
+            event: components["schemas"]["PreviewEvent"];
+            /** Format: uuid */
+            nodeId: string;
         };
         PreviewSelection: {
             /** Format: uuid */

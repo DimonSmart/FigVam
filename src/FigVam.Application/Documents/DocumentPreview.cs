@@ -15,6 +15,8 @@ public sealed record DocumentPreview(Guid DocumentId, long Revision, PreviewSess
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public PlaygroundControlContext? PlaygroundContext { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<PreviewScenarioEvent>? PlaygroundScenarioEvents => PlaygroundAnchorId is null ? null : Session.ScenarioEvents();
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<PlaygroundDatasetChoice>? PlaygroundDatasets { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     internal ComponentPlaygroundStart? PlaygroundConfiguration { get; init; }
@@ -213,7 +215,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             return new("INVALID_PLAYGROUND_SLOT");
         if (configuration.ControlContext is { } contextFields && (contextFields.Count > 32 ||
             contextFields.Any(p => p.Key.Length > 64 || p.Value is not (NodeStringValue or NodeNumberValue or NodeBooleanValue or NodeEnumValue) ||
-                p.Value is NodeNumberValue n && !double.IsFinite(n.Value) || p.Value is NodeStringValue s && s.Value.Length > 4096)) ||
+                p.Value is NodeNumberValue n && !double.IsFinite(n.Value) || p.Value is NodeStringValue s && (s.Value is null || s.Value.Length > 4096))) ||
             configuration.Tabs is { } tabs && (tabs.Items is null || tabs.Items.Count is < 1 or > 32 ||
                 tabs.Items.Any(t => t is null || !NodeMetadataValidator.IsValidName(t.Title) || string.IsNullOrWhiteSpace(t.Title)) ||
                 !Enum.IsDefined(tabs.Placement) || tabs.SelectedIndex is < 0))
@@ -293,12 +295,23 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         {
             Pages = [page],
             Screens = [screen],
-            Scenarios = []
+            Scenarios = source.Scenarios
         };
         // AddNode initializes real TabControl content; retain its updated screen.
         isolated = isolated with { Screens = [validationDocument.Screens.Single(s => s.Id == screenId)] };
+        // Map only retained authored copies. Definition occurrences are resolved by the common runtime index.
+        var copiedSources = new Dictionary<Guid, Guid>();
+        if ((existingControl?.Id ?? existingInstance?.NodeId) is Guid copiedRoot)
+        {
+            var retainedIds = isolated.Nodes.Select(n => n.Id).ToHashSet();
+            foreach (var node in source.Nodes)
+            {
+                var target = node.Id == copiedRoot ? anchorId : ComponentPlaygroundInstance.TemporaryId(anchorId, node.Id.ToString("D"));
+                if (retainedIds.Contains(target)) copiedSources.Add(node.Id, target);
+            }
+        }
         var result = CreateRuntime(isolated, state.Revision, new(screenId, null, configuration.DatasetId, configuration.Theme, viewport),
-            anchorId, source.Scenarios);
+            anchorId, copiedSources);
         return result.Preview is { } preview ? result with { Preview = preview with
         {
             PlaygroundConfiguration = configuration,
@@ -309,25 +322,17 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
     }
 
     private DocumentPreviewResult CreateRuntime(DocumentStructure document, long revision, PreviewSelection selection,
-        Guid? playgroundAnchorId = null, IReadOnlyList<PreviewScenario>? authoredScenarios = null)
+        Guid? playgroundAnchorId = null, IReadOnlyDictionary<Guid, Guid>? playgroundSources = null)
     {
         PreviewTabRuntimeIndex runtime;
-        try { runtime = PreviewTabRuntimeIndex.Build(document, profile, selection.Theme, selection.DatasetId); }
+        try { runtime = PreviewTabRuntimeIndex.Build(document, profile, selection.Theme, selection.DatasetId, playgroundSources: playgroundSources); }
         catch (InvalidOperationException) { return new("INVALID_PREVIEW"); }
-        // Until scoped scenario remapping and diagnostics are implemented, refuse
-        // a component with authored scenarios rather than silently dropping behavior.
-        if (authoredScenarios is { Count: > 0 })
-        {
-            var sources = runtime.SourceIds.Values.Concat(runtime.Nodes.Keys).ToHashSet();
-            if (authoredScenarios.Any(s => sources.Contains(s.NodeId)))
-                return new("PLAYGROUND_SCENARIOS_NOT_SUPPORTED");
-        }
         var definition = BuildDefinition(document, profile, selection, runtime);
         var effectiveProfile = PortableUiProfileResolver.Require(document.Profile, profile);
         var diagnostics = PreviewValidator.Validate(definition);
         if (diagnostics.Count > 0) return new("INVALID_PREVIEW", PreviewDiagnostics: diagnostics);
         var session = PreviewSession.Start(definition);
-        var data = new DocumentPreviewData(document, authorization, effectiveProfile, remoteReader);
+        var data = new DocumentPreviewData(document, authorization, effectiveProfile, remoteReader, playgroundSources);
         try { session = data.NormalizeSurfaces(session); }
         catch (BehaviorEvaluationException error)
         { return new(error.Code, PreviewDiagnostics: [new(error.Code, error.NodeId ?? Guid.Empty, null, error.Message)]); }
@@ -443,6 +448,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             document.Datasets.Select(d => d.Id).ToArray(), runtime.Scenarios, selection)
         {
             Variables = document.PrototypeVariables,
+            BlockedScenarioEvents = runtime.BlockedScenarioEvents,
             DatasetFixtures = document.Datasets.ToDictionary(d => d.Id, d => d.FixtureJson),
             ControlDefaultResolver = ResolveDefault,
             BoundValues = boundValues,

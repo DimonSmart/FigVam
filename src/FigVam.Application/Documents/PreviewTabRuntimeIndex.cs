@@ -22,8 +22,10 @@ internal sealed class PreviewTabRuntimeIndex
     public Dictionary<Guid, IReadOnlyList<TabContentAncestor>> Ancestors { get; } = [];
     public List<PreviewScreen> Screens { get; } = [];
     public List<PreviewScenario> Scenarios { get; } = [];
+    public HashSet<(Guid NodeId, PreviewEvent Event)> BlockedScenarioEvents { get; } = [];
 
-    public static PreviewTabRuntimeIndex Build(DocumentStructure document, INodeProfile profile, TokenTheme theme, Guid? datasetId = null, PreviewSession? session = null)
+    public static PreviewTabRuntimeIndex Build(DocumentStructure document, INodeProfile profile, TokenTheme theme, Guid? datasetId = null, PreviewSession? session = null,
+        IReadOnlyDictionary<Guid, Guid>? playgroundSources = null)
     {
         if (session is not null) document = session.EffectiveDocument(document);
         var index = new PreviewTabRuntimeIndex();
@@ -34,7 +36,7 @@ internal sealed class PreviewTabRuntimeIndex
         TabControlDefinition? SourceTabs(Guid id) =>
             original[id].TabControl ?? (instances.TryGetValue(id, out var instance)
                 ? original[definitions[instance.DefinitionId].RootNodeId].TabControl : null);
-        index.Scenarios.AddRange(document.Scenarios);
+        if (playgroundSources is null) index.Scenarios.AddRange(document.Scenarios);
         var sourceScenarios = document.Scenarios.ToLookup(s => s.NodeId);
         var projections = document.Screens.Select(s => (Screen: s, Surface: Guid.Empty)).ToList();
         if (session is not null && (session.HasCollectionViewOverrides || session.RuntimeDatasets.HasChanges))
@@ -88,6 +90,11 @@ internal sealed class PreviewTabRuntimeIndex
                 foreach (var (sourceId, targetId) in map)
                 foreach (var scenario in sourceScenarios[sourceId])
                 {
+                    if (playgroundSources is not null)
+                    {
+                        if (members.Contains(targetId)) AddPlaygroundScenario(scenario, map, screen.Id, scope, targetId);
+                        continue;
+                    }
                     if (sourceId == targetId) continue;
                     var actionContext = new ScenarioActionContext(scenario.ScreenId);
                     var actions = new List<PreviewAction>();
@@ -143,6 +150,11 @@ internal sealed class PreviewTabRuntimeIndex
                 if (known.Add(id)) { members.Add(id); index.Nodes.TryAdd(id, node); }
                 foreach (var child in node.ChildIds) authored.Push(child);
             }
+            if (playgroundSources is not null)
+                foreach (var (sourceId, targetId) in playgroundSources)
+                    if (known.Contains(targetId))
+                        foreach (var scenario in sourceScenarios[sourceId])
+                            AddPlaygroundScenario(scenario, playgroundSources, screen.Id, targetId, targetId);
             if (surface == Guid.Empty) index.DefaultMembers[screen.Id] = members.ToHashSet();
             else
             {
@@ -154,6 +166,43 @@ internal sealed class PreviewTabRuntimeIndex
             if (index.Nodes.Count > document.Nodes.Count + DataBindingEvaluator.MaxRepeaterWork ||
                 index.Collections.Values.Sum(c => (long)c.SourceKeys.Count) > DataBindingEvaluator.MaxRepeaterWork)
                 throw new InvalidOperationException("The collection session exceeds the occurrence budget.");
+        }
+        void AddPlaygroundScenario(PreviewScenario scenario, IReadOnlyDictionary<Guid, Guid> map,
+            Guid screenId, Guid scope, Guid targetId)
+        {
+            // All node references must resolve within the same occurrence. An unsupported
+            // action blocks the event atomically, even if it is in a conditional branch.
+            Guid Local(Guid id) => map.TryGetValue(id, out var target) ? target
+                : throw new InvalidOperationException("Reference escapes Playground.");
+            BehaviorExpression Expression(BehaviorExpression expression) =>
+                PrototypeBehavior.RemapControlReferences(expression, Local);
+            PreviewAction Remap(PreviewAction action) => action switch
+            {
+                SetDemoValue value => value with
+                {
+                    NodeId = Local(value.NodeId),
+                    Value = value.Value is not null && index.TabAliases.TryGetValue(Local(value.NodeId), out var aliases) &&
+                        Guid.TryParse(value.Value, out var tabId) && aliases.TryGetValue(tabId, out var tab) ? tab.ToString("D") : value.Value,
+                    Expression = value.Expression is null ? null : Expression(value.Expression)
+                },
+                SetVariable variable => variable with { Expression = Expression(variable.Expression) },
+                ConditionalAction conditional => conditional with
+                {
+                    Condition = Expression(conditional.Condition),
+                    ThenActions = conditional.ThenActions.Select(Remap).ToArray(),
+                    ElseActions = conditional.ElseActions.Select(Remap).ToArray()
+                },
+                ResetVariable or SelectDataset or ResetPreview or CloseOverlay => action,
+                // Screen variants and document overlays have no target in this isolated screen.
+                _ => throw new InvalidOperationException("Action is outside the supported Playground scope.")
+            };
+            try
+            {
+                var actions = scenario.Actions.Select(Remap).ToArray();
+                var id = ComponentPlaygroundInstance.TemporaryId(scope, $"scenario:{scenario.Id:D}");
+                index.Scenarios.Add(scenario with { Id = id, ScreenId = screenId, NodeId = targetId, Actions = actions });
+            }
+            catch (InvalidOperationException) { index.BlockedScenarioEvents.Add((targetId, scenario.Event)); }
         }
         var scenarios = index.Scenarios.DistinctBy(s => s.Id).ToArray();
         index.Scenarios.Clear(); index.Scenarios.AddRange(scenarios);
