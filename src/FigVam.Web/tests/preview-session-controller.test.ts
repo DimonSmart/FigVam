@@ -112,6 +112,43 @@ describe('Preview session recovery and ordering (FV-713)', () => {
     expect(request.mock.calls[1]?.[1]?.method).toBe('DELETE');
   });
 
+  it('cleans up lost starts repeatedly, including document switches and A/B controllers', async () => {
+    const { request, controller } = setup();
+    const other = new PreviewSessionController(Object.assign(request, { readPng: vi.fn<ApiClient['readPng']>() }));
+    const live = new Map<string, string>();
+    const canceled = new Set<string>();
+    const component = { definitionId: 'component', theme: 0, viewport: { width: 320, height: 200 } };
+    let loseResponse = true;
+    request.mockImplementation(async (path, options) => {
+      if (options?.method === 'POST' && path.endsWith('/sessions')) {
+        const { startId } = JSON.parse(String(options.body));
+        expect(live.size).toBeLessThan(4);
+        live.set(startId, path);
+        if (loseResponse) throw new TypeError('response lost after registration');
+        return { ...snapshot(0, startId), preview: { documentId: path.includes('/second/') ? 'second' : 'document', revision: 1 } };
+      }
+      if (options?.method === 'DELETE') {
+        const id = path.split('/').at(-1)!;
+        live.delete(id); canceled.add(id);
+        return undefined;
+      }
+      throw new Error('Unexpected request: ' + path);
+    });
+    for (let i=0;i<6;i++) {
+      const current=i%2?other:controller;
+      await expect(current.openComponent(i%2?'second':'document',1,component)).rejects.toThrow('response lost');
+      current.close();
+    }
+    loseResponse=false;
+    await expect(controller.openComponent('document',1,component)).resolves.toMatchObject({ version: 0 });
+    expect(canceled.size).toBe(6);
+    expect(live.size).toBe(1);
+    controller.close();
+    await expect(other.openComponent('second',1,component)).resolves.toMatchObject({ version: 0 });
+    expect(live.size).toBe(1);
+    expect(canceled.size).toBe(7);
+  });
+
   it('cancels reconciliation and queued commands on close', async () => {
     const { request, controller } = setup();
     let finish!: (value:unknown)=>void;
