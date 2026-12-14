@@ -13,9 +13,12 @@ public sealed record PreviewSessionStartRequest(long Revision, PreviewSelection?
 [ProducesResponseType<ApiError>(400), ProducesResponseType<ApiError>(401), ProducesResponseType<ApiError>(403), ProducesResponseType<ApiError>(404)]
 public sealed class PreviewSessionsController(PreviewSessionStore sessions) : ControllerBase
 {
+    // The domain limits the serialized configuration to 64 KiB. Allow bounded
+    // space for the REST envelope and JSON escaping without raising the global cap.
+    private const int MaxPreviewRequestBytes = 128 * 1024;
     private PreviewSessionOwner Owner => new(User.GetDocumentActor());
 
-    [HttpPost, RequestSizeLimit(16 * 1024), ProducesResponseType<PreviewSessionSnapshot>(200)]
+    [HttpPost, RequestSizeLimit(MaxPreviewRequestBytes), ProducesResponseType<PreviewSessionSnapshot>(200)]
     [EndpointSummary("Start a revision-pinned ephemeral preview session")]
     public async Task<IActionResult> Start(Guid documentId, PreviewSessionStartRequest request, CancellationToken ct)
     {
@@ -31,7 +34,7 @@ public sealed class PreviewSessionsController(PreviewSessionStore sessions) : Co
     public async Task<IActionResult> Get(Guid documentId, Guid sessionId, CancellationToken ct)
         => Respond(await sessions.GetAsync(documentId, sessionId, Owner, ct));
 
-    [HttpPost("{sessionId}/interact"), RequestSizeLimit(16 * 1024), ProducesResponseType<PreviewSessionSnapshot>(200),
+    [HttpPost("{sessionId}/interact"), RequestSizeLimit(MaxPreviewRequestBytes), ProducesResponseType<PreviewSessionSnapshot>(200),
         ProducesResponseType<ApiError>(409)]
     [EndpointSummary("Apply a versioned preview interaction or session operation")]
     public async Task<IActionResult> Interact(Guid documentId, Guid sessionId, PreviewSessionCommand request, CancellationToken ct)
