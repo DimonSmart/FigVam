@@ -34,6 +34,8 @@ export class PreviewSessionController {
   private scope: Scope | null = null;
   constructor(private readonly request: ApiClient) {}
   get pending() { return (this.scope?.pending ?? 0) > 0; }
+  // A temporarily unconfirmed snapshot does not mean the session was lost.
+  get hasSession() { return this.scope?.sessionId != null; }
   get confirmed() { return this.scope && !this.scope.needsReconcile ? this.scope.state : null; }
 
   private path(scope: Scope) {

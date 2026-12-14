@@ -167,6 +167,7 @@ test('Playground edits component parameters and variants without changing the so
   await expect(second).toContainText('Hover title');
   const bSession=await second.getAttribute('data-preview-session-id');
   expect(aSession).not.toBe(bSession);
+  await page.locator('#editor-preview').screenshot({path:testInfo.outputPath('playground-ab-comparison.png'),animations:'disabled'});
   await page.getByRole('button',{name:'Активировать B',exact:true}).click();
   await expect(viewport).toHaveAttribute('data-preview-session-id',bSession);
   await panel.getByLabel('Вариант',{exact:true}).selectOption('');
@@ -181,6 +182,21 @@ test('Playground edits component parameters and variants without changing the so
   await panel.getByRole('button',{name:'Восстановить начальную конфигурацию',exact:true}).click();await expect(viewport).toContainText('Base title');
   await page.locator('#close-preview').click();await expect(panel).toHaveCount(0);await expect(page.locator('#component-detail')).toBeVisible();
   const after=await (await request.get(base+'/components/'+definitionId,{headers})).json();expect(after).toEqual(before);
+
+  await page.locator('#component-detail').getByRole('button',{name:'Открыть Playground',exact:true}).click();
+  await expect(viewport).toContainText('Base title');
+  const pinned=await viewport.getAttribute('data-preview-session-id');
+  const addedVariant=randomUUID();
+  await command('add-component-variant',{definitionId,variantId:addedVariant,name:'New source variant',kind:4,baseVariantId:null,parameterChanges:{[parameterId]:{valueType:'text',value:'New revision title'}}});
+  await expect(panel.getByRole('button',{name:'Обновить источник',exact:true})).toBeVisible();
+  await expect(viewport).toHaveAttribute('data-preview-session-id',pinned);
+  await panel.getByRole('button',{name:'Обновить источник',exact:true}).click();
+  await panel.getByRole('button',{name:'Подтвердить обновление',exact:true}).click();
+  await expect(panel.getByLabel('Вариант',{exact:true}).locator('option[value="'+addedVariant+'"]')).toHaveCount(1);
+  await expect(viewport).not.toHaveAttribute('data-preview-session-id',pinned);
+  await panel.getByLabel('Вариант',{exact:true}).selectOption(addedVariant);
+  await expect(viewport).toContainText('New revision title');
+  await page.locator('#close-preview').click();
 });
 
 

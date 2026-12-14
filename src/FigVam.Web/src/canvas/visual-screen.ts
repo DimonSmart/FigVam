@@ -1270,7 +1270,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }catch(error){if(playground===p&&p.serial===serial&&!aborted(error))publishPlayground(p,{error:errorMessage(error)});}
   }
 
-  async function flushPlayground(p:Experiment,restore=false) {
+  async function flushPlayground(p:Experiment,restore=false,retry=false) {
     if(playground!==p||!context)return;
     if(p.running){p.queued=true;p.restoreQueued=restore;return;}
     p.running=true;
@@ -1278,15 +1278,29 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     publishPlayground(p,{busy:true,error:undefined});
     try{
       const changed=!p.confirmed||structuralSettings(p.confirmed)!==structuralSettings(settings)||restore;
-      const opening=!sessionController.confirmed;
-      const result=opening
-        ? await sessionController.openComponent(context.documentId,context.revision,settings)
-        : restore?await sessionController.restoreComponent()
-        : changed?await sessionController.configureComponent(settings)
-        : await sessionController.execute(4,undefined,{theme:settings.theme,viewport:settings.viewport});
+      const opening=!sessionController.hasSession;
+      let result:Awaited<ReturnType<PreviewSessionController['openComponent']>>;
+      try{
+        result=opening
+          ? await sessionController.openComponent(context.documentId,context.revision,settings)
+          : restore?await sessionController.restoreComponent()
+          : changed?await sessionController.configureComponent(settings)
+          : await sessionController.execute(4,undefined,{theme:settings.theme,viewport:settings.viewport});
+      }catch(error){
+        // Reconcile ambiguous responses on the same session. Only explicit Retry
+        // after a definite expiry may start another session, and its restore
+        // baseline must still be the original experiment configuration.
+        if(!retry||!(error instanceof ApiError)||error.code!=='PREVIEW_SESSION_NOT_FOUND'||playground!==p||!context)throw error;
+        result=await sessionController.openComponent(context.documentId,context.revision,p.initial);
+        if(playground!==p)return;
+        p.confirmed=p.initial;
+        if(JSON.stringify(settings)!==JSON.stringify(p.initial))result=await sessionController.configureComponent(settings);
+        clearPreviewDrafts();
+        initializeScrollContainers(preview.host,true);
+      }
       if(playground!==p)return;
+      if(opening&&!p.confirmed)p.initial=settings;
       p.confirmed=settings;
-      if(opening)p.initial=settings;
       if(p.serial!==serial)return;
       if(changed){clearPreviewDrafts();initializeScrollContainers(preview.host,true);}
       selectTheme(settings.theme===1?'Dark':'Light');
@@ -1520,7 +1534,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
 
   function retryPlayground() {
-    const p=playground;if(p){clearTimeout(playgroundTimer);void flushPlayground(p);}
+    const p=playground;if(p){clearTimeout(playgroundTimer);void flushPlayground(p,false,true);}
     else renderActive();
   }
 

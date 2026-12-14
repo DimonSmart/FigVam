@@ -37,7 +37,7 @@ export async function createComponentPlaygroundGallery(url,bearer) {
   function instance(parentId,componentId,position,name){const nodeId=id();op('create_component_instance',{componentId,parentId,position,nodeId});if(name)op('rename_node',{nodeId,name});return nodeId;}
   function definition(rootNodeId,name){const componentId=id();op('create_component',{componentId,rootNodeId,name,description:'Playground demonstration'});return componentId;}
   function card(parent,name,x,y,color){
-    const root=node(parent,'Frame',name,{...geometry(x,y,300,120),layout:'Vertical',gap:6,paddingTop:10,paddingLeft:12,backgroundColor:color,cornerRadius:8});
+    const root=node(parent,'Frame',name,{...geometry(x,y,300,200),layout:'Vertical',gap:6,paddingTop:10,paddingLeft:12,backgroundColor:color,cornerRadius:8});
     const title=label(root,'Title','Product card',0,0,260);
     const slot=node(root,'Frame','Content',{width:260,height:40,layout:'Horizontal'});
     const componentId=definition(root,name),parameterId=id(),slotId=id(),variantId=id();
@@ -71,7 +71,7 @@ export async function createComponentPlaygroundGallery(url,bearer) {
 
   const ordinary=screen('03 — Slots & Nested Components');
   label(ordinary,'Instructions','Open the first instance in Playground: inspect its Content slot, remove or add text and nested components, then restore.',20,10);
-  const row=node(ordinary,'Frame','Cards',{...geometry(20,80,850,220),layout:'Horizontal',gap:20});
+  const row=node(ordinary,'Frame','Cards',{...geometry(20,80,850,440),layout:'Horizontal',gap:20});
   const first=instance(row,a.componentId,0,'Espresso Pro instance'),inherited=instance(row,a.componentId,1,'Inherited card');
   op('set_instance_variant',{nodeId:first,variantId:a.variantId});
   op('set_instance_parameter',{nodeId:first,parameterId:a.parameterId,value:{valueType:'text',value:'Espresso Pro'}});
@@ -89,7 +89,7 @@ export async function createComponentPlaygroundGallery(url,bearer) {
   await flush();
 
   const collection=screen('07 — Collections & Behavior');
-  label(collection,'Instructions','Open Gallery / Products. Inspect row occurrences, groups and the empty view. Try local controls in the experiment.',20,10);
+  label(collection,'Instructions','Open Gallery / Products. Inspect row occurrences, groups and the empty view; local behavior is on screen 08.',20,10);
   const owner=node(collection,'Frame','Products',{...geometry(20,80,850,450),layout:'Vertical',gap:10});
   const template=instance(owner,a.componentId,0,'Item template');
   const boundChild=label(template,'Bound product name','Product',0,0,230);

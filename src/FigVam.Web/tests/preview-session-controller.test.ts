@@ -25,6 +25,7 @@ describe('Preview session recovery and ordering (FV-713)', () => {
     await controller.open('document', 1, selection);
     await expect(controller.execute(0, [visual('Hover')])).rejects.toMatchObject({ status: 503 });
     expect(controller.confirmed).toBeNull();
+    expect(controller.hasSession).toBe(true);
     await expect(controller.execute(0, [visual('Default')])).rejects.toMatchObject({ status: 503 });
     expect(controller.confirmed).toBeNull();
     await expect(controller.execute(0, [click])).resolves.toMatchObject({ sessionId: 'session', version: 2 });
@@ -108,6 +109,7 @@ describe('Preview session recovery and ordering (FV-713)', () => {
     finish(snapshot(0));
     await checks;
     expect(controller.confirmed).toBeNull();
+    expect(controller.hasSession).toBe(false);
     expect(request.mock.calls.filter(([path])=>path.endsWith('/interact'))).toHaveLength(1);
     expect(request.mock.calls.at(-1)?.[1]?.method).toBe('DELETE');
   });
