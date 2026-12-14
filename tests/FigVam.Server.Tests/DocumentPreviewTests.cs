@@ -806,6 +806,31 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ComponentPlaygroundControlContextUsesActualNumericConstraints()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var part = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Ellipse");
+        source = source with { ComponentDefinitions = [new(part, "Increment", "", root, [], [], [])
+            { ControlTemplate = new("NumericInput", new Dictionary<Guid, string> { [root] = "Increment" }) }] };
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var settings = new ComponentPlaygroundStart(part, null, TokenTheme.Light, new(400, 200), TemplateRole: "Increment",
+            ControlContext: new Dictionary<string, NodePropertyValue> { ["minimum"] = new NodeNumberValue(0),
+                ["maximum"] = new NodeNumberValue(20), ["value"] = new NodeNumberValue(12), ["step"] = new NodeNumberValue(3) });
+        var opened = await factory.CreateComponentAsync(source.Id, 7, settings, new("viewer"));
+        Assert.Equal("OK", opened.Code);
+        var preview = opened.Preview!; var anchor = preview.PlaygroundAnchorId!.Value;
+        Assert.Equal("NumericInput", preview.PlaygroundContext!.Kind);
+        Assert.Equal(new NodeNumberValue(3), preview.PlaygroundContext.Fields.Single(f => f.Name == "step").Value);
+        Assert.Equal("15", ControlInteractionEngine.Execute(preview, new(anchor, "Click", Role: "Increment")).Session.Values[anchor]);
+        var forbidden = await factory.ReconfigureComponentAsync(preview, settings with
+        { ControlContext = new Dictionary<string, NodePropertyValue> { ["backgroundColor"] = new NodeStringValue("bad") } }, new("viewer"));
+        Assert.Equal("INVALID_PLAYGROUND_CONTEXT", forbidden.Code);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
     public async Task ComponentPlaygroundInspectStateUsesVisualFlagsWithoutExecutingRuntimeEvents()
     {
         var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();

@@ -26,6 +26,8 @@ export interface PlaygroundChromeState {
   side?:'A'|'B';
   inspecting?:boolean;inspectTargets?:readonly PlaygroundStateTarget[];
   forcedStates?:readonly components['schemas']['ControlPartStateOverride'][];
+  controlContext?:components['schemas']['PlaygroundControlContext'];
+  datasets?:readonly components['schemas']['PlaygroundDatasetChoice'][];
   zoom?:number|'Fit';background?:string;
   effective?:components['schemas']['ComponentResponse']['effectiveParameters'];
 }

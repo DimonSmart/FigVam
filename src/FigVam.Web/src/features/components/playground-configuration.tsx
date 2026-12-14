@@ -2,6 +2,7 @@ import { useState,useEffect } from 'react';
 import { Button } from '../../ui/Button';
 import { ValueEditor } from '../editor/component-source-editor';
 import { PlaygroundSlotsPanel } from './playground-slots';
+import { PlaygroundContextPanel } from './playground-context';
 import type { PlaygroundChromeState } from '../../canvas/chrome-contracts';
 import type { components } from '../../api/schema.generated';
 type S=components['schemas'];
@@ -85,6 +86,10 @@ export function PlaygroundConfigurationPanel({state,configure,restore,retry,envi
       <Button onClick={()=>configure({variantId:null,overrides:{},...(state.sourceInstance||state.sourceTemplate?{ignoreSourceOverrides:true}:{})})}>Base определения</Button>
       {(state.sourceInstance||state.sourceTemplate)&&<label>Учитывать исходные overrides<input type="checkbox" checked={!c.ignoreSourceOverrides} onChange={e=>configure({ignoreSourceOverrides:!e.target.checked})}/></label>}
     </fieldset>
+    {state.controlContext&&<PlaygroundContextPanel state={state} configure={configure}/>}
+    {!!state.datasets?.length&&<fieldset><legend>Данные</legend><label>Dataset<select aria-label="Dataset Playground" value={c.datasetId??''} onChange={e=>configure({datasetId:e.target.value||null})}>
+      <option value="">По умолчанию</option>{state.datasets.map(dataset=><option key={dataset.id} value={dataset.id}>{dataset.name}</option>)}
+    </select></label></fieldset>}
     {!state.templateKind&&d.slots.length>0&&<PlaygroundSlotsPanel state={state} configure={configure}/>}
     <Button disabled={state.busy} onClick={restore}>Восстановить начальную конфигурацию</Button>
   </aside>;

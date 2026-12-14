@@ -12,6 +12,10 @@ public sealed record DocumentPreview(Guid DocumentId, long Revision, PreviewSess
     public IReadOnlyList<OverlaySurfaceLayout> OverlaySurfaces => Data.ProjectSurfaces(Session).Surfaces;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? PlaygroundAnchorId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PlaygroundControlContext? PlaygroundContext { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<PlaygroundDatasetChoice>? PlaygroundDatasets { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     internal ComponentPlaygroundStart? PlaygroundConfiguration { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
@@ -32,14 +36,18 @@ public sealed record ComponentPlaygroundStart(Guid DefinitionId, Guid? VariantId
     string? TemplateRole = null, Guid? SourceInstanceId = null,
     bool IgnoreSourceOverrides = false, bool? UseSourceVariant = null,
     IReadOnlyDictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>>? Slots = null,
-    Guid? SourceControlId = null, Guid? SourceTabId = null)
+    Guid? SourceControlId = null, Guid? SourceTabId = null,
+    IReadOnlyDictionary<string, NodePropertyValue>? ControlContext = null, PlaygroundTabSettings? Tabs = null)
 {
     internal ComponentPlaygroundStart Snapshot() => this with
     {
         Overrides = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, ComponentValue>(
             Overrides?.ToDictionary(p => p.Key, p => p.Value) ?? []),
         Slots = Slots is null ? null : new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>>(
-            Slots.ToDictionary(p => p.Key, p => p.Value is null ? null! : (IReadOnlyList<ComponentPlaygroundSlotItem>)Array.AsReadOnly(p.Value.ToArray())))
+            Slots.ToDictionary(p => p.Key, p => p.Value is null ? null! : (IReadOnlyList<ComponentPlaygroundSlotItem>)Array.AsReadOnly(p.Value.ToArray()))),
+        ControlContext = ControlContext is null ? null : new System.Collections.ObjectModel.ReadOnlyDictionary<string, NodePropertyValue>(
+            ControlContext.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal)),
+        Tabs = Tabs is null ? null : Tabs with { Items = Tabs.Items is null ? null! : Array.AsReadOnly(Tabs.Items.ToArray()) }
     };
 
     internal bool SameAs(ComponentPlaygroundStart? other) => other is not null &&
@@ -48,6 +56,11 @@ public sealed record ComponentPlaygroundStart(Guid DefinitionId, Guid? VariantId
         SourceInstanceId == other.SourceInstanceId && SourceControlId == other.SourceControlId &&
         SourceTabId == other.SourceTabId && IgnoreSourceOverrides == other.IgnoreSourceOverrides &&
         UseSourceVariant == other.UseSourceVariant &&
+        (Tabs is null ? other.Tabs is null : other.Tabs is not null && Tabs.Placement == other.Tabs.Placement &&
+            Tabs.SelectedIndex == other.Tabs.SelectedIndex && Tabs.Items is not null && other.Tabs.Items is not null && Tabs.Items.SequenceEqual(other.Tabs.Items)) &&
+        (ControlContext?.Count ?? 0) == (other.ControlContext?.Count ?? 0) &&
+        (ControlContext ?? new Dictionary<string, NodePropertyValue>()).All(p => other.ControlContext is not null &&
+            other.ControlContext.TryGetValue(p.Key, out var value) && p.Value == value) &&
         (Slots?.Count ?? 0) == (other.Slots?.Count ?? 0) &&
         (Slots ?? new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>>()).All(p =>
             other.Slots is not null && other.Slots.TryGetValue(p.Key, out var items) && p.Value is not null && items is not null && p.Value.SequenceEqual(items)) &&
@@ -198,6 +211,13 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
                 item.Height is double h && (!double.IsFinite(h) || h <= 0 || h > 10000))) ||
             slots.Values.Sum(items => items.Count) > 64))
             return new("INVALID_PLAYGROUND_SLOT");
+        if (configuration.ControlContext is { } contextFields && (contextFields.Count > 32 ||
+            contextFields.Any(p => p.Key.Length > 64 || p.Value is not (NodeStringValue or NodeNumberValue or NodeBooleanValue or NodeEnumValue) ||
+                p.Value is NodeNumberValue n && !double.IsFinite(n.Value) || p.Value is NodeStringValue s && s.Value.Length > 4096)) ||
+            configuration.Tabs is { } tabs && (tabs.Items is null || tabs.Items.Count is < 1 or > 32 ||
+                tabs.Items.Any(t => t is null || !NodeMetadataValidator.IsValidName(t.Title) || string.IsNullOrWhiteSpace(t.Title)) ||
+                !Enum.IsDefined(tabs.Placement) || tabs.SelectedIndex is < 0))
+            return new("INVALID_PLAYGROUND_CONTEXT");
         if (System.Text.Encoding.UTF8.GetByteCount(System.Text.Json.JsonSerializer.Serialize(configuration)) > 64 * 1024)
             return new("PREVIEW_SESSION_MEMORY_LIMIT");
         var sourceErrors = DocumentStructureValidator.Validate(source, profile);
@@ -255,6 +275,17 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             if (changedSlots is null) return new("INVALID_PLAYGROUND_SLOT");
             validationDocument = changedSlots;
         }
+        var specialized = existingControl is not null || templateKind is not null && existingInstance is null;
+        PlaygroundControlContext? contextInfo = null;
+        if (specialized)
+        {
+            var contextResult = ComponentPlaygroundContext.Apply(validationDocument, anchorId, configuration, effectiveProfile);
+            if (contextResult.Document is null) return new(contextResult.Code);
+            validationDocument = contextResult.Document;
+            contextInfo = contextResult.Context;
+        }
+        else if (configuration.ControlContext is { Count: > 0 } || configuration.Tabs is not null)
+            return new("INVALID_PLAYGROUND_CONTEXT");
         var errors = DocumentStructureValidator.Validate(validationDocument, profile);
         if (errors.Count > 0) return new("INVALID_PLAYGROUND_CONFIGURATION", DocumentDiagnostics: errors);
         cancellationToken.ThrowIfCancellationRequested();
@@ -271,7 +302,9 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         return result.Preview is { } preview ? result with { Preview = preview with
         {
             PlaygroundConfiguration = configuration,
-            PlaygroundInitialConfiguration = previous?.PlaygroundInitialConfiguration ?? configuration
+            PlaygroundInitialConfiguration = previous?.PlaygroundInitialConfiguration ?? configuration,
+            PlaygroundContext = contextInfo,
+            PlaygroundDatasets = source.Datasets.Take(100).Select(d => new PlaygroundDatasetChoice(d.Id, d.Name)).ToArray()
         } } : result;
     }
 

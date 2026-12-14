@@ -1045,7 +1045,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }
     playback=nextPlayback;
     if(playground)publishPlayground(playground,{journal:result.playgroundEvents??[],inspecting:result.playgroundInspecting===true,
-      forcedStates:result.playgroundInspecting?result.partStates:[]});
+      forcedStates:result.playgroundInspecting?result.partStates:[],
+      controlContext:result.preview.playgroundContext as Schema['PlaygroundControlContext']|undefined,
+      datasets:Array.isArray(result.preview.playgroundDatasets)?result.preview.playgroundDatasets as Schema['PlaygroundDatasetChoice'][]:[]});
     reconcileVisualStates(result);
     const sessionState=requiredRecord(result.preview.session);
     const values=requiredRecord(sessionState.variableValues??{});
@@ -1210,7 +1212,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
 
   function structuralSettings(value:ComponentSettings){
-    return JSON.stringify([value.definitionId,value.variantId,value.templateRole??null,value.datasetId??null,value.sourceInstanceId??null,value.sourceControlId??null,value.sourceTabId??null,value.ignoreSourceOverrides??false,value.useSourceVariant??false,value.overrides??{},value.slots??null]);
+    return JSON.stringify([value.definitionId,value.variantId,value.templateRole??null,value.datasetId??null,value.sourceInstanceId??null,value.sourceControlId??null,value.sourceTabId??null,value.ignoreSourceOverrides??false,value.useSourceVariant??false,value.overrides??{},value.slots??null,value.controlContext??null,value.tabs??null]);
   }
 
   async function refreshPlaygroundParameters(p:Experiment,settings:ComponentSettings,serial:number) {

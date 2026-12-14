@@ -26,7 +26,8 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         string? templateRole = null, CancellationToken ct = default, Guid? sourceInstanceId = null,
         bool ignoreSourceOverrides = false, bool? useSourceVariant = null,
         IReadOnlyDictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>>? slots = null,
-        Guid? sourceControlId = null, Guid? sourceTabId = null)
+        Guid? sourceControlId = null, Guid? sourceTabId = null,
+        IReadOnlyDictionary<string, NodePropertyValue>? controlContext = null, PlaygroundTabSettings? tabs = null)
     {
         if (theme is not ("Light" or "Dark")) return McpReadTools.Result("INVALID_THEME", null);
         var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
@@ -36,7 +37,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             return McpReadTools.Result("ACCESS_DENIED", null);
         var opened = await sessions.StartComponentAsync(grant.DocumentId, revision,
             new(componentId, variantId, Enum.Parse<TokenTheme>(theme), new(width, height), parameterOverrides, datasetId, templateRole,
-                sourceInstanceId, ignoreSourceOverrides, useSourceVariant, slots, sourceControlId, sourceTabId),
+                sourceInstanceId, ignoreSourceOverrides, useSourceVariant, slots, sourceControlId, sourceTabId, controlContext, tabs),
             owner, linked.Token);
         if (opened.State is not { } snapshot) return McpReadTools.Result(opened.Code, null);
         if (grant.CaptureRevoked.IsCancellationRequested ||
@@ -49,7 +50,8 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         {
             componentId, revision = snapshot.Preview.Revision, sessionId = snapshot.SessionId,
             sessionVersion = snapshot.Version, screenId = snapshot.Preview.Session.Selection.ScreenId,
-            anchorId = snapshot.Preview.PlaygroundAnchorId, theme, width, height
+            anchorId = snapshot.Preview.PlaygroundAnchorId, theme, width, height,
+            controlContext = snapshot.Preview.PlaygroundContext, datasets = snapshot.Preview.PlaygroundDatasets
         });
     }
 
@@ -542,6 +544,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             theme = session.Selection.Theme, historyDepth = session.HistoryDepth(), canGoBack = session.CanGoBack,
             overlayCount = session.OverlayInstances.Count,
             inspecting = snapshot.PlaygroundInspecting,
+            controlContext = snapshot.Preview.PlaygroundContext,
             availableOperations = snapshot.Preview.PlaygroundAnchorId is not null
                 ? new[] { "Inspect", "Back", "Restart", "SetTheme", "SetPresentation", "ConfigureComponent", "RestoreComponent", "InspectJournal", "ClearJournal", "InspectState", "Close" }
                 : new[] { "Inspect", "Back", "Restart", "SetTheme", "SetPresentation", "Close" }

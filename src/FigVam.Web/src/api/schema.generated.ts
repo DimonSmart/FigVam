@@ -15437,6 +15437,9 @@ export interface components {
             width?: null | number | string;
         };
         ComponentPlaygroundStart: {
+            controlContext?: null | {
+                [key: string]: components["schemas"]["NodePropertyValue"];
+            };
             /** Format: uuid */
             datasetId?: null | string;
             /** Format: uuid */
@@ -15455,6 +15458,7 @@ export interface components {
             sourceInstanceId?: null | string;
             /** Format: uuid */
             sourceTabId?: null | string;
+            tabs?: null | components["schemas"]["PlaygroundTabSettings"];
             templateRole?: null | string;
             theme: components["schemas"]["TokenTheme"];
             useSourceVariant?: null | boolean;
@@ -16494,6 +16498,8 @@ export interface components {
             overlaySurfaces?: null | components["schemas"]["OverlaySurfaceLayout"][];
             /** Format: uuid */
             playgroundAnchorId?: null | string;
+            playgroundContext?: null | components["schemas"]["PlaygroundControlContext"];
+            playgroundDatasets?: null | components["schemas"]["PlaygroundDatasetChoice"][];
             /** Format: int64 */
             revision: number | string;
             session: components["schemas"]["PreviewSession"];
@@ -17164,6 +17170,22 @@ export interface components {
             name?: string;
             screenIds: string[];
         };
+        PlaygroundContextField: {
+            definition: components["schemas"]["NodePropertyDefinition"];
+            name: string;
+            readOnly: boolean;
+            value: null | components["schemas"]["NodePropertyValue"];
+        };
+        PlaygroundControlContext: {
+            fields: components["schemas"]["PlaygroundContextField"][];
+            kind: string;
+            tabs: null | components["schemas"]["PlaygroundTabSettings"];
+        };
+        PlaygroundDatasetChoice: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
         PlaygroundEventEntry: {
             event: string;
             /** Format: uuid */
@@ -17172,6 +17194,16 @@ export interface components {
             role: null | string;
             /** Format: int64 */
             version: number | string;
+        };
+        PlaygroundTabItem: {
+            enabled: boolean;
+            title: string;
+        };
+        PlaygroundTabSettings: {
+            items: components["schemas"]["PlaygroundTabItem"][];
+            placement: components["schemas"]["TabHeaderPlacement"];
+            /** Format: int32 */
+            selectedIndex: null | number | string;
         };
         PortableResourceSnapshot: {
             diagnostics: string[];
