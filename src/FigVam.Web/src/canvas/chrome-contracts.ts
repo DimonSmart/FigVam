@@ -25,6 +25,8 @@ export interface PlaygroundChromeState {
   sourceTemplate?:PlaygroundTemplateSource;
   slotComponents?:components['schemas']['ComponentDefinition'][];
   slotComponentsTotal?:number;
+  slotHighlight?:string;
+  slotVisualNodes?:Readonly<Record<string,readonly string[]>>;
   journal?:readonly components['schemas']['PlaygroundEventEntry'][];
   comparison?:{active:'A'|'B';other:'A'|'B';busy:boolean;error?:string};
   side?:'A'|'B';

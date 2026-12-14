@@ -121,9 +121,31 @@ public sealed class DocumentPreviewData
             if (popup is null) return new("PREVIEW_SURFACE_NOT_FOUND");
             return new("OK", DocumentStructureQueries.CalculatePopupRows(popup).Page(document.Id, revision, query));
         }
-        var calculated = DocumentStructureQueries.CalculateScreenLayout(document,
-            document.Screens.FirstOrDefault(s => s.Id == screenId), query, profile);
-        return new(calculated.Code, calculated.Layout?.Page(document.Id, revision, query), calculated.StateDiagnostic);
+        var screen = document.Screens.FirstOrDefault(s => s.Id == screenId);
+        // Only the isolated component anchor owns the public slots shown by the
+        // Playground. Collect actual projected occurrences from the common layout.
+        var anchor = screen?.ChildIds.Count == 1 ? screen.ChildIds[0] : Guid.Empty;
+        var instance = document.ComponentInstances.FirstOrDefault(i => i.NodeId == anchor);
+        var definition = instance is null ? null : document.ComponentDefinitions.FirstOrDefault(d => d.Id == instance.DefinitionId);
+        var slots = definition?.Slots.ToDictionary(s => s.Id, s => s.ContainerNodeId);
+        var sources = slots?.Values.ToHashSet() ?? [];
+        var occurrences = new Dictionary<Guid, HashSet<Guid>>();
+        var calculated = DocumentStructureQueries.CalculateScreenLayout(document, screen, query, profile,
+            (source, visual) =>
+            {
+                if (!sources.Contains(source)) return;
+                if (!occurrences.TryGetValue(source, out var ids)) occurrences[source] = ids = [];
+                ids.Add(visual);
+            });
+        var response = calculated.Layout?.Page(document.Id, revision, query);
+        if (response is not null && slots is { Count: > 0 })
+        {
+            var rendered = response.RenderNodes?.Select(n => n.Id).ToHashSet() ?? [];
+            response = response with { SlotVisualNodes = slots.ToDictionary(s => s.Key, s =>
+                (IReadOnlyList<Guid>)(occurrences.TryGetValue(s.Value, out var ids)
+                    ? ids.Where(rendered.Contains).Order().ToArray() : [])) };
+        }
+        return new(calculated.Code, response, calculated.StateDiagnostic);
     }
 
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<FigVam.Domain.Preview.PreviewSession, OverlayLayoutProjection> surfaceLayouts = new();

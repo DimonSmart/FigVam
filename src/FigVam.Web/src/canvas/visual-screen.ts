@@ -31,7 +31,7 @@ interface Asset {id:string;width:number;height:number;contentType?:string}
 interface Style {id:string;name:string;type:number|string}
 interface Resources {fontFamilies?: ReadonlyMap<string,string>;kinds:Map<string,CanvasKind & {kind:string}>;assets:Map<string,Asset>;tokens:Map<string,DesignToken>;styles:Map<string,Style>}
 interface DrawingModel extends Omit<RenderModel,'theme'|'assets'|'kinds'|'tokens'>, Resources {
-  screen:string;revision:number;theme:Theme;scenarios:Scenario[];diagnostics:LayoutDiagnostic[];orderedNodes:CanvasNode[];sourceNodes:ScreenSourceNode[];
+  screen:string;revision:number;theme:Theme;scenarios:Scenario[];diagnostics:LayoutDiagnostic[];orderedNodes:CanvasNode[];sourceNodes:ScreenSourceNode[];slotVisualNodes?:Readonly<Record<string,readonly string[]>>;
 }
 interface DesignDrawing {
   instantiate: NonNullable<ReturnType<typeof createDesignScreenTemplate>>;
@@ -608,7 +608,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           ...overrides.get(node.id) }
       }])),
       boxes: new Map(layout.items.map(box => [box.objectId, box])),
-      overrides
+      overrides,slotVisualNodes:layout.slotVisualNodes
     };
     if (cacheKey !== undefined && model.boxes.has(screen)) {
       if (!screenModels.getNodes(screen)) screenModels.setNodes(screen, structure);
@@ -882,7 +882,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         view.host.toggleAttribute('data-playground-inspect',!!playground?.view.inspecting);
         view.host.dataset.previewSessionVersion=String(drawingSessionVersion??0);
         if(playground){
-          publishPlayground(playground,{inspectTargets:discoverStateTargets(models,presentations),runtimeTargets:discoverRuntimeTargets(models,presentations)});
+          publishPlayground(playground,{inspectTargets:discoverStateTargets(models,presentations),runtimeTargets:discoverRuntimeTargets(models,presentations),slotVisualNodes:models[0]?.slotVisualNodes});
+          paintPlaygroundSlot();
           if(playground.view.runtimeSelected)selectPlaygroundRuntimeTarget(playground.view.runtimeSelected);
         }
       } else view.host.replaceChildren(content);
@@ -1431,6 +1432,21 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     return targets;
   }
 
+  function paintPlaygroundSlot(){
+    const p=playground;
+    const ids=new Set(p?.view.slotHighlight?p.view.slotVisualNodes?.[p.view.slotHighlight]??[]:[]);
+    for(const element of preview.host.querySelectorAll<HTMLElement>('[data-visual-node]')){
+      const surface=element.closest<HTMLElement>('.preview-screen')?.dataset.previewInstance||baseSurface;
+      element.classList.toggle('playground-slot-highlight',surface===baseSurface&&ids.has(element.dataset.visualNode??''));
+    }
+  }
+
+  function selectPlaygroundSlot(id:string){
+    const p=playground;if(!p)return;
+    publishPlayground(p,{slotHighlight:p.view.slotHighlight===id?undefined:id});
+    paintPlaygroundSlot();
+  }
+
   function selectPlaygroundRuntimeTarget(id:string){
     runtimeInspectionAbort?.abort();runtimeInspectionAbort=null;
     const p=playground;
@@ -1699,5 +1715,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     clearResourceReads();
     screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();localPasswordValues.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
-  return { decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, refreshPlaygroundSource, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, setPlaygroundInspectState, selectPlaygroundRuntimeTarget, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, refreshPlaygroundSource, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, setPlaygroundInspectState, selectPlaygroundRuntimeTarget, selectPlaygroundSlot, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

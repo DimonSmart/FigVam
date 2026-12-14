@@ -59,12 +59,13 @@ export async function readScreenLayout(request: ApiClient, documentId: string, s
       diagnostics: offset === 0 ? array(page.diagnostics, diagnostic) : [],
       overrides: array(page.overrides ?? [], layoutOverride),
       renderNodes: renderNodes == null ? undefined : array(renderNodes, node),
+      slotVisualNodes: Object.fromEntries(Object.entries(requiredRecord(page.slotVisualNodes??{})).map(([id,ids])=>[id,array(ids,text)])),
     };
   }
 
   try {
     const first = await readPage(0);
-    const { total, boxes, diagnostics, overrides } = first;
+    const { total, boxes, diagnostics, overrides, slotVisualNodes } = first;
     const renderNodes: CanvasNode[] | undefined = first.renderNodes;
     // The first page fixes the total for this revision and set of layout parameters.
     for (let offset = pageSize; offset < total; offset += pageSize * parallelPages) {
@@ -75,10 +76,11 @@ export async function readScreenLayout(request: ApiClient, documentId: string, s
         boxes.push(...page.boxes);
         overrides.push(...page.overrides);
         if (page.renderNodes) renderNodes?.push(...page.renderNodes);
+        for(const [id,ids] of Object.entries(page.slotVisualNodes)) (slotVisualNodes[id]??=[]).push(...ids);
       }
     }
     signal.throwIfAborted();
-    return { items: boxes, diagnostics, overrides, renderNodes };
+    return { items: boxes, diagnostics, overrides, renderNodes, ...(Object.keys(slotVisualNodes).length?{slotVisualNodes}:{}) };
   } catch (error) {
     controller.abort();
     throw error;

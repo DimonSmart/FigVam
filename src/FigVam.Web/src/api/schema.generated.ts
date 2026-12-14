@@ -17992,6 +17992,9 @@ export interface components {
             revision: number | string;
             /** Format: uuid */
             screenId: string;
+            slotVisualNodes?: null | {
+                [key: string]: string[];
+            };
             /** Format: int32 */
             total: number | string;
         };

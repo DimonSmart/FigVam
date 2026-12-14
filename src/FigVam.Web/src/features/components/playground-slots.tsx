@@ -6,7 +6,7 @@ type S=components['schemas'];
 type Item=S['ComponentPlaygroundSlotItem'];
 type Settings=S['ComponentPlaygroundStart'];
 
-export function PlaygroundSlotsPanel({state,configure}:{state:PlaygroundChromeState;configure(patch:Partial<Settings>):void}){
+export function PlaygroundSlotsPanel({state,configure,highlightSlot}:{state:PlaygroundChromeState;configure(patch:Partial<Settings>):void;highlightSlot(id:string):void}){
   const [kinds,setKinds]=useState<Record<string,string>>({});
   const definition=state.definition,c=state.configuration;
   const initial=(id:string):Item[]=>(state.sourceInstance?.slotContent[id]??[]).map(itemId=>({itemId,kind:'Source'}));
@@ -28,6 +28,8 @@ export function PlaygroundSlotsPanel({state,configure}:{state:PlaygroundChromeSt
     {definition.slots.map(slot=>{
       const items=slots[slot.id]??[],kind=kinds[slot.id]??'Text';
       return <fieldset key={slot.id}><legend>{slot.name}</legend>
+        <Button type="button" aria-pressed={state.slotHighlight===slot.id} onClick={()=>highlightSlot(slot.id)}>Показать область {slot.name}</Button>
+        {state.slotHighlight===slot.id&&!state.slotVisualNodes?.[slot.id]?.length&&<small role="status">Область слота не видна в текущей конфигурации.</small>}
         {!items.length&&<small>Пустой слот</small>}
         {items.map((item,index)=>{
           const nested=available.find(d=>d.id===item.definitionId);

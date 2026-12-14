@@ -1285,3 +1285,6 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .playground-inspection-highlight { outline:2px solid #ff9f1c !important; outline-offset:-2px; }
 .playground-configuration dl { overflow-wrap:anywhere; margin:4px 0; }
 .playground-configuration dd { margin:0 0 4px; }
+
+/* Highlight the projected slot container, including an empty slot. */
+.playground-mode .playground-slot-highlight { outline: 2px dashed #0d9488; outline-offset: -2px; }

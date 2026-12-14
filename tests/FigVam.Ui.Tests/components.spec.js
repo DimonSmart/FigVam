@@ -200,10 +200,13 @@ test('Playground slot content is temporary and can be cleared', async ({page,req
   await page.locator('#component-detail').getByRole('button',{name:'Открыть Playground',exact:true}).click();
   const panel=page.getByRole('complementary',{name:'Конфигурация Playground'}),viewport=page.locator('#preview-viewport');
   await expect(panel.getByText('Пустой слот',{exact:true})).toBeVisible();await expect(viewport.locator('.preview-screen')).toBeVisible();
+  await panel.getByRole('button',{name:'Показать область Content',exact:true}).click();
+  await expect(viewport.locator('.playground-slot-highlight')).toHaveCount(1);
   await panel.getByRole('button',{name:'Добавить в Content',exact:true}).click();await expect(viewport).toContainText('Sample text');
   await panel.getByLabel('Текст',{exact:true}).fill('Transient slot text');await expect(viewport).toContainText('Transient slot text');
   await panel.getByRole('button',{name:'Очистить слот',exact:true}).click();await expect(viewport).not.toContainText('Transient slot text');
   await expect(panel.getByText('Пустой слот',{exact:true})).toBeVisible();
+  await expect(viewport.locator('.playground-slot-highlight')).toHaveCount(1);
   await page.locator('#editor-preview').screenshot({path:testInfo.outputPath('playground-empty-slot.png'),animations:'disabled'});
   await page.locator('#close-preview').click();
   expect(await (await request.get(base+'/components/'+definitionId,{headers})).json()).toEqual(before);
