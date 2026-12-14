@@ -19,7 +19,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
     PreviewSessionStore sessions, IDocumentStateReader reader, INodeProfile profile, HeadlessPreviewCapture capture)
 {
     [McpServerTool(Name = "start_component_playground", ReadOnly = true),
-     Description("Start a revision-pinned ephemeral Playground for a component definition or saved instance. Pass sourceInstanceId for the saved instance, whose slots, local properties and overrides are copied into an isolated context. Without variantId the source variant is used unless useSourceVariant=false; ignoreSourceOverrides excludes saved overrides while retaining the source content. Supply slots keyed by declared slot ID, containing ordered items of kind Source (itemId is an originally assigned child), Text, Frame, Image or Component (itemId is a unique client key). Omit a slot to inherit its source content, send [] to empty it. Image uses an existing assetId; Component uses definitionId and optional variantId. Discover component parameters and variants with the existing component tools. Pass typed parameterOverrides keyed by parameter ID, optional variantId and datasetId, theme, and logical container dimensions. Returns a compact session summary with temporary screenId and anchorId. Continue with simulate_preview using screenId, sessionId and sessionVersion; use manage_preview_session to inspect, restart, change theme or close. To use an authored control, supply sourceControlId and its exact templateRole (and sourceTabId for IndividualHeader). The actual control properties, assigned templates and tab content are copied. For specialized templates specify templateRole Full, a functional/visual part name, Header or IndividualHeader if the assignment is ambiguous. Incomplete full templates return a visual-only session with role diagnostics when their authored design can be projected; incompatible assignments return an explicit error. Component-local scenarios use the shared runtime; external actions are rejected. Optional datasetFixtureJson replaces the selected dataset only in this experiment without a remote connector; initialVariables maps declared variable IDs to typed values. No document changes.")]
+     Description("Start a revision-pinned ephemeral Playground for a component definition or saved instance. Pass sourceInstanceId for the saved instance, whose slots, local properties and overrides are copied into an isolated context. Without variantId the source variant is used unless useSourceVariant=false; ignoreSourceOverrides excludes saved overrides while retaining the source content. Supply slots keyed by declared slot ID, containing ordered items of kind Source (itemId is an originally assigned child), Text, Frame, Image or Component (itemId is a unique client key). Omit a slot to inherit its source content, send [] to empty it. Image uses an existing assetId; Component uses definitionId and optional variantId. Discover component parameters and variants with the existing component tools. Pass typed parameterOverrides keyed by parameter ID, optional variantId and datasetId, theme, and logical container dimensions. Returns a compact session summary with temporary screenId and anchorId. Continue with simulate_preview using screenId, sessionId and sessionVersion; use manage_preview_session to inspect, restart, change theme or close. To use an authored control, supply sourceControlId and its exact templateRole (and sourceTabId for IndividualHeader). The actual control properties, assigned templates and tab content are copied. For specialized templates specify templateRole Full, a functional/visual part name, Header or IndividualHeader if the assignment is ambiguous. Incomplete full templates return a visual-only session with role diagnostics when their authored design can be projected; incompatible assignments return an explicit error. Component-local scenarios use the shared runtime; external actions are rejected. Optional datasetFixtureJson replaces the selected dataset only in this experiment without a remote connector; initialVariables maps declared variable IDs to typed values. Optional rootSize sets unbound instance layout properties (width, height, widthMode, heightMode and min/max dimensions); viewport remains the available container. No document changes.")]
     public async Task<CallToolResult> StartComponentPlayground(Guid componentId, long? revision = null,
         Guid? variantId = null, string theme = "Light", double width = 640, double height = 480,
         IReadOnlyDictionary<Guid, ComponentValue>? parameterOverrides = null, Guid? datasetId = null,
@@ -28,7 +28,8 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         IReadOnlyDictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>>? slots = null,
         Guid? sourceControlId = null, Guid? sourceTabId = null,
         IReadOnlyDictionary<string, NodePropertyValue>? controlContext = null, PlaygroundTabSettings? tabs = null,
-        string? datasetFixtureJson = null, IReadOnlyDictionary<Guid, PrototypeValue>? initialVariables = null)
+        string? datasetFixtureJson = null, IReadOnlyDictionary<Guid, PrototypeValue>? initialVariables = null,
+        IReadOnlyDictionary<string, NodePropertyValue>? rootSize = null)
     {
         if (theme is not ("Light" or "Dark")) return McpReadTools.Result("INVALID_THEME", null);
         var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
@@ -38,7 +39,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             return McpReadTools.Result("ACCESS_DENIED", null);
         var opened = await sessions.StartComponentAsync(grant.DocumentId, revision,
             new(componentId, variantId, Enum.Parse<TokenTheme>(theme), new(width, height), parameterOverrides, datasetId, templateRole,
-                sourceInstanceId, ignoreSourceOverrides, useSourceVariant, slots, sourceControlId, sourceTabId, controlContext, tabs, datasetFixtureJson, initialVariables),
+                sourceInstanceId, ignoreSourceOverrides, useSourceVariant, slots, sourceControlId, sourceTabId, controlContext, tabs, datasetFixtureJson, initialVariables, rootSize),
             owner, linked.Token);
         if (opened.State is not { } snapshot) return McpReadTools.Result(opened.Code, null);
         if (grant.CaptureRevoked.IsCancellationRequested ||
@@ -52,7 +53,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             componentId, revision = snapshot.Preview.Revision, sessionId = snapshot.SessionId,
             sessionVersion = snapshot.Version, screenId = snapshot.Preview.Session.Selection.ScreenId,
             anchorId = snapshot.Preview.PlaygroundAnchorId, theme, width, height,
-            controlContext = snapshot.Preview.PlaygroundContext, datasets = snapshot.Preview.PlaygroundDatasets,
+            controlContext = snapshot.Preview.PlaygroundContext, sizeFields = snapshot.Preview.PlaygroundSizeFields, datasets = snapshot.Preview.PlaygroundDatasets,
             diagnostics = snapshot.Preview.PlaygroundDiagnostics, visualOnly = snapshot.Preview.PlaygroundDiagnostics is { Count: > 0 }
         });
     }
@@ -550,7 +551,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             overlayCount = session.OverlayInstances.Count,
             inspecting = snapshot.PlaygroundInspecting,
             inspectControl = snapshot.PlaygroundInspectControl, inspectVariant = snapshot.PlaygroundInspectVariant,
-            controlContext = snapshot.Preview.PlaygroundContext,
+            controlContext = snapshot.Preview.PlaygroundContext, sizeFields = snapshot.Preview.PlaygroundSizeFields,
             diagnostics = snapshot.Preview.PlaygroundDiagnostics,
             availableOperations = snapshot.Preview.PlaygroundAnchorId is not null
                 ? new[] { "Inspect", "Back", "Restart", "SetTheme", "SetPresentation", "ConfigureComponent", "RestoreComponent", "InspectJournal", "ClearJournal", "InspectState", "SetPlaygroundVariable", "Close" }

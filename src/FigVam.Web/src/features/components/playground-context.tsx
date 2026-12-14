@@ -6,7 +6,7 @@ type S=components['schemas'];
 type Value=S['NodePropertyValue'];
 type Settings=S['ComponentPlaygroundStart'];
 
-function ContextField({field,value,save,clear}:{field:S['PlaygroundContextField'];value:Value|null;save(value:Value):void;clear?:()=>void}){
+export function ContextField({field,value,save,clear}:{field:S['PlaygroundContextField'];value:Value|null;save(value:Value):void;clear?:()=>void}){
   const scalar=value&&'value' in value?value.value:null;
   const [draft,setDraft]=useState(String(scalar??''));
   useEffect(()=>{setDraft(String(scalar??''));},[scalar]);

@@ -22,6 +22,8 @@ public sealed record DocumentPreview(Guid DocumentId, long Revision, PreviewSess
     internal ComponentPlaygroundStart? PlaygroundConfiguration { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<StructureError>? PlaygroundDiagnostics { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<PlaygroundContextField>? PlaygroundSizeFields { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     internal ComponentPlaygroundStart? PlaygroundInitialConfiguration { get; init; }
 }
@@ -42,7 +44,8 @@ public sealed record ComponentPlaygroundStart(Guid DefinitionId, Guid? VariantId
     IReadOnlyDictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>>? Slots = null,
     Guid? SourceControlId = null, Guid? SourceTabId = null,
     IReadOnlyDictionary<string, NodePropertyValue>? ControlContext = null, PlaygroundTabSettings? Tabs = null,
-    string? DatasetFixtureJson = null, IReadOnlyDictionary<Guid, PrototypeValue>? InitialVariables = null)
+    string? DatasetFixtureJson = null, IReadOnlyDictionary<Guid, PrototypeValue>? InitialVariables = null,
+    IReadOnlyDictionary<string, NodePropertyValue>? RootSize = null)
 {
     internal ComponentPlaygroundStart Snapshot() => this with
     {
@@ -53,6 +56,8 @@ public sealed record ComponentPlaygroundStart(Guid DefinitionId, Guid? VariantId
         ControlContext = ControlContext is null ? null : new System.Collections.ObjectModel.ReadOnlyDictionary<string, NodePropertyValue>(
             ControlContext.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal)),
         Tabs = Tabs is null ? null : Tabs with { Items = Tabs.Items is null ? null! : Array.AsReadOnly(Tabs.Items.ToArray()) },
+        RootSize = RootSize is null ? null : new System.Collections.ObjectModel.ReadOnlyDictionary<string, NodePropertyValue>(
+            RootSize.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal)),
         InitialVariables = InitialVariables is null ? null : new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PrototypeValue>(
             InitialVariables.ToDictionary(p => p.Key, p => p.Value))
     };
@@ -63,6 +68,9 @@ public sealed record ComponentPlaygroundStart(Guid DefinitionId, Guid? VariantId
         SourceInstanceId == other.SourceInstanceId && SourceControlId == other.SourceControlId &&
         SourceTabId == other.SourceTabId && IgnoreSourceOverrides == other.IgnoreSourceOverrides &&
         UseSourceVariant == other.UseSourceVariant && DatasetFixtureJson == other.DatasetFixtureJson &&
+        (RootSize?.Count ?? 0) == (other.RootSize?.Count ?? 0) &&
+        (RootSize ?? new Dictionary<string, NodePropertyValue>()).All(p => other.RootSize is not null &&
+            other.RootSize.TryGetValue(p.Key, out var size) && p.Value == size) &&
         (InitialVariables?.Count ?? 0) == (other.InitialVariables?.Count ?? 0) &&
         (InitialVariables ?? new Dictionary<Guid, PrototypeValue>()).All(p =>
             other.InitialVariables is not null && other.InitialVariables.TryGetValue(p.Key, out var initial) && p.Value == initial) &&
@@ -324,6 +332,9 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         }
         else if (configuration.ControlContext is { Count: > 0 } || configuration.Tabs is not null)
             return new("INVALID_PLAYGROUND_CONTEXT");
+        var sizing = ComponentPlaygroundSizing.Apply(validationDocument, definition, root, anchorId, configuration.RootSize, specialized, effectiveProfile);
+        if (sizing.Document is null) return new("INVALID_PLAYGROUND_SIZE");
+        validationDocument = sizing.Document;
         // Apply only to the temporary projection. A custom fixture must not
         // access a remote connector or mutate the saved dataset.
         if (configuration.DatasetFixtureJson is { } fixture)
@@ -359,6 +370,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             PlaygroundInitialConfiguration = previous?.PlaygroundInitialConfiguration ?? configuration,
             PlaygroundContext = contextInfo,
             PlaygroundDiagnostics = visualOnlyDiagnostics,
+            PlaygroundSizeFields = sizing.Fields,
             PlaygroundDatasets = source.Datasets.Take(100).Select(d => new PlaygroundDatasetChoice(d.Id, d.Name)).ToArray()
         } } : result;
     }

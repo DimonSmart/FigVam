@@ -1052,6 +1052,34 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ComponentPlaygroundRootSizeIsIndependentOfViewportAndProtectsPublicBindings()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid(); var parameter = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = source with { ComponentDefinitions = [new(component, "Sized frame", "", root,
+            [new(parameter, "Width", ComponentParameterType.Number, new ComponentNumber(200))], [], [])
+            { Bindings = [new(parameter, root, "width")] }] };
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var settings = new ComponentPlaygroundStart(component, null, TokenTheme.Light, new(640, 480), RootSize:
+            new Dictionary<string, NodePropertyValue> { ["heightMode"] = new NodeEnumValue("Fixed"), ["height"] = new NodeNumberValue(123) });
+        var result = await factory.CreateComponentAsync(source.Id, 7, settings, new("viewer"));
+        Assert.Equal("OK", result.Code);
+        var preview = result.Preview!;
+        Assert.True(preview.PlaygroundSizeFields!.Single(f => f.Name == "width").ReadOnly);
+        var anchor = preview.PlaygroundAnchorId!.Value;
+        var layout = preview.Data.ReadSessionLayout(preview.Session, 7, preview.Session.Selection.ScreenId, null, 0, 100);
+        Assert.Equal("OK", layout.Code);
+        Assert.Equal(new NodeNumberValue(123), layout.Response!.RenderNodes!.Single(n => n.Id == anchor).Properties!["height"]);
+        Assert.Equal(640, preview.Session.Selection.Viewport.Width);
+        var invalid = await factory.CreateComponentAsync(source.Id, 7, settings with
+        { RootSize = new Dictionary<string, NodePropertyValue> { ["width"] = new NodeNumberValue(300) } }, new("viewer"));
+        Assert.Equal("INVALID_PLAYGROUND_SIZE", invalid.Code);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
     public async Task ComponentPlaygroundDerivedInspectionDoesNotDispatchEventsAndRestoresInteractiveValues()
     {
         var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();

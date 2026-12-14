@@ -15454,6 +15454,9 @@ export interface components {
             overrides?: null | {
                 [key: string]: components["schemas"]["ComponentValue"];
             };
+            rootSize?: null | {
+                [key: string]: components["schemas"]["NodePropertyValue"];
+            };
             slots?: null | {
                 [key: string]: components["schemas"]["ComponentPlaygroundSlotItem"][];
             };
@@ -16507,6 +16510,7 @@ export interface components {
             playgroundDatasets?: null | components["schemas"]["PlaygroundDatasetChoice"][];
             playgroundDiagnostics?: null | components["schemas"]["StructureError"][];
             playgroundScenarioEvents?: null | components["schemas"]["PreviewScenarioEvent"][];
+            playgroundSizeFields?: null | components["schemas"]["PlaygroundContextField"][];
             /** Format: int64 */
             revision: number | string;
             session: components["schemas"]["PreviewSession"];

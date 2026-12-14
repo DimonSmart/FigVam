@@ -2,7 +2,7 @@ import { useState,useEffect } from 'react';
 import { Button } from '../../ui/Button';
 import { ValueEditor } from '../editor/component-source-editor';
 import { PlaygroundSlotsPanel } from './playground-slots';
-import { PlaygroundContextPanel } from './playground-context';
+import { ContextField, PlaygroundContextPanel } from './playground-context';
 import { PlaygroundFixtureEditor, PlaygroundVariablesPanel } from './playground-data';
 import type { PlaygroundChromeState } from '../../canvas/chrome-contracts';
 import type { components } from '../../api/schema.generated';
@@ -59,6 +59,13 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
       <label>Ширина<input aria-label="Ширина Playground" type="number" min={1} max={10000} value={width} onChange={e=>{setWidth(e.target.value);dimensions(e.target.value,height);}}/></label>
       <label>Высота<input aria-label="Высота Playground" type="number" min={1} max={10000} value={height} onChange={e=>{setHeight(e.target.value);dimensions(width,e.target.value);}}/></label>
     </fieldset>
+    {!!state.sizeFields?.length&&<fieldset><legend>Размер экземпляра</legend>
+      <small>Независимо от размера контейнера. Связанные параметры изменяйте через их публичный контракт.</small>
+      {state.sizeFields.map(field=><ContextField key={field.name} field={field} value={c.rootSize?.[field.name]??field.value}
+        save={value=>configure({rootSize:{...c.rootSize,[field.name]:value}})}
+        clear={Object.hasOwn(c.rootSize??{},field.name)?()=>{const fields={...c.rootSize};delete fields[field.name];configure({rootSize:fields});}:undefined}/>)}
+      <Button disabled={!Object.keys(c.rootSize??{}).length} onClick={()=>configure({rootSize:null})}>Восстановить размер экземпляра</Button>
+    </fieldset>}
     {!!state.diagnostics?.length&&<section aria-label="Диагностика шаблона" role="status">
       <strong>Незавершённый шаблон · только визуализация</strong>
       <p>Показано авторское определение, а не стандартный контрол. Для исправления ролей вернитесь к исходному компоненту.</p>
