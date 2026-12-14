@@ -844,6 +844,50 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ComponentPlaygroundRuntimeVariableIsVersionedAndResetIndependently()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid();
+        var component = Guid.NewGuid(); var variable = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = source with
+        {
+            ComponentDefinitions = [new(component, "Experiment", "", root, [], [], [])],
+            PrototypeVariables = [new(variable, "Count", PrototypeValueType.Number, PrototypeValue.From(1.0))]
+        };
+        var before = JsonSerializer.Serialize(source);
+        var authorization = new Authorization(); var reader = new Reader(source);
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new VisualNodeProfile(), new NoRemoteReader()), authorization, reader);
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var settings = new ComponentPlaygroundStart(component, null, TokenTheme.Light, new(400, 200),
+            InitialVariables: new Dictionary<Guid, PrototypeValue> { [variable] = PrototypeValue.From(12.0) });
+        var opened = await store.StartComponentAsync(source.Id, 7, settings, owner);
+        var independent = await store.StartComponentAsync(source.Id, 7, settings, owner);
+        Assert.Equal("OK", opened.Code);
+        Assert.Equal("OK", independent.Code);
+        var id = opened.State!.SessionId;
+        var command = new PreviewSessionCommand(Guid.NewGuid(), 0, PreviewSessionOperation.SetPlaygroundVariable,
+            VariableId: variable, VariableValue: PrototypeValue.From(42.0));
+        var changed = await store.ExecuteAsync(source.Id, id, owner, command);
+        Assert.Equal("OK", changed.Code);
+        Assert.Equal(1, changed.State!.Version);
+        Assert.Equal(PrototypeValue.From(42.0), changed.State.Preview.Session.VariableValues[variable]);
+        Assert.Equal(PrototypeValue.From(12.0), changed.State.Preview.Session.InitialVariables[variable]);
+        Assert.Same(changed, await store.ExecuteAsync(source.Id, id, owner, command));
+        Assert.Equal("PREVIEW_OPERATION_CONFLICT", (await store.ExecuteAsync(source.Id, id, owner,
+            command with { VariableValue = PrototypeValue.From(43.0) })).Code);
+        var invalid = await store.ExecuteAsync(source.Id, id, owner, command with
+            { OperationId = Guid.NewGuid(), ExpectedVersion = 1, VariableValue = PrototypeValue.From("invalid") });
+        Assert.NotEqual("OK", invalid.Code);
+        Assert.Same(changed.State, invalid.State);
+        var reset = await store.ExecuteAsync(source.Id, id, owner, new(Guid.NewGuid(), 1, PreviewSessionOperation.Restart));
+        Assert.Equal("OK", reset.Code);
+        Assert.Equal(PrototypeValue.From(12.0), reset.State!.Preview.Session.VariableValues[variable]);
+        Assert.Equal(PrototypeValue.From(12.0), independent.State!.Preview.Session.VariableValues[variable]);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
     public async Task ComponentPlaygroundFixtureAndInitialVariablesAreTemporaryAndTyped()
     {
         var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();
