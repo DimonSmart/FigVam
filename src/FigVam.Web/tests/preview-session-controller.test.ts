@@ -85,18 +85,20 @@ describe('Preview session recovery and ordering (FV-713)', () => {
 
   it('preserves the original start failure for queued actions', async () => {
     const { request, controller } = setup();
-    request.mockRejectedValueOnce(unavailable());
+    request.mockRejectedValueOnce(unavailable()).mockResolvedValueOnce(undefined);
     const opened=controller.open('document',1,selection);
     const queued=controller.execute(0,[visual('Hover')]);
     await Promise.all([expect(opened).rejects.toMatchObject({status:503}),expect(queued).rejects.toMatchObject({status:503})]);
-    expect(request).toHaveBeenCalledOnce();
+    const startId = JSON.parse(String(request.mock.calls[0]?.[1]?.body)).startId;
+    expect(request.mock.calls[1]).toEqual([`/api/v1/documents/document/preview/sessions/starts/${startId}`, { method: 'DELETE' }]);
+    expect(request).toHaveBeenCalledTimes(2);
   });
 
   it('cancels an old opening and queued actions when a replacement scope opens', async () => {
     const { request, controller } = setup();
     let finish!: (value: unknown) => void;
     request.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}))
-      .mockResolvedValueOnce(snapshot(0,'new')).mockResolvedValueOnce(snapshot(1,'new'));
+      .mockResolvedValueOnce(undefined).mockResolvedValueOnce(snapshot(0,'new')).mockResolvedValueOnce(snapshot(1,'new'));
     const opening=controller.open('document',1,selection);
     const queued=controller.execute(0,[visual('Hover')]);
     const oldChecks=Promise.all([expect(opening).rejects.toMatchObject({name:'AbortError'}),expect(queued).rejects.toMatchObject({name:'AbortError'})]);
@@ -105,7 +107,9 @@ describe('Preview session recovery and ordering (FV-713)', () => {
     finish(snapshot(0,'old'));
     await oldChecks;
     await expect(controller.execute(0,[click])).resolves.toMatchObject({sessionId:'new',version:1});
-    expect(request.mock.calls.map(([path])=>path.split('/').at(-1))).toEqual(['sessions','sessions','interact']);
+    const startId=JSON.parse(String(request.mock.calls[0]?.[1]?.body)).startId;
+    expect(request.mock.calls.map(([path])=>path.split('/').at(-1))).toEqual(['sessions',startId,'sessions','interact']);
+    expect(request.mock.calls[1]?.[1]?.method).toBe('DELETE');
   });
 
   it('cancels reconciliation and queued commands on close', async () => {

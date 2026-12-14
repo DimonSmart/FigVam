@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace FigVam.Server.Documents;
 
-public sealed record PreviewSessionStartRequest(long Revision, PreviewSelection? Selection, ComponentPlaygroundStart? Component = null);
+public sealed record PreviewSessionStartRequest(long Revision, PreviewSelection? Selection, ComponentPlaygroundStart? Component = null, Guid? StartId = null);
 
 [ApiController, Authorize, Route("api/v1/documents/{documentId}/preview/sessions")]
 [Produces("application/json")]
@@ -25,8 +25,8 @@ public sealed class PreviewSessionsController(PreviewSessionStore sessions) : Co
         if ((request.Selection is null) == (request.Component is null))
             return BadRequest(ApiErrors.Create(400, "INVALID_PREVIEW_REQUEST"));
         return Respond(request.Component is { } component
-            ? await sessions.StartComponentAsync(documentId, request.Revision, component, Owner, ct)
-            : await sessions.StartAsync(documentId, request.Revision, request.Selection!, Owner, ct));
+            ? await sessions.StartComponentAsync(documentId, request.Revision, component, Owner, ct, request.StartId)
+            : await sessions.StartAsync(documentId, request.Revision, request.Selection!, Owner, ct, request.StartId));
     }
 
     [HttpGet("{sessionId}"), ProducesResponseType<PreviewSessionSnapshot>(200)]
@@ -103,6 +103,14 @@ public sealed class PreviewSessionsController(PreviewSessionStore sessions) : Co
         var result = await sessions.CloseAsync(documentId, sessionId, Owner, ct);
         // A missing session and a foreign session are deliberately indistinguishable.
         // Repeated close requests from an authorized caller are harmless.
+        return result.Code is "OK" or "PREVIEW_SESSION_NOT_FOUND" ? NoContent() : Respond(result);
+    }
+
+    [HttpDelete("starts/{startId}"), ProducesResponseType(204)]
+    [EndpointSummary("Cancel a preview start by its client correlation ID")]
+    public async Task<IActionResult> CancelStart(Guid documentId, Guid startId, CancellationToken ct)
+    {
+        var result = await sessions.CancelStartAsync(documentId, startId, Owner, ct);
         return result.Code is "OK" or "PREVIEW_SESSION_NOT_FOUND" ? NoContent() : Respond(result);
     }
 
