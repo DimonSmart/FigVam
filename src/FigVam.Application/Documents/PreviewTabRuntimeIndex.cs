@@ -174,10 +174,9 @@ internal sealed class PreviewTabRuntimeIndex
             // action blocks the event atomically, even if it is in a conditional branch.
             Guid Local(Guid id) => map.TryGetValue(id, out var target) ? target
                 : throw new InvalidOperationException("Reference escapes Playground.");
-            // Collection actions use the authored repeater ID for validation.
-            // The common Preview runtime resolves it relative to the triggering
-            // occurrence (including its enclosing item/group). Verify that
-            // such an occurrence is actually inside this experiment first.
+            // Resolve an explicit runtime repeater occurrence, including an
+            // enclosing item/group. Never leave a source alias for later
+            // resolution: several occurrences can share that source ID.
             Guid Collection(Guid id)
             {
                 var mapped = map.GetValueOrDefault(id, id);
@@ -191,7 +190,7 @@ internal sealed class PreviewTabRuntimeIndex
                 if (target is null && map.ContainsKey(id)) target = mapped;
                 if (target is not Guid occurrence || !index.Collections.TryGetValue(new(Guid.Empty, occurrence), out var info) || !info.Keyed)
                     throw new InvalidOperationException("Collection reference escapes Playground.");
-                return info.SourceNodeId;
+                return occurrence;
             }
             BehaviorExpression Expression(BehaviorExpression expression) =>
                 PrototypeBehavior.RemapControlReferences(expression, Local, Collection);

@@ -311,8 +311,10 @@ public static class PreviewValidator
                 ? PrototypeBehavior.DatasetType(binding) : throw new BehaviorEvaluationException("BEHAVIOR_DATASET_NOT_FOUND", "Dataset does not exist.");
             PrototypeValueType? eventType = PrototypeBehavior.EventHasValue(scenario.Event) && !definition.SensitiveTextInputs.Contains(scenario.NodeId) &&
                 definition.ValueKinds.TryGetValue(scenario.NodeId, out var eventKind) ? PrototypeBehavior.ControlType(eventKind) : null;
+            bool KnownCollection(Guid id) => definition.AuthoredCollectionViews.ContainsKey(id) ||
+                definition.CollectionContexts.Any(p => p.Key.NodeId == id && p.Value.Keyed);
             var context = new BehaviorTypeContext(VariableType, ControlType, DatasetType, eventType,
-                hasItem, definition.AuthoredCollectionViews.ContainsKey, definition.GroupSourceNodeIds.Contains(scenario.NodeId) || definition.GroupContexts.Keys.Any(a => a.NodeId == scenario.NodeId));
+                hasItem, KnownCollection, definition.GroupSourceNodeIds.Contains(scenario.NodeId) || definition.GroupContexts.Keys.Any(a => a.NodeId == scenario.NodeId));
             void CheckExpression(BehaviorExpression expression, PrototypeValueType type)
             {
                 try { PrototypeBehavior.RequireType(BehaviorExpressions.Infer(expression, context), type); }
@@ -364,7 +366,7 @@ public static class PreviewValidator
                             catch (BehaviorEvaluationException error) { errors.Add(new(error.Code, scenario.Id, null, error.Message)); }
                         break;
                     case CollectionAction collection:
-                        if (!definition.AuthoredCollectionViews.ContainsKey(collection.RepeaterId))
+                        if (!KnownCollection(collection.RepeaterId))
                             errors.Add(new("INVALID_COLLECTION_ACTION", scenario.Id, null, "Collection target does not exist or is not keyed."));
                         try { collection.Validate(context, definition.Variables); }
                         catch (BehaviorEvaluationException error) { errors.Add(new(error.Code, scenario.Id, null, error.Message)); }
