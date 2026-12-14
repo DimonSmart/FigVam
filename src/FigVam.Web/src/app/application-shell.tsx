@@ -201,7 +201,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
           <div className="preview-layout">
           {preview.playground&&<PlaygroundConfigurationPanel key={preview.playground.definition.id+':'+preview.playground.side} state={preview.playground}
             configure={patch=>shell.configurePlayground?.(patch)} restore={()=>shell.restorePlayground?.()} retry={shell.retryRender}
-            environment={patch=>shell.changePlaygroundEnvironment?.(patch)} inspectState={states=>shell.setPlaygroundInspectState?.(states)}/>}
+            environment={patch=>shell.changePlaygroundEnvironment?.(patch)} inspectState={states=>shell.setPlaygroundInspectState?.(states)} inspectTarget={id=>shell.selectPlaygroundRuntimeTarget?.(id)}/>}
           <div className="preview-stage">
             {preview.playground&&<div className="playground-comparison-toolbar">
               {!preview.playground.comparison?<Button disabled={preview.playground.busy} onClick={()=>shell.duplicatePlayground?.()}>Дублировать конфигурацию</Button>:<>

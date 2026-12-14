@@ -182,7 +182,10 @@ internal sealed class PreviewTabRuntimeIndex
                 {
                     NodeId = Local(value.NodeId),
                     Value = value.Value is not null && index.TabAliases.TryGetValue(Local(value.NodeId), out var aliases) &&
-                        Guid.TryParse(value.Value, out var tabId) && aliases.TryGetValue(tabId, out var tab) ? tab.ToString("D") : value.Value,
+                        Guid.TryParse(value.Value, out var tabId) && aliases.TryGetValue(tabId, out var tab) ? tab.ToString("D") :
+                        value.Value is not null && original.TryGetValue(value.NodeId, out var sourceNode) &&
+                        sourceNode.TabControl?.Tabs.Any(t => t.ContentNodeId.ToString("D") == value.Value) == true &&
+                        Guid.TryParse(value.Value, out var sourceTabId) ? Local(sourceTabId).ToString("D") : value.Value,
                     Expression = value.Expression is null ? null : Expression(value.Expression)
                 },
                 SetVariable variable => variable with { Expression = Expression(variable.Expression) },

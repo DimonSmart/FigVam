@@ -75,6 +75,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   let playgroundOpening=0;
   let otherExperiment:Experiment|null=null,comparisonPending=false;
   let comparisonRead:AbortController|null=null,comparisonError:string|undefined;
+  let runtimeInspectionAbort:AbortController|null=null;
   function publishPlayground(p:Experiment,patch:Partial<PlaygroundChromeState>={}) {
     if(playground!==p)return;
     p.view={...p.view,...patch};
@@ -880,7 +881,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         view.host.dataset.previewSessionId=sessionController.confirmed!.sessionId;
         view.host.toggleAttribute('data-playground-inspect',!!playground?.view.inspecting);
         view.host.dataset.previewSessionVersion=String(drawingSessionVersion??0);
-        if(playground)publishPlayground(playground,{inspectTargets:discoverStateTargets(models,presentations)});
+        if(playground){
+          publishPlayground(playground,{inspectTargets:discoverStateTargets(models,presentations),runtimeTargets:discoverRuntimeTargets(models,presentations)});
+          if(playground.view.runtimeSelected)selectPlaygroundRuntimeTarget(playground.view.runtimeSelected);
+        }
       } else view.host.replaceChildren(content);
       initializeScrollContainers(view.host);
       view.feedback.patch({diagnostics:[...diagnostics],status:shown ? '' : 'Геометрию экрана не удалось рассчитать.'});
@@ -1368,6 +1372,51 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     playgroundTimer=setTimeout(()=>void flushPlayground(p),180);
   }
 
+  function discoverRuntimeTargets(models:DrawingModel[],presentations:SurfacePresentation[]){
+    const targets:import('./chrome-contracts').PlaygroundRuntimeTarget[]=[];
+    for(const [index,model] of models.entries()){
+      const presentation=presentations[index];
+      const visualSurfaceId=presentation?.instanceId??baseSurface;
+      const surfaceId=stateSurface(presentation?.instanceId);
+      for(const node of model.orderedNodes){
+        const bounds=model.boxes.get(node.id)?.bounds;if(!bounds||targets.length>=200)continue;
+        const part=node.numericPart??node.textInputPart??node.disclosurePart??node.disclosureVisualPart;
+        const owner=part?.controlId??node.tabHeader?.controlId??node.togglePart?.controlId??node.rangePart?.controlId;
+        if(node.templateVisual&&!owner)continue;
+        const role=part?.role??(node.tabHeader?'Header':undefined);
+        targets.push({id:JSON.stringify([visualSurfaceId,node.id]),label:(node.name||node.kind)+(role?' · '+role:''),
+          visualNodeId:node.id,occurrenceId:owner??node.id,surfaceId,visualSurfaceId,role,bounds});
+      }
+    }
+    return targets;
+  }
+
+  function selectPlaygroundRuntimeTarget(id:string){
+    runtimeInspectionAbort?.abort();runtimeInspectionAbort=null;
+    const p=playground;
+    for(const el of preview.host.querySelectorAll('.playground-inspection-highlight'))el.classList.remove('playground-inspection-highlight');
+    if(!p)return;
+    const target=p.view.runtimeTargets?.find(t=>t.id===id);
+    const result=sessionController.confirmed;
+    if(!target||!result||!context){
+      publishPlayground(p,{runtimeSelected:undefined,runtimeInspection:undefined,runtimeInspectionError:id?'Вхождение больше недоступно.':undefined,runtimeInspectionLoading:false});return;
+    }
+    for(const el of preview.host.querySelectorAll<HTMLElement>('[data-visual-node="'+CSS.escape(target.visualNodeId)+'"]')){
+      const surface=el.closest<HTMLElement>('.preview-screen')?.dataset.previewInstance||baseSurface;
+      if(surface===target.visualSurfaceId)el.classList.add('playground-inspection-highlight');
+    }
+    const abort=runtimeInspectionAbort=new AbortController();
+    const query=new URLSearchParams({version:String(result.version),surfaceId:target.surfaceId,occurrenceId:target.occurrenceId});
+    publishPlayground(p,{runtimeSelected:id,runtimeInspection:undefined,runtimeInspectionError:undefined,runtimeInspectionLoading:true});
+    void request('/api/v1/documents/'+context.documentId+'/preview/sessions/'+result.sessionId+'/behavior?'+query,{},abort.signal).then(raw=>{
+      if(abort.signal.aborted||playground!==p||!sessionController.isCurrent(result))return;
+      const data=requiredRecord(raw);
+      if(Number(data.version)!==result.version||text(data.surfaceId)!==target.surfaceId)throw Error('Stale runtime inspection');
+      publishPlayground(p,{runtimeInspection:requiredRecord(data.effectiveNode),runtimeInspectionLoading:false});
+    }).catch(error=>{if(!abort.signal.aborted&&playground===p&&sessionController.isCurrent(result))
+      publishPlayground(p,{runtimeInspectionLoading:false,runtimeInspectionError:errorMessage(error)});});
+  }
+
   function discoverStateTargets(models:DrawingModel[],presentations:SurfacePresentation[]){
     const targets:import('./chrome-contracts').PlaygroundStateTarget[]=[];
     const seen=new Set<string>();
@@ -1428,6 +1477,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     document.getElementById('close-preview')?.focus();
   }
   function closePreview() {
+    runtimeInspectionAbort?.abort();runtimeInspectionAbort=null;
     inspectPreview(false);(document.getElementById('preview-state-inspector') as HTMLDetailsElement|null)?.removeAttribute('open');
     inspectCollections(false);(document.getElementById('preview-collection-inspector') as HTMLDetailsElement|null)?.removeAttribute('open');chrome.patch({inspection:undefined,behavior:[],lastAction:undefined,behaviorError:undefined,collectionError:undefined});
     const wasPlayground=playground!==null;
@@ -1609,5 +1659,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     clearResourceReads();
     screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();localPasswordValues.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
-  return { decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, setPlaygroundInspectState, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, setPlaygroundInspectState, selectPlaygroundRuntimeTarget, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

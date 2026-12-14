@@ -12803,6 +12803,7 @@ export interface paths {
             parameters: {
                 query?: {
                     limit?: number | string;
+                    occurrenceId?: string;
                     offset?: number | string;
                     surfaceId?: string;
                     version?: number | string;
@@ -17376,6 +17377,9 @@ export interface components {
             variableId?: null | string;
         };
         PreviewBehaviorInspection: {
+            effectiveNode?: null | {
+                [key: string]: unknown;
+            };
             items: components["schemas"]["PreviewBindingValue"][];
             lastActions: components["schemas"]["PreviewBehaviorActionTrace"][];
             /** Format: int32 */

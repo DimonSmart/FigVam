@@ -17,7 +17,11 @@ public sealed record PreviewBindingResult(string Code, NodeDataResult? Evaluatio
 public sealed record PreviewRepeaterResult(string Code, NodeRepeaterResult? Evaluation = null);
 public sealed record PreviewBindingValue(Guid NodeId, string Name, string Property, NodePropertyValue Value);
 public sealed record PreviewBehaviorInspection(long Version, Guid SurfaceId, IReadOnlyList<PreviewBindingValue> Items,
-    int Total, int Offset, int Limit, IReadOnlyList<PreviewBehaviorActionTrace> LastActions);
+    int Total, int Offset, int Limit, IReadOnlyList<PreviewBehaviorActionTrace> LastActions)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, object?>? EffectiveNode { get; init; }
+}
 
 
 public sealed record PreviewCollectionSummary(Guid RepeaterId, Guid SourceNodeId, string Name, bool Keyed,
@@ -74,6 +78,19 @@ public sealed class DocumentPreviewData
     }
 
     internal INodeProfile Profile => profile;
+
+    public IReadOnlyDictionary<string, object?>? InspectEffectiveNode(PreviewSession session, Guid surfaceId, Guid occurrenceId,
+        IReadOnlyList<ControlPartStateOverride>? partStates = null)
+    {
+        if (!session.IsKnownSurface(surfaceId)) return null;
+        var item = PreviewRuntimeProjection.InspectEffectiveNodes(document, profile, session, surfaceId,
+            new HashSet<Guid> { occurrenceId }, partStates).SingleOrDefault();
+        if (item is null) return null;
+        if (playgroundSources is not null && item.GetValueOrDefault("nodeId") is Guid source)
+            foreach (var pair in playgroundSources)
+                if (pair.Value == source) { item["nodeId"] = pair.Key; break; }
+        return item;
+    }
 
     // Server-side projection input only; DocumentPreview.Data is never serialized.
     // The pinned, detached document includes the transient screen and dependencies.

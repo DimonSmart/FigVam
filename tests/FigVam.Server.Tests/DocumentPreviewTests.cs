@@ -860,6 +860,11 @@ public sealed class DocumentPreviewTests
         Assert.Equal("OK", opened.Code);
         var preview = opened.Preview!; var anchor = preview.PlaygroundAnchorId!.Value;
         Assert.Equal("NumericInput", preview.PlaygroundContext!.Kind);
+        var inspected = preview.Data.InspectEffectiveNode(preview.Session, Guid.Empty, anchor);
+        Assert.NotNull(inspected);
+        Assert.Equal(anchor, inspected!["occurrenceId"]);
+        Assert.Equal("NumericInput", inspected["kind"]);
+        Assert.Null(preview.Data.InspectEffectiveNode(preview.Session, Guid.Empty, Guid.NewGuid()));
         Assert.Equal(new NodeNumberValue(3), preview.PlaygroundContext.Fields.Single(f => f.Name == "step").Value);
         Assert.Equal("15", ControlInteractionEngine.Execute(preview, new(anchor, "Click", Role: "Increment")).Session.Values[anchor]);
         var forbidden = await factory.ReconfigureComponentAsync(preview, settings with

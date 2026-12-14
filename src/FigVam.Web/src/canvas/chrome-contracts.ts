@@ -12,6 +12,10 @@ export interface PlaygroundTemplateSource {
 export interface PlaygroundStateTarget {
   id:string;label:string;address:components['schemas']['ControlPartStateOverride'];visualNodeId:string;flags:readonly string[];
 }
+export interface PlaygroundRuntimeTarget {
+  id:string;label:string;visualNodeId:string;occurrenceId:string;surfaceId:string;visualSurfaceId:string;role?:string;
+  bounds:import('./canvas-model').Bounds;
+}
 export interface PlaygroundChromeState {
   definition:components['schemas']['ComponentDefinition'];
   configuration:components['schemas']['ComponentPlaygroundStart'];
@@ -26,6 +30,8 @@ export interface PlaygroundChromeState {
   side?:'A'|'B';
   inspecting?:boolean;inspectTargets?:readonly PlaygroundStateTarget[];
   forcedStates?:readonly components['schemas']['ControlPartStateOverride'][];
+  runtimeTargets?:readonly PlaygroundRuntimeTarget[];runtimeSelected?:string;
+  runtimeInspection?:Readonly<Record<string,unknown>>;runtimeInspectionError?:string;runtimeInspectionLoading?:boolean;
   controlContext?:components['schemas']['PlaygroundControlContext'];
   datasets?:readonly components['schemas']['PlaygroundDatasetChoice'][];
   zoom?:number|'Fit';background?:string;

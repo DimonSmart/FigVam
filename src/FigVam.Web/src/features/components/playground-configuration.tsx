@@ -8,8 +8,8 @@ import type { components } from '../../api/schema.generated';
 type S=components['schemas'];
 type Settings=S['ComponentPlaygroundStart'];
 
-export function PlaygroundConfigurationPanel({state,configure,restore,retry,environment,inspectState}:{state:PlaygroundChromeState;
-  configure(patch:Partial<Settings>):void;restore():void;retry():void;environment(patch:{zoom?:number|'Fit';background?:string}):void;inspectState(states:S['ControlPartStateOverride'][]|null):void}){
+export function PlaygroundConfigurationPanel({state,configure,restore,retry,environment,inspectState,inspectTarget}:{state:PlaygroundChromeState;
+  configure(patch:Partial<Settings>):void;restore():void;retry():void;environment(patch:{zoom?:number|'Fit';background?:string}):void;inspectState(states:S['ControlPartStateOverride'][]|null):void;inspectTarget(id:string):void}){
   const c=state.configuration,d=state.definition;
   const [targetId,setTargetId]=useState('');
   const target=state.inspectTargets?.find(t=>t.id===targetId)??state.inspectTargets?.[0];
@@ -91,6 +91,19 @@ export function PlaygroundConfigurationPanel({state,configure,restore,retry,envi
       <option value="">По умолчанию</option>{state.datasets.map(dataset=><option key={dataset.id} value={dataset.id}>{dataset.name}</option>)}
     </select></label></fieldset>}
     {!state.templateKind&&d.slots.length>0&&<PlaygroundSlotsPanel state={state} configure={configure}/>}
+    <fieldset><legend>Runtime Inspector</legend>
+      <label>Вхождение<select aria-label="Runtime Inspector" value={state.runtimeSelected??''} onChange={e=>inspectTarget(e.target.value)}>
+        <option value="">Выберите элемент</option>{state.runtimeTargets?.map(t=><option key={t.id} value={t.id}>{t.label} · {t.visualNodeId.slice(0,8)}</option>)}
+      </select></label>
+      {(state.runtimeTargets?.length??0)>=200&&<small>Показаны первые 200 визуальных элементов.</small>}
+      {state.runtimeTargets?.filter(t=>t.id===state.runtimeSelected).map(t=><dl key={t.id}>
+        <dt>Геометрия</dt><dd>{t.bounds.width.toFixed(1)} × {t.bounds.height.toFixed(1)}; x={t.bounds.x.toFixed(1)}, y={t.bounds.y.toFixed(1)}</dd>
+        {t.role&&<><dt>Роль</dt><dd>{t.role}</dd></>}
+      </dl>)}
+      {state.runtimeInspectionLoading&&<small role="status">Чтение runtime…</small>}
+      {state.runtimeInspectionError&&<p role="alert">{state.runtimeInspectionError}</p>}
+      {state.runtimeInspection&&<dl>{Object.entries(state.runtimeInspection).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value===null?'null':String(value)}</dd></div>)}</dl>}
+    </fieldset>
     <Button disabled={state.busy} onClick={restore}>Восстановить начальную конфигурацию</Button>
   </aside>;
 }

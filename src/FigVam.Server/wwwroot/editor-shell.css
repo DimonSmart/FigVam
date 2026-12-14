@@ -1280,3 +1280,8 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .playground-mode [data-playground-background=checker]{background-color:#fff;background-image:repeating-conic-gradient(#ddd 0% 25%,#fff 0% 50%);background-size:16px 16px;}
 
 .playground-mode [data-playground-inspect]{outline:1px dashed var(--ui-accent);}
+
+/* Runtime inspection is visual only: it does not change hit testing or layout. */
+.playground-inspection-highlight { outline:2px solid #ff9f1c !important; outline-offset:-2px; }
+.playground-configuration dl { overflow-wrap:anywhere; margin:4px 0; }
+.playground-configuration dd { margin:0 0 4px; }

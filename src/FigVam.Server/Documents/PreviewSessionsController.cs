@@ -40,7 +40,7 @@ public sealed class PreviewSessionsController(PreviewSessionStore sessions) : Co
     [HttpGet("{sessionId}/behavior"), ProducesResponseType<PreviewBehaviorInspection>(200), ProducesResponseType<ApiError>(409)]
     [EndpointSummary("Inspect a bounded page of effective prototype bindings and the last action trace")]
     public async Task<IActionResult> Behavior(Guid documentId, Guid sessionId, long version, CancellationToken ct,
-        Guid? surfaceId = null, int offset = 0, int limit = 32)
+        Guid? surfaceId = null, int offset = 0, int limit = 32, Guid? occurrenceId = null)
     {
         if (version < 0 || offset < 0 || limit is < 1 or > 64)
             return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
@@ -53,6 +53,13 @@ public sealed class PreviewSessionsController(PreviewSessionStore sessions) : Co
             return BadRequest(ApiErrors.Create(400, "PREVIEW_SURFACE_NOT_FOUND"));
         try
         {
+            if (occurrenceId is Guid occurrence)
+            {
+                var node = state.Preview.Data.InspectEffectiveNode(session, surface, occurrence, state.PartStates);
+                if (node is null) return BadRequest(ApiErrors.Create(400, "PREVIEW_NODE_UNAVAILABLE"));
+                return Ok(new PreviewBehaviorInspection(state.Version, surface, [], 0, 0, limit, [])
+                    { EffectiveNode = node });
+            }
             var items = state.Preview.Data.InspectBehaviorBindings(session, surface);
             return Ok(new PreviewBehaviorInspection(state.Version, surface, items.Skip(offset).Take(limit).ToArray(),
                 items.Count, offset, limit, session.ActionTrace));
