@@ -17547,6 +17547,12 @@ export interface components {
             /** Format: uuid */
             screenId: string;
         };
+        PreviewScenarioEvent: {
+            diagnostic: null | string;
+            event: components["schemas"]["PreviewEvent"];
+            /** Format: uuid */
+            nodeId: string;
+        };
         PreviewScrollState: {
             /** Format: double */
             maximumX: number | string;
@@ -17560,12 +17566,6 @@ export interface components {
             x: number | string;
             /** Format: double */
             y: number | string;
-        };
-        PreviewScenarioEvent: {
-            diagnostic: null | string;
-            event: components["schemas"]["PreviewEvent"];
-            /** Format: uuid */
-            nodeId: string;
         };
         PreviewSelection: {
             /** Format: uuid */
