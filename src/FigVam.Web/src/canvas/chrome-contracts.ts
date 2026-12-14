@@ -9,6 +9,9 @@ export interface PlaygroundTemplateSource {
   assignment:components['schemas']['ControlTemplateAssignment'];
   overrides?:Record<string,components['schemas']['ComponentValue']>;
 }
+export interface PlaygroundStateTarget {
+  id:string;label:string;address:components['schemas']['ControlPartStateOverride'];visualNodeId:string;flags:readonly string[];
+}
 export interface PlaygroundChromeState {
   definition:components['schemas']['ComponentDefinition'];
   configuration:components['schemas']['ComponentPlaygroundStart'];
@@ -21,6 +24,8 @@ export interface PlaygroundChromeState {
   journal?:readonly components['schemas']['PlaygroundEventEntry'][];
   comparison?:{active:'A'|'B';other:'A'|'B';busy:boolean;error?:string};
   side?:'A'|'B';
+  inspecting?:boolean;inspectTargets?:readonly PlaygroundStateTarget[];
+  forcedStates?:readonly components['schemas']['ControlPartStateOverride'][];
   zoom?:number|'Fit';background?:string;
   effective?:components['schemas']['ComponentResponse']['effectiveParameters'];
 }

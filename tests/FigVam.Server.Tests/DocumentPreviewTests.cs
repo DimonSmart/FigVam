@@ -806,6 +806,39 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ComponentPlaygroundInspectStateUsesVisualFlagsWithoutExecutingRuntimeEvents()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Button");
+        source = source with { ComponentDefinitions = [new(component, "Button sample", "", root, [], [], [])] };
+        var authorization = new Authorization(); var reader = new Reader(source);
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new VisualNodeProfile(), new NoRemoteReader()), authorization, reader);
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var opened = await store.StartComponentAsync(source.Id, 7, new(component, null, TokenTheme.Light, new(320, 200)), owner);
+        Assert.Equal("OK", opened.Code);
+        var snapshot = opened.State!; var anchor = snapshot.Preview.PlaygroundAnchorId!.Value;
+        var command = new PreviewSessionCommand(Guid.NewGuid(), 0, PreviewSessionOperation.InspectState,
+            InspectStates: [new(anchor, "ClickSurface", "Hover, Pressed")]);
+        var inspected = await store.ExecuteAsync(source.Id, snapshot.SessionId, owner, command);
+        Assert.Equal("OK", inspected.Code);
+        var state = inspected.State!;
+        Assert.True(state.PlaygroundInspecting);
+        Assert.Same(snapshot.Preview.Session, state.Preview.Session);
+        Assert.Equal(ControlVisualState.Hover | ControlVisualState.Pressed, Assert.Single(state.PartStates).Flags);
+        Assert.Same(inspected, await store.ExecuteAsync(source.Id, snapshot.SessionId, owner, command));
+        var rejected = await store.ExecuteAsync(source.Id, snapshot.SessionId, owner, new(Guid.NewGuid(), 1, PreviewSessionOperation.Interact,
+            [new(anchor, "Click")]));
+        Assert.Equal("PLAYGROUND_INSPECT_ONLY", rejected.Code);
+        Assert.Same(state, rejected.State);
+        var exited = await store.ExecuteAsync(source.Id, snapshot.SessionId, owner, new(Guid.NewGuid(), 1, PreviewSessionOperation.InspectState));
+        Assert.Equal("OK", exited.Code);
+        Assert.False(exited.State!.PlaygroundInspecting);
+        Assert.Empty(exited.State.PartStates);
+        Assert.Same(state.Preview.Session, exited.State.Preview.Session);
+    }
+
+    [Fact]
     public async Task ComponentPlaygroundExistingNumericControlPreservesActualContextAndPartAssignment()
     {
         var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var control = Guid.NewGuid();

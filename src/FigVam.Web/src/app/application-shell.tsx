@@ -201,7 +201,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
           <div className="preview-layout">
           {preview.playground&&<PlaygroundConfigurationPanel key={preview.playground.definition.id+':'+preview.playground.side} state={preview.playground}
             configure={patch=>shell.configurePlayground?.(patch)} restore={()=>shell.restorePlayground?.()} retry={shell.retryRender}
-            environment={patch=>shell.changePlaygroundEnvironment?.(patch)}/>}
+            environment={patch=>shell.changePlaygroundEnvironment?.(patch)} inspectState={states=>shell.setPlaygroundInspectState?.(states)}/>}
           <div className="preview-stage">
             {preview.playground&&<div className="playground-comparison-toolbar">
               {!preview.playground.comparison?<Button disabled={preview.playground.busy} onClick={()=>shell.duplicatePlayground?.()}>Дублировать конфигурацию</Button>:<>
@@ -213,7 +213,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
             </div>}
             <div className={preview.playground?.comparison?'playground-comparison-grid':undefined}>
               <div className={preview.playground?'playground-comparison-cell':undefined}>
-                {preview.playground&&<strong>Конфигурация {preview.playground.side??'A'} · активная</strong>}
+                {preview.playground&&<strong>Конфигурация {preview.playground.side??'A'} · {preview.playground.inspecting?'Inspect State':'Interactive'}</strong>}
                 <div id="preview-viewport" role="region" aria-label="Экран Preview"/>
               </div>
               <div className="playground-comparison-cell" hidden={!preview.playground?.comparison}>

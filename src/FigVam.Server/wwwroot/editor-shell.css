@@ -1278,3 +1278,5 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .playground-comparison-cell>strong{display:block;font-size:.85rem;margin-bottom:8px;}
 #playground-compare-viewport{position:relative;overflow:hidden;margin:0 auto;background:var(--ui-surface);}
 .playground-mode [data-playground-background=checker]{background-color:#fff;background-image:repeating-conic-gradient(#ddd 0% 25%,#fff 0% 50%);background-size:16px 16px;}
+
+.playground-mode [data-playground-inspect]{outline:1px dashed var(--ui-accent);}

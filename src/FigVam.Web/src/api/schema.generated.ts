@@ -17566,6 +17566,7 @@ export interface components {
             component?: null | components["schemas"]["ComponentPlaygroundStart"];
             /** Format: int64 */
             expectedVersion: number | string;
+            inspectStates?: null | components["schemas"]["ControlPartStateOverride"][];
             interactions?: null | components["schemas"]["ControlInteraction"][];
             operation: components["schemas"]["PreviewSessionOperation"];
             /** Format: uuid */
@@ -17578,6 +17579,7 @@ export interface components {
         PreviewSessionSnapshot: {
             partStates: components["schemas"]["ControlPartStateOverride"][];
             playgroundEvents?: null | components["schemas"]["PlaygroundEventEntry"][];
+            playgroundInspecting?: boolean;
             preview: components["schemas"]["DocumentPreview"];
             /** Format: uuid */
             sessionId: string;

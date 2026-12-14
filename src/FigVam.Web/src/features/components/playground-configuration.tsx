@@ -7,9 +7,20 @@ import type { components } from '../../api/schema.generated';
 type S=components['schemas'];
 type Settings=S['ComponentPlaygroundStart'];
 
-export function PlaygroundConfigurationPanel({state,configure,restore,retry,environment}:{state:PlaygroundChromeState;
-  configure(patch:Partial<Settings>):void;restore():void;retry():void;environment(patch:{zoom?:number|'Fit';background?:string}):void}){
+export function PlaygroundConfigurationPanel({state,configure,restore,retry,environment,inspectState}:{state:PlaygroundChromeState;
+  configure(patch:Partial<Settings>):void;restore():void;retry():void;environment(patch:{zoom?:number|'Fit';background?:string}):void;inspectState(states:S['ControlPartStateOverride'][]|null):void}){
   const c=state.configuration,d=state.definition;
+  const [targetId,setTargetId]=useState('');
+  const target=state.inspectTargets?.find(t=>t.id===targetId)??state.inspectTargets?.[0];
+  const forced=target?state.forcedStates?.find(s=>s.nodeId===target.address.nodeId&&s.role===target.address.role&&
+    (s.tabId??null)===(target.address.tabId??null)&&(s.partKey??null)===(target.address.partKey??null)&&
+    (s.surfaceId??'00000000-0000-0000-0000-000000000000')===(target.address.surfaceId??'00000000-0000-0000-0000-000000000000')):undefined;
+  const flags=forced?.state.split(',').map(s=>s.trim())??[];
+  function setFlag(name:string,enabled:boolean){
+    if(!target)return;
+    const next=target.flags.filter(flag=>flag===name?enabled:flags.includes(flag));
+    inspectState([{...target.address,state:next.join(', ')||'Default'}]);
+  }
   const [width,setWidth]=useState(String(c.viewport.width)),[height,setHeight]=useState(String(c.viewport.height));
   useEffect(()=>{setWidth(String(c.viewport.width));setHeight(String(c.viewport.height));},[c.viewport.width,c.viewport.height]);
   const dimensions=(w:string,h:string)=>{
@@ -39,6 +50,20 @@ export function PlaygroundConfigurationPanel({state,configure,restore,retry,envi
     <fieldset><legend>Размер контейнера</legend>
       <label>Ширина<input aria-label="Ширина Playground" type="number" min={1} max={10000} value={width} onChange={e=>{setWidth(e.target.value);dimensions(e.target.value,height);}}/></label>
       <label>Высота<input aria-label="Высота Playground" type="number" min={1} max={10000} value={height} onChange={e=>{setHeight(e.target.value);dimensions(width,e.target.value);}}/></label>
+    </fieldset>
+    <fieldset disabled={state.busy}><legend>Режим</legend>
+      <label>Проверка<select aria-label="Режим Playground" value={state.inspecting?'Inspect State':'Interactive'} onChange={e=>inspectState(e.target.value==='Inspect State'?[]:null)}>
+        <option>Interactive</option><option>Inspect State</option>
+      </select></label>
+      {state.inspecting&&<>
+        <small>Действия на холсте отключены. Фиксация Hover, Pressed и Focused не меняет runtime-значения. Selected, Disabled и другие производные состояния зависят от контекста контрола.</small>
+        <label>Функциональная часть<select aria-label="Функциональная часть Playground" value={target?.id??''} onChange={e=>{setTargetId(e.target.value);inspectState([]);}}>
+          {state.inspectTargets?.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}
+        </select></label>
+        {!target&&<p>Нет доступных функциональных частей.</p>}
+        {target?.flags.map(flag=><label key={flag}><input type="checkbox" checked={flags.includes(flag)} onChange={e=>setFlag(flag,e.target.checked)}/>{flag}</label>)}
+        <Button onClick={()=>inspectState([])}>Снять фиксацию</Button>
+      </>}
     </fieldset>
     <fieldset><legend>Окружение</legend>
       <label>Масштаб<select aria-label="Масштаб Playground" value={state.zoom??'Fit'} onChange={e=>environment({zoom:e.target.value==='Fit'?'Fit':Number(e.target.value)})}><option>Fit</option>{[25,50,75,100,125,150,200].map(n=><option key={n} value={n}>{n}%</option>)}</select></label>

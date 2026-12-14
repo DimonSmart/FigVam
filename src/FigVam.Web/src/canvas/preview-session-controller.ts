@@ -12,6 +12,7 @@ export interface ConfirmedPreviewSession {
   preview: Record<string, unknown>;
   partStates: Schema['ControlPartStateOverride'][];
   playgroundEvents?: Schema['PlaygroundEventEntry'][];
+  playgroundInspecting?:boolean;
 }
 interface Scope {
   documentId: string;
@@ -50,7 +51,8 @@ export class PreviewSessionController {
       throw new Error('Получен некорректный результат Preview.');
     const partStates = Array.isArray(result.partStates) ? result.partStates as Schema['ControlPartStateOverride'][] : [];
     const playgroundEvents=Array.isArray(result.playgroundEvents)?result.playgroundEvents as Schema['PlaygroundEventEntry'][]:undefined;
-    return { sessionId, version, preview, partStates, ...(playgroundEvents?{playgroundEvents}:{}) };
+    return { sessionId, version, preview, partStates, ...(playgroundEvents?{playgroundEvents}:{}),
+      ...(result.playgroundInspecting===true?{playgroundInspecting:true}:{}) };
   }
 
   open(documentId: string, revision: number, selection: Schema['PreviewSelection']): Promise<ConfirmedPreviewSession> {
@@ -63,6 +65,10 @@ export class PreviewSessionController {
 
   configureComponent(component: Schema['ComponentPlaygroundStart']): Promise<ConfirmedPreviewSession> {
     return this.enqueue({ operation: 6, component });
+  }
+
+  inspectState(inspectStates:Schema['ControlPartStateOverride'][]|null):Promise<ConfirmedPreviewSession>{
+    return this.enqueue({operation:9,inspectStates});
   }
 
   restoreComponent(): Promise<ConfirmedPreviewSession> {
