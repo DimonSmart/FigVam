@@ -25,7 +25,7 @@ internal sealed class PreviewTabRuntimeIndex
     public HashSet<(Guid NodeId, PreviewEvent Event)> BlockedScenarioEvents { get; } = [];
 
     public static PreviewTabRuntimeIndex Build(DocumentStructure document, INodeProfile profile, TokenTheme theme, Guid? datasetId = null, PreviewSession? session = null,
-        IReadOnlyDictionary<Guid, Guid>? playgroundSources = null)
+        IReadOnlyDictionary<Guid, Guid>? playgroundSources = null, Guid? playgroundScreenId = null)
     {
         if (session is not null) document = session.EffectiveDocument(document);
         var index = new PreviewTabRuntimeIndex();
@@ -38,8 +38,9 @@ internal sealed class PreviewTabRuntimeIndex
                 ? original[definitions[instance.DefinitionId].RootNodeId].TabControl : null);
         if (playgroundSources is null) index.Scenarios.AddRange(document.Scenarios);
         var sourceScenarios = document.Scenarios.ToLookup(s => s.NodeId);
-        var projections = document.Screens.Select(s => (Screen: s, Surface: Guid.Empty)).ToList();
-        if (session is not null && (session.HasCollectionViewOverrides || session.RuntimeDatasets.HasChanges))
+        var projections = document.Screens.Where(s => playgroundScreenId is null || s.Id == playgroundScreenId)
+            .Select(s => (Screen: s, Surface: Guid.Empty)).ToList();
+        if (session is not null && playgroundScreenId is null && (session.HasCollectionViewOverrides || session.RuntimeDatasets.HasChanges))
             projections.AddRange(session.OverlayInstances.Where(o => o.ControlPopup is null)
                 .Select(o => (Screen: document.Screens.Single(s => s.Id == o.ScreenId), Surface: o.Id)));
         foreach (var (screen, surface) in projections)

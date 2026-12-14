@@ -335,14 +335,11 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         var errors = DocumentStructureValidator.Validate(validationDocument, profile);
         if (errors.Count > 0) return new("INVALID_PLAYGROUND_CONFIGURATION", DocumentDiagnostics: errors);
         cancellationToken.ThrowIfCancellationRequested();
-        var isolated = validationDocument with
-        {
-            Pages = [page],
-            Screens = [screen],
-            Scenarios = source.Scenarios
-        };
-        // AddNode initializes real TabControl content; retain its updated screen.
-        isolated = isolated with { Screens = [validationDocument.Screens.Single(s => s.Id == screenId)] };
+        // Keep authored screens as structural owners of the dependency nodes.
+        // Repeaters revalidate the complete document during projection. Dropping
+        // those screens orphaned definition roots and invalidated every collection.
+        // Runtime reachability is restricted separately by the session index.
+        var isolated = validationDocument;
         // Map only retained authored copies. Definition occurrences are resolved by the common runtime index.
         var copiedSources = new Dictionary<Guid, Guid>();
         if ((existingControl?.Id ?? existingInstance?.NodeId) is Guid copiedRoot)
@@ -370,14 +367,14 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         Guid? playgroundAnchorId = null, IReadOnlyDictionary<Guid, Guid>? playgroundSources = null)
     {
         PreviewTabRuntimeIndex runtime;
-        try { runtime = PreviewTabRuntimeIndex.Build(document, profile, selection.Theme, selection.DatasetId, playgroundSources: playgroundSources); }
+        try { runtime = PreviewTabRuntimeIndex.Build(document, profile, selection.Theme, selection.DatasetId, playgroundSources: playgroundSources, playgroundScreenId: playgroundAnchorId is null ? null : selection.ScreenId); }
         catch (InvalidOperationException) { return new("INVALID_PREVIEW"); }
         var definition = BuildDefinition(document, profile, selection, runtime);
         var effectiveProfile = PortableUiProfileResolver.Require(document.Profile, profile);
         var diagnostics = PreviewValidator.Validate(definition);
         if (diagnostics.Count > 0) return new("INVALID_PREVIEW", PreviewDiagnostics: diagnostics);
         var session = PreviewSession.Start(definition);
-        var data = new DocumentPreviewData(document, authorization, effectiveProfile, remoteReader, playgroundSources);
+        var data = new DocumentPreviewData(document, authorization, effectiveProfile, remoteReader, playgroundSources, playgroundAnchorId is null ? null : selection.ScreenId);
         try { session = data.NormalizeSurfaces(session); }
         catch (BehaviorEvaluationException error)
         { return new(error.Code, PreviewDiagnostics: [new(error.Code, error.NodeId ?? Guid.Empty, null, error.Message)]); }
@@ -387,6 +384,8 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
     internal static PreviewDefinition BuildDefinition(DocumentStructure document, INodeProfile profile, PreviewSelection selection, PreviewTabRuntimeIndex runtime, RuntimeDatasetState? datasets = null)
     {
         var effectiveData = datasets?.Project(document) ?? document;
+        var reachable = runtime.Screens.Select(s => s.Id).ToHashSet();
+        var screens = document.Screens.Where(s => reachable.Contains(s.Id)).ToArray();
         PreviewScreen Screen(ScreenStructure screen) => runtime.Screens.Single(s => s.Id == screen.Id);
         var valueConstraints = runtime.Nodes.Values
             .Select(node => (node.Id, Constraint: VisualNodeProfile.DemoValueConstraint(profile, node)))
@@ -398,7 +397,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
                 (profile.GetProperty(node.Kind, "group")?.DefaultValue as NodeStringValue)?.Value ?? "group");
         var variantConstraints = new Dictionary<Guid, IReadOnlyDictionary<Guid, PreviewValueConstraint>>();
         var variantRadioGroups = new Dictionary<Guid, IReadOnlyDictionary<Guid, string>>();
-        foreach (var screen in document.Screens)
+        foreach (var screen in screens)
         {
             var memberIds = Screen(screen).NodeIds.ToHashSet();
             foreach (var variant in screen.Variants)
@@ -488,8 +487,8 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
                 : NodeRepeaterEvaluator.Evaluate(effectiveDocument, source, config, profile, Variable, parent: parent);
             return RepeaterCollectionInfo.From(sourceId, config, result, expanded);
         }
-        return new PreviewDefinition(document.Screens.Select(Screen).ToArray(),
-            document.Screens.SelectMany(s => s.Variants.Select(v => new PreviewVariant(v.Id, s.Id))).ToArray(),
+        return new PreviewDefinition(screens.Select(Screen).ToArray(),
+            screens.SelectMany(s => s.Variants.Select(v => new PreviewVariant(v.Id, s.Id))).ToArray(),
             document.Datasets.Select(d => d.Id).ToArray(), runtime.Scenarios, selection)
         {
             Variables = document.PrototypeVariables,

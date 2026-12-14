@@ -936,6 +936,11 @@ public sealed class DocumentPreviewTests
         var preview = opened.Preview!;
         var repeater = Assert.Single(preview.Session.CollectionIds(Guid.Empty));
         Assert.NotEqual(owner, repeater);
+        var collection = Assert.IsType<RepeaterCollectionInfo>(preview.Session.CollectionInfo(Guid.Empty, repeater));
+        Assert.True(collection.Diagnostic is null, JsonSerializer.Serialize(collection.Diagnostic));
+        Assert.Equal(2, collection.SourceCount);
+        Assert.Equal("PREVIEW_SURFACE_NOT_FOUND", preview.Data.ReadSessionLayout(preview.Session, 7, screen, null, 0, 100).Code);
+        Assert.Throws<InvalidOperationException>(() => preview.Session.Select(preview.Session.Selection with { ScreenId = screen }));
         Guid Target(Guid authored) => preview.PlaygroundScenarioEvents!.Single(e => preview.Session.SourceNodeId(e.NodeId) == authored).NodeId;
         void Interact(ControlInteraction action) => preview = preview with { Session = ControlInteractionEngine.Execute(preview, action).Session };
         Interact(new(Target(selectAll), "Click"));
