@@ -30,7 +30,8 @@ public enum PreviewSessionOperation { Interact, Back, Reset, Restart, Presentati
 public sealed record PreviewSessionCommand(Guid OperationId, long ExpectedVersion, PreviewSessionOperation Operation,
     IReadOnlyList<ControlInteraction>? Interactions = null, PreviewPresentation? Presentation = null, long? Revision = null,
     ComponentPlaygroundStart? Component = null, IReadOnlyList<ControlPartStateOverride>? InspectStates = null, Guid? VariableId = null, PrototypeValue? VariableValue = null,
-    ControlPartStateOverride? InspectControl = null, string? InspectVariant = null);
+    ControlPartStateOverride? InspectControl = null, string? InspectVariant = null,
+    PreviewCollectionAddress? VariableItem = null, Guid? VariableSurfaceId = null);
 
 public sealed record PreviewPresentation(FigVam.Domain.Tokens.TokenTheme Theme, PreviewViewport Viewport);
 
@@ -156,7 +157,10 @@ public sealed class PreviewSessionStore : IDisposable
             command.Operation != PreviewSessionOperation.InspectState && command.InspectStates is not null ||
             (command.Operation == PreviewSessionOperation.SetPlaygroundVariable
                 ? command.VariableId is null || command.VariableId == Guid.Empty || command.VariableValue is null
-                : command.VariableId is not null || command.VariableValue is not null) ||
+                : command.VariableId is not null || command.VariableValue is not null || command.VariableItem is not null || command.VariableSurfaceId is not null) ||
+            (command.VariableItem is null && command.VariableSurfaceId is not null) ||
+            (command.VariableItem is { } item && (item.RepeaterId == Guid.Empty || item.NodeId == Guid.Empty ||
+                string.IsNullOrEmpty(item.ItemKey) || item.ItemKey.Length > DataBindingEvaluator.MaxPropertyLength + 2)) ||
             (command.InspectControl is { } inspectControl &&
                 (command.Operation != PreviewSessionOperation.InspectState || command.InspectStates is null ||
                  !(inspectControl with { State = "Default" }).IsValid() ||
@@ -266,7 +270,9 @@ public sealed class PreviewSessionStore : IDisposable
                 if (preview.PlaygroundAnchorId is null) return new("INVALID_PLAYGROUND_CONFIGURATION", original);
                 try
                 {
-                    var next = preview.Data.NormalizeSurfaces(preview.Session.WithGlobalVariable(command.VariableId!.Value, command.VariableValue!));
+                    var next = preview.Data.NormalizeSurfaces(command.VariableItem is { } target
+                        ? preview.Session.WithItemVariable(command.VariableId!.Value, command.VariableValue!, target, command.VariableSurfaceId ?? Guid.Empty)
+                        : preview.Session.WithGlobalVariable(command.VariableId!.Value, command.VariableValue!));
                     if (ValueBytes(next) > MaxValueBytes) return new("PREVIEW_SESSION_MEMORY_LIMIT", original);
                     preview = preview with { Session = next };
                 }
@@ -497,6 +503,7 @@ public sealed class PreviewSessionStore : IDisposable
     private static bool SameCommand(PreviewSessionCommand first, PreviewSessionCommand second) =>
         first.ExpectedVersion == second.ExpectedVersion && first.Operation == second.Operation && first.Presentation == second.Presentation &&
         first.Revision == second.Revision && first.InspectControl == second.InspectControl && first.InspectVariant == second.InspectVariant && first.VariableId == second.VariableId && first.VariableValue == second.VariableValue &&
+        first.VariableItem == second.VariableItem && first.VariableSurfaceId == second.VariableSurfaceId &&
         (first.Component is null ? second.Component is null : first.Component.SameAs(second.Component)) &&
         (first.InspectStates is null) == (second.InspectStates is null) &&
         (first.InspectStates ?? []).SequenceEqual(second.InspectStates ?? []) &&

@@ -17628,6 +17628,9 @@ export interface components {
             revision?: null | number | string;
             /** Format: uuid */
             variableId?: null | string;
+            variableItem?: null | components["schemas"]["PreviewCollectionAddress"];
+            /** Format: uuid */
+            variableSurfaceId?: null | string;
             variableValue?: null | components["schemas"]["PrototypeValue"];
         };
         PreviewSessionOperation: number;

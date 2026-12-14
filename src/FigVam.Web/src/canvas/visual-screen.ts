@@ -1561,12 +1561,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     return targets;
   }
 
-  async function setPlaygroundVariable(id:string,value:Schema['PrototypeValue']){
+  async function setPlaygroundVariable(id:string,value:Schema['PrototypeValue'],item?:Schema['PreviewCollectionAddress'],surface?:string){
     const p=playground;if(!p||p.view.busy||p.view.inspecting||sessionController.pending)return;
     const lifetime=previewLifetime;
     publishPlayground(p,{busy:true,error:undefined});
     try{
-      const result=await p.session.setPlaygroundVariable(id,value);
+      const result=await p.session.setPlaygroundVariable(id,value,item,surface);
       if(playground!==p||lifetime!==previewLifetime)return;
       publishPlayground(p,{busy:false});applyPlayback(result);
     }catch(error){if(playground===p&&!aborted(error))publishPlayground(p,{busy:false,error:errorMessage(error)});}

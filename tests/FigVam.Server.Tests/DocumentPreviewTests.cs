@@ -894,7 +894,7 @@ public sealed class DocumentPreviewTests
         var owner = Guid.NewGuid(); var row = Guid.NewGuid(); var empty = Guid.NewGuid(); var checkbox = Guid.NewGuid();
         var search = Guid.NewGuid(); var selectAll = Guid.NewGuid(); var external = Guid.NewGuid();
         var outside = Guid.NewGuid(); var outsideRow = Guid.NewGuid(); var outsideEmpty = Guid.NewGuid();
-        var dataset = Guid.NewGuid(); var component = Guid.NewGuid();
+        var dataset = Guid.NewGuid(); var component = Guid.NewGuid(); var itemVariable = Guid.NewGuid();
         var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
         source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
         source = DocumentStructureEditor.AddNode(source, root, owner, "Frame");
@@ -915,6 +915,7 @@ public sealed class DocumentPreviewTests
         source = source with
         {
             ComponentDefinitions = [new(component, "Collection", "", root, [], [], [])],
+            PrototypeVariables = [new PrototypeVariable(itemVariable, "Item state", PrototypeValueType.Boolean, PrototypeValue.From(false)) { Scope = PrototypeVariableScope.Item }],
             Datasets = [new(dataset, "Rows", """{"rows":[{"id":"a","name":"Alice"},{"id":"b","name":"Bob"}]}""")],
             Nodes = source.Nodes.Select(n => n.Id == owner || n.Id == outside ? n with
             {
@@ -943,6 +944,15 @@ public sealed class DocumentPreviewTests
         Assert.Throws<InvalidOperationException>(() => preview.Session.Select(preview.Session.Selection with { ScreenId = screen }));
         Guid Target(Guid authored) => preview.PlaygroundScenarioEvents!.Single(e => preview.Session.SourceNodeId(e.NodeId) == authored).NodeId;
         void Interact(ControlInteraction action) => preview = preview with { Session = ControlInteractionEngine.Execute(preview, action).Session };
+        var occurrence = preview.Session.ResolveCollectionNode(new(repeater, "s:a", checkbox), Guid.Empty);
+        var address = new PreviewCollectionAddress(repeater, "s:a", occurrence);
+        var edited = preview.Session.WithItemVariable(itemVariable, PrototypeValue.From(true), address, Guid.Empty);
+        Assert.Equal(PrototypeValue.From(true), edited.CollectionVariableValues(Guid.Empty, repeater, "s:a")[itemVariable]);
+        Assert.Equal(PrototypeValue.From(false), edited.CollectionVariableValues(Guid.Empty, repeater, "s:b")[itemVariable]);
+        Assert.Equal(PrototypeValue.From(false), preview.Session.CollectionVariableValues(Guid.Empty, repeater, "s:a")[itemVariable]);
+        Assert.Equal(preview.Session.HistoryDepth(), edited.HistoryDepth());
+        Assert.Equal(PrototypeValue.From(false), edited.Reset().CollectionVariableValues(Guid.Empty, repeater, "s:a")[itemVariable]);
+        Assert.Throws<InvalidOperationException>(() => edited.WithItemVariable(itemVariable, PrototypeValue.From(true), address with { ItemKey = "s:unknown" }, Guid.Empty));
         Interact(new(Target(selectAll), "Click"));
         Assert.Equal(2, preview.Session.SelectedCollectionKeys(Guid.Empty, repeater).Count);
         Interact(new(Guid.Empty, "Click") { CollectionAddress = new(repeater, "s:b", checkbox) });

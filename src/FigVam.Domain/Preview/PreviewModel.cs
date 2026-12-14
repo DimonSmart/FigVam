@@ -1699,6 +1699,19 @@ public sealed class PreviewSession
         return new(definition, initial, AssignVariable(current, id, value, null, Guid.Empty), history, runtimeSurfaceId);
     }
 
+    public PreviewSession WithItemVariable(Guid id, PrototypeValue value, PreviewCollectionAddress target, Guid surfaceId)
+    {
+        if (Variable(id).Scope != PrototypeVariableScope.Item)
+            throw new BehaviorEvaluationException("BEHAVIOR_VARIABLE_SCOPE", "A collection address requires an item-scoped variable.");
+        var node = ResolveCollectionNode(target, surfaceId);
+        _ = Address(current, node, surfaceId);
+        if (!VisibleInTabs(node, surfaceId) ||
+            ContextFor(current, surfaceId, node) is not { } item ||
+            item.RepeaterId != target.RepeaterId || item.Key != target.ItemKey)
+            throw new BehaviorEvaluationException("BEHAVIOR_ITEM_CONTEXT", "The target record occurrence is unavailable.");
+        return new(definition, initial, AssignVariable(current, id, value, surfaceId, node), history, runtimeSurfaceId);
+    }
+
     public PreviewSession WithInspectionControl(ControlPartStateOverride inspection)
     {
         var address = Address(current, inspection.NodeId, inspection.SurfaceId);

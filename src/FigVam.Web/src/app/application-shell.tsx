@@ -10,6 +10,7 @@ import type { PreviewChromeState } from '../canvas/chrome-contracts';
 import type { ApplicationViews } from './application-views';
 import { EditorShell, type EditorShellController } from '../features/editor/editor-shell';
 import { PlaygroundConfigurationPanel } from '../features/components/playground-configuration';
+import { VariableEditor } from '../features/components/playground-data';
 
 function PlaygroundResizeHandle({shell,state}:{shell:EditorShellController;state:NonNullable<PreviewChromeState['playground']>}){
   const drag=useRef<{x:number;y:number;width:number;height:number;scale:number;pointer:number}|null>(null);
@@ -98,7 +99,15 @@ function CollectionInspector({shell,preview}:{shell:EditorShellController;previe
           <table><thead><tr><th>Control</th><th>Value</th><th>Expanded</th></tr></thead><tbody>
             {data.controls.map(c=><tr key={c.occurrenceId}><td>{c.name}</td><td>{c.value??'—'}</td><td>{c.expanded?'Yes':'No'}</td></tr>)}
           </tbody></table>
-          {Object.entries(data.itemVariables).map(([id,v])=><p key={id}>{id}: {format(v)}</p>)}
+          {Object.entries(data.itemVariables).map(([id,v])=>{
+            const variable=preview.playground?.variables?.find(x=>x.id===id&&x.scope===1);
+            const occurrence=data.controls[0],itemKey=preview.collectionItem;
+            return variable&&occurrence&&itemKey!==undefined?<fieldset key={id+':'+collection.repeaterId+':'+itemKey}
+              disabled={preview.collectionLoading||preview.playground?.busy||preview.playground?.inspecting}>
+              <VariableEditor variable={variable} value={v} label="Текущее значение записи"
+                apply={value=>shell.setPlaygroundVariable?.(id,value,{repeaterId:collection.repeaterId,itemKey,nodeId:occurrence.occurrenceId},data.surfaceId)}/>
+            </fieldset>:<p key={id}>{variable?.name??id}: {format(v)}</p>;
+          })}
         </>}
       </>}
       {data&&Number(data.total)>Number(data.limit)&&<div className="behavior-pagination">

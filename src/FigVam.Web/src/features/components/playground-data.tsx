@@ -29,7 +29,7 @@ export function PlaygroundFixtureEditor({datasetId,value,load,apply}:{datasetId:
     <Button disabled={value===null} onClick={()=>apply(null)}>Восстановить fixture</Button>
   </details>;
 }
-function VariableEditor({variable,value,apply,clear,label='Начальное значение'}:{label?:string;variable:S['PrototypeVariable'];value:Value;apply(v:Value):void;clear?:()=>void}){
+export function VariableEditor({variable,value,apply,clear,label='Начальное значение'}:{label?:string;variable:S['PrototypeVariable'];value:Value;apply(v:Value):void;clear?:()=>void}){
   const raw=value.boolean??value.string??value.number??null;
   const [draft,setDraft]=useState(String(raw??'')),[isNull,setNull]=useState(raw===null);
   useEffect(()=>{setDraft(String(raw??''));setNull(raw===null);},[raw]);

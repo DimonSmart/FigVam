@@ -73,8 +73,8 @@ export class PreviewSessionController {
     return this.enqueue({ operation: 6, component });
   }
 
-  setPlaygroundVariable(variableId:string,variableValue:Schema['PrototypeValue']):Promise<ConfirmedPreviewSession>{
-    return this.enqueue({operation:10,variableId,variableValue});
+  setPlaygroundVariable(variableId:string,variableValue:Schema['PrototypeValue'],variableItem?:Schema['PreviewCollectionAddress'],variableSurfaceId?:string):Promise<ConfirmedPreviewSession>{
+    return this.enqueue({operation:10,variableId,variableValue,variableItem,variableSurfaceId});
   }
   inspectState(inspectStates:Schema['ControlPartStateOverride'][]|null,inspectControl?:Schema['ControlPartStateOverride']|null,inspectVariant?:string|null):Promise<ConfirmedPreviewSession>{
     return this.enqueue({operation:9,inspectStates,inspectControl,inspectVariant});
