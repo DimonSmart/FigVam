@@ -844,6 +844,41 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ComponentPlaygroundFixtureAndInitialVariablesAreTemporaryAndTyped()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();
+        var dataset = Guid.NewGuid(); var variable = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = source with
+        {
+            ComponentDefinitions = [new(component, "Experiment", "", root, [], [], [])],
+            Datasets = [new(dataset, "Rows", "{\"rows\":[1]}")],
+            PrototypeVariables = [new(variable, "Count", PrototypeValueType.Number, PrototypeValue.From(1.0))]
+        };
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var settings = new ComponentPlaygroundStart(component, null, TokenTheme.Light, new(400, 200),
+            DatasetId: dataset, DatasetFixtureJson: "{\"rows\":[]}",
+            InitialVariables: new Dictionary<Guid, PrototypeValue> { [variable] = PrototypeValue.From(12.0) });
+        var opened = await factory.CreateComponentAsync(source.Id, 7, settings, new("viewer"));
+        Assert.Equal("OK", opened.Code);
+        var preview = opened.Preview!;
+        Assert.Equal("{\"rows\":[]}", preview.Data.RuntimeDocument.Datasets.Single().FixtureJson);
+        Assert.Equal(PrototypeValue.From(12.0), preview.Session.InitialVariables[variable]);
+        Assert.Equal("INVALID_PLAYGROUND_FIXTURE", (await factory.ReconfigureComponentAsync(preview,
+            settings with { DatasetFixtureJson = "{\"rows\":[],\"rows\":[]}" }, new("viewer"))).Code);
+        Assert.Equal("INVALID_PLAYGROUND_VARIABLE", (await factory.ReconfigureComponentAsync(preview,
+            settings with { InitialVariables = new Dictionary<Guid, PrototypeValue> { [variable] = PrototypeValue.From("bad") } }, new("viewer"))).Code);
+        var restored = await factory.ReconfigureComponentAsync(preview, settings with
+            { DatasetFixtureJson = null, InitialVariables = null }, new("viewer"));
+        Assert.Equal("OK", restored.Code);
+        Assert.Equal("{\"rows\":[1]}", restored.Preview!.Data.RuntimeDocument.Datasets.Single().FixtureJson);
+        Assert.Equal(PrototypeValue.From(1.0), restored.Preview.Session.InitialVariables[variable]);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
     public async Task ComponentPlaygroundControlContextUsesActualNumericConstraints()
     {
         var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var part = Guid.NewGuid();

@@ -39,7 +39,8 @@ public sealed record ComponentPlaygroundStart(Guid DefinitionId, Guid? VariantId
     bool IgnoreSourceOverrides = false, bool? UseSourceVariant = null,
     IReadOnlyDictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>>? Slots = null,
     Guid? SourceControlId = null, Guid? SourceTabId = null,
-    IReadOnlyDictionary<string, NodePropertyValue>? ControlContext = null, PlaygroundTabSettings? Tabs = null)
+    IReadOnlyDictionary<string, NodePropertyValue>? ControlContext = null, PlaygroundTabSettings? Tabs = null,
+    string? DatasetFixtureJson = null, IReadOnlyDictionary<Guid, PrototypeValue>? InitialVariables = null)
 {
     internal ComponentPlaygroundStart Snapshot() => this with
     {
@@ -49,7 +50,9 @@ public sealed record ComponentPlaygroundStart(Guid DefinitionId, Guid? VariantId
             Slots.ToDictionary(p => p.Key, p => p.Value is null ? null! : (IReadOnlyList<ComponentPlaygroundSlotItem>)Array.AsReadOnly(p.Value.ToArray()))),
         ControlContext = ControlContext is null ? null : new System.Collections.ObjectModel.ReadOnlyDictionary<string, NodePropertyValue>(
             ControlContext.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal)),
-        Tabs = Tabs is null ? null : Tabs with { Items = Tabs.Items is null ? null! : Array.AsReadOnly(Tabs.Items.ToArray()) }
+        Tabs = Tabs is null ? null : Tabs with { Items = Tabs.Items is null ? null! : Array.AsReadOnly(Tabs.Items.ToArray()) },
+        InitialVariables = InitialVariables is null ? null : new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PrototypeValue>(
+            InitialVariables.ToDictionary(p => p.Key, p => p.Value))
     };
 
     internal bool SameAs(ComponentPlaygroundStart? other) => other is not null &&
@@ -57,7 +60,10 @@ public sealed record ComponentPlaygroundStart(Guid DefinitionId, Guid? VariantId
         Viewport == other.Viewport && DatasetId == other.DatasetId && TemplateRole == other.TemplateRole &&
         SourceInstanceId == other.SourceInstanceId && SourceControlId == other.SourceControlId &&
         SourceTabId == other.SourceTabId && IgnoreSourceOverrides == other.IgnoreSourceOverrides &&
-        UseSourceVariant == other.UseSourceVariant &&
+        UseSourceVariant == other.UseSourceVariant && DatasetFixtureJson == other.DatasetFixtureJson &&
+        (InitialVariables?.Count ?? 0) == (other.InitialVariables?.Count ?? 0) &&
+        (InitialVariables ?? new Dictionary<Guid, PrototypeValue>()).All(p =>
+            other.InitialVariables is not null && other.InitialVariables.TryGetValue(p.Key, out var initial) && p.Value == initial) &&
         (Tabs is null ? other.Tabs is null : other.Tabs is not null && Tabs.Placement == other.Tabs.Placement &&
             Tabs.SelectedIndex == other.Tabs.SelectedIndex && Tabs.Items is not null && other.Tabs.Items is not null && Tabs.Items.SequenceEqual(other.Tabs.Items)) &&
         (ControlContext?.Count ?? 0) == (other.ControlContext?.Count ?? 0) &&
@@ -220,6 +226,23 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
                 tabs.Items.Any(t => t is null || !NodeMetadataValidator.IsValidName(t.Title) || string.IsNullOrWhiteSpace(t.Title)) ||
                 !Enum.IsDefined(tabs.Placement) || tabs.SelectedIndex is < 0))
             return new("INVALID_PLAYGROUND_CONTEXT");
+        if (configuration.DatasetFixtureJson is not null &&
+            (configuration.DatasetId is null || !DatasetValidator.IsValidFixture(configuration.DatasetFixtureJson)))
+            return new("INVALID_PLAYGROUND_FIXTURE");
+        if (configuration.InitialVariables is { } initialVariables)
+        {
+            if (initialVariables.Count > PrototypeVariable.MaxVariables) return new("INVALID_PLAYGROUND_VARIABLE");
+            var variables = source.PrototypeVariables.ToDictionary(v => v.Id);
+            try
+            {
+                foreach (var (id, value) in initialVariables)
+                {
+                    if (!variables.TryGetValue(id, out var variable)) return new("INVALID_PLAYGROUND_VARIABLE");
+                    variable.ValidateValue(value);
+                }
+            }
+            catch (BehaviorEvaluationException) { return new("INVALID_PLAYGROUND_VARIABLE"); }
+        }
         if (System.Text.Encoding.UTF8.GetByteCount(System.Text.Json.JsonSerializer.Serialize(configuration)) > 64 * 1024)
             return new("PREVIEW_SESSION_MEMORY_LIMIT");
         var sourceErrors = DocumentStructureValidator.Validate(source, profile);
@@ -288,6 +311,14 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         }
         else if (configuration.ControlContext is { Count: > 0 } || configuration.Tabs is not null)
             return new("INVALID_PLAYGROUND_CONTEXT");
+        // Apply only to the temporary projection. A custom fixture must not
+        // access a remote connector or mutate the saved dataset.
+        if (configuration.DatasetFixtureJson is { } fixture)
+            validationDocument = validationDocument with { Datasets = validationDocument.Datasets.Select(d =>
+                d.Id == configuration.DatasetId ? d with { FixtureJson = fixture, ConnectorId = null } : d).ToArray() };
+        if (configuration.InitialVariables is { Count: > 0 } initialValues)
+            validationDocument = validationDocument with { PrototypeVariables = validationDocument.PrototypeVariables.Select(v =>
+                initialValues.TryGetValue(v.Id, out var initial) ? v with { InitialValue = initial } : v).ToArray() };
         var errors = DocumentStructureValidator.Validate(validationDocument, profile);
         if (errors.Count > 0) return new("INVALID_PLAYGROUND_CONFIGURATION", DocumentDiagnostics: errors);
         cancellationToken.ThrowIfCancellationRequested();

@@ -40,6 +40,8 @@ const codes: Readonly<Partial<Record<string, string>>> = {
   PREVIEW_SESSION_NOT_FOUND: 'Сессия Preview завершена или истекла. Перезапустите эксперимент.',
   PREVIEW_SESSION_MEMORY_LIMIT: 'Превышен лимит памяти временной сессии Preview.',
   INVALID_PLAYGROUND_SOURCE: 'Исходный компонент, экземпляр или назначение шаблона недоступны.',
+  INVALID_PLAYGROUND_FIXTURE: 'Недопустимый JSON временного Dataset или Dataset не выбран.',
+  INVALID_PLAYGROUND_VARIABLE: 'Значение не соответствует типу или ограничениям переменной.',
   INVALID_PLAYGROUND_CONTEXT: 'Некорректные контекстные значения контрола.',
   INVALID_PLAYGROUND_SLOT: 'Недопустимое содержимое слота.',
   PLAYGROUND_CONTEXT_PARAMETER_READ_ONLY: 'Параметр управляется функциональным контекстом контрола.',

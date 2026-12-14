@@ -15441,12 +15441,16 @@ export interface components {
             controlContext?: null | {
                 [key: string]: components["schemas"]["NodePropertyValue"];
             };
+            datasetFixtureJson?: null | string;
             /** Format: uuid */
             datasetId?: null | string;
             /** Format: uuid */
             definitionId: string;
             /** @default false */
             ignoreSourceOverrides: boolean;
+            initialVariables?: null | {
+                [key: string]: components["schemas"]["PrototypeValue"];
+            };
             overrides?: null | {
                 [key: string]: components["schemas"]["ComponentValue"];
             };
