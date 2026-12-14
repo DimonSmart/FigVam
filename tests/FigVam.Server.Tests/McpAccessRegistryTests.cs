@@ -84,6 +84,35 @@ public sealed class McpAccessRegistryTests
     }
 
     [Fact]
+    public async Task MembershipRevocationMarksBothGrantsBeforeWaitingAndSurvivesCallerCancellation()
+    {
+        var registry = new McpAccessRegistry();
+        var doc = Guid.NewGuid();
+        var direct = registry.Grant(doc, "alice");
+        var tunnel = registry.GrantTunnel(doc, "alice")!;
+        var other = registry.Grant(doc, "bob");
+        using var directLease = await registry.EnterAsync(direct, CancellationToken.None);
+        using var tunnelLease = await registry.EnterAsync(tunnel, CancellationToken.None);
+        Assert.NotNull(directLease);
+        Assert.NotNull(tunnelLease);
+        using var cancellation = new CancellationTokenSource();
+        var revoke = registry.RevokeAsync(doc, "alice", cancellation.Token);
+        Assert.False(revoke.IsCompleted);
+        cancellation.Cancel();
+        Assert.Null(await registry.EnterAsync(direct, CancellationToken.None));
+        Assert.Null(await registry.EnterAsync(tunnel, CancellationToken.None));
+        directLease!.Dispose();
+        Assert.False(revoke.IsCompleted);
+        tunnelLease!.Dispose();
+        await revoke;
+        Assert.Null(registry.Resolve(direct.Token));
+        Assert.Null(registry.GetTunnelGrant());
+        Assert.Same(other, registry.Resolve(other.Token));
+        Assert.NotEqual(direct.Token, registry.Grant(doc, "alice").Token);
+        Assert.NotEqual(tunnel.Token, registry.GrantTunnel(doc, "alice")!.Token);
+    }
+
+    [Fact]
     public async Task TunnelGrantIsExclusiveAndRevocationWaitsForItsOwnLease()
     {
         var registry = new McpAccessRegistry();

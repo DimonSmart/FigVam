@@ -139,17 +139,82 @@ public sealed class McpControlTemplatePreviewTests
             Assert.Equal(System.Net.HttpStatusCode.NotFound, gone.StatusCode);
         }
 
+        // The metadata must describe the requested individual tab, not another
+        // tab which happens to use the same component definition.
+        var tabControl = (await Call("create_node", new { parentId = screen, kind = "TabControl", properties = new { } })).GetProperty("nodeId").GetGuid();
+        var configNode = JsonNode.Parse((await Call("get_node", new { nodeId = tabControl })).GetProperty("items")[0]
+            .GetProperty("tabControl").GetRawText())!.AsObject();
+        var defaultHeader = configNode["headerTemplate"]!.AsObject();
+        var tabComponent = defaultHeader["definitionId"]!.GetValue<Guid>();
+        var titleId = Guid.Parse(defaultHeader["contextBindings"]!.AsObject().Single().Key);
+        var firstTab = configNode["tabs"]![0]!["contentNodeId"]!.GetValue<Guid>();
+        var secondTab = configNode["tabs"]![1]!["contentNodeId"]!.GetValue<Guid>();
+        configNode["tabs"]![0]!["headerTemplate"] = defaultHeader.DeepClone();
+        var secondHeader = defaultHeader.DeepClone().AsObject();
+        secondHeader["contextBindings"] = new JsonObject();
+        configNode["tabs"]![1]!["headerTemplate"] = secondHeader;
+        configNode["tabs"]![1]!["headerParameters"] = JsonSerializer.SerializeToNode(new Dictionary<Guid, object>
+            { [titleId] = new { valueType = "text", value = "Second header" } });
+        revision = (await Call("get_document")).GetProperty("revision").GetInt64();
+        await Call("execute_batch", new { expectedRevision = revision, operations = new[]
+        {
+            new { id = "headers", command = "set_tab_control", arguments = new { nodeId = tabControl, tabControl = configNode } }
+        } });
+        revision = (await Call("get_document")).GetProperty("revision").GetInt64();
+        foreach (var tabId in new[] { firstTab, secondTab })
+        {
+            var mcpTab = await Call("start_component_playground", new { componentId = tabComponent, revision, sourceControlId = tabControl,
+                sourceTabId = tabId, templateRole = "IndividualHeader" });
+            Assert.Equal(tabId == firstTab, mcpTab.GetProperty("contextBindings").TryGetProperty(titleId.ToString(), out _));
+            var mcpTabId = mcpTab.GetProperty("sessionId").GetGuid();
+            var edit = new Dictionary<Guid, object> { [titleId] = new { valueType = "text", value = "Temporary" } };
+            var mcpEdited = await Raw("start_component_playground", new { componentId = tabComponent, revision, sourceControlId = tabControl,
+                sourceTabId = tabId, templateRole = "IndividualHeader", parameterOverrides = edit }, rejected: tabId == firstTab);
+            if (tabId == firstTab)
+                Assert.Equal("PLAYGROUND_CONTEXT_PARAMETER_READ_ONLY", mcpEdited.StructuredContent!.Value.GetProperty("code").GetString());
+            else await Call("manage_preview_session", new { sessionId = mcpEdited.StructuredContent!.Value.GetProperty("sessionId").GetGuid(), operation = "Close" });
+            await Call("manage_preview_session", new { sessionId = mcpTabId, operation = "Close" });
+            using var restTab = await user.PostAsJsonAsync(route, new { revision, component = new
+                { definitionId = tabComponent, theme = 0, viewport = new { width = 640, height = 480 },
+                    sourceControlId = tabControl, sourceTabId = tabId, templateRole = "IndividualHeader" } });
+            restTab.EnsureSuccessStatusCode();
+            var restState = await restTab.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(tabId == firstTab, restState.GetProperty("preview").GetProperty("playgroundContextBindings").TryGetProperty(titleId.ToString(), out _));
+            (await user.DeleteAsync(route + "/" + restState.GetProperty("sessionId").GetGuid())).EnsureSuccessStatusCode();
+        }
+        Assert.Equal(revision, (await Call("get_document")).GetProperty("revision").GetInt64());
+
         // Revocation drains the scoped sessions, but never browser sessions.
         using var browser = await user.PostAsJsonAsync(route, new { revision, component = Settings("{}") });
         browser.EnsureSuccessStatusCode();
         var browserId = (await browser.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("sessionId").GetGuid();
+        var revokedIds = new List<Guid>();
         for (var index = 0; index < 3; index++)
-            await Call("start_component_playground", new { componentId, revision });
+            revokedIds.Add((await Call("start_component_playground", new { componentId, revision })).GetProperty("sessionId").GetGuid());
         (await user.DeleteAsync($"/api/v1/documents/{doc}/mcp-access")).EnsureSuccessStatusCode();
         (await user.GetAsync(route + "/" + browserId)).EnsureSuccessStatusCode();
         using var replacement = await user.PostAsJsonAsync(route, new { revision, component = Settings("{}") });
         replacement.EnsureSuccessStatusCode();
         Assert.Equal(revision, (await user.GetFromJsonAsync<JsonElement>(route + "/" + browserId)).GetProperty("preview").GetProperty("revision").GetInt64());
+        using var newGrant = await user.PostAsync($"/api/v1/documents/{doc}/mcp-access", null);
+        newGrant.EnsureSuccessStatusCode();
+        var newAccess = await newGrant.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.NotEqual(access.GetProperty("token").GetString(), newAccess.GetProperty("token").GetString());
+        await using var newMcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
+        {
+            Endpoint = new Uri(newAccess.GetProperty("endpoint").GetString()!),
+            TransportMode = HttpTransportMode.StreamableHttp,
+            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + newAccess.GetProperty("token").GetString() }
+        }));
+        foreach (var old in revokedIds)
+        {
+            var inaccessible = await newMcp.CallToolAsync("manage_preview_session", new Dictionary<string, object?> { ["sessionId"] = old });
+            Assert.True(inaccessible.IsError == true);
+            Assert.Equal("PREVIEW_SESSION_NOT_FOUND", inaccessible.StructuredContent!.Value.GetProperty("code").GetString());
+        }
+        var fresh = await newMcp.CallToolAsync("start_component_playground", new Dictionary<string, object?>
+            { ["componentId"] = componentId, ["revision"] = revision });
+        Assert.False(fresh.IsError == true, fresh.StructuredContent?.GetRawText());
     }
 
     [Fact]

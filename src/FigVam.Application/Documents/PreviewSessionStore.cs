@@ -163,13 +163,17 @@ public sealed class PreviewSessionStore : IDisposable
             var owned = entries.Values.Where(e => e.Owner.Actor.Id == actor).ToArray();
             // Reserve capacity before projection. Screen starts can still replace idle screen
             // sessions, but never evict a Playground; defer actual eviction until success.
-            static int Evictable(IEnumerable<Entry> candidates) =>
-                candidates.Count(e => e.State.Preview.PlaygroundAnchorId is null && e.Gate.CurrentCount > 0);
+            static bool CanEvict(IEnumerable<Entry> candidates) =>
+                candidates.Any(e => e.State.Preview.PlaygroundAnchorId is null && e.Gate.CurrentCount > 0);
+            // Do not admit a start that would consume another in-flight
+            // reservation. Legacy replacement is possible only when the
+            // corresponding retained quota is full and no competing start
+            // is already reserving it.
             if (starting >= MaxConcurrentStarts ||
                 owned.Length + actorStarts >= MaxSessionsPerActor &&
-                    (playground || owned.Length + actorStarts - Evictable(owned) >= MaxSessionsPerActor) ||
+                    (playground || actorStarts != 0 || !CanEvict(owned)) ||
                 entries.Count + starting >= MaxSessions &&
-                    (playground || entries.Count + starting - Evictable(entries.Values) >= MaxSessions))
+                    (playground || starting != 0 || !CanEvict(entries.Values)))
                 return new("PREVIEW_SESSION_LIMIT");
             starting++;
             startingByActor[actor] = actorStarts + 1;
