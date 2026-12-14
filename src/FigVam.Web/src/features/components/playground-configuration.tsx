@@ -9,8 +9,8 @@ import type { components } from '../../api/schema.generated';
 type S=components['schemas'];
 type Settings=S['ComponentPlaygroundStart'];
 
-export function PlaygroundConfigurationPanel({state,configure,restore,refreshSource,retry,environment,inspectState,inspectTarget,highlightSlot,loadChoices,loadFixture}:{state:PlaygroundChromeState;
-  configure(patch:Partial<Settings>):void;restore():void;refreshSource():void;retry():void;environment(patch:{zoom?:number|'Fit';background?:string}):void;inspectState(states:S['ControlPartStateOverride'][]|null):void;inspectTarget(id:string):void;highlightSlot(id:string):void;loadChoices(kind:'components'|'datasets'):void;loadFixture(id:string):Promise<string>}){
+export function PlaygroundConfigurationPanel({state,configure,restore,refreshSource,retry,environment,inspectState,inspectTarget,highlightSlot,loadChoices,loadFixture,setRuntime}:{state:PlaygroundChromeState;
+  configure(patch:Partial<Settings>):void;restore():void;refreshSource():void;retry():void;environment(patch:{zoom?:number|'Fit';background?:string}):void;inspectState(states:S['ControlPartStateOverride'][]|null):void;inspectTarget(id:string):void;highlightSlot(id:string):void;loadChoices(kind:'components'|'datasets'):void;loadFixture(id:string):Promise<string>;setRuntime(id:string,value:S['PrototypeValue']):void}){
   const c=state.configuration,d=state.definition;
   const [targetId,setTargetId]=useState('');
   const [confirmRefresh,setConfirmRefresh]=useState(false);
@@ -101,7 +101,7 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
       {(state.datasetError||state.datasetTotal!==undefined&&state.datasetTotal>(state.datasets?.length??0))&&<Button disabled={state.datasetLoading} onClick={()=>loadChoices('datasets')}>Загрузить ещё Dataset</Button>}
       {c.datasetId&&<PlaygroundFixtureEditor key={c.datasetId} datasetId={c.datasetId} value={c.datasetFixtureJson??null} load={loadFixture} apply={value=>configure({datasetFixtureJson:value})}/>}
     </fieldset>}
-    {!!state.variables?.length&&<PlaygroundVariablesPanel state={state} configure={configure}/>}
+    {!!state.variables?.length&&<PlaygroundVariablesPanel state={state} configure={configure} setRuntime={setRuntime}/>}
     {!state.templateKind&&d.slots.length>0&&<PlaygroundSlotsPanel state={state} configure={configure} highlightSlot={highlightSlot} loadMore={()=>loadChoices('components')}/>}
     <fieldset><legend>Runtime Inspector</legend>
       <label>Вхождение<select aria-label="Runtime Inspector" value={state.runtimeSelected??''} onChange={e=>inspectTarget(e.target.value)}>

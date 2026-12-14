@@ -17619,6 +17619,9 @@ export interface components {
             presentation?: null | components["schemas"]["PreviewPresentation"];
             /** Format: int64 */
             revision?: null | number | string;
+            /** Format: uuid */
+            variableId?: null | string;
+            variableValue?: null | components["schemas"]["PrototypeValue"];
         };
         PreviewSessionOperation: number;
         PreviewSessionSnapshot: {

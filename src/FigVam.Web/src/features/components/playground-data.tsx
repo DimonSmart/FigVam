@@ -29,7 +29,7 @@ export function PlaygroundFixtureEditor({datasetId,value,load,apply}:{datasetId:
     <Button disabled={value===null} onClick={()=>apply(null)}>Восстановить fixture</Button>
   </details>;
 }
-function VariableEditor({variable,value,apply,clear}:{variable:S['PrototypeVariable'];value:Value;apply(v:Value):void;clear?:()=>void}){
+function VariableEditor({variable,value,apply,clear,label='Начальное значение'}:{label?:string;variable:S['PrototypeVariable'];value:Value;apply(v:Value):void;clear?:()=>void}){
   const raw=value.boolean??value.string??value.number??null;
   const [draft,setDraft]=useState(String(raw??'')),[isNull,setNull]=useState(raw===null);
   useEffect(()=>{setDraft(String(raw??''));setNull(raw===null);},[raw]);
@@ -44,22 +44,25 @@ function VariableEditor({variable,value,apply,clear}:{variable:S['PrototypeVaria
   return <div className="node-property">
     <strong>{variable.name}{variable.scope===1?' · Item':''}</strong>
     {variable.allowNull&&<label>Null<input type="checkbox" checked={isNull} onChange={e=>setNull(e.target.checked)}/></label>}
-    <label>Начальное значение {variable.name}{variable.type===0?
+    <label>{label} {variable.name}{variable.type===0?
       <select disabled={isNull} value={draft==='true'?'true':'false'} onChange={e=>setDraft(e.target.value)}><option>true</option><option>false</option></select>:
       <input disabled={isNull} type={variable.type===2?'number':'text'} step="any" value={draft} maxLength={4096} onChange={e=>setDraft(e.target.value)}/>}</label>
     <Button disabled={!isNull&&!valid} onClick={save}>Применить</Button>{clear&&<Button onClick={clear}>Исходное значение</Button>}
   </div>;
 }
-export function PlaygroundVariablesPanel({state,configure}:{state:PlaygroundChromeState;configure(patch:Partial<S['ComponentPlaygroundStart']>):void}){
+export function PlaygroundVariablesPanel({state,configure,setRuntime}:{state:PlaygroundChromeState;configure(patch:Partial<S['ComponentPlaygroundStart']>):void;setRuntime(id:string,value:Value):void}){
   const values=state.configuration.initialVariables??{};
   function change(id:string,value:Value|null){
     const next={...values};if(value)next[id]=value;else delete next[id];
     configure({initialVariables:next});
   }
-  return <fieldset><legend>Начальные переменные</legend>
+  return <><fieldset disabled={state.busy}><legend>Начальные переменные</legend>
     <small>Изменение начального значения перезапускает runtime текущей конфигурации.</small>
     {state.variables?.map(v=><VariableEditor key={v.id} variable={v} value={values[v.id]??v.initialValue}
       apply={value=>change(v.id,value)} clear={Object.hasOwn(values,v.id)?()=>change(v.id,null):undefined}/>)}
     <Button disabled={!Object.keys(values).length} onClick={()=>configure({initialVariables:null})}>Восстановить начальные переменные</Button>
-  </fieldset>;
+  </fieldset><fieldset disabled={state.busy||state.inspecting}><legend>Текущие переменные runtime</legend>
+    <small>Не изменяют конфигурацию, исходный документ и историю переходов.</small>
+    {state.variables?.filter(v=>v.scope!==1&&state.runtimeVariables?.[v.id]!==undefined).map(v=><VariableEditor key={v.id} label="Текущее значение" variable={v} value={state.runtimeVariables![v.id]!} apply={value=>setRuntime(v.id,value)}/>)}
+  </fieldset></>;
 }

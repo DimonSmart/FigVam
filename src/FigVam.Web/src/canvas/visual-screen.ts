@@ -1061,7 +1061,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const values=requiredRecord(sessionState.variableValues??{});
     const definitions=Array.isArray(sessionState.variableDefinitions)?sessionState.variableDefinitions:[];
     const initials=requiredRecord(sessionState.initialVariables??{});
-    if(playground)publishPlayground(playground,{variables:definitions.map(v=>requiredRecord(v) as unknown as Schema['PrototypeVariable'])});
+    if(playground)publishPlayground(playground,{variables:definitions.map(v=>requiredRecord(v) as unknown as Schema['PrototypeVariable']),runtimeVariables:values as Record<string,Schema['PrototypeValue']>});
     const format=(value:unknown)=>{const v=requiredRecord(value??{});return v.boolean!=null?String(v.boolean):v.string!=null?JSON.stringify(v.string):v.number!=null?String(v.number):'null';};
     const names=new Map(definitions.map(raw=>{const v=requiredRecord(raw);return [text(v.id),text(v.name)];}));
     chrome.patch({canGoBack:playback.canGoBack,behavior:Object.entries(values).map(([id,value])=>({
@@ -1554,6 +1554,17 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     return targets;
   }
 
+  async function setPlaygroundVariable(id:string,value:Schema['PrototypeValue']){
+    const p=playground;if(!p||p.view.busy||p.view.inspecting||sessionController.pending)return;
+    const lifetime=previewLifetime;
+    publishPlayground(p,{busy:true,error:undefined});
+    try{
+      const result=await p.session.setPlaygroundVariable(id,value);
+      if(playground!==p||lifetime!==previewLifetime)return;
+      publishPlayground(p,{busy:false});applyPlayback(result);
+    }catch(error){if(playground===p&&!aborted(error))publishPlayground(p,{busy:false,error:errorMessage(error)});}
+  }
+
   async function setPlaygroundInspectState(states:Schema['ControlPartStateOverride'][]|null){
     const p=playground;if(!p||p.view.busy||sessionController.pending)return;
     const lifetime=previewLifetime;
@@ -1773,5 +1784,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     clearResourceReads();
     screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();localPasswordValues.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
-  return { decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, loadPlaygroundFixture, loadPlaygroundChoices, refreshPlaygroundSource, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, setPlaygroundInspectState, selectPlaygroundRuntimeTarget, selectPlaygroundSlot, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, loadPlaygroundFixture, loadPlaygroundChoices, refreshPlaygroundSource, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, setPlaygroundVariable, setPlaygroundInspectState, selectPlaygroundRuntimeTarget, selectPlaygroundSlot, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

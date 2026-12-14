@@ -1643,6 +1643,14 @@ public sealed class PreviewSession
         return new(definition, initial, next, history, runtimeSurfaceId);
     }
 
+    // A Playground runtime override is not an authored interaction or a new history entry.
+    public PreviewSession WithGlobalVariable(Guid id, PrototypeValue value)
+    {
+        if (Variable(id).Scope == PrototypeVariableScope.Item)
+            throw new BehaviorEvaluationException("BEHAVIOR_VARIABLE_SCOPE", "Item variables require a collection occurrence.");
+        return new(definition, initial, AssignVariable(current, id, value, null, Guid.Empty), history, runtimeSurfaceId);
+    }
+
     public PreviewSession WithNumericInput(Guid nodeId, double value)
     {
         if (definition.ValueKinds.GetValueOrDefault(nodeId) != PreviewValueKind.Number || !double.IsFinite(value))

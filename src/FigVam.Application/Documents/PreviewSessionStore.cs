@@ -19,11 +19,11 @@ public sealed record PreviewSessionSnapshot(Guid SessionId, long Version, Docume
     public bool PlaygroundInspecting { get; init; }
 }
 
-public enum PreviewSessionOperation { Interact, Back, Reset, Restart, Presentation, AdvanceRevision, ConfigureComponent, RestoreComponent, ClearJournal, InspectState }
+public enum PreviewSessionOperation { Interact, Back, Reset, Restart, Presentation, AdvanceRevision, ConfigureComponent, RestoreComponent, ClearJournal, InspectState, SetPlaygroundVariable }
 
 public sealed record PreviewSessionCommand(Guid OperationId, long ExpectedVersion, PreviewSessionOperation Operation,
     IReadOnlyList<ControlInteraction>? Interactions = null, PreviewPresentation? Presentation = null, long? Revision = null,
-    ComponentPlaygroundStart? Component = null, IReadOnlyList<ControlPartStateOverride>? InspectStates = null);
+    ComponentPlaygroundStart? Component = null, IReadOnlyList<ControlPartStateOverride>? InspectStates = null, Guid? VariableId = null, PrototypeValue? VariableValue = null);
 
 public sealed record PreviewPresentation(FigVam.Domain.Tokens.TokenTheme Theme, PreviewViewport Viewport);
 
@@ -147,6 +147,9 @@ public sealed class PreviewSessionStore : IDisposable
             (command.Operation == PreviewSessionOperation.Presentation) != (command.Presentation is not null) ||
             (command.Operation == PreviewSessionOperation.ConfigureComponent) != (command.Component is not null) ||
             command.Operation != PreviewSessionOperation.InspectState && command.InspectStates is not null ||
+            (command.Operation == PreviewSessionOperation.SetPlaygroundVariable
+                ? command.VariableId is null || command.VariableId == Guid.Empty || command.VariableValue is null
+                : command.VariableId is not null || command.VariableValue is not null) ||
             !ControlPartStateOverride.ValidList(command.InspectStates))
             return new("INVALID_PREVIEW_REQUEST");
 
@@ -173,7 +176,7 @@ public sealed class PreviewSessionStore : IDisposable
             var preview = original.Preview;
             var partStates = original.PartStates;
             var inspecting = original.PlaygroundInspecting;
-            if (inspecting && command.Operation is PreviewSessionOperation.Interact or PreviewSessionOperation.Back)
+            if (inspecting && command.Operation is PreviewSessionOperation.Interact or PreviewSessionOperation.Back or PreviewSessionOperation.SetPlaygroundVariable)
                 return new("PLAYGROUND_INSPECT_ONLY", original);
             var steps = new List<PreviewInteractionStep>();
             if (command.Revision is long revision)
@@ -213,6 +216,21 @@ public sealed class PreviewSessionStore : IDisposable
                 { return new(error is PreviewInteractionException e ? e.Code : "INVALID_PREVIEW_TARGET", original); }
                 inspecting = command.InspectStates is not null;
                 partStates = Array.AsReadOnly(states.ToArray());
+            }
+            else if (command.Operation == PreviewSessionOperation.SetPlaygroundVariable)
+            {
+                if (preview.PlaygroundAnchorId is null) return new("INVALID_PLAYGROUND_CONFIGURATION", original);
+                try
+                {
+                    var next = preview.Data.NormalizeSurfaces(preview.Session.WithGlobalVariable(command.VariableId!.Value, command.VariableValue!));
+                    if (ValueBytes(next) > MaxValueBytes) return new("PREVIEW_SESSION_MEMORY_LIMIT", original);
+                    preview = preview with { Session = next };
+                }
+                catch (InvalidOperationException error)
+                {
+                    return new(error is BehaviorEvaluationException behavior ? behavior.Code :
+                        error is PreviewInteractionException interaction ? interaction.Code : "INVALID_PREVIEW_REQUEST", original);
+                }
             }
             else if (command.Operation == PreviewSessionOperation.ClearJournal)
             {
@@ -424,7 +442,7 @@ public sealed class PreviewSessionStore : IDisposable
 
     private static bool SameCommand(PreviewSessionCommand first, PreviewSessionCommand second) =>
         first.ExpectedVersion == second.ExpectedVersion && first.Operation == second.Operation && first.Presentation == second.Presentation &&
-        first.Revision == second.Revision &&
+        first.Revision == second.Revision && first.VariableId == second.VariableId && first.VariableValue == second.VariableValue &&
         (first.Component is null ? second.Component is null : first.Component.SameAs(second.Component)) &&
         (first.InspectStates is null) == (second.InspectStates is null) &&
         (first.InspectStates ?? []).SequenceEqual(second.InspectStates ?? []) &&

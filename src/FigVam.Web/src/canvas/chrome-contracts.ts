@@ -27,6 +27,7 @@ export interface PlaygroundChromeState {
   slotComponentsTotal?:number;
   datasetTotal?:number;
   variables?:readonly components['schemas']['PrototypeVariable'][];
+  runtimeVariables?:Readonly<Record<string,components['schemas']['PrototypeValue']>>;
   slotComponentsLoading?:boolean;datasetLoading?:boolean;
   slotComponentsError?:string;datasetError?:string;
   slotHighlight?:string;
