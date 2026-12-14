@@ -7,8 +7,8 @@ import type { components } from '../../api/schema.generated';
 type S=components['schemas'];
 type Settings=S['ComponentPlaygroundStart'];
 
-export function PlaygroundConfigurationPanel({state,configure,restore,retry}:{state:PlaygroundChromeState;
-  configure(patch:Partial<Settings>):void;restore():void;retry():void}){
+export function PlaygroundConfigurationPanel({state,configure,restore,retry,environment}:{state:PlaygroundChromeState;
+  configure(patch:Partial<Settings>):void;restore():void;retry():void;environment(patch:{zoom?:number|'Fit';background?:string}):void}){
   const c=state.configuration,d=state.definition;
   const [width,setWidth]=useState(String(c.viewport.width)),[height,setHeight]=useState(String(c.viewport.height));
   useEffect(()=>{setWidth(String(c.viewport.width));setHeight(String(c.viewport.height));},[c.viewport.width,c.viewport.height]);
@@ -22,14 +22,14 @@ export function PlaygroundConfigurationPanel({state,configure,restore,retry}:{st
     configure({overrides});
   };
   return <aside className="playground-configuration" aria-label="Конфигурация Playground">
-    <strong>Конфигурация A</strong>
+    <strong>Конфигурация {state.side??'A'}</strong>
     <p>{state.sourceInstance?'Экземпляр компонента':state.sourceTemplate?'Исходный контрол · '+state.sourceTemplate.role:state.templateKind?'Шаблон · '+state.templateKind:'Определение компонента'} · rev {state.revision}</p>
     <small>Параметры и варианты перезапускают взаимодействия; тема и размеры сохраняют runtime.</small>
     {state.sourceChanged&&<p role="status">Источник изменился. Эксперимент остаётся на ревизии {state.revision}. Для обновления закройте и снова откройте Playground.</p>}
     {state.busy&&<p role="status">Обновление Playground…</p>}
     {state.error&&<><p role="alert">{state.error}</p><Button onClick={retry}>Повторить</Button></>}
     <fieldset><legend>Вариант и назначение</legend>
-      <label>Вариант<select value={c.variantId??''} onChange={e=>configure({variantId:e.target.value||null})}>
+      <label>Вариант<select aria-label="Вариант" value={c.variantId??''} onChange={e=>configure({variantId:e.target.value||null})}>
         <option value="">Base</option>{d.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
       </select></label>
       {state.templateKind&&<label>Назначение шаблона<select disabled={!!state.sourceTemplate} value={c.templateRole??''} onChange={e=>configure({templateRole:e.target.value||null})}>
@@ -39,6 +39,11 @@ export function PlaygroundConfigurationPanel({state,configure,restore,retry}:{st
     <fieldset><legend>Размер контейнера</legend>
       <label>Ширина<input aria-label="Ширина Playground" type="number" min={1} max={10000} value={width} onChange={e=>{setWidth(e.target.value);dimensions(e.target.value,height);}}/></label>
       <label>Высота<input aria-label="Высота Playground" type="number" min={1} max={10000} value={height} onChange={e=>{setHeight(e.target.value);dimensions(width,e.target.value);}}/></label>
+    </fieldset>
+    <fieldset><legend>Окружение</legend>
+      <label>Масштаб<select aria-label="Масштаб Playground" value={state.zoom??'Fit'} onChange={e=>environment({zoom:e.target.value==='Fit'?'Fit':Number(e.target.value)})}><option>Fit</option>{[25,50,75,100,125,150,200].map(n=><option key={n} value={n}>{n}%</option>)}</select></label>
+      <label>Фон<select aria-label="Фон Playground" value={['Default','Light','Dark','Checker'].includes(state.background??'Default')?state.background??'Default':'Custom'} onChange={e=>environment({background:e.target.value==='Custom'?'#e0e0e0':e.target.value})}><option value="Default">Стандартный</option><option value="Light">Светлый</option><option value="Dark">Тёмный</option><option value="Checker">Шахматный</option><option value="Custom">Цвет</option></select></label>
+      {state.background?.startsWith('#')&&<label>Цвет фона<input type="color" value={state.background} onChange={e=>environment({background:e.target.value})}/></label>}
     </fieldset>
     <fieldset><legend>Параметры ({d.parameters.length})</legend>
       {!state.resources&&<p>Загрузка ресурсов…</p>}

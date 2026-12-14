@@ -1271,3 +1271,10 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .playground-mode #preview-viewport { max-width:none; margin:0 auto; }
 .playground-mode .preview-behavior-inspector { position:static; width:100%; max-width:none; }
 @media (max-width:1000px){.playground-mode .preview-layout{grid-template-columns:minmax(220px,280px) minmax(0,1fr)}.playground-mode .preview-behavior-inspector{grid-column:1/-1}}
+
+.playground-mode .playground-comparison-toolbar {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px;}
+.playground-comparison-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+.playground-comparison-cell{min-width:0;overflow:auto;}
+.playground-comparison-cell>strong{display:block;font-size:.85rem;margin-bottom:8px;}
+#playground-compare-viewport{position:relative;overflow:hidden;margin:0 auto;background:var(--ui-surface);}
+.playground-mode [data-playground-background=checker]{background-color:#fff;background-image:repeating-conic-gradient(#ddd 0% 25%,#fff 0% 50%);background-size:16px 16px;}

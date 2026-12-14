@@ -37,6 +37,13 @@ public sealed class PlaywrightPreviewBrowser(ILogger<PlaywrightPreviewBrowser> l
             }
             catch (Exception error) when (error is PlaywrightException or IOException or InvalidOperationException)
             {
+                // Log only a fixed classification of launch errors, never the
+                // capture snapshot, document data, browser arguments or credentials.
+                var category = error.Message.Contains("Executable doesn't exist", StringComparison.OrdinalIgnoreCase) ? "ExecutableMissing" :
+                    error.Message.Contains("Timeout", StringComparison.OrdinalIgnoreCase) ? "LaunchTimeout" :
+                    error.Message.Contains("sandbox", StringComparison.OrdinalIgnoreCase) ? "Sandbox" :
+                    error.Message.Contains("Target page, context or browser has been closed", StringComparison.OrdinalIgnoreCase) ? "BrowserClosed" : "Other";
+                logger.LogWarning("Server Chromium launch failed ({Category}, {ExceptionType}).", category, error.GetType().Name);
                 playwright?.Dispose();
                 playwright = null;
                 throw new PreviewBrowserUnavailableException();

@@ -68,16 +68,21 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   type ComponentSettings=Schema['ComponentPlaygroundStart'];
   interface Experiment {
     view:PlaygroundChromeState; initial:ComponentSettings; confirmed:ComponentSettings|null;
+    session:PreviewSessionController; side:'A'|'B';
     designContext:Context|null; designKey:string|null; focus:HTMLElement|null; serial:number; running:boolean; queued:boolean; restoreQueued:boolean;
   }
   let playground:Experiment|null=null,playgroundTimer:ReturnType<typeof setTimeout>|undefined;
   let playgroundOpening=0;
+  let otherExperiment:Experiment|null=null,comparisonPending=false;
+  let comparisonRead:AbortController|null=null,comparisonError:string|undefined;
   function publishPlayground(p:Experiment,patch:Partial<PlaygroundChromeState>={}) {
     if(playground!==p)return;
     p.view={...p.view,...patch};
-    chrome.patch({playground:p.view});
+    chrome.patch({playground:{...p.view,side:p.side,comparison:otherExperiment?{
+      active:p.side,other:otherExperiment.side,busy:comparisonPending,error:comparisonError
+    }:comparisonPending?{active:p.side,other:'B',busy:true}:undefined}});
   }
-  const sessionController = new PreviewSessionController(request);
+  let sessionController = new PreviewSessionController(request);
   let previewTransition: { revision: number } | null = null;
   let previewLifetime = 0;
   const draftEpochs = new Map<string, number>();
@@ -344,6 +349,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     cancelDesignSplit();clearSplitPreviewTimer();
     if(!next&&playground){
       const ended=playground;playground=null;clearTimeout(playgroundTimer);playgroundOpening++;
+      closeComparison();
+      viewport.style.removeProperty('zoom');viewport.style.removeProperty('background');
+      delete viewport.dataset.playgroundBackground;
       activeTheme=ended.view.editorTheme;
       context=ended.designContext;contextKey=ended.designKey;
       chrome.patch({playground:undefined,theme:activeTheme});
@@ -634,11 +642,22 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     return playback && Object.hasOwn(playback.scopedValues, id) ? playback.scopedValues[id] ?? null : initial;
   }
 
+  function applyEnvironment(host:HTMLElement,p:Experiment){
+    const width=Number((p.confirmed??p.view.configuration).viewport.width);
+    const available=Math.max(1,(host.parentElement?.clientWidth??width)-24);
+    const zoom=p.view.zoom??'Fit';
+    host.style.zoom=String(zoom==='Fit'?Math.min(1,available/Math.max(1,width)):zoom/100);
+    const background=p.view.background??'Default';
+    host.dataset.playgroundBackground=background==='Checker'?'checker':'solid';
+    host.style.background=background==='Default'?'':background==='Light'?'#ffffff':background==='Dark'?'#20242c':background==='Checker'?'':background;
+  }
+
   function sizePreview() {
     if(playground){
       const size=playground.confirmed?.viewport??playground.view.configuration.viewport;
       const width=Number(size.width),height=Number(size.height);
       viewport.style.width=width+'px';viewport.style.height=height+'px';
+      applyEnvironment(viewport,playground);
       return {width,height};
     }
     const { width, height } = currentContext().screen.dimensions;
@@ -1165,7 +1184,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         ...(sourceTemplate?{sourceControlId:sourceTemplate.nodeId,sourceTabId:sourceTemplate.tabId??null,templateRole:sourceTemplate.role,useSourceVariant:false}:{})};
       const current:Experiment={view:{definition,configuration:initial,sourceInstance,sourceTemplate,templateKind:sourceInstance?null:templateKind??definition.controlTemplate?.controlKind??null,
         revision,editorTheme:activeTheme,busy:true,sourceChanged:false,effective:requiredRecord(result.effectiveParameters??{}) as Schema['ComponentResponse']['effectiveParameters']},
-        initial,confirmed:null,designContext:context,designKey:contextKey,focus:document.activeElement instanceof HTMLElement?document.activeElement:null,serial:0,running:false,queued:false,restoreQueued:false};
+        initial,confirmed:null,session:sessionController,side:'A',designContext:context,designKey:contextKey,focus:document.activeElement instanceof HTMLElement?document.activeElement:null,serial:0,running:false,queued:false,restoreQueued:false};
       if(!context||context.documentId!==doc||context.revision!==revision||context.navigationEpoch!==source.navigationEpoch){
         clearResourceReads();
         context={...source,documentId:doc,revision,screen:source.screen??{id,dimensions:{width:640,height:480}},sourceNodes:source.sourceNodes??[]};
@@ -1227,6 +1246,108 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       p.running=false;
       if(playground===p&&p.queued){const queuedRestore=p.restoreQueued;p.queued=false;p.restoreQueued=false;void flushPlayground(p,queuedRestore);}
     }
+  }
+
+  // Both configurations own a real versioned session. Only the active one
+  // accepts input; the other is rendered from its confirmed session layout.
+  // Never clone DOM/input values (especially password fields) between sides.
+  async function renderComparison(){
+    const other=otherExperiment,host=document.getElementById('playground-compare-viewport');
+    comparisonRead?.abort();comparisonRead=null;
+    if(!other||!host||!context){host?.replaceChildren();return;}
+    const snapshot=other.session.confirmed;
+    if(!snapshot)return;
+    const abort=comparisonRead=new AbortController(),signal=abort.signal;
+    const current=()=>!signal.aborted&&otherExperiment===other&&other.session.isCurrent(snapshot)&&!!playground;
+    try{
+      const pb=playbackValue(snapshot.preview.session,snapshot.preview.overlaySurfaces);
+      const settings=other.confirmed??other.view.configuration;
+      const theme:Theme=settings.theme===1?'Dark':'Light';
+      const size=settings.viewport;
+      host.style.width=Number(size.width)+'px';host.style.height=Number(size.height)+'px';
+      applyEnvironment(host,other);
+      const content=document.createDocumentFragment();
+      const surfaces=pb.surfaces;
+      for(const surface of surfaces){
+        const model=await readScreen(surface.screenId,{
+          previewWidth:surface.bounds.width,previewHeight:surface.bounds.height,theme,
+          previewSessionId:snapshot.sessionId,previewSessionVersion:snapshot.version,
+          ...(surface.instanceId?{previewSurfaceId:surface.instanceId}:{})
+        },theme,signal);
+        if(!current())return;
+        const scope=(id:string)=>scopedKey(id,surface.contentSource==='ControlTemplatePart'?
+          pb.overlayInstances.find(o=>o.id===surface.instanceId)?.parentId??baseSurface:surface.instanceId);
+        const drawing=renderScreen(model,{preview:true,staticPresentation:true,report:()=>{},
+          getDemo:(id,fallback)=>Object.hasOwn(pb.scopedValues,scope(id))?pb.scopedValues[scope(id)]??null:fallback,
+          getEditorDemo:(id,fallback,password)=>password?fallback:String(pb.scopedValues[scope(id)]??fallback)});
+        content.append(previewSurface(model,drawing.root,false,surface));
+      }
+      if(!current())return;
+      host.replaceChildren(content);
+      host.dataset.previewSessionId=snapshot.sessionId;
+      host.dataset.previewSessionVersion=String(snapshot.version);
+      initializeScrollContainers(host);
+      for(const img of host.querySelectorAll<HTMLImageElement>('img[data-asset-id]')){
+        const id=img.dataset.assetId;if(!id)continue;
+        void readAsset(id).then(url=>{if(current()&&img.isConnected)img.src=url;}).catch(()=>{});
+      }
+      comparisonError=undefined;
+      if(playground)publishPlayground(playground);
+    }catch(error){
+      if(!current()||aborted(error))return;
+      if(error instanceof ApiError&&error.status===403){closeInaccessibleDocument(403);return;}
+      comparisonError=errorMessage(error);
+      if(playground)publishPlayground(playground);
+    }
+  }
+
+  async function duplicatePlayground(){
+    const p=playground;if(!p||otherExperiment||comparisonPending||p.view.busy||sessionController.pending||!p.confirmed||!context)return;
+    const settings=structuredClone(p.confirmed);
+    const second:Experiment={...p,side:'B',session:new PreviewSessionController(request),initial:settings,confirmed:null,
+      view:{...p.view,configuration:settings,journal:[],busy:true,error:undefined},serial:0,running:false,queued:false,restoreQueued:false};
+    otherExperiment=second;comparisonPending=true;comparisonError=undefined;publishPlayground(p);
+    try{
+      await second.session.openComponent(context.documentId,context.revision,settings);
+      if(otherExperiment!==second||!playground){second.session.close();return;}
+      second.confirmed=settings;second.view={...second.view,busy:false};
+      comparisonPending=false;publishPlayground(playground);void renderComparison();
+      requestAnimationFrame(()=>{if(playground===p){applyEnvironment(viewport,p);void renderComparison();}});
+    }catch(error){
+      second.session.close();
+      if(otherExperiment!==second)return;
+      otherExperiment=null;comparisonPending=false;
+      if(playground)publishPlayground(playground,{error:errorMessage(error)});
+    }
+  }
+
+  function activateComparison(){
+    const p=playground,next=otherExperiment;
+    if(!p||!next||comparisonPending||p.view.busy||sessionController.pending||!next.session.confirmed)return;
+    clearTimeout(playgroundTimer);comparisonRead?.abort();comparisonRead=null;
+    previewLifetime++;cancelView(preview);clearPreviewDrafts();
+    inspectionAbort?.abort();collectionAbort?.abort();
+    pendingFocusRestore=null;pendingModalFocus=false;
+    viewport.replaceChildren();activePreviewNodes=[];activePreviewOccurrences=[];activeScenarioEvents.clear();
+    playback=null;
+    otherExperiment=p;playground=next;sessionController=next.session;
+    selectTheme(next.view.configuration.theme===1?'Dark':'Light');
+    inspectionSurface=baseSurface;inspectionOffset=0;collectionRepeater=undefined;collectionItem=undefined;collectionOffset=0;
+    chrome.patch({inspection:undefined,collectionInspection:undefined,lastAction:undefined,behaviorError:undefined});
+    publishPlayground(next);applyPlayback(next.session.confirmed!);void renderComparison();
+  }
+
+  function closeComparison(){
+    comparisonRead?.abort();comparisonRead=null;comparisonPending=false;comparisonError=undefined;
+    otherExperiment?.session.close();otherExperiment=null;
+    const host=document.getElementById('playground-compare-viewport');
+    if(host){host.replaceChildren();delete host.dataset.previewSessionId;delete host.dataset.previewSessionVersion;}
+    if(playground){playground.side='A';publishPlayground(playground);requestAnimationFrame(()=>{if(playground)applyEnvironment(viewport,playground);});}
+  }
+
+  function changePlaygroundEnvironment(patch:{zoom?:number|'Fit';background?:string}){
+    if(!playground)return;
+    publishPlayground(playground,patch);applyEnvironment(viewport,playground);
   }
 
   function configurePlayground(patch:Partial<ComponentSettings>) {
@@ -1404,6 +1525,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
 
   const observer = new ResizeObserver(() => {
     clearTimeout(resizeTimer);
+    if(playground){applyEnvironment(viewport,playground);const host=document.getElementById('playground-compare-viewport');if(otherExperiment&&host)applyEnvironment(host,otherExperiment);}
     if (isPreview&&!playground) resizeTimer = setTimeout(() => {
       if(isPreview){updatePresentation();renderActive();}
     }, 120);
@@ -1423,7 +1545,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     fonts.dispose();
   }
   function dispose() {
-    cancelDesignSplit();clearSplitPreviewTimer();
+    closeComparison();cancelDesignSplit();clearSplitPreviewTimer();
     inspectionAbort?.abort();inspectionAbort=null;
     previewLifetime++;
     previewTransition=null;
@@ -1441,5 +1563,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     clearResourceReads();
     screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();localPasswordValues.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
-  return { decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, configurePlayground, restorePlayground, clearPlaygroundJournal, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

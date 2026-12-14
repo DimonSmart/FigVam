@@ -199,9 +199,29 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
           </header>
           <RenderFeedback model={shell.previewChrome.preview} mode="preview" retry={shell.retryRender}/>
           <div className="preview-layout">
-          {preview.playground&&<PlaygroundConfigurationPanel key={preview.playground.definition.id} state={preview.playground}
-            configure={patch=>shell.configurePlayground?.(patch)} restore={()=>shell.restorePlayground?.()} retry={shell.retryRender}/>}
-          <div className="preview-stage"><div id="preview-viewport" role="region" aria-label="Экран Preview"/></div>
+          {preview.playground&&<PlaygroundConfigurationPanel key={preview.playground.definition.id+':'+preview.playground.side} state={preview.playground}
+            configure={patch=>shell.configurePlayground?.(patch)} restore={()=>shell.restorePlayground?.()} retry={shell.retryRender}
+            environment={patch=>shell.changePlaygroundEnvironment?.(patch)}/>}
+          <div className="preview-stage">
+            {preview.playground&&<div className="playground-comparison-toolbar">
+              {!preview.playground.comparison?<Button disabled={preview.playground.busy} onClick={()=>shell.duplicatePlayground?.()}>Дублировать конфигурацию</Button>:<>
+                <Button disabled={preview.playground.busy||preview.playground.comparison.busy} onClick={()=>shell.activateComparison?.()}>Активировать {preview.playground.comparison.other}</Button>
+                <Button disabled={preview.playground.comparison.busy} onClick={()=>shell.closeComparison?.()}>Закрыть {preview.playground.comparison.other}</Button>
+                <small>Дубликат начинает взаимодействия с начального состояния. Активная сторона редактируется; вторая показывает подтверждённое состояние.</small>
+                {preview.playground.comparison.error&&<p role="alert">{preview.playground.comparison.error}</p>}
+              </>}
+            </div>}
+            <div className={preview.playground?.comparison?'playground-comparison-grid':undefined}>
+              <div className={preview.playground?'playground-comparison-cell':undefined}>
+                {preview.playground&&<strong>Конфигурация {preview.playground.side??'A'} · активная</strong>}
+                <div id="preview-viewport" role="region" aria-label="Экран Preview"/>
+              </div>
+              <div className="playground-comparison-cell" hidden={!preview.playground?.comparison}>
+                {preview.playground?.comparison&&<strong>Конфигурация {preview.playground.comparison.other} · сохранённое runtime-состояние</strong>}
+                <div id="playground-compare-viewport" role="region" aria-label="Вторая конфигурация Playground"/>
+              </div>
+            </div>
+          </div>
           <details className="preview-behavior-inspector" id="preview-state-inspector" onToggle={event=>{if(event.target===event.currentTarget)shell.inspectPreview(event.currentTarget.open);}}>
             <summary>Preview State Inspector</summary>
             <div className="preview-inspector-body">
