@@ -1,14 +1,5 @@
 name: MCP discovery benchmark
 on:
-  pull_request:
-    branches: [main]
-    types: [opened, reopened, synchronize, ready_for_review]
-    paths:
-      - '.github/workflows/mcp-discovery-benchmark.yml'
-      - 'tests/FigVam.Ui.Tests/mcp-discovery-performance.spec.js'
-      - 'tests/FigVam.Ui.Tests/report-discovery-benchmark.py'
-      - 'src/FigVam.Server/Mcp/McpPreviewTools.cs'
-      - 'src/FigVam.Application/Documents/PreviewRuntimeProjection.cs'
   workflow_dispatch:
 permissions:
   contents: read

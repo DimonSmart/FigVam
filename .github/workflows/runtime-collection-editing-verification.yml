@@ -1,7 +1,5 @@
 name: Runtime collection editing verification
 on:
-  push:
-    branches: [runtime-collection-editing]
   workflow_dispatch:
 permissions:
   contents: read

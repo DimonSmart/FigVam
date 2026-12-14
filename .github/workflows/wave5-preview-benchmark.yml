@@ -1,17 +1,6 @@
 name: Wave 5 preview benchmark
 on:
   workflow_dispatch:
-  pull_request:
-    branches: [main]
-    types: [opened, reopened, synchronize, ready_for_review]
-    paths:
-      - '.github/workflows/wave5-preview-benchmark.yml'
-      - 'tests/FigVam.Server.Tests/Wave5BehaviorBenchmark.cs'
-      - 'tests/FigVam.Server.Tests/PreviewInteractionBenchmark.cs'
-      - 'src/FigVam.Domain/Preview/**'
-      - 'src/FigVam.Application/Documents/ControlInteractionEngine.cs'
-      - 'src/FigVam.Application/Documents/PreviewRuntimeProjection.cs'
-
 permissions:
   contents: read
 
