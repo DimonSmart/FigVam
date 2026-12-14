@@ -1554,7 +1554,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const presentation=presentations[index];
       if(presentation&&!presentation.interactive)continue;
       for(const node of model.orderedNodes){
-        if(!model.boxes.has(node.id)||targets.length>=128)continue;
+        if(!model.boxes.has(node.id))continue;
         const part=node.numericPart,header=node.tabHeader,toggle=node.togglePart,editor=node.textInputPart,
           range=node.rangePart?.kind==='Slider'?node.rangePart:undefined,disclosure=node.disclosurePart;
         if(!part&&!header&&!toggle&&!editor&&!range&&!disclosure&&(node.kind!=='Button'||node.templateVisual))continue;

@@ -23,7 +23,14 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
   const selectedRuntimeTarget=runtimeTargets.find(t=>t.id===state.runtimeSelected);
   useEffect(()=>{setRuntimePage(0);},[state.anchorId,state.side,d.id]);
   const runtimeOption=(t:typeof runtimeTargets[number])=><option key={t.id} value={t.id}>{t.label} · {t.visualNodeId.slice(0,8)}</option>;
-  const target=state.inspectTargets?.find(t=>t.id===targetId)??state.inspectTargets?.[0];
+  const [inspectPage,setInspectPage]=useState(0);
+  const inspectTargets=state.inspectTargets??[];
+  const lastInspectPage=Math.max(0,Math.ceil(inspectTargets.length/runtimePageSize)-1);
+  const currentInspectPage=Math.min(inspectPage,lastInspectPage);
+  const pageInspectTargets=inspectTargets.slice(currentInspectPage*runtimePageSize,(currentInspectPage+1)*runtimePageSize);
+  useEffect(()=>{setInspectPage(0);setTargetId('');},[state.anchorId,state.side,d.id]);
+  const target=inspectTargets.find(t=>t.id===targetId)??inspectTargets[0];
+  const inspectOption=(t:typeof inspectTargets[number])=><option key={t.id} value={t.id}>{t.label}</option>;
   const forced=target?state.forcedStates?.find(s=>s.nodeId===target.address.nodeId&&s.role===target.address.role&&
     (s.tabId??null)===(target.address.tabId??null)&&(s.partKey??null)===(target.address.partKey??null)&&
     (s.surfaceId??'00000000-0000-0000-0000-000000000000')===(target.address.surfaceId??'00000000-0000-0000-0000-000000000000')):undefined;
@@ -92,8 +99,14 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
           {d.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
         </select></label>}
         <label>Функциональная часть<select aria-label="Функциональная часть Playground" value={target?.id??''} onChange={e=>{setTargetId(e.target.value);inspectState([],null,state.inspectVariant);}}>
-          {state.inspectTargets?.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}
+          {target&&!pageInspectTargets.some(t=>t.id===target.id)&&inspectOption(target)}
+          {pageInspectTargets.map(inspectOption)}
         </select></label>
+        {inspectTargets.length>runtimePageSize&&<div aria-label="Страницы Inspect State">
+          <Button disabled={currentInspectPage===0} onClick={()=>setInspectPage(currentInspectPage-1)}>Предыдущие части</Button>
+          <span role="status">{currentInspectPage*runtimePageSize+1}–{Math.min((currentInspectPage+1)*runtimePageSize,inspectTargets.length)} / {inspectTargets.length}</span>
+          <Button disabled={currentInspectPage===lastInspectPage} onClick={()=>setInspectPage(currentInspectPage+1)}>Следующие части</Button>
+        </div>}
         {!target&&<p>Нет доступных функциональных частей.</p>}
         {!!target?.derived.length&&<label>Производное состояние<select aria-label="Производное состояние Playground" value={state.inspectControl?.state??''}
           onChange={e=>inspectState(flags.length?[{...target.address,state:flags.join(', ')}]:[],e.target.value?{...target.address,state:e.target.value}:null,state.inspectVariant)}>

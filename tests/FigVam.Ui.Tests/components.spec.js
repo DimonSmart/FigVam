@@ -286,7 +286,7 @@ test('Component Playground Gallery generator creates eight usable demo screens',
 
 // The renderer already reads the complete paged layout. Inspection must not
 // make the 201st live occurrence unreachable or execute a user action.
-test('Playground Runtime Inspector pages live occurrences beyond the first 200',async({page,request},testInfo)=>{
+test('Playground inspectors page live occurrences beyond their former cutoffs',async({page,request},testInfo)=>{
   const id=randomUUID(),pageId=randomUUID(),screenId=randomUUID(),rootId=randomUUID(),definitionId=randomUUID();
   const headers={Authorization:`Bearer ${bearer}`},base='/api/v1/documents/'+id;
   let revision=0;
@@ -299,7 +299,7 @@ test('Playground Runtime Inspector pages live occurrences beyond the first 200',
   for(let offset=0;offset<205;offset+=40){
     const operations=Array.from({length:Math.min(40,205-offset)},(_,index)=>{
       const i=offset+index;
-      return {action:'add',nodeId:randomUUID(),parentId:rootId,kind:'Text',name:'Entry '+i,properties:{
+      return {action:'add',nodeId:randomUUID(),parentId:rootId,kind:i<129?'Button':'Text',name:'Entry '+i,properties:{
         x:n(i%16*38),y:n(Math.floor(i/16)*30),width:n(36),height:n(28),text:{type:'string',value:'Entry '+i}
       }};
     });
@@ -334,6 +334,24 @@ test('Playground Runtime Inspector pages live occurrences beyond the first 200',
   await page.locator('#editor-preview').screenshot({path:testInfo.outputPath('playground-runtime-inspector.png'),animations:'disabled'});
   await panel.getByRole('button',{name:'Предыдущие вхождения',exact:true}).click();
   await expect(select).toHaveValue(target);
+  await panel.getByLabel('Режим Playground',{exact:true}).selectOption('Inspect State');
+  await expect(viewport).toHaveAttribute('data-playground-inspect','');
+  const stateSelect=panel.getByLabel('Функциональная часть Playground',{exact:true});
+  await expect(stateSelect.locator('option')).toHaveCount(100);
+  await panel.getByRole('button',{name:'Следующие части',exact:true}).click();
+  await expect(panel.getByRole('status').filter({hasText:'101–129 / 129'})).toBeVisible();
+  const last=stateSelect.locator('option').last();
+  await expect(last).toHaveText(/Entry 128/);
+  const lastTarget=await last.getAttribute('value');
+  await stateSelect.selectOption(lastTarget);
+  const hover=panel.getByRole('checkbox',{name:'Hover',exact:true});
+  await hover.click();
+  await expect(hover).toBeChecked();
+  await panel.getByRole('button',{name:'Предыдущие части',exact:true}).click();
+  await expect(stateSelect).toHaveValue(lastTarget);
+  await expect(hover).toBeChecked();
+  await panel.getByLabel('Режим Playground',{exact:true}).selectOption('Interactive');
+  await expect(viewport).not.toHaveAttribute('data-playground-inspect','');
   await page.locator('#close-preview').click();
   const response=await request.get(base+'/components/'+definitionId,{headers});
   expect(response.ok(),await response.text()).toBeTruthy();expect((await response.json()).revision).toBe(pinned);
