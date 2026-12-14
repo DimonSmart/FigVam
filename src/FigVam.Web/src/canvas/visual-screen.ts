@@ -1366,7 +1366,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       void refreshPlaygroundParameters(p,settings,serial);
     }catch(error){
       if(playground!==p||p.serial!==serial||aborted(error))return;
-      publishPlayground(p,{busy:false,error:errorMessage(error)});
+      // A definitive configuration rejection leaves the previous confirmed
+      // experiment intact. Do not label its runtime with an unapplied draft.
+      const rejected=error instanceof ApiError&&(error.status===400||error.status===413);
+      publishPlayground(p,{busy:false,error:errorMessage(error),...(rejected&&p.confirmed?{configuration:p.confirmed}:{})});
       if(sessionController.confirmed){applyPlayback(sessionController.confirmed);renderActive();}
     }finally{
       p.running=false;

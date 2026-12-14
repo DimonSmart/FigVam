@@ -117,7 +117,7 @@ describe('Preview session recovery and ordering (FV-713)', () => {
     const other = new PreviewSessionController(Object.assign(request, { readPng: vi.fn<ApiClient['readPng']>() }));
     const live = new Map<string, string>();
     const canceled = new Set<string>();
-    const component = { definitionId: 'component', theme: 0, viewport: { width: 320, height: 200 } };
+    const component = { definitionId: 'component', variantId: null, ignoreSourceOverrides: false, theme: 0, viewport: { width: 320, height: 200 } };
     let loseResponse = true;
     request.mockImplementation(async (path, options) => {
       if (options?.method === 'POST' && path.endsWith('/sessions')) {

@@ -33,11 +33,11 @@ public sealed class McpControlTemplatePreviewTests
             TransportMode = HttpTransportMode.StreamableHttp,
             AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + access.GetProperty("token").GetString() }
         }));
-        async Task<CallToolResult> Raw(string name, object? args = null)
+        async Task<CallToolResult> Raw(string name, object? args = null, bool rejected = false)
         {
             var values = JsonSerializer.SerializeToElement(args ?? new { }).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
             var result = await mcp.CallToolAsync(name, values);
-            Assert.False(result.IsError == true, result.StructuredContent?.GetRawText());
+            Assert.True((result.IsError == true) == rejected, result.StructuredContent?.GetRawText());
             return result;
         }
         async Task<JsonElement> Call(string name, object? args = null) => (await Raw(name, args)).StructuredContent!.Value;
@@ -81,6 +81,75 @@ public sealed class McpControlTemplatePreviewTests
         (await user.DeleteAsync(route + "/" + restId)).EnsureSuccessStatusCode();
         (await user.DeleteAsync(route + "/" + restId)).EnsureSuccessStatusCode();
         Assert.Equal(revision, (await Call("get_document")).GetProperty("revision").GetInt64());
+
+        // The entire configuration is bounded, not just the raw dataset. The
+        // old 16 KiB HTTP limit rejected this valid 20+ KiB fixture.
+        var datasetId = (await Call("create_dataset", new { name = "Fixture", fixtureJson = "{}" })).GetProperty("datasetId").GetGuid();
+        revision = (await Call("get_document")).GetProperty("revision").GetInt64();
+        var relaxed = new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+        string Fixture(int rows, string value) => JsonSerializer.Serialize(new
+            { rows = Enumerable.Range(0, rows).Select(i => new { id = i, title = value }).ToArray() }, relaxed);
+        var large = Fixture(20, new string('x', 1000) + "\"\\é");
+        var tooLarge = Fixture(12, new string('é', 1000));
+        Assert.True(System.Text.Encoding.UTF8.GetByteCount(large) > 16 * 1024);
+        Assert.True(System.Text.Encoding.UTF8.GetByteCount(tooLarge) < 64 * 1024);
+        object Settings(string fixture) => new { definitionId = componentId, variantId = (Guid?)null, theme = 0,
+            viewport = new { width = 320, height = 200 }, datasetId, datasetFixtureJson = fixture };
+        using var largeRest = await user.PostAsJsonAsync(route, new { revision, component = Settings(large) });
+        largeRest.EnsureSuccessStatusCode();
+        var largeId = (await largeRest.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("sessionId").GetGuid();
+        var largePath = route + "/" + largeId;
+        using var configured = await user.PostAsJsonAsync(largePath + "/interact", new { operationId = Guid.NewGuid(),
+            expectedVersion = 0, operation = 6, component = Settings(large + " ") });
+        configured.EnsureSuccessStatusCode();
+        Assert.Equal(1, (await configured.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("version").GetInt64());
+        using var refused = await user.PostAsJsonAsync(largePath + "/interact", new { operationId = Guid.NewGuid(),
+            expectedVersion = 1, operation = 6, component = Settings(tooLarge) });
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Equal("PREVIEW_SESSION_MEMORY_LIMIT", (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.Equal(1, (await user.GetFromJsonAsync<JsonElement>(largePath)).GetProperty("version").GetInt64());
+        using var refusedStart = await user.PostAsJsonAsync(route, new { revision, component = Settings(tooLarge) });
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, refusedStart.StatusCode);
+        Assert.Equal("PREVIEW_SESSION_MEMORY_LIMIT", (await refusedStart.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        (await user.DeleteAsync(largePath)).EnsureSuccessStatusCode();
+
+        var largeMcp = await Call("start_component_playground", new { componentId, revision, datasetId, datasetFixtureJson = large });
+        var largeMcpId = largeMcp.GetProperty("sessionId").GetGuid();
+        var badMcp = await Raw("start_component_playground", new { componentId, revision, datasetId, datasetFixtureJson = tooLarge }, rejected: true);
+        Assert.Equal("PREVIEW_SESSION_MEMORY_LIMIT", badMcp.StructuredContent!.Value.GetProperty("code").GetString());
+        var configuredMcp = await Call("manage_preview_session", new { sessionId = largeMcpId, sessionVersion = 0, operationId = Guid.NewGuid(),
+            operation = "ConfigureComponent", component = Settings(large + " ") });
+        Assert.Equal(1, configuredMcp.GetProperty("sessionVersion").GetInt64());
+        var refusedMcp = await Raw("manage_preview_session", new { sessionId = largeMcpId, sessionVersion = 1, operationId = Guid.NewGuid(),
+            operation = "ConfigureComponent", component = Settings(tooLarge) }, rejected: true);
+        Assert.Equal("PREVIEW_SESSION_MEMORY_LIMIT", refusedMcp.StructuredContent!.Value.GetProperty("code").GetString());
+        Assert.Equal(1, (await Call("manage_preview_session", new { sessionId = largeMcpId })).GetProperty("sessionVersion").GetInt64());
+        await Call("manage_preview_session", new { sessionId = largeMcpId, operation = "Close" });
+
+        // A correlation-only cleanup is sufficient even when no start response
+        // reaches the browser. Confirm the HTTP route and quota across cycles.
+        for (var index = 0; index < 6; index++)
+        {
+            var startId = Guid.NewGuid();
+            using var lost = await user.PostAsJsonAsync(route, new { revision, startId, component = Settings("{}") });
+            lost.EnsureSuccessStatusCode();
+            var lostId = (await lost.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("sessionId").GetGuid();
+            (await user.DeleteAsync(route + "/starts/" + startId)).EnsureSuccessStatusCode();
+            using var gone = await user.GetAsync(route + "/" + lostId);
+            Assert.Equal(System.Net.HttpStatusCode.NotFound, gone.StatusCode);
+        }
+
+        // Revocation drains the scoped sessions, but never browser sessions.
+        using var browser = await user.PostAsJsonAsync(route, new { revision, component = Settings("{}") });
+        browser.EnsureSuccessStatusCode();
+        var browserId = (await browser.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("sessionId").GetGuid();
+        for (var index = 0; index < 3; index++)
+            await Call("start_component_playground", new { componentId, revision });
+        (await user.DeleteAsync($"/api/v1/documents/{doc}/mcp-access")).EnsureSuccessStatusCode();
+        (await user.GetAsync(route + "/" + browserId)).EnsureSuccessStatusCode();
+        using var replacement = await user.PostAsJsonAsync(route, new { revision, component = Settings("{}") });
+        replacement.EnsureSuccessStatusCode();
+        Assert.Equal(revision, (await user.GetFromJsonAsync<JsonElement>(route + "/" + browserId)).GetProperty("preview").GetProperty("revision").GetInt64());
     }
 
     [Fact]
