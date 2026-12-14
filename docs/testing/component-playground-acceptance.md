@@ -39,3 +39,22 @@ Complete the full user specification, not merely the smoke check: source instanc
 Create and actually execute the gallery generator on a separate local test store. Include all eight required demo screens. Use actual server/UI tests and separate actor JWT fixtures. Execute every CP-01–CP-40 scenario from the specification; collect screenshots of the empty slot, A/B comparison and interactive specialized template and the load metrics required by section 18.
 
 Update component-playground-results.md with exact tested SHA, environment, commands, exit codes, test names, expected/observed results, evidence, and PASS/FAIL/BLOCKED per criterion. Do not mark an unexecuted or incomplete scenario PASS. Do not merge without explicit user permission.
+
+
+## Gallery and updated regression entry points
+
+On a running isolated server:
+
+```powershell
+node docs/examples/create-component-playground-gallery.mjs <server-url> <local-test-bearer>
+```
+
+The script returns the document ID, revision and example IDs. Open that document in the editor. Do not pass real production credentials or print them in reports. The generator is also called by the real-server Playwright test in components.spec.js; run it and all Playground regression cases:
+
+```powershell
+npm --prefix tests/FigVam.Ui.Tests ci
+cd tests/FigVam.Ui.Tests
+npx playwright test components.spec.js --grep "Playground"
+```
+
+Build the solution and install browser prerequisites as described above before running this command. The gallery test must pass against the actual server; inspect its eight screens manually and exercise each documented interaction. Capture A/B, empty-slot and real template interaction screenshots and record final CP matrix evidence. When Chromium capture fails, inspect the fixed launch-failure category in the CI log and the attached server.log; do not disable the sandbox or skip failing tests.
