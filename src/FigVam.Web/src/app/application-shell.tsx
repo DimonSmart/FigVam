@@ -200,7 +200,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
           <RenderFeedback model={shell.previewChrome.preview} mode="preview" retry={shell.retryRender}/>
           <div className="preview-layout">
           {preview.playground&&<PlaygroundConfigurationPanel key={preview.playground.definition.id+':'+preview.playground.side} state={preview.playground}
-            configure={patch=>shell.configurePlayground?.(patch)} restore={()=>shell.restorePlayground?.()} retry={shell.retryRender}
+            configure={patch=>shell.configurePlayground?.(patch)} restore={()=>shell.restorePlayground?.()} refreshSource={()=>shell.refreshPlaygroundSource?.()} retry={shell.retryRender}
             environment={patch=>shell.changePlaygroundEnvironment?.(patch)} inspectState={states=>shell.setPlaygroundInspectState?.(states)} inspectTarget={id=>shell.selectPlaygroundRuntimeTarget?.(id)}/>}
           <div className="preview-stage">
             {preview.playground&&<div className="playground-comparison-toolbar">

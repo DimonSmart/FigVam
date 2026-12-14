@@ -8,10 +8,11 @@ import type { components } from '../../api/schema.generated';
 type S=components['schemas'];
 type Settings=S['ComponentPlaygroundStart'];
 
-export function PlaygroundConfigurationPanel({state,configure,restore,retry,environment,inspectState,inspectTarget}:{state:PlaygroundChromeState;
-  configure(patch:Partial<Settings>):void;restore():void;retry():void;environment(patch:{zoom?:number|'Fit';background?:string}):void;inspectState(states:S['ControlPartStateOverride'][]|null):void;inspectTarget(id:string):void}){
+export function PlaygroundConfigurationPanel({state,configure,restore,refreshSource,retry,environment,inspectState,inspectTarget}:{state:PlaygroundChromeState;
+  configure(patch:Partial<Settings>):void;restore():void;refreshSource():void;retry():void;environment(patch:{zoom?:number|'Fit';background?:string}):void;inspectState(states:S['ControlPartStateOverride'][]|null):void;inspectTarget(id:string):void}){
   const c=state.configuration,d=state.definition;
   const [targetId,setTargetId]=useState('');
+  const [confirmRefresh,setConfirmRefresh]=useState(false);
   const target=state.inspectTargets?.find(t=>t.id===targetId)??state.inspectTargets?.[0];
   const forced=target?state.forcedStates?.find(s=>s.nodeId===target.address.nodeId&&s.role===target.address.role&&
     (s.tabId??null)===(target.address.tabId??null)&&(s.partKey??null)===(target.address.partKey??null)&&
@@ -37,7 +38,7 @@ export function PlaygroundConfigurationPanel({state,configure,restore,retry,envi
     <strong>Конфигурация {state.side??'A'}</strong>
     <p>{state.sourceInstance?'Экземпляр компонента':state.sourceTemplate?'Исходный контрол · '+state.sourceTemplate.role:state.templateKind?'Шаблон · '+state.templateKind:'Определение компонента'} · rev {state.revision}</p>
     <small>Параметры и варианты перезапускают взаимодействия; тема и размеры сохраняют runtime.</small>
-    {state.sourceChanged&&<p role="status">Источник изменился. Эксперимент остаётся на ревизии {state.revision}. Для обновления закройте и снова откройте Playground.</p>}
+    {state.sourceChanged&&<section aria-label="Обновление источника"><p role="status">Источник изменился. Эксперимент остаётся на ревизии {state.revision}.</p>{confirmRefresh?<><p>Обновление сбросит тестовые настройки и runtime обеих конфигураций. Вторая конфигурация будет закрыта.</p><Button disabled={state.busy} onClick={()=>{setConfirmRefresh(false);refreshSource();}}>Подтвердить обновление</Button><Button onClick={()=>setConfirmRefresh(false)}>Отмена</Button></>:<Button disabled={state.busy||state.comparison?.busy} onClick={()=>setConfirmRefresh(true)}>Обновить источник</Button>}</section>}
     {state.busy&&<p role="status">Обновление Playground…</p>}
     {state.error&&<><p role="alert">{state.error}</p><Button onClick={retry}>Повторить</Button></>}
     <fieldset><legend>Вариант и назначение</legend>

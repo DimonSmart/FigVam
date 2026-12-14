@@ -1218,6 +1218,46 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }catch(error){if(attempt===playgroundOpening&&!aborted(error))design.feedback.patch({status:'Не удалось открыть Playground. '+errorMessage(error),canRetry:false});}
   }
 
+  async function refreshPlaygroundSource() {
+    const p=playground,latest=getContext();
+    if(!p||p.view.busy||!p.view.sourceChanged||!latest.documentId||latest.revision===null||
+        latest.documentId!==context?.documentId||latest.navigationEpoch!==context.navigationEpoch)return;
+    const doc=latest.documentId,revision=latest.revision,epoch=latest.navigationEpoch;
+    const current=()=>playground===p&&getContext().documentId===doc&&getContext().revision===revision&&getContext().navigationEpoch===epoch;
+    publishPlayground(p,{busy:true,error:undefined});
+    try{
+      const id=p.initial.definitionId,instance=p.initial.sourceInstanceId??undefined;
+      const result=requiredRecord(await request(`/api/v1/documents/${doc}/components/${instance?'instances/'+instance:id}?revision=${revision}`,{}));
+      const definition=requiredRecord(result.component) as unknown as Schema['ComponentDefinition'];
+      if(result.revision!==revision||definition.id!==id)throw new Error('Исходное определение больше не соответствует эксперименту.');
+      let variant=p.initial.variantId,sourceTemplate=p.view.sourceTemplate;
+      if(instance){
+        const source=requiredRecord(result.instance) as unknown as Schema['ComponentInstance'];
+        if(source.nodeId!==instance||source.definitionId!==id)throw new Error('Исходный экземпляр больше недоступен.');
+        variant=source.variantId;
+      }else if(sourceTemplate){
+        const data=requiredRecord(await request(`/api/v1/documents/${doc}/nodes/${sourceTemplate.nodeId}?revision=${revision}&fields=kind,controlTemplate,tabControl`,{}));
+        const node=(data.items as Schema['StructureItem'][]|undefined)?.[0];
+        if(data.revision!==revision||node?.id!==sourceTemplate.nodeId)throw new Error('Исходный контрол больше недоступен.');
+        const item=node.tabControl?.tabs.find(t=>t.contentNodeId===sourceTemplate?.tabId);
+        const use=sourceTemplate.role==='Full'?node.controlTemplate?.full:node.controlTemplate?.partTemplates[sourceTemplate.role];
+        const assignment=sourceTemplate.role==='Header'?node.tabControl?.headerTemplate:sourceTemplate.role==='IndividualHeader'?item?.headerTemplate:use?.assignment;
+        if(!assignment||assignment.definitionId!==id)throw new Error('Исходное назначение шаблона изменилось или удалено.');
+        sourceTemplate={...sourceTemplate,assignment,overrides:sourceTemplate.role==='Header'?undefined:sourceTemplate.role==='IndividualHeader'?item?.headerParameters??undefined:use?.parameterOverrides};
+        variant=assignment.stateVariants.find(v=>v.state===0)?.variantId??null;
+      }
+      if(variant&&!definition.variants.some(v=>v.id===variant))throw new Error('Исходный вариант удалён. Откройте доступный вариант из библиотеки.');
+      if(!current())return;
+      // The confirmed refresh replaces both experiments, not just the active side.
+      closePreview();
+      await openComponentPlayground(id,variant,definition.controlTemplate?.controlKind??p.view.templateKind,instance,sourceTemplate);
+    }catch(error){
+      if(current()&&!aborted(error))publishPlayground(p,{error:'Не удалось обновить источник. '+errorMessage(error)});
+    }finally{
+      if(playground===p)publishPlayground(p,{busy:false});
+    }
+  }
+
   function structuralSettings(value:ComponentSettings){
     return JSON.stringify([value.definitionId,value.variantId,value.templateRole??null,value.datasetId??null,value.sourceInstanceId??null,value.sourceControlId??null,value.sourceTabId??null,value.ignoreSourceOverrides??false,value.useSourceVariant??false,value.overrides??{},value.slots??null,value.controlContext??null,value.tabs??null]);
   }
@@ -1659,5 +1699,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     clearResourceReads();
     screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();localPasswordValues.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
-  return { decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, setPlaygroundInspectState, selectPlaygroundRuntimeTarget, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, refreshPlaygroundSource, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, setPlaygroundInspectState, selectPlaygroundRuntimeTarget, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }
