@@ -270,8 +270,10 @@ test('Component Playground Gallery generator creates eight usable demo screens',
   const option=targets.locator('option').filter({hasText:'Increment'}).first();
   await expect(option).toBeAttached();
   await targets.selectOption(await option.getAttribute('value'));
-  await panel.getByRole('checkbox',{name:'Hover',exact:true}).check();
-  await expect(panel.getByRole('checkbox',{name:'Hover',exact:true})).toBeChecked();
+  // Checked is derived from the confirmed session, not an optimistic local input.
+  const hover=panel.getByRole('checkbox',{name:'Hover',exact:true});
+  await hover.click();
+  await expect(hover).toBeChecked();
   await page.locator('#editor-preview').screenshot({path:testInfo.outputPath('playground-inspect-state.png'),animations:'disabled'});
   await panel.getByLabel('Режим Playground',{exact:true}).selectOption('Interactive');
   await expect(viewport).not.toHaveAttribute('data-playground-inspect','');
