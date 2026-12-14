@@ -213,14 +213,15 @@ public static class PrototypeBehavior
             _ => action
         }).ToArray());
 
-    public static BehaviorExpression RemapControlReferences(BehaviorExpression expression, Func<Guid, Guid> map) => expression switch
+    public static BehaviorExpression RemapControlReferences(BehaviorExpression expression, Func<Guid, Guid> map,
+        Func<Guid, Guid>? collectionMap = null) => expression switch
     {
         BehaviorControlReference reference => reference with { NodeId = map(reference.NodeId) },
-        BehaviorCollectionReference reference => reference with { RepeaterId = map(reference.RepeaterId) },
-        BehaviorUnary unary => unary with { Operand = RemapControlReferences(unary.Operand, map) },
-        BehaviorBinary binary => binary with { Left = RemapControlReferences(binary.Left, map), Right = RemapControlReferences(binary.Right, map) },
-        BehaviorIf conditional => conditional with { Condition = RemapControlReferences(conditional.Condition, map),
-            Then = RemapControlReferences(conditional.Then, map), Else = RemapControlReferences(conditional.Else, map) },
+        BehaviorCollectionReference reference => reference with { RepeaterId = (collectionMap ?? map)(reference.RepeaterId) },
+        BehaviorUnary unary => unary with { Operand = RemapControlReferences(unary.Operand, map, collectionMap) },
+        BehaviorBinary binary => binary with { Left = RemapControlReferences(binary.Left, map, collectionMap), Right = RemapControlReferences(binary.Right, map, collectionMap) },
+        BehaviorIf conditional => conditional with { Condition = RemapControlReferences(conditional.Condition, map, collectionMap),
+            Then = RemapControlReferences(conditional.Then, map, collectionMap), Else = RemapControlReferences(conditional.Else, map, collectionMap) },
         _ => expression
     };
 

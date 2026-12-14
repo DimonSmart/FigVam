@@ -888,6 +888,68 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ComponentPlaygroundCollectionActionsUseLocalOccurrencesAndBlockExternalTargets()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid();
+        var owner = Guid.NewGuid(); var row = Guid.NewGuid(); var empty = Guid.NewGuid(); var checkbox = Guid.NewGuid();
+        var search = Guid.NewGuid(); var selectAll = Guid.NewGuid(); var external = Guid.NewGuid();
+        var outside = Guid.NewGuid(); var outsideRow = Guid.NewGuid(); var outsideEmpty = Guid.NewGuid();
+        var dataset = Guid.NewGuid(); var component = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = DocumentStructureEditor.AddNode(source, root, owner, "Frame");
+        source = DocumentStructureEditor.AddNode(source, owner, row, "Frame");
+        source = DocumentStructureEditor.AddNode(source, owner, empty, "Text");
+        source = DocumentStructureEditor.AddNode(source, row, checkbox, "Checkbox");
+        source = DocumentStructureEditor.AddNode(source, root, search, "TextInput");
+        source = DocumentStructureEditor.AddNode(source, root, selectAll, "Button");
+        source = DocumentStructureEditor.AddNode(source, root, external, "Button");
+        source = DocumentStructureEditor.AddNode(source, screen, outside, "Frame");
+        source = DocumentStructureEditor.AddNode(source, outside, outsideRow, "Frame");
+        source = DocumentStructureEditor.AddNode(source, outside, outsideEmpty, "Text");
+        var config = new NodeRepeater(dataset, new([new DataProperty("rows")], ExpectedType: DataExpectedType.Array), row, empty, [])
+        {
+            ItemKey = "id",
+            View = new() { SearchFields = [new([new DataProperty("name")], ExpectedType: DataExpectedType.String)], Selection = CollectionSelectionMode.Multiple }
+        };
+        source = source with
+        {
+            ComponentDefinitions = [new(component, "Collection", "", root, [], [], [])],
+            Datasets = [new(dataset, "Rows", """{"rows":[{"id":"a","name":"Alice"},{"id":"b","name":"Bob"}]}""")],
+            Nodes = source.Nodes.Select(n => n.Id == owner || n.Id == outside ? n with
+            {
+                Repeater = n.Id == owner ? config : config with { TemplateNodeId = outsideRow, EmptyViewNodeId = outsideEmpty },
+                Properties = n.Properties.SetItem("layout", new NodeEnumValue("Vertical"))
+            } : n.Id == checkbox ? n with { PrototypeBindings = n.PrototypeBindings.SetItem("checked",
+                new BehaviorCollectionReference(owner, CollectionStateField.IsItemSelected)) } : n).ToArray(),
+            Scenarios = [
+                new(Guid.NewGuid(), screen, search, PreviewEvent.Change, [new CollectionAction(owner, CollectionActionOperation.SetSearch) { Expression = new BehaviorEventReference() }]),
+                new(Guid.NewGuid(), screen, selectAll, PreviewEvent.Click, [new CollectionAction(owner, CollectionActionOperation.SelectAll) { Scope = CollectionSelectionScope.Filtered }]),
+                new(Guid.NewGuid(), screen, checkbox, PreviewEvent.Change, [new CollectionAction(owner, CollectionActionOperation.ToggleItem)]),
+                new(Guid.NewGuid(), screen, external, PreviewEvent.Click, [new CollectionAction(outside, CollectionActionOperation.SelectAll) { Scope = CollectionSelectionScope.Filtered }])
+            ]
+        };
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var opened = await factory.CreateComponentAsync(source.Id, 7, new(component, null, TokenTheme.Light, new(400, 200)), new("viewer"));
+        Assert.True(opened.Preview is not null, opened.Code + ": " + JsonSerializer.Serialize(opened.PreviewDiagnostics ?? []));
+        var preview = opened.Preview!;
+        var repeater = Assert.Single(preview.Session.CollectionIds(Guid.Empty));
+        Assert.NotEqual(owner, repeater);
+        Guid Target(Guid authored) => preview.PlaygroundScenarioEvents!.Single(e => preview.Session.SourceNodeId(e.NodeId) == authored).NodeId;
+        void Interact(ControlInteraction action) => preview = preview with { Session = ControlInteractionEngine.Execute(preview, action).Session };
+        Interact(new(Target(selectAll), "Click"));
+        Assert.Equal(2, preview.Session.SelectedCollectionKeys(Guid.Empty, repeater).Count);
+        Interact(new(Guid.Empty, "Click") { CollectionAddress = new(repeater, "s:b", checkbox) });
+        Assert.Equal("s:a", Assert.Single(preview.Session.SelectedCollectionKeys(Guid.Empty, repeater)));
+        Interact(new(Target(search), "Change", "Alice"));
+        Assert.Equal(1, preview.Session.CollectionInfo(Guid.Empty, repeater)!.FilteredCount);
+        Assert.Equal("PLAYGROUND_EXTERNAL_ACTION", Assert.Throws<BehaviorEvaluationException>(() =>
+            ControlInteractionEngine.Execute(preview, new(Target(external), "Click"))).Code);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
     public async Task ComponentPlaygroundFixtureAndInitialVariablesAreTemporaryAndTyped()
     {
         var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var component = Guid.NewGuid();

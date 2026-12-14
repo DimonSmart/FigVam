@@ -174,8 +174,27 @@ internal sealed class PreviewTabRuntimeIndex
             // action blocks the event atomically, even if it is in a conditional branch.
             Guid Local(Guid id) => map.TryGetValue(id, out var target) ? target
                 : throw new InvalidOperationException("Reference escapes Playground.");
+            // Collection actions use the authored repeater ID for validation.
+            // The common Preview runtime resolves it relative to the triggering
+            // occurrence (including its enclosing item/group). Verify that
+            // such an occurrence is actually inside this experiment first.
+            Guid Collection(Guid id)
+            {
+                var mapped = map.GetValueOrDefault(id, id);
+                Guid Source(Guid occurrence) => index.SourceIds.GetValueOrDefault(occurrence, occurrence);
+                bool Matches(Guid occurrence) => occurrence == mapped || Source(occurrence) == id || Source(occurrence) == mapped;
+                Guid? target = null;
+                for (var item = index.ItemContexts.GetValueOrDefault(targetId); item is not null; item = item.Parent)
+                    if (Matches(item.RepeaterId)) { target = item.RepeaterId; break; }
+                if (target is null && index.Groups.GetValueOrDefault(new(Guid.Empty, targetId)) is { } group && Matches(group.RepeaterId))
+                    target = group.RepeaterId;
+                if (target is null && map.ContainsKey(id)) target = mapped;
+                if (target is not Guid occurrence || !index.Collections.TryGetValue(new(Guid.Empty, occurrence), out var info) || !info.Keyed)
+                    throw new InvalidOperationException("Collection reference escapes Playground.");
+                return info.SourceNodeId;
+            }
             BehaviorExpression Expression(BehaviorExpression expression) =>
-                PrototypeBehavior.RemapControlReferences(expression, Local);
+                PrototypeBehavior.RemapControlReferences(expression, Local, Collection);
             PreviewAction Remap(PreviewAction action) => action switch
             {
                 SetDemoValue value => value with
@@ -189,6 +208,16 @@ internal sealed class PreviewTabRuntimeIndex
                     Expression = value.Expression is null ? null : Expression(value.Expression)
                 },
                 SetVariable variable => variable with { Expression = Expression(variable.Expression) },
+                CollectionAction collection => collection with
+                {
+                    RepeaterId = Collection(collection.RepeaterId),
+                    Expression = collection.Expression is null ? null : Expression(collection.Expression),
+                    View = collection.View is { Filter: { } filter } view ? view with { Filter = Expression(filter) } : collection.View,
+                    Changes = collection.Changes?.Select(change => change with { Expression = Expression(change.Expression) }).ToArray(),
+                    DestinationRepeaterId = collection.DestinationRepeaterId is Guid destination ? Collection(destination) : null,
+                    DestinationParentKey = collection.DestinationParentKey is null ? null : Expression(collection.DestinationParentKey),
+                    BeforeKey = collection.BeforeKey is null ? null : Expression(collection.BeforeKey)
+                },
                 ConditionalAction conditional => conditional with
                 {
                     Condition = Expression(conditional.Condition),
