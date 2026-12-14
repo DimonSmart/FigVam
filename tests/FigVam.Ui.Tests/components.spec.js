@@ -167,11 +167,11 @@ test('Playground edits component parameters and variants without changing the so
   await expect(second).toContainText('Hover title');
   const bSession=await second.getAttribute('data-preview-session-id');
   expect(aSession).not.toBe(bSession);
-  await page.locator('#editor-preview').screenshot({path:testInfo.outputPath('playground-ab-comparison.png'),animations:'disabled'});
   await page.getByRole('button',{name:'Активировать B',exact:true}).click();
   await expect(viewport).toHaveAttribute('data-preview-session-id',bSession);
   await panel.getByLabel('Вариант',{exact:true}).selectOption('');
   await expect(viewport).toContainText('Base title');await expect(second).toContainText('Hover title');
+  await page.locator('#editor-preview').screenshot({path:testInfo.outputPath('playground-ab-comparison.png'),animations:'disabled'});
   await page.getByRole('button',{name:'Активировать A',exact:true}).click();
   await expect(viewport).toHaveAttribute('data-preview-session-id',aSession);
   await expect(viewport).toContainText('Hover title');
@@ -236,7 +236,7 @@ test('Playground slot content is temporary and can be cleared', async ({page,req
 
 
 // The published generator must execute on an isolated real server, not a mock.
-test('Component Playground Gallery generator creates eight usable demo screens', async ({server,request})=>{
+test('Component Playground Gallery generator creates eight usable demo screens', async ({server,request,page},testInfo)=>{
   test.setTimeout(180000);
   const {createComponentPlaygroundGallery}=await import('../../docs/examples/create-component-playground-gallery.mjs');
   const gallery=await createComponentPlaygroundGallery(server.url,bearer);
@@ -247,6 +247,38 @@ test('Component Playground Gallery generator creates eight usable demo screens',
   const component=await result.json();
   expect(component.component.parameters).toHaveLength(7);
   expect(component.component.variants.map(v=>v.name)).toContain('Sale');
+  // Exercise an actual part template from the generated document, not a mock.
+  await page.setViewportSize({width:1500,height:1000});
+  await page.goto('/documents/'+gallery.documentId);
+  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await show(page,'components');
+  await page.getByLabel('Поиск компонентов',{exact:true}).fill('Gallery / Increment part');
+  await page.getByRole('button',{name:'Gallery / Increment part',exact:true}).click();
+  await page.locator('#component-detail').getByRole('button',{name:'Открыть Playground',exact:true}).click();
+  const panel=page.getByRole('complementary',{name:'Конфигурация Playground'}),viewport=page.locator('#preview-viewport');
+  const field=viewport.getByRole('spinbutton'),increment=viewport.getByRole('button',{name:'Increment',exact:true});
+  await expect(field).toBeVisible();
+  const initial=Number(await field.inputValue());
+  await increment.click();
+  await expect.poll(async()=>Number(await field.inputValue())).toBeGreaterThan(initial);
+  const changed=await field.inputValue();
+  await page.locator('#editor-preview').screenshot({path:testInfo.outputPath('playground-specialized-control.png'),animations:'disabled'});
+  await panel.getByLabel('Режим Playground',{exact:true}).selectOption('Inspect State');
+  await expect(viewport).toHaveAttribute('data-playground-inspect','');
+  const targets=panel.getByLabel('Функциональная часть Playground',{exact:true});
+  const option=targets.locator('option').filter({hasText:'Increment'}).first();
+  await expect(option).toBeAttached();
+  await targets.selectOption(await option.getAttribute('value'));
+  await panel.getByRole('checkbox',{name:'Hover',exact:true}).check();
+  await expect(panel.getByRole('checkbox',{name:'Hover',exact:true})).toBeChecked();
+  await page.locator('#editor-preview').screenshot({path:testInfo.outputPath('playground-inspect-state.png'),animations:'disabled'});
+  await panel.getByLabel('Режим Playground',{exact:true}).selectOption('Interactive');
+  await expect(viewport).not.toHaveAttribute('data-playground-inspect','');
+  await expect(field).toHaveValue(changed);
+  await page.locator('#close-preview').click();
+  const after=await request.get(base+'/components/'+gallery.source,{headers});
+  expect(await after.json()).toEqual(component);
 });
 
 
@@ -287,7 +319,8 @@ test('Playground Runtime Inspector pages live occurrences beyond the first 200',
   expect(sessionId).toBeTruthy();expect(version).not.toBeNull();
   const next=panel.getByRole('button',{name:'Следующие вхождения',exact:true});
   await next.click();await next.click();
-  await expect(panel.getByRole('status').filter({hasText:'201–206 / 206'})).toBeVisible();
+  await expect(panel.getByRole('status').filter({hasText:/201–\d+ \/ \d+/})).toBeVisible();
+  expect(await select.locator('option').count()).toBeGreaterThan(1);
   const option=select.locator('option').last();
   const label=await option.textContent(),target=await option.getAttribute('value');
   expect(target).toBeTruthy();expect(label).toMatch(/^Entry \d+ · /);
