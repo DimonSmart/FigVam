@@ -10,7 +10,7 @@ type S=components['schemas'];
 type Settings=S['ComponentPlaygroundStart'];
 
 export function PlaygroundConfigurationPanel({state,configure,restore,refreshSource,retry,environment,inspectState,inspectTarget,highlightSlot,loadChoices,loadFixture,setRuntime}:{state:PlaygroundChromeState;
-  configure(patch:Partial<Settings>):void;restore():void;refreshSource():void;retry():void;environment(patch:{zoom?:number|'Fit';background?:string}):void;inspectState(states:S['ControlPartStateOverride'][]|null):void;inspectTarget(id:string):void;highlightSlot(id:string):void;loadChoices(kind:'components'|'datasets'):void;loadFixture(id:string):Promise<string>;setRuntime(id:string,value:S['PrototypeValue']):void}){
+  configure(patch:Partial<Settings>):void;restore():void;refreshSource():void;retry():void;environment(patch:{zoom?:number|'Fit';background?:string}):void;inspectState(states:S['ControlPartStateOverride'][]|null,control?:S['ControlPartStateOverride']|null):void;inspectTarget(id:string):void;highlightSlot(id:string):void;loadChoices(kind:'components'|'datasets'):void;loadFixture(id:string):Promise<string>;setRuntime(id:string,value:S['PrototypeValue']):void}){
   const c=state.configuration,d=state.definition;
   const [targetId,setTargetId]=useState('');
   const [confirmRefresh,setConfirmRefresh]=useState(false);
@@ -22,7 +22,7 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
   function setFlag(name:string,enabled:boolean){
     if(!target)return;
     const next=target.flags.filter(flag=>flag===name?enabled:flags.includes(flag));
-    inspectState([{...target.address,state:next.join(', ')||'Default'}]);
+    inspectState([{...target.address,state:next.join(', ')||'Default'}],state.inspectControl);
   }
   const [width,setWidth]=useState(String(c.viewport.width)),[height,setHeight]=useState(String(c.viewport.height));
   useEffect(()=>{setWidth(String(c.viewport.width));setHeight(String(c.viewport.height));},[c.viewport.width,c.viewport.height]);
@@ -68,11 +68,14 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
         <option>Interactive</option><option>Inspect State</option>
       </select></label>
       {state.inspecting&&<>
-        <small>Действия на холсте отключены. Фиксация Hover, Pressed и Focused не меняет runtime-значения. Selected, Disabled и другие производные состояния зависят от контекста контрола.</small>
+        <small>Действия на холсте отключены. Принудительные состояния используют отдельный временный снимок. При выходе возвращаются исходные runtime-значения.</small>
         <label>Функциональная часть<select aria-label="Функциональная часть Playground" value={target?.id??''} onChange={e=>{setTargetId(e.target.value);inspectState([]);}}>
           {state.inspectTargets?.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}
         </select></label>
         {!target&&<p>Нет доступных функциональных частей.</p>}
+        {!!target?.derived.length&&<label>Производное состояние<select aria-label="Производное состояние Playground" value={state.inspectControl?.state??''}
+          onChange={e=>inspectState(flags.length?[{...target.address,state:flags.join(', ')}]:[],e.target.value?{...target.address,state:e.target.value}:null)}>
+          <option value="">Runtime</option>{target.derived.map(flag=><option key={flag}>{flag}</option>)}</select></label>}
         {target?.flags.map(flag=><label key={flag}><input type="checkbox" checked={flags.includes(flag)} onChange={e=>setFlag(flag,e.target.checked)}/>{flag}</label>)}
         <Button onClick={()=>inspectState([])}>Снять фиксацию</Button>
       </>}

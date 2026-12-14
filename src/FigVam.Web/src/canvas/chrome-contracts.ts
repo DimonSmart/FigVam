@@ -10,7 +10,7 @@ export interface PlaygroundTemplateSource {
   overrides?:Record<string,components['schemas']['ComponentValue']>;
 }
 export interface PlaygroundStateTarget {
-  id:string;label:string;address:components['schemas']['ControlPartStateOverride'];visualNodeId:string;flags:readonly string[];
+  id:string;label:string;address:components['schemas']['ControlPartStateOverride'];visualNodeId:string;flags:readonly string[];derived:readonly string[];
 }
 export interface PlaygroundRuntimeTarget {
   id:string;label:string;visualNodeId:string;occurrenceId:string;surfaceId:string;visualSurfaceId:string;role?:string;
@@ -37,6 +37,7 @@ export interface PlaygroundChromeState {
   side?:'A'|'B';
   inspecting?:boolean;inspectTargets?:readonly PlaygroundStateTarget[];
   forcedStates?:readonly components['schemas']['ControlPartStateOverride'][];
+  inspectControl?:components['schemas']['ControlPartStateOverride'];
   runtimeTargets?:readonly PlaygroundRuntimeTarget[];runtimeSelected?:string;
   runtimeInspection?:Readonly<Record<string,unknown>>;runtimeInspectionError?:string;runtimeInspectionLoading?:boolean;
   controlContext?:components['schemas']['PlaygroundControlContext'];

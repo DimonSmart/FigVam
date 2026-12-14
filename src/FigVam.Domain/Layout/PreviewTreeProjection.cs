@@ -133,10 +133,11 @@ public static class PreviewTreeProjection
                 catch (DesignStyleException error)
                 { diagnostics.Add(new(error.Code, node.Id, error.Field, error.Message)); }
             }
-            if (applyBehavior is not null && node.PrototypeBindings.Count > 0)
+            if (applyBehavior is not null)
             {
-                node = applyBehavior(node, runtimeId ?? node.Id);
-                changed = true;
+                var projected = applyBehavior(node, runtimeId ?? node.Id);
+                changed |= !ReferenceEquals(node, projected);
+                node = projected;
             }
             return node;
         }
@@ -1104,6 +1105,7 @@ public static class PreviewTreeProjection
                 return id;
             }
             var effective = Effective(source, id);
+            tabs = effective.TabControl ?? tabs;
             var active = TabControlSelection.Initial(tabs);
             if (tabSelections?.TryGetValue(id, out var proposed) == true)
             {

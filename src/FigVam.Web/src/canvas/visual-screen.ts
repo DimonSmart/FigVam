@@ -1053,7 +1053,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }
     playback=nextPlayback;
     if(playground)publishPlayground(playground,{journal:result.playgroundEvents??[],inspecting:result.playgroundInspecting===true,
-      forcedStates:result.playgroundInspecting?result.partStates:[],
+      forcedStates:result.playgroundInspecting?result.partStates:[],inspectControl:result.playgroundInspectControl,
       controlContext:result.preview.playgroundContext as Schema['PlaygroundControlContext']|undefined,
       diagnostics:Array.isArray(result.preview.playgroundDiagnostics)?result.preview.playgroundDiagnostics as Schema['StructureError'][]:[],
       ...(playground.view.datasetTotal===undefined&&!playground.view.datasetLoading?{datasets:Array.isArray(result.preview.playgroundDatasets)?result.preview.playgroundDatasets as Schema['PlaygroundDatasetChoice'][]:[]}: {})});
@@ -1549,7 +1549,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           partKey:disclosure?.key??null,surfaceId:stateSurface(presentation?.instanceId)};
         const id=JSON.stringify(address);
         if(seen.has(id))continue;seen.add(id);
-        targets.push({id,address,visualNodeId:node.id,label:(node.name||node.kind)+' · '+role+(header?' · '+header.title:disclosure?.label?' · '+disclosure.label:''),flags:['Hover','Pressed','Focused']});
+        const derived=['Disabled'];
+        if(toggle)derived.push('Checked','Unchecked',...(toggle.kind==='Checkbox'?['Indeterminate']:[]));
+        if(header)derived.push('Selected','Unselected');
+        if(disclosure&&!disclosure.key)derived.push('Open','Closed');
+        if(disclosure?.key)derived.length=0;
+        targets.push({id,address,visualNodeId:node.id,label:(node.name||node.kind)+' · '+role+(header?' · '+header.title:disclosure?.label?' · '+disclosure.label:''),flags:['Hover','Pressed','Focused'],derived});
       }
     }
     return targets;
@@ -1566,12 +1571,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }catch(error){if(playground===p&&!aborted(error))publishPlayground(p,{busy:false,error:errorMessage(error)});}
   }
 
-  async function setPlaygroundInspectState(states:Schema['ControlPartStateOverride'][]|null){
+  async function setPlaygroundInspectState(states:Schema['ControlPartStateOverride'][]|null,control?:Schema['ControlPartStateOverride']|null){
     const p=playground;if(!p||p.view.busy||sessionController.pending)return;
     const lifetime=previewLifetime;
     publishPlayground(p,{busy:true,error:undefined});
     try{
-      const result=await p.session.inspectState(states);
+      const result=await p.session.inspectState(states,control);
       if(playground!==p||lifetime!==previewLifetime)return;
       clearPreviewDrafts();preview.key=null;
       publishPlayground(p,{busy:false});applyPlayback(result);

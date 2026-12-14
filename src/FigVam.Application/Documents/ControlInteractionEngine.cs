@@ -352,6 +352,57 @@ public static class ControlInteractionEngine
     }
 
 
+    internal static PreviewSession InspectControl(DocumentPreview preview, ControlPartStateOverride address)
+    {
+        var session = preview.Session.ForSurface(address.SurfaceId ?? Guid.Empty);
+        var projection = preview.Data.ProjectRuntime(session);
+        var owner = projection.RequireControl(address.NodeId, false);
+        var kind = owner.DisclosureOwner?.Kind ?? owner.RangeOwner?.Kind ??
+            (owner.TextInputOwner is not null ? "TextInput" : owner.ToggleOwner?.Kind ??
+                (owner.NumericTemplateOwner ? "NumericInput" : owner.TabControl is not null ? "TabControl" : owner.Kind));
+        var contract = ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == kind);
+        if (contract is null) throw new PreviewInteractionException("INVALID_PART_STATE", "No control state contract.");
+        var resolved = projection.ResolveState(address with { State = "Default" }, requireAvailability: false);
+        address = address with { TabId = resolved.TabId, Role = resolved.Role };
+        PreviewSession next;
+        switch (address.State)
+        {
+            case "Disabled" when contract.States.HasFlag(ControlVisualState.Disabled) && address.PartKey is null:
+                if (kind != "TabControl" && preview.Data.Profile.GetProperty(kind, "enabled") is null)
+                    throw new PreviewInteractionException("INVALID_PART_STATE", "This control has no enabled property.");
+                next = session.WithInspectionControl(address);
+                break;
+            case "Checked" or "Unchecked" when ControlTemplateContracts.IsToggle(kind):
+                next = session.IsBoundCheckbox(address.NodeId) ? session.WithInspectionControl(address)
+                    : session.WithInput(address.NodeId, address.State == "Checked" ? "true" : "false");
+                break;
+            case "Indeterminate" when kind == "Checkbox":
+                next = session.IsBoundCheckbox(address.NodeId) ? session.WithInspectionControl(address)
+                    : session.WithInput(address.NodeId, null);
+                break;
+            case "Selected" when kind == "RadioButton":
+                next = session.WithInput(address.NodeId, "true");
+                break;
+            case "Selected" or "Unselected" when kind == "TabControl" && address.TabId is Guid tab:
+                var tabs = owner.TabControl!.Tabs;
+                var selected = tabs.FirstOrDefault(t => t.Enabled && (address.State == "Selected" ? t.ContentNodeId == tab : t.ContentNodeId != tab));
+                if (selected is null) throw new PreviewInteractionException("INVALID_PART_STATE", "No enabled tab matches this inspection state.");
+                next = session.WithInput(address.NodeId, selected.ContentNodeId.ToString("D"));
+                break;
+            case "Closed" when ControlTemplateContracts.IsDisclosure(kind):
+                next = session.CloseControlPopup(address.NodeId);
+                break;
+            case "Open" when ControlTemplateContracts.IsDisclosure(kind):
+                next = session.DisclosureState(address.NodeId).Expanded ? session :
+                    ExecuteDisclosure(preview, projection, session, owner, new(address.NodeId, "Click",
+                        Role: kind is "DatePicker" or "TimePicker" ? "InputEditor" : "Trigger",
+                        TargetSurfaceId: address.SurfaceId), false, inspectOpening: true).Session;
+                break;
+            default: throw new PreviewInteractionException("INVALID_PART_STATE", "This derived state is not supported by the control.");
+        }
+        return preview.Data.NormalizeSurfaces(next.WithoutSurfaceScope());
+    }
+
     private sealed record DisclosureExecutionResult(PreviewSession Session,
         IReadOnlyList<PreviewScenario> Scenarios, string? Role);
 
@@ -361,7 +412,7 @@ public static class ControlInteractionEngine
 
     private static DisclosureExecutionResult ExecuteDisclosure(DocumentPreview preview,
         PreviewRuntimeProjection projection, PreviewSession session, NodeStructure owner,
-        ControlInteraction interaction, bool hasValue)
+        ControlInteraction interaction, bool hasValue, bool inspectOpening = false)
     {
         var occurrence = owner.DisclosureOwner
             ?? throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "Disclosure control runtime metadata is missing.");
@@ -459,6 +510,9 @@ public static class ControlInteractionEngine
             }
             return opened;
         }
+
+        if (inspectOpening)
+            return new(Open(session, state with { DraftValue = kind == "ColorPicker" ? current : state.DraftValue }), [], role);
 
         (PreviewSession Session, IReadOnlyList<PreviewScenario> Scenarios) Commit(string value)
         {

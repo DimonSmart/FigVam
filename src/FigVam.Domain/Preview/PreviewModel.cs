@@ -1,4 +1,5 @@
 using FigVam.Domain.Tokens;
+using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
 
 namespace FigVam.Domain.Preview;
@@ -424,6 +425,7 @@ public sealed class PreviewSession
         public IReadOnlyList<PreviewBehaviorActionTrace> ActionTrace { get; init; } = [];
         public RuntimeDatasetState Datasets { get; init; } = new(new Dictionary<Guid, string>());
         public IReadOnlyDictionary<Guid, RepeaterItemContext> CapturedItems { get; init; } = new Dictionary<Guid, RepeaterItemContext>();
+        public ControlPartStateOverride? InspectionControl { get; init; }
         public IReadOnlyDictionary<Guid, PrototypeValue> Variables { get; init; } =
             new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PrototypeValue>(new Dictionary<Guid, PrototypeValue>());
         public IReadOnlyDictionary<PreviewControlAddress, IReadOnlyList<ItemPathPart>> ItemStatePaths { get; init; } = new Dictionary<PreviewControlAddress, IReadOnlyList<ItemPathPart>>();
@@ -1070,7 +1072,7 @@ public sealed class PreviewSession
     public IReadOnlyDictionary<Guid, PrototypeValue> InitialVariables => initial.Variables;
     public IReadOnlyList<PrototypeVariable> VariableDefinitions => definition.Variables;
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool HasBehaviorBindings => definition.BoundValues.Count > 0 || definition.HasBehaviorBindings;
+    public bool HasBehaviorBindings => definition.BoundValues.Count > 0 || definition.HasBehaviorBindings || current.InspectionControl is not null;
     public IReadOnlyDictionary<Guid, PrototypeValue> InitialVariableValues() => initial.Variables;
 
     public IReadOnlyDictionary<Guid, PrototypeValue> CollectionVariableValues(Guid surfaceId, Guid repeaterId, string itemKey)
@@ -1264,7 +1266,9 @@ public sealed class PreviewSession
 
     public NodeStructure ApplyBehaviorProperties(NodeStructure node, Guid runtimeNodeId, INodeProfile profile)
     {
-        if (node.PrototypeBindings.Count == 0) return node;
+        var inspection = current.InspectionControl;
+        if (inspection?.NodeId != runtimeNodeId || inspection.SurfaceId.GetValueOrDefault() != runtimeSurfaceId.GetValueOrDefault()) inspection = null;
+        if (node.PrototypeBindings.Count == 0 && inspection is null) return node;
         var properties = node.Properties;
         foreach (var (property, expression) in node.PrototypeBindings)
         {
@@ -1284,7 +1288,20 @@ public sealed class PreviewSession
                 throw new BehaviorEvaluationException(error.Code, error.Message, runtimeNodeId, property);
             }
         }
-        return node with { Properties = properties };
+        var result = node with { Properties = properties };
+        // Inspection is a separate, disposable snapshot. Apply a derived
+        // context override after normal bindings, only to the addressed occurrence.
+        if (inspection is { State: "Disabled", TabId: Guid tab } && node.TabControl is { } tabs)
+        {
+            var items = tabs.Tabs.Select(t => ResolveTabId(runtimeNodeId, t.ContentNodeId) == tab ? t with { Enabled = false } : t).ToArray();
+            result = result with { TabControl = tabs with { Tabs = items, DefaultTabId = TabControlSelection.Normalize(items, tabs.DefaultTabId) } };
+        }
+        else if (inspection is { State: "Disabled" })
+            result = result with { Properties = properties.SetItem("enabled", new NodeBooleanValue(false)) };
+        else if (inspection is { State: "Checked" or "Unchecked" or "Indeterminate" } && node.Kind == "Checkbox")
+            result = result with { Properties = properties.SetItem("checked", new NodeBooleanValue(inspection.State == "Checked"))
+                .SetItem("indeterminate", new NodeBooleanValue(inspection.State == "Indeterminate")) };
+        return result;
     }
 
     private PrototypeValue? EventValue(Snapshot state, Guid nodeId, PreviewEvent @event, Guid? owner) =>
@@ -1649,6 +1666,12 @@ public sealed class PreviewSession
         if (Variable(id).Scope == PrototypeVariableScope.Item)
             throw new BehaviorEvaluationException("BEHAVIOR_VARIABLE_SCOPE", "Item variables require a collection occurrence.");
         return new(definition, initial, AssignVariable(current, id, value, null, Guid.Empty), history, runtimeSurfaceId);
+    }
+
+    public PreviewSession WithInspectionControl(ControlPartStateOverride inspection)
+    {
+        var address = Address(current, inspection.NodeId, inspection.SurfaceId);
+        return new(definition, initial, current with { InspectionControl = inspection with { SurfaceId = address.SurfaceId } }, history, runtimeSurfaceId);
     }
 
     public PreviewSession WithNumericInput(Guid nodeId, double value)
