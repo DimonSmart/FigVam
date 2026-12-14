@@ -47,7 +47,7 @@ public sealed record PreviewInteractionStep(Guid NodeId, string Event, string? R
 }
 
 // Compact execution receipt shared by both transports; never include interaction values,
- // authored scenario actions, or raw runtime state.
+// authored scenario actions, or raw runtime state.
 public sealed record PreviewSimulationStep(Guid NodeId, string Event, string? Role, Guid? TabId,
     string Status, string? Code, Guid ScreenIdBefore, Guid ScreenIdAfter);
 public sealed record PreviewSimulationDiagnostic(string? Code, Guid NodeId, string Event, string? Role, Guid? TabId, string? Message);
@@ -92,10 +92,16 @@ public sealed class PreviewSessionStore : IDisposable
     private readonly Dictionary<string, int> startingByActor = new(StringComparer.Ordinal);
     private int starting;
     private readonly record struct StartKey(Guid DocumentId, string ActorId, Guid? Scope, Guid StartId);
-    private readonly Dictionary<StartKey, bool> pendingStarts = [];
+    private sealed class PendingStart
+    {
+        public bool Cancelled { get; set; }
+        public TaskCompletionSource Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+    private readonly Dictionary<StartKey, PendingStart> pendingStarts = [];
     // A close can arrive before the corresponding POST. Keep only a bounded,
     // expiring marker, never a document or configuration, for that case.
-    private readonly Dictionary<StartKey, DateTimeOffset> earlyCancellations = [];
+    private readonly HashSet<StartKey> earlyCancellations = [];
+    private readonly Queue<(StartKey Key, DateTimeOffset Created)> cancellationExpiry = new();
 
     private sealed class Entry(PreviewSessionOwner owner, PreviewSessionSnapshot state, DateTimeOffset lastAccess, Guid? startId = null)
     {
@@ -149,7 +155,7 @@ public sealed class PreviewSessionStore : IDisposable
             SweepLocked();
             if (key is { } start)
             {
-                if (earlyCancellations.ContainsKey(start)) return new("PREVIEW_SESSION_NOT_FOUND");
+                if (earlyCancellations.Contains(start)) return new("PREVIEW_SESSION_NOT_FOUND");
                 if (pendingStarts.ContainsKey(start) || FindStartLocked(start) is not null)
                     return new("PREVIEW_OPERATION_CONFLICT");
             }
@@ -167,7 +173,7 @@ public sealed class PreviewSessionStore : IDisposable
                 return new("PREVIEW_SESSION_LIMIT");
             starting++;
             startingByActor[actor] = actorStarts + 1;
-            if (key is { } admitted) pendingStarts.Add(admitted, false);
+            if (key is { } admitted) pendingStarts.Add(admitted, new());
         }
         try
         {
@@ -179,7 +185,8 @@ public sealed class PreviewSessionStore : IDisposable
             lock (sync)
             {
                 starting--;
-                if (key is { } finished) pendingStarts.Remove(finished);
+                if (key is { } finished && pendingStarts.Remove(finished, out var pending))
+                    pending.Completed.TrySetResult();
                 if (startingByActor[actor] == 1) startingByActor.Remove(actor);
                 else startingByActor[actor]--;
             }
@@ -197,7 +204,7 @@ public sealed class PreviewSessionStore : IDisposable
         {
             SweepLocked();
             ct.ThrowIfCancellationRequested();
-            if (key is { } start && pendingStarts.GetValueOrDefault(start))
+            if (key is { } start && pendingStarts.GetValueOrDefault(start)?.Cancelled == true)
                 return new("PREVIEW_SESSION_NOT_FOUND");
             // Starting a comparison must not evict an existing experiment.
             // Retain legacy Screen Preview eviction only for ordinary sessions.
@@ -227,21 +234,29 @@ public sealed class PreviewSessionStore : IDisposable
         ct.ThrowIfCancellationRequested();
         var key = new StartKey(documentId, owner.Actor.Id, owner.Scope, startId);
         Guid? registeredId;
+        Task? pendingCompletion = null;
         lock (sync)
         {
             SweepLocked();
             registeredId = FindStartLocked(key)?.State.SessionId;
-            if (pendingStarts.ContainsKey(key))
-                pendingStarts[key] = true;
-            else if (registeredId is null && !earlyCancellations.ContainsKey(key))
+            if (pendingStarts.TryGetValue(key, out var pending))
+            {
+                pending.Cancelled = true;
+                pendingCompletion = pending.Completed.Task;
+            }
+            else if (registeredId is null && !earlyCancellations.Contains(key))
             {
                 if (earlyCancellations.Count >= MaxEarlyCancellations) return new("PREVIEW_SESSION_LIMIT");
-                earlyCancellations.Add(key, clock.GetUtcNow());
+                earlyCancellations.Add(key);
+                cancellationExpiry.Enqueue((key, clock.GetUtcNow()));
             }
         }
         // A registered session may already exist even if the response was lost.
         // Drain its operation gate as for an ordinary close; never use an
         // unrelated request-aborted token after recording cancellation.
+        // The acknowledged cancellation also releases its in-flight admission
+        // slot. A replacement can start immediately after this response.
+        if (pendingCompletion is not null) await pendingCompletion;
         return registeredId is Guid sessionId
             ? await CloseAsync(documentId, sessionId, owner, CancellationToken.None)
             : new("OK");
@@ -654,8 +669,11 @@ public sealed class PreviewSessionStore : IDisposable
         var cutoff = clock.GetUtcNow() - idleTimeout;
         foreach (var pair in entries.Where(p => p.Value.LastAccess <= cutoff).ToArray())
             RemoveIdleLocked(pair.Key, pair.Value);
-        foreach (var pair in earlyCancellations.Where(p => p.Value <= cutoff).ToArray())
-            earlyCancellations.Remove(pair.Key);
+        while (cancellationExpiry.TryPeek(out var cancellation) && cancellation.Created <= cutoff)
+        {
+            cancellationExpiry.Dequeue();
+            earlyCancellations.Remove(cancellation.Key);
+        }
     }
 
     private bool EvictLocked(Func<Entry, bool> predicate)
@@ -679,6 +697,7 @@ public sealed class PreviewSessionStore : IDisposable
         {
             entries.Clear();
             earlyCancellations.Clear();
+            cancellationExpiry.Clear();
         }
     }
 }

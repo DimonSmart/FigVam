@@ -144,6 +144,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         var session = snapshot.Preview.Session;
         var receipt = PreviewSimulationReceipt.From(operationSteps, events.Count);
         var simulationStatus = receipt.SimulationStatus;
+        var failed = simulationStatus == "Rejected";
         var completedEventCount = receipt.CompletedEventCount;
         var executionDiagnostics = receipt.Diagnostics;
         var inspectionDiagnostics = new List<object>();

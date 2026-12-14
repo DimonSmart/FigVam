@@ -33,11 +33,13 @@ interface Scope {
   pending: number;
 }
 const cancelled = () => new DOMException('Cancelled', 'AbortError');
+// A/B experiments have different controllers but share one browser API client
+// and the same server-side actor quota.
+const pendingCleanup = new WeakMap<ApiClient, Promise<void>>();
 
 // Transitions and interactions share the queue for one server session.
 export class PreviewSessionController {
   private scope: Scope | null = null;
-  private cleanup: Promise<void> | null = null;
   constructor(private readonly request: ApiClient) {}
   get pending() { return (this.scope?.pending ?? 0) > 0; }
   // A temporarily unconfirmed snapshot does not mean the session was lost.
@@ -101,7 +103,8 @@ export class PreviewSessionController {
     };
     // Finish old-session cleanup before admitting a replacement. Otherwise
     // repeated A/B switches can transiently exhaust the actor's quota.
-    const started = (this.cleanup ? this.cleanup.then(send) : send())
+    const cleanup = pendingCleanup.get(this.request);
+    const started = (cleanup ? cleanup.then(send) : send())
       .then(result => {
         const state = this.decode(scope, result);
         scope.sessionId = state.sessionId;
@@ -113,6 +116,7 @@ export class PreviewSessionController {
         // Transport failure or malformed response does not prove that the server
         // failed to register the session. Cancel by the preallocated start ID.
         if (!(error instanceof ApiError) || error.status >= 500) this.release(scope);
+        else scope.cleanupRequested = true;
         throw error;
       })
       .finally(() => scope.pending--);
@@ -245,9 +249,12 @@ export class PreviewSessionController {
         }
       }
     };
-    const cleanup = this.cleanup ? this.cleanup.then(send) : send();
-    this.cleanup = cleanup;
-    void cleanup.finally(() => { if (this.cleanup === cleanup) this.cleanup = null; });
+    const previous = pendingCleanup.get(this.request);
+    const cleanup = previous ? previous.then(send) : send();
+    pendingCleanup.set(this.request, cleanup);
+    void cleanup.finally(() => {
+      if (pendingCleanup.get(this.request) === cleanup) pendingCleanup.delete(this.request);
+    });
   }
 
   close() {

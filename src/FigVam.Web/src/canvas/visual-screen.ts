@@ -1136,6 +1136,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       if(operation!==0&&operation!==4&&operation!==8){clearPreviewDrafts();initializeScrollContainers(preview.host,true);}
       if(draftKey&&draftKey!==(interaction?interactionKey(interaction):undefined)&&draftEpochs.get(draftKey)===submittedEpoch){inputValues.delete(draftKey);draftEpochs.delete(draftKey);}
       applyPlayback(result,interaction?.event==='SetState'?undefined:interaction,submittedEpoch);
+      if(result.simulation?.simulationStatus==='Rejected'){
+        const diagnostic=result.simulation.diagnostics[0];
+        // The confirmed snapshot (including any completed prefix) has already
+        // been applied. Report the simulation outcome, not a render/HTTP failure.
+        chrome.patch({behaviorError:diagnostic?.message??diagnostic?.code??'Действие Preview отклонено.'});
+      }
     } catch(error) {
       if(lifetime!==previewLifetime||aborted(error))return;
       if(draftKey&&draftKey!==(interaction?interactionKey(interaction):undefined)&&draftEpochs.get(draftKey)===submittedEpoch){inputValues.delete(draftKey);draftEpochs.delete(draftKey);}

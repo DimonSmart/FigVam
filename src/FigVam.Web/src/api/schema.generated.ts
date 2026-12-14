@@ -12732,7 +12732,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-
     "/api/v1/documents/{documentId}/preview/sessions/{sessionId}": {
         parameters: {
             query?: never;
