@@ -1,15 +1,5 @@
 name: W6 collection benchmark
 on:
-  pull_request:
-    branches: [main]
-    types: [opened, reopened, synchronize, ready_for_review]
-    paths:
-      - '.github/workflows/w6-collection-benchmark.yml'
-      - 'tests/FigVam.Ui.Tests/collection-performance.spec.js'
-      - 'src/FigVam.Domain/Documents/NodeDataBindings.cs'
-      - 'src/FigVam.Domain/Documents/NodeRepeaters.cs'
-      - 'src/FigVam.Domain/Layout/**'
-      - 'src/FigVam.Application/Documents/ScreenLayoutPreview.cs'
   workflow_dispatch:
 permissions:
   contents: read

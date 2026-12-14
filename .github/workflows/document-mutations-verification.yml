@@ -1,10 +1,6 @@
 name: Document mutation verification
 on:
   workflow_dispatch:
-  push:
-    branches: [performance/document-mutations]
-    paths:
-      - '.github/workflows/document-mutations-verification.yml'
 permissions:
   contents: read
 jobs:

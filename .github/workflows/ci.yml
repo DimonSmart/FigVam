@@ -4,18 +4,29 @@ on:
   workflow_dispatch:
     inputs:
       suite:
-        description: Verification suite (use all before merging)
+        description: Verification suite (use all for full regression)
         type: choice
         required: true
-        default: all
+        default: build
         options:
+          - build
           - all
           - frontend
+          - frontend-focused
           - server
+          - server-focused
           - playwright
           - playwright-focused
           - aspire-tunnel
           - benchmark
+      server_filter:
+        description: Required VSTest filter for server-focused (e.g. FullyQualifiedName~ComponentPlayground)
+        type: string
+        required: false
+      frontend_filter:
+        description: Required Vitest filename/path filter for frontend-focused
+        type: string
+        required: false
       playwright_file:
         description: Exact *.spec.js filename (playwright-focused only)
         type: string
@@ -24,9 +35,9 @@ on:
         description: Optional Playwright title regex (playwright-focused only)
         type: string
         required: false
-  # Draft PRs run no full suites. Explicit ci:playwright:<file.spec.js> opts
-  # any PR into the separate focused job; optional ci:grep:<title regex> selects tests.
-  # Remove these labels before a full run; ordinary ready PRs still run all suites.
+  # Ready PRs compile only. Draft PRs skip automatic builds.
+  # Existing ci:playwright:<file.spec.js> labels opt into focused browser testing.
+  # Full regression is explicitly dispatched with suite=all, or runs on v* tags.
   pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, ready_for_review]
@@ -42,8 +53,117 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  build:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.suite == 'build') ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+      !contains(join(github.event.pull_request.labels.*.name, ','), 'ci:playwright:'))
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/FigVam.Web/package-lock.json
+      - name: Configure npm 11
+        run: npm install --global npm@11
+      - name: Restore dependencies
+        run: dotnet restore FigVam.sln --locked-mode
+      - name: Compile solution and frontend
+        run: dotnet build FigVam.sln --no-restore
+      - name: Verify generated OpenAPI contracts
+        working-directory: src/FigVam.Web
+        run: npm run generate:api -- --no-build --check
+
+  frontend-focused:
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'frontend-focused'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate selection
+        env:
+          TEST_FILTER: ${{ inputs.frontend_filter }}
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:TEST_FILTER) -or $env:TEST_FILTER.StartsWith('-') -or $env:TEST_FILTER -match "[`r`n]") {
+            throw 'Provide a nonempty Vitest filename/path filter.'
+          }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/FigVam.Web/package-lock.json
+      - name: Configure npm 11
+        run: npm install --global npm@11
+      - name: Install frontend dependencies
+        working-directory: src/FigVam.Web
+        run: npm ci
+      - name: Focused frontend tests
+        working-directory: src/FigVam.Web
+        env:
+          TEST_FILTER: ${{ inputs.frontend_filter }}
+        shell: pwsh
+        run: npm test -- $env:TEST_FILTER
+
+  server-focused:
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'server-focused'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate selection
+        env:
+          TEST_FILTER: ${{ inputs.server_filter }}
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:TEST_FILTER) -or $env:TEST_FILTER.StartsWith('-') -or $env:TEST_FILTER -match "[`r`n]") {
+            throw 'Provide a nonempty VSTest filter.'
+          }
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/FigVam.Web/package-lock.json
+      - name: Configure npm 11
+        run: npm install --global npm@11
+      - name: Restore test project
+        run: dotnet restore tests/FigVam.Server.Tests/FigVam.Server.Tests.csproj --locked-mode
+      - name: Build test project and dependencies
+        run: dotnet build tests/FigVam.Server.Tests/FigVam.Server.Tests.csproj --no-restore
+      - name: Install server Chromium
+        run: pwsh src/FigVam.Server/bin/Debug/net10.0/playwright.ps1 install chromium
+      - name: Focused server tests
+        env:
+          TEST_FILTER: ${{ inputs.server_filter }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet test tests/FigVam.Server.Tests/FigVam.Server.Tests.csproj --no-build --no-restore --filter $env:TEST_FILTER --logger "trx;LogFileName=focused.trx" --results-directory TestResults
+          [xml]$result = Get-Content -LiteralPath TestResults/focused.trx -Raw
+          if ([int]$result.TestRun.ResultSummary.Counters.executed -lt 1) {
+            throw 'The filter did not execute any tests.'
+          }
+      - name: Upload focused diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-focused-diagnostics
+          path: TestResults/
+          if-no-files-found: ignore
+          retention-days: 7
+
   frontend:
-    if: (github.event_name != 'pull_request' || (!github.event.pull_request.draft && !contains(join(github.event.pull_request.labels.*.name, ','), 'ci:playwright:'))) && (github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'frontend')
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == 'frontend'))
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -65,7 +185,7 @@ jobs:
         run: npm test
 
   server:
-    if: (github.event_name != 'pull_request' || (!github.event.pull_request.draft && !contains(join(github.event.pull_request.labels.*.name, ','), 'ci:playwright:'))) && (github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'server')
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == 'server'))
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -123,7 +243,7 @@ jobs:
           retention-days: 7
 
   playwright:
-    if: (github.event_name != 'pull_request' || (!github.event.pull_request.draft && !contains(join(github.event.pull_request.labels.*.name, ','), 'ci:playwright:'))) && (github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'playwright')
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == 'playwright'))
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -207,7 +327,7 @@ jobs:
           retention-days: 7
 
   aspire-tunnel:
-    if: (github.event_name != 'pull_request' || (!github.event.pull_request.draft && !contains(join(github.event.pull_request.labels.*.name, ','), 'ci:playwright:'))) && (github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'aspire-tunnel')
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == 'aspire-tunnel'))
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
