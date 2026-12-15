@@ -26,11 +26,13 @@ public static class SafeSvgImage
             var count = 0;
             var width = 0;
             var height = 0;
+            var animated = false;
             while (reader.Read())
             {
                 if (reader.Depth > 64) return null;
                 if (reader.NodeType != XmlNodeType.Element) continue;
                 if (++count > 10000) return null;
+                if (reader.NamespaceURI == SvgNamespace && reader.LocalName is "animate" or "animateMotion" or "animateTransform" or "set") animated = true;
                 if (count != 1) continue;
                 if (reader.LocalName != "svg" || reader.NamespaceURI != SvgNamespace) return null;
                 var viewBox = reader.GetAttribute("viewBox")?.Split([' ', ',', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
@@ -43,7 +45,7 @@ public static class SafeSvgImage
                     (long)width * height > DocumentAssetValidator.MaxPixels) return null;
             }
             if (count == 0) return null;
-            return new(id, contentType, Convert.ToHexStringLower(SHA256.HashData(content)), content.Length, width, height);
+            return new(id, contentType, Convert.ToHexStringLower(SHA256.HashData(content)), content.Length, width, height) { IsAnimated = animated ? true : null };
         }
         catch (XmlException) { return null; }
     }

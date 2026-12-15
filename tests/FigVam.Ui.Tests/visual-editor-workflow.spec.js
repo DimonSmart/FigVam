@@ -1,3 +1,4 @@
+const {uploadImage,pickAsset}=require('./image-library-helpers');
 const { test, expect, bearer } = require('./fixtures');
 const { show } = require('./ui-panels');
 
@@ -20,7 +21,7 @@ async function addLayer(page, kind, parent, assetId) {
   if (parent) await show(page, 'layers');
   if (parent) await page.locator(`#layers [data-id="${parent}"] > .layer-label`).click();
   await show(page, 'palette'); await page.getByLabel('Вид элемента').selectOption(kind);
-  if (assetId) await page.locator('#visual-palette').getByRole('combobox', { name: 'Ассет', exact: true }).selectOption(assetId);
+  if (assetId) await pickAsset(page,page.locator('#visual-palette').getByRole('button',{name:'Ассет',exact:true}),assetId);
   const added = page.waitForResponse(response => response.url().endsWith('/commands/add-node'));
   await page.getByRole('button', { name: 'Добавить элемент', exact: true }).click();
   const response = await added;
@@ -101,13 +102,7 @@ test('creates, previews, saves and reopens a visual design after a server restar
   const button = await addLayer(page, 'Button', frame);
   await editLayer(page, { ...position(24, 144, 180, 48), 'Текст': submitLabel, 'Цвет фона': '#24669a' });
 
-  await show(page, 'assets'); await page.getByLabel('Изображение PNG').setInputFiles({ name: 'stripes.png', mimeType: 'image/png', buffer: png });
-  const upload = page.waitForResponse(response => response.request().method() === 'PUT' && response.url().includes('/assets/'));
-  await page.getByRole('button', { name: 'Загрузить изображение', exact: true }).click();
-  const uploaded = await upload;
-  expect(uploaded.ok(), await uploaded.text()).toBeTruthy();
-  const assetId = new URL(uploaded.url()).pathname.split('/').pop();
-  await expect(page.locator('#asset-upload-status')).toContainText('Изображение загружено');
+  const assetId=await uploadImage(page,{name:'stripes.png',mimeType:'image/png',buffer:png});
   const image = await addLayer(page, 'Image', frame, assetId);
   await editLayer(page, { ...position(340, 80, 140, 90), 'Альтернативное описание': 'Цветные полосы' });
 
@@ -231,14 +226,8 @@ test('uploads image formats and animates Image in Design and Preview', async ({ 
   const ids = [];
   const design = page.locator('#screen-boundary');
   for (const [name, mimeType, buffer, animated] of formats) {
-    await show(page, 'assets');
-    await page.locator('#asset-upload-file').setInputFiles({ name, mimeType, buffer });
-    const upload = page.waitForResponse(response => response.request().method() === 'PUT' && response.url().includes('/assets/'));
-    await page.getByRole('button', { name: 'Загрузить изображение', exact: true }).click();
-    const response = await upload;
-    expect(response.ok(), await response.text()).toBeTruthy();
-    await expect(page.locator('#asset-upload-status')).toContainText('Изображение загружено');
-    const id = await addLayer(page, 'Image', frame, new URL(response.url()).pathname.split('/').pop());
+    const assetId=await uploadImage(page,{name,mimeType,buffer});
+    const id=await addLayer(page,'Image',frame,assetId);
     await editLayer(page, position(20 + ids.length * 110, 30, 90, 90));
     ids.push({ id, animated, mimeType });
   }

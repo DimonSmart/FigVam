@@ -1,7 +1,7 @@
 import { anchor, automaticParent, positioned, planConstraintChange, type ConstraintField } from '../../canvas/parent-constraints';
 import { gridValue, gridPlacementFits, planTrackChange, type GridAxis, type TrackChange } from '../../canvas/grid-edit';
 import { prepareNodeOperation, type Command, type Body, type NodeEdit } from './node-command';
-import { createDocumentCommand, prepareAssetUpload, prepareAssetImport, classifyCommandFailure, type DocumentCommandOperation, type AssetUploadOperation } from '../../api/document-commands';
+import { createDocumentCommand, classifyCommandFailure, type DocumentCommandOperation } from '../../api/document-commands';
 import { toApiNodeProperties } from '../../api/command-value-contracts';
 import type { components } from '../../api/schema.generated';
 type ComponentDefinition=components['schemas']['ComponentDefinition'];
@@ -26,13 +26,12 @@ interface Model extends PropertyModel {authoringDefinition?:ComponentDefinition;
 interface CommandSelection {intent:number;nodeIds:readonly string[]}
 interface Options {openDataset?(id:string):void;openPlayground?:ComponentInspectorProps['openPlayground'];findComponentUsages?(id:string,mode?:import('../components/catalog').UsageMode):void;createSelectionComponent?():void;decorateAuthoring?(ids:readonly string[],slots:readonly {id:string;name:string}[]):void;decorateInstanceSlot?(nodeId:string|null,name:string|null,regions:readonly {left:number;top:number;width:number;height:number}[]):void;selectAuthoringVariant?(id:string|null,name:string):void;models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup?():boolean;synchronize(revision:number,isCurrent:()=>boolean):Promise<boolean>;selectCommandResult(nodeIds:readonly string[]):void;closeInaccessibleDocument(status:number):void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void;removeSelection?():void;openTemplate?(rootId:string):void}
 interface Draft {values:Map<string,RawValue>;error:string;status:string;coordinateParentId?:string}
-interface Palette extends Draft {kind:string;parent:string|null|undefined;selectionId?:string;uploadStatus?:string;uploadError?:string}
+interface Palette extends Draft {kind:string;parent:string|null|undefined;selectionId?:string}
 interface Field extends ValueField {baseline:RawValue;signature:string;valueSignature?:string;hasValue?:boolean;lastRaw?:RawValue}
 interface EditValue {raw:RawValue;value:NodePropertyValue}
 interface Automatic {target:Target;fields:Map<string,EditValue>;due:number;rejected:boolean}
 interface Operation {key:string;command:Command|'component-authoring';state:'ready'|'pending'|'uncertain'|'sync';mutation?:DocumentCommandOperation;draft:Draft;documentId:string;screen:string;selection?:CommandSelection;body:Body & {commandId:string};auto?:boolean;sent:Map<string,EditValue>;canvas?:boolean;settlePreview?:((confirmed:boolean)=>void)|null}
 const retryable=(op:Operation|undefined)=>op?.state==='uncertain'||op?.state==='sync';
-interface Upload {documentId:string;assetId:string;mutation:AssetUploadOperation;draft:Palette;state:'ready'|'pending'|'uncertain'|'sync';controller?:AbortController}
 interface GeometryCommand {nodeId:string;expectedParentId:string;expectedRevision:number;properties:NodeProperties}
 function propertyValue(value:ResolvableValue|undefined):NodePropertyValue|undefined{
   if(!value)return undefined;
@@ -53,8 +52,7 @@ const scopeKey = (context:Context) => context.documentId && context.screen && Nu
 export function createVisualNodeEditor({
   models, request, getContext, readModel, getCanvasModel, synchronize, selectCommandResult, closeInaccessibleDocument, previewProperties = () => {}, onDrawingToolsChanged = () => {}, removeSelection, openTemplate, selectAuthoringVariant, decorateAuthoring, decorateInstanceSlot, createSelectionComponent, findComponentUsages, openPlayground, openDataset
 }:Options) {
-  let assetFile:File|null=null,fileReset=0,optionalOpen=false,optionalHidden=true,addDisabled=true,paletteBlocked=true;
-  function resetAssetFile(){assetFile=null;fileReset++;}
+  let optionalOpen=false,optionalHidden=true,addDisabled=true,paletteBlocked=true;
   const textStyledFields = new Set(['textColor', 'fontFamily', 'fontSize', 'fontWeight',
     'lineHeight', 'letterSpacing', 'fontStyle', 'fontFallback']);
   const borderStyledFields = new Set(['borderColor', 'borderWidth', 'cornerRadius', 'borderPattern', 'radiusTopLeft', 'radiusTopRight', 'radiusBottomRight', 'radiusBottomLeft']);
@@ -62,8 +60,7 @@ export function createVisualNodeEditor({
   let context:Context=getContext(),model:Model|null=null,modelKey:string|null=null,resolvedModelKey:string|null=null,modelScope:string|null=null,loadedKey:string|undefined,loadError='',queued=false;
   let palette:Palette|undefined,inspector:Draft|undefined,node:CanvasNode|undefined,paletteFields=new Map<string,Field>(),paletteOptionalFields=new Map<string,Field>(),inspectorFields=new Map<string,Field>();
   let paletteControlKey:string|null=null,inspectorControlKey:string|null|undefined=null;
-  let loadingFocus:{id:string;key:string|undefined}|null=null,uploadDocument:string|null|undefined;
-  const uploads=new Map<string,Upload>();
+  let loadingFocus:{id:string;key:string|undefined}|null=null;
   const automatic=new Map<Draft,Automatic>();
   let commonFields:CommonField[]=[],commonKey='';
   let groupClipboard:{documentId:string;nodeId:string}|null=null;
@@ -162,10 +159,6 @@ export function createVisualNodeEditor({
       queued = false;
       context = getContext();
       if(model && model.theme !== context.theme) model = {...model, theme:context.theme};
-      if (uploadDocument !== context.documentId) {
-        resetAssetFile();
-        uploadDocument = context.documentId;
-      }
       const scope = scopeKey(context);
       const key = scope && `${scope}:${context.revision}:${context.variantId ?? "base"}:${context.navigationEpoch}:${context.authoringRoot??""}:${context.authoringVariant??""}`;
       const selectionId = context.selection?.id;
@@ -471,10 +464,6 @@ export function createVisualNodeEditor({
     const editable = canEdit(context.documentRole);
     // An old inspector snapshot is visible while synchronizing, but it must not submit stale edits.
     const blocked = !editable || Boolean(op) || Boolean(modelKey && resolvedModelKey !== modelKey);
-    const upload = uploads.get(context.documentId??'');
-    const uploading = upload?.state === 'pending';
-    models.asset.publish({disabled:!editable||!!upload,fileReset,uploading,cancel:()=>upload?.controller?.abort(),dismiss:()=>{if(upload?.state==='uncertain'){uploads.delete(upload.documentId);resetAssetFile();if(palette)palette.uploadStatus='Новый импорт доступен. Проверьте список ресурсов: отменённая команда могла быть зафиксирована.';updateControls();}},dismissHidden:upload?.state!=='uncertain',choose:file=>{assetFile=file;if(palette)palette.uploadError=palette.uploadStatus='';updateControls();},submit:submitAsset,retry:retryAsset,retryHidden:!editable||(upload?.state!=='uncertain'&&upload?.state!=='sync'),
-      status:uploading?'Загрузка изображения…':upload?.state==='uncertain'?'Подтверждение не получено. Повторите загрузку.':upload?.state==='sync'?'Загрузка подтверждена. Повторите обновление документа.':palette?.uploadStatus||'',error:palette?.uploadError||''});
     paletteBlocked=blocked||!!context.authoringVariant;
     for (const field of paletteFields.values()) field.setDisabled(blocked);
     for (const field of paletteOptionalFields.values()) field.setDisabled(blocked);
@@ -547,71 +536,6 @@ export function createVisualNodeEditor({
     return failed?null:properties;
   }
 
-  function submitAsset(source?:{mode:'URL'|'SVG source';value:string}){
-    const current=getContext(),file=assetFile;
-    const scope = scopeKey(current);
-    if((!source&&!file)||!scope||!current.documentId||!canEdit(current.documentRole)||uploads.has(current.documentId)) return;
-    // Uploads may start before the async palette render finishes. Bind the
-    // operation to its scoped draft rather than the potentially unset UI field.
-    if (!paletteDrafts.has(scope))
-      paletteDrafts.set(scope, paletteDraft());
-    const currentDraft=paletteDrafts.get(scope);if(!currentDraft)return;
-    if(source?.mode==='SVG source'){
-      const value=source.value.replace(/^\uFEFF/,'');
-      const declaration=/^<\?xml\s+[^?]*?\bencoding\s*=\s*['"]([^'"]+)['"]/i.exec(value);
-      if(declaration?.[1]&&declaration[1].toLowerCase()!=='utf-8'){
-        currentDraft.uploadError='SVG source должен использовать UTF-8.';updateControls();return;
-      }
-      source={...source,value};
-    }
-    const assetId=crypto.randomUUID();
-    const mutation=source?.mode==='URL'?prepareAssetImport(current.documentId,assetId,source.value):
-      source?.mode==='SVG source'?prepareAssetUpload(current.documentId,assetId,new Blob([source.value],{type:'image/svg+xml'})):
-      prepareAssetUpload(current.documentId,assetId,file!,undefined,file!.type || (file!.name.toLowerCase().endsWith('.apng') ? 'image/apng' : undefined));
-    const op:Upload={documentId:current.documentId,assetId,mutation,draft:currentDraft,state:'ready'};
-    uploads.set(op.documentId, op);
-    sendUpload(op);
-  }
-  function retryAsset(){
-    const op = uploads.get(getContext().documentId??'');
-    if ((op?.state === 'uncertain'||op?.state==='sync') && canEdit(getContext().documentRole)) sendUpload(op);
-  }
-
-  async function sendUpload(op:Upload) {
-    if(op.state==='pending'||uploads.get(op.documentId)!==op)return;
-    const view=getContext();
-    const visible=()=>getContext().documentId===op.documentId&&getContext().token===view.token&&getContext().navigationEpoch===view.navigationEpoch;
-    const current=()=>uploads.get(op.documentId)===op&&visible()&&canEdit(getContext().documentRole);
-    op.state='pending';op.controller=new AbortController();op.draft.uploadError=op.draft.uploadStatus='';
-    updateControls();
-    try {
-      const result=await op.mutation.execute({request,isCurrent:current,signal:op.controller.signal,
-        validate:ack=>{if(!ack.affectedIds.includes(op.assetId))throw new TypeError('Некорректное подтверждение загрузки');},
-        synchronize:ack=>synchronize(ack.revision,current)});
-      if(uploads.get(op.documentId)!==op)return;
-      if(result.kind==='confirmed'&&result.synchronization==='synced'){
-        uploads.delete(op.documentId);
-        if(visible())resetAssetFile();
-        op.draft.uploadStatus='Изображение загружено. Выберите его в поле «Ассет».';
-      }else if(result.kind==='confirmed')op.state='sync';
-      else if(result.kind==='uncertain'){op.state='uncertain';if(op.controller?.signal.aborted)op.draft.uploadError='Загрузка отменена; команда могла быть зафиксирована. Повторите её для проверки или закройте сообщение.';}
-      else if(result.kind==='rejected'||result.kind==='conflict'){
-        uploads.delete(op.documentId);
-        const error=result.error;
-        if(error instanceof ApiError){
-          if(error.code==='DOCUMENT_NOT_FOUND'){if(visible())closeInaccessibleDocument(error.status);return;}
-          op.draft.uploadError=error.code==='ASSET_LIMIT_EXCEEDED'?'Достигнут лимит ассетов документа.':
-            error.status===413?'Файл превышает 5 МиБ.':
-            error.code?.startsWith('ASSET_DOWNLOAD')||error.code==='ASSET_URL_FORBIDDEN'||error.code==='INVALID_ASSET_URL'||error.code==='ASSET_CONTENT_TYPE_MISMATCH'?error.message:
-            error.status===400||error.status===415?'Сервер отклонил изображение. Выберите допустимый PNG, APNG, JPEG, GIF, WebP или SVG.':error.message;
-        }else op.draft.uploadError=errorMessage(error);
-      }
-    }finally{
-      op.controller=undefined;
-      if(visible())refresh();
-    }
-  }
-
   function changeKind(kind:string) {
     if(!palette||palette.kind===kind||!model?.kinds.has(kind)) return;
     palette.kind = kind;
@@ -637,6 +561,16 @@ export function createVisualNodeEditor({
       nodeId: crypto.randomUUID(), parentId: currentParent(), kind: kind.kind,
       properties: { ...properties, ...selected }
     }, palette);
+  }
+  function insertImage(assetId:string):boolean {
+    const current=getContext();
+    if(paletteBlocked||!scopeKey(current)||!canEdit(current.documentRole)||!model?.assets.has(assetId)||!model.kinds.has('Image')||current.authoringVariant||current.variantId||!palette)return false;
+    changeKind('Image');
+    if(!eligibleParent()&&current.screen)changeParent(current.authoringRoot??current.screen);
+    if(!eligibleParent())return false;
+    const required=readProperties(paletteFields,[...paletteFields.keys()].filter(name=>name!=='asset'));
+    if(!required)return false;
+    return begin('add-node',{nodeId:crypto.randomUUID(),parentId:currentParent(),kind:'Image',properties:{...required,asset:{type:'asset',assetId}}},palette);
   }
   function addFromToolbar(kind:string):boolean {
     if(paletteBlocked||!scopeKey(context)||!canEdit(context.documentRole)||!model?.kinds.has(kind))return true;
@@ -905,7 +839,7 @@ export function createVisualNodeEditor({
     }
     const current=getContext(),key=scopeKey(current);
     const translated=authoringEdits(operations,current);if(!translated)return false;operations=translated;
-    if(!key||!canEdit(current.documentRole)||current.revision!==expectedRevision||operations.length===0||operations.length>128||!current.screen||[...automatic.values()].some(entry=>entry.target.documentId===current.documentId&&entry.fields.size>0)||uploads.has(current.documentId??''))return false;
+    if(!key||!canEdit(current.documentRole)||current.revision!==expectedRevision||operations.length===0||operations.length>128||!current.screen||[...automatic.values()].some(entry=>entry.target.documentId===current.documentId&&entry.fields.size>0))return false;
     if(!canvasDrafts.has(key))canvasDrafts.set(key,draft());
     return begin('edit-nodes',{nodeId:current.selection?.id??current.screen,expectedRevision,operations},canvasDrafts.get(key),settle);
   }
@@ -913,7 +847,7 @@ export function createVisualNodeEditor({
   function editLibraryContract(edit:components['schemas']['ComponentContractEdit'],expectedRevision:number):boolean {
     const current=getContext(),key=scopeKey(current);
     if(!key||!current.documentId||!current.screen||!canEdit(current.documentRole)||current.revision!==expectedRevision||current.variantId||current.authoringVariant||
-      [...automatic.values()].some(entry=>entry.target.documentId===current.documentId&&entry.fields.size>0)||uploads.has(current.documentId))return false;
+      [...automatic.values()].some(entry=>entry.target.documentId===current.documentId&&entry.fields.size>0))return false;
     if(!canvasDrafts.has(key))canvasDrafts.set(key,draft());
     return begin('edit-nodes',{nodeId:current.selection?.id??current.screen,expectedRevision,operations:[{action:'edit-component-contract',nodeId:edit.definitionId,componentEdit:edit}]},canvasDrafts.get(key),()=>{});
   }
@@ -921,7 +855,7 @@ export function createVisualNodeEditor({
   function insertComponent(definitionId:string,placement:ComponentPlacement,expectedRevision:number):boolean {
     const current=getContext(),key=scopeKey(current);
     if(!key||!current.documentId||!canEdit(current.documentRole)||current.revision!==expectedRevision||current.variantId||current.authoringVariant||
-      [...automatic.values()].some(entry=>entry.target.documentId===current.documentId&&entry.fields.size>0)||uploads.has(current.documentId))return false;
+      [...automatic.values()].some(entry=>entry.target.documentId===current.documentId&&entry.fields.size>0))return false;
     if(!canvasDrafts.has(key))canvasDrafts.set(key,draft());
     if(current.authoringRoot){let n=model?.nodes.get(placement.parentId);const seen=new Set<string>();while(n&&n.id!==current.authoringRoot&&!seen.has(n.id)){seen.add(n.id);n=model?.nodes.get(n.parentId);}if(n?.id!==current.authoringRoot)return false;}
     const nodeId=crypto.randomUUID();
@@ -930,12 +864,11 @@ export function createVisualNodeEditor({
     return begin('component-authoring',{nodeId,expectedRevision},canvasDrafts.get(key),()=>{},mutation,true);
   }
   return {
-    refresh, editGeometry, editBatch, addFromToolbar, insertComponent, editLibraryContract,
+    refresh, editGeometry, editBatch, addFromToolbar, insertImage, insertComponent, editLibraryContract,
     get editPending() { return operations.has(scopeKey(getContext())??''); },
     clearDocument(id:string) {
       clearTimeout(applyTimer);
       applyTimer = undefined;
-      resetAssetFile();
       if (context.documentId === id) {
         model = null; modelKey = modelScope = resolvedModelKey = null; loadedKey = undefined;
         palette = undefined; inspector = undefined; node = undefined;
@@ -946,11 +879,10 @@ export function createVisualNodeEditor({
       for (const op of operations.values()) if (op.documentId === id) op.settlePreview = null;
       for(const [state,entry] of automatic)if(entry.target.documentId===id)automatic.delete(state);
       for(const map of [operations,paletteDrafts,inspectorDrafts,canvasDrafts])for(const key of map.keys())if(key.startsWith(id+':'))map.delete(key);
-      uploads.get(id)?.controller?.abort();uploads.delete(id);
       if(groupClipboard?.documentId===id)groupClipboard=null;
       if(appearanceClipboard?.documentId===id)appearanceClipboard=null;
       planApply();
     },
-    clear() { clearTimeout(applyTimer); automatic.clear(); operations.clear(); for(const upload of uploads.values())upload.controller?.abort(); uploads.clear(); paletteDrafts.clear(); inspectorDrafts.clear(); canvasDrafts.clear(); groupClipboard=null; appearanceClipboard=null; }
+    clear() { clearTimeout(applyTimer); automatic.clear(); operations.clear(); paletteDrafts.clear(); inspectorDrafts.clear(); canvasDrafts.clear(); groupClipboard=null; appearanceClipboard=null; }
   };
 }

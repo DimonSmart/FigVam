@@ -65,7 +65,7 @@ interface BaseSpec {
   resolvedRaw?(result:Resolution):RawValue;
 }
 export interface ScalarSpec extends BaseSpec {
-  kind:'scalar'; type:'text'|'textarea'|'number'|'checkbox'|'select'|'catalog'; choices?:Choice[];
+  kind:'scalar'; type:'text'|'textarea'|'number'|'checkbox'|'select'|'catalog'|'image'; choices?:Choice[];
   placeholder?:string;required?:boolean;minimum?:number;maximum?:number;maxLength?:number;round?:boolean;
 }
 export interface ColorSpec extends BaseSpec {kind:'color';compact:boolean}
@@ -170,7 +170,7 @@ function weightSpec(label:string,initial:NodePropertyValue|null|undefined):Weigh
 function scalarSpec(name:string,definition:ControlDefinition,model:PropertyModel,initial:NodePropertyValue|null|undefined,compactGeometry:boolean):ValueSpec {
   const label=propertyLabel(name);
   if(definition.numericFontWeight)return weightSpec(label,initial);
-  const type=definition.type,assets=[...model.assets.values()];
+  const type=definition.type,assets=[...model.assets.values()].filter(a=>!a.contentType||a.contentType.startsWith('image/'));
   let choices:Choice[]|undefined,placeholder:string|undefined;
   switch(type){
     case 'Asset':choices=assets.map(a=>[a.id,`${a.contentType?.split('/')[1]?.replace('+xml','').toUpperCase() ?? 'Image'} ${a.width} × ${a.height} · ${a.id}`]);placeholder=assets.length?'Выберите ассет':'В документе нет ассетов';break;
@@ -185,7 +185,7 @@ function scalarSpec(name:string,definition:ControlDefinition,model:PropertyModel
   const initialRaw=type==='Boolean'?initial?.type==='boolean'&&initial.value:
     compactGeometry&&raw&&Number.isFinite(Number(raw))?String(Number(Number(raw).toFixed(2))):raw;
   const pattern=definition.pattern?new RegExp(definition.pattern,'u'):null;
-  return {kind:'scalar',type:name==='iconName'?'catalog':choices?'select':type==='Number'?'number':type==='Boolean'?'checkbox':type==='String'&&!pattern?'textarea':'text',
+  return {kind:'scalar',type:type==='Asset'?'image':name==='iconName'?'catalog':choices?'select':type==='Number'?'number':type==='Boolean'?'checkbox':type==='String'&&!pattern?'textarea':'text',
     label,count:1,initial:initialRaw,choices,placeholder,required:type==='Number'||Boolean(reference&&definition.required),minimum:definition.minimum??undefined,maximum:definition.maximum??undefined,maxLength:definition.maxLength??undefined,round:compactGeometry,
     validate(raw){
       if(type==='Number'){

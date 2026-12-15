@@ -63,14 +63,14 @@ public static class ComponentPackageImportPlanner
         {
             var a = source.Assets.FirstOrDefault(x => x.Id == from);
             var b = target.Assets.FirstOrDefault(x => x.Id == to);
-            if (a is null || b is null || (a with { Id = to }) != b || DocumentFontValidator.IsFontContentType(a.ContentType))
+            if (a is null || b is null || !DocumentAssetContentFormat.SameContent(a, b) || DocumentFontValidator.IsFontContentType(a.ContentType))
                 Error("PACKAGE_INCOMPATIBLE_REUSE", from, "Only identical verified non-font assets can be reused.");
             else ids[from] = to;
         }
         var sourceAssetContents = read.Assets.ToDictionary(a => a.Asset.Id);
         foreach (var asset in source.Assets)
             if (!sourceAssetContents.TryGetValue(asset.Id, out var item) || item.Asset != asset ||
-                DocumentAssetContentFormat.Inspect(asset.Id, asset.ContentType, item.Content) != asset)
+                !DocumentAssetContentFormat.Matches(asset, item.Content))
                 Error("PACKAGE_MISSING_ASSET", asset.Id, "Verified asset bytes are required.");
         // Font family names participate in actual renderer semantics. Do not silently
         // change them or bind to different font content on a name collision.
@@ -239,8 +239,19 @@ public static class ComponentPackageImportPlanner
 
         try
         {
-            var newAssets = source.Assets.Where(a => !reuseAssets.ContainsKey(a.Id))
-                .Select(a => new DocumentAssetContent(a with { Id = Map(a.Id) }, sourceAssetContents[a.Id].Content)).ToArray();
+            var imageNames = target.Assets.Where(a => DocumentAssetValidator.IsImageContentType(a.ContentType))
+                .Select(ImageAssetNames.EffectiveName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var newAssets = source.Assets.Where(a => !reuseAssets.ContainsKey(a.Id)).Select(a =>
+            {
+                var mapped = a with { Id = Map(a.Id) };
+                if (DocumentAssetValidator.IsImageContentType(a.ContentType))
+                {
+                    var name = ImageAssetNames.Allocate(a.Name, mapped.Id, imageNames);
+                    mapped = mapped with { Name = name };
+                    imageNames.Add(name);
+                }
+                return new DocumentAssetContent(mapped, sourceAssetContents[a.Id].Content);
+            }).ToArray();
             var next = target with
             {
                 Pages = [.. target.Pages, .. source.Pages.Select(p => p with { Id = Map(p.Id), Name = Name("page", p.Id, p.Name, pageNames), ScreenIds = MapList(p.ScreenIds) })],

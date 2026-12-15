@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link2 } from 'lucide-react';
+import { ImagePicker } from '../features/assets/image-picker';
 import { Button } from './Button';
 import { Checkbox, NumberInput, TextInput } from './Inputs';
 import type { RawValue } from './property-control-contract';
@@ -25,6 +26,7 @@ function ScalarEditor(p:EditorProps&{spec:ScalarSpec}){
   if(spec.type==='catalog')control=<><input {...common} list={common.id+'-catalog'} aria-label={ariaLabel}
     value={value} autoComplete="off" onChange={e=>onEdit(e.currentTarget.value,'input')} onBlur={e=>onEdit(e.currentTarget.value,'commit')}/>
     <datalist id={common.id+'-catalog'}>{spec.choices?.map(([id,name])=><option key={id} value={id}>{name}</option>)}</datalist></>;
+  else if(spec.type==='image')control=<ImagePicker {...common} label={ariaLabel} value={value} choices={spec.choices} allowClear={!spec.required} change={v=>onEdit(v,'discrete')}/>;
   else if(spec.type==='select')control=<select {...common} aria-label={ariaLabel} required={spec.required} value={value} onChange={e=>onEdit(e.currentTarget.value,'discrete')}>
     {spec.placeholder&&<option value="">{spec.placeholder}</option>}
     {spec.choices?.map(([id,name])=><option key={id} value={id}>{name}</option>)}

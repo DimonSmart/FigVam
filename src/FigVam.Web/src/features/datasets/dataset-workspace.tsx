@@ -5,6 +5,7 @@ import { InlineError, StatusMessage } from '../../ui/Feedback';
 import { TextInput } from '../../ui/Inputs';
 import { columns, csvExport, describeSchema, jsonType, parseFixture, previewCsv, renameColumn, setCell, usageIssue, type Json, type Row, type SchemaNode } from './dataset-values';
 import type { State, DatasetUsage } from './datasets';
+import { ImagePicker } from '../assets/image-picker';
 
 interface Props {
   state:State;editable:boolean;busy:boolean;pendingRetry:boolean;
@@ -37,6 +38,41 @@ function NumberCell({value,editable,change,label}:{value:number;editable:boolean
   return <input aria-label={label} aria-invalid={!parsed.valid||!parsed.lossless||typeof parsed.value!=='number'} type="number" step="any" value={raw} readOnly={!editable} onChange={event=>update(event.currentTarget.value)}
     onBlur={()=>setRaw(String(value))} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();}}/>;
 }
+type FixturePath=(string|number)[];
+function assetReference(value:Json|undefined):string|undefined{
+  if(value===null||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==1)return;
+  return typeof value.assetId==='string'?value.assetId:undefined;
+}
+function fixtureAssetReferences(value:Json):{path:FixturePath;id:string}[]{
+  const result:{path:FixturePath;id:string}[]=[];
+  function visit(v:Json,path:FixturePath){
+    if(result.length>=256)return;
+    const id=assetReference(v);if(id!==undefined){result.push({path,id});return;}
+    if(Array.isArray(v))v.forEach((item,index)=>visit(item,[...path,index]));
+    else if(v!==null&&typeof v==='object')Object.entries(v).forEach(([key,item])=>visit(item,[...path,key]));
+  }
+  visit(value,[]);return result;
+}
+function updateAssetReference(value:Json,path:FixturePath,id:string):Json{
+  if(!path.length)return assetReference(value)!==undefined?{assetId:id}:value;
+  const [key,...rest]=path;
+  if(Array.isArray(value)&&typeof key==='number')return value.map((v,i)=>i===key?updateAssetReference(v,rest,id):v);
+  if(value!==null&&typeof value==='object'&&!Array.isArray(value)&&typeof key==='string'&&Object.hasOwn(value,key))
+    return {...value,[key]:updateAssetReference(value[key]!,rest,id)};
+  return value;
+}
+function FixtureAssetEditors({text,editable,change}:{text:string;editable:boolean;change(text:string):void}){
+  const [expanded,setExpanded]=useState(false);
+  const parsed=useMemo(()=>expanded?parseFixture(text):null,[text,expanded]);
+  const refs=parsed?.valid&&parsed.lossless?fixtureAssetReferences(parsed.value):[];
+  return <details className="dataset-asset-references" onToggle={e=>setExpanded(e.currentTarget.open)}>
+    <summary>Ссылки на изображения</summary>
+    {expanded&&(!parsed?.valid||!parsed.lossless?<small>Требуется корректный JSON без потери точности.</small>:refs.length?<div>{refs.map(({path,id})=>{
+      const label=path.join('.')||'Корень';
+      return <div key={JSON.stringify(path)}><span>{label}</span><ImagePicker label={'Изображение '+label} value={id} disabled={!editable} change={assetId=>{if(assetId)change(JSON.stringify(updateAssetReference(parsed.value,path,assetId),null,2));}}/></div>;
+    })}</div>:<small>Нет ссылок на изображения.</small>)}
+  </details>;
+}
 function NestedValue({value,editable,change,label}:{value:Json;editable:boolean;change(v:Json):void;label:string}){
   const [draft,setDraft]=useState<string|null>(null),dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{if(draft!==null&&dialog.current&&!dialog.current.open)dialog.current.showModal();},[draft]);
@@ -44,23 +80,28 @@ function NestedValue({value,editable,change,label}:{value:Json;editable:boolean;
   return <><Button title={JSON.stringify(value)} onClick={()=>setDraft(JSON.stringify(value,null,2))}>{editable?'Изменить':'Просмотр'} {jsonType(value)}</Button>
     {draft!==null&&<dialog ref={dialog} className="dataset-dialog" onCancel={e=>{e.preventDefault();setDraft(null);}}>
       <h3>{label}</h3><textarea aria-label={'JSON '+label} rows={12} value={draft} readOnly={!editable} onChange={e=>setDraft(e.currentTarget.value)}/>
+      <FixtureAssetEditors text={draft} editable={editable} change={setDraft}/>
       {parsed&&!parsed.valid&&<InlineError>{parsed.error}</InlineError>}
       <div className="dataset-toolbar"><Button onClick={()=>setDraft(null)}>Закрыть</Button><Button disabled={!editable||!parsed?.valid||!parsed.lossless} onClick={()=>{if(parsed?.valid&&parsed.lossless){change(parsed.value);setDraft(null);}}}>Применить</Button></div>
     </dialog>}</>;
 }
 function Cell({value,editable,change,label}:{value:Json|undefined;editable:boolean;change(v:Json|undefined):void;label:string}){
-  const kind=jsonType(value);
+  const [choosingAsset,setChoosingAsset]=useState(false);
+  const assetId=assetReference(value),kind=choosingAsset||assetId!==undefined?'asset':jsonType(value);
   function setType(type:string){
+    if(type==='asset'){setChoosingAsset(true);return;}
+    setChoosingAsset(false);
     const defaults:Record<string,Json|undefined>={missing:undefined,null:null,string:'',number:0,boolean:false,object:{},array:[]};
     change(defaults[type]);
   }
   return <div className="dataset-cell">
     <select aria-label={'Тип '+label} value={kind} disabled={!editable} onChange={event=>setType(event.currentTarget.value)}>
-      {['missing','null','string','number','boolean','object','array'].map(t=><option key={t} value={t}>{t}</option>)}
+      {['missing','null','string','number','boolean','object','array','asset'].map(t=><option key={t} value={t}>{t}</option>)}
     </select>
     {kind==='string'&&<input aria-label={label} value={String(value)} readOnly={!editable} onChange={event=>change(event.currentTarget.value)}/>}
     {kind==='number'&&<NumberCell value={Number(value)} editable={editable} change={change} label={label}/>}
     {kind==='boolean'&&<input aria-label={label} type="checkbox" checked={value===true} disabled={!editable} onChange={event=>change(event.currentTarget.checked)}/>}
+    {kind==='asset'&&<ImagePicker label={label} value={assetId??''} disabled={!editable} change={id=>{if(id){change({assetId:id});setChoosingAsset(false);}}}/>}
     {(kind==='object'||kind==='array')&&<NestedValue value={value!} editable={editable} change={change} label={label}/>}
     {kind==='missing'&&<small>—</small>}{kind==='null'&&<small>null</small>}
   </div>;
@@ -124,7 +165,7 @@ function JsonEditor({text,editable,change}:{text:string;editable:boolean;change(
   return <div className="dataset-json-editor"><div className="dataset-toolbar">
     <Button disabled={!editable} onClick={()=>{const parsed=parseFixture(text);if(parsed.valid&&parsed.lossless)change(JSON.stringify(parsed.value,null,2));else alert('Форматирование недоступно без потери точности или исправления JSON.');}}>Format JSON</Button>
     <TextInput aria-label="Поиск JSON" value={search} onChange={e=>setSearch(e.currentTarget.value)} onKeyDown={e=>{if(e.key==='Enter')find();}}/><Button onClick={find}>Найти</Button><Button onClick={()=>copy(text)}>Копировать JSON</Button>
-  </div><div className="dataset-code"><pre ref={gutter} aria-hidden="true">{text.split('\n').map((_,i)=>i+1).join('\n')}</pre><div className="dataset-code-body"><pre ref={highlight} className="dataset-highlight" aria-hidden="true">{parts.map((part,i)=><span key={i} data-syntax={i%2===1?syntax(part):undefined}>{part}</span>)}{'\n'}</pre><textarea id="dataset-fixture" ref={input} aria-label="JSON-фикстура" spellCheck={false} wrap="off" value={text} readOnly={!editable}
+  </div><FixtureAssetEditors text={text} editable={editable} change={change}/><div className="dataset-code"><pre ref={gutter} aria-hidden="true">{text.split('\n').map((_,i)=>i+1).join('\n')}</pre><div className="dataset-code-body"><pre ref={highlight} className="dataset-highlight" aria-hidden="true">{parts.map((part,i)=><span key={i} data-syntax={i%2===1?syntax(part):undefined}>{part}</span>)}{'\n'}</pre><textarea id="dataset-fixture" ref={input} aria-label="JSON-фикстура" spellCheck={false} wrap="off" value={text} readOnly={!editable}
     onScroll={e=>{if(gutter.current)gutter.current.scrollTop=e.currentTarget.scrollTop;if(highlight.current){highlight.current.scrollTop=e.currentTarget.scrollTop;highlight.current.scrollLeft=e.currentTarget.scrollLeft;}}} onChange={e=>change(e.currentTarget.value)}/></div></div></div>;
 }
 function ImportDialog({creating,busy,close,submit}:{creating:boolean;busy:boolean;close():void;submit(name:string,csv:boolean,text:string):void}){
@@ -152,6 +193,7 @@ function ImportDialog({creating,busy,close,submit}:{creating:boolean;busy:boolea
       if(file.size>65536){setError('Файл превышает 64 КиБ.');return;}
       try{setContent(await file.text());setError('');}catch{setError('Не удалось прочитать файл.');}
     }}/><label>{creating?'Содержимое нового снимка':'Содержимое замены'}<textarea required value={content} onChange={e=>setContent(e.currentTarget.value)}/></label></>}
+    {format==='json'&&<FixtureAssetEditors text={content} editable={!busy} change={setContent}/>}
     {preview?.valid&&<small>JSON валиден · {Array.isArray(preview.value)?preview.value.length+' записей':jsonType(preview.value)} · {new TextEncoder().encode(fixture).length} Б</small>}
     {preview&&!preview.valid&&content&&<small role="status">{preview.error}</small>}{csvPreview?.valid&&<small>CSV валиден · {csvPreview.rows} записей · {csvPreview.fields} полей · значения импортируются как строки.</small>}{csvPreview&&!csvPreview.valid&&content&&<small role="status">{csvPreview.error}</small>}
     <InlineError>{error}</InlineError><div className="dataset-toolbar"><Button onClick={close}>Отмена</Button><Button type="submit" disabled={busy||!!preview&&!preview.valid||!!csvPreview&&!csvPreview.valid}>{creating?'Создать датасет':'Заменить фикстуру'}</Button></div>

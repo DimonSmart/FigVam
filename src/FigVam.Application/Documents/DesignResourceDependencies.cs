@@ -47,7 +47,11 @@ public sealed class DesignResourceDependencies
         foreach (var screen in document.Screens)
         foreach (var variant in screen.Variants)
         foreach (var entry in variant.Overrides)
-            Property("screenVariantOverride", variant.Id, entry.Property, entry.Value);
+        {
+            if (entry.Value is NodeAssetValue asset)
+                Add("asset", asset.AssetId, "screenVariantAssetOverride", entry.NodeId, entry.Property, parameter: variant.Id);
+            else Property("screenVariantOverride", variant.Id, entry.Property, entry.Value);
+        }
         foreach (var definition in document.ComponentDefinitions)
         {
             foreach (var parameter in definition.Parameters)
@@ -103,6 +107,8 @@ public sealed class DesignResourceDependencies
     private void Property(string kind, Guid ownerId, string property, NodePropertyValue value,
         TokenTheme? theme = null, Guid? parameter = null, string? nextKind = null, Guid? nextId = null)
     {
+        if (value is NodeAssetValue asset)
+            Add("asset", asset.AssetId, kind, ownerId, property, theme, parameter, nextKind, nextId);
         if (value is NodeTokenValue token)
             Add("token", token.TokenId, kind, ownerId, property, theme, parameter, nextKind, nextId);
         if (value is NodeStyleValue style)
@@ -117,6 +123,7 @@ public sealed class DesignResourceDependencies
 
     private void Component(string kind, Guid owner, Guid parameter, ComponentValue value)
     {
+        if (value is ComponentAsset asset) Add("asset", asset.AssetId, kind, owner, null, null, parameter);
         if (value is ComponentToken token) Add("token", token.TokenId, kind, owner, null, null, parameter);
         if (value is ComponentStyle style) Add("style", style.StyleId, kind, owner, null, null, parameter);
     }
@@ -146,7 +153,7 @@ public sealed class DesignResourceDependencies
 
     public IReadOnlyList<DesignResourceUse> Usages(string resourceKind, Guid resourceId, int maxDepth = 32)
     {
-        if (resourceKind is not ("token" or "style") || resourceId == Guid.Empty || maxDepth is < 1 or > 32)
+        if (resourceKind is not ("token" or "style" or "asset") || resourceId == Guid.Empty || maxDepth is < 1 or > 32)
             throw new ArgumentOutOfRangeException(nameof(maxDepth));
         var result = new List<DesignResourceUse>();
         var visited = new HashSet<(string, Guid)> { (resourceKind, resourceId) };
@@ -180,7 +187,7 @@ public sealed class DesignResourceDependencies
     {
         "tokenAlias" or "tokenTypographyField" => document.Tokens.FirstOrDefault(t => t.Id == id)?.Name ?? "Token",
         "styleField" or "styleInheritance" => document.Styles.FirstOrDefault(s => s.Id == id)?.Name ?? "Style",
-        "nodeProperty" => document.Nodes.FirstOrDefault(n => n.Id == id) is { } node
+        "nodeProperty" or "screenVariantAssetOverride" => document.Nodes.FirstOrDefault(n => n.Id == id) is { } node
             ? (string.IsNullOrWhiteSpace(node.Name) ? node.Kind : node.Name) : "Node",
         "screenVariantOverride" => document.Screens.SelectMany(s => s.Variants).FirstOrDefault(v => v.Id == id)?.Name ?? "Variant",
         "componentParameterDefault" => document.ComponentDefinitions.FirstOrDefault(d => d.Id == id)?.Name ?? "Component",

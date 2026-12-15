@@ -8,8 +8,17 @@ public sealed class DocumentImageImport(ExternalImageDownloader downloader, IDoc
     IDocumentCommandHandler handler, IDocumentCommandResultReader results, IDocumentAssetUploadResultReader uploads,
     AssetImportLocks locks)
 {
+    private static string? SuggestedName(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return null;
+        var segment = uri.Segments.LastOrDefault()?.TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(segment)) return null;
+        var name = Path.GetFileNameWithoutExtension(Uri.UnescapeDataString(segment));
+        return ImageAssetNames.IsValid(name) ? name : null;
+    }
+
     public async Task<CommandResult> ImportAsync(Guid documentId, Guid commandId, Guid assetId, string? url,
-        string? contentType, DocumentActor actor, CancellationToken ct)
+        string? contentType, DocumentActor actor, CancellationToken ct, string? name = null)
     {
         CommandResult Error(string code) => new(documentId, commandId, code, null, actor.Id, null, DateTimeOffset.UtcNow)
             { Source = actor.Source };
@@ -41,7 +50,7 @@ public sealed class DocumentImageImport(ExternalImageDownloader downloader, IDoc
                 return Error("ASSET_CONTENT_TYPE_MISMATCH");
             deadline.Token.ThrowIfCancellationRequested();
             var result = await handler.HandleAsync(new UploadDocumentAssetCommand(documentId, commandId, assetId,
-                contentType ?? detected, bytes), actor, ct);
+                contentType ?? detected, bytes, Name: name ?? SuggestedName(url)), actor, ct);
             return await VerifyAsync(result);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)

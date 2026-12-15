@@ -1,3 +1,4 @@
+import { ImagePicker } from '../assets/image-picker';
 import { useEffect,useState } from 'react';
 import { Button } from '../../ui/Button';
 import { array,requiredRecord,text,errorMessage,page } from '../../api/decode';
@@ -34,7 +35,7 @@ export function TemplateParameterEditor({values,assignment,definitions,change,bl
     const value=values?.[p.id],raw=valueText(value??p.defaultValue);
     function save(v:Value|undefined){const next={...values};if(v)next[p.id]=v;else delete next[p.id];change(next);}
     return <div className="node-property" key={p.id}><label>{p.name}
-      {p.type===2?<select disabled={blocked} value={raw} onChange={e=>save({valueType:'bool',value:e.target.value==='true'})}><option>true</option><option>false</option></select>:p.type===5?<select disabled={blocked} value={raw} onChange={e=>save({valueType:'enum',value:e.target.value})}>{p.enumValues?.map(v=><option key={v}>{v}</option>)}</select>:
+      {p.type===1?<ImagePicker label={p.name} value={raw} disabled={blocked} change={id=>save({valueType:'asset',assetId:id})}/>:p.type===2?<select disabled={blocked} value={raw} onChange={e=>save({valueType:'bool',value:e.target.value==='true'})}><option>true</option><option>false</option></select>:p.type===5?<select disabled={blocked} value={raw} onChange={e=>save({valueType:'enum',value:e.target.value})}>{p.enumValues?.map(v=><option key={v}>{v}</option>)}</select>:
         <input key={raw} defaultValue={raw} disabled={blocked} type={p.type===3?'number':'text'} onBlur={e=>{const v=e.target.value;if(v===raw)return;switch(p.type){case 0:save({valueType:'text',value:v});break;case 1:save({valueType:'asset',assetId:v});break;case 3:if(v.trim()&&Number.isFinite(Number(v)))save({valueType:'number',value:Number(v)});break;case 4:save({valueType:'token',tokenId:v});break;case 6:save({valueType:'style',styleId:v});break;}}}/>}
       </label>{value&&<Button type="button" disabled={blocked} onClick={()=>save(undefined)}>Сбросить</Button>}</div>;
   })}</>;
