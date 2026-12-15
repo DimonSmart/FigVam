@@ -201,6 +201,9 @@ public static class ComponentPackageImportPlanner
             GroupHeaderTemplateNodeId = Optional(repeater.GroupHeaderTemplateNodeId), View = View(repeater.View),
             Bindings = repeater.Bindings.Select(b => b with { NodeId = Map(b.NodeId) }).ToArray()
         };
+        var fixtureAssets = source.Assets.Select(a => a.Id).ToHashSet();
+        var fixtureTokens = source.Tokens.Select(t => t.Id).ToHashSet();
+        var fixtureStyles = source.Styles.Select(t => t.Id).ToHashSet();
         string Fixture(string json)
         {
             var root = JsonNode.Parse(json);
@@ -211,7 +214,8 @@ public static class ComponentPackageImportPlanner
                     foreach (var key in obj.Select(p => p.Key).ToArray())
                     {
                         if (key is ("assetId" or "tokenId" or "styleId") && obj[key] is JsonValue value &&
-                            value.TryGetValue<string>(out var text) && Guid.TryParse(text, out var id))
+                            value.TryGetValue<string>(out var text) && Guid.TryParse(text, out var id) &&
+                            (key == "assetId" && fixtureAssets.Contains(id) || key == "tokenId" && fixtureTokens.Contains(id) || key == "styleId" && fixtureStyles.Contains(id)))
                             obj[key] = Map(id).ToString("D");
                         else Rewrite(obj[key]);
                     }
