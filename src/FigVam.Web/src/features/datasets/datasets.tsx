@@ -1,9 +1,7 @@
 import { prepareDocumentCommand, type DocumentCommandOperation } from '../../api/document-commands';
-import { InlineError, StatusMessage } from '../../ui/Feedback';
-import { TextInput } from '../../ui/Inputs';
+import { DatasetWorkspace } from './dataset-workspace';
+import { parseFixture } from './dataset-values';
 import { createViewModel } from '../../app/view-model';
-import { Button } from '../../ui/Button';
-import { Pagination } from '../../ui/Pagination';
 import { ApiError, type ApiClient } from '../../api/api-client';
 import { requiredRecord, text, page, errorMessage, aborted } from '../../api/decode';
 import type { components } from '../../api/schema.generated';
@@ -15,80 +13,97 @@ type DatasetCommand =
   | {command:'replace-dataset-fixture';body:Schemas['ReplaceDatasetFixtureRequest']}
   | {command:'replace-dataset-fixture-from-csv';body:Schemas['ReplaceDatasetFixtureFromCsvRequest']}
   | {command:'delete-dataset';body:Schemas['DeleteDatasetRequest']};
-type Operation={mutation:DocumentCommandOperation;selection:string|null;selectionEpoch:number;busy:boolean};
-type Summary=Pick<Schemas['DatasetSummary'],'id'|'name'>;
+type Operation={mutation:DocumentCommandOperation;selection:string|null;selectionEpoch:number;busy:boolean;clearDraft?:string};
+export type Summary={id:string;name:string;fixtureBytes:number;connectorId:string|null};
+export type Draft={base:string;text:string;revision:number;conflict:boolean};
+export interface State {items:Summary[];selection:string|null;detail:{name:string;fixture:string;revision:number;connectorId:string|null}|null;total:number;status:string;error:string;retry:boolean;formKey:number;draft:Draft|null}
 interface Context {documentId:string|null;documentRole:string|null;revision:number|null;catalogRevision:number|null;token:string|null;generation:number;navigationEpoch:number}
 interface Options {
-  model:ReturnType<typeof createDatasetsModel>;request:ApiClient;getContext():Context;pageSize:number;
+  model:ReturnType<typeof createDatasetsModel>;request:ApiClient;getContext():Context;pageSize:number;isActive():boolean;
   startRequest():{signal:AbortSignal;current:number};
   synchronizeConfirmation(signal:AbortSignal, revision:number, current:()=>boolean):Promise<unknown>;
   refreshWorkspace(signal:AbortSignal,current:()=>boolean):Promise<unknown>;
   run(action:()=>Promise<unknown>,work:(signal:AbortSignal,current:()=>boolean)=>Promise<unknown>):Promise<unknown>;
 }
-interface State {items:Summary[];selection:string|null;detail:{name:string;fixture:string}|null;offset:number;total:number;status:string;error:string;retry:boolean;formKey:number}
-const initial=():State=>({items:[],selection:null,detail:null,offset:0,total:0,status:'',error:'',retry:false,formKey:0});
-function value(form:HTMLFormElement,name:string):string{
-  const input=form.elements.namedItem(name);
-  return input instanceof HTMLInputElement||input instanceof HTMLSelectElement||input instanceof HTMLTextAreaElement?input.value:'';
-}
-function Format({id,label}:{id:string;label:string}){return <><label htmlFor={id}>{label}</label><select id={id} name="format"><option value="json">JSON</option><option value="csv">CSV</option></select></>;}
-function View({state,editable,op,pageSize,select,move,reload,retryCommand,create,replace,remove}:{
-  state:State;editable:boolean;op:Operation|undefined;pageSize:number;select(id:string):void;move(delta:number):void;reload():void;retryCommand():void;
-  create(name:string,csv:boolean,content:string):void;replace(csv:boolean,content:string):void;remove():void;
-}){
-  return <>
-    <h2 id="datasets-title">Локальные датасеты</h2>
-    <StatusMessage id="datasets-status">{state.status}</StatusMessage><InlineError id="datasets-error">{state.error}</InlineError>
-    <Button id="datasets-retry" hidden={!state.retry} onClick={reload}>Повторить загрузку датасетов</Button>
-    <ul id="datasets-list" aria-label="Датасеты документа">{state.items.map(item=><li key={item.id}><Button aria-pressed={state.selection===item.id} onClick={()=>select(item.id)}>{item.name}</Button></li>)}</ul>
-    <Pagination prefix="datasets" label="Навигация по датасетам" previousLabel="Предыдущие датасеты" nextLabel="Следующие датасеты" offset={state.offset} total={state.total} pageSize={pageSize} previous={()=>move(-1)} next={()=>move(1)}/>
-    <div id="dataset-detail" hidden={!state.detail}><h3 id="dataset-title">{state.detail?.name}</h3><p>Сохранённая JSON-фикстура:</p><pre id="dataset-fixture" tabIndex={0}>{state.detail?.fixture}</pre></div>
-    <div id="dataset-edit" hidden={!editable} inert={!!op} key={state.formKey}>
-      <form id="dataset-create" onSubmit={e=>{e.preventDefault();create(value(e.currentTarget,'name'),value(e.currentTarget,'format')==='csv',value(e.currentTarget,'content'));}}>
-        <h3>Новый датасет</h3><label htmlFor="dataset-name">Имя датасета</label><TextInput id="dataset-name" name="name" required maxLength={256}/>
-        <Format id="dataset-create-format" label="Формат нового снимка"/>
-        <label htmlFor="dataset-create-content">Содержимое нового снимка</label><textarea id="dataset-create-content" name="content" required/><Button type="submit">Создать датасет</Button>
-      </form>
-      <form id="dataset-replace" hidden={!state.selection} onSubmit={e=>{e.preventDefault();replace(value(e.currentTarget,'format')==='csv',value(e.currentTarget,'content'));}}>
-        <h3>Заменить фикстуру</h3><Format id="dataset-replace-format" label="Формат замены"/>
-        <label htmlFor="dataset-replace-content">Содержимое замены</label><textarea id="dataset-replace-content" name="content" required/><Button type="submit">Заменить фикстуру</Button>
-      </form><Button id="dataset-delete" hidden={!state.selection} onClick={remove}>Удалить датасет</Button>
-    </div><Button id="dataset-command-retry" hidden={!op||op.busy} onClick={retryCommand}>Повторить операцию с датасетом</Button>
-  </>;
-}
-export function createDatasetsModel(){return createViewModel(View);}
-export function createDatasets({model,request,getContext,pageSize,startRequest,synchronizeConfirmation,refreshWorkspace,run}:Options){
-  const operations=new Map<string,Operation>();let state=initial(),generation=0,selectionEpoch=0;
+const initial=():State=>({items:[],selection:null,detail:null,total:0,status:'',error:'',retry:false,formKey:0,draft:null});
+export function createDatasetsModel(){return createViewModel(DatasetWorkspace);}
+export function createDatasets({model,request,getContext,isActive,startRequest,synchronizeConfirmation,refreshWorkspace,run}:Options){
+  const operations=new Map<string,Operation>();
+  const drafts=new Map<string,Map<string,Draft>>();
+  let state=initial(),generation=0,selectionEpoch=0,catalogRevision:number|null=null;
   let readController:AbortController|null=null;
   const editable=()=>['Owner','Editor'].includes(getContext().documentRole??'');
-  function render(patch:Partial<State>={}){
-    state={...state,...patch};const doc=getContext().documentId,op=doc?operations.get(doc):undefined;
-    model.publish({state,editable:editable(),op,pageSize,
-      select:id=>{selectionEpoch++;state.selection=id;void load();},move:delta=>{state.offset=Math.max(0,state.offset+delta*pageSize);void load();},
-      reload:()=>{if(getContext().documentId){const refresh=()=>run(refresh,refreshWorkspace);void refresh();}},retryCommand:()=>{if(op)void command(op);},
-      create,replace,remove});
+  function getDraft(id=state.selection){const doc=getContext().documentId;return doc&&id?drafts.get(doc)?.get(id)??null:null;}
+  function setDraft(id:string,draft:Draft|null){
+    const doc=getContext().documentId;if(!doc)return;
+    if(!draft){drafts.get(doc)?.delete(id);if(!drafts.get(doc)?.size)drafts.delete(doc);return;}
+    let map=drafts.get(doc);if(!map){map=new Map();drafts.set(doc,map);}map.set(id,draft);
   }
-  function reset(){readController?.abort();readController=null;generation++;selectionEpoch++;state={...initial(),formKey:state.formKey+1};render();}
+  function change(text:string){
+    const id=state.selection,detail=state.detail;if(!id||!detail||!editable()||operations.has(getContext().documentId??''))return;
+    const previous=getDraft(id);
+    const draft:Draft={base:previous?.base??detail.fixture,text,revision:previous?.revision??detail.revision,conflict:previous?.conflict??false};
+    setDraft(id,text===detail.fixture?null:draft);render();
+  }
+  function discard(){if(state.selection){setDraft(state.selection,null);render({error:''});}}
+  function select(id:string){
+    if(id===state.selection&&state.detail)return;
+    selectionEpoch++;render({selection:id,detail:null,error:''});void load();
+  }
+  function render(patch:Partial<State>={}){
+    state={...state,...patch,draft:getDraft(patch.selection===undefined?state.selection:patch.selection)};
+    const doc=getContext().documentId,op=doc?operations.get(doc):undefined;
+    model.publish({state,editable:editable(),busy:!!op,pendingRetry:!!op&&!op.busy,select,
+      reload:()=>{catalogRevision=null;if(getContext().documentId){const refresh=()=>run(refresh,refreshWorkspace);void refresh();}},
+      retryCommand:()=>{if(op)void command(op);},create,replace,remove,duplicate,change,discard,save});
+  }
+  function reset(){readController?.abort();readController=null;generation++;selectionEpoch++;catalogRevision=null;state={...initial(),formKey:state.formKey+1};render();}
   async function load():Promise<void>{
+    if(!isActive())return;
     readController?.abort();const controller=new AbortController();readController=controller;
     const {documentId:doc,revision}=getContext(),current=++generation;
     if(!doc||revision===null||!Number.isSafeInteger(revision))return;
-    const valid=()=>!controller.signal.aborted&&current===generation&&doc===getContext().documentId;
+    const valid=()=>!controller.signal.aborted&&current===generation&&doc===getContext().documentId&&revision===getContext().revision;
     const base='/api/v1/documents/'+encodeURIComponent(doc)+'/datasets';
-    render({status:'Загрузка датасетов…',error:'',retry:false,items:[],detail:null});
+    render({status:'Загрузка датасетов…',error:'',retry:false});
     try{
-      const response=await request(base+'?revision='+revision+'&offset='+state.offset+'&limit='+pageSize,{},controller.signal,valid);
-      if(!valid())return;
-      const result=page(response,item=>{const i=requiredRecord(item);return{id:text(i.id),name:text(i.name)};});
-      if(state.offset&&!result.items.length){state.offset=Math.max(0,state.offset-pageSize);return load();}
-      render({items:result.items,total:result.total,status:result.total?'Датасетов: '+result.total+' · ревизия '+revision:'Датасетов пока нет.'});
+      if(catalogRevision!==revision){
+        const items:Summary[]=[];let total=0;
+        do {
+          const response=await request(base+'?revision='+revision+'&offset='+items.length+'&limit=100',{},controller.signal,valid);
+          if(!valid())return;
+          const result=page(response,item=>{const i=requiredRecord(item);return{id:text(i.id),name:text(i.name),fixtureBytes:typeof i.fixtureBytes==='number'?i.fixtureBytes:0,connectorId:typeof i.connectorId==='string'?i.connectorId:null};});
+          total=result.total;
+          if(!result.items.length&&items.length<total)throw Error('Неполный каталог датасетов.');
+          items.push(...result.items);
+          if(items.length>1000||items.length>total)throw Error('Некорректный каталог датасетов.');
+        }while(items.length<total);
+        catalogRevision=revision;
+        const selected=state.selection;
+        // A deleted dataset with a dirty local draft remains accessible for copying.
+        if(selected&&!items.some(item=>item.id===selected)&&!getDraft(selected))state.selection=null;
+        render({items,total,detail:state.selection===selected?state.detail:null});
+      }
       if(state.selection){
-        const path=base+'/'+encodeURIComponent(state.selection);
-        const [detail,fixture]=await Promise.all([request(path+'?revision='+revision,{},controller.signal,valid),request(path+'/fixture?revision='+revision,{},controller.signal,valid)]);
-        if(!valid())return;
-        render({detail:{name:text(requiredRecord(requiredRecord(detail).dataset).name),fixture:text(requiredRecord(fixture).fixtureJson)}});
+        const id=state.selection,item=state.items.find(i=>i.id===id);
+        if(!item){
+          const draft=getDraft(id);
+          if(draft){setDraft(id,{...draft,conflict:true});render({error:'Датасет удалён. Скопируйте локальный черновик.',status:''});}
+          return;
+        }
+        const fixture=await request(base+'/'+encodeURIComponent(id)+'/fixture?revision='+revision,{},controller.signal,valid);
+        if(!valid()||state.selection!==id)return;
+        const saved=text(requiredRecord(fixture).fixtureJson);
+        const draft=getDraft(id);
+        if(draft){
+          if(draft.text===saved)setDraft(id,null);
+          else if(draft.base===saved)setDraft(id,{...draft,revision,conflict:false});
+          else setDraft(id,{...draft,conflict:true});
+        }
+        render({detail:{name:item.name,fixture:saved,revision,connectorId:item.connectorId}});
       }
       const pending=operations.get(doc);
+      render({status:state.total?'Датасетов: '+state.total:'Датасетов пока нет.'});
       if(pending&&!pending.busy)render({error:'Результат операции неизвестен или обновление не завершено. Повторите операцию.'});
     }catch(error){if(valid()&&!aborted(error))render({status:'',error:errorMessage(error),retry:true});}
   }
@@ -110,13 +125,13 @@ export function createDatasets({model,request,getContext,pageSize,startRequest,s
       }});
       if(operations.get(doc)!==op)return;
       if(result.kind==='confirmed'&&result.synchronization==='synced'){
-        operations.delete(doc);if(active()||getContext().documentId===doc&&getContext().navigationEpoch===ctx.navigationEpoch)render({status:'Изменение сохранено.'});
+        operations.delete(doc);if(op.clearDraft){drafts.get(doc)?.delete(op.clearDraft);if(!drafts.get(doc)?.size)drafts.delete(doc);}if(active()||getContext().documentId===doc&&getContext().navigationEpoch===ctx.navigationEpoch){render({status:'Изменение сохранено.'});void load();}
       }else if(result.kind==='rejected'||result.kind==='conflict'){
         const visible=active(),error=result.error;operations.delete(doc);
         if(visible){
           const code=error instanceof ApiError?error.code:undefined;
-          if(code==='REVISION_CONFLICT')render({status:'',error:'Документ изменился. Обновите датасеты перед повтором.',retry:true});
-          else if(code==='DATASET_IN_USE')render({status:'',error:'Датасет используется. Удалите ссылки перед удалением.'});
+          if(code==='REVISION_CONFLICT'){const draft=getDraft();if(draft&&state.selection)setDraft(state.selection,{...draft,conflict:true});render({status:'',error:'Документ изменился. Обновите датасеты перед повтором.',retry:true});}
+          else if(code==='DATASET_IN_USE'||code==='SCENARIO_IN_USE')render({status:'',error:'Датасет используется. Удалите ссылки перед удалением.'});
           else render({status:'',error:errorMessage(error)});
         }
       }else if(active()&&(result.kind==='confirmed'||result.kind==='uncertain')){
@@ -127,10 +142,10 @@ export function createDatasets({model,request,getContext,pageSize,startRequest,s
       if(getContext().documentId===doc&&getContext().token===ctx.token&&getContext().navigationEpoch===ctx.navigationEpoch){render();}
     }
   }
-  function submit(commandValue:DatasetCommand,selection:string|null){
-    const doc=getContext().documentId;if(!doc||operations.has(doc))return;
+  function submit(commandValue:DatasetCommand,selection:string|null,clearDraft?:string){
+    const doc=getContext().documentId;if(!doc||!editable()||operations.has(doc))return;
     const mutation=prepareDocumentCommand(doc,commandValue.command,commandValue.body);
-    const op:Operation={mutation,selection,selectionEpoch,busy:false};
+    const op:Operation={mutation,selection,selectionEpoch,busy:false,clearDraft};
     operations.set(doc,op);void command(op);
   }
   function create(name:string,csv:boolean,content:string){
@@ -138,13 +153,25 @@ export function createDatasets({model,request,getContext,pageSize,startRequest,s
     submit(csv?{command:'add-csv-dataset',body:{...base,csv:content}}:{command:'add-dataset',body:{...base,fixtureJson:content}},datasetId);
   }
   function replace(csv:boolean,content:string){
-    const revision=getContext().revision,datasetId=state.selection;if(revision===null||!datasetId)return;
+    const revision=state.detail?.revision,datasetId=state.selection;if(revision===undefined||!datasetId||getDraft()?.conflict)return;
     const base={commandId:crypto.randomUUID(),datasetId,expectedRevision:revision};
-    submit(csv?{command:'replace-dataset-fixture-from-csv',body:{...base,csv:content}}:{command:'replace-dataset-fixture',body:{...base,fixtureJson:content}},datasetId);
+    submit(csv?{command:'replace-dataset-fixture-from-csv',body:{...base,csv:content}}:{command:'replace-dataset-fixture',body:{...base,fixtureJson:content}},datasetId,datasetId);
   }
   function remove(){
-    const revision=getContext().revision,datasetId=state.selection;if(revision===null||!datasetId||!confirm('Удалить датасет «'+(state.detail?.name??'')+'»?'))return;
-    submit({command:'delete-dataset',body:{commandId:crypto.randomUUID(),datasetId,expectedRevision:revision}},null);
+    const revision=state.detail?.revision,datasetId=state.selection;if(revision===undefined||!datasetId||!confirm('Удалить датасет «'+(state.detail?.name??'')+'»?'))return;
+    submit({command:'delete-dataset',body:{commandId:crypto.randomUUID(),datasetId,expectedRevision:revision}},null,datasetId);
   }
-  render();return{reset,load,clearCommands:()=>operations.clear(),discardDocument:(doc:string)=>operations.delete(doc),refreshAccess:()=>render()};
+  function duplicate(){
+    if(!state.detail||!editable())return;
+    const name=prompt('Имя копии датасета',state.detail.name+' — копия');
+    if(name?.trim())create(name.trim(),false,state.detail.fixture);
+  }
+  function save(){
+    const draft=getDraft();if(!draft||draft.conflict||!parseFixture(draft.text).valid)return;
+    replace(false,draft.text);
+  }
+  render();return{reset,load,select,hasDirtyDraft:()=>drafts.size>0,
+    clearCommands:()=>{operations.clear();drafts.clear();},
+    discardDocument:(doc:string,keepDraft=false)=>{operations.delete(doc);if(!keepDraft)drafts.delete(doc);},
+    refreshAccess:()=>render()};
 }

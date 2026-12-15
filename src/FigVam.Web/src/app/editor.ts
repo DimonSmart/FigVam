@@ -214,12 +214,13 @@ const screenVariants: ReturnType<typeof createScreenVariants> = createScreenVari
   }
 });
 const datasets: ReturnType<typeof createDatasets> = createDatasets({
-  model: views.datasets, request, pageSize,
+  model: views.datasets, request, pageSize, isActive:()=>editorShell.mode.getSnapshot()==='datasets',
   getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, catalogRevision: revisions.catalogRevision, token: sessionState.token, generation: sessionState.navigationEpoch, navigationEpoch: sessionState.navigationEpoch }),
   startRequest: startSynchronization,
   synchronizeConfirmation: (signal, revision, current) => synchronizeConfirmation(signal, revision, current),
   refreshWorkspace: (signal, current) => documentSync.refreshForegroundWorkspace(signal, 0, current), run
 });
+editorShell.mode.subscribe(()=>{if(editorShell.mode.getSnapshot()==='datasets')void datasets.load();});
 function discardDocumentReceipts(id: string, keepDeletion = false) {
   documentHistory.discardDocument(id);
   documentMutations.discardDocument(id, keepDeletion);
@@ -227,7 +228,7 @@ function discardDocumentReceipts(id: string, keepDeletion = false) {
 function discardDocumentEdits(id: string, keepReceipts = false) {
   scenarios.clearDocumentCommands(id); pageCommands.discard(id); visualNodeEditor.clearDocument(id);
   layers.discardDocument(id); screenResize.discardDocument(id);
-  screenVariants.discardDocument(id); datasets.discardDocument(id); tokens.discardDocument(id);
+  screenVariants.discardDocument(id); datasets.discardDocument(id,keepReceipts); tokens.discardDocument(id);
   styles.discardDocument(id);
   if (!keepReceipts) discardDocumentReceipts(id);
   visualScreens.clearPropertyPreviews(); requestRunner.clearRetry();
@@ -975,7 +976,7 @@ const navigation = createNavigation({
   requestLeave: resume => scenarios.requestLeave(resume),
   currentDocument: () => workspace.documentId,
   focusContent: () => element('content').focus(),
-  hasDirtyDraft: () => scenarios.hasDirtyDraft(),
+  hasDirtyDraft: () => scenarios.hasDirtyDraft()||datasets.hasDirtyDraft(),
 });
 function route() { return navigation.route(); }
 function navigate(path: string) { navigation.navigate(path); }
@@ -993,6 +994,7 @@ function submitBearerToken(supplied: string) {
   requestAnimationFrame(() => element('content').focus());
 }
 async function signOut() {
+  if(datasets.hasDirtyDraft()&&!confirm('Есть несохранённые датасеты. Выйти без сохранения?'))return;
   const epoch = sessionState.sessionEpoch;
   if (auth.isGoogleMode()) {
     try {
