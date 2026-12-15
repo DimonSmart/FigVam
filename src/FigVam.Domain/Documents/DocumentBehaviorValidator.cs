@@ -181,7 +181,7 @@ public static class DocumentBehaviorValidator
                         throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_SCOPE", "A property binding must reference a control in its own screen or component occurrence.");
                     return ControlType(id);
                 }
-                var context = new BehaviorTypeContext(id => VariableType(id, itemSources.Contains(node.Id)), LocalControl, DatasetType, HasItemContext: itemSources.Contains(node.Id), Collection: id => nodes.GetValueOrDefault(id)?.Repeater?.ItemKey is not null, HasGroupContext: groupSources.Contains(node.Id));
+                var context = new BehaviorTypeContext(id => VariableType(id, itemSources.Contains(node.Id)), LocalControl, DatasetType, HasItemContext: itemSources.Contains(node.Id), Collection: id => nodes.GetValueOrDefault(id)?.Repeater?.ItemKey is not null, HasGroupContext: groupSources.Contains(node.Id), SingleSelection: id => nodes.GetValueOrDefault(id)?.Repeater?.View?.Selection == CollectionSelectionMode.Single);
                 if (parameterAddress)
                 {
                     if (!ComponentParameterDataBindings.TryParse(property, out var parameterId) ||
@@ -203,7 +203,7 @@ public static class DocumentBehaviorValidator
                 var eventType = PrototypeBehavior.EventHasValue(scenario.Event) && !protectedIds.Contains(scenario.NodeId) &&
                     nodes.TryGetValue(scenario.NodeId, out var source) && ControlValueType(source.Kind) is { } type
                     ? type : (PrototypeValueType?)null;
-                var context = new BehaviorTypeContext(id => VariableType(id, itemSources.Contains(scenario.NodeId)), ControlType, DatasetType, eventType, itemSources.Contains(scenario.NodeId), id => nodes.GetValueOrDefault(id)?.Repeater?.ItemKey is not null, groupSources.Contains(scenario.NodeId));
+                var context = new BehaviorTypeContext(id => VariableType(id, itemSources.Contains(scenario.NodeId)), ControlType, DatasetType, eventType, itemSources.Contains(scenario.NodeId), id => nodes.GetValueOrDefault(id)?.Repeater?.ItemKey is not null, groupSources.Contains(scenario.NodeId), id => nodes.GetValueOrDefault(id)?.Repeater?.View?.Selection == CollectionSelectionMode.Single);
                 foreach (var action in PrototypeBehavior.AllActions(scenario.Actions))
                     switch (action)
                     {

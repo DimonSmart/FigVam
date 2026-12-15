@@ -61,7 +61,7 @@ public static class DocumentStructuralEquality
             (CollectionView a, CollectionView b) => Equal(a.Filter, b.Filter) && a.SearchText == b.SearchText && Seq(a.SearchFields, b.SearchFields) && Seq(a.Sort, b.Sort) && Equal(a.GroupBy, b.GroupBy) && a.PageIndex == b.PageIndex && a.PageSize == b.PageSize && a.Selection == b.Selection,
             (CollectionSort a, CollectionSort b) => a.Descending == b.Descending && Equal(a.Binding, b.Binding),
             (ConditionalAction a, ConditionalAction b) => Equal(a.Condition, b.Condition) && Seq(a.ThenActions, b.ThenActions) && Seq(a.ElseActions, b.ElseActions),
-            (BehaviorCollectionReference a, BehaviorCollectionReference b) => a.RepeaterId == b.RepeaterId && a.Field == b.Field && a.Scope == b.Scope && Equal(a.SortField, b.SortField),
+            (BehaviorCollectionReference a, BehaviorCollectionReference b) => a.RepeaterId == b.RepeaterId && a.Field == b.Field && a.Scope == b.Scope && Equal(a.SortField, b.SortField) && Equal(a.SelectedItemBinding, b.SelectedItemBinding),
             (BehaviorDatasetReference a, BehaviorDatasetReference b) => a.DatasetId == b.DatasetId && Equal(a.Binding, b.Binding),
             (BehaviorItemReference a, BehaviorItemReference b) => a.Parent == b.Parent && Equal(a.Binding, b.Binding),
             (BehaviorUnary a, BehaviorUnary b) => a.Operation == b.Operation && Equal(a.Operand, b.Operand),

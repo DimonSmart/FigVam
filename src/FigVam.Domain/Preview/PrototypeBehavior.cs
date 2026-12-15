@@ -110,13 +110,15 @@ public sealed record BehaviorItemMetadataReference([property: JsonRequired] Beha
 public enum CollectionStateField
 {
     SourceCount, FilteredCount, VisibleCount, SelectedCount, PageIndex, PageCount, PageSize,
-    HasNextPage, HasPreviousPage, IsEmpty, IsItemSelected, IsAllSelected, IsPartiallySelected, SearchText, SortDirection
+    HasNextPage, HasPreviousPage, IsEmpty, IsItemSelected, IsAllSelected, IsPartiallySelected, SearchText, SortDirection, SelectedItem
 }
 public sealed record BehaviorCollectionReference([property: JsonRequired] Guid RepeaterId,
     [property: JsonRequired] CollectionStateField Field) : BehaviorExpression
 {
     public CollectionSelectionScope? Scope { get; init; }
     public DataBinding? SortField { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DataBinding? SelectedItemBinding { get; init; }
 
     internal PrototypeValueType ValueType(bool hasItem)
     {
@@ -124,9 +126,11 @@ public sealed record BehaviorCollectionReference([property: JsonRequired] Guid R
             Scope is not null && Field is not (CollectionStateField.SelectedCount or CollectionStateField.IsAllSelected or CollectionStateField.IsPartiallySelected) ||
             Field is (CollectionStateField.SelectedCount or CollectionStateField.IsAllSelected or CollectionStateField.IsPartiallySelected) && Scope is null ||
             Field == CollectionStateField.IsItemSelected && !hasItem ||
-            SortField is not null && (Field != CollectionStateField.SortDirection || SortField.Operation != DataOperation.Value))
+            SortField is not null && (Field != CollectionStateField.SortDirection || SortField.Operation != DataOperation.Value) ||
+            (Field == CollectionStateField.SelectedItem) != (SelectedItemBinding is not null))
             throw new BehaviorEvaluationException("INVALID_COLLECTION_STATE", "Collection state arguments do not match the field.");
         if (SortField is not null) _ = PrototypeBehavior.DatasetType(SortField);
+        if (SelectedItemBinding is { } selected) return PrototypeBehavior.DatasetType(selected);
         return Field switch
         {
             CollectionStateField.SearchText or CollectionStateField.SortDirection => PrototypeValueType.String,
@@ -233,6 +237,7 @@ public static class PrototypeBehavior
             Then = FreezeExpression(conditional.Then), Else = FreezeExpression(conditional.Else) },
         BehaviorDatasetReference data => data with { Binding = data.Binding with { Path = Array.AsReadOnly(data.Binding.Path.ToArray()) } },
         BehaviorItemReference item => item with { Binding = item.Binding with { Path = Array.AsReadOnly(item.Binding.Path.ToArray()) } },
+        BehaviorCollectionReference { SelectedItemBinding: { } selected } collection => collection with { SelectedItemBinding = selected with { Path = Array.AsReadOnly(selected.Path.ToArray()) } },
         BehaviorCollectionReference { SortField: { } sort } collection => collection with { SortField = sort with { Path = Array.AsReadOnly(sort.Path.ToArray()) } },
         _ => expression
     };
@@ -315,7 +320,7 @@ public sealed record BehaviorTypeContext(
     Func<Guid, PrototypeValueType> Variable,
     Func<Guid, PrototypeValueType> Control,
     Func<Guid, DataBinding, PrototypeValueType> Dataset,
-    PrototypeValueType? Event = null, bool HasItemContext = false, Func<Guid, bool>? Collection = null, bool HasGroupContext = false);
+    PrototypeValueType? Event = null, bool HasItemContext = false, Func<Guid, bool>? Collection = null, bool HasGroupContext = false, Func<Guid, bool>? SingleSelection = null);
 
 public sealed record BehaviorValueContext(
     Func<Guid, PrototypeValue> Variable,
@@ -344,7 +349,10 @@ public static class BehaviorExpressions
                 BehaviorDatasetReference data when data.DatasetId != Guid.Empty && DataBindingEvaluator.Validate(data.Binding) is null => context.Dataset(data.DatasetId, data.Binding),
                 BehaviorItemReference item => context.HasItemContext ? PrototypeBehavior.DatasetType(item.Binding) : throw MissingItem(),
                 BehaviorItemMetadataReference metadata => context.HasItemContext ? MetadataType(metadata.Field) : throw MissingItem(),
-                BehaviorCollectionReference collection when context.Collection?.Invoke(collection.RepeaterId) == true => collection.ValueType(context.HasItemContext),
+                BehaviorCollectionReference collection when context.Collection?.Invoke(collection.RepeaterId) == true =>
+                    collection.Field == CollectionStateField.SelectedItem && context.SingleSelection?.Invoke(collection.RepeaterId) == false
+                        ? throw new BehaviorEvaluationException("INVALID_COLLECTION_SELECTION", "SelectedItem requires Single selection.")
+                        : collection.ValueType(context.HasItemContext),
                 BehaviorGroupReference group when context.HasGroupContext => group.ValueType(),
                 BehaviorUnary unary => UnaryType(unary.Operation, Visit(unary.Operand, depth + 1)),
                 BehaviorBinary binary => BinaryType(binary.Operation, Visit(binary.Left, depth + 1), Visit(binary.Right, depth + 1)),

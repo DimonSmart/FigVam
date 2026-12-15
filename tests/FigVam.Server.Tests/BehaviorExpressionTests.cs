@@ -112,6 +112,22 @@ public class BehaviorExpressionTests
     }
 
     [Fact]
+    public void SelectedItemUsesExistingCollectionSourceAndTypedPath()
+    {
+        var collection = Guid.NewGuid();
+        var reference = new BehaviorCollectionReference(collection, CollectionStateField.SelectedItem)
+        { SelectedItemBinding = new([new DataProperty("title")], ExpectedType: DataExpectedType.String) };
+        var types = Types with { Collection = id => id == collection, SingleSelection = id => id == collection };
+        Assert.Equal(PrototypeValueType.String, BehaviorExpressions.Infer(reference, types));
+        Assert.Throws<BehaviorEvaluationException>(() => BehaviorExpressions.Infer(reference, types with { SingleSelection = _ => false }));
+        Assert.Throws<BehaviorEvaluationException>(() => BehaviorExpressions.Infer(reference with { SelectedItemBinding = null }, types));
+        var restored = JsonSerializer.Deserialize<BehaviorExpression>(JsonSerializer.Serialize<BehaviorExpression>(reference));
+        Assert.True(DocumentStructuralEquality.Equal<BehaviorExpression>(reference, restored));
+        Assert.Equal(PrototypeValue.From("story"), BehaviorExpressions.Evaluate(reference, Values with
+        { Collection = r => r == reference ? PrototypeValue.From("story") : throw new InvalidOperationException() }));
+    }
+
+    [Fact]
     public void VariablesRequireUniqueNamesIdsAndCompatibleInitialValues()
     {
         var variable = new PrototypeVariable(Guid.NewGuid(), "counter", PrototypeValueType.Number, PrototypeValue.From(0d));
