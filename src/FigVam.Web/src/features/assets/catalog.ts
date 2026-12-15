@@ -3,7 +3,7 @@ export type Asset = components['schemas']['DocumentAsset'];
 export const maxDocumentBytes=64*1024*1024;
 export const maxAssets=256;
 export type SortKey='name'|'added'|'size'|'format'|'width'|'height';
-export function assetName(a:Asset):string {return 'Image '+a.id.slice(0,8);}
+export function assetName(a:Asset):string {return a.name??('Image '+a.id.replaceAll('-',''));}
 export function imageFormat(a:Asset):string {return a.contentType.split('/')[1]?.replace('+xml','').toUpperCase()??a.contentType;}
 export function imageAssets(items:Asset[]):Asset[]{return items.filter(a=>a.contentType.startsWith('image/'));}
 export function visibleAssets(items:Asset[],search:string,format:string,sort:SortKey,descending:boolean):Asset[]{
@@ -24,3 +24,15 @@ export function selectAsset(previous:ReadonlySet<string>,ids:string[],id:string,
   return next;
 }
 export function formatBytes(n:number):string{return n<1024?n+' Б':n<1024*1024?(n/1024).toFixed(1)+' КиБ':(n/(1024*1024)).toFixed(1)+' МиБ';}
+
+export function groupOf(a:Asset):string {const name=assetName(a),last=name.lastIndexOf('/');return last<0?'':name.slice(0,last);}
+export function leafName(a:Asset):string{return assetName(a).split('/').at(-1)!;}
+export function imageGroups(items:Asset[]):{path:string;count:number}[]{
+  const groups=new Map<string,number>();
+  for(const a of imageAssets(items)){
+    const parts=groupOf(a).split('/').filter(Boolean);
+    for(let i=1;i<=parts.length;i++){const path=parts.slice(0,i).join('/');groups.set(path,(groups.get(path)??0)+1);}
+  }
+  return [...groups].sort(([a],[b])=>a.localeCompare(b)).map(([path,count])=>({path,count}));
+}
+export function inGroup(a:Asset,group:string):boolean{return !group||assetName(a).startsWith(group+'/');}

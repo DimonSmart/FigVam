@@ -1397,3 +1397,6 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .asset-preview-dialog { width:85vw; height:85vh; }
 .asset-preview-body { height:calc(100% - 64px); overflow:auto; text-align:center; }
 .asset-preview-body img { display:inline-block; }
+
+.asset-group-row { display:flex; align-items:center; gap:4px; min-width:0; }
+.asset-group-row > button:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; flex:1; text-align:left; }

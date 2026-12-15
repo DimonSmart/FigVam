@@ -53,7 +53,7 @@ interface Execution {
 
 /** Owns one intent and its serialized wire payload. A confirmed write is never resent,
  * including when subsequent read/synchronization fails. No automatic network retries. */
-function preparedOperation<C extends DocumentCommandName | 'upload-asset' | 'import-component-package'>(documentId: string, command: C, commandId: string, path: string, options: () => RequestInit) {
+function preparedOperation<C extends DocumentCommandName | 'upload-asset' | 'import-component-package' | 'edit-asset'>(documentId: string, command: C, commandId: string, path: string, options: () => RequestInit) {
   let state: CommandState = {kind:'ready'};
   let running = false;
   async function execute(execution: Execution): Promise<CommandState> {
@@ -107,16 +107,16 @@ export function createDocumentCommand<K extends DocumentCommandName>(documentId:
 }
 
 /** Asset upload is a command-stream mutation with an immutable binary payload. */
-export function prepareAssetUpload(documentId: string, assetId: string, file: Blob, commandId: string = crypto.randomUUID(), contentType: string = file.type || 'image/png') {
+export function prepareAssetUpload(documentId: string, assetId: string, file: Blob, commandId: string = crypto.randomUUID(), contentType: string = file.type || 'image/png', name?:string) {
   const path = '/api/v1/documents/' + encodeURIComponent(documentId) + '/assets/' + encodeURIComponent(assetId) +
-    '?' + new URLSearchParams({commandId});
+    '?' + new URLSearchParams({commandId,...(name?{name}:{})});
   return preparedOperation(documentId, 'upload-asset', commandId, path, () => ({
     method:'PUT', headers:{'Content-Type':contentType}, body:file
   }));
 }
-export function prepareAssetImport(documentId: string, assetId: string, url: string, commandId: string = crypto.randomUUID()) {
+export function prepareAssetImport(documentId: string, assetId: string, url: string, commandId: string = crypto.randomUUID(), name?:string) {
   type ImportBody = paths['/api/v1/documents/{documentId}/assets/{assetId}/import']['post']['requestBody']['content']['application/json'];
-  const body: ImportBody = {commandId, url};
+  const body: ImportBody = {commandId, url,...(name?{name}:{})};
   const payload = JSON.stringify(body);
   const path = '/api/v1/documents/' + encodeURIComponent(documentId) + '/assets/' + encodeURIComponent(assetId) + '/import';
   return preparedOperation(documentId, 'upload-asset', commandId, path, () => ({method:'POST', body:payload}));
@@ -129,4 +129,19 @@ export function prepareComponentPackageImport(documentId:string, file:Blob, expe
   for(const [source,target] of Object.entries(reuse))query.append('reuseAsset',source+':'+target);
   const path='/api/v1/documents/'+encodeURIComponent(documentId)+'/component-packages/import?'+query;
   return preparedOperation(documentId,'import-component-package',commandId,path,()=>({method:'POST',headers:{'Content-Type':'application/zip'},body:file}));
+}
+
+export function prepareAssetMetadata(documentId:string,expectedRevision:number,names:Record<string,string>,commandId=crypto.randomUUID()){
+  const body=JSON.stringify({commandId,expectedRevision,names});
+  const path='/api/v1/documents/'+encodeURIComponent(documentId)+'/assets/metadata';
+  return preparedOperation(documentId,'edit-asset',commandId,path,()=>({method:'POST',body}));
+}
+export function prepareAssetDeletion(documentId:string,expectedRevision:number,assetIds:string[],commandId=crypto.randomUUID()){
+  const body=JSON.stringify({commandId,expectedRevision,assetIds});
+  const path='/api/v1/documents/'+encodeURIComponent(documentId)+'/assets/delete';
+  return preparedOperation(documentId,'edit-asset',commandId,path,()=>({method:'POST',body}));
+}
+export function prepareAssetReplacement(documentId:string,expectedRevision:number,assetId:string,file:Blob,commandId=crypto.randomUUID()){
+  const path='/api/v1/documents/'+encodeURIComponent(documentId)+'/assets/'+encodeURIComponent(assetId)+'?'+new URLSearchParams({commandId,expectedRevision:String(expectedRevision),replace:'true'});
+  return preparedOperation(documentId,'edit-asset',commandId,path,()=>({method:'PUT',headers:{'Content-Type':file.type||'application/octet-stream'},body:file}));
 }
