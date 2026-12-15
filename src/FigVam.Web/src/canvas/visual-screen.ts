@@ -1536,7 +1536,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       if(surface===target.visualSurfaceId)el.classList.add('playground-inspection-highlight');
     }
     const abort=runtimeInspectionAbort=new AbortController();
-    const query=new URLSearchParams({version:String(result.version),surfaceId:target.surfaceId,occurrenceId:target.occurrenceId});
+    const query=new URLSearchParams({version:String(result.version),surfaceId:target.surfaceId,occurrenceId:target.occurrenceId,
+      ...(target.role?{role:target.role}:{}),...(target.tabId?{tabId:target.tabId}:{}),...(target.partKey?{partKey:target.partKey}:{})});
     publishPlayground(p,{runtimeSelected:id,runtimeInspection:undefined,runtimeInspectionError:undefined,runtimeInspectionLoading:true});
     void request('/api/v1/documents/'+context.documentId+'/preview/sessions/'+result.sessionId+'/behavior?'+query,{},abort.signal).then(raw=>{
       if(abort.signal.aborted||playground!==p||!sessionController.isCurrent(result))return;

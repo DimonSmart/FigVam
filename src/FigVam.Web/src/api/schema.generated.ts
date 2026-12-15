@@ -12805,7 +12805,10 @@ export interface paths {
                     limit?: number | string;
                     occurrenceId?: string;
                     offset?: number | string;
+                    partKey?: string;
+                    role?: string;
                     surfaceId?: string;
+                    tabId?: string;
                     version?: number | string;
                 };
                 header?: never;
@@ -16837,6 +16840,9 @@ export interface components {
             properties: {
                 [key: string]: components["schemas"]["NodePropertyValue"];
             };
+            propertyOrigins?: {
+                [key: string]: components["schemas"]["PreviewPropertyOrigin"];
+            };
             /** Format: uuid */
             sourceNodeId: string;
         };
@@ -17623,6 +17629,18 @@ export interface components {
         PreviewPresentation: {
             theme: components["schemas"]["TokenTheme"];
             viewport: components["schemas"]["PreviewViewport"];
+        };
+        PreviewPropertyOrigin: {
+            detail?: null | string;
+            kind: string;
+            name?: null | string;
+            /** Format: uuid */
+            parameterId?: null | string;
+            relatedIds?: null | string[];
+            /** Format: uuid */
+            sourceId?: null | string;
+            /** Format: uuid */
+            variantId?: null | string;
         };
         PreviewScenario: {
             actions: components["schemas"]["PreviewAction"][];

@@ -8,7 +8,8 @@ internal static class ScreenLayoutPreview
 {
     public static DocumentStructure Project(DocumentStructure document, ScreenStructure screen, ScreenVariant? variant,
         Guid? datasetId, INodeProfile profile, Dictionary<Guid, Dictionary<string, NodePropertyValue>> overrides,
-        List<LayoutDiagnostic> diagnostics, TokenTheme theme = TokenTheme.Light)
+        List<LayoutDiagnostic> diagnostics, TokenTheme theme = TokenTheme.Light,
+        Action<Guid, string, PreviewPropertyOrigin>? propertyOrigin = null)
     {
         var nodes = document.Nodes.ToLookup(node => node.Id);
         var visited = new HashSet<Guid>();
@@ -37,7 +38,8 @@ internal static class ScreenLayoutPreview
                 var evaluated = NodeDataBindingEvaluator.Evaluate(document, node, property,
                     datasetId is { } selected ? binding with { DatasetId = selected } : binding, profile);
                 if (evaluated.Value is { } value)
-                    Set(id, property, value);
+                    Set(id, property, value, new("dataBinding", datasetId ?? binding.DatasetId,
+                        property, Detail: DescribeBinding(binding.Binding)));
                 if (evaluated.Diagnostic is { } error)
                     diagnostics.Add(new(error.Code, id, property, error.Message));
             }
@@ -51,16 +53,26 @@ internal static class ScreenLayoutPreview
                 if (boundStyle)
                 {
                     foreach (var (property, value) in fields)
-                        Set(id, property, value);
+                        Set(id, property, value, FieldOrigin(id, property, value, variantFields));
                 }
                 else if (node.Properties.ContainsKey("textStyle") || node.Properties.ContainsKey("borderStyle") ||
                     node.Properties.ContainsKey("typography") || fields.Count > 0)
                 {
-                    foreach (var (property, value) in styles.EffectiveNode(node, theme, fields))
+                    foreach (var (property, value) in styles.EffectiveNode(node, theme, fields,
+                        (name, origin) =>
+                        {
+                            propertyOrigin?.Invoke(id, name, origin);
+                            if (origin.Detail?.Contains("input=screenVariant", StringComparison.Ordinal) == true)
+                                propertyOrigin?.Invoke(id, name, new("screenVariant", variant!.Id, origin.Name,
+                                    Detail: origin.Detail));
+                        }, variantFields?.Keys.ToHashSet(StringComparer.Ordinal)))
                         Set(id, property, value);
                     // Preserve reference properties themselves, not just resolved style fields.
                     foreach (var (property, value) in fields.Where(p => p.Value is NodeStyleValue))
-                        Set(id, property, value);
+                        Set(id, property, value, FieldOrigin(id, property, value, variantFields));
+                    foreach (var (property, value) in fields.Where(p => p.Value is not NodeStyleValue && p.Key is not ("typography" or "textStyle" or "borderStyle")))
+                        if (variantFields?.ContainsKey(property) == true)
+                            propertyOrigin?.Invoke(id, property, new("screenVariant", variant!.Id, property));
                 }
             }
             catch (DesignStyleException error)
@@ -76,11 +88,28 @@ internal static class ScreenLayoutPreview
                 : node).ToArray()
         };
 
-        void Set(Guid id, string property, NodePropertyValue value)
+        PreviewPropertyOrigin FieldOrigin(Guid nodeId, string property, NodePropertyValue value,
+            IReadOnlyDictionary<string, NodePropertyValue>? variantFields) => variantFields?.ContainsKey(property) == true
+            ? new("screenVariant", variant!.Id, property)
+            : overrides.TryGetValue(nodeId, out var fields) && fields.ContainsKey(property)
+                ? new("layoutOverride", nodeId, property)
+                : value is NodeTokenValue token ? new("designToken", token.TokenId, property, Detail: $"theme={theme}")
+                : new("authored", nodeId, property);
+
+        string DescribeBinding(DataBinding binding) =>
+            $"operation={binding.Operation}; path={string.Join('.', binding.Path.Select(segment => segment switch
+            {
+                DataProperty property => property.Name,
+                DataIndex index => $"[{index.Index}]",
+                _ => "?"
+            }))}";
+
+        void Set(Guid id, string property, NodePropertyValue value, PreviewPropertyOrigin? origin = null)
         {
             if (!overrides.TryGetValue(id, out var properties))
                 overrides.Add(id, properties = new(StringComparer.Ordinal));
             properties[property] = value;
+            if (origin is not null) propertyOrigin?.Invoke(id, property, origin);
         }
     }
 }

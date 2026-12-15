@@ -1,6 +1,7 @@
 using FigVam.Domain.Tokens;
 using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
+using FigVam.Domain.Layout;
 
 namespace FigVam.Domain.Preview;
 
@@ -1268,7 +1269,8 @@ public sealed class PreviewSession
             : bindingCaches.GetValue(definition, _ => new()).Evaluate(
                 (owner ?? Guid.Empty, nodeId, property), expression, EvaluationContext(state, owner, null, nodeId, evaluating));
 
-    public NodeStructure ApplyBehaviorProperties(NodeStructure node, Guid runtimeNodeId, INodeProfile profile)
+    public NodeStructure ApplyBehaviorProperties(NodeStructure node, Guid runtimeNodeId, INodeProfile profile,
+        Action<string, PreviewPropertyOrigin>? origin = null)
     {
         var inspection = current.InspectionControl;
         if (inspection?.NodeId != runtimeNodeId || inspection.SurfaceId.GetValueOrDefault() != runtimeSurfaceId.GetValueOrDefault()) inspection = null;
@@ -1281,13 +1283,24 @@ public sealed class PreviewSession
             if ((property == "value" && definition.EditableBoundValueIds.Contains(runtimeNodeId) ||
                  property == "checked" && definition.DefaultCheckedBindings.ContainsKey(runtimeNodeId)) &&
                 current.Values.ContainsKey(new(runtimeSurfaceId ?? Guid.Empty, runtimeNodeId)))
+            {
+                origin?.Invoke(property, new("runtimeInteraction", runtimeNodeId, property));
                 continue;
+            }
             try
             {
                 var value = PrototypeBehavior.ToPropertyValue(EvaluateBinding(current, expression, runtimeSurfaceId, runtimeNodeId, property));
                 if (NodePropertyValidator.Validate(profile, node.Kind, property, value) is { } invalid)
                     throw new BehaviorEvaluationException(invalid.Code, invalid.Reason);
                 properties = properties.SetItem(property, value);
+                var (variables, references) = ExpressionSources(expression);
+                var runtimeVariables = variables.Where(current.Variables.ContainsKey).ToArray();
+                origin?.Invoke(property, new("prototypeBinding", node.Id, property,
+                    Detail: $"expression={expression.GetType().Name}" +
+                        (variables.Length == 0 ? "" : $"; variableIds={string.Join(',', variables)}") +
+                        (references.Length == 0 ? "" : $"; sourceIds={string.Join(',', references)}") +
+                        (runtimeVariables.Length == 0 ? "" : $"; runtimeVariableIds={string.Join(',', runtimeVariables)}"),
+                    RelatedIds: [.. variables, .. references]));
             }
             catch (BehaviorEvaluationException error)
             {
@@ -1301,12 +1314,20 @@ public sealed class PreviewSession
         {
             var items = tabs.Tabs.Select(t => ResolveTabId(runtimeNodeId, t.ContentNodeId) == tab ? t with { Enabled = false } : t).ToArray();
             result = result with { TabControl = tabs with { Tabs = items, DefaultTabId = TabControlSelection.Normalize(items, tabs.DefaultTabId) } };
+            origin?.Invoke("tabSelection", new("inspectState", tab, inspection.State));
         }
         else if (inspection is { State: "Disabled" })
+        {
             result = result with { Properties = properties.SetItem("enabled", new NodeBooleanValue(false)) };
+            origin?.Invoke("enabled", new("inspectState", inspection.NodeId, inspection.Role, Detail: inspection.State));
+        }
         else if (inspection is { State: "Checked" or "Unchecked" or "Indeterminate" } && node.Kind == "Checkbox")
+        {
             result = result with { Properties = properties.SetItem("checked", new NodeBooleanValue(inspection.State == "Checked"))
                 .SetItem("indeterminate", new NodeBooleanValue(inspection.State == "Indeterminate")) };
+            origin?.Invoke("checked", new("inspectState", inspection.NodeId, inspection.Role, Detail: inspection.State));
+            origin?.Invoke("indeterminate", new("inspectState", inspection.NodeId, inspection.Role, Detail: inspection.State));
+        }
         if (manual is not null)
         {
             ControlTemplateAssignment Force(ControlTemplateAssignment assignment) => assignment.DefinitionId != manual.DefinitionId
@@ -1331,8 +1352,31 @@ public sealed class PreviewSession
                          manual.Role is null)
                         ? item with { HeaderTemplate = Force(assignment) } : item).ToArray()
                 } };
+            origin?.Invoke("controlTemplate", new("controlTemplateVariant", manual.DefinitionId, manual.Role,
+                VariantId: manual.VariantId, Detail: manual.TabId?.ToString("D")));
         }
         return result;
+
+        static (Guid[] Variables, Guid[] References) ExpressionSources(BehaviorExpression expression)
+        {
+            var variables = new HashSet<Guid>();
+            var references = new HashSet<Guid>();
+            void Visit(BehaviorExpression current)
+            {
+                switch (current)
+                {
+                    case BehaviorVariableReference variable: variables.Add(variable.VariableId); break;
+                    case BehaviorControlReference control: references.Add(control.NodeId); break;
+                    case BehaviorDatasetReference dataset: references.Add(dataset.DatasetId); break;
+                    case BehaviorCollectionReference collection: references.Add(collection.RepeaterId); break;
+                    case BehaviorUnary unary: Visit(unary.Operand); break;
+                    case BehaviorBinary binary: Visit(binary.Left); Visit(binary.Right); break;
+                    case BehaviorIf conditional: Visit(conditional.Condition); Visit(conditional.Then); Visit(conditional.Else); break;
+                }
+            }
+            Visit(expression);
+            return (variables.Order().ToArray(), references.Order().ToArray());
+        }
     }
 
     private PrototypeValue? EventValue(Snapshot state, Guid nodeId, PreviewEvent @event, Guid? owner) =>

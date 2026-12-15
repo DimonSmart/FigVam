@@ -60,7 +60,11 @@ public sealed record ComponentDiagnostic(string Code, Guid ObjectId, Guid? Refer
 public sealed record ResolvedComponent(Guid NodeId, Guid DefinitionId,
     IReadOnlyDictionary<Guid, ComponentValue> Parameters,
     IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> SlotContent,
-    IReadOnlyList<NodeStructure> Nodes);
+    IReadOnlyList<NodeStructure> Nodes)
+{
+    public IReadOnlyDictionary<Guid, EffectiveComponentParameter> ParameterSources { get; init; } =
+        new Dictionary<Guid, EffectiveComponentParameter>();
+}
 public sealed record ComponentReplacement(Guid DefinitionId,
     IReadOnlyDictionary<Guid, Guid> ParameterIds, IReadOnlyDictionary<Guid, Guid> SlotIds,
     IReadOnlyDictionary<Guid, Guid> VariantIds);
@@ -315,7 +319,8 @@ public static class ComponentOperations
     {
         var instance = model.Instances.Single(i => i.NodeId == nodeId);
         var definition = model.Definitions.Single(d => d.Id == instance.DefinitionId);
-        var values = ResolveParameters(definition, instance.VariantId, instance.ParameterOverrides);
+        var parameterSources = ResolveParameterSources(definition, instance.VariantId, instance.ParameterOverrides);
+        var values = parameterSources.ToDictionary(p => p.Key, p => p.Value.Value);
         var definitionNodes = ComponentPropertyBindings.Resolve(model.Structure, definition, values);
         var nodes = model.Structure.Nodes.ToDictionary(n => n.Id);
         var supplied = instance.SlotContent.Values.SelectMany(c => c)
@@ -328,7 +333,7 @@ public static class ComponentOperations
         }).Concat(model.Structure.Nodes.Where(n => supplied.Contains(n.Id))).ToArray();
         return new(instance.NodeId, definition.Id, values,
             instance.SlotContent.ToDictionary(p => p.Key, p => (IReadOnlyList<Guid>)p.Value.ToArray()),
-            resolvedNodes);
+            resolvedNodes) { ParameterSources = parameterSources };
     }
 
     internal static IReadOnlyDictionary<Guid, ComponentValue> ResolveParameters(ComponentDefinition definition,

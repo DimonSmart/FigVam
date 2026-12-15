@@ -228,6 +228,16 @@ public sealed class McpPreviewResultConsistencyTests
         Assert.DoesNotContain("do-not-disclose-123", inspected.GetRawText());
         Assert.False(inspected.TryGetProperty("functionalParts", out _));
         Assert.False(inspected.TryGetProperty("variables", out _));
+        var restRoute = $"/api/v1/documents/{documentId}/preview/sessions";
+        using var restOpened = await user.PostAsJsonAsync(restRoute, new { revision = await Revision(),
+            selection = new { screenId = main, theme = 0, viewport = new { width = 800, height = 600 } } });
+        restOpened.EnsureSuccessStatusCode();
+        var restSnapshot = await restOpened.Content.ReadFromJsonAsync<JsonElement>();
+        var restSessionId = restSnapshot.GetProperty("sessionId").GetGuid();
+        var restPassword = await user.GetFromJsonAsync<JsonElement>($"{restRoute}/{restSessionId}/behavior?version=0&occurrenceId={password:D}");
+        Assert.False(restPassword.GetProperty("effectiveNode").GetProperty("effectiveProperties").TryGetProperty("value", out _));
+        Assert.DoesNotContain("do-not-disclose-123", restPassword.GetRawText());
+        (await user.DeleteAsync($"{restRoute}/{restSessionId}")).EnsureSuccessStatusCode();
         var recordSession = await Start();
         var record = await Call("discover_preview_collections", new { sessionId = Id(recordSession), sessionVersion = Version(recordSession), repeaterId = repeater, itemKey = "s:a" });
         Assert.Contains(record.GetProperty("inspection").GetProperty("controls").EnumerateArray(),

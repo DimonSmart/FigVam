@@ -8,6 +8,21 @@ import type { PlaygroundChromeState } from '../../canvas/chrome-contracts';
 import type { components } from '../../api/schema.generated';
 type S=components['schemas'];
 type Settings=S['ComponentPlaygroundStart'];
+type RuntimePropertyOrigin={kind:string;sourceId?:string;name?:string;parameterId?:string;variantId?:string;detail?:string;relatedIds?:readonly string[]};
+function inspectText(value:unknown):string{
+  if(typeof value==='string')return value;
+  if(value&&typeof value==='object'){
+    const record=value as Record<string,unknown>;
+    if(Object.hasOwn(record,'value')&&(Object.hasOwn(record,'type')||Object.keys(record).length===1))return inspectText(record.value);
+  }
+  return JSON.stringify(value)??String(value);
+}
+function originText(origin:RuntimePropertyOrigin|undefined){
+  if(!origin)return 'Источник не указан';
+  const identity=origin.name??origin.sourceId??'';
+  const labels:Record<string,string>={authored:'Исходное свойство',componentParameter:'Параметр компонента',controlTemplateParameter:'Параметр control template',controlContext:'Контекст контрола',screenVariant:'Вариант экрана',designStyle:'Стиль',designToken:'Токен',inlineTypography:'Встроенная типографика',dataBinding:'Привязка данных',collectionItemBinding:'Привязка записи коллекции',prototypeBinding:'Prototype binding',runtimeVariable:'Runtime variable',runtimeInteraction:'Runtime interaction',runtimeControl:'Состояние контрола',inspectState:'Inspect State',controlTemplateVariant:'Вариант control template',layoutOverride:'Временное layout-переопределение',nodeProperty:'Свойство узла'};
+  return [labels[origin.kind]??origin.kind,identity,origin.parameterId&&`parameterId=${origin.parameterId}`,origin.variantId&&`variantId=${origin.variantId}`,origin.detail].filter(Boolean).join(' · ');
+}
 
 export function PlaygroundConfigurationPanel({state,configure,restore,refreshSource,retry,environment,inspectState,inspectTarget,highlightSlot,loadChoices,loadFixture,setRuntime}:{state:PlaygroundChromeState;
   configure(patch:Partial<Settings>):void;restore():void;refreshSource():void;retry():void;environment(patch:{zoom?:number|'Fit';background?:string}):void;inspectState(states:S['ControlPartStateOverride'][]|null,control?:S['ControlPartStateOverride']|null,variant?:string|null):void;inspectTarget(id:string):void;highlightSlot(id:string):void;loadChoices(kind:'components'|'datasets'):void;loadFixture(id:string):Promise<string>;setRuntime(id:string,value:S['PrototypeValue']):void}){
@@ -21,6 +36,10 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
   const currentRuntimePage=Math.min(runtimePage,lastRuntimePage);
   const pageTargets=runtimeTargets.slice(currentRuntimePage*runtimePageSize,(currentRuntimePage+1)*runtimePageSize);
   const selectedRuntimeTarget=runtimeTargets.find(t=>t.id===state.runtimeSelected);
+  const inspected=state.runtimeInspection;
+  const inspectedProperties=(inspected?.effectiveProperties??{}) as Record<string,unknown>;
+  const inspectedProvenance=(inspected?.propertyProvenance??{}) as Record<string,{effectiveSource?:RuntimePropertyOrigin;sources?:RuntimePropertyOrigin[]}>;
+  const runtimeAddress=(inspected?.runtimeAddress??{}) as Record<string,unknown>;
   useEffect(()=>{setRuntimePage(0);},[state.anchorId,state.side,d.id]);
   const runtimeOption=(t:typeof runtimeTargets[number])=><option key={t.id} value={t.id}>{t.label} · {t.visualNodeId.slice(0,8)}</option>;
   const [inspectPage,setInspectPage]=useState(0);
@@ -176,7 +195,16 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
       </dl>}
       {state.runtimeInspectionLoading&&<small role="status">Чтение runtime…</small>}
       {state.runtimeInspectionError&&<p role="alert">{state.runtimeInspectionError}</p>}
-      {state.runtimeInspection&&<dl>{Object.entries(state.runtimeInspection).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value===null?'null':String(value)}</dd></div>)}</dl>}
+      {state.runtimeInspection&&<>
+        <dl aria-label="Runtime source address">{Object.entries(runtimeAddress).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{inspectText(value)}</dd></div>)}</dl>
+        <dl aria-label="Effective properties">{Object.entries(inspectedProperties).map(([property,value])=>{
+          const provenance=inspectedProvenance[property];
+          return <div key={property}><dt>{property}</dt><dd>{inspectText(value)}</dd><dd>{originText(provenance?.effectiveSource)}</dd>
+            {!!provenance?.sources&&provenance.sources.length>1&&<details><summary>Вся цепочка источников ({provenance.sources.length})</summary>
+              <ol>{provenance.sources.map((origin,index)=><li key={index}>{originText(origin)}</li>)}</ol></details>}
+          </div>;
+        })}</dl>
+      </>}
     </fieldset>
     <Button disabled={state.busy} onClick={restore}>Восстановить начальную конфигурацию</Button>
   </aside>;

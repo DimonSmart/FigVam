@@ -161,6 +161,13 @@ test('Playground edits component parameters and variants without changing the so
   const panel=page.getByRole('complementary',{name:'Конфигурация Playground'}),viewport=page.locator('#preview-viewport');
   await expect(panel).toBeVisible();await expect(viewport).toContainText('Base title');
   await panel.getByLabel('Вариант',{exact:true}).selectOption(variantId);await expect(viewport).toContainText('Hover title');
+  const runtimeInspector=panel.getByLabel('Runtime Inspector',{exact:true});
+  const titleTarget=runtimeInspector.locator('option').filter({hasText:'Title'}).first();
+  await runtimeInspector.selectOption((await titleTarget.getAttribute('value'))??'');
+  const effectiveProperties=panel.getByLabel('Effective properties',{exact:true});
+  await expect(effectiveProperties).toContainText('Hover title');
+  await expect(effectiveProperties).toContainText('Параметр компонента');
+  await expect(effectiveProperties).toContainText(`variantId=${variantId}`);
   const aSession=await viewport.getAttribute('data-preview-session-id');
   await page.getByRole('button',{name:'Дублировать конфигурацию',exact:true}).click();
   const second=page.getByRole('region',{name:'Вторая конфигурация Playground'});
@@ -242,6 +249,19 @@ test('Component Playground Gallery generator creates eight usable demo screens',
   const gallery=await createComponentPlaygroundGallery(server.url,bearer);
   expect(Object.keys(gallery.screens)).toHaveLength(8);
   const headers={Authorization:`Bearer ${bearer}`},base='/api/v1/documents/'+gallery.documentId;
+  const instructions={
+    library:'seven typed parameters',responsive:'viewport, Light/Dark, and zoom',ordinary:'Content slot',
+    basic:'each full template',numeric:'Increment/Decrement role',controls:'Interactive and Inspect State',
+    collection:'row occurrences, groups and the empty view',diagnostic:'Duplicate A to B'
+  };
+  for(const [name,screenId] of Object.entries(gallery.screens)){
+    const response=await request.get(`${base}/screens/${screenId}/layout?revision=${gallery.revision}&previewWidth=900&previewHeight=620`,{headers});
+    expect(response.ok(),`${name}: ${await response.text()}`).toBeTruthy();
+    const layout=await response.json();
+    expect(layout.renderNodes.length,`${name} has rendered nodes`).toBeGreaterThan(0);
+    const text=layout.renderNodes.filter(node=>node.kind==='Text').map(node=>node.properties?.text?.value??'').join('\n');
+    expect(text,`${name} instructions are present in the rendered screen`).toContain(instructions[name]);
+  }
   const result=await request.get(base+'/components/'+gallery.source,{headers});
   expect(result.ok(),await result.text()).toBeTruthy();
   const component=await result.json();
@@ -259,10 +279,17 @@ test('Component Playground Gallery generator creates eight usable demo screens',
   const panel=page.getByRole('complementary',{name:'Конфигурация Playground'}),viewport=page.locator('#preview-viewport');
   const field=viewport.getByRole('spinbutton'),increment=viewport.getByRole('button',{name:'Increment',exact:true});
   await expect(field).toBeVisible();
-  const initial=Number(await field.inputValue());
+  const decrement=viewport.getByRole('button',{name:'Decrement',exact:true});
+  await expect(decrement).toBeVisible();
+  const initial=Number(await field.inputValue()),interactionStart=performance.now();
   await increment.click();
   await expect.poll(async()=>Number(await field.inputValue())).toBeGreaterThan(initial);
+  // Alternate real increment/decrement actions so this short smoke exercises
+  // 15 state transitions without driving the configured range to its limit.
+  for(let index=0;index<14;index++)await (index%2===0?decrement:increment).click();
+  await expect(field).toHaveValue(String(initial+1));
   const changed=await field.inputValue();
+  console.info(`Component Playground smoke: 15 runtime interactions in ${(performance.now()-interactionStart).toFixed(1)} ms`);
   await page.locator('#editor-preview').screenshot({path:testInfo.outputPath('playground-specialized-control.png'),animations:'disabled'});
   await panel.getByLabel('Режим Playground',{exact:true}).selectOption('Inspect State');
   await expect(viewport).toHaveAttribute('data-playground-inspect','');
@@ -278,9 +305,25 @@ test('Component Playground Gallery generator creates eight usable demo screens',
   await panel.getByLabel('Режим Playground',{exact:true}).selectOption('Interactive');
   await expect(viewport).not.toHaveAttribute('data-playground-inspect','');
   await expect(field).toHaveValue(changed);
+  const firstSessionId=await viewport.getAttribute('data-preview-session-id');
   await page.locator('#close-preview').click();
+  await expect(page.getByRole('region',{name:/^Component Playground/})).toHaveCount(0);
+  expect((await request.get(base+'/preview/sessions/'+firstSessionId,{headers})).status()).toBe(404);
   const after=await request.get(base+'/components/'+gallery.source,{headers});
   expect(await after.json()).toEqual(component);
+  const cycleStart=performance.now();
+  for(let cycle=0;cycle<3;cycle++){
+    await expect(page.locator('#component-detail')).toBeVisible();
+    await page.locator('#component-detail').getByRole('button',{name:'Открыть Playground',exact:true}).click();
+    const cycleViewport=page.locator('#preview-viewport');
+    await expect(page.getByRole('region',{name:/^Component Playground/})).toBeVisible();
+    await expect(cycleViewport).toHaveAttribute('data-preview-session-id',/.+/);
+    const cycleId=await cycleViewport.getAttribute('data-preview-session-id');
+    await page.locator('#close-preview').click();
+    await expect(page.getByRole('region',{name:/^Component Playground/})).toHaveCount(0);
+    expect((await request.get(base+'/preview/sessions/'+cycleId,{headers})).status()).toBe(404);
+  }
+  console.info(`Component Playground smoke: 3 open/close cycles in ${(performance.now()-cycleStart).toFixed(1)} ms; every closed session returned 404`);
 });
 
 

@@ -58,13 +58,38 @@ public sealed class PreviewRuntimeProjection
     // A control's visual template can have a different kind and properties from its owner.
     public static IReadOnlyList<Dictionary<string, object?>> InspectEffectiveNodes(DocumentStructure document,
         INodeProfile profile, PreviewSession session, Guid surfaceId, IReadOnlySet<Guid> requested,
-        IReadOnlyList<ControlPartStateOverride>? partStates = null, bool includeLayoutProperties = false)
+        IReadOnlyList<ControlPartStateOverride>? partStates = null, bool includeLayoutProperties = false,
+        ComponentPlaygroundStart? playgroundConfiguration = null, Guid? playgroundAnchorId = null,
+        IReadOnlyDictionary<Guid, PreviewInspectorAddress>? selectedTargets = null)
     {
         if (requested.Count == 0) return [];
         var scoped = session.ForSurface(surfaceId);
         var owner = scoped.RuntimeSurfaceId.GetValueOrDefault();
         var screenId = owner == Guid.Empty ? scoped.Selection.ScreenId : scoped.OverlayInstances.Single(o => o.Id == owner).ScreenId;
-        var projection = ProjectScreen(document, profile, scoped, screenId, ControlPartStateOverride.ForSurface(partStates, owner));
+        var propertyOrigins = new Dictionary<Guid, Dictionary<string, List<PreviewPropertyOrigin>>>();
+        var runtimeAddresses = new Dictionary<Guid, object>();
+        var projection = ProjectScreen(document, profile, scoped, screenId, ControlPartStateOverride.ForSurface(partStates, owner),
+            propertyOrigins, runtimeAddresses, playgroundConfiguration, playgroundAnchorId);
+        var dynamicProjection = selectedTargets?.Values.Any(target => target.PartKey is not null) == true
+            ? Create(document, profile, scoped, partStates)
+            : null;
+        var selectedParts = new Dictionary<Guid, NodeStructure>();
+        if (selectedTargets?.Keys.Any(id => !requested.Contains(id)) == true)
+            throw new PreviewInteractionException("INVALID_QUERY", "A selected runtime role must address a requested occurrence.");
+        if (selectedTargets is not null)
+        {
+            foreach (var (occurrenceId, target) in selectedTargets)
+            {
+                if (target.Role is null)
+                {
+                    if (target.TabId is not null || target.PartKey is not null)
+                        throw new PreviewInteractionException("INVALID_QUERY", "A tab or dynamic part address requires a role.");
+                    continue;
+                }
+                selectedParts[occurrenceId] = (target.PartKey is null ? projection : dynamicProjection!).RequirePart(occurrenceId, target.Role,
+                    target.TabId, requireAvailable: false, partKey: target.PartKey);
+            }
+        }
         var projected = projection.projectedDocument!;
         var nodes = projected.Nodes.ToDictionary(n => n.Id);
         var sources = document.Nodes.ToDictionary(n => n.Id);
@@ -81,13 +106,18 @@ public sealed class PreviewRuntimeProjection
             var visible = entry.Visible && node.Properties.GetValueOrDefault("visible") is not NodeBooleanValue { Value: false };
             foreach (var child in node.ChildIds.Reverse()) pending.Push((child, visible));
             if (node.TemplateVisual || !requested.Contains(node.Id)) continue;
-            var sourceId = scoped.SourceNodeId(node.Id);
+            var ownerNode = node;
+            node = selectedParts.GetValueOrDefault(entry.Id) ?? node;
+            var sourceId = scoped.SourceNodeId(ownerNode.Id);
+            var visualSourceId = scoped.SourceNodeId(node.Id);
             var source = sources.GetValueOrDefault(sourceId);
-            var kind = source?.Kind ?? node.Kind;
+            var visualSource = sources.GetValueOrDefault(visualSourceId);
+            var kind = visualSource?.Kind ?? node.Kind;
             var properties = new Dictionary<string, object?>
             {
-                ["nodeId"] = sourceId, ["occurrenceId"] = node.Id, ["kind"] = kind,
-                ["name"] = source?.Name ?? node.Name, ["visible"] = visible
+                ["nodeId"] = sourceId, ["occurrenceId"] = ownerNode.Id, ["kind"] = kind,
+                ["name"] = visualSource?.Name ?? source?.Name ?? node.Name, ["visible"] = visible,
+                ["visualNodeId"] = visualSourceId, ["visualOccurrenceId"] = node.Id
             };
             NodePropertyValue? Property(string name) => node.Properties.GetValueOrDefault(name) ?? profile.GetProperty(kind, name)?.DefaultValue;
             void Set(string name, object? value) { if (value is not null) properties[name] = value; }
@@ -150,6 +180,139 @@ public sealed class PreviewRuntimeProjection
             }
             else if (!scoped.IsSensitiveTextInput(node.Id) && kind != "TextInput")
                 Set("value", Scalar("value"));
+            var sensitive = (source?.Kind ?? ownerNode.Kind) == "TextInput" &&
+                (scoped.IsSensitiveTextInput(ownerNode.Id) || scoped.IsSensitiveTextInput(node.Id) ||
+                 (ownerNode.TextInputOwner ?? ownerNode.TextInputPart ?? node.TextInputOwner ?? node.TextInputPart)?.IsPassword == true);
+            var effectiveProperties = new Dictionary<string, object?>(StringComparer.Ordinal);
+            var propertyDefinitions = profile.Kinds.FirstOrDefault(item => item.Kind == kind)?.Properties;
+            foreach (var name in (propertyDefinitions?.Keys ?? []).Concat(node.Properties.Keys).Distinct(StringComparer.Ordinal))
+            {
+                if (sensitive && name is ("value" or "text")) continue;
+                var value = node.Properties.GetValueOrDefault(name) ?? propertyDefinitions?.GetValueOrDefault(name)?.DefaultValue;
+                if (value is not null) effectiveProperties[name] = value;
+            }
+            var origins = new Dictionary<string, List<PreviewPropertyOrigin>>(StringComparer.Ordinal);
+            if (propertyOrigins.TryGetValue(node.Id, out var actualOrigins))
+                foreach (var (name, entries) in actualOrigins)
+                    origins[name] = entries.Select(origin => origin with
+                    {
+                        SourceId = origin.SourceId is Guid id && origin.Kind is "authored" or "prototypeBinding" or "runtimeInteraction" or "inspectState" or "runtimeControl"
+                            ? scoped.SourceNodeId(id) : origin.SourceId
+                    }).ToList();
+            void RuntimeOrigin(string name, string detail)
+            {
+                if (!origins.TryGetValue(name, out var list)) origins[name] = list = [];
+                list.Add(new("runtimeControl", sourceId, name, Detail: detail));
+            }
+            if ((node.TextInputOwner ?? node.TextInputPart) is { } textPart)
+            {
+                effectiveProperties["enabled"] = new NodeBooleanValue(textPart.Enabled);
+                effectiveProperties["invalid"] = new NodeBooleanValue(textPart.Invalid);
+                RuntimeOrigin("enabled", $"role={textPart.Role}; surface={surfaceId:D}");
+                RuntimeOrigin("invalid", $"role={textPart.Role}; surface={surfaceId:D}");
+                if (!sensitive)
+                {
+                    effectiveProperties["value"] = new NodeStringValue(textPart.Value);
+                    RuntimeOrigin("value", $"role={textPart.Role}; surface={surfaceId:D}");
+                }
+            }
+            else if ((node.ToggleOwner ?? node.TogglePart) is { } togglePart)
+            {
+                effectiveProperties["checked"] = new NodeBooleanValue(togglePart.Checked);
+                effectiveProperties["indeterminate"] = new NodeBooleanValue(togglePart.Indeterminate);
+                effectiveProperties["enabled"] = new NodeBooleanValue(togglePart.Enabled);
+                effectiveProperties["value"] = new NodeBooleanValue(!togglePart.Indeterminate && togglePart.Checked);
+                RuntimeOrigin("selected", $"control={togglePart.Kind}; surface={surfaceId:D}");
+                RuntimeOrigin("checked", $"control={togglePart.Kind}; surface={surfaceId:D}");
+                RuntimeOrigin("indeterminate", $"control={togglePart.Kind}; surface={surfaceId:D}");
+                RuntimeOrigin("value", $"control={togglePart.Kind}; surface={surfaceId:D}");
+                RuntimeOrigin("enabled", $"control={togglePart.Kind}; surface={surfaceId:D}");
+            }
+            else if (node.DisclosurePart is { } dynamicPart)
+            {
+                effectiveProperties["value"] = new NodeStringValue(dynamicPart.Value);
+                effectiveProperties["selected"] = new NodeBooleanValue(dynamicPart.Selected);
+                effectiveProperties["active"] = new NodeBooleanValue(dynamicPart.Active);
+                effectiveProperties["enabled"] = new NodeBooleanValue(dynamicPart.Enabled);
+                effectiveProperties["invalid"] = new NodeBooleanValue(dynamicPart.Invalid);
+                effectiveProperties["state"] = new NodeStringValue(dynamicPart.State);
+                var detail = $"control={dynamicPart.Kind}; role={dynamicPart.Role}; partKey={dynamicPart.Key}; surface={surfaceId:D}";
+                RuntimeOrigin("text", detail);
+                RuntimeOrigin("value", detail);
+                RuntimeOrigin("selected", detail);
+                RuntimeOrigin("active", detail);
+                RuntimeOrigin("enabled", detail);
+                RuntimeOrigin("invalid", detail);
+                RuntimeOrigin("state", detail);
+            }
+            else if ((node.RangeOwner ?? node.RangePart) is { } rangePart)
+            {
+                effectiveProperties["value"] = new NodeNumberValue(rangePart.Value);
+                effectiveProperties["enabled"] = new NodeBooleanValue(rangePart.Enabled);
+                effectiveProperties["invalid"] = new NodeBooleanValue(rangePart.Invalid);
+                RuntimeOrigin("value", $"control={rangePart.Kind}; surface={surfaceId:D}");
+            }
+            else if (node.DisclosureOwner is { } disclosurePart)
+            {
+                effectiveProperties["value"] = new NodeStringValue(disclosurePart.Value);
+                effectiveProperties["expanded"] = new NodeBooleanValue(disclosurePart.Expanded);
+                effectiveProperties["enabled"] = new NodeBooleanValue(disclosurePart.Enabled);
+                effectiveProperties["invalid"] = new NodeBooleanValue(disclosurePart.Invalid);
+                RuntimeOrigin("value", $"control={disclosurePart.Kind}; role={node.DisclosurePart?.Role}; partKey={node.DisclosurePart?.Key}; surface={surfaceId:D}");
+                RuntimeOrigin("expanded", $"control={disclosurePart.Kind}; surface={surfaceId:D}");
+                RuntimeOrigin("enabled", $"control={disclosurePart.Kind}; surface={surfaceId:D}");
+                RuntimeOrigin("invalid", $"control={disclosurePart.Kind}; surface={surfaceId:D}");
+            }
+            else if (numericParts[node.Id].FirstOrDefault() is { } numericPart)
+            {
+                effectiveProperties["value"] = new NodeNumberValue(numericPart.Value);
+                effectiveProperties["enabled"] = new NodeBooleanValue(numericPart.ControlEnabled);
+                effectiveProperties["invalid"] = new NodeBooleanValue(numericPart.Invalid);
+                RuntimeOrigin("value", $"role={numericPart.Role}; surface={surfaceId:D}");
+            }
+            else if (node.TabHeader is { } headerPart)
+            {
+                effectiveProperties["selected"] = new NodeBooleanValue(headerPart.Selected);
+                effectiveProperties["enabled"] = new NodeBooleanValue(headerPart.Enabled);
+                effectiveProperties["tabId"] = headerPart.TabId;
+                RuntimeOrigin("selected", $"role=Header; tabId={headerPart.TabId:D}; surface={surfaceId:D}");
+                RuntimeOrigin("enabled", $"role=Header; tabId={headerPart.TabId:D}; surface={surfaceId:D}");
+            }
+            else if (node.TabControl is not null)
+            {
+                effectiveProperties["activeTabId"] = headers[node.Id].FirstOrDefault(header => header.Selected)?.TabId;
+                RuntimeOrigin("activeTabId", $"surface={surfaceId:D}");
+            }
+            if (sensitive)
+            {
+                properties.Remove("text");
+                properties.Remove("value");
+                effectiveProperties.Remove("text");
+                effectiveProperties.Remove("value");
+            }
+            properties["effectiveProperties"] = effectiveProperties;
+            properties["propertyProvenance"] = origins.ToDictionary(pair => pair.Key,
+                pair => (object)new Dictionary<string, object?>
+                {
+                    ["sources"] = pair.Value.ToArray(), ["effectiveSource"] = pair.Value.LastOrDefault()
+                }, StringComparer.Ordinal);
+            var address = runtimeAddresses.GetValueOrDefault(node.Id) as IDictionary<string, object?> ?? new Dictionary<string, object?>
+            {
+                ["sourceNodeId"] = visualSourceId, ["occurrenceId"] = node.Id, ["surfaceId"] = surfaceId
+            };
+            address["ownerSourceNodeId"] = sourceId;
+            address["ownerOccurrenceId"] = ownerNode.Id;
+            address["visualNodeId"] = visualSourceId;
+            address["visualOccurrenceId"] = node.Id;
+            properties["runtimeAddress"] = address;
+            var selectedTarget = selectedTargets?.GetValueOrDefault(ownerNode.Id);
+            if (selectedTarget is not null)
+                properties["selectedRuntimePart"] = new Dictionary<string, object?>
+                {
+                    ["role"] = selectedTarget.Role, ["tabId"] = selectedTarget.TabId, ["partKey"] = selectedTarget.PartKey,
+                    ["surfaceId"] = surfaceId, ["occurrenceId"] = ownerNode.Id, ["visualOccurrenceId"] = node.Id,
+                    ["visualNodeId"] = visualSourceId
+                };
             result.Add(properties);
         }
         return result;
@@ -292,22 +455,83 @@ public sealed class PreviewRuntimeProjection
     }
 
     private static PreviewRuntimeProjection ProjectScreen(DocumentStructure document, INodeProfile profile,
-        PreviewSession session, Guid screenId, IReadOnlyList<ControlPartStateOverride>? partStates)
+        PreviewSession session, Guid screenId, IReadOnlyList<ControlPartStateOverride>? partStates,
+        Dictionary<Guid, Dictionary<string, List<PreviewPropertyOrigin>>>? propertyOrigins = null,
+        Dictionary<Guid, object>? runtimeAddresses = null,
+        ComponentPlaygroundStart? playgroundConfiguration = null, Guid? playgroundAnchorId = null)
     {
         var selection = session.Selection;
         var screen = document.Screens.Single(s => s.Id == screenId);
         var variant = session.RuntimeSurfaceId == Guid.Empty ? screen.Variants.FirstOrDefault(v => v.Id == selection.VariantId) : null;
         var diagnostics = new List<LayoutDiagnostic>();
         document = session.EffectiveDocument(document);
-        var effective = ScreenLayoutPreview.Project(document, screen, variant, selection.DatasetId, profile, [], diagnostics, selection.Theme);
+        var sourceOrigins = new Dictionary<(Guid NodeId, string Property), List<PreviewPropertyOrigin>>();
+        void AddOrigin(Dictionary<Guid, Dictionary<string, List<PreviewPropertyOrigin>>>? target,
+            Guid nodeId, string property, PreviewPropertyOrigin origin)
+        {
+            if (target is null) return;
+            if (!target.TryGetValue(nodeId, out var fields)) target[nodeId] = fields = new(StringComparer.Ordinal);
+            if (!fields.TryGetValue(property, out var entries)) fields[property] = entries = [];
+            if (!entries.Any(existing => existing.Kind == origin.Kind && existing.SourceId == origin.SourceId &&
+                existing.Name == origin.Name && existing.ParameterId == origin.ParameterId &&
+                existing.VariantId == origin.VariantId && existing.Detail == origin.Detail &&
+                (existing.RelatedIds ?? []).SequenceEqual(origin.RelatedIds ?? [])))
+                entries.Add(origin);
+        }
+        var effective = ScreenLayoutPreview.Project(document, screen, variant, selection.DatasetId, profile, [], diagnostics, selection.Theme,
+            (nodeId, property, origin) =>
+            {
+                if (!sourceOrigins.TryGetValue((nodeId, property), out var entries)) sourceOrigins[(nodeId, property)] = entries = [];
+                if (!entries.Any(existing => existing.Kind == origin.Kind && existing.SourceId == origin.SourceId &&
+                    existing.Name == origin.Name && existing.ParameterId == origin.ParameterId &&
+                    existing.VariantId == origin.VariantId && existing.Detail == origin.Detail &&
+                    (existing.RelatedIds ?? []).SequenceEqual(origin.RelatedIds ?? [])))
+                    entries.Add(origin);
+            });
+        var temporaryParameterOverrides = playgroundConfiguration is not null && playgroundAnchorId is Guid anchor
+            ? new Dictionary<Guid, IReadOnlySet<Guid>>
+            {
+                [anchor] = playgroundConfiguration.Overrides?.Keys.ToHashSet() ?? new HashSet<Guid>()
+            }
+            : null;
         var projected = PreviewTreeProjection.Expand(effective, screenId, profile, selection.DatasetId, selection.Theme,
             diagnostics, session.TabSelections(), numericValues: session.NumericValues(), semanticPartStates: partStates,
             toggleValues: session.ToggleValues(), textValues: session.TextInputValues(),
             disclosureStates: session.DisclosureStates, disclosureValues: session.Values, previewToday: session.PreviewToday,
-            applyBehavior: session.HasBehaviorBindings ? (node, id) => session.ApplyBehaviorProperties(node, id, profile) : null,
+            applyBehavior: session.HasBehaviorBindings ? (node, id, origin) => session.ApplyBehaviorProperties(node, id, profile, origin) : null,
             collectionView: (id, view) => session.ResolveCollectionView(session.RuntimeSurfaceId ?? Guid.Empty, id, view),
             collectionVariable: id => session.VariableValues[id],
-            groupExpanded: (id, key) => session.IsGroupExpanded(session.RuntimeSurfaceId ?? Guid.Empty, id, key));
+            groupExpanded: (id, key) => session.IsGroupExpanded(session.RuntimeSurfaceId ?? Guid.Empty, id, key),
+            propertyOrigin: (nodeId, property, origin) => AddOrigin(propertyOrigins, nodeId, property, origin),
+            sourcePropertyOrigins: sourceOrigins.ToDictionary(pair => pair.Key,
+                pair => (IReadOnlyList<PreviewPropertyOrigin>)pair.Value),
+            temporaryParameterOverrides: temporaryParameterOverrides,
+            runtimeAddress: (nodeId, sourceNodeId, scopeId, repeaterId, itemKey) =>
+            {
+                if (runtimeAddresses is null) return;
+                var instance = document.ComponentInstances.FirstOrDefault(item => item.NodeId == scopeId);
+                var controlOwnerId = scopeId == Guid.Empty ? sourceNodeId : scopeId;
+                var controlOwner = document.Nodes.FirstOrDefault(item => item.Id == controlOwnerId);
+                var controlRole = scopeId == playgroundAnchorId ? playgroundConfiguration?.TemplateRole ?? "Full" : "Full";
+                ControlTemplateUse? controlUse = controlOwner?.ControlTemplate is { } templates
+                    ? controlRole is "Full" ? templates.Full : templates.PartTemplates.GetValueOrDefault(controlRole)
+                    : null;
+                runtimeAddresses[nodeId] = new Dictionary<string, object?>
+                {
+                    ["sourceNodeId"] = session.SourceNodeId(sourceNodeId),
+                    ["occurrenceId"] = nodeId,
+                    ["componentInstanceId"] = instance is null ? null : scopeId,
+                    ["sourceComponentInstanceId"] = instance is null ? null : session.SourceNodeId(scopeId),
+                    ["componentDefinitionId"] = instance?.DefinitionId,
+                    ["controlId"] = session.SourceNodeId(controlOwnerId),
+                    ["controlTemplateDefinitionId"] = controlUse?.Assignment.DefinitionId,
+                    ["controlTemplateRole"] = controlUse is null ? null : controlRole,
+                    ["collectionAddress"] = repeaterId is Guid repeater && itemKey is not null
+                        ? new Dictionary<string, object?> { ["repeaterId"] = repeater, ["itemKey"] = itemKey,
+                            ["nodeId"] = session.SourceNodeId(sourceNodeId) } : null,
+                    ["surfaceId"] = session.RuntimeSurfaceId ?? Guid.Empty
+                };
+            });
         if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
             throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "The active screen exceeds preview expansion limits.");
         return FromProjected(projected, screenId, session);
