@@ -44,7 +44,7 @@ export function expressionType(e:Expression,catalog:Catalog|null,eventNode?:stri
     case 'variable':return catalog?.variables?.find(v=>v.id===e.variableId)?.type;
     case 'controlValue':return controlType(catalog?.nodes.find(n=>n.id===e.nodeId)?.kind??'');
     case 'eventValue':return controlType(catalog?.nodes.find(n=>n.id===eventNode)?.kind??'');
-    case 'itemValue':case 'datasetValue':return e.binding.operation===1?2:(e.binding.operation??0)>1?0:({1:1,2:2,3:0} as Record<number,number>)[e.binding.expectedType??0];
+    case 'itemValue':case 'datasetValue':return e.binding.operation===1?2:(e.binding.operation??0)>1?0:({1:1,2:2,3:0,4:3} as Record<number,number>)[e.binding.expectedType??0];
     case 'itemMetadata':return e.field===0?1:e.field<=2?2:0;
     case 'collectionState':return e.field<=6?2:e.field<=12?0:1;
     case 'groupState':return e.field<=1?1:e.field<=5?2:0;
@@ -60,8 +60,8 @@ function create(source:Source,type:number,catalog:Catalog|null):Expression{
     case 'variable':return {type:source,variableId:catalog?.variables?.find(v=>v.type===type)?.id??''};
     case 'controlValue':return {type:source,nodeId:''};
     case 'eventValue':return {type:source};
-    case 'datasetValue':return {type:source,datasetId:catalog?.datasets[0]?.id??'',binding:{path:[],operation:0,expectedType:type===0?3:type===1?1:2}};
-    case 'itemValue':return {type:source,parent:false,binding:{path:[],operation:0,expectedType:type===0?3:type===1?1:2}};
+    case 'datasetValue':return {type:source,datasetId:catalog?.datasets[0]?.id??'',binding:{path:[],operation:0,expectedType:type===3?4:type===0?3:type===1?1:2}};
+    case 'itemValue':return {type:source,parent:false,binding:{path:[],operation:0,expectedType:type===3?4:type===0?3:type===1?1:2}};
     case 'itemMetadata':return {type:source,field:type===1?0:type===2?1:3};
     case 'collectionState':return {type:source,repeaterId:'',field:type===1?13:type===2?0:7};
     case 'groupState':return {type:source,field:type===1?1:type===2?3:6};
@@ -94,7 +94,7 @@ export function ExpressionEditor({value,onChange,catalog,expected=0,eventNode,de
   const opOptions=(options:string[],selected:number,change:(v:number)=>void)=><select aria-label="Operation" value={selected} onChange={e=>change(Number(e.target.value))}>{options.map((op,i)=><option key={op} value={i}>{op}</option>)}</select>;
   return <div className="behavior-expression">
     <select aria-label="Expression source" value={value.type??'literal'} onChange={e=>onChange(create(e.target.value as Source,expected,catalog))}>
-      {sources.filter(s=>(s!=='eventValue'||!!eventNode||value.type===s)&&(depth<16||!['unary','binary','if'].includes(s)||value.type===s)).map(s=><option key={s}>{s}</option>)}
+      {sources.filter(s=>(expected!==3||s==='datasetValue'||s==='itemValue')&&(s!=='eventValue'||!!eventNode||value.type===s)&&(depth<16||!['unary','binary','if'].includes(s)||value.type===s)).map(s=><option key={s}>{s}</option>)}
     </select>
     {value.type==='literal'&&<ValueEditor value={value.value} onChange={v=>onChange({...value,value:v})} allowNull/>}
     {value.type==='variable'&&choice((catalog?.variables??[]).map(v=>({id:v.id,label:v.name+' · '+valueTypes[v.type]})),value.variableId,id=>onChange({...value,variableId:id}),'Variable')}
@@ -102,8 +102,8 @@ export function ExpressionEditor({value,onChange,catalog,expected=0,eventNode,de
     {(value.type==='datasetValue'||value.type==='itemValue')&&<>
       {value.type==='datasetValue'&&choice(catalog?.datasets??[],value.datasetId,id=>onChange({...value,datasetId:id}),'Dataset')}
       {value.type==='itemValue'&&<label>Parent item <input type="checkbox" checked={value.parent??false} onChange={e=>onChange({...value,parent:e.target.checked})}/></label>}
-      {opOptions(['Value','Count','IsEmpty','IsPresent','IsNull'],value.binding.operation??0,operation=>onChange({...value,binding:{...value.binding,operation}}))}
-      {(value.binding.operation??0)===0&&<select aria-label="Dataset value type" value={value.binding.expectedType??0} onChange={e=>onChange({...value,binding:{...value.binding,expectedType:Number(e.target.value)}})}><option value={1}>String</option><option value={2}>Number</option><option value={3}>Boolean</option></select>}
+      {expected!==3&&opOptions(['Value','Count','IsEmpty','IsPresent','IsNull'],value.binding.operation??0,operation=>onChange({...value,binding:{...value.binding,operation}}))}
+      {(value.binding.operation??0)===0&&<select aria-label="Dataset value type" value={value.binding.expectedType??0} onChange={e=>onChange({...value,binding:{...value.binding,expectedType:Number(e.target.value)}})}>{expected===3?<option value={4}>Asset object</option>:<><option value={1}>String</option><option value={2}>Number</option><option value={3}>Boolean</option></>}</select>}
       {value.binding.path.map((part,i)=>{
         const set=(p:Path)=>onChange({...value,binding:{...value.binding,path:value.binding.path.map((old,j)=>j===i?p:old)}});
         return <div key={i}><select aria-label="Path segment type" value={part.type??'property'} onChange={e=>set(e.target.value==='index'?{type:'index',index:0}:{type:'property',name:''})}><option>property</option><option>index</option></select>
@@ -118,7 +118,7 @@ export function ExpressionEditor({value,onChange,catalog,expected=0,eventNode,de
     {depth<16&&value.type==='unary'&&<>{opOptions(unary,value.operation,operation=>onChange({...value,operation}))}{child('Operand',value.operand,operand=>onChange({...value,operand}),value.operation===4?2:0)}</>}
     {depth<16&&value.type==='binary'&&<>{opOptions(binary,value.operation,operation=>onChange({...value,operation}))}{child('Left',value.left,left=>onChange({...value,left}),value.operation>=8&&value.operation<=11?2:value.operation===12?1:0)}{child('Right',value.right,right=>onChange({...value,right}),value.operation>=8&&value.operation<=11?2:value.operation===12?1:0)}</>}
     {depth<16&&value.type==='if'&&<>{child('Condition',value.condition,condition=>onChange({...value,condition}),0)}{child('Then',value.then,then=>onChange({...value,then}),expected)}{child('Else',value.else,other=>onChange({...value,else:other}),expected)}</>}
-    <small role="status">{describeExpression(value,catalog)} · {valueTypes[actual??-1]??'Unknown'} / {valueTypes[expected]}</small>
+    <small role="status">{describeExpression(value,catalog)} · {actual===3?'Asset object':valueTypes[actual??-1]??'Unknown'} / {expected===3?'Asset object':valueTypes[expected]}</small>
   </div>;
 }
 

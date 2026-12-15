@@ -62,7 +62,8 @@ public sealed class ComponentUsageIndex
         void AddInstance(ComponentInstance instance, Location? location)
         {
             Add(instance.DefinitionId, location?.CollectionKind ?? (location?.Owner is null ? "Instance" : "NestedInstance"),
-                instance.NodeId, location, instance.VariantId, parameters: instance.ParameterOverrides.Keys,
+                instance.NodeId, location, instance.VariantId, parameters: instance.ParameterOverrides.Keys.Concat(nodes.TryGetValue(instance.NodeId, out var anchor)
+                    ? anchor.PrototypeBindings.Keys.Where(k => ComponentParameterDataBindings.TryParse(k, out _)).Select(k => Guid.Parse(k[ComponentParameterDataBindings.Prefix.Length..])) : []),
                 variants: instance.VariantId is Guid variant ? [variant] : [],
                 slots: instance.SlotContent.Where(s => s.Value.Count != 0).Select(s => s.Key));
         }

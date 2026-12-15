@@ -78,6 +78,50 @@ public sealed class TypedRepeaterBindingTests(ITestOutputHelper output)
         Assert.Equal(new NodeAssetValue(bad.A), badProjection.Nodes.Single(n => n.Id == badIds[1]).Properties["asset"]);
     }
 
+    [Fact]
+    public void PublicParameterBindingsUseEachRecordAndKeepSavedOverrideOnFailure()
+    {
+        var (doc, owner, image, config, a, b) = Catalog(3, true);
+        var parameter = new ComponentParameter(Guid.NewGuid(), "Product image", ComponentParameterType.Asset, new ComponentAsset(a));
+        var definition = new ComponentDefinition(Guid.NewGuid(), "Product card", "", image.Id, [parameter], [], [])
+        {
+            Bindings = [new(parameter.Id, image.Id, "asset")]
+        };
+        var anchor = Node("Image", []) with
+        {
+            PrototypeBindings = image.PrototypeBindings.Add(ComponentParameterDataBindings.Key(parameter.Id),
+                new FigVam.Domain.Preview.BehaviorItemReference(Path("asset", DataExpectedType.Object)))
+        };
+        var instance = new ComponentInstance(anchor.Id, definition.Id, null,
+            new Dictionary<Guid, ComponentValue> { [parameter.Id] = new ComponentAsset(a) }, new Dictionary<Guid, IReadOnlyList<Guid>>());
+        var repeater = owner with
+        {
+            ChildIds = [anchor.Id, config.EmptyViewNodeId],
+            Repeater = config with { TemplateNodeId = anchor.Id, Bindings = [] }
+        };
+        doc = doc with { Nodes = [repeater, anchor, .. doc.Nodes.Skip(1)],
+            Screens = [doc.Screens[0] with { ChildIds = [owner.Id, image.Id] }],
+            ComponentDefinitions = [definition], ComponentInstances = [instance] };
+        Assert.Empty(DocumentBehaviorValidator.Validate(doc, Profile));
+        var diagnostics = new List<LayoutDiagnostic>();
+        var projected = PreviewTreeProjection.Expand(doc, doc.Screens[0].Id, Profile, null, default, diagnostics);
+        var ids = projected.Nodes.Single(n => n.Id == owner.Id).ChildIds;
+        Assert.Equal(3, ids.Count);
+        Assert.Equal(new NodeAssetValue(a), projected.Nodes.Single(n => n.Id == ids[0]).Properties["asset"]);
+        Assert.Equal(new NodeAssetValue(a), projected.Nodes.Single(n => n.Id == ids[1]).Properties["asset"]);
+        Assert.Equal(new NodeAssetValue(a), projected.Nodes.Single(n => n.Id == ids[2]).Properties["asset"]);
+        Assert.Contains(diagnostics, d => d.Code == "COMPONENT_PARAMETER_BINDING");
+        var good = Catalog(3);
+        doc = doc with { Datasets = [new(config.DatasetId, "Products", good.Document.Datasets[0].FixtureJson
+            .Replace(good.A.ToString(), a.ToString()).Replace(good.B.ToString(), b.ToString()))] };
+        diagnostics.Clear();
+        projected = PreviewTreeProjection.Expand(doc, doc.Screens[0].Id, Profile, null, default, diagnostics);
+        Assert.Empty(diagnostics);
+        Assert.Equal(ids, projected.Nodes.Single(n => n.Id == owner.Id).ChildIds);
+        Assert.Equal(new NodeAssetValue(b), projected.Nodes.Single(n => n.Id == ids[1]).Properties["asset"]);
+        Assert.Equal(new ComponentAsset(a), doc.ComponentInstances[0].ParameterOverrides[parameter.Id]);
+    }
+
     [Theory]
     [InlineData("#123456", 255)]
     [InlineData("#12345680", 128)]
