@@ -151,7 +151,7 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert}:{conte
     }catch(e){if(!context.signal.aborted)setEditError(errorText(e));}finally{setUsageBusy(false);}
   }
   async function mutate(op:Mutation){
-    if(!canEdit||editBusy||busy)return;
+    if(!canEdit||editBusy||busy||preparing.current)return;
     setEditBusy(true);setEditError('');
     try{
       const result=await op.execute({request:context.request,signal:context.signal,isCurrent:()=>!context.signal.aborted&&scope.current.scope===context.scope,synchronize:ack=>context.synchronize(ack.revision)});
@@ -174,7 +174,7 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert}:{conte
     const affected=images.filter(a=>inGroup(a,group));rename(Object.fromEntries(affected.map(a=>[a.id,destination+assetName(a).slice(group.length)])));setGroup(destination);
   }
   async function removeSelected(){
-    if(!canEdit||editBusy||busy||editRetry||!selected.length)return;
+    if(!canEdit||editBusy||busy||editRetry||preparing.current||!selected.length)return;
     const original=context.revision;setEditError('');setEditBusy(true);
     let allowed:string[]=[];
     try{
@@ -221,23 +221,24 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert}:{conte
     }finally{if(importController.current===controller)importController.current=null;if(visible()){setBusy(false);setRetry(v=>v+1);}}
   }
   async function files(files:FileList|File[],destination=targetGroup){
-    if(!canEdit||busy||preparing.current||!files.length)return;
+    if(!canEdit||busy||editBusy||editRetry||preparing.current||!files.length)return;
     preparing.current=true;
     setImportOpen(true);setMode('Files');
     try{
     const next:Item[]=[];const known=new Map(images.map(a=>[a.sha256.toLowerCase(),a.id]));
     for(const file of Array.from(files)){
       if(context.signal.aborted)return;
-      if(file.size<=5*1024*1024&&crypto.subtle){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+      let hash:string|undefined;
+      if(file.size<=5*1024*1024&&crypto.subtle){hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
         const existing=known.get(hash);if(existing&&!confirm('Такое изображение уже есть. Импортировать отдельную копию?')){setSelection(new Set([existing]));continue;} }
       if(context.signal.aborted||scope.current.editable?.()===false)return;
-      const assetId=crypto.randomUUID();next.push({name:file.name,assetId,state:'ready',operation:prepareAssetUpload(context.documentId,assetId,file,undefined,file.type||({'apng':'image/apng','png':'image/png','jpg':'image/jpeg','jpeg':'image/jpeg','webp':'image/webp','gif':'image/gif','svg':'image/svg+xml'} as Record<string,string>)[file.name.split('.').at(-1)?.toLowerCase()??'']||'application/octet-stream',(destination?destination+'/':'')+file.name.replace(/\.[^.]+$/,''))});
+      const assetId=crypto.randomUUID();if(hash)known.set(hash,assetId);next.push({name:file.name,assetId,state:'ready',operation:prepareAssetUpload(context.documentId,assetId,file,undefined,file.type||({'apng':'image/apng','png':'image/png','jpg':'image/jpeg','jpeg':'image/jpeg','webp':'image/webp','gif':'image/gif','svg':'image/svg+xml'} as Record<string,string>)[file.name.split('.').at(-1)?.toLowerCase()??'']||'application/octet-stream',(destination?destination+'/':'')+file.name.replace(/\.[^.]+$/,''))});
     }
     if(next.length)void runJobs(next);
     }catch(e){if(!context.signal.aborted)setEditError(errorText(e));}finally{preparing.current=false;}
   }
   function importSource(){
-    const value=source.trim();if(!value||!canEdit||busy)return;
+    const value=source.trim();if(!value||!canEdit||busy||editBusy||editRetry||preparing.current)return;
     const id=crypto.randomUUID();
     const operation=mode==='URL'?prepareAssetImport(context.documentId,id,value,undefined,targetGroup?targetGroup+'/'+(value.split('/').at(-1)?.split('?')[0]?.replace(/\.[^.]+$/,'')||'Image'):undefined):prepareAssetUpload(context.documentId,id,new Blob([value],{type:'image/svg+xml'}),undefined,undefined,(targetGroup?targetGroup+'/':'')+'SVG');
     void runJobs([{name:mode,assetId:id,state:'ready',operation}]);

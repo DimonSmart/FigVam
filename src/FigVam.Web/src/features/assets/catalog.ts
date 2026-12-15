@@ -35,4 +35,4 @@ export function imageGroups(items:Asset[]):{path:string;count:number}[]{
   }
   return [...groups].sort(([a],[b])=>a.localeCompare(b)).map(([path,count])=>({path,count}));
 }
-export function inGroup(a:Asset,group:string):boolean{return !group||assetName(a).startsWith(group+'/');}
+export function inGroup(a:Asset,group:string):boolean{return !group||assetName(a).toLowerCase().startsWith(group.toLowerCase()+'/');}

@@ -26,7 +26,7 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
         var result = await assets.ListAsync(Grant.DocumentId, Actor, revision, versionId, ct);
         return McpReadTools.Result(result.Code, result.Response is { } response ? new
         {
-            response.DocumentId, response.Revision, assets = response.Assets.Skip(offset).Take(limit), fonts = response.Fonts.Skip(offset).Take(limit),
+            response.DocumentId, response.Revision, assets = response.Assets.Skip(offset).Take(limit).Select(DisplayAsset), fonts = response.Fonts.Skip(offset).Take(limit),
             assetsTotal = response.Assets.Count, fontsTotal = response.Fonts.Count, offset, limit,
             hasMore = (long)offset + limit < Math.Max(response.Assets.Count, response.Fonts.Count),
             supportedContentTypes = DocumentAssetContentFormat.SupportedContentTypes,
@@ -43,7 +43,7 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
         if (result.Response is not { } response) return McpReadTools.Result(result.Code, null);
         var asset = response.Assets.FirstOrDefault(a => a.Id == assetId);
         return asset is null ? McpReadTools.Result("ASSET_NOT_FOUND", null) :
-            McpReadTools.Result("OK", new { response.DocumentId, response.Revision, asset });
+            McpReadTools.Result("OK", new { response.DocumentId, response.Revision, asset = DisplayAsset(asset) });
     }
 
     [McpServerTool(Name = "upload_asset"), Description("Upload one source: svg (raw SVG), url (import image), or contentBase64 (requires contentType and standard padded Base64 without whitespace or a data URI). Use list_assets for supported MIME types and size limits. Original image bytes are preserved without conversion. Use commandId for safe retries; use returned assetId in Image.properties.asset. Font metadata is required for Base64 font uploads.")]
@@ -117,9 +117,9 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
     }
 
     [McpServerTool(Name = "find_asset_usages", ReadOnly = true), Description("Find direct saved image references and report whether dynamic usage analysis is complete.")]
-    public async Task<CallToolResult> FindAssetUsages(Guid assetId, CancellationToken ct = default)
+    public async Task<CallToolResult> FindAssetUsages(Guid assetId, long? revision = null, CancellationToken ct = default)
     {
-        var result = await assets.FindUsagesAsync(Grant.DocumentId, assetId, Actor, ct);
+        var result = await assets.FindUsagesAsync(Grant.DocumentId, assetId, Actor, ct, revision);
         return McpReadTools.Result(result.Code, result.Response);
     }
 
@@ -138,6 +138,10 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
         if (decoded.Content is not { } bytes) return McpReadTools.Result(decoded.Code, null);
         return Mutation(await handler.HandleAsync(new ReplaceImageAssetCommand(Grant.DocumentId, commandId ?? Guid.NewGuid(), expectedRevision, assetId, contentType, bytes), Actor, ct));
     }
+
+    private static DocumentAsset DisplayAsset(DocumentAsset asset) =>
+        DocumentAssetValidator.IsImageContentType(asset.ContentType) && asset.Name is null
+            ? asset with { Name = ImageAssetNames.EffectiveName(asset) } : asset;
 
     private static CallToolResult Mutation(CommandResult result) => McpReadTools.Result(result.Code, new
     {
