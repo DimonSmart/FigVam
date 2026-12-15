@@ -295,6 +295,10 @@ test('Component Playground Gallery generator creates eight usable demo screens',
   const title=parameter('Title').locator('input[type="text"]');
   await updateCard(()=>title.fill('Acceptance espresso'));
   await expect(cardViewport).toContainText('Acceptance espresso');
+  await updateCard(()=>variant.selectOption(gallery.saleId));
+  await expect(cardViewport).toContainText('Acceptance espresso');
+  await updateCard(()=>variant.selectOption(''));
+  await expect(cardViewport).toContainText('Acceptance espresso');
   const priceSize=parameter('Price size').locator('input[type="number"]');
   await updateCard(()=>priceSize.fill('18'));
   await expect(priceSize).toHaveValue('18');
