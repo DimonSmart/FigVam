@@ -531,8 +531,9 @@ test('Playground inspectors page live occurrences beyond their former cutoffs',a
 
 
 // A real cross-document package, with no mocked catalog, import or renderer.
-test('Component Packages Coffee UI Kit: import, independent identity, authoring and Playground', async ({server,request,page},testInfo)=>{
+test('Component Packages Coffee UI Kit: import, independent identity, authoring and Playground', async ({server,request,page,context},testInfo)=>{
   test.setTimeout(180000);
+  page.setDefaultTimeout(15000);
   const {createCoffeeUiKit}=await import('../../docs/examples/create-coffee-ui-kit.mjs');
   const kit=await createCoffeeUiKit(server.url,bearer);
   const headers={Authorization:`Bearer ${bearer}`},source='/api/v1/documents/'+kit.documentId;
@@ -558,6 +559,19 @@ test('Component Packages Coffee UI Kit: import, independent identity, authoring 
   const selection=await subset.json();
   expect(selection.code,JSON.stringify(selection.diagnostics)).toBe('OK');
   expect(selection.entries.some(e=>e.id===kit.numericTemplate)).toBeFalsy();
+  const catalogPage=randomUUID(),catalogScreen=randomUUID();
+  async function command(name,data){
+    const res=await request.post(target+'/commands/'+name,{headers,data:{commandId:randomUUID(),...data}});
+    expect(res.ok(),await res.text()).toBeTruthy();return res.json();
+  }
+  await command('add-page',{pageId:catalogPage});
+  await command('add-screen',{pageId:catalogPage,screenId:catalogScreen,dimensions:{width:800,height:600}});
+  const second=await context.newPage();
+  await second.goto('/documents/'+targetId);
+  await second.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+  await second.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await show(second,'components');
+  await expect(second.locator('#connection-status')).toContainText('Подключено');
   await page.setViewportSize({width:1500,height:1000});
   await page.goto('/documents/'+targetId);
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
@@ -574,6 +588,8 @@ test('Component Packages Coffee UI Kit: import, independent identity, authoring 
   await panel.getByRole('button',{name:'Закрыть',exact:true}).click();
   const card=page.getByRole('button',{name:'ProductCard',exact:true});
   await expect(card).toBeVisible();
+  await expect(second.getByRole('button',{name:'ProductCard',exact:true})).toBeVisible();
+  await second.close();
   const response=await request.get(target+'/components/catalog?offset=0&limit=100',{headers});
   const catalog=await response.json();
   const imported=catalog.items.find(item=>item.name==='ProductCard');
@@ -587,6 +603,8 @@ test('Component Packages Coffee UI Kit: import, independent identity, authoring 
   await expect(page.locator('#screen-boundary')).toContainText('Espresso beans');
   await page.locator('#screen-boundary').screenshot({path:testInfo.outputPath('playground-coffee-package-design.png'),animations:'disabled'});
   await page.getByRole('button',{name:'← Назад',exact:true}).click();
+  await expect(page.locator('.component-authoring-bar')).toHaveCount(0);
+  await show(page,'components');
   await card.click();
   await detail.getByRole('button',{name:'Открыть Playground',exact:true}).click();
   const config=page.getByRole('complementary',{name:'Конфигурация Playground'}),viewport=page.locator('#preview-viewport');
@@ -599,4 +617,21 @@ test('Component Packages Coffee UI Kit: import, independent identity, authoring 
   await viewport.screenshot({path:testInfo.outputPath('playground-coffee-package-preview.png'),animations:'disabled'});
   const reexport=await request.post(target+'/component-packages/export',{headers,data:{...metadata,rootComponentIds:[imported.id]}});
   expect(reexport.ok(),await reexport.text()).toBeTruthy();
+  await page.locator('#close-preview').click();
+  const first=randomUUID(),secondInstance=randomUUID(),n=value=>({type:'number',value});
+  await command('insert-component-instance',{nodeId:first,definitionId:imported.id,parentId:catalogScreen,position:0,placement:{x:n(20),y:n(20)}});
+  await command('insert-component-instance',{nodeId:secondInstance,definitionId:imported.id,parentId:catalogScreen,position:1,placement:{x:n(380),y:n(20)}});
+  await command('set-component-parameter-override',{nodeId:secondInstance,parameterId:definition.parameters[0].id,value:{valueType:'text',value:'Decaf beans'}});
+  await show(page,'layers');
+  await page.locator('#pages .page-select').first().click();
+  await page.locator(`#screens .screen-select[data-screen-id="${catalogScreen}"]`).click();
+  const canvas=page.locator('#screen-boundary');
+  await expect(canvas).toContainText('Espresso beans');
+  await expect(canvas).toContainText('Decaf beans');
+  await canvas.screenshot({path:testInfo.outputPath('coffee-catalog-design.png'),animations:'disabled'});
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
+  await expect(viewport).toContainText('Espresso beans');
+  await expect(viewport).toContainText('Decaf beans');
+  await viewport.screenshot({path:testInfo.outputPath('coffee-catalog-preview.png'),animations:'disabled'});
+  await page.locator('#close-preview').click();
 });
