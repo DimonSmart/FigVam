@@ -622,10 +622,21 @@ test('Component Packages Coffee UI Kit: import, independent identity, authoring 
   await command('insert-component-instance',{nodeId:first,definitionId:imported.id,parentId:catalogScreen,position:0,placement:{x:n(20),y:n(20)}});
   await command('insert-component-instance',{nodeId:secondInstance,definitionId:imported.id,parentId:catalogScreen,position:1,placement:{x:n(380),y:n(20)}});
   await command('set-component-parameter-override',{nodeId:secondInstance,parameterId:definition.parameters[0].id,value:{valueType:'text',value:'Decaf beans'}});
+  const persisted=await request.get(target+'/document.json',{headers});
+  expect(persisted.ok(),await persisted.text()).toBeTruthy();
+  const snapshot=(await persisted.json()).document;
+  expect(snapshot.nodes.map(n=>n.id)).toEqual(expect.arrayContaining([first,secondInstance]));
+  // Check the saved catalog after a fresh editor load, independently of the
+  // collaboration check above and of the preceding Playground session.
+  await page.reload();
+  const token=page.getByLabel('Bearer-токен',{exact:true});
+  if(await token.isVisible()){
+    await token.fill(bearer);
+    await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  }
   await show(page,'layers');
   const catalogScreenButton=page.locator(`#screens .screen-select[data-screen-id="${catalogScreen}"]`);
-  // The original catalog screen remains selected after returning from Playground.
-  // Do not collapse its navigator by clicking the already-selected page.
+  if(await catalogScreenButton.getAttribute('aria-pressed')!=='true')await catalogScreenButton.click();
   await expect(catalogScreenButton).toHaveAttribute('aria-pressed','true');
   const canvas=page.locator('#screen-boundary');
   await expect(canvas).toContainText('Espresso beans');
