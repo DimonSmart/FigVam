@@ -594,6 +594,20 @@ test('Component Packages Coffee UI Kit: import, independent identity, authoring 
   const catalog=await response.json();
   const imported=catalog.items.find(item=>item.name==='ProductCard');
   expect(imported.id).not.toBe(kit.productCard);
+  // Exercise the real export UI and validate the browser-downloaded archive.
+  await page.getByRole('button',{name:'Экспорт пакета…',exact:true}).click();
+  const exportPanel=page.getByRole('region',{name:'Экспорт пакета',exact:true});
+  await exportPanel.getByLabel('Имя пакета').fill('Coffee re-export');
+  await exportPanel.getByRole('checkbox',{name:'ProductCard',exact:true}).check();
+  await exportPanel.getByRole('button',{name:'Анализировать',exact:true}).click();
+  const downloadButton=exportPanel.getByRole('button',{name:'Скачать пакет',exact:true});
+  await expect(downloadButton).toBeEnabled();
+  const [download]=await Promise.all([page.waitForEvent('download'),downloadButton.click()]);
+  expect(download.suggestedFilename()).toBe('Coffee re-export.figvamlib');
+  const downloaded=await require('node:fs/promises').readFile(await download.path());
+  const validated=await request.post(target+'/component-packages/validate',{headers:zipHeaders,data:downloaded});
+  expect((await validated.json()).code).toBe('OK');
+  await exportPanel.getByRole('button',{name:'Закрыть',exact:true}).click();
   await card.click();
   const detail=page.locator('#component-detail'),visual=detail.locator('.component-visual-large');
   await expect(visual).toContainText('Espresso beans');
@@ -621,7 +635,21 @@ test('Component Packages Coffee UI Kit: import, independent identity, authoring 
   const first=randomUUID(),secondInstance=randomUUID(),n=value=>({type:'number',value});
   await command('insert-component-instance',{nodeId:first,definitionId:imported.id,parentId:catalogScreen,position:0,placement:{x:n(20),y:n(20)}});
   await command('insert-component-instance',{nodeId:secondInstance,definitionId:imported.id,parentId:catalogScreen,position:1,placement:{x:n(380),y:n(20)}});
-  await command('set-component-parameter-override',{nodeId:secondInstance,parameterId:definition.parameters[0].id,value:{valueType:'text',value:'Decaf beans'}});
+  const edited=await command('set-component-parameter-override',{nodeId:secondInstance,parameterId:definition.parameters[0].id,value:{valueType:'text',value:'Decaf beans'}});
+  const importedSnapshot=(await (await request.get(target+'/document.json',{headers})).json()).document;
+  const numericTemplate=importedSnapshot.componentDefinitions.find(d=>d.controlTemplate?.controlKind==='NumericInput');
+  expect(numericTemplate).toBeTruthy();
+  expect(numericTemplate.id).not.toBe(kit.numericTemplate);
+  const numeric=randomUUID();
+  await command('edit-nodes',{expectedRevision:edited.revision,operations:[
+    {action:'add',nodeId:numeric,parentId:catalogScreen,kind:'NumericInput',name:'Imported quantity',properties:{x:n(20),y:n(520),width:n(240),height:n(48),minimum:n(0),maximum:n(20),step:n(1),value:n(1)}},
+    {action:'set-control-template',nodeId:numeric,controlTemplate:{full:{assignment:{definitionId:numericTemplate.id,contextBindings:{},stateVariants:[]},parameterOverrides:{}},partTemplates:{}}}
+  ]});
+  const {connection}=await import('../../docs/examples/create-collections-gallery.mjs');
+  const targetMcp=await connection(server.url,bearer,targetId,'Coffee catalog',false);
+  const inspected=(await targetMcp.call('get_component_instance',{nodeId:secondInstance,includeDetails:true})).structuredContent;
+  expect(inspected.componentId).toBe(imported.id);
+  expect(inspected.parameterOverrides[definition.parameters[0].id]).toEqual({valueType:'text',value:'Decaf beans'});
   const persisted=await request.get(target+'/document.json',{headers});
   expect(persisted.ok(),await persisted.text()).toBeTruthy();
   const snapshot=(await persisted.json()).document;
@@ -655,6 +683,10 @@ test('Component Packages Coffee UI Kit: import, independent identity, authoring 
   await page.getByRole('button',{name:'Preview',exact:true}).click();
   await expect(viewport).toContainText('Espresso beans');
   await expect(viewport).toContainText('Decaf beans');
+  const quantity=viewport.locator(`[data-visual-node="${numeric}"]`);
+  await expect(quantity.getByRole('spinbutton')).toHaveValue('1');
+  await quantity.getByRole('button',{name:'Increment',exact:true}).click();
+  await expect(quantity.getByRole('spinbutton')).toHaveValue('2');
   await viewport.screenshot({path:testInfo.outputPath('coffee-catalog-preview.png'),animations:'disabled'});
   await page.locator('#close-preview').click();
 });

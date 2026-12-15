@@ -32,6 +32,6 @@ The example uses the real MCP and REST APIs, not a mock renderer:
 
 `node docs/examples/create-coffee-ui-kit.mjs <local-server-url> <bearer>`
 
-The Component Packages Coffee UI Kit Playwright test creates a source, exports two roots, checks dependency inventory and deterministic bytes, analyzes a subset, imports into a separate document through the editor, inspects new identity, opens Authoring Workspace and Playground and re-exports. Screenshots are saved in Playwright test results.
+The Component Packages Coffee UI Kit Playwright test creates a source, exports two roots, checks dependency inventory and deterministic bytes, analyzes a subset, imports into a separate document through the editor, inspects new identity, opens Authoring Workspace and Playground, re-exports via the browser, inspects the imported instance via document-scoped MCP, and assigns the imported template to a working NumericInput. Screenshots are saved in Playwright test results.
 
 Focused verification: `dotnet test tests/FigVam.Server.Tests --filter FullyQualifiedName~ComponentPackageTests` and `npx playwright test components.spec.js --grep "Component Packages Coffee UI Kit"` (from tests/FigVam.Ui.Tests). The example and tests are not a completed acceptance report until the actual executions succeed.

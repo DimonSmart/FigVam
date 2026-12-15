@@ -104,14 +104,15 @@ public static class ComponentPackageDependencies
                 case NodeStringValue text when name == "fontFamily": Font(text.Value); break;
             }
         }
-        void Value(ComponentValue value)
+        void Value(ComponentValue value, ComponentDefinition definition, Guid parameterId)
         {
             switch (value)
             {
                 case ComponentAsset asset: Asset(asset.AssetId); break;
                 case ComponentToken token: Token(token.TokenId); break;
                 case ComponentStyle style: Style(style.StyleId); break;
-                case ComponentText text: Font(text.Value); break;
+                case ComponentText text when definition.Bindings.Any(b => b.ParameterId == parameterId && b.Property == "fontFamily"):
+                    Font(text.Value); break;
             }
         }
         void Behavior(Guid owner, BehaviorExpression? expression)
@@ -172,9 +173,9 @@ public static class ComponentPackageDependencies
                     continue;
                 }
                 pendingNodes.Enqueue(definition.RootNodeId);
-                foreach (var parameter in definition.Parameters) Value(parameter.DefaultValue);
+                foreach (var parameter in definition.Parameters) Value(parameter.DefaultValue, definition, parameter.Id);
                 foreach (var variant in definition.Variants)
-                    foreach (var value in variant.ParameterChanges.Values) Value(value);
+                    foreach (var (parameterId, value) in variant.ParameterChanges) Value(value, definition, parameterId);
             }
             while (pendingNodes.TryDequeue(out var id))
             {
@@ -197,18 +198,23 @@ public static class ComponentPackageDependencies
                 if (instances.TryGetValue(id, out var instance))
                 {
                     pendingDefinitions.Enqueue(instance.DefinitionId);
-                    foreach (var value in instance.ParameterOverrides.Values) Value(value);
+                    foreach (var (parameterId, value) in instance.ParameterOverrides)
+                        Value(value, definitions[instance.DefinitionId], parameterId);
                     foreach (var content in instance.SlotContent.Values)
                         foreach (var child in content) NodeReference(id, child);
                 }
                 foreach (var dependency in TabControlDocument.TemplateDependencies(node.TabControl)
                     .Concat(ControlTemplateDocument.Dependencies(node.ControlTemplate)))
                     pendingDefinitions.Enqueue(dependency);
-                foreach (var tab in node.TabControl?.Tabs ?? [])
-                    foreach (var value in tab.HeaderParameters?.Values ?? Enumerable.Empty<ComponentValue>()) Value(value);
+                if (node.TabControl is { } tabs)
+                    foreach (var tab in tabs.Tabs)
+                        if (tab.HeaderParameters is { } parameters)
+                            foreach (var (parameterId, value) in parameters)
+                                Value(value, definitions[(tab.HeaderTemplate ?? tabs.HeaderTemplate).DefinitionId], parameterId);
                 if (node.ControlTemplate is { } template)
                     foreach (var use in template.PartTemplates.Values.Prepend(template.Full))
-                        foreach (var value in use.ParameterOverrides.Values) Value(value);
+                        foreach (var (parameterId, value) in use.ParameterOverrides)
+                            Value(value, definitions[use.Assignment.DefinitionId], parameterId);
                 foreach (var scenario in scenarios[id]) Scenario(scenario);
             }
         }

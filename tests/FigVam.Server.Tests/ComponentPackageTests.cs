@@ -61,7 +61,9 @@ public sealed class ComponentPackageTests
     public void ImportPlanCopiesIdentityAndRenamesCollidingComponentsWithoutChangingTarget()
     {
         var source = Sample(out var first, out var second, out _);
-        var target = Sample(out var targetFirst, out _, out _);
+        var target = Sample(out var targetFirst, out var targetSecond, out _);
+        targetFirst = targetFirst with { Id = first.Id };
+        target = target with { ComponentDefinitions = [targetFirst, targetSecond] };
         var profile = new Profile();
         var projected = ComponentPackageDependencies.Project(source, [first.Id, second.Id], profile);
         Assert.NotNull(projected.Document);
@@ -242,6 +244,28 @@ public sealed class ComponentPackageTests
             var reexport = await exporter.ExportAsync(target,2,new(1,"Coffee",[again.AffectedIds!.Single()]),actor,false);
             Assert.Equal("OK",reexport.Analysis.Code);
             Assert.Empty((await reader.ReadComponentPackageAsync(new MemoryStream(reexport.Content!))).Diagnostics);
+            // Full-document export/import and named historical snapshots must
+            // remain independent of the original package and source document.
+            var handler = new DocumentCommandHandler(journal, journal, profile);
+            var saved = await handler.HandleAsync(new SaveDocumentCommand(target, Guid.NewGuid(), "Imported catalog"), actor);
+            Assert.True(saved.Accepted, saved.Explanation);
+            Assert.NotNull(saved.VersionId);
+            var full = new DocumentContainerExporter(new DocumentJsonExporter(journal, journal, journal, profile), journal);
+            var exportedVersion = await full.ExportAsync(target, null, saved.VersionId, actor);
+            Assert.Equal("OK", exportedVersion.Code);
+            Assert.NotNull(exportedVersion.Content);
+            var roundTrip = await reader.ReadContainerAsync(new MemoryStream(exportedVersion.Content));
+            Assert.Empty(roundTrip.Diagnostics);
+            Assert.NotNull(roundTrip.Document);
+            Assert.Equal((await journal.ReadAsync(target))!.Document.ComponentDefinitions.Count, roundTrip.Document.Document.ComponentDefinitions.Count);
+            var restoredJournal = new SqliteDocumentJournal(Path.Combine(directory, "restored"), profile);
+            Assert.Equal("ACCEPTED", (await new DocumentFileImporter(reader, restoredJournal).ImportAsync(
+                new(DocumentFileFormat.FigVam, new MemoryStream(exportedVersion.Content)), actor)).Code);
+            var restored = (await restoredJournal.ReadAsync(target))!.Document;
+            Assert.Empty(DocumentStructureValidator.Validate(restored, profile));
+            Assert.Equal(assetBytes, await restoredJournal.ReadAssetContentAsync(target, Assert.Single(restored.Assets), default));
+            var historical = await journal.ReadAsync(target, 1);
+            Assert.Equal(3, historical.State!.Document.ComponentDefinitions.Count);
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory,true); }
     }

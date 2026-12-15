@@ -42,6 +42,7 @@ public static class ComponentPackageFixtureReferences
                 diagnostics.Add(new(owner.Id, config.DatasetId, error.Code, error.Message));
                 continue;
             }
+            if (!Charge(expanded.Nodes.Count + 1)) return Limit(config.DatasetId);
             var bindings = config.Bindings.Select(b => new RelativeBinding(
                 NodeRepeaterEvaluator.BindingTarget(expanded.Nodes, b.NodeId)!.Kind, b.Property, b.Binding))
                 .Where(b => IsResourceBinding(b.Kind, b.Property, b.Binding)).ToArray();
@@ -50,13 +51,10 @@ public static class ComponentPackageFixtureReferences
             scopes[owner.Id] = new(config, bindings, nested);
         }
         var reachable = new HashSet<Guid>();
-        void VisitScope(Guid id)
-        {
-            if (!reachable.Add(id) || !scopes.TryGetValue(id, out var scope)) return;
-            foreach (var nested in scope.Nested) VisitScope(nested);
-        }
-        foreach (var (id, scope) in scopes)
-            if (!scope.Config.UseParentItem) VisitScope(id);
+        var pending = new Stack<Guid>(scopes.Where(p => !p.Value.Config.UseParentItem).Select(p => p.Key));
+        while (pending.TryPop(out var id))
+            if (reachable.Add(id) && scopes.TryGetValue(id, out var scope))
+                foreach (var nested in scope.Nested) pending.Push(nested);
         foreach (var (id, scope) in scopes)
             if (!reachable.Contains(id) && scope.Bindings.Count > 0)
                 diagnostics.Add(new(id, scope.Config.DatasetId, "PACKAGE_EXTERNAL_REPEATER_CONTEXT",
@@ -108,12 +106,19 @@ public static class ComponentPackageFixtureReferences
             if (!Charge(binding.Path.Count + 1)) return false;
             if (DataBindingEvaluator.Evaluate(context, binding).Value is not { } raw) return true;
             var definition = profile.GetProperty(kind, property)!;
-            var key = raw.ValueKind == JsonValueKind.Object
-                ? definition.TokenType is not null && raw.TryGetProperty("tokenId", out _) ? "tokenId"
-                    : definition.Type == NodePropertyType.Asset ? "assetId"
-                    : definition.Type == NodePropertyType.StyleReference ? "styleId" : null
-                : null;
             var evaluated = NodeDataBindingEvaluator.EvaluateValue(document, kind, property, binding, profile, context, tokens);
+            var key = evaluated.Value switch
+            {
+                NodeAssetValue => "assetId",
+                NodeTokenValue => "tokenId",
+                NodeStyleValue => "styleId",
+                _ when raw.ValueKind == JsonValueKind.Object =>
+                    definition.TokenType is not null && raw.TryGetProperty("tokenId", out var token) &&
+                        token.ValueKind == JsonValueKind.String && token.TryGetGuid(out _) ? "tokenId"
+                    : definition.Type == NodePropertyType.Asset ? "assetId"
+                    : definition.Type == NodePropertyType.StyleReference ? "styleId" : null,
+                _ => null
+            };
             if (evaluated.Value is not (NodeAssetValue or NodeTokenValue or NodeStyleValue) &&
                 !(property == "fontFamily" && evaluated.Value is NodeStringValue))
             {
