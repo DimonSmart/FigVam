@@ -181,3 +181,64 @@ export function previewCsv(csv:string):{valid:true;rows:number;fields:number}|{v
   if(new TextEncoder().encode(json).length>65536)return bad('Преобразованный JSON превышает 64 КиБ.');
   return {valid:true,rows:rows.length-1,fields:headers.length};
 }
+
+
+export type TableSource={path:Segment[];label:string;kind:'records'|'items'|'object'|'scalar'};
+export const pathKey=(path:readonly Segment[])=>JSON.stringify(path);
+export function displayPath(path:readonly Segment[]):string {
+  return '$'+path.map(s=>s.type==='index'?'['+s.index+']':/^[a-zA-Z_$][\w$]*$/.test(s.name)?'.'+s.name:'['+JSON.stringify(s.name)+']').join('');
+}
+export function tableSources(root:Json):TableSource[]{
+  const sources:TableSource[]=[];
+  function walk(value:Json,path:Segment[]){
+    if(Array.isArray(value)){
+      sources.push({path,label:displayPath(path),kind:value.every(object)?'records':'items'});
+      value.forEach((v,index)=>walk(v,[...path,{type:'index',index}]));
+    }else if(object(value)){
+      if(!path.length)sources.push({path,label:'$',kind:'object'});
+      for(const [name,v] of Object.entries(value))walk(v,[...path,{type:'property',name}]);
+    }else if(!path.length)sources.push({path,label:'$',kind:'scalar'});
+  }
+  walk(root,[]);
+  return sources;
+}
+export function defaultTableSource(sources:readonly TableSource[]):TableSource|undefined{
+  return sources.find(s=>!s.path.length&&s.kind!=='object')??sources.find(s=>s.kind==='records')??sources.find(s=>s.kind==='items')??sources[0];
+}
+
+// Ranges in the original, already validated JSON. Never round a number for display.
+export function fixtureRanges(text:string):Map<string,{start:number;end:number}>{
+  const parts=[...text.matchAll(/"(?:\\.|[^"\\])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|[{}\[\],:]/g)];
+  const ranges=new Map<string,{start:number;end:number}>();
+  let i=0;
+  function walk(path:Segment[]){
+    const first=parts[i++]!;
+    const start=first.index!;
+    if(first[0]==='{'){
+      while(parts[i]![0]!=='}'){
+        const name=JSON.parse(parts[i++]![0]) as string;
+        i++;walk([...path,{type:'property',name}]);
+        if(parts[i]![0]===',')i++;else break;
+      }
+      i++;
+    }else if(first[0]==='['){
+      let index=0;
+      while(parts[i]![0]!==']'){
+        walk([...path,{type:'index',index:index++}]);
+        if(parts[i]![0]===',')i++;else break;
+      }
+      i++;
+    }
+    const last=parts[i-1]!;
+    ranges.set(pathKey(path),{start,end:last.index!+last[0].length});
+  }
+  walk([]);
+  return ranges;
+}
+export function replaceTableValue(text:string,path:Segment[],value:Json):string{
+  const parsed=parseFixture(text);
+  if(!parsed.valid||!parsed.lossless)throw new Error('Небезопасное изменение JSON.');
+  const range=fixtureRanges(text).get(pathKey(path));
+  if(!range)throw new Error('Источник таблицы больше не существует.');
+  return text.slice(0,range.start)+JSON.stringify(value)+text.slice(range.end);
+}

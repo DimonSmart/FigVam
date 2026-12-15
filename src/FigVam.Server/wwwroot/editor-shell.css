@@ -1424,8 +1424,17 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .dataset-code pre { overflow:hidden; text-align:right; opacity:.65; user-select:none; border-right:1px solid var(--ui-border); }
 .dataset-code textarea { flex:1; min-width:0; resize:none; overflow:auto; color:inherit; background:transparent; }
 .dataset-schema ul { list-style:none; padding-left:20px; }
-.dataset-schema-row { display:flex; align-items:center; gap:10px; padding:4px; flex-wrap:wrap; }
-.dataset-schema-row small { max-width:35ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dataset-schema-row { display:grid; grid-template-columns:minmax(120px, 220px) minmax(75px, 130px) minmax(80px, 380px) 76px; align-items:center; gap:6px; min-height:26px; padding:0 4px; border-radius:4px; width:max-content; max-width:100%; }
+.dataset-schema-row:hover,.dataset-schema-row:focus-within { background:var(--ui-selected); }
+.dataset-schema-name,.dataset-schema-actions { display:flex; align-items:center; gap:3px; min-width:0; }
+.dataset-schema-name strong,.dataset-schema-type,.dataset-schema-row small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.dataset-schema-type,.dataset-schema-row small { opacity:.75; font-size:12px; }
+.dataset-schema-actions { justify-content:flex-end; opacity:0; }
+.dataset-schema-row:hover .dataset-schema-actions,.dataset-schema-row:focus-within .dataset-schema-actions { opacity:1; }
+.dataset-schema-row .dataset-schema-action,.dataset-schema-row .dataset-schema-toggle { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; min-width:24px; padding:0; border:0; background:transparent; }
+.dataset-schema-toggle-placeholder { width:24px; flex:none; }
+@media (hover:none) { .dataset-schema-actions { opacity:1; } }
+.dataset-raw-value { white-space:pre-wrap; overflow-wrap:anywhere; }
 .dataset-footer { justify-content:space-between; border-top:1px solid var(--ui-border); padding-top:8px; }
 .dataset-conflict { padding:8px; border:1px solid var(--ui-border); }
 .dataset-dialog { color:inherit; background:var(--ui-surface); border:1px solid var(--ui-border); border-radius:8px; width:min(520px,90vw); padding:20px; }
