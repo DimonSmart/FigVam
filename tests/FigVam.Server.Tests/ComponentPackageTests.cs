@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using FigVam.Application.Documents;
@@ -117,6 +118,29 @@ public sealed class ComponentPackageTests
             var retry = await importer.ImportAsync(target, commandId, 0, new MemoryStream(result.Content), null, null, actor);
             Assert.Equal(JsonSerializer.Serialize(import), JsonSerializer.Serialize(retry));
             var beforeRejection = await journal.ReadAsync(target);
+            // Exercise the same package reader on hostile ZIP structure and
+            // checksum corruption rather than only on non-ZIP bytes.
+            byte[] Mutate(Action<ZipArchive> mutate)
+            {
+                using var buffer = new MemoryStream();
+                buffer.Write(result.Content);
+                buffer.Position = 0;
+                using (var zip = new ZipArchive(buffer, ZipArchiveMode.Update, true)) mutate(zip);
+                return buffer.ToArray();
+            }
+            foreach (var malformed in new[]
+            {
+                Mutate(zip => zip.CreateEntry("../escape.json")),
+                Mutate(zip => zip.CreateEntry("document.json")),
+                Mutate(zip => { using var stream = zip.GetEntry("document.json")!.Open(); stream.WriteByte(0); })
+            })
+            {
+                var invalid = await reader.ReadComponentPackageAsync(new MemoryStream(malformed));
+                Assert.Null(invalid.Document);
+                Assert.NotEmpty(invalid.Diagnostics);
+                Assert.Equal("INVALID_PACKAGE", (await importer.ImportAsync(target, Guid.NewGuid(), 1,
+                    new MemoryStream(malformed), null, null, actor)).Code);
+            }
             Assert.Equal("FORBIDDEN", (await importer.ImportAsync(target, Guid.NewGuid(), 1, new MemoryStream(result.Content), null, null, new("outsider"))).Code);
             Assert.Equal("INVALID_PACKAGE", (await importer.ImportAsync(target, Guid.NewGuid(), 1, new MemoryStream([1, 2, 3]), null, null, actor)).Code);
             Assert.Equal(JsonSerializer.Serialize(beforeRejection), JsonSerializer.Serialize(await journal.ReadAsync(target)));
@@ -188,7 +212,7 @@ public sealed class ComponentPackageTests
             Assert.Equal(3,result.Analysis.Entries.Count(e => e.Category == "component"));
             Assert.Equal(4,result.Analysis.Entries.Count(e => e.Category == "token"));
             Assert.Equal(2,result.Analysis.Entries.Count(e => e.Category == "style"));
-            Assert.Single(result.Analysis.Entries.Where(e => e.Category == "asset"));
+            Assert.Single(result.Analysis.Entries, e => e.Category == "asset");
             Assert.DoesNotContain(result.Analysis.Entries,e => e.Id == unrelated);
             var reader = new DocumentFileReader(profile);
             var read = await reader.ReadComponentPackageAsync(new MemoryStream(result.Content));
@@ -236,10 +260,11 @@ public sealed class ComponentPackageTests
         DataBinding Path(string name, DataExpectedType type) => new([new DataProperty(name)], ExpectedType: type);
         var image = new NodeStructure(Guid.NewGuid(), "Image", [])
         {
+            Properties = ImmutableSortedDictionary.Create<string, NodePropertyValue>(StringComparer.Ordinal).Add("asset", new NodeAssetValue(a)),
             DataBindings = ImmutableSortedDictionary.Create<string, NodeDataBinding>(StringComparer.Ordinal)
                 .Add("asset", new(dataset, Path("hero", DataExpectedType.Object)))
         };
-        var row = new NodeStructure(Guid.NewGuid(), "Image", []);
+        var row = new NodeStructure(Guid.NewGuid(), "Image", []) { Properties = image.Properties };
         var empty = new NodeStructure(Guid.NewGuid(), "Text", []);
         var repeater = new NodeStructure(Guid.NewGuid(), "Frame", [row.Id, empty.Id])
         {
@@ -282,6 +307,97 @@ public sealed class ComponentPackageTests
             mappedRepeater.Repeater! with { View = new CollectionView { PageSize = 1, PageIndex = 1 } }, profile);
         Assert.Null(result.Diagnostic);
         Assert.Equal(new NodeAssetValue(plan.IdentityMap[b]), Assert.Single(Assert.Single(result.Items!)).Value);
+
+        // A nested parent-item repeater must use the parent record's path, not
+        // interpret its relative paths against the dataset root.
+        var innerEmpty = new NodeStructure(Guid.NewGuid(), "Text", []);
+        var inner = new NodeStructure(Guid.NewGuid(), "Frame", [row.Id, innerEmpty.Id])
+        { Repeater = repeater.Repeater! with { Items = Path("photos", DataExpectedType.Array), EmptyViewNodeId = innerEmpty.Id, UseParentItem = true } };
+        var outer = repeater with { ChildIds = [inner.Id, empty.Id], Repeater = repeater.Repeater! with { TemplateNodeId = inner.Id, Bindings = [] } };
+        var nestedFixture = JsonSerializer.Serialize(new
+        {
+            hero = new { assetId = a }, business = new { assetId = b },
+            rows = new[] { new { id = 1, photos = new[] { new { id = 1, photo = new { assetId = b } } } } }
+        });
+        var nested = source with { Nodes = [root, image, outer, inner, row, innerEmpty, empty],
+            Datasets = [new(dataset, "Catalog", nestedFixture)] };
+        Assert.Empty(DocumentStructureValidator.Validate(nested, profile));
+        var nestedProjection = ComponentPackageDependencies.Project(nested, [component.Id], profile);
+        Assert.Empty(nestedProjection.Diagnostics);
+        Assert.NotNull(nestedProjection.Document);
+        var nestedPlan = ComponentPackageImportPlanner.Plan(target,
+            read with { Document = new(1, 0, null, nestedProjection.Document) }, [component.Id], new Dictionary<Guid, Guid>(), profile);
+        Assert.Empty(nestedPlan.Diagnostics);
+        Assert.NotNull(nestedPlan.Document);
+        using var mappedNested = JsonDocument.Parse(Assert.Single(nestedPlan.Document.Datasets).FixtureJson);
+        Assert.Equal(nestedPlan.IdentityMap[b], mappedNested.RootElement.GetProperty("rows")[0].GetProperty("photos")[0].GetProperty("photo").GetProperty("assetId").GetGuid());
+        Assert.Equal(b, mappedNested.RootElement.GetProperty("business").GetProperty("assetId").GetGuid());
+    }
+
+    [Fact]
+    public void LocalBehaviorAndBindingsKeepSemanticsAndExternalNavigationIsDiagnosed()
+    {
+        var profile = new VisualNodeProfile();
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var outside = Guid.NewGuid();
+        var dataset = Guid.NewGuid();
+        var variable = new PrototypeVariable(Guid.NewGuid(), "Caption", PrototypeValueType.String, PrototypeValue.From("Initial"));
+        var unused = new PrototypeVariable(Guid.NewGuid(), "Unrelated", PrototypeValueType.String, PrototypeValue.From("Other"));
+        var path = new DataBinding([new DataProperty("title")], ExpectedType: DataExpectedType.String);
+        var button = new NodeStructure(Guid.NewGuid(), "Button", []);
+        var title = new NodeStructure(Guid.NewGuid(), "Text", [])
+        { DataBindings = ImmutableSortedDictionary.Create<string, NodeDataBinding>(StringComparer.Ordinal).Add("text", new(dataset, path)) };
+        var status = new NodeStructure(Guid.NewGuid(), "Text", [])
+        { PrototypeBindings = ImmutableSortedDictionary.Create<string, BehaviorExpression>(StringComparer.Ordinal).Add("text", new BehaviorVariableReference(variable.Id)) };
+        var root = new NodeStructure(Guid.NewGuid(), "Frame", [button.Id, title.Id, status.Id]);
+        var component = Component("Interactive", root.Id);
+        var scenario = new PreviewScenario(Guid.NewGuid(), screen, button.Id, PreviewEvent.Click,
+            [new SetVariable(variable.Id, new BehaviorDatasetReference(dataset, path))]);
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen, outside])],
+            [new(screen, [root.Id], new(800,600)), new(outside, [], new(800,600))], [root, button, title, status])
+        {
+            ComponentDefinitions = [component], PrototypeVariables = [variable, unused],
+            Datasets = [new(dataset, "Fixture", """{"title":"Imported title"}""")], Scenarios = [scenario]
+        };
+        Assert.Empty(DocumentStructureValidator.Validate(source, profile));
+        var projected = ComponentPackageDependencies.Project(source, [component.Id], profile);
+        Assert.Empty(projected.Diagnostics);
+        Assert.NotNull(projected.Document);
+        Assert.Single(projected.Document.Screens);
+        Assert.Single(projected.Document.PrototypeVariables);
+        var read = new DocumentReadResult(new(1, 0, null, projected.Document), [])
+        { Package = new(1, "Interactive", [component.Id]) };
+        var plan = ComponentPackageImportPlanner.Plan(new DocumentStructure(Guid.NewGuid(), [], [], []), read,
+            [component.Id], new Dictionary<Guid, Guid>(), profile);
+        Assert.Empty(plan.Diagnostics);
+        Assert.NotNull(plan.Document);
+        var mapped = plan.Document;
+        var mappedVariable = plan.IdentityMap[variable.Id]; var mappedDataset = plan.IdentityMap[dataset];
+        var mappedScenario = Assert.Single(mapped.Scenarios);
+        Assert.Equal(plan.IdentityMap[scenario.Id], mappedScenario.Id);
+        var action = Assert.IsType<SetVariable>(Assert.Single(mappedScenario.Actions));
+        Assert.Equal(mappedVariable, action.VariableId);
+        Assert.Equal(mappedDataset, Assert.IsType<BehaviorDatasetReference>(action.Expression).DatasetId);
+        var mappedTitle = mapped.Nodes.Single(n => n.Id == plan.IdentityMap[title.Id]);
+        Assert.Equal(new NodeStringValue("Imported title"), NodeDataBindingEvaluator.Evaluate(mapped, mappedTitle,
+            "text", mappedTitle.DataBindings["text"], profile).Value);
+        var session = PreviewSession.Start(new PreviewDefinition(
+            [new(mappedScenario.ScreenId, mapped.Nodes.Select(n => n.Id).ToArray())], [], [mappedDataset], mapped.Scenarios,
+            new(mappedScenario.ScreenId, null, null, TokenTheme.Light, new(800,600)))
+        { Variables = mapped.PrototypeVariables, DatasetFixtures = mapped.Datasets.ToDictionary(d => d.Id, d => d.FixtureJson) });
+        var clicked = session.Trigger(mappedScenario.NodeId, PreviewEvent.Click);
+        Assert.Equal(PrototypeValue.From("Imported title"), clicked.VariableValues[mappedVariable]);
+        var mappedStatus = mapped.Nodes.Single(n => n.Id == plan.IdentityMap[status.Id]);
+        Assert.Equal(new NodeStringValue("Imported title"), clicked.ApplyBehaviorProperties(mappedStatus, mappedStatus.Id, profile).Properties["text"]);
+
+        var external = source with { Scenarios = [scenario with { Actions = [new Navigate(outside)] }] };
+        Assert.Empty(DocumentStructureValidator.Validate(external, profile));
+        var refusal = ComponentPackageDependencies.Project(external, [component.Id], profile);
+        Assert.Null(refusal.Document);
+        Assert.Contains(refusal.Diagnostics, d => d.Code == "PACKAGE_EXTERNAL_BEHAVIOR");
+        var remote = source with { Datasets = [source.Datasets[0] with { ConnectorId = "remote" }] };
+        var connector = ComponentPackageDependencies.Project(remote, [component.Id], profile);
+        Assert.Null(connector.Document);
+        Assert.Contains(connector.Diagnostics, d => d.Code == "PACKAGE_EXTERNAL_CONNECTOR");
     }
 
     [Theory]
