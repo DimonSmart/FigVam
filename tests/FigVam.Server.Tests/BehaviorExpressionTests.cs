@@ -112,6 +112,25 @@ public class BehaviorExpressionTests
     }
 
     [Fact]
+    public void FilteredDatasetCountUsesCurrentFixtureWithoutRepeater()
+    {
+        var id = Guid.NewGuid();
+        var filter = new BehaviorBinary(BehaviorBinaryOperation.Equal,
+            new BehaviorItemReference(new([new DataProperty("folder")], ExpectedType: DataExpectedType.String)), Lit("Inbox"));
+        var reference = new BehaviorDatasetReference(id, new([new DataProperty("topics")], DataOperation.Count)) { Filter = filter };
+        var fixture = """{"topics":[{"folder":"Inbox"},{"folder":"Review"},{"folder":"Inbox"}]}""";
+        var values = Values with { DatasetFixture = _ => fixture };
+        Assert.Equal(PrototypeValueType.Number, BehaviorExpressions.Infer(reference, Types with { Dataset = (_, binding) => PrototypeBehavior.DatasetType(binding) }));
+        Assert.Equal(PrototypeValue.From(2d), BehaviorExpressions.Evaluate(reference, values));
+        fixture = """{"topics":[{"folder":"Review"}]}""";
+        Assert.Equal(PrototypeValue.From(0d), BehaviorExpressions.Evaluate(reference, values));
+        var restored = JsonSerializer.Deserialize<BehaviorExpression>(JsonSerializer.Serialize<BehaviorExpression>(reference));
+        Assert.True(DocumentStructuralEquality.Equal<BehaviorExpression>(reference, restored));
+        Assert.Throws<BehaviorEvaluationException>(() => BehaviorExpressions.Evaluate(reference with { Filter = new BehaviorControlReference(id) }, values));
+        Assert.Throws<BehaviorEvaluationException>(() => BehaviorExpressions.Evaluate(reference with { Filter = Lit("not Boolean") }, values));
+    }
+
+    [Fact]
     public void SelectedItemUsesExistingCollectionSourceAndTypedPath()
     {
         var collection = Guid.NewGuid();

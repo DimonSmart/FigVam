@@ -82,6 +82,7 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
             collectionItemTargets = Enum.GetNames<CollectionItemTarget>(),
             runtimeDatasetSemantics = "UpdateItem/InsertItem use typed property paths and expressions in changes. RemoveItem and MoveItem address stable keys or current/captured/selected items; MoveItem accepts destinationRepeaterId, optional destinationParentKey and beforeKey. ResetDataset restores the authored fixture. A computed setDemoValue uses value=null and expression. resetControlValue removes the addressed control runtime value, restoring its binding or authored default. OpenOverlay captures the current keyed item context. Runtime changes never change the document revision.",
             collectionFields = Enum.GetNames<CollectionStateField>(),
+            filteredCountSemantics = "datasetValue with binding.operation=Count and optional filter evaluates a Boolean item expression over the entire array, independent of collection view/search. Filter supports current item fields and literals only.",
             selectedItemSemantics = "collectionState field SelectedItem uses selectedItemBinding with a typed relative DataBinding, only for a keyed Single selection collection; absent selection returns typed null, IsPresent=false or IsNull=true.",
             collectionSelectionScopes = Enum.GetNames<CollectionSelectionScope>(),
             groupFields = Enum.GetNames<GroupStateField>(),

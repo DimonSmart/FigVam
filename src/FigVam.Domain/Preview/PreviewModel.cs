@@ -1332,7 +1332,8 @@ public sealed class PreviewSession
                 : throw new BehaviorEvaluationException("BEHAVIOR_DATASET_NOT_FOUND", "Dataset does not exist."),
             eventValue, originNodeId is Guid itemNode ? LiveContext(state, owner ?? runtimeSurfaceId ?? Guid.Empty, itemNode) : null,
             reference => ReadCollectionState(state, reference, owner, originNodeId),
-            reference => ReadGroupState(state, reference, owner, originNodeId));
+            reference => ReadGroupState(state, reference, owner, originNodeId),
+            id => state.Datasets.Fixture(id));
 
     private PrototypeValue Evaluate(Snapshot state, BehaviorExpression expression, Guid? owner, PrototypeValue? eventValue,
         Guid? originNodeId = null, HashSet<PreviewControlAddress>? evaluating = null)
