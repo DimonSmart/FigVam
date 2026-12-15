@@ -623,8 +623,10 @@ test('Component Packages Coffee UI Kit: import, independent identity, authoring 
   await command('insert-component-instance',{nodeId:secondInstance,definitionId:imported.id,parentId:catalogScreen,position:1,placement:{x:n(380),y:n(20)}});
   await command('set-component-parameter-override',{nodeId:secondInstance,parameterId:definition.parameters[0].id,value:{valueType:'text',value:'Decaf beans'}});
   await show(page,'layers');
-  await page.locator('#pages .page-select').first().click();
-  await page.locator(`#screens .screen-select[data-screen-id="${catalogScreen}"]`).click();
+  const catalogScreenButton=page.locator(`#screens .screen-select[data-screen-id="${catalogScreen}"]`);
+  // The original catalog screen remains selected after returning from Playground.
+  // Do not collapse its navigator by clicking the already-selected page.
+  await expect(catalogScreenButton).toHaveAttribute('aria-pressed','true');
   const canvas=page.locator('#screen-boundary');
   await expect(canvas).toContainText('Espresso beans');
   await expect(canvas).toContainText('Decaf beans');
