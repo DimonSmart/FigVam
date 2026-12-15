@@ -155,13 +155,13 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
     public async Task<CallToolResult> RemovePropertyBinding(Guid nodeId, string property, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.RemovePropertyBinding(nodeId, property, expectedRevision, commandId, ct));
 
-    [McpServerTool(Name = "create_scenario"), Description("Create an interactive scenario with profile-supported Preview events and actions. Use get_scenario_capabilities to discover contextually valid events and actions.")]
-    public async Task<CallToolResult> CreateScenario(Guid screenId, Guid nodeId, string @event, PreviewAction[] actions, long? expectedRevision = null, Guid? commandId = null, Guid? scenarioId = null, CancellationToken ct = default) =>
-        Format(await Operations.CreateScenario(screenId, nodeId, @event, actions, expectedRevision, commandId, scenarioId, ct));
+    [McpServerTool(Name = "create_scenario"), Description("Create an interactive scenario with profile-supported Preview events and actions. Use get_scenario_capabilities to discover events, public Interaction Points and actions. To assign a reaction, use the instance nodeId and interactionPointId with the point's event.")]
+    public async Task<CallToolResult> CreateScenario(Guid screenId, Guid nodeId, string @event, PreviewAction[] actions, long? expectedRevision = null, Guid? commandId = null, Guid? scenarioId = null, CancellationToken ct = default, Guid? interactionPointId = null) =>
+        Format(await Operations.CreateScenario(screenId, nodeId, @event, actions, expectedRevision, commandId, scenarioId, ct, interactionPointId));
 
     [McpServerTool(Name = "update_scenario"), Description("Replace a scenario at the expected revision.")]
-    public async Task<CallToolResult> UpdateScenario(Guid scenarioId, Guid screenId, Guid nodeId, string @event, PreviewAction[] actions, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
-        Format(await Operations.UpdateScenario(scenarioId, screenId, nodeId, @event, actions, expectedRevision, commandId, ct));
+    public async Task<CallToolResult> UpdateScenario(Guid scenarioId, Guid screenId, Guid nodeId, string @event, PreviewAction[] actions, long expectedRevision, Guid? commandId = null, CancellationToken ct = default, Guid? interactionPointId = null) =>
+        Format(await Operations.UpdateScenario(scenarioId, screenId, nodeId, @event, actions, expectedRevision, commandId, ct, interactionPointId));
 
     [McpServerTool(Name = "delete_scenario"), Description("Delete a scenario at the expected revision.")]
     public async Task<CallToolResult> DeleteScenario(Guid scenarioId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>

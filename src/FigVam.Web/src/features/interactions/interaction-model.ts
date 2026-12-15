@@ -2,7 +2,7 @@ import type { components } from '../../api/schema.generated';
 import { expressionComplete, literal } from './behavior-expression-model';
 export type ActionKind='navigate'|'openOverlay'|'closeOverlay'|'showVariant'|'setDemoValue'|'resetControlValue'|'selectDataset'|'resetPreview'|'setVariable'|'resetVariable'|'if'|'collectionAction';
 export interface ActionDraft {type:ActionKind|'';screenId?:string;configuration?:components['schemas']['OverlayConfiguration']|null;variantId?:string|null;datasetId?:string|null;nodeId?:string;value?:string|null;variableId?:string;expression?:components['schemas']['BehaviorExpression'];condition?:components['schemas']['BehaviorExpression'];thenActions?:ActionDraft[];elseActions?:ActionDraft[];repeaterId?:string;operation?:number;scope?:number|null;view?:components['schemas']['CollectionView']|null;sort?:components['schemas']['CollectionSort'][]|null;target?:number|null;changes?:components['schemas']['CollectionFieldExpression'][]|null;destinationRepeaterId?:string|null;destinationParentKey?:components['schemas']['BehaviorExpression'];beforeKey?:components['schemas']['BehaviorExpression']}
-export interface ScenarioDraft {id:string;screenId:string;nodeId:string;event:number|null;actions:ActionDraft[]}
+export interface ScenarioDraft {id:string;screenId:string;nodeId:string;event:number|null;interactionPointId?:string|null;actions:ActionDraft[]}
 export const eventLabels = ['По нажатию', 'При изменении', 'При наведении', 'При уходе указателя', 'При отправке', 'При фокусе', 'Контекстное меню'];
 export const actionLabels:Record<ActionKind,string> = {
   navigate: 'Перейти на экран', openOverlay: 'Открыть оверлей', closeOverlay: 'Закрыть оверлей',

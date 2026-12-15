@@ -16729,6 +16729,7 @@ export interface components {
             enumValues?: null | string[];
             /** Format: double */
             height?: null | number | string;
+            interactionEvent?: null | components["schemas"]["PreviewEvent"];
             name?: null | string;
             /** Format: uuid */
             nodeId?: null | string;
@@ -16750,6 +16751,7 @@ export interface components {
             description: string;
             /** Format: uuid */
             id: string;
+            interactionPoints?: null | components["schemas"]["ComponentInteractionPoint"][];
             name: string;
             parameters: components["schemas"]["ComponentParameter"][];
             /** Format: uuid */
@@ -16786,6 +16788,15 @@ export interface components {
             position: number | string;
             /** Format: int64 */
             revision: number | string;
+        };
+        ComponentInteractionPoint: {
+            description?: null | string;
+            event: components["schemas"]["PreviewEvent"];
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: uuid */
+            nodeId: string;
         };
         ComponentLifecycleValidation: {
             /** Format: int32 */
@@ -18926,11 +18937,19 @@ export interface components {
             /** Format: int32 */
             affectedCount?: null | number | string;
             branch?: null | string;
+            /** Format: uuid */
+            consumerNodeId?: null | string;
+            /** Format: uuid */
+            interactionPointId?: null | string;
             itemKey?: null | string;
+            /** Format: uuid */
+            scenarioId?: null | string;
             /** Format: int32 */
             sourceCountAfter?: null | number | string;
             /** Format: int32 */
             sourceCountBefore?: null | number | string;
+            /** Format: uuid */
+            sourceNodeId?: null | string;
             type: string;
             /** Format: uuid */
             variableId?: null | string;
@@ -19119,6 +19138,8 @@ export interface components {
             event: components["schemas"]["PreviewEvent"];
             /** Format: uuid */
             id: string;
+            /** Format: uuid */
+            interactionPointId?: null | string;
             /** Format: uuid */
             nodeId: string;
             /** Format: uuid */
@@ -19556,6 +19577,7 @@ export interface components {
             /** Format: uuid */
             documentId: string;
             events: components["schemas"]["PreviewEvent"][];
+            interactionPoints?: components["schemas"]["ComponentInteractionPoint"][];
             /** Format: uuid */
             navigationScreenId?: null | string;
             /** Format: uuid */
