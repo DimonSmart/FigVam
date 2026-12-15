@@ -267,12 +267,53 @@ test('Component Playground Gallery generator creates eight usable demo screens',
   const component=await result.json();
   expect(component.component.parameters).toHaveLength(7);
   expect(component.component.variants.map(v=>v.name)).toContain('Sale');
-  // Exercise an actual part template from the generated document, not a mock.
   await page.setViewportSize({width:1500,height:1000});
   await page.goto('/documents/'+gallery.documentId);
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
   await show(page,'components');
+
+  // Change each public parameter type in a real Playground session. The
+  // confirmed session version must advance for every edit, including resources.
+  await page.getByLabel('Поиск компонентов',{exact:true}).fill('Gallery / Card');
+  await page.getByRole('button',{name:'Gallery / Card',exact:true}).click();
+  await page.locator('#component-detail').getByRole('button',{name:'Открыть Playground',exact:true}).click();
+  const cardPanel=page.getByRole('complementary',{name:'Конфигурация Playground'}),cardViewport=page.locator('#preview-viewport');
+  await expect(cardViewport).toContainText('Product card');
+  async function updateCard(action){
+    const version=Number(await cardViewport.getAttribute('data-preview-session-version'));
+    await action();
+    await expect.poll(async()=>Number(await cardViewport.getAttribute('data-preview-session-version'))).toBe(version+1);
+  }
+  const variant=cardPanel.getByLabel('Вариант',{exact:true});
+  await updateCard(()=>variant.selectOption(gallery.saleId));
+  await expect(cardViewport).toContainText('Long product title — Espresso Pro special edition');
+  await updateCard(()=>variant.selectOption(''));
+  const parameterGroup=cardPanel.getByRole('group',{name:'Параметры (7)',exact:true});
+  await expect(parameterGroup).toBeVisible();
+  const parameter=name=>parameterGroup.locator('.node-property').filter({hasText:new RegExp('^'+name+'\\s')}).first();
+  const title=parameter('Title').locator('input[type="text"]');
+  await updateCard(()=>title.fill('Acceptance espresso'));
+  await expect(cardViewport).toContainText('Acceptance espresso');
+  const priceSize=parameter('Price size').locator('input[type="number"]');
+  await updateCard(()=>priceSize.fill('18'));
+  await expect(priceSize).toHaveValue('18');
+  const showImage=parameter('Show image').getByRole('checkbox');
+  await updateCard(()=>showImage.uncheck());
+  await expect(showImage).not.toBeChecked();
+  await updateCard(()=>parameter('Image').locator('select').selectOption(gallery.alternateAssetId));
+  await expect(parameter('Image').locator('select')).toHaveValue(gallery.alternateAssetId);
+  await updateCard(()=>parameter('Image fit').locator('select').selectOption('Cover'));
+  await expect(parameter('Image fit').locator('select')).toHaveValue('Cover');
+  await updateCard(()=>parameter('Surface').locator('select').selectOption(gallery.alternateTokenId));
+  await expect(parameter('Surface').locator('select')).toHaveValue(gallery.alternateTokenId);
+  await updateCard(()=>parameter('Price style').locator('select').selectOption(gallery.alternateStyleId));
+  await expect(parameter('Price style').locator('select')).toHaveValue(gallery.alternateStyleId);
+  await page.locator('#close-preview').click();
+  await expect(cardPanel).toHaveCount(0);
+  expect(await (await request.get(base+'/components/'+gallery.source,{headers})).json()).toEqual(component);
+
+  // Exercise an actual part template from the generated document, not a mock.
   await page.getByLabel('Поиск компонентов',{exact:true}).fill('Gallery / Increment part');
   await page.getByRole('button',{name:'Gallery / Increment part',exact:true}).click();
   await page.locator('#component-detail').getByRole('button',{name:'Открыть Playground',exact:true}).click();
