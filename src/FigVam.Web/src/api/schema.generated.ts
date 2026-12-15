@@ -16154,6 +16154,15 @@ export interface components {
             /** Format: int64 */
             revision: null | number | string;
         };
+        ComponentPackageAssetReuse: {
+            /** Format: int32 */
+            byteLength: number | string;
+            contentType: string;
+            /** Format: uuid */
+            sourceId: string;
+            /** Format: uuid */
+            targetId: string;
+        };
         ComponentPackageConflict: {
             category: string;
             /** Format: uuid */
@@ -16170,6 +16179,7 @@ export interface components {
             root: boolean;
         };
         ComponentPackageImportAnalysis: {
+            assetReuseCandidates?: components["schemas"]["ComponentPackageAssetReuse"][];
             code: string;
             conflicts: components["schemas"]["ComponentPackageConflict"][];
             diagnostics: components["schemas"]["DocumentReadDiagnostic"][];
