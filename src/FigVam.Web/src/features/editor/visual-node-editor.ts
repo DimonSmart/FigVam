@@ -638,6 +638,16 @@ export function createVisualNodeEditor({
       properties: { ...properties, ...selected }
     }, palette);
   }
+  function insertImage(assetId:string):boolean {
+    const current=getContext();
+    if(paletteBlocked||!scopeKey(current)||!canEdit(current.documentRole)||!model?.assets.has(assetId)||!model.kinds.has('Image')||current.authoringVariant||current.variantId||!palette)return false;
+    changeKind('Image');
+    if(!eligibleParent()&&current.screen)changeParent(current.authoringRoot??current.screen);
+    if(!eligibleParent())return false;
+    const required=readProperties(paletteFields,paletteFields.keys());
+    if(!required)return false;
+    return begin('add-node',{nodeId:crypto.randomUUID(),parentId:currentParent(),kind:'Image',properties:{...required,asset:{type:'asset',assetId}}},palette);
+  }
   function addFromToolbar(kind:string):boolean {
     if(paletteBlocked||!scopeKey(context)||!canEdit(context.documentRole)||!model?.kinds.has(kind))return true;
     changeKind(kind);
@@ -930,7 +940,7 @@ export function createVisualNodeEditor({
     return begin('component-authoring',{nodeId,expectedRevision},canvasDrafts.get(key),()=>{},mutation,true);
   }
   return {
-    refresh, editGeometry, editBatch, addFromToolbar, insertComponent, editLibraryContract,
+    refresh, editGeometry, editBatch, addFromToolbar, insertImage, insertComponent, editLibraryContract,
     get editPending() { return operations.has(scopeKey(getContext())??''); },
     clearDocument(id:string) {
       clearTimeout(applyTimer);

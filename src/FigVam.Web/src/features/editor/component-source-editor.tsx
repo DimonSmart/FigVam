@@ -1,3 +1,4 @@
+import { ImagePicker } from '../assets/image-picker';
 import { useEffect,useMemo,useState } from 'react';
 import type { NodeEdit } from './node-command';
 import { ComponentVisual } from '../components/component-visual';
@@ -90,7 +91,7 @@ export function ValueEditor({parameter,value,save,clear,resources,source,binding
     if(autoApply){const parsed=parse(parameter,rawValue);if(parsed&&(!options||options.some(o=>o.id===rawValue)))save(parsed);}
   }
   return <div className="node-property"><label>{parameter.name} <small>{parameterTypes[parameter.type]} · {source}</small>
-    {parameter.type===2?<input type="checkbox" checked={input==='true'} onChange={e=>change(String(e.target.checked))}/>:options?<select value={input} onChange={e=>change(e.target.value)}>{missing&&<option value={input} disabled>Значение недоступно</option>}{options.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select>:
+    {parameter.type===1?<ImagePicker label={parameter.name} value={input} choices={options?.map(o=>[o.id,o.name])} change={change}/>:parameter.type===2?<input type="checkbox" checked={input==='true'} onChange={e=>change(String(e.target.checked))}/>:options?<select value={input} onChange={e=>change(e.target.value)}>{missing&&<option value={input} disabled>Значение недоступно</option>}{options.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select>:
     <input type={parameter.type===3?'number':'text'} value={input} onChange={e=>change(e.target.value)}/>}
     </label>
     {token?.type==='color'&&<span className="component-color-sample" style={{background:tokenColorHex(token)}} aria-label={tokenValueText(token)}/>}

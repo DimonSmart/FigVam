@@ -65,7 +65,7 @@ interface BaseSpec {
   resolvedRaw?(result:Resolution):RawValue;
 }
 export interface ScalarSpec extends BaseSpec {
-  kind:'scalar'; type:'text'|'textarea'|'number'|'checkbox'|'select'|'catalog'; choices?:Choice[];
+  kind:'scalar'; type:'text'|'textarea'|'number'|'checkbox'|'select'|'catalog'|'image'; choices?:Choice[];
   placeholder?:string;required?:boolean;minimum?:number;maximum?:number;maxLength?:number;round?:boolean;
 }
 export interface ColorSpec extends BaseSpec {kind:'color';compact:boolean}
@@ -185,7 +185,7 @@ function scalarSpec(name:string,definition:ControlDefinition,model:PropertyModel
   const initialRaw=type==='Boolean'?initial?.type==='boolean'&&initial.value:
     compactGeometry&&raw&&Number.isFinite(Number(raw))?String(Number(Number(raw).toFixed(2))):raw;
   const pattern=definition.pattern?new RegExp(definition.pattern,'u'):null;
-  return {kind:'scalar',type:name==='iconName'?'catalog':choices?'select':type==='Number'?'number':type==='Boolean'?'checkbox':type==='String'&&!pattern?'textarea':'text',
+  return {kind:'scalar',type:type==='Asset'?'image':name==='iconName'?'catalog':choices?'select':type==='Number'?'number':type==='Boolean'?'checkbox':type==='String'&&!pattern?'textarea':'text',
     label,count:1,initial:initialRaw,choices,placeholder,required:type==='Number'||Boolean(reference&&definition.required),minimum:definition.minimum??undefined,maximum:definition.maximum??undefined,maxLength:definition.maxLength??undefined,round:compactGeometry,
     validate(raw){
       if(type==='Number'){

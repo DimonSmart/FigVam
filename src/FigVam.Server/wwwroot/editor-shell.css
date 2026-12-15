@@ -1400,3 +1400,5 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 
 .asset-group-row { display:flex; align-items:center; gap:4px; min-width:0; }
 .asset-group-row > button:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; flex:1; text-align:left; }
+
+.image-picker{display:flex;align-items:center;gap:4px;min-width:0}.image-picker>button:first-child{display:flex;align-items:center;gap:6px;max-width:100%;text-align:left}.image-picker>button>.asset-thumbnail{width:32px;height:32px;flex-shrink:0}.asset-picker-dialog{color:var(--text);background:var(--panel-bg);border:1px solid var(--border);width:min(640px,90vw);max-height:85vh;overflow:auto}.asset-picker-dialog.asset-picker-full{width:94vw;height:88vh;max-width:none;max-height:none}.asset-picker-full .image-workspace{height:calc(100% - 48px)}.asset-picker-grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));padding:12px;max-height:55vh;overflow:auto}
