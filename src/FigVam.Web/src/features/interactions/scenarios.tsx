@@ -152,6 +152,7 @@ export function createScenarios({
       case 'setVariable': return label+' · '+name('variables',action.variableId)+' = '+(action.expression?describeExpression(action.expression,catalog):'?');
       case 'resetVariable':return label+' · '+name('variables',action.variableId);
       case 'if':return 'If '+(action.condition?describeExpression(action.condition,catalog):'?')+' · Then '+(action.thenActions?.length??0)+' / Else '+(action.elseActions?.length??0);
+      case 'resetControlValue': return label + ' · ' + name('nodes',action.nodeId);
       case 'setDemoValue': return label + ' · ' + name('nodes', action.nodeId) + ' · ' + (action.value === null ? 'null' : action.value === '' ? 'Пустая строка' : 'Значение задано');
       default: return label;
     }

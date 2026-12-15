@@ -44,7 +44,7 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
             return McpReadTools.Result("OK", new BehaviorUsagesResponse(state.Revision, usages.Skip(offset).Take(limit).ToArray(), usages.Count, offset, limit));
         }, ct);
 
-    [McpServerTool(Name = "get_property_binding", ReadOnly = true), Description("Read a node's saved prototype bindings and supported property types. includeSources pages eligible same-screen control-value sources without exposing protected values.")]
+    [McpServerTool(Name = "get_property_binding", ReadOnly = true), Description("Read saved prototype bindings, supported property types and supported public instance parameters. Parameter targets use parameter:<parameterId> as the property address. Asset parameters accept typed object-valued dataset/item references. includeSources pages eligible same-screen control-value sources without exposing protected values.")]
     public Task<CallToolResult> GetPropertyBinding(Guid nodeId, long? revision = null, bool includeSources = false,
         int sourceOffset = 0, int sourceLimit = 50, CancellationToken ct = default)
         => Read(revision, state =>
@@ -54,7 +54,7 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
                 return McpReadTools.Result("NODE_NOT_FOUND", null);
             if (!includeSources) return McpReadTools.Result("OK", binding);
             var sources = DocumentBehaviorQueries.ControlSources(state.Document, nodeId);
-            return McpReadTools.Result("OK", new { binding.Revision, binding.NodeId, binding.Bindings, binding.SupportedProperties,
+            return McpReadTools.Result("OK", new { binding.Revision, binding.NodeId, binding.Bindings, binding.SupportedProperties, binding.SupportedParameters,
                 controlSources = sources.Skip(sourceOffset).Take(sourceLimit).ToArray(), sourceTotal = sources.Count, sourceOffset, sourceLimit });
         }, ct);
 
@@ -80,7 +80,7 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
             propertyNames = new[] { "visible", "enabled", "text", "invalid", "value", "checked", "indeterminate" },
             collectionOperations = Enum.GetNames<CollectionActionOperation>(),
             collectionItemTargets = Enum.GetNames<CollectionItemTarget>(),
-            runtimeDatasetSemantics = "UpdateItem/InsertItem use typed property paths and expressions in changes. RemoveItem and MoveItem address stable keys or current/captured/selected items; MoveItem accepts destinationRepeaterId, optional destinationParentKey and beforeKey. ResetDataset restores the authored fixture. A computed setDemoValue uses value=null and expression. OpenOverlay captures the current keyed item context. Runtime changes never change the document revision.",
+            runtimeDatasetSemantics = "UpdateItem/InsertItem use typed property paths and expressions in changes. RemoveItem and MoveItem address stable keys or current/captured/selected items; MoveItem accepts destinationRepeaterId, optional destinationParentKey and beforeKey. ResetDataset restores the authored fixture. A computed setDemoValue uses value=null and expression. resetControlValue removes the addressed control runtime value, restoring its binding or authored default. OpenOverlay captures the current keyed item context. Runtime changes never change the document revision.",
             collectionFields = Enum.GetNames<CollectionStateField>(),
             collectionSelectionScopes = Enum.GetNames<CollectionSelectionScope>(),
             groupFields = Enum.GetNames<GroupStateField>(),

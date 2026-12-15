@@ -1,4 +1,5 @@
 using FigVam.Domain.Preview;
+using FigVam.Domain.Components;
 
 namespace FigVam.Domain.Documents;
 
@@ -169,9 +170,10 @@ public static class DocumentBehaviorValidator
         {
             try
             {
-                if (PropertyType(profile, node.Kind, property) is not { } expected || templateParts.Contains(node.Id))
+                var parameterAddress = ComponentParameterDataBindings.IsParameter(property);
+                if (!parameterAddress && (PropertyType(profile, node.Kind, property) is null || templateParts.Contains(node.Id)))
                     throw new BehaviorEvaluationException("BEHAVIOR_PROPERTY_UNSUPPORTED", "Property is not supported on this functional node.");
-                if (node.DataBindings.ContainsKey(property) || parameterBindings.Contains((node.Id, property)) || repeaterBindings.Contains((node.Id, property)))
+                if (!parameterAddress && (node.DataBindings.ContainsKey(property) || parameterBindings.Contains((node.Id, property)) || repeaterBindings.Contains((node.Id, property))))
                     throw new BehaviorEvaluationException("BEHAVIOR_BINDING_CONFLICT", "The property already has a data or component binding.");
                 PrototypeValueType LocalControl(Guid id)
                 {
@@ -180,7 +182,15 @@ public static class DocumentBehaviorValidator
                     return ControlType(id);
                 }
                 var context = new BehaviorTypeContext(id => VariableType(id, itemSources.Contains(node.Id)), LocalControl, DatasetType, HasItemContext: itemSources.Contains(node.Id), Collection: id => nodes.GetValueOrDefault(id)?.Repeater?.ItemKey is not null, HasGroupContext: groupSources.Contains(node.Id));
-                PrototypeBehavior.RequireType(BehaviorExpressions.Infer(expression, context), expected);
+                if (parameterAddress)
+                {
+                    if (!ComponentParameterDataBindings.TryParse(property, out var parameterId) ||
+                        document.ComponentInstances.FirstOrDefault(i => i.NodeId == node.Id) is not { } instance ||
+                        document.ComponentDefinitions.FirstOrDefault(d => d.Id == instance.DefinitionId)?.Parameters.FirstOrDefault(p => p.Id == parameterId) is not { } parameter)
+                        throw new BehaviorEvaluationException("BEHAVIOR_PARAMETER_NOT_FOUND", "Binding target must be a public parameter of this component instance.");
+                    ComponentParameterDataBindings.Validate(parameter, expression, context, datasets);
+                }
+                else PrototypeBehavior.RequireType(BehaviorExpressions.Infer(expression, context), PropertyType(profile, node.Kind, property)!.Value);
             }
             catch (BehaviorEvaluationException error)
             { errors.Add(new(error.Code, node.Id, null, error.Message, property)); }

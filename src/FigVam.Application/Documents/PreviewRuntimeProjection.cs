@@ -506,6 +506,7 @@ public sealed class PreviewRuntimeProjection
             sourcePropertyOrigins: sourceOrigins.ToDictionary(pair => pair.Key,
                 pair => (IReadOnlyList<PreviewPropertyOrigin>)pair.Value),
             temporaryParameterOverrides: temporaryParameterOverrides,
+            evaluateParameter: session.EvaluateComponentParameter,
             runtimeAddress: (nodeId, sourceNodeId, scopeId, repeaterId, itemKey) =>
             {
                 if (runtimeAddresses is null) return;

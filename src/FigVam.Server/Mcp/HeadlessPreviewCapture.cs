@@ -29,10 +29,15 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
         var dimensions = info.Response.Items.Single().Dimensions!;
         var preview = await previews.CreateAsync(grant.DocumentId, revision,
             new(screenId, null, null, theme == "Dark" ? TokenTheme.Dark : TokenTheme.Light,
-                new(dimensions.Width, dimensions.Height)), actor, ct);
+                new(width == 0 ? dimensions.Width : width, height == 0 ? dimensions.Height : height)), actor, ct);
         if (preview.Preview is not { } state) return new(preview.Code);
         return await CaptureAsync(grant, revision, state.Session, state.Session.Values, ct, overrides);
     }
+
+    internal static bool IsCaptureSizeAllowed(double width, double height) =>
+        double.IsFinite(width) && double.IsFinite(height) &&
+        width >= 1 && height >= 1 && width <= 4096 && height <= 4096 &&
+        Math.Ceiling(width) * Math.Ceiling(height) <= 4 * 1024 * 1024;
 
     // Keep the interface signature explicit: the isolated-document overload
     // must not accidentally fall through to IScreenCaptureService's default
@@ -57,17 +62,9 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
             }
         }
         var actor = new DocumentActor(grant.UserId);
-        ScreenDimensions dimensions;
-        if (isolated is not null)
-            dimensions = new(session.Selection.Viewport.Width, session.Selection.Viewport.Height);
-        else
-        {
-            var info = await queries.QueryAsync(grant.DocumentId, new("screen", screen, Fields: "dimensions", Revision: revision), actor, ct);
-            if (info.Response is null) return new(info.Code);
-            dimensions = info.Response.Items.Single().Dimensions!;
-        }
-        if (dimensions.Width < 1 || dimensions.Height < 1 || dimensions.Width > 4096 || dimensions.Height > 4096 ||
-            Math.Ceiling(dimensions.Width) * Math.Ceiling(dimensions.Height) > 4 * 1024 * 1024)
+        // Layout and capture share the effective presentation, including ordinary sessions.
+        var dimensions = new ScreenDimensions(session.Selection.Viewport.Width, session.Selection.Viewport.Height);
+        if (!IsCaptureSizeAllowed(dimensions.Width, dimensions.Height))
             return new("IMAGE_TOO_LARGE");
         var width = (int)Math.Ceiling(dimensions.Width);
         var height = (int)Math.Ceiling(dimensions.Height);

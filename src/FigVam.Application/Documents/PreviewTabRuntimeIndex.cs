@@ -207,6 +207,7 @@ internal sealed class PreviewTabRuntimeIndex
                         Guid.TryParse(value.Value, out var sourceTabId) ? Local(sourceTabId).ToString("D") : value.Value,
                     Expression = value.Expression is null ? null : Expression(value.Expression)
                 },
+                ResetControlValue reset => reset with { NodeId = Local(reset.NodeId) },
                 SetVariable variable => variable with { Expression = Expression(variable.Expression) },
                 CollectionAction collection => collection with
                 {

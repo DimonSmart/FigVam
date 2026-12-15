@@ -78,6 +78,129 @@ public sealed class TypedRepeaterBindingTests(ITestOutputHelper output)
         Assert.Equal(new NodeAssetValue(bad.A), badProjection.Nodes.Single(n => n.Id == badIds[1]).Properties["asset"]);
     }
 
+    [Fact]
+    public void PublicParameterBindingsUseEachRecordAndKeepSavedOverrideOnFailure()
+    {
+        var (doc, owner, image, config, a, b) = Catalog(3, true);
+        var parameter = new ComponentParameter(Guid.NewGuid(), "Product image", ComponentParameterType.Asset, new ComponentAsset(a));
+        var definition = new ComponentDefinition(Guid.NewGuid(), "Product card", "", image.Id, [parameter], [], [])
+        {
+            Bindings = [new(parameter.Id, image.Id, "asset")]
+        };
+        var anchor = Node("Image", [], ("asset", new NodeAssetValue(a))) with
+        {
+            PrototypeBindings = image.PrototypeBindings.Add(ComponentParameterDataBindings.Key(parameter.Id),
+                new FigVam.Domain.Preview.BehaviorItemReference(Path("asset", DataExpectedType.Object)))
+        };
+        var instance = new ComponentInstance(anchor.Id, definition.Id, null,
+            new Dictionary<Guid, ComponentValue> { [parameter.Id] = new ComponentAsset(a) }, new Dictionary<Guid, IReadOnlyList<Guid>>());
+        var repeater = owner with
+        {
+            ChildIds = [anchor.Id, config.EmptyViewNodeId],
+            Repeater = config with { TemplateNodeId = anchor.Id, Bindings = [] }
+        };
+        doc = doc with { Nodes = [repeater, anchor, .. doc.Nodes.Skip(1)],
+            Screens = [doc.Screens[0] with { ChildIds = [owner.Id, image.Id] }],
+            ComponentDefinitions = [definition], ComponentInstances = [instance] };
+        Assert.Empty(DocumentStructureValidator.Validate(doc, Profile));
+        Assert.Null(NodeRepeaterEvaluator.Evaluate(doc, repeater, repeater.Repeater!, Profile).Diagnostic);
+        var diagnostics = new List<LayoutDiagnostic>();
+        var projected = PreviewTreeProjection.Expand(doc, doc.Screens[0].Id, Profile, null, default, diagnostics);
+        var ids = projected.Nodes.Single(n => n.Id == owner.Id).ChildIds;
+        Assert.Equal(3, ids.Count);
+        Assert.Equal(new NodeAssetValue(a), projected.Nodes.Single(n => n.Id == ids[0]).Properties["asset"]);
+        Assert.Equal(new NodeAssetValue(a), projected.Nodes.Single(n => n.Id == ids[1]).Properties["asset"]);
+        Assert.Equal(new NodeAssetValue(a), projected.Nodes.Single(n => n.Id == ids[2]).Properties["asset"]);
+        Assert.Contains(diagnostics, d => d.Code == "COMPONENT_PARAMETER_BINDING");
+        var good = Catalog(3);
+        doc = doc with { Datasets = [new(config.DatasetId, "Products", good.Document.Datasets[0].FixtureJson
+            .Replace(good.A.ToString(), a.ToString()).Replace(good.B.ToString(), b.ToString()))] };
+        diagnostics.Clear();
+        projected = PreviewTreeProjection.Expand(doc, doc.Screens[0].Id, Profile, null, default, diagnostics);
+        Assert.Empty(diagnostics);
+        Assert.Equal(ids, projected.Nodes.Single(n => n.Id == owner.Id).ChildIds);
+        Assert.Equal(new NodeAssetValue(b), projected.Nodes.Single(n => n.Id == ids[1]).Properties["asset"]);
+        Assert.Equal(new ComponentAsset(a), doc.ComponentInstances[0].ParameterOverrides[parameter.Id]);
+    }
+
+    [Fact]
+    public void BindingConsistencyItemReferenceSurvivesJournalRoundTrip()
+    {
+        var key = ComponentParameterDataBindings.Key(Guid.NewGuid());
+        var node = Node("Text", []);
+        node = node with { PrototypeBindings = node.PrototypeBindings.Add(key,
+            new FigVam.Domain.Preview.BehaviorItemReference(Path("title", DataExpectedType.String), true)) };
+        var restored = JsonSerializer.Deserialize<NodeStructure>(JsonSerializer.Serialize(node))!;
+        Assert.True(DocumentStructuralEquality.Equal(node, restored));
+        var differentContext = restored with { PrototypeBindings = restored.PrototypeBindings.SetItem(key,
+            new FigVam.Domain.Preview.BehaviorItemReference(Path("title", DataExpectedType.String), false)) };
+        Assert.False(DocumentStructuralEquality.Equal(node, differentContext));
+        var differentPath = restored with { PrototypeBindings = restored.PrototypeBindings.SetItem(key,
+            new FigVam.Domain.Preview.BehaviorItemReference(Path("excerpt", DataExpectedType.String), true)) };
+        Assert.False(DocumentStructuralEquality.Equal(node, differentPath));
+    }
+
+    [Fact]
+    public void BindingConsistencyNestedRecordsResolveAllScalarParameterTypesAndPreserveFallback()
+    {
+        var label = Node("Text", [], ("text", new NodeStringValue("default")));
+        var title = new ComponentParameter(Guid.NewGuid(), "Title", ComponentParameterType.Text, new ComponentText("default"));
+        var width = new ComponentParameter(Guid.NewGuid(), "Width", ComponentParameterType.Number, new ComponentNumber(80));
+        var visible = new ComponentParameter(Guid.NewGuid(), "Visible", ComponentParameterType.Bool, new ComponentBool(true));
+        var style = new ComponentParameter(Guid.NewGuid(), "Style", ComponentParameterType.Enum, new ComponentEnum("Normal"),
+            EnumValues: ["Normal", "Italic"]);
+        var variant = new ComponentVariant(Guid.NewGuid(), "Variant", ComponentVariantKind.Custom, null,
+            new Dictionary<Guid, ComponentValue> { [title.Id] = new ComponentText("variant") });
+        var definition = new ComponentDefinition(Guid.NewGuid(), "Label", "", label.Id, [title, width, visible, style], [], [variant])
+        { Bindings = [new(title.Id, label.Id, "text"), new(width.Id, label.Id, "width"),
+            new(visible.Id, label.Id, "visible"), new(style.Id, label.Id, "fontStyle")] };
+        var anchor = Node("Text", []) with { PrototypeBindings = label.PrototypeBindings
+            .Add(ComponentParameterDataBindings.Key(title.Id), new FigVam.Domain.Preview.BehaviorItemReference(Path("title", DataExpectedType.String), true))
+            .Add(ComponentParameterDataBindings.Key(width.Id), new FigVam.Domain.Preview.BehaviorItemReference(Path("width", DataExpectedType.Number)))
+            .Add(ComponentParameterDataBindings.Key(visible.Id), new FigVam.Domain.Preview.BehaviorItemReference(Path("visible", DataExpectedType.Boolean)))
+            .Add(ComponentParameterDataBindings.Key(style.Id), new FigVam.Domain.Preview.BehaviorItemReference(Path("style", DataExpectedType.String))) };
+        var instance = new ComponentInstance(anchor.Id, definition.Id, variant.Id,
+            new Dictionary<Guid, ComponentValue> { [title.Id] = new ComponentText("saved") }, new Dictionary<Guid, IReadOnlyList<Guid>>());
+        var dataset = Guid.NewGuid(); var screen = Guid.NewGuid();
+        var innerEmpty = Node("Text", []); var outerEmpty = Node("Text", []);
+        var inner = Node("Frame", [anchor.Id, innerEmpty.Id]) with
+        { Repeater = new(dataset, Path("children", DataExpectedType.Array), anchor.Id, innerEmpty.Id, []) { ItemKey = "id", UseParentItem = true } };
+        var outer = Node("Frame", [inner.Id, outerEmpty.Id]) with
+        { Repeater = new(dataset, Path("rows", DataExpectedType.Array), inner.Id, outerEmpty.Id, []) { ItemKey = "id" } };
+        var doc = new DocumentStructure(Guid.NewGuid(), [new(Guid.NewGuid(), [screen])], [new(screen, [outer.Id, label.Id], new(800, 600))],
+            [outer, inner, anchor, innerEmpty, outerEmpty, label])
+        { ComponentDefinitions = [definition], ComponentInstances = [instance],
+            Datasets = [new(dataset, "Rows", """
+                {"rows":[{"id":"a","title":"Alpha","children":[{"id":1,"width":120,"visible":true,"style":"Italic"}]},
+                {"id":"b","title":"Beta","children":[{"id":1,"width":150,"visible":false,"style":"Wrong"}]}]}
+                """)] };
+        Assert.Empty(DocumentStructureValidator.Validate(doc, Profile));
+        var diagnostics = new List<LayoutDiagnostic>();
+        var projected = PreviewTreeProjection.Expand(doc, screen, Profile, null, TokenTheme.Light, diagnostics);
+        var outerIds = projected.Nodes.Single(n => n.Id == outer.Id).ChildIds;
+        var ids = outerIds.Select(id => Assert.Single(projected.Nodes.Single(n => n.Id == id).ChildIds)).ToArray();
+        Assert.Equal(2, ids.Length);
+        Assert.NotEqual(ids[0], ids[1]);
+        var a = projected.Nodes.Single(n => n.Id == ids[0]).Properties;
+        var b = projected.Nodes.Single(n => n.Id == ids[1]).Properties;
+        Assert.Equal(new NodeStringValue("Alpha"), a["text"]);
+        Assert.Equal(new NodeStringValue("Beta"), b["text"]);
+        Assert.Equal(new NodeNumberValue(120), a["width"]);
+        Assert.Equal(new NodeNumberValue(150), b["width"]);
+        Assert.Equal(new NodeBooleanValue(true), a["visible"]);
+        Assert.Equal(new NodeBooleanValue(false), b["visible"]);
+        Assert.Equal(new NodeEnumValue("Italic"), a["fontStyle"]);
+        Assert.Equal(new NodeEnumValue("Normal"), b["fontStyle"]);
+        Assert.Contains(diagnostics, d => d.Code == "COMPONENT_PARAMETER_BINDING");
+        var removed = doc with { Nodes = doc.Nodes.Select(n => n.Id == anchor.Id ? n with
+            { PrototypeBindings = n.PrototypeBindings.Remove(ComponentParameterDataBindings.Key(title.Id)) } : n).ToArray() };
+        diagnostics.Clear();
+        var after = PreviewTreeProjection.Expand(removed, screen, Profile, null, TokenTheme.Dark, diagnostics);
+        foreach (var id in ids)
+            Assert.Equal(new NodeStringValue("saved"), after.Nodes.Single(n => n.Id == id).Properties["text"]);
+        Assert.Equal(new ComponentText("saved"), doc.ComponentInstances[0].ParameterOverrides[title.Id]);
+    }
+
     [Theory]
     [InlineData("#123456", 255)]
     [InlineData("#12345680", 128)]

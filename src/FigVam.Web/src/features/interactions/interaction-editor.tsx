@@ -13,13 +13,13 @@ import { OverlayConfigurationEditor } from './overlay-configuration-editor';
 import type { Catalog } from './interaction-catalog';
 
 export interface EditorContext {doc:string|null;screen:string|null;node:string|null;revision:number|null;token:string|null;epoch:number;editable:boolean}
-interface Capability {events:number[];actions:string[];potentialActions:string[];demoTargetIds:string[];navigationScreenId:string|null;demoScreenId:string|null}
+interface Capability {events:number[];actions:string[];potentialActions:string[];demoTargetIds:string[];resetTargetIds:string[];navigationScreenId:string|null;demoScreenId:string|null}
 export interface Draft extends EditorContext {scenario:ScenarioDraft;creating:boolean;opener:HTMLElement|null;original:string;conflict:boolean;valid:boolean;capabilityCache:Map<string,Capability>;behaviorValidation?:{key:string;error:string}}
 interface EditorOptions {model:ReturnType<typeof createInteractionModel>;element(id:string):HTMLElement;request:ApiClient;current():EditorContext;catalog():Catalog|null;sourceName(id:string):string;submit(draft:Draft,scenario:ScenarioDraft):void;pending():boolean;onClose():void;reload():void;canReload():boolean}
 interface Choice {id:string;label:string;group?:string}
 interface Values {targetId?:string;screenId?:string|null;variantId?:string|null;datasetId?:string|null;demoNodeId?:string;demoValue?:string|null}
 function number(value:unknown):number{if(typeof value!=='number'||!Number.isInteger(value))throw new TypeError('Invalid event');return value;}
-function capability(value:unknown):Capability{const c=requiredRecord(value);return{events:array(c.events,number),actions:array(c.actions,text),potentialActions:array(c.potentialActions,text),demoTargetIds:array(c.demoTargetIds,text),navigationScreenId:c.navigationScreenId==null?null:text(c.navigationScreenId),demoScreenId:c.demoScreenId==null?null:text(c.demoScreenId)};}
+function capability(value:unknown):Capability{const c=requiredRecord(value);return{events:array(c.events,number),actions:array(c.actions,text),potentialActions:array(c.potentialActions,text),demoTargetIds:array(c.demoTargetIds,text),resetTargetIds:c.resetTargetIds==null?[]:array(c.resetTargetIds,text),navigationScreenId:c.navigationScreenId==null?null:text(c.navigationScreenId),demoScreenId:c.demoScreenId==null?null:text(c.demoScreenId)};}
 function ChoiceOptions({items,value,placeholder='Выберите значение'}:{items:Choice[];value:string|null|undefined;placeholder?:string}){
   const options:Choice[]=[{id:'',label:placeholder},...items];
   if(value&&!options.some(o=>o.id===value))options.push({id:value,label:'Недоступное значение'});
@@ -34,7 +34,7 @@ function ChoiceOptions({items,value,placeholder='Выберите значени
   })}</>;
 }
 function pickerLabel(type:ActionKind|''){
-  switch(type){case 'navigate':case 'openOverlay':return 'Целевой экран';case 'showVariant':return 'Вариант';case 'selectDataset':return 'Датасет';case 'setDemoValue':return 'Целевой элемент';default:return null;}
+  switch(type){case 'navigate':case 'openOverlay':return 'Целевой экран';case 'showVariant':return 'Вариант';case 'selectDataset':return 'Датасет';case 'resetControlValue':case 'setDemoValue':return 'Целевой элемент';default:return null;}
 }
 interface RowState {types:Choice[];options:Choice[];error:string;search:string;valueDraft:string}
 interface InteractionRowsProps {
@@ -57,7 +57,7 @@ function InteractionRows({actions,rows,catalog,sourceScreenId,eventNode,replaceA
           case 'navigate':case 'openOverlay':set('screenId',next||undefined);break;
           case 'showVariant':set('variantId',next===noValue?null:next||undefined);break;
           case 'selectDataset':set('datasetId',next===noValue?null:next||undefined);break;
-          case 'setDemoValue':set('nodeId',next||undefined);break;
+          case 'resetControlValue':case 'setDemoValue':set('nodeId',next||undefined);break;
         }
       };
       const secret=catalog?.nodes.find(n=>n.id===action.nodeId)?.properties?.inputType?.value==='Password';
@@ -223,6 +223,7 @@ export function createInteractionEditor({ model, element, request, current, cata
       case 'navigate': case 'openOverlay': return objects.screens.map(s => ({ ...s, group: s.pageName }));
       case 'showVariant': return [{ id: noValue, label: 'Базовое состояние' }, ...objects.variants.filter(v => !ctx.navigationScreenId || v.screenId === ctx.navigationScreenId)];
       case 'selectDataset': return [{ id: noValue, label: 'Без датасета' }, ...objects.datasets];
+      case 'resetControlValue': return objects.nodes.filter(n => (!ctx.demoScreenId || n.screenId === ctx.demoScreenId) && ctx.resetTargetIds.includes(n.id));
       case 'setDemoValue': return objects.nodes.filter(n => (!ctx.demoScreenId || n.screenId === ctx.demoScreenId) && ctx.demoTargetIds.includes(n.id));
       default: return [];
     }
@@ -232,6 +233,7 @@ export function createInteractionEditor({ model, element, request, current, cata
       case 'navigate': case 'openOverlay': return { targetId: action.screenId };
       case 'showVariant': return { screenId: ctx.navigationScreenId ?? objects.variants.find(v => v.id === action.variantId)?.screenId ?? d.screen, variantId: action.variantId };
       case 'selectDataset': return { datasetId: action.datasetId };
+      case 'resetControlValue': return { screenId: ctx.demoScreenId ?? objects.nodes.find(n => n.id === action.nodeId)?.screenId, demoNodeId: action.nodeId, demoValue: null };
       case 'setDemoValue': return { screenId: ctx.demoScreenId ?? objects.nodes.find(n => n.id === action.nodeId)?.screenId, demoNodeId: action.nodeId, demoValue: action.value };
       default: return {};
     }
