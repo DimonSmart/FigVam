@@ -107,6 +107,25 @@ function NameEditor({label,value,save}:{label:string;value:string;save(name:stri
   return <div className="node-property"><label>{label}<input value={name} onChange={e=>setName(e.target.value)} maxLength={256}/></label>
     <Button type="button" disabled={!name.trim()||name.trim()===value} onClick={()=>save(name.trim())}>Сохранить имя</Button></div>;
 }
+function InteractionPointEditor({definition,nodeId,nodeKind,save,select}:{definition:Definition;nodeId:string;nodeKind:string;save(edit:ContractEdit):void;select(id:string):void}){
+  const [name,setName]=useState(''),[event,setEvent]=useState(0),[description,setDescription]=useState('');
+  const points=definition.interactionPoints??[];
+  // The server validates exact profile support, definition ownership and conflicting scenarios.
+  const allowed=nodeKind==='Button'?[0]:['Checkbox','RadioButton','Switch','TextInput','NumericInput','Slider','ComboBox','Select','TabControl','DatePicker','TimePicker','ColorPicker'].includes(nodeKind)?[1]:[];
+  const savePoint=(point:S['ComponentInteractionPoint'],nextName:string)=>save({action:'set-interaction-point',targetId:point.id,nodeId:point.nodeId,name:nextName,description:point.description,interactionEvent:point.event});
+  return <fieldset><legend>Interaction Points</legend>
+    {points.map(point=><div key={point.id}><strong>{point.name}</strong> · {point.event===0?'Click':'Change'}
+      <Button type="button" onClick={()=>select(point.nodeId)}>Исходный контрол</Button>
+      <NameEditor label="Имя взаимодействия" value={point.name} save={value=>savePoint(point,value)}/>
+      <Button type="button" onClick={()=>save({action:'delete-interaction-point',targetId:point.id})}>Удалить</Button>
+    </div>)}
+    {allowed.length>0&&<><label>Имя <input value={name} onChange={e=>setName(e.target.value)} maxLength={256}/></label>
+      <label>Событие <select value={allowed.includes(event)?event:allowed[0]} onChange={e=>setEvent(Number(e.target.value))}>{allowed.map(v=><option key={v} value={v}>{v===0?'Click':'Change'}</option>)}</select></label>
+      <label>Описание <input value={description} onChange={e=>setDescription(e.target.value)} maxLength={1024}/></label>
+      <Button type="button" disabled={!name.trim()} onClick={()=>{save({action:'set-interaction-point',targetId:crypto.randomUUID(),nodeId,name:name.trim(),description,interactionEvent:allowed.includes(event)?event:allowed[0]});setName('');setDescription('');}}>Expose interaction</Button>
+    </>}
+  </fieldset>;
+}
 function DefinitionMetadataEditor({definition,save}:{definition:Definition;save(edit:ContractEdit):void}){
   const [name,setName]=useState(definition.name),[description,setDescription]=useState(definition.description);
   useEffect(()=>{setName(definition.name);setDescription(definition.description)},[definition.name,definition.description]);
@@ -279,6 +298,7 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
         <strong>{definition.name}</strong>
         <p>Редактирование исходного определения · {variant?.name??'Base'}</p>
         {!variant&&<DefinitionMetadataEditor key={definition.id} definition={definition} save={editContract}/>}
+        {!variant&&!definition.controlTemplate&&<InteractionPointEditor definition={definition} nodeId={p.node.id} nodeKind={p.node.kind} save={editContract} select={id=>p.selectLayer?.(id)}/>}
         <fieldset><legend>Области содержимого ({definition.slots.length})</legend>
           {definition.slots.map(slot=><div key={slot.id}><strong>{slot.name}</strong> · {p.nodes.get(slot.containerNodeId)?.name||p.nodes.get(slot.containerNodeId)?.kind||'Контейнер недоступен'}{slot.containerNodeId===p.node.id&&' (выбранный слой)'} <Button type="button" onClick={()=>p.selectLayer?.(slot.containerNodeId)}>Перейти к контейнеру</Button>
           {!variant&&<><NameEditor label="Имя области" value={slot.name} save={name=>editContract({action:'edit-slot',targetId:slot.id,name,nodeId:slot.containerNodeId})}/>

@@ -156,7 +156,7 @@ export function createInteractionEditor({ model, element, request, current, cata
     const model = clone(scenario);
     if (creating && !model.actions.length) model.actions.push(emptyAction(''));
     draft = { ...ctx, scenario: model, creating, opener, original: JSON.stringify(model), conflict: false, valid: false, capabilityCache: new Map() };
-    events=[];status='';recheckHidden=true;
+    events=[];points=[];status='';recheckHidden=true;
     renderRows();
     requestAnimationFrame(()=>document.getElementById('scenario-edit-title')?.focus());
     validate();
@@ -257,6 +257,7 @@ export function createInteractionEditor({ model, element, request, current, cata
         }
       }
       points=ctx.interactionPoints;
+      renderRows(undefined,false);
       events=[...ctx.events.map(v=>({id:String(v),label:eventLabels[v]??'Неизвестное событие'})),...points.map(p=>({id:'point:'+p.id,label:p.name+' · '+(eventLabels[p.event]??'')}))];refreshControls();
       let valid = d.scenario.event!==null && (d.scenario.interactionPointId?points.some(p=>p.id===d.scenario.interactionPointId&&p.event===d.scenario.event):ctx.events.includes(d.scenario.event)) && d.scenario.actions.length > 0;
       let prefixValid = true;
