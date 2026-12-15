@@ -1,4 +1,6 @@
 using System.Text.Json;
+using FigVam.Domain.Components;
+using FigVam.Domain.Preview;
 using FigVam.Domain.Tokens;
 
 namespace FigVam.Domain.Documents;
@@ -12,7 +14,7 @@ public sealed record PackageFixtureScan(IReadOnlyList<PackageFixtureReference> R
 public static class ComponentPackageFixtureReferences
 {
     private const int MaxWork = 1_000_000;
-    private sealed record RelativeBinding(string Kind, string Property, DataBinding Binding);
+    private sealed record RelativeBinding(string Kind, string Property, DataBinding Binding, bool Parent = false);
     private sealed record RepeaterScope(NodeRepeater Config, IReadOnlyList<RelativeBinding> Bindings, IReadOnlyList<Guid> Nested);
 
     public static PackageFixtureScan Scan(DocumentStructure document, IReadOnlySet<Guid> selectedNodes,
@@ -24,6 +26,13 @@ public static class ComponentPackageFixtureReferences
         var nodes = document.Nodes.ToDictionary(n => n.Id);
         var selected = document.Nodes.Where(n => selectedNodes.Contains(n.Id)).ToArray();
         var tokens = new DesignTokenResolver(document.Tokens);
+        var definitions = document.ComponentDefinitions.ToDictionary(d => d.Id);
+        var parameterAssets = document.ComponentInstances.Where(i => selectedNodes.Contains(i.NodeId))
+            .ToDictionary(i => i.NodeId, i => nodes[i.NodeId].PrototypeBindings
+                .Where(b => ComponentParameterDataBindings.TryParse(b.Key, out var parameterId) &&
+                    definitions[i.DefinitionId].Parameters.Any(p => p.Id == parameterId && p.Type == ComponentParameterType.Asset))
+                .ToArray());
+        var coveredItemBindings = new HashSet<(Guid Owner, string Key)>();
         var scopes = new Dictionary<Guid, RepeaterScope>();
         var work = 0;
         bool Charge(int amount) => (work += amount) <= MaxWork;
@@ -45,11 +54,27 @@ public static class ComponentPackageFixtureReferences
             if (!Charge(expanded.Nodes.Count + 1)) return Limit(config.DatasetId);
             var bindings = config.Bindings.Select(b => new RelativeBinding(
                 NodeRepeaterEvaluator.BindingTarget(expanded.Nodes, b.NodeId)!.Kind, b.Property, b.Binding))
-                .Where(b => IsResourceBinding(b.Kind, b.Property, b.Binding)).ToArray();
+                .Where(b => IsResourceBinding(b.Kind, b.Property, b.Binding)).ToList();
+            foreach (var instanceId in expanded.Nodes.SelectMany(n => n.InstancePath).Distinct())
+                if (parameterAssets.TryGetValue(instanceId, out var assets))
+                    foreach (var (key, expression) in assets)
+                        if (expression is BehaviorItemReference item)
+                        {
+                            coveredItemBindings.Add((instanceId, key));
+                            if (item.Parent && !config.UseParentItem)
+                                diagnostics.Add(new(instanceId, config.DatasetId, "PACKAGE_EXTERNAL_REPEATER_CONTEXT",
+                                    "Parent asset parameter requires a transferable parent-record context."));
+                            else bindings.Add(new("Image", "asset", item.Binding, item.Parent));
+                        }
             var nested = expanded.Nodes.Select(n => n.SourceNodeId).Distinct()
                 .Where(id => nodes[id].Repeater is { UseParentItem: true }).ToArray();
             scopes[owner.Id] = new(config, bindings, nested);
         }
+        foreach (var (instance, assets) in parameterAssets)
+            foreach (var (key, expression) in assets)
+                if (expression is BehaviorItemReference && !coveredItemBindings.Contains((instance, key)))
+                    diagnostics.Add(new(instance, null, "PACKAGE_EXTERNAL_REPEATER_CONTEXT",
+                        "Asset parameter binding needs a collection record context inside the selected closure."));
         var reachable = new HashSet<Guid>();
         var pending = new Stack<Guid>(scopes.Where(p => !p.Value.Config.UseParentItem).Select(p => p.Key));
         while (pending.TryPop(out var id))
@@ -69,6 +94,11 @@ public static class ComponentPackageFixtureReferences
         {
             using var json = JsonDocument.Parse(dataset.FixtureJson);
             var root = json.RootElement;
+            foreach (var (owner, assets) in parameterAssets)
+                foreach (var (_, expression) in assets)
+                    if (expression is BehaviorDatasetReference data && data.DatasetId == dataset.Id &&
+                        !Inspect(owner, dataset.Id, root, [], "Image", "asset", data.Binding))
+                        return Limit(dataset.Id);
             foreach (var b in direct)
                 if (!Inspect(b.Owner, dataset.Id, root, [], b.Kind, b.Property, b.Binding))
                     return Limit(dataset.Id);
@@ -93,7 +123,7 @@ public static class ComponentPackageFixtureReferences
                 if (!Charge(1)) return false;
                 DataPathSegment[] path = [.. prefix, .. scope.Config.Items.Path, new DataIndex(index++)];
                 foreach (var b in scope.Bindings)
-                    if (!Inspect(owner, dataset, item, path, b.Kind, b.Property, b.Binding)) return false;
+                    if (!Inspect(owner, dataset, b.Parent ? context : item, b.Parent ? prefix : path, b.Kind, b.Property, b.Binding)) return false;
                 foreach (var child in scope.Nested)
                     if (!Walk(child, dataset, item, path, depth + 1)) return false;
             }
