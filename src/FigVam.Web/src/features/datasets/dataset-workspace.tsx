@@ -99,7 +99,7 @@ function NestedValue({value,editable,change,label}:{value:Json;editable:boolean;
       <div className="dataset-toolbar"><Button onClick={()=>setDraft(null)}>Закрыть</Button><Button disabled={!editable||!parsed?.valid||!parsed.lossless} onClick={()=>{if(parsed?.valid&&parsed.lossless){change(parsed.value);setDraft(null);}}}>Применить</Button></div>
     </dialog>}</>;
 }
-function Cell({value,editable,change,label}:{value:Json|undefined;editable:boolean;change(v:Json|undefined):void;label:string}){
+function Cell({value,editable,change,label,allowMissing=true}:{value:Json|undefined;editable:boolean;change(v:Json|undefined):void;label:string;allowMissing?:boolean}){
   const [choosingAsset,setChoosingAsset]=useState(false);
   const assetId=assetReference(value),kind=choosingAsset||assetId!==undefined?'asset':jsonType(value);
   function setType(type:string){
@@ -110,7 +110,7 @@ function Cell({value,editable,change,label}:{value:Json|undefined;editable:boole
   }
   return <div className="dataset-cell">
     <select aria-label={'Тип '+label} value={kind} disabled={!editable} onChange={event=>setType(event.currentTarget.value)}>
-      {['missing','null','string','number','boolean','object','array','asset'].map(t=><option key={t} value={t}>{t}</option>)}
+      {['missing','null','string','number','boolean','object','array','asset'].filter(t=>allowMissing||t!=='missing').map(t=><option key={t} value={t}>{t}</option>)}
     </select>
     {kind==='string'&&<input aria-label={label} value={String(value)} readOnly={!editable} onChange={event=>change(event.currentTarget.value)}/>}
     {kind==='number'&&<NumberCell value={Number(value)} editable={editable} change={change} label={label}/>}
@@ -169,12 +169,18 @@ function TableEditor({rows,editable,change}:{rows:Row[];editable:boolean;change(
 }
 function ValueTable({value,source,text,lossless,editable,change}:{value:Json;source:TableSource;text:string;lossless:boolean;editable:boolean;change(value:Json):void}){
   const ranges=useMemo(()=>lossless?null:fixtureRanges(text),[text,lossless]);
+  const [page,setPage]=useState(0);
+  const pageSize=100;
+  const count=Array.isArray(value)?value.length:value!==null&&typeof value==='object'?Object.keys(value).length:1;
+  const currentPage=Math.min(page,Math.max(0,Math.ceil(count/pageSize)-1));
+  const offset=currentPage*pageSize;
+  const pager=count>pageSize?<div className="dataset-toolbar"><Button disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>←</Button><small>{offset+1}–{Math.min(offset+pageSize,count)} из {count}</small><Button disabled={offset+pageSize>=count} onClick={()=>setPage(currentPage+1)}>→</Button></div>:null;
   function raw(path:Segment[]){const range=ranges?.get(pathKey(path));return range?text.slice(range.start,range.end):'';}
   const rows=source.kind==='records'?(value as Row[]):null;
   const fields=rows?columns(rows):[];
-  if(rows)return <div className="dataset-table-scroll"><table className="dataset-table"><thead><tr><th>#</th>{fields.map(key=><th key={key}>{key}</th>)}</tr></thead><tbody>
-    {rows.map((row,index)=><tr key={index}><th>{index+1}</th>{fields.map(key=><td key={key}><code className="dataset-raw-value">{Object.hasOwn(row,key)?raw([...source.path,{type:'index',index},{type:'property',name:key}]):'—'}</code></td>)}</tr>)}
-  </tbody></table></div>;
+  if(rows)return <>{pager}<div className="dataset-table-scroll"><table className="dataset-table"><thead><tr><th>#</th>{fields.map(key=><th key={key}>{key}</th>)}</tr></thead><tbody>
+    {rows.slice(offset,offset+pageSize).map((row,position)=>{const index=offset+position;return <tr key={index}><th>{index+1}</th>{fields.map(key=><td key={key}><code className="dataset-raw-value">{Object.hasOwn(row,key)?raw([...source.path,{type:'index',index},{type:'property',name:key}]):'—'}</code></td>)}</tr>;})}
+  </tbody></table></div></>;
   const entries:[string,Json,Segment|null][]=Array.isArray(value)?value.map((v,index)=>[String(index),v,{type:'index',index}]):value!==null&&typeof value==='object'?Object.entries(value).map(([name,v])=>[name,v,{type:'property',name}]):[['$',value,null]];
   function update(segment:Segment|null,next:Json|undefined){
     if(!editable)return;
@@ -182,9 +188,9 @@ function ValueTable({value,source,text,lossless,editable,change}:{value:Json;sou
     else if(segment?.type==='property'&&value!==null&&typeof value==='object'&&!Array.isArray(value))change(setCell([value],0,segment.name,next)[0]!);
     else if(!segment&&next!==undefined)change(next);
   }
-  return <div className="dataset-table-scroll"><table className="dataset-table"><thead><tr><th>{Array.isArray(value)?'Индекс':'Поле'}</th><th>Тип</th><th>Значение</th></tr></thead><tbody>
-    {entries.map(([key,v,segment])=><tr key={key}><th>{key}</th><td>{jsonType(v)}</td><td>{lossless?<Cell label={key} value={v} editable={editable} change={next=>update(segment,next)}/>:<code className="dataset-raw-value">{raw(segment?[...source.path,segment]:source.path)}</code>}</td></tr>)}
-  </tbody></table></div>;
+  return <>{pager}<div className="dataset-table-scroll"><table className="dataset-table"><thead><tr><th>{Array.isArray(value)?'Индекс':'Поле'}</th><th>Тип</th><th>Значение</th></tr></thead><tbody>
+    {entries.slice(offset,offset+pageSize).map(([key,v,segment])=><tr key={key}><th>{key}</th><td>{jsonType(v)}</td><td>{lossless?<Cell label={key} value={v} editable={editable} allowMissing={segment?.type==='property'} change={next=>update(segment,next)}/>:<code className="dataset-raw-value">{raw(segment?[...source.path,segment]:source.path)}</code>}</td></tr>)}
+  </tbody></table></div></>;
 }
 function JsonEditor({text,editable,change}:{text:string;editable:boolean;change(text:string):void}){
   const input=useRef<HTMLTextAreaElement>(null),gutter=useRef<HTMLPreElement>(null),highlight=useRef<HTMLPreElement>(null),[search,setSearch]=useState('');

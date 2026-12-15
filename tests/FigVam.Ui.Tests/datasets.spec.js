@@ -202,6 +202,19 @@ test('nested dataset tables preserve the envelope and can be opened from structu
  await expect(page.getByRole('button',{name:'Изменить object'})).toBeVisible();
  await (await json(page)).fill('{"topics":[{"n":9007199254740993}]}');
  await page.getByRole('tab',{name:'Таблица',exact:true}).click();
+ await page.getByLabel('Источник строк').selectOption({label:'$.topics · записи'});
  await expect(page.locator('.dataset-raw-value').filter({hasText:'9007199254740993'})).toBeVisible();
  await expect(page.getByText('Таблица только для чтения:',{exact:false})).toBeVisible();
+});
+
+test('object and primitive arrays have usable table views',async({page})=>{
+ await open(page);await create(page,'Values','{"name":"old","items":[1,false,null]}');
+ await expect(page.locator('#dataset-title')).toHaveText('Values');
+ await page.getByRole('tab',{name:'Таблица',exact:true}).click();
+ await page.getByLabel('Источник строк').selectOption({label:'$ · поля'});
+ await page.getByRole('textbox',{name:'name',exact:true}).fill('new');
+ await page.getByLabel('Источник строк').selectOption({label:'$.items · элементы'});
+ await expect(page.getByRole('checkbox',{name:'1',exact:true})).not.toBeChecked();
+ await page.getByRole('checkbox',{name:'1',exact:true}).check();
+ expect(JSON.parse(await (await json(page)).inputValue())).toEqual({name:'new',items:[1,true,null]});
 });

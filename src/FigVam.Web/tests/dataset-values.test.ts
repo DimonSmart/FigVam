@@ -77,3 +77,12 @@ describe('dataset table sources',()=>{
     expect(()=>replaceTableValue(text,[],null)).toThrow();
   });
 });
+
+it('uses concrete indices for arrays inside records and supports unusual keys',()=>{
+  const text='{"a.b":[{"items":[1,2]}],"__proto__":[{"x":true}]}';
+  const sources=tableSources(JSON.parse(text));
+  const nested=sources.find(s=>s.label==='$["a.b"][0].items')!;
+  expect(replaceTableValue(text,nested.path,[3])).toBe('{"a.b":[{"items":[3]}],"__proto__":[{"x":true}]}');
+  const proto=sources.find(s=>s.label==='$.__proto__')!;
+  expect(replaceTableValue(text,proto.path,[])).toBe('{"a.b":[{"items":[1,2]}],"__proto__":[]}');
+});
