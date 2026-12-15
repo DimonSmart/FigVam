@@ -91,9 +91,8 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
       setError('');
     }catch(e){setError(errorMessage(e));}
   };
-  return <details onToggle={e=>setOpened(e.currentTarget.open)}><summary>Collection / Repeater</summary>{opened&&<fieldset disabled={p.blocked}>
+  return <details onToggle={e=>setOpened(e.currentTarget.open)}><summary>Collection / Repeater</summary>{opened&&<>{p.openDataset&&<Button disabled={!dataset} onClick={()=>p.openDataset?.(dataset)}>Open dataset</Button>}<fieldset disabled={p.blocked}>
     <label>Dataset <select value={dataset} onChange={e=>setDataset(e.target.value)}><option value="">Choose dataset</option>{datasets.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
-    {p.openDataset&&<Button disabled={!dataset} onClick={()=>p.openDataset?.(dataset)}>Open dataset</Button>}
     <label><input type="checkbox" checked={parent} onChange={e=>setParent(e.target.checked)}/> Read array from parent record</label>
     <label>Array path <input value={items} onChange={e=>setItems(e.target.value)} placeholder='[{"type":"property","name":"items"}]'/></label>
     {!!arrayPaths.length&&<label>Choose array <select value={items} onChange={e=>setItems(e.target.value)}><option value="">Choose path</option>{arrayPaths.map(p=><option key={JSON.stringify(p.path)} value={JSON.stringify(p.path)}>{p.label}</option>)}</select></label>}
@@ -131,5 +130,5 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
       {evaluation.diagnostic?<p role="alert">{evaluation.diagnostic.message}</p>:<><label>Record <input type="number" min={1} max={Math.max(1,Number(evaluation.total))} value={sample+1} onChange={e=>setSample(Math.max(0,Number(e.target.value)-1))}/></label><pre>{JSON.stringify({key:evaluation.itemKeys?.[0],bindings:evaluation.items?.[0]??[],diagnostics:evaluation.itemDiagnostics??[]},null,2)}</pre></>}
     </details>}
     {error&&<p role="alert">{error}</p>}
-  </fieldset>}</details>;
+  </fieldset></>}</details>;
 }

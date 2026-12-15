@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columns, csvExport, describeSchema, parseFixture, renameColumn, setCell } from '../src/features/datasets/dataset-values';
+import { columns, csvExport, describeSchema, parseFixture, renameColumn, setCell, usageIssue } from '../src/features/datasets/dataset-values';
 describe('dataset values',()=>{
   it('distinguishes missing, null, false, zero and empty strings',()=>{
     const parsed=parseFixture('[{"a":null,"b":false,"c":0,"d":""},{}]');
@@ -26,6 +26,15 @@ describe('dataset values',()=>{
   it('does not advertise aggregate array paths as binding expressions',()=>{
     const schema=describeSchema([[{name:'a'},{other:true}]]);
     expect(schema.children[0]?.children[0]?.path).toBeNull();
+    expect(schema.children[0]?.children[0]?.itemPath).toEqual([{type:'property',name:'name'}]);
     expect(schema.children[0]?.children[0]?.optional).toBe(true);
+  });
+  it('reports the first affected collection row when a draft changes the schema',()=>{
+    const source={path:[],operation:0,expectedType:5};
+    const binding={path:[{type:'property',name:'title'}],operation:0,expectedType:1};
+    expect(usageIssue([{title:'ok'},{title:'also ok'}],binding,source)).toBeNull();
+    expect(usageIssue([{title:'ok'},{}],binding,source)).toContain('Запись 2');
+    expect(usageIssue([{title:false}],binding,source)).toContain('Несовместимый тип');
+    expect(parseFixture('[{"n":-0}]')).toMatchObject({valid:true,lossless:false});
   });
 });
