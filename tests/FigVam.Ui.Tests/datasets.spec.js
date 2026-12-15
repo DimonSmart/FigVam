@@ -77,3 +77,113 @@ test('search spans metadata pages without visible pagination or fixture reads',a
  await page.reload();await enter(page);await workspace(page);await expect(page.locator('#datasets-list')).toContainText('Dataset 101');
  await page.getByLabel('Поиск датасетов').fill('Dataset 101');await expect(page.locator('#datasets-list li')).toHaveCount(1);expect(listReads).toBeGreaterThanOrEqual(2);expect(fixtureReads).toBe(0);
 });
+
+test('RadioManager dataset workspace updates real collections and keeps references',async({server,page,request},testInfo)=>{
+ test.setTimeout(180_000);
+ const {connection}=await import('../../docs/examples/create-collections-gallery.mjs');
+ const documentId=randomUUID(),mcp=await connection(server.url,bearer,documentId,'RadioManager — Dataset acceptance');
+ const pageId=randomUUID(),screenId=randomUUID(),ops=[];
+ const op=(command,args)=>ops.push({id:'step'+ops.length,command,arguments:args});
+ const datasetIds={};
+ const fixtures={
+  Topics:[{id:'ai',title:'AI',active:true},{id:'dev',title:'Programming',active:true}],
+  News:[{id:'n1',title:'Compiler update',active:true},{id:'n2',title:'Local AI',active:false}],
+  Sources:[{id:'s1',name:'Engineering blog'}],
+  Authors:[{id:'a1',name:'Editor'}],
+  Empty:[],
+  'Edge cases':[{id:'e1',title:'Длинный текст '.repeat(60),description:null},{id:'e2',title:'Missing description'}]
+ };
+ for(const [name,rows] of Object.entries(fixtures)){
+  const datasetId=randomUUID();datasetIds[name]=datasetId;
+  op('create_dataset',{datasetId,name:'RM / '+name,fixtureJson:JSON.stringify(rows)});
+ }
+ const geom=(x,y,width,height)=>({x,y,width,height,widthMode:'Fixed',heightMode:'Fixed'});
+ function node(parentId,kind,name,properties){
+  const nodeId=randomUUID();op('create_node',{parentId,nodeId,kind,name,properties});return nodeId;
+ }
+ const field=(name,expectedType='String')=>({path:[{type:'property',name}],operation:'Value',expectedType});
+ op('create_page',{pageId,name:'RadioManager'});
+ op('create_screen',{pageId,screenId,name:'News desk',width:1000,height:650});
+ node(screenId,'Text','Heading',{...geom(20,12,900,50),text:'RadioManager · News desk',fontSize:24,fontWeight:'Bold'});
+ function collection(name,x,width){
+  const owner=node(screenId,'Frame',name+' collection',{...geom(x,80,width,500),layout:'Vertical',gap:12});
+  const template=node(owner,'Frame',name+' row',{width,height:50,layout:'Horizontal',gap:10});
+  const title=node(template,'Text',name+' title',{width:width-130,height:40,text:'Title'});
+  const check=node(template,'Checkbox',name+' active',{width:100,height:32,text:'Active'});
+  const empty=node(owner,'Text','Empty '+name,{width,height:40,text:'No records'});
+  op('set_repeater',{nodeId:owner,repeater:{datasetId:datasetIds[name],items:{path:[],operation:'Value',expectedType:'Array'},templateNodeId:template,emptyViewNodeId:empty,itemKey:'id',
+   bindings:[{nodeId:title,property:'text',binding:field('title')},{nodeId:check,property:'checked',binding:field('active','Boolean')}] }});
+  return {owner,title,check};
+ }
+ const topics=collection('Topics',20,300),news=collection('News',340,630);
+ let revision=(await mcp.call('get_document')).structuredContent.revision;
+ const created=(await mcp.call('execute_batch',{expectedRevision:revision,operations:ops})).structuredContent;
+ expect(created.revision).toBe(revision+1);revision=created.revision;
+ const root='/api/v1/documents/'+documentId,headers={Authorization:'Bearer '+bearer};
+ const getFixture=async name=>{
+  const response=await request.get(root+'/datasets/'+datasetIds[name]+'/fixture',{headers});
+  expect(response.ok(),await response.text()).toBeTruthy();return response.json();
+ };
+ async function select(name){await page.locator('#datasets-list .dataset-select').filter({hasText:'RM / '+name}).click();await expect(page.locator('#dataset-title')).toHaveText('RM / '+name);}
+ async function save(){
+  const response=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/commands/replace-dataset-fixture'));
+  await page.getByRole('button',{name:'Сохранить',exact:true}).click();
+  const result=await response;expect(result.ok(),await result.text()).toBeTruthy();
+  revision=(await result.json()).revision;
+  await expect(page.getByRole('button',{name:'Сохранить',exact:true})).toBeDisabled();
+ }
+ await page.goto('/documents/'+documentId);await enter(page);
+ await page.setViewportSize({width:1440,height:900});
+ await expect(page.locator('#screen-boundary')).toBeVisible();
+ await page.locator('#layers [data-id="'+topics.owner+'"]').click();
+ await expect(page.locator('#layers [aria-selected=true]')).toHaveAttribute('data-id',topics.owner);
+ const zoom=await page.locator('#zoom-level').textContent();
+ await workspace(page);await expect(page.locator('#datasets-list .dataset-select')).toHaveCount(6);
+ await select('Topics');
+ await page.getByRole('textbox',{name:'title 1',exact:true}).fill('Artificial Intelligence');
+ await page.getByRole('checkbox',{name:'active 1',exact:true}).uncheck();
+ // Unsaved changes never reach the persisted fixture.
+ expect(JSON.parse((await getFixture('Topics')).fixtureJson)[0].title).toBe('AI');
+ await page.locator('#document-mode-editor').click();
+ await expect(page.locator('#layers [aria-selected=true]')).toHaveAttribute('data-id',topics.owner);
+ await expect(page.locator('#zoom-level')).toHaveText(zoom);
+ await workspace(page);await expect(page.getByRole('textbox',{name:'title 1',exact:true})).toHaveValue('Artificial Intelligence');
+ await page.screenshot({path:testInfo.outputPath('dataset-radiomanager-table.png')});
+ await save();expect(JSON.parse((await getFixture('Topics')).fixtureJson)[0]).toEqual({id:'ai',title:'Artificial Intelligence',active:false});
+ await select('News');
+ await page.getByRole('button',{name:'+ Добавить запись',exact:true}).click();
+ await page.getByRole('textbox',{name:'id 3',exact:true}).fill('n3');
+ await page.getByRole('textbox',{name:'title 3',exact:true}).fill('New release');
+ await page.getByLabel('Тип active 3',{exact:true}).selectOption('boolean');
+ await page.getByRole('checkbox',{name:'active 3',exact:true}).check();
+ await save();
+ await page.getByRole('tab',{name:'JSON',exact:true}).click();
+ await page.screenshot({path:testInfo.outputPath('dataset-radiomanager-json.png')});
+ await page.getByRole('tab',{name:'Структура',exact:true}).click();
+ await expect(page.locator('.dataset-schema')).toContainText('title');
+ await page.screenshot({path:testInfo.outputPath('dataset-radiomanager-schema.png')});
+ await page.getByRole('tab',{name:'Связи',exact:true}).click();
+ await expect(page.locator('.dataset-schema')).toContainText('News collection');
+ await page.screenshot({path:testInfo.outputPath('dataset-radiomanager-usages.png')});
+ await menu(page,'RM / News');await page.getByRole('button',{name:'Удалить датасет',exact:true}).click();
+ await expect(page.locator('.dataset-schema')).toContainText('News collection');
+ const use=(await mcp.call('get_dataset_usages',{datasetId:datasetIds.News,revision})).structuredContent;
+ expect(use.items.some(item=>item.nodeId===news.owner)).toBeTruthy();
+ const blocked=await request.post(root+'/commands/delete-dataset',{headers,data:{commandId:randomUUID(),datasetId:datasetIds.News,expectedRevision:revision}});
+ expect(blocked.status()).toBe(409);
+ await page.locator('.dataset-schema li').filter({hasText:'News collection'}).getByRole('button',{name:'Перейти к элементу'}).click();
+ await expect(page.locator('#layers [aria-selected=true]')).toHaveAttribute('data-id',news.owner);
+ await page.locator('#open-preview').click();
+ await expect(page.locator('#editor-preview')).toBeVisible();
+ await page.screenshot({path:testInfo.outputPath('dataset-radiomanager-preview.png')});
+ for(const [collection,key,title,active,count] of [[topics,'s:ai','Artificial Intelligence',false,2],[news,'s:n3','New release',true,3]]){
+  const args={screenId,revision,responseMode:'Full',events:[],collectionRepeaterId:collection.owner};
+  const first=(await mcp.call('simulate_preview',args)).structuredContent;
+  expect(first.simulationStatus).toBe('Completed');expect(first.collection.sourceCount).toBe(count);
+  const titleId=first.collection.items.find(x=>x.itemKey===key&&x.nodeId===collection.title).occurrenceId;
+  const checkId=first.collection.items.find(x=>x.itemKey===key&&x.nodeId===collection.check).occurrenceId;
+  const details=(await mcp.call('simulate_preview',{...args,effectiveNodeIds:[titleId,checkId]})).structuredContent;
+  expect(details.effectiveProperties.find(n=>n.occurrenceId===titleId).text).toBe(title);
+  expect(details.effectiveProperties.find(n=>n.occurrenceId===checkId).checked).toBe(active);
+ }
+});
