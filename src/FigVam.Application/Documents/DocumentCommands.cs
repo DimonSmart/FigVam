@@ -209,6 +209,7 @@ public sealed record DocumentChange(CommandResult Result, DocumentState? State, 
 {
     // Calculated by handlers which already need the complete patch for affected IDs.
     public DocumentPatch? HistoryPatch { get; internal init; }
+    public IReadOnlyList<DocumentAssetContent> PackageAssetContents { get; init; } = [];
 }
 
 public interface IDocumentCommandResultReader
