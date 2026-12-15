@@ -63,7 +63,7 @@ public static class ComponentPackageImportPlanner
         {
             var a = source.Assets.FirstOrDefault(x => x.Id == from);
             var b = target.Assets.FirstOrDefault(x => x.Id == to);
-            if (a is null || b is null || a with { Id = to } != b || DocumentFontValidator.IsFontContentType(a.ContentType))
+            if (a is null || b is null || (a with { Id = to }) != b || DocumentFontValidator.IsFontContentType(a.ContentType))
                 Error("PACKAGE_INCOMPATIBLE_REUSE", from, "Only identical verified non-font assets can be reused.");
             else ids[from] = to;
         }
