@@ -206,6 +206,13 @@ public sealed class DocumentAssetTests : IDisposable
         var current = (await Journal().ReadAsync(doc))!;
         Assert.Empty(DocumentStructureValidator.Validate(current.Document, profile));
         Assert.Contains(DocumentStructureValidator.Validate(current.Document with { Assets = [] }, profile), e => e.Code == "missing-reference");
+        var usage = (await Assets().FindUsagesAsync(doc, asset, viewer)).Response!;
+        Assert.Contains(usage.Usages, u => u.Kind == "nodeProperty" && u.OwnerId == node);
+        Assert.Contains(usage.Usages, u => u.Kind == "componentParameterDefault" && u.OwnerId == component);
+        Assert.Contains(usage.Usages, u => u.Kind == "screenVariantAssetOverride" && u.OwnerId == node);
+        var revision = (await Assets().ListAsync(doc, owner)).Response!.Revision;
+        Assert.Equal("ASSET_IN_USE", (await Handler().HandleAsync(new DeleteImageAssetsCommand(doc, Guid.NewGuid(), revision, [asset]), owner)).Code);
+        Assert.Equal(revision, (await Assets().ListAsync(doc, owner)).Response!.Revision);
         Assert.Empty((await Journal().ReadAsync(doc, 0)).State!.Document.Assets);
         Assert.Equal(Png(), (await Assets().ReadAsync(doc, asset, owner)).Content!.Content);
     }

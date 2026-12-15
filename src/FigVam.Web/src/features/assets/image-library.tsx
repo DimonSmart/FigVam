@@ -26,7 +26,8 @@ export class ThumbnailCache {
         if(signal.aborted){reject(new DOMException('Cancelled','AbortError'));return;}
         this.running++;
         void (async()=>{
-          const thumb=await c.request.readPng(assetPath(c,a)+'&thumbnail=true',{},signal);
+          let thumb=await c.request.readPng(assetPath(c,a)+'&thumbnail=true',{},signal);
+          if(a.contentType==='image/svg+xml'&&a.isAnimated)thumb=await snapshotSvg(thumb,a,signal);
           if(signal.aborted||this.closed)throw new DOMException('Cancelled','AbortError');
           return URL.createObjectURL(thumb);
         })().then(resolve,reject).finally(()=>{this.running--;this.drain();});
@@ -44,6 +45,34 @@ export class ThumbnailCache {
   private drain(){while(this.running<4&&this.waiting.length)this.waiting.shift()?.();}
   dispose(){this.closed=true;this.controller.abort();for(const task of this.entries.values())void task.then(URL.revokeObjectURL,()=>{});this.entries.clear();this.drain();}
 }
+// The navigation signal owns the cache across the gallery and every picker.
+const documentThumbnails=new WeakMap<AbortSignal,ThumbnailCache>();
+export function sharedThumbnailCache(context:ImageLibraryContext):ThumbnailCache {
+  let cache=documentThumbnails.get(context.signal);
+  if(!cache){
+    cache=new ThumbnailCache();documentThumbnails.set(context.signal,cache);
+    const owned=cache;
+    if(context.signal.aborted)owned.dispose();
+    else context.signal.addEventListener('abort',()=>owned.dispose(),{once:true});
+  }
+  return cache;
+}
+async function snapshotSvg(blob:Blob,asset:Asset,signal:AbortSignal):Promise<Blob>{
+  const url=URL.createObjectURL(blob);
+  try{
+    const img=new Image();
+    const scale=Math.min(1,256/Math.max(Number(asset.width),Number(asset.height)));
+    img.src=url;await img.decode();
+    signal.throwIfAborted();
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(Number(asset.width)*scale));
+    canvas.height=Math.max(1,Math.round(Number(asset.height)*scale));
+    const ctx=canvas.getContext('2d');
+    if(!ctx)throw Error('Миниатюра недоступна');
+    ctx.drawImage(img,0,0,canvas.width,canvas.height);
+    return await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(Error('Миниатюра недоступна')),'image/png'));
+  }finally{URL.revokeObjectURL(url);}
+}
 export function Thumbnail({asset,context,cache}:{asset:Asset;context:ImageLibraryContext;cache:ThumbnailCache}){
   const element=useRef<HTMLSpanElement>(null);
   const [url,setUrl]=useState<string>(),[error,setError]=useState(false),[retry,setRetry]=useState(0);
@@ -56,7 +85,7 @@ export function Thumbnail({asset,context,cache}:{asset:Asset;context:ImageLibrar
       void cache.get(asset,context).then(value=>{if(active)setUrl(value);},()=>{if(active)setError(true);});
     },{rootMargin:'100px'});
     observer.observe(target);return()=>{active=false;observer.disconnect();};
-  },[asset.sha256,context.scope,cache,retry]);
+  },[asset.contentType,asset.sha256,context.scope,cache,retry]);
   return <span ref={element} className="asset-thumbnail">{url?<img alt="" src={url}/>:error?<span title="Не удалось загрузить миниатюру" onClick={e=>{e.stopPropagation();setRetry(v=>v+1);}}>Повторить</span>:<small>…</small>}</span>;
 }
 function ImagePreview({asset,context,close}:{asset:Asset;context:ImageLibraryContext;close():void}){
@@ -87,9 +116,10 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert}:{conte
   const [jobs,setJobs]=useState<Item[]>([]),[busy,setBusy]=useState(false);
   const importDialog=useRef<HTMLDialogElement>(null);
   const scope=useRef(context);scope.current=context;
-  const cache=useRef<ThumbnailCache|null>(null);if(!cache.current)cache.current=new ThumbnailCache();
-  const thumbnails=cache.current;
-  useEffect(()=>()=>thumbnails.dispose(),[thumbnails]);
+  const thumbnails=sharedThumbnailCache(context);
+  const importController=useRef<AbortController|null>(null);
+  const preparing=useRef(false);
+  useEffect(()=>()=>importController.current?.abort(),[]);
   useEffect(()=>{
     if(!active)return;
     const controller=new AbortController(),signal=AbortSignal.any([controller.signal,context.signal]);
@@ -170,10 +200,12 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert}:{conte
   function choose(e:MouseEvent,id:string){setSelection(old=>selectAsset(old,ids,id,anchor.current,e.shiftKey,e.ctrlKey||e.metaKey));if(!e.shiftKey)anchor.current=id;}
   function keys(e:KeyboardEvent){if((e.target as HTMLElement).closest('input,textarea,select,[contenteditable=true],dialog'))return;if(e.key==='Delete'&&canEdit){e.preventDefault();void removeSelected();}else if(e.key==='Escape'){setSelection(new Set());anchor.current=null;}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){e.preventDefault();setSelection(new Set(ids));}}
   async function runJobs(next:Item[]){
-    if(busy||!canEdit)return;
+    if(busy||!canEdit||importController.current)return;
+    const controller=new AbortController();importController.current=controller;
     setBusy(true);setJobs([...next]);
-    const original=context.scope,signal=context.signal;
-    const current=()=>!signal.aborted&&scope.current.scope===original&&scope.current.editable?.()!==false;
+    const original=context.scope,signal=AbortSignal.any([controller.signal,context.signal]);
+    const visible=()=>!context.signal.aborted&&scope.current.scope===original;
+    const current=()=>visible()&&!signal.aborted&&scope.current.editable?.()!==false;
     try{
       for(const item of next){
         if(!current())return;if(item.state!=='ready'&&item.state!=='retry')continue;
@@ -184,21 +216,25 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert}:{conte
           else if(result.kind==='confirmed'||result.kind==='uncertain'){item.state='retry';item.message='Повторите подтверждение операции.';}
           else {item.state='error';item.message='error' in result?errorText(result.error):'Импорт отклонён';}
         }catch(e){item.state='retry';item.message=errorText(e);}
-        if(current())setJobs([...next]);
+        if(visible())setJobs([...next]);
       }
-    }finally{if(current()){setBusy(false);setRetry(v=>v+1);}}
+    }finally{if(importController.current===controller)importController.current=null;if(visible()){setBusy(false);setRetry(v=>v+1);}}
   }
   async function files(files:FileList|File[],destination=targetGroup){
-    if(!canEdit||busy||!files.length)return;
+    if(!canEdit||busy||preparing.current||!files.length)return;
+    preparing.current=true;
     setImportOpen(true);setMode('Files');
+    try{
     const next:Item[]=[];const known=new Map(images.map(a=>[a.sha256.toLowerCase(),a.id]));
     for(const file of Array.from(files)){
       if(context.signal.aborted)return;
       if(file.size<=5*1024*1024&&crypto.subtle){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
         const existing=known.get(hash);if(existing&&!confirm('Такое изображение уже есть. Импортировать отдельную копию?')){setSelection(new Set([existing]));continue;} }
+      if(context.signal.aborted||scope.current.editable?.()===false)return;
       const assetId=crypto.randomUUID();next.push({name:file.name,assetId,state:'ready',operation:prepareAssetUpload(context.documentId,assetId,file,undefined,file.type||({'apng':'image/apng','png':'image/png','jpg':'image/jpeg','jpeg':'image/jpeg','webp':'image/webp','gif':'image/gif','svg':'image/svg+xml'} as Record<string,string>)[file.name.split('.').at(-1)?.toLowerCase()??'']||'application/octet-stream',(destination?destination+'/':'')+file.name.replace(/\.[^.]+$/,''))});
     }
     if(next.length)void runJobs(next);
+    }catch(e){if(!context.signal.aborted)setEditError(errorText(e));}finally{preparing.current=false;}
   }
   function importSource(){
     const value=source.trim();if(!value||!canEdit||busy)return;
@@ -216,7 +252,7 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert}:{conte
   }
   const info=(a:Asset)=><><strong>{assetName(a)}</strong><small>{imageFormat(a)} · {a.width} × {a.height}{a.isAnimated?' · Animation':''}</small></>;
   return <section id={pick?undefined:"image-workspace"} className="token-workspace image-workspace" aria-label="Изображения" hidden={!active} onKeyDown={keys}
-    onPaste={e=>{if(!(e.target as HTMLElement).closest('input,textarea,[contenteditable=true]')&&canEdit&&!busy&&e.clipboardData.files.length){e.preventDefault();files(e.clipboardData.files);}}}>
+    onPaste={e=>{if(!(e.target as HTMLElement).closest('input,textarea,[contenteditable=true]')&&canEdit&&!busy&&e.clipboardData.files.length){e.preventDefault();void files(e.clipboardData.files,group);}}}>
     <header className="asset-toolbar"><h2>Изображения</h2><span>{images.length} · {items.length}/{maxAssets} ресурсов · {formatBytes(bytes)} / 64 МиБ</span><meter aria-label="Квота ресурсов" max={maxDocumentBytes} value={bytes}/>
       <Button disabled={!canEdit||busy} onClick={()=>{setTargetGroup(group);setImportOpen(true);}}>Импортировать</Button>
       <TextInput aria-label="Поиск изображений" placeholder="Поиск" value={search} onChange={e=>setSearch(e.currentTarget.value)}/>
@@ -239,12 +275,12 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert}:{conte
       <aside className="asset-side" aria-label="Свойства изображения"><strong>Свойства</strong>{single?<><dl><dt>Имя</dt><dd>{canEdit?<TextInput key={single.id+assetName(single)} defaultValue={assetName(single)} disabled={editBusy||!!editRetry} onBlur={e=>{const next=e.currentTarget.value.trim();if(next&&next!==assetName(single))rename({[single.id]:next});}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();if(e.key==='Escape'){e.currentTarget.value=assetName(single);e.currentTarget.blur();}}}/>:assetName(single)}</dd><dt>Группа</dt><dd>{groupOf(single)||'—'}</dd><dt>Формат</dt><dd>{imageFormat(single)}</dd><dt>Ширина</dt><dd>{single.width}</dd><dt>Высота</dt><dd>{single.height}</dd><dt>Размер файла</dt><dd>{formatBytes(Number(single.byteLength))}</dd><dt>Анимация</dt><dd>{single.isAnimated?'Да':single.isAnimated===false?'Нет':'Не определена'}</dd><dt>Использования</dt><dd>{singleReport?singleReport.usages.length+(singleReport.complete?'':'+'):'…'}</dd></dl><Button onClick={()=>setPreview(single.id)}>Открыть изображение</Button>{pick&&<Button disabled={!!allowed&&!allowed.has(single.id)} onClick={()=>pick(single.id)}>Выбрать изображение</Button>}{!pick&&insert&&canEdit&&<Button onClick={()=>{if(!insert(single.id))setEditError('Выберите редактируемый экран для вставки изображения.');}}>Вставить на холст</Button>}<Button onClick={()=>setShowUsages(v=>!v)}>Найти использования</Button>{showUsages&&singleReport&&<><small>{singleReport.complete?'Сохранённые ссылки':'Неполный список: возможны динамические ссылки'}</small><ul>{singleReport.usages.map((u,i)=><li key={i}>{u.label} · {u.kind} {u.property} {singleReport.targets?.[i]&&(singleReport.targets[i]?.nodeId||singleReport.targets[i]?.datasetId)&&!pick&&<Button onClick={()=>context.navigateUsage?.(singleReport.targets[i]!)}>Перейти</Button>}</li>)}</ul></>}<Button onClick={()=>void download(single)}>Скачать оригинал</Button>{canEdit&&<label>Заменить содержимое<input disabled={editBusy||busy||!!editRetry} type="file" accept="image/*,.apng,.svg" onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void replace(single,file);e.currentTarget.value='';}}/></label>}<Button onClick={()=>void navigator.clipboard.writeText(single.id)}>Копировать Asset ID</Button></>:selected.length?<p>{selected.length} изображений · {formatBytes(selected.reduce((sum,a)=>sum+Number(a.byteLength),0))}</p>:<p>Выберите изображение</p>}{selected.length>0&&canEdit&&<><Button disabled={editBusy||busy||!!editRetry} onClick={()=>{const target=prompt('Целевая группа (пусто — корень)',group);if(target!==null)move([...selection],target);}}>Переместить в группу</Button><Button disabled={editBusy||busy||!!editRetry} onClick={()=>void removeSelected()}>Удалить</Button></>}</aside>
     </div>
     <dialog ref={importDialog} className="asset-import-dialog" onCancel={e=>{e.preventDefault();setImportOpen(false);}}>
-      <header className="asset-toolbar"><h2>Импорт изображений</h2><Button onClick={()=>setImportOpen(false)}>Закрыть</Button></header>
+      <header className="asset-toolbar"><h2>Импорт изображений</h2><Button onClick={()=>setImportOpen(false)}>Закрыть</Button>{busy&&<Button onClick={()=>importController.current?.abort()}>Отменить загрузку</Button>}</header>
       <label>Целевая группа <TextInput value={targetGroup} disabled={busy} onChange={e=>setTargetGroup(e.currentTarget.value)}/></label>
       <div className="asset-toolbar">{(['Files','URL','SVG source'] as const).map(m=><Button key={m} disabled={busy} aria-pressed={mode===m} onClick={()=>{setMode(m);setSource('');}}>{m}</Button>)}</div>
       {mode==='Files'?<div className="asset-empty" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();files(e.dataTransfer.files);}}><label>Выбрать или перетащить файлы<input type="file" multiple accept="image/png,image/apng,image/jpeg,image/gif,image/webp,image/svg+xml,.apng" disabled={busy||!canEdit} onChange={e=>{if(e.currentTarget.files)files(e.currentTarget.files);e.currentTarget.value='';}}/></label></div>:<><textarea aria-label={mode} rows={mode==='URL'?2:8} value={source} disabled={busy} onChange={e=>setSource(e.currentTarget.value)}/><Button disabled={!canEdit||busy||!source.trim()} onClick={importSource}>Импортировать</Button></>}
       <ul aria-label="Результаты импорта">{jobs.map(job=><li data-upload-status={job.state} key={job.operation.commandId}>{job.name}: {({ready:'Ожидание',pending:'Загрузка',done:'Импортировано',retry:'Требуется повтор',error:'Ошибка'})[job.state]} {job.message}</li>)}</ul>
-      {jobs.some(j=>j.state==='retry')&&<Button disabled={busy||!canEdit} onClick={()=>void runJobs(jobs)}>Повторить неподтверждённые операции</Button>}
+      {jobs.some(j=>j.state==='retry'||j.state==='ready')&&<Button disabled={busy||!canEdit} onClick={()=>void runJobs(jobs)}>Повторить неподтверждённые операции</Button>}
     </dialog>
     {active&&previewAsset&&<ImagePreview key={previewAsset.sha256} asset={previewAsset} context={context} close={()=>setPreview(null)}/>}
   </section>;
