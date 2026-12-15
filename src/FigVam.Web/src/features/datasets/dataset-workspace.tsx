@@ -25,6 +25,29 @@ function SchemaTree({node}:{node:SchemaNode}){
     {node.path&&node.path.length<=32&&<Button onClick={()=>copy(JSON.stringify(node.path))}>Копировать путь</Button>}</div>
     {!!node.children.length&&<ul>{node.children.map(child=><SchemaTree key={child.label} node={child}/>)}</ul>}</li>;
 }
+function NumberCell({value,editable,change,label}:{value:number;editable:boolean;change(v:number):void;label:string}){
+  const [raw,setRaw]=useState(String(value));
+  useEffect(()=>{setRaw(String(value));},[value]);
+  function update(text:string){
+    setRaw(text);
+    const parsed=parseFixture(text);
+    if(parsed.valid&&parsed.lossless&&typeof parsed.value==='number')change(parsed.value);
+  }
+  const parsed=parseFixture(raw);
+  return <input aria-label={label} aria-invalid={!parsed.valid||!parsed.lossless||typeof parsed.value!=='number'} type="number" step="any" value={raw} readOnly={!editable} onChange={event=>update(event.currentTarget.value)}
+    onBlur={()=>setRaw(String(value))} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();}}/>;
+}
+function NestedValue({value,editable,change,label}:{value:Json;editable:boolean;change(v:Json):void;label:string}){
+  const [draft,setDraft]=useState<string|null>(null),dialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{if(draft!==null&&dialog.current&&!dialog.current.open)dialog.current.showModal();},[draft]);
+  const parsed=draft===null?null:parseFixture(draft);
+  return <><Button title={JSON.stringify(value)} onClick={()=>setDraft(JSON.stringify(value,null,2))}>{editable?'Изменить':'Просмотр'} {jsonType(value)}</Button>
+    {draft!==null&&<dialog ref={dialog} className="dataset-dialog" onCancel={e=>{e.preventDefault();setDraft(null);}}>
+      <h3>{label}</h3><textarea aria-label={'JSON '+label} rows={12} value={draft} readOnly={!editable} onChange={e=>setDraft(e.currentTarget.value)}/>
+      {parsed&&!parsed.valid&&<InlineError>{parsed.error}</InlineError>}
+      <div className="dataset-toolbar"><Button onClick={()=>setDraft(null)}>Закрыть</Button><Button disabled={!editable||!parsed?.valid||!parsed.lossless} onClick={()=>{if(parsed?.valid&&parsed.lossless){change(parsed.value);setDraft(null);}}}>Применить</Button></div>
+    </dialog>}</>;
+}
 function Cell({value,editable,change,label}:{value:Json|undefined;editable:boolean;change(v:Json|undefined):void;label:string}){
   const kind=jsonType(value);
   function setType(type:string){
@@ -36,15 +59,9 @@ function Cell({value,editable,change,label}:{value:Json|undefined;editable:boole
       {['missing','null','string','number','boolean','object','array'].map(t=><option key={t} value={t}>{t}</option>)}
     </select>
     {kind==='string'&&<input aria-label={label} value={String(value)} readOnly={!editable} onChange={event=>change(event.currentTarget.value)}/>}
-    {kind==='number'&&<input aria-label={label} type="number" step="any" key={String(value)} defaultValue={String(value)} readOnly={!editable} onBlur={event=>{
-      const parsed=parseFixture(event.currentTarget.value);if(parsed.valid&&parsed.lossless&&typeof parsed.value==='number')change(parsed.value);else event.currentTarget.value=String(value);
-    }} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();}}/>}
+    {kind==='number'&&<NumberCell value={Number(value)} editable={editable} change={change} label={label}/>}
     {kind==='boolean'&&<input aria-label={label} type="checkbox" checked={value===true} disabled={!editable} onChange={event=>change(event.currentTarget.checked)}/>}
-    {(kind==='object'||kind==='array')&&<Button title={JSON.stringify(value)} onClick={()=>{
-      const next=prompt('JSON: '+label,JSON.stringify(value,null,2));
-      if(next===null||!editable)return;
-      const parsed=parseFixture(next);if(!parsed.valid||!parsed.lossless){alert('Невалидное значение или число нельзя преобразовать без потерь.');return;}change(parsed.value);
-    }}>{editable?'Изменить':'Просмотр'} {kind}</Button>}
+    {(kind==='object'||kind==='array')&&<NestedValue value={value!} editable={editable} change={change} label={label}/>}
     {kind==='missing'&&<small>—</small>}{kind==='null'&&<small>null</small>}
   </div>;
 }
@@ -136,9 +153,14 @@ function ImportDialog({creating,busy,close,submit}:{creating:boolean;busy:boolea
   </form></dialog>;
 }
 function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab;intent:number}|null}){
-  const {state,editable,busy,change,save,discard}=props;
+  const {state,editable,busy,save,discard}=props;
   const text=state.draft?.text??state.detail?.fixture??'';
   const parsed=useMemo(()=>parseFixture(text),[text]);
+  const [history,setHistory]=useState<{past:string[];future:string[]}>({past:[],future:[]});
+  useEffect(()=>{if(!state.draft)setHistory({past:[],future:[]});},[!!state.draft]);
+  function change(next:string){if(next===text)return;setHistory(h=>({past:[...h.past.slice(-49),text],future:[]}));props.change(next);}
+  function undo(){const last=history.past.at(-1);if(last===undefined)return;setHistory(h=>({past:h.past.slice(0,-1),future:[text,...h.future]}));props.change(last);}
+  function redo(){const next=history.future[0];if(next===undefined)return;setHistory(h=>({past:[...h.past,text],future:h.future.slice(1)}));props.change(next);}
   const [tab,setTab]=useState<Tab>(()=>parsed.valid&&parsed.rows?'table':'json');
   const [importOpen,setImportOpen]=useState(false);
   useEffect(()=>{if(requestedTab)setTab(requestedTab.tab);},[requestedTab]);
@@ -146,7 +168,7 @@ function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab;intent:n
   const canSave=canEdit&&!!state.draft&&parsed.valid;
   const view=tab==='table'&&(!parsed.valid||!parsed.rows)?'json':tab;
   function keyDown(e:KeyboardEvent){
-    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();if(canSave)save();}
+    if(!(e.ctrlKey||e.metaKey))return;const key=e.key.toLowerCase();if(key==='s'){e.preventDefault();if(canSave)save();}else if(canEdit&&(key==='z'||key==='y')){e.preventDefault();if(key==='y'||e.shiftKey)redo();else undo();}
   }
   function exportCsv(){
     if(!parsed.valid||!parsed.rows)return;
@@ -160,7 +182,7 @@ function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab;intent:n
         <Button disabled={!canEdit} onClick={()=>setImportOpen(true)}>Импорт</Button>
         <Button onClick={()=>download((state.detail?.name??'dataset')+'.json',text,'application/json')} disabled={!parsed.valid}>Экспорт JSON</Button>
         <Button disabled={!parsed.valid||!parsed.rows} onClick={exportCsv}>CSV</Button>
-        <Button onClick={save} disabled={!canSave}>Сохранить</Button>
+        <Button onClick={undo} disabled={!canEdit||!history.past.length}>Undo</Button><Button onClick={redo} disabled={!canEdit||!history.future.length}>Redo</Button><Button onClick={save} disabled={!canSave}>Сохранить</Button>
       </div>
     </header>
     <div className="dataset-tabs" role="tablist" aria-label="Представление датасета">

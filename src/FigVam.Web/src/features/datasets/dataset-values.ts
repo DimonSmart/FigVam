@@ -9,7 +9,7 @@ function decimal(s:string):string {
   const match=/^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(s)!;
   const fraction=match[3]??'';
   let digits=(match[2]!+fraction).replace(/^0+/,'');
-  if(!digits)return '0';
+  if(!digits)return match[1]==='-'?'-0':'0';
   const trailing=digits.length-digits.replace(/0+$/,'').length;
   digits=digits.replace(/0+$/,'');
   return match[1]+digits+'e'+(BigInt(match[4]??'0')-BigInt(fraction.length)+BigInt(trailing));
@@ -84,4 +84,25 @@ export function csvExport(rows:readonly Row[]):{text:string;lossy:boolean}|null 
     return quote(v===undefined||v===null?'':typeof v==='string'?v:JSON.stringify(v));
   }).join(','));
   return {text:[keys.map(quote).join(','),...lines].join('\r\n'),lossy};
+}
+
+/** Paths in the actual dataset or a repeater's relative item context. */
+export function schemaPaths(values:readonly Json[]):{label:string;path:Segment[];types:string[]}[]{
+  const results:{label:string;path:Segment[];types:string[]}[]=[];
+  function walk(node:SchemaNode,label:string){
+    if(node.path&&node.path.length<=32)results.push({label,path:node.path,types:node.types});
+    for(const child of node.children)if(child.path)walk(child,label+' / '+child.label);
+  }
+  walk(describeSchema(values),'$');
+  return results;
+}
+export function valueAt(value:Json,path:unknown):Json|undefined{
+  if(!Array.isArray(path))return undefined;
+  let next:Json|undefined=value;
+  for(const p of path){
+    if(p?.type==='property'&&next!==undefined&&object(next)&&Object.hasOwn(next,p.name))next=next[p.name];
+    else if(p?.type==='index'&&Array.isArray(next)&&Number.isInteger(p.index)&&p.index>=0)next=next[p.index];
+    else return undefined;
+  }
+  return next;
 }

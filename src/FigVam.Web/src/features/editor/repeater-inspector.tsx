@@ -1,4 +1,5 @@
 import { useEffect,useState } from 'react';
+import { schemaPaths, valueAt, parseFixture, type Json } from '../datasets/dataset-values';
 import { Button } from '../../ui/Button';
 import { errorMessage,page,requiredRecord } from '../../api/decode';
 import type { ApiClient } from '../../api/api-client';
@@ -46,6 +47,7 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
       setBindings(JSON.stringify([...next,binding],null,2));setError('');
     }catch(e){setError(errorMessage(e));}
   };
+  const [fixture,setFixture]=useState<Json|undefined>(undefined);
   const [sample,setSample]=useState(0),[evaluation,setEvaluation]=useState<S['RepeaterEvaluationResponse']|null>(null);
   const base='/api/v1/documents/'+encodeURIComponent(p.documentId);
   useEffect(()=>{
@@ -60,6 +62,14 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
     void load().catch(e=>{if(!cancelled)setError(errorMessage(e));});
     return()=>{cancelled=true;abort.abort();};
   },[p.documentId,p.revision,p.request,!!old,children.length,opened]);
+  useEffect(()=>{
+    setFixture(undefined);if(!opened||!dataset||parent)return;
+    const abort=new AbortController();void p.request(base+'/datasets/'+encodeURIComponent(dataset)+'/fixture?revision='+p.revision,{},abort.signal).then(result=>{const parsed=parseFixture(String(requiredRecord(result).fixtureJson));if(!abort.signal.aborted&&parsed.valid)setFixture(parsed.value);}).catch(e=>{if(!abort.signal.aborted)setError(errorMessage(e));});
+    return()=>abort.abort();
+  },[opened,dataset,parent,p.documentId,p.revision,p.request]);
+  let recordSet:Json|undefined;try{if(fixture!==undefined)recordSet=valueAt(fixture,JSON.parse(items));}catch{/* incomplete path */}
+  const arrayPaths=fixture===undefined?[]:schemaPaths([fixture]).filter(p=>p.types.includes('array'));
+  const fieldPaths=Array.isArray(recordSet)?schemaPaths(recordSet):[];
   useEffect(()=>{
     if(!opened||!old||old.useParentItem){setEvaluation(null);return;}
     const abort=new AbortController();
@@ -86,6 +96,7 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
     {p.openDataset&&<Button disabled={!dataset} onClick={()=>p.openDataset?.(dataset)}>Open dataset</Button>}
     <label><input type="checkbox" checked={parent} onChange={e=>setParent(e.target.checked)}/> Read array from parent record</label>
     <label>Array path <input value={items} onChange={e=>setItems(e.target.value)} placeholder='[{"type":"property","name":"items"}]'/></label>
+    {!!arrayPaths.length&&<label>Choose array <select value={items} onChange={e=>setItems(e.target.value)}><option value="">Choose path</option>{arrayPaths.map(p=><option key={JSON.stringify(p.path)} value={JSON.stringify(p.path)}>{p.label}</option>)}</select></label>}
     <label>Stable key field <input maxLength={256} value={key} onChange={e=>setKey(e.target.value)}/></label>
     <label>Template <select value={template} onChange={e=>setTemplate(e.target.value)}>{children.map(n=><option key={n.id} value={n.id}>{n.name??n.kind}</option>)}</select></label>
     <label>Empty view <select value={empty} onChange={e=>setEmpty(e.target.value)}>{children.map(n=><option key={n.id} value={n.id}>{n.name??n.kind}</option>)}</select></label>
@@ -98,6 +109,7 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
         {bindable.map(([name])=><option key={name} value={name}>{name}</option>)}
       </select></label>
       <label>Dataset field path <input value={field} onChange={e=>setField(e.target.value)} placeholder='[{"type":"property","name":"image"}]'/></label>
+      {!!fieldPaths.length&&<label>Choose field <select value={field} onChange={e=>setField(e.target.value)}><option value="">Choose path</option>{fieldPaths.map(p=><option key={JSON.stringify(p.path)} value={JSON.stringify(p.path)}>{p.label} · {p.types.join(' | ')}</option>)}</select></label>}
       <label>Compatible JSON type <select value={outputType??''} onChange={e=>setExpected(Number(e.target.value))}>
         {supported.map(type=><option key={type} value={type}>{typeNames[type]??String(type)}</option>)}
       </select></label>
