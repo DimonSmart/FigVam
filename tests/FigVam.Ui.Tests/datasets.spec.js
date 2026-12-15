@@ -38,8 +38,9 @@ async function editBoolean(page,label,value,changeType=false){
  await dialog.getByRole('button',{name:'Применить',exact:true}).click();
 }
 async function menu(page,name) {
- const trigger=page.getByLabel('Операции: '+name,{exact:true});
- if(!await trigger.locator('..').evaluate(el=>el.open))await trigger.click();
+ const trigger=page.getByRole('button',{name:'Операции: '+name,exact:true});
+ if(await trigger.getAttribute('aria-expanded')!=='true')await trigger.click();
+ await expect(page.getByRole('menu')).toBeVisible();
 }
 test('table and JSON share one draft; save, rename, duplicate and delete',async ({page})=>{
  await open(page);await create(page,'People','[{"name":"Ana","active":false},{"name":"Bob","active":null}]');
@@ -50,13 +51,13 @@ test('table and JSON share one draft; save, rename, duplicate and delete',async 
  await expect(cell(page,'name 1')).toHaveText('Anna');
  await page.getByRole('button',{name:'Сохранить',exact:true}).click();
  await expect(page.getByRole('button',{name:'Сохранить',exact:true})).toBeDisabled();
- await menu(page,'People');page.once('dialog',d=>d.accept('People renamed'));await page.getByRole('button',{name:'Переименовать',exact:true}).click();
+ await menu(page,'People');page.once('dialog',d=>d.accept('People renamed'));await page.getByRole('menuitem',{name:'Переименовать',exact:true}).click();
  await expect(page.locator('#dataset-title')).toHaveText('People renamed');
- await menu(page,'People renamed');page.once('dialog',d=>d.accept('Copy'));await page.getByRole('button',{name:'Дублировать',exact:true}).click();
+ await menu(page,'People renamed');page.once('dialog',d=>d.accept('Copy'));await page.getByRole('menuitem',{name:'Дублировать',exact:true}).click();
  await expect(page.locator('#dataset-title')).toHaveText('Copy');
  await expect(await json(page)).toHaveValue('[{"name":"Anna","active":false},{"name":"Bob","active":null}]');
  await page.getByRole('tab',{name:'Связи',exact:true}).click();await expect(page.getByText('Датасет не используется.')).toBeVisible();
- await menu(page,'Copy');page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Удалить датасет',exact:true}).click();
+ await menu(page,'Copy');page.once('dialog',d=>d.accept());await page.getByRole('menuitem',{name:'Удалить датасет',exact:true}).click();
  await expect(page.locator('#datasets-list')).not.toContainText('Copy');
  await create(page,'CSV','name\nC','csv');await expect(page.locator('#dataset-title')).toHaveText('CSV');await expect(await json(page)).toHaveValue('[{"name":"C"}]');
 });
@@ -177,7 +178,7 @@ test('RadioManager dataset workspace updates real collections and keeps referenc
  await page.getByRole('tab',{name:'Связи',exact:true}).click();
  await expect(page.locator('.dataset-usage-inspector')).toContainText('News collection');
  await page.screenshot({path:testInfo.outputPath('dataset-radiomanager-usages.png')});
- await menu(page,'RM / News');await page.getByRole('button',{name:'Удалить датасет',exact:true}).click();
+ await menu(page,'RM / News');await page.getByRole('menuitem',{name:'Удалить датасет',exact:true}).click();
  await expect(page.locator('.dataset-usage-inspector')).toContainText('News collection');
  const use=(await mcp.call('get_dataset_usages',{datasetId:datasetIds.News,revision})).structuredContent;
  expect(use.items.some(item=>item.nodeId===news.owner)).toBeTruthy();
