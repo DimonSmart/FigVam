@@ -339,10 +339,10 @@ test('File closes to the catalog and history stays separate', async ({page})=>{
 test('canvas tools dock without covering the viewport and can be dragged back to floating', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openEditor(page);
-  const toolbar = page.locator('.dockable-toolbar');
+  const toolbar = page.locator('[data-toolbar-id="canvas-controls"]');
   const viewport = page.locator('#viewport');
   const surface = page.locator('.toolbar-docking-surface');
-  const menu = page.getByRole('button', { name: 'Положение панели инструментов' });
+  const menu = toolbar.getByRole('button', { name: 'Положение панели инструментов' });
   await expect(toolbar).toHaveAttribute('data-placement', 'floating');
   const original = await viewport.boundingBox();
   for (const [edge, label] of [['top','Сверху'], ['bottom','Снизу'], ['left','Слева'], ['right','Справа']]) {
@@ -359,7 +359,7 @@ test('canvas tools dock without covering the viewport and can be dragged back to
     }).toBe(true);
     await expect(page.locator('#zoom-level')).toBeVisible();
   }
-  const grip = page.getByRole('button', { name: 'Переместить панель инструментов' });
+  const grip = toolbar.getByRole('button', { name: 'Переместить панель инструментов' });
   const from = await grip.boundingBox(), bounds = await surface.boundingBox();
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
@@ -369,4 +369,37 @@ test('canvas tools dock without covering the viewport and can be dragged back to
   await menu.click();
   await page.getByRole('menuitem', { name: 'Снизу', exact: true }).click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('figvam.toolbar.canvas-controls.v1')).edge)).toBe('bottom');
+});
+
+test('drawing tools dock independently and preserve the addition options', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openEditor(page);
+  const drawing = page.locator('[data-toolbar-id="drawing-tools"]');
+  const canvas = page.locator('[data-toolbar-id="canvas-controls"]');
+  const viewport = page.locator('#viewport');
+  await expect(drawing).toHaveAttribute('data-placement', 'top');
+  await expect(canvas).toHaveAttribute('data-placement', 'floating');
+  async function dock(toolbar, label) {
+    await toolbar.getByRole('button', { name: 'Положение панели инструментов' }).click();
+    await page.getByRole('menuitem', { name: label, exact: true }).click();
+  }
+  await dock(drawing, 'Слева');
+  await dock(canvas, 'Слева');
+  await expect(drawing).toHaveAttribute('data-placement', 'left');
+  await expect(canvas).toHaveAttribute('data-placement', 'left');
+  await expect.poll(async () => {
+    const d = await drawing.boundingBox(), c = await canvas.boundingBox(), v = await viewport.boundingBox();
+    return !!d && !!c && !!v && d.x + d.width <= c.x + 1 && c.x + c.width <= v.x + 1;
+  }).toBe(true);
+  await drawing.locator('.palette-options > summary').click();
+  await expect(drawing.locator('.drawing-palette-popup')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawing.locator('.drawing-palette-popup')).toBeHidden();
+  await dock(drawing, 'Плавающая');
+  await expect(drawing).toHaveAttribute('data-placement', 'floating');
+  await expect(canvas).toHaveAttribute('data-placement', 'left');
+  await expect(drawing.getByRole('button', { name: 'Выбор и перемещение' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('figvam.toolbar.drawing-tools.v1')).mode)).toBe('floating');
+  await dock(drawing, 'Сбросить положение');
+  await expect(drawing).toHaveAttribute('data-placement', 'top');
 });
