@@ -13,12 +13,14 @@ public sealed record DocumentReadDiagnostic(string Code, string Path, string Mes
 public sealed record DocumentReadResult(DocumentJsonExport? Document, IReadOnlyList<DocumentReadDiagnostic> Diagnostics)
 {
     public IReadOnlyList<DocumentAssetContent> Assets { get; init; } = [];
+    public ComponentPackageMetadata? Package { get; init; }
 }
 
 public interface IDocumentFileReader
 {
     Task<DocumentReadResult> ReadJsonAsync(Stream input, CancellationToken cancellationToken = default);
     Task<DocumentReadResult> ReadContainerAsync(Stream input, CancellationToken cancellationToken = default);
+    Task<DocumentReadResult> ReadComponentPackageAsync(Stream input, CancellationToken cancellationToken = default);
 }
 
 // Reads untrusted files into an isolated value; no authorization, journal or database dependency.
@@ -32,6 +34,7 @@ public sealed class DocumentFileReader(INodeProfile profile) : IDocumentFileRead
     private const int MaxJsonValues = 100_000;
     private static readonly JsonSchema DocumentSchema = Build(DocumentFormatSchemas.CreateDocumentFormat());
     private static readonly JsonSchema ManifestSchema = Build(DocumentFormatSchemas.CreateManifestFormat());
+    private static readonly JsonSchema PackageManifestSchema = Build(DocumentFormatSchemas.CreateComponentPackageManifestFormat());
     private static JsonSchema Build(JsonNode schema) => JsonSchema.Build(JsonSerializer.SerializeToElement(schema),
         new BuildOptions { SchemaRegistry = new SchemaRegistry() });
 
@@ -43,7 +46,13 @@ public sealed class DocumentFileReader(INodeProfile profile) : IDocumentFileRead
         catch (IOException) { return Failure("INVALID_FILE", "document.json", "Document could not be read."); }
     }
 
-    public async Task<DocumentReadResult> ReadContainerAsync(Stream input, CancellationToken cancellationToken = default)
+    public Task<DocumentReadResult> ReadContainerAsync(Stream input, CancellationToken cancellationToken = default)
+        => ReadContainerCoreAsync(input, false, cancellationToken);
+
+    public Task<DocumentReadResult> ReadComponentPackageAsync(Stream input, CancellationToken cancellationToken = default)
+        => ReadContainerCoreAsync(input, true, cancellationToken);
+
+    private async Task<DocumentReadResult> ReadContainerCoreAsync(Stream input, bool isPackage, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(input);
         try
@@ -80,7 +89,7 @@ public sealed class DocumentFileReader(INodeProfile profile) : IDocumentFileRead
             var manifest = ParseJson(manifestBytes);
             if (manifest is null) return Failure("INVALID_JSON", "manifest.json", "Manifest JSON is malformed or exceeds limits.");
             if (manifest["schemaVersion"]?.ToJsonString() != "1") return Failure("UNSUPPORTED_SCHEMA_VERSION", "manifest.json", "Only schema version 1 is supported.");
-            if (!ManifestSchema.Evaluate(JsonSerializer.SerializeToElement(manifest)).IsValid) return Failure("INVALID_SCHEMA", "manifest.json", "Manifest does not match the published schema.");
+            if (!(isPackage ? PackageManifestSchema : ManifestSchema).Evaluate(JsonSerializer.SerializeToElement(manifest)).IsValid) return Failure("INVALID_SCHEMA", "manifest.json", "Manifest does not match the published schema.");
             var declared = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var contents = new Dictionary<string, byte[]>(StringComparer.Ordinal);
             foreach (var file in manifest["files"]!.AsArray())
@@ -112,7 +121,17 @@ public sealed class DocumentFileReader(INodeProfile profile) : IDocumentFileRead
             }
             if (contents.Count != assets.Count + 1)
                 return Failure("UNREFERENCED_ASSET", "manifest.json", "Container assets must belong to the document manifest.");
-            return parsed with { Assets = assets };
+            if (!isPackage) return parsed with { Assets = assets };
+            var package = manifest["package"]!.Deserialize<ComponentPackageMetadata>(DocumentJsonFormat.CreateOptions());
+            if (package is null || !package.IsValid() || parsed.Document.Revision < 0 || parsed.Document.SavedVersion is not null)
+                return Failure("INVALID_PACKAGE_METADATA", "manifest.json", "Component package metadata is invalid.");
+            // Recompute closure to reject undeclared roots, external references and unrelated objects.
+            var projection = ComponentPackageDependencies.Project(parsed.Document.Document, package.RootComponentIds, profile);
+            if (projection.Document is null) return new(null, projection.Diagnostics);
+            if (!DocumentJsonFormat.Serialize(parsed.Document with { Document = projection.Document })
+                .AsSpan().SequenceEqual(DocumentJsonFormat.Serialize(parsed.Document)))
+                return Failure("PACKAGE_NOT_CLOSED", "document.json", "Package must contain exactly the selected components and dependencies.");
+            return parsed with { Assets = assets, Package = package };
 
         }
         catch (FileLimitException) { return Failure("FILE_TOO_LARGE", "", "Container exceeds a compressed or expanded size limit."); }

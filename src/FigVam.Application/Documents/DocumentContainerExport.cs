@@ -21,6 +21,12 @@ public sealed class DocumentContainerExporter(IDocumentJsonExporter documents, I
         catch (InvalidDataException) { return new("EXPORT_DEPENDENCY_UNAVAILABLE"); }
         if (result.Content is not { } document) return result;
         var snapshot = JsonSerializer.Deserialize<DocumentJsonExport>(document, DocumentJsonFormat.CreateOptions())!;
+        return await WriteAsync(documentId, snapshot, document, assets, null, cancellationToken);
+    }
+
+    internal static async Task<DocumentJsonExportResult> WriteAsync(Guid documentId, DocumentJsonExport snapshot, byte[] document,
+        IDocumentAssetStore assets, ComponentPackageMetadata? package, CancellationToken cancellationToken)
+    {
         if (!DocumentAssetValidator.IsValid(snapshot.Document.Assets)) return new("EXPORT_DEPENDENCY_UNAVAILABLE");
         var files = new List<(string Path, byte[] Content)> { ("document.json", document) };
         foreach (var asset in snapshot.Document.Assets.OrderBy(a => a.Id))
@@ -32,12 +38,15 @@ public sealed class DocumentContainerExporter(IDocumentJsonExporter documents, I
                 return new("EXPORT_DEPENDENCY_UNAVAILABLE");
             files.Add((DocumentContainerFormat.AssetPath(asset), content));
         }
-        var manifest = JsonSerializer.SerializeToUtf8Bytes(new
+        var manifestObject = new System.Text.Json.Nodes.JsonObject
         {
-            schemaVersion = 1,
-            files = files.Select(file => new { path = file.Path, size = file.Content.Length,
-                sha256 = Convert.ToHexStringLower(SHA256.HashData(file.Content)) })
-        });
+            ["schemaVersion"] = 1,
+            ["files"] = JsonSerializer.SerializeToNode(files.Select(file => new { path = file.Path, size = file.Content.Length,
+                sha256 = Convert.ToHexStringLower(SHA256.HashData(file.Content)) }))
+        };
+        if (package is not null)
+            manifestObject["package"] = JsonSerializer.SerializeToNode(package, DocumentJsonFormat.CreateOptions());
+        var manifest = JsonSerializer.SerializeToUtf8Bytes(manifestObject);
         using var output = new MemoryStream();
         using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
         {
