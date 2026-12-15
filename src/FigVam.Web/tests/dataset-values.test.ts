@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columns, csvExport, describeSchema, parseFixture, renameColumn, setCell, usageIssue, previewCsv, tableSources, defaultTableSource, replaceTableValue, fixtureRanges, pathKey } from '../src/features/datasets/dataset-values';
+import { columns, columnType, csvExport, describeSchema, parseFixture, renameColumn, setCell, usageIssue, previewCsv, tableSources, defaultTableSource, replaceTableValue, fixtureRanges, pathKey } from '../src/features/datasets/dataset-values';
 describe('dataset values',()=>{
   it('distinguishes missing, null, false, zero and empty strings',()=>{
     const parsed=parseFixture('[{"a":null,"b":false,"c":0,"d":""},{}]');
@@ -85,4 +85,14 @@ it('uses concrete indices for arrays inside records and supports unusual keys',(
   expect(replaceTableValue(text,nested.path,[3])).toBe('{"a.b":[{"items":[3]}],"__proto__":[{"x":true}]}');
   const proto=sources.find(s=>s.label==='$.__proto__')!;
   expect(replaceTableValue(text,proto.path,[])).toBe('{"a.b":[{"items":[1,2]}],"__proto__":[]}');
+});
+
+it('summarizes column types without imposing a schema',()=>{
+  const rows=[{a:'',b:1,c:null,d:false},{a:null,b:'1'},{a:'text',b:2,c:null}];
+  expect(columnType(rows,'a')).toBe('string?');
+  expect(columnType(rows,'b')).toBe('mixed');
+  expect(columnType(rows,'c')).toBe('null · optional');
+  expect(columnType(rows,'d')).toBe('boolean · optional');
+  expect(columnType([{}],'constructor')).toBe('— · optional');
+  expect(columnType([],'new')).toBe('—');
 });
