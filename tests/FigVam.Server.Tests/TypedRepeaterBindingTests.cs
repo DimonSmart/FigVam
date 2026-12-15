@@ -87,7 +87,7 @@ public sealed class TypedRepeaterBindingTests(ITestOutputHelper output)
         {
             Bindings = [new(parameter.Id, image.Id, "asset")]
         };
-        var anchor = Node("Image", []) with
+        var anchor = Node("Image", [], ("asset", new NodeAssetValue(a))) with
         {
             PrototypeBindings = image.PrototypeBindings.Add(ComponentParameterDataBindings.Key(parameter.Id),
                 new FigVam.Domain.Preview.BehaviorItemReference(Path("asset", DataExpectedType.Object)))
@@ -102,7 +102,8 @@ public sealed class TypedRepeaterBindingTests(ITestOutputHelper output)
         doc = doc with { Nodes = [repeater, anchor, .. doc.Nodes.Skip(1)],
             Screens = [doc.Screens[0] with { ChildIds = [owner.Id, image.Id] }],
             ComponentDefinitions = [definition], ComponentInstances = [instance] };
-        Assert.Empty(DocumentBehaviorValidator.Validate(doc, Profile));
+        Assert.Empty(DocumentStructureValidator.Validate(doc, Profile));
+        Assert.Null(NodeRepeaterEvaluator.Evaluate(doc, repeater, repeater.Repeater!, Profile).Diagnostic);
         var diagnostics = new List<LayoutDiagnostic>();
         var projected = PreviewTreeProjection.Expand(doc, doc.Screens[0].Id, Profile, null, default, diagnostics);
         var ids = projected.Nodes.Single(n => n.Id == owner.Id).ChildIds;
