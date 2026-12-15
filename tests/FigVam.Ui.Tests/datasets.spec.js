@@ -72,10 +72,10 @@ test('invalid JSON and conflict keep the draft',async({page})=>{
 test('search spans metadata pages without visible pagination or fixture reads',async({page})=>{
  await open(page);let listReads=0,fixtureReads=0;await page.route('**/datasets/**/fixture?*',route=>{fixtureReads++;return route.continue();});
  await page.route('**/datasets?*',async route=>{listReads++;const url=new URL(route.request().url()),offset=Number(url.searchParams.get('offset'));
- return route.fulfill({json:{revision:Number(url.searchParams.get('revision')),total:101,items:Array.from({length:offset?1:100},(_,i)=>({id:randomUUID(),name:`Dataset ${offset+i+1}`,fixtureBytes:2}))}});});
+ return route.fulfill({json:{revision:Number(url.searchParams.get('revision')),total:1000,items:Array.from({length:100},(_,i)=>({id:randomUUID(),name:`Dataset ${offset+i+1}`,fixtureBytes:2}))}});});
  // Reload through a document refresh, which invalidates the catalog revision.
- await page.reload();await enter(page);await workspace(page);await expect(page.locator('#datasets-list')).toContainText('Dataset 101');
- await page.getByLabel('Поиск датасетов').fill('Dataset 101');await expect(page.locator('#datasets-list li')).toHaveCount(1);expect(listReads).toBeGreaterThanOrEqual(2);expect(fixtureReads).toBe(0);
+ await page.reload();await enter(page);await workspace(page);await expect(page.locator('#datasets-list')).toContainText('Dataset 1000');
+ await page.getByLabel('Поиск датасетов').fill('Dataset 1000');await expect(page.locator('#datasets-list li')).toHaveCount(1);expect(listReads).toBeGreaterThanOrEqual(10);expect(fixtureReads).toBe(0);
 });
 
 test('RadioManager dataset workspace updates real collections and keeps references',async({server,page,request},testInfo)=>{
@@ -184,6 +184,6 @@ test('RadioManager dataset workspace updates real collections and keeps referenc
   const checkId=first.collection.items.find(x=>x.itemKey===key&&x.nodeId===collection.check).occurrenceId;
   const details=(await mcp.call('simulate_preview',{...args,effectiveNodeIds:[titleId,checkId]})).structuredContent;
   expect(details.effectiveProperties.find(n=>n.occurrenceId===titleId).text).toBe(title);
-  expect(details.effectiveProperties.find(n=>n.occurrenceId===checkId).checked).toBe(active);
+  expect(details.effectiveProperties.find(n=>n.occurrenceId===checkId).value).toBe(active);
  }
 });

@@ -43,4 +43,15 @@ describe('dataset values',()=>{
     expect(previewCsv('name,active\nA')).toMatchObject({valid:false});
     expect(previewCsv('name\n"A')).toMatchObject({valid:false});
   });
+  it('handles a near-limit fixture with heterogeneous records without losing fields',()=>{
+    const rows=Array.from({length:600},(_,id)=>({id,title:'x'.repeat(65),...(id%2?{active:false}:{note:null})}));
+    const text=JSON.stringify(rows);
+    expect(new TextEncoder().encode(text).length).toBeLessThan(65536);
+    const parsed=parseFixture(text);
+    if(!parsed.valid||!parsed.rows)throw Error('expected table');
+    const changed=setCell(parsed.rows,599,'title','Updated');
+    expect(changed[599]?.title).toBe('Updated');
+    expect(changed[0]).toEqual(rows[0]);
+    expect(describeSchema([changed]).children[0]?.children.map(x=>x.label)).toEqual(['id','title','note','active']);
+  });
 });
