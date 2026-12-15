@@ -1536,8 +1536,7 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .dataset-usage-summary { flex-wrap:wrap; padding:2px 0; }
 .dataset-usage-summary>span,.dataset-usage-status { display:inline-flex; align-items:center; gap:5px; }
 .dataset-usage-ok { color:var(--ui-text); opacity:.58; }
-.dataset-usage-issue { color:#b45309; }
-[data-theme="dark"] .dataset-usage-issue { color:#f6b568; }
+.dataset-usage-issue { color:var(--ui-warning-text); }
 .dataset-usage-unchecked { opacity:.67; }
 .dataset-usage-toolbar>input { width:min(300px,100%); }
 .dataset-usage-toolbar>small { opacity:.7; }
