@@ -1506,7 +1506,7 @@ public static class PreviewTreeProjection
                                     id, parameterId, itemContext) is { } bound)
                             {
                                 node = node with { Properties = node.Properties.SetItem(entry.Property, bound) };
-                                origins.Add(entry.Origin with { Detail = "resolution=binding; instance=" + entry.InstanceId.ToString("D") + "; target=" + ComponentParameterDataBindings.Key(parameterId) + "; expression=" + System.Text.Json.JsonSerializer.Serialize<BehaviorExpression>(original[entry.InstanceId].PrototypeBindings[ComponentParameterDataBindings.Key(parameterId)]) + "; itemKey=" + itemContext.Key });
+                                origins.Add(entry.Origin with { Detail = "resolution=binding; instance=" + entry.InstanceId.ToString("D") + "; target=" + ComponentParameterDataBindings.Key(parameterId) + "; expression=" + System.Text.Json.JsonSerializer.Serialize<BehaviorExpression>(original[entry.InstanceId].PrototypeBindings[ComponentParameterDataBindings.Key(parameterId)]) + (itemContext is null ? "" : "; itemKey=" + itemContext.Key) });
                             }
                             else origins.Add(temporary?.Contains(entry.Origin.ParameterId.GetValueOrDefault()) == true
                                 ? entry.Origin with { Detail = (entry.Origin.Detail ?? "").Replace("override=saved", "override=temporary", StringComparison.Ordinal) }
