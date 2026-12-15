@@ -72,6 +72,31 @@ public class PrototypeBehaviorSessionTests
     }
 
     [Fact]
+    public void BindingConsistencyResetIsIsolatedBetweenOverlayInstancesAndHistory()
+    {
+        var main = Guid.NewGuid(); var overlay = Guid.NewGuid();
+        var open = Guid.NewGuid(); var reset = Guid.NewGuid(); var input = Guid.NewGuid();
+        var definition = new PreviewDefinition([new(main, [open]), new(overlay, [reset, input])], [], [],
+            [new(Guid.NewGuid(), main, open, PreviewEvent.Click,
+                [new OpenOverlay(overlay) { Configuration = new OverlayConfiguration { Modal = false } }]),
+             new(Guid.NewGuid(), overlay, reset, PreviewEvent.Click, [new ResetControlValue(input)])],
+            new(main, null, null, TokenTheme.Light, new(800, 600)))
+            { ValueKinds = new Dictionary<Guid, PreviewValueKind> { [input] = PreviewValueKind.String } };
+        var session = PreviewSession.Start(definition).Trigger(open, PreviewEvent.Click)
+            .Trigger(open, PreviewEvent.Click, sourceSurfaceId: Guid.Empty);
+        var first = session.OverlayInstances[0].Id;
+        var second = session.OverlayInstances[1].Id;
+        session = session.ForSurface(first).WithInput(input, "first").WithoutSurfaceScope();
+        session = session.ForSurface(second).WithInput(input, "second").WithoutSurfaceScope();
+        var restored = session.Trigger(reset, PreviewEvent.Click, sourceSurfaceId: first);
+        Assert.DoesNotContain(input, restored.PublicValuesForSurface(first).Keys);
+        Assert.Equal("second", restored.PublicValuesForSurface(second)[input]);
+        Assert.Equal("first", session.PublicValuesForSurface(first)[input]);
+        Assert.Equal(2, restored.OverlayInstances.Count);
+        Assert.Equal("first", restored.Back().PublicValuesForSurface(first)[input]);
+    }
+
+    [Fact]
     public void InvalidLaterActionDoesNotPublishAnyEarlierAssignment()
     {
         var screen = Guid.NewGuid(); var button = Guid.NewGuid();
