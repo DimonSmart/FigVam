@@ -1469,7 +1469,8 @@ public static class PreviewTreeProjection
             if (runtimeInteraction is not null)
                 foreach (var expanded in nodes)
                 {
-                    if (expanded.InstancePath.LastOrDefault() is not Guid anchor || anchor == Guid.Empty ||
+                    var anchor = expanded.InstancePath.LastOrDefault();
+                    if (anchor == Guid.Empty ||
                         !instances.TryGetValue(anchor, out var instance)) continue;
                     var definition = definitions[instance.DefinitionId];
                     if (definition.RootNodeId != expanded.SourceNodeId) continue;
