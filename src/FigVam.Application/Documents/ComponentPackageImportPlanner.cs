@@ -154,6 +154,7 @@ public static class ComponentPackageImportPlanner
         var sourceNodes = source.Nodes.ToDictionary(n => n.Id);
         PreviewAction Action(PreviewAction action) => action switch
         {
+            ResetControlValue reset => reset with { NodeId = Map(reset.NodeId) },
             SetDemoValue set => set with { NodeId = Map(set.NodeId),
                 Value = TabControlSelection.RemapDemoValue(sourceNodes[set.NodeId].TabControl, set.Value, Map),
                 Expression = set.Expression is BehaviorLiteral { Value.String: string literal } value &&

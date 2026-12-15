@@ -38,6 +38,40 @@ public class PrototypeBehaviorSessionTests
     }
 
     [Fact]
+    public void ResetControlValueRestoresBindingWithoutCopyingOrResettingOtherState()
+    {
+        var screen = Guid.NewGuid(); var input = Guid.NewGuid(); var other = Guid.NewGuid();
+        var reset = Guid.NewGuid(); var update = Guid.NewGuid(); var read = Guid.NewGuid();
+        var source = new PrototypeVariable(Guid.NewGuid(), "source", PrototypeValueType.String, PrototypeValue.From("initial"));
+        var result = new PrototypeVariable(Guid.NewGuid(), "result", PrototypeValueType.String, PrototypeValue.From(""));
+        var definition = new PreviewDefinition([new(screen, [input, other, reset, update, read])], [], [],
+            [new(Guid.NewGuid(), screen, reset, PreviewEvent.Click, [new ResetControlValue(input)]),
+             new(Guid.NewGuid(), screen, update, PreviewEvent.Click, [new SetVariable(source.Id, Text("new source"))]),
+             new(Guid.NewGuid(), screen, read, PreviewEvent.Click, [new SetVariable(result.Id, new BehaviorControlReference(input))])],
+            new(screen, null, null, TokenTheme.Light, new(800, 600)))
+        {
+            Variables = [source, result],
+            ValueKinds = new Dictionary<Guid, PreviewValueKind> { [input] = PreviewValueKind.String, [other] = PreviewValueKind.String },
+            BoundValues = new Dictionary<Guid, BehaviorExpression> { [input] = new BehaviorVariableReference(source.Id) },
+            EditableBoundValueIds = new HashSet<Guid> { input }
+        };
+        var original = PreviewSession.Start(definition).WithInput(input, "draft").WithInput(other, "unrelated");
+        var independent = PreviewSession.Start(definition).WithInput(input, "independent");
+        var changed = original.Trigger(read, PreviewEvent.Click);
+        Assert.Equal(PrototypeValue.From("draft"), changed.VariableValues[result.Id]);
+        var restored = changed.Trigger(reset, PreviewEvent.Click);
+        Assert.DoesNotContain(input, restored.Values.Keys);
+        Assert.Equal("unrelated", restored.Values[other]);
+        Assert.Equal("draft", original.Values[input]);
+        Assert.Equal("independent", independent.Values[input]);
+        Assert.Equal(PrototypeValue.From("initial"), restored.Trigger(read, PreviewEvent.Click).VariableValues[result.Id]);
+        var updated = restored.Trigger(update, PreviewEvent.Click).Trigger(reset, PreviewEvent.Click).Trigger(read, PreviewEvent.Click);
+        Assert.Equal(PrototypeValue.From("new source"), updated.VariableValues[result.Id]);
+        Assert.DoesNotContain(input, updated.Values.Keys);
+        Assert.Equal("unrelated", updated.Values[other]);
+    }
+
+    [Fact]
     public void InvalidLaterActionDoesNotPublishAnyEarlierAssignment()
     {
         var screen = Guid.NewGuid(); var button = Guid.NewGuid();

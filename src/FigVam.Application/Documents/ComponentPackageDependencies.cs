@@ -137,6 +137,8 @@ public static class ComponentPackageDependencies
                     case Navigate or OpenOverlay or CloseOverlay or ShowVariant or ResetPreview:
                         Error("PACKAGE_EXTERNAL_BEHAVIOR", scenario.Id, null, "Screen navigation, overlays, screen variants and preview reset are document-owned.");
                         break;
+                    case ResetControlValue reset:
+                        NodeReference(scenario.Id, reset.NodeId); break;
                     case SetDemoValue set:
                         NodeReference(scenario.Id, set.NodeId);
                         if (nodes.TryGetValue(set.NodeId, out var control) && control.TabControl is not null &&

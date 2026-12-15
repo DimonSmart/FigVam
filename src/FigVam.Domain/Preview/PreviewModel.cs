@@ -19,6 +19,7 @@ public sealed record PreviewScenario(
 [System.Text.Json.Serialization.JsonDerivedType(typeof(Navigate), "navigate")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(ShowVariant), "showVariant")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(SetDemoValue), "setDemoValue")]
+[System.Text.Json.Serialization.JsonDerivedType(typeof(ResetControlValue), "resetControlValue")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(SelectDataset), "selectDataset")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(OpenOverlay), "openOverlay")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(CloseOverlay), "closeOverlay")]
@@ -50,6 +51,8 @@ public sealed record OpenOverlay([property: System.Text.Json.Serialization.JsonR
 public sealed record CloseOverlay : PreviewAction;
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record ResetPreview : PreviewAction;
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record ResetControlValue([property: System.Text.Json.Serialization.JsonRequired] Guid NodeId) : PreviewAction;
 public sealed record PreviewViewport(double Width, double Height);
 public sealed record PreviewSelection(Guid ScreenId, Guid? VariantId, Guid? DatasetId, TokenTheme Theme, PreviewViewport Viewport);
 public enum PreviewValueKind { String, Number, Boolean, Checkbox, OptionId, Date, Time, Color }
@@ -72,6 +75,9 @@ public sealed record PreviewValueConstraint(
 
 public static class PreviewDemoValues
 {
+    public static bool SupportsReset(string kind) => kind is "TextInput" or "NumericInput" or "Checkbox" or "Switch" or
+        "Slider" or "Select" or "ComboBox" or "DatePicker" or "TimePicker" or "ColorPicker";
+
     public static PreviewValueKind? KindForNode(string kind) => kind switch
     {
         "TextInput" or "ComboBox" => PreviewValueKind.String,
@@ -326,6 +332,9 @@ public static class PreviewValidator
                 {
                     case Navigate a: Reference(scenario.Id, a.ScreenId, "screen"); break;
                     case ShowVariant { VariantId: Guid id }: Reference(scenario.Id, id, "variant"); break;
+                    case ResetControlValue resetControl:
+                        Reference(scenario.Id, resetControl.NodeId, "node");
+                        break;
                     case SetDemoValue a:
                         Reference(scenario.Id, a.NodeId, "node");
                         if (a.Expression is { } expression)
@@ -1942,6 +1951,11 @@ public sealed class PreviewSession
                 scope.TryGetValue(value.NodeId, out var occurrence) &&
                 IsInteractiveSurface(state, surface) && IsNodeOnSurface(state, surface, occurrence))
                 action = value with { NodeId = occurrence };
+            if (original is ResetControlValue resetControl &&
+                definition.ControlReferenceScopes.TryGetValue(triggerNodeId, out var resetScope) &&
+                resetScope.TryGetValue(resetControl.NodeId, out var resetOccurrence) &&
+                IsInteractiveSurface(state, surface) && IsNodeOnSurface(state, surface, resetOccurrence))
+                action = resetControl with { NodeId = resetOccurrence };
             if (trace.Count >= 128)
                 throw new BehaviorEvaluationException("BEHAVIOR_ACTION_LIMIT", "Interaction exceeds its action budget.");
             ValidateAction(state, action, ownerId);
@@ -2015,6 +2029,7 @@ public sealed class PreviewSession
         },
         ShowVariant a => state with { Selection = state.Selection with { VariantId = a.VariantId } },
         SetDemoValue a => SetDemoValue(state, ActionAddress(state, a.NodeId, ownerId), ParseDemoValue(state, a.NodeId, a.Value, ActionAddress(state, a.NodeId, ownerId).SurfaceId)),
+        ResetControlValue a => RemoveControlValue(state, ActionAddress(state, a.NodeId, ownerId)),
         SelectDataset a => state with { Selection = state.Selection with { DatasetId = a.DatasetId } },
         OpenOverlay a => OpenSurface(state, a, triggerNodeId, ownerId, pointX, pointY),
         CloseOverlay => state.OverlayInstances.Count == 0 || ownerId is Guid closedOwner && !state.OverlayInstances.Any(o => o.Id == closedOwner) ? state : RemoveSurface(state,
@@ -2131,6 +2146,13 @@ public sealed class PreviewSession
     {
         if (action is ShowVariant { VariantId: Guid id } && !definition.Variants.Any(v => v.Id == id && v.ScreenId == state.Selection.ScreenId))
             throw new InvalidOperationException("Variant must belong to the navigation screen at this action.");
+        if (action is ResetControlValue reset)
+        {
+            if (!definition.ValueKinds.ContainsKey(reset.NodeId) || IsTabControl(reset.NodeId) ||
+                definition.RadioGroups.ContainsKey(reset.NodeId) || definition.VariantRadioGroups.Values.Any(groups => groups.ContainsKey(reset.NodeId)))
+                throw new InvalidOperationException("Reset target must expose an independent runtime control value.");
+            _ = ActionAddress(state, reset.NodeId, ownerId);
+        }
         if (action is SetDemoValue value)
         {
             if (IsBoundCheckbox(value.NodeId)) throw new InvalidOperationException("A bound checkbox is controlled by its prototype binding.");
@@ -2147,6 +2169,14 @@ public sealed class PreviewSession
         if (IsInteractiveSurface(state, preferred) && IsNodeOnSurface(state, preferred, nodeId))
             return new(StateSurface(state, preferred), nodeId);
         return Address(state, nodeId);
+    }
+
+    private static Snapshot RemoveControlValue(Snapshot state, PreviewControlAddress address)
+    {
+        if (!state.Values.ContainsKey(address)) return state;
+        var values = new Dictionary<PreviewControlAddress, PreviewDemoValue?>(state.Values);
+        values.Remove(address);
+        return state with { Values = new System.Collections.ObjectModel.ReadOnlyDictionary<PreviewControlAddress, PreviewDemoValue?>(values) };
     }
 
     private Snapshot SetDemoValue(Snapshot state, PreviewControlAddress address, PreviewDemoValue? value)
