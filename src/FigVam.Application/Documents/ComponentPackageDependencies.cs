@@ -161,7 +161,11 @@ public static class ComponentPackageDependencies
                         Error("PACKAGE_EXTERNAL_BEHAVIOR", scenario.Id, null, "Screen navigation, overlays, screen variants and preview reset are document-owned.");
                         break;
                     case SetDemoValue set:
-                        NodeReference(scenario.Id, set.NodeId); Behavior(scenario.Id, set.Expression); break;
+                        NodeReference(scenario.Id, set.NodeId);
+                        if (nodes.TryGetValue(set.NodeId, out var control) && control.TabControl is not null &&
+                            set.Expression is not null and not BehaviorLiteral)
+                            Error("PACKAGE_DYNAMIC_TAB_SELECTION", scenario.Id, set.NodeId, "A computed tab identity cannot be safely transferred.");
+                        Behavior(scenario.Id, set.Expression); break;
                     case SelectDataset { DatasetId: Guid id }: Dataset(id); break;
                     case SelectDataset: break;
                     case SetVariable set:

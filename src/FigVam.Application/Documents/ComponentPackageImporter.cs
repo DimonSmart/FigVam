@@ -35,7 +35,7 @@ public sealed class ComponentPackageImporter(IDocumentAuthorization authorizatio
             return new("INVALID_PACKAGE", null, null, [], [], read.Diagnostics);
         var current = await reader.ReadAsync(documentId, null, ct);
         if (current.State is not { } state) return Fail(current.Code);
-        var roots = selectedRoots ?? read.Package.RootComponentIds;
+        var roots = (selectedRoots ?? read.Package.RootComponentIds).Distinct().Order().ToArray();
         var plan = ComponentPackageImportPlanner.Plan(state.Document, read, roots, reuseAssets ?? new Dictionary<Guid, Guid>(), profile);
         var projection = ComponentPackageDependencies.Project(read.Document.Document, roots, profile);
         return new(plan.Document is null ? "INVALID_PACKAGE_IMPORT" : "OK", state.Revision, read.Package,
@@ -71,7 +71,7 @@ public sealed class ComponentPackageImporter(IDocumentAuthorization authorizatio
             if (state.Revision != expectedRevision) return new(Result("REVISION_CONFLICT", state.Revision), null);
             if (read.Document is null || read.Package is null)
                 return new(Result("INVALID_PACKAGE", state.Revision, read.Diagnostics.FirstOrDefault()?.Message), null);
-            var roots = selectedRoots ?? read.Package.RootComponentIds;
+            var roots = (selectedRoots ?? read.Package.RootComponentIds).Distinct().Order().ToArray();
             var plan = ComponentPackageImportPlanner.Plan(state.Document, read, roots, reuseAssets ?? new Dictionary<Guid, Guid>(), profile);
             if (plan.Document is not { } updated)
                 return new(Result("INVALID_PACKAGE_IMPORT", state.Revision, plan.Diagnostics.FirstOrDefault()?.Message), null);

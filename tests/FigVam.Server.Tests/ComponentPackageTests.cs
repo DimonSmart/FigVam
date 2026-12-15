@@ -1,4 +1,8 @@
+using System.Collections.Immutable;
+using System.Text;
+using System.Text.Json;
 using FigVam.Application.Documents;
+using FigVam.Domain.Preview;
 using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
 using FigVam.Domain.Tokens;
@@ -110,7 +114,12 @@ public sealed class ComponentPackageTests
             var import = await importer.ImportAsync(target, commandId, 0, new MemoryStream(result.Content), null, null, actor);
             Assert.True(import.Accepted, import.Explanation);
             Assert.Equal(1, import.Revision);
-            Assert.Equal(import, await importer.ImportAsync(target, commandId, 0, new MemoryStream(result.Content), null, null, actor));
+            var retry = await importer.ImportAsync(target, commandId, 0, new MemoryStream(result.Content), null, null, actor);
+            Assert.Equal(JsonSerializer.Serialize(import), JsonSerializer.Serialize(retry));
+            var beforeRejection = await journal.ReadAsync(target);
+            Assert.Equal("FORBIDDEN", (await importer.ImportAsync(target, Guid.NewGuid(), 1, new MemoryStream(result.Content), null, null, new("outsider"))).Code);
+            Assert.Equal("INVALID_PACKAGE", (await importer.ImportAsync(target, Guid.NewGuid(), 1, new MemoryStream([1, 2, 3]), null, null, actor)).Code);
+            Assert.Equal(JsonSerializer.Serialize(beforeRejection), JsonSerializer.Serialize(await journal.ReadAsync(target)));
             var conflict = await importer.ImportAsync(target, Guid.NewGuid(), 0, new MemoryStream(result.Content), null, null, actor);
             Assert.Equal("REVISION_CONFLICT", conflict.Code);
             var reopened = new SqliteDocumentJournal(directory, profile);
@@ -123,5 +132,122 @@ public sealed class ComponentPackageTests
             Assert.Equal(0, (await journal.ReadAsync(source.Id))!.Revision);
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+
+    [Fact]
+    public async Task SharedClosureRemapsCompositeResourcesAndStoresAssetBytesAtomically()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "figvam-package-resources-" + Guid.NewGuid());
+        try
+        {
+            var profile = new VisualNodeProfile();
+            var actor = new DocumentActor("owner");
+            var journal = new SqliteDocumentJournal(directory, profile);
+            var assetId = Guid.NewGuid();
+            var assetBytes = Encoding.UTF8.GetBytes("""<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#795548"/></svg>""");
+            var asset = DocumentAssetContentFormat.Inspect(assetId, "image/svg+xml", assetBytes);
+            Assert.NotNull(asset);
+            var ink = Guid.NewGuid(); var inkAlias = Guid.NewGuid(); var size = Guid.NewGuid(); var type = Guid.NewGuid();
+            IReadOnlyDictionary<TokenTheme, TokenExpression> Both(TokenValue light, TokenValue dark) =>
+                new Dictionary<TokenTheme, TokenExpression> { [TokenTheme.Light] = new LiteralTokenValue(light), [TokenTheme.Dark] = new LiteralTokenValue(dark) };
+            IReadOnlyDictionary<TokenTheme, TokenExpression> Alias(Guid id) =>
+                Enum.GetValues<TokenTheme>().ToDictionary(t => t, _ => (TokenExpression)new TokenAlias(id));
+            TypographyFieldsValue Typography() => new(new LiteralTokenValue(new FontFamilyValue("Arial")),
+                new TokenAlias(size), new LiteralTokenValue(new FontWeightValue(700)), new LiteralTokenValue(new NumberValue(1.2)));
+            DesignToken[] tokens = [
+                new(ink, "Coffee ink", TokenType.Color, Both(new ColorValue(43, 26, 15), new ColorValue(245, 230, 211))),
+                new(inkAlias, "Coffee alias", TokenType.Color, Alias(ink)),
+                new(size, "Coffee type size", TokenType.Dimension, Both(new DimensionValue(16), new DimensionValue(20)), TokenCategory.FontSize),
+                new(type, "Coffee type", TokenType.Typography, Both(Typography(), Typography())),
+                new(Guid.NewGuid(), "Unrelated token", TokenType.Color, Both(new ColorValue(0,0,0), new ColorValue(0,0,0)))];
+            var styleBase = Guid.NewGuid(); var styleChild = Guid.NewGuid();
+            DesignStyle[] styles = [
+                new(styleBase, "Coffee base", DesignStyleType.TextStyle, new Dictionary<string, NodePropertyValue> { ["textColor"] = new NodeTokenValue(inkAlias), ["typography"] = new NodeTokenValue(type) }),
+                new(styleChild, "Coffee heading", DesignStyleType.TextStyle, new Dictionary<string, NodePropertyValue>(), styleBase)];
+            var sharedRoot = Guid.NewGuid(); var title = Guid.NewGuid(); var image = Guid.NewGuid();
+            var firstRoot = Guid.NewGuid(); var secondRoot = Guid.NewGuid(); var firstAnchor = Guid.NewGuid(); var secondAnchor = Guid.NewGuid();
+            var screen = Guid.NewGuid(); var unrelated = Guid.NewGuid();
+            var shared = Component("Shared tile", sharedRoot); var first = Component("ProductCard", firstRoot); var second = Component("ProductRow", secondRoot);
+            NodeStructure Node(Guid id, string kind, Guid[] children, params (string Name, NodePropertyValue Value)[] props) =>
+                new(id, kind, children) { Properties = props.ToImmutableSortedDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal) };
+            ComponentInstance Instance(Guid id) => new(id, shared.Id, null, new Dictionary<Guid, ComponentValue>(), new Dictionary<Guid, IReadOnlyList<Guid>>());
+            var doc = new DocumentStructure(Guid.NewGuid(), [new(Guid.NewGuid(), [screen])], [new(screen, [sharedRoot,firstRoot,secondRoot,unrelated], new(800,600))],
+                [Node(sharedRoot,"Frame",[title,image]), Node(title,"Text",[],("text",new NodeStringValue("Coffee")),("textStyle",new NodeStyleValue(styleChild))),
+                 Node(image,"Image",[],("asset",new NodeAssetValue(assetId))), Node(firstRoot,"Frame",[firstAnchor]), Node(secondRoot,"Frame",[secondAnchor]),
+                 Node(firstAnchor,"Frame",[]), Node(secondAnchor,"Frame",[]), Node(unrelated,"Frame",[])])
+            { Tokens = tokens, Styles = styles, Assets = [asset], ComponentDefinitions = [shared,first,second],
+              ComponentInstances = [Instance(firstAnchor),Instance(secondAnchor)] };
+            Assert.Empty(DocumentStructureValidator.Validate(doc, profile));
+            Assert.Equal("ACCEPTED", (await journal.CreateImportedAsync(doc, [new(asset,assetBytes)], actor)).Code);
+            var target = Guid.NewGuid();
+            Assert.True((await journal.CreateAsync(new(target), actor)).Accepted);
+            var exporter = new ComponentPackageExporter(journal,journal,journal,profile);
+            var result = await exporter.ExportAsync(doc.Id,0,new(1,"Coffee",[first.Id,second.Id]),actor,false);
+            Assert.Equal("OK",result.Analysis.Code);
+            Assert.NotNull(result.Content);
+            Assert.Equal(3,result.Analysis.Entries.Count(e => e.Category == "component"));
+            Assert.Equal(4,result.Analysis.Entries.Count(e => e.Category == "token"));
+            Assert.Equal(2,result.Analysis.Entries.Count(e => e.Category == "style"));
+            Assert.Single(result.Analysis.Entries.Where(e => e.Category == "asset"));
+            Assert.DoesNotContain(result.Analysis.Entries,e => e.Id == unrelated);
+            var reader = new DocumentFileReader(profile);
+            var read = await reader.ReadComponentPackageAsync(new MemoryStream(result.Content));
+            Assert.Empty(read.Diagnostics);
+            var importer = new ComponentPackageImporter(journal,reader,journal,journal,profile);
+            var imported = await importer.ImportAsync(target,Guid.NewGuid(),0,new MemoryStream(result.Content),null,null,actor);
+            Assert.True(imported.Accepted,imported.Explanation);
+            var state = (await journal.ReadAsync(target))!;
+            Assert.Equal(1,state.Revision);
+            Assert.Empty(DocumentStructureValidator.Validate(state.Document,profile));
+            var targetAsset = Assert.Single(state.Document.Assets);
+            Assert.NotEqual(assetId,targetAsset.Id);
+            Assert.Equal(assetBytes,await journal.ReadAssetContentAsync(target,targetAsset,default));
+            var targetShared = state.Document.ComponentDefinitions.Single(d => d.Name == shared.Name);
+            Assert.All(state.Document.ComponentInstances,i => Assert.Equal(targetShared.Id,i.DefinitionId));
+            var targetTitle = state.Document.Nodes.Single(n => n.Kind == "Text");
+            var resolver = new DesignStyleResolver(state.Document,profile);
+            Assert.Equal(new NodeNumberValue(16),resolver.EffectiveNode(targetTitle,TokenTheme.Light)["fontSize"]);
+            Assert.Equal(new NodeNumberValue(20),resolver.EffectiveNode(targetTitle,TokenTheme.Dark)["fontSize"]);
+            var analysis = await importer.AnalyzeAsync(target,new MemoryStream(result.Content),[first.Id],null,actor);
+            Assert.Equal("OK",analysis.Code);
+            Assert.Contains(analysis.AssetReuseCandidates,c => c.SourceId == assetId && c.TargetId == targetAsset.Id);
+            var reuse = new Dictionary<Guid,Guid>{{assetId,targetAsset.Id}};
+            var again = await importer.ImportAsync(target,Guid.NewGuid(),1,new MemoryStream(result.Content),[first.Id],reuse,actor);
+            Assert.True(again.Accepted,again.Explanation);
+            Assert.Single((await journal.ReadAsync(target))!.Document.Assets);
+            var reexport = await exporter.ExportAsync(target,2,new(1,"Coffee",[again.AffectedIds!.Single()]),actor,false);
+            Assert.Equal("OK",reexport.Analysis.Code);
+            Assert.Empty((await reader.ReadComponentPackageAsync(new MemoryStream(reexport.Content!))).Diagnostics);
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory,true); }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(12)]
+    [InlineData(32)]
+    public void ClosureSmokeDoesNotDuplicateSharedDefinitions(int rootCount)
+    {
+        var profile = new Profile(); var sharedRoot = Guid.NewGuid(); var shared = Component("Shared",sharedRoot);
+        var screen = Guid.NewGuid(); var nodes = new List<NodeStructure>{new(sharedRoot,"test",[])};
+        var roots = new List<Guid>{sharedRoot}; var definitions = new List<ComponentDefinition>{shared};
+        var instances = new List<ComponentInstance>();
+        for (var i = 0; i < rootCount; i++)
+        {
+            var root = Guid.NewGuid(); var anchor = Guid.NewGuid();
+            roots.Add(root); nodes.Add(new(root,"test",[anchor])); nodes.Add(new(anchor,"test",[]));
+            definitions.Add(Component("Root "+i,root));
+            instances.Add(new(anchor,shared.Id,null,new Dictionary<Guid,ComponentValue>(),new Dictionary<Guid,IReadOnlyList<Guid>>()));
+        }
+        var doc = new DocumentStructure(Guid.NewGuid(),[new(Guid.NewGuid(),[screen])],[new(screen,roots,new(800,600))],nodes)
+        { ComponentDefinitions = definitions, ComponentInstances = instances };
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var projected = ComponentPackageDependencies.Project(doc,definitions.Skip(1).Select(d => d.Id).ToArray(),profile);
+        sw.Stop();
+        Assert.Empty(projected.Diagnostics);
+        Assert.NotNull(projected.Document);
+        Assert.Equal(rootCount+1,projected.Document.ComponentDefinitions.Count);
+        Assert.Equal(rootCount*2+1,projected.Document.Nodes.Count);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"Closure smoke took {sw.Elapsed}.");
     }
 }

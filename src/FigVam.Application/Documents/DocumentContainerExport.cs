@@ -47,6 +47,7 @@ public sealed class DocumentContainerExporter(IDocumentJsonExporter documents, I
         if (package is not null)
             manifestObject["package"] = JsonSerializer.SerializeToNode(package, DocumentJsonFormat.CreateOptions());
         var manifest = JsonSerializer.SerializeToUtf8Bytes(manifestObject);
+        if (manifest.Length > DocumentFileReader.MaxManifestBytes) return new("EXPORT_TOO_LARGE");
         using var output = new MemoryStream();
         using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
         {
@@ -54,6 +55,7 @@ public sealed class DocumentContainerExporter(IDocumentJsonExporter documents, I
             foreach (var file in files) Write(zip, file.Path, file.Content);
         }
         cancellationToken.ThrowIfCancellationRequested();
+        if (output.Length > DocumentFileReader.MaxContainerBytes) return new("EXPORT_TOO_LARGE");
         return new("OK", output.ToArray());
     }
 

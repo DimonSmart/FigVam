@@ -156,7 +156,10 @@ public static class ComponentPackageImportPlanner
         {
             SetDemoValue set => set with { NodeId = Map(set.NodeId),
                 Value = TabControlSelection.RemapDemoValue(sourceNodes[set.NodeId].TabControl, set.Value, Map),
-                Expression = MaybeExpression(set.Expression) },
+                Expression = set.Expression is BehaviorLiteral { Value.String: string literal } value &&
+                    sourceNodes[set.NodeId].TabControl is { } tabControl
+                    ? value with { Value = value.Value with { String = TabControlSelection.RemapDemoValue(tabControl,literal,Map) } }
+                    : MaybeExpression(set.Expression) },
             SelectDataset select => select with { DatasetId = Optional(select.DatasetId) },
             SetVariable set => set with { VariableId = Map(set.VariableId), Expression = Expression(set.Expression) },
             ResetVariable reset => reset with { VariableId = Map(reset.VariableId) },
