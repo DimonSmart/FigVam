@@ -5,9 +5,10 @@ import { Menu } from '@base-ui/react/menu';
 import { IconButton } from '../../ui/IconButton';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
 import { TextInput } from '../../ui/Inputs';
-import { columns, columnType, csvExport, describeSchema, jsonType, parseFixture, previewCsv, renameColumn, setCell, usageIssue, tableSources, defaultTableSource, pathKey, fixtureRanges, replaceTableValue, valueAt, type TableSource, type Segment, type Json, type Row, type SchemaNode } from './dataset-values';
+import { columns, columnType, csvExport, describeSchema, jsonType, parseFixture, previewCsv, renameColumn, setCell, tableSources, defaultTableSource, pathKey, fixtureRanges, replaceTableValue, valueAt, type TableSource, type Segment, type Json, type Row, type SchemaNode } from './dataset-values';
 import type { State, DatasetUsage } from './datasets';
 import { ImagePicker } from '../assets/image-picker';
+import { DatasetUsages } from './dataset-usages';
 
 interface Props {
   state:State;editable:boolean;busy:boolean;pendingRetry:boolean;
@@ -352,10 +353,7 @@ function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab|'import'
     </div>}
     <div className="dataset-view-panel" hidden={view!=='json'}><JsonEditor text={text} editable={canEdit} change={change}/></div>
     {view==='schema'&&(parsed.valid?<div className="dataset-schema"><ul><SchemaTree node={describeSchema([parsed.value])} sources={sourceKeys} openTable={openTable} showExamples={parsed.lossless}/></ul></div>:<p>Исправьте JSON для анализа структуры.</p>)}
-    {view==='usages'&&<section className="dataset-schema"><h3>Использования ({state.usages.length})</h3>{state.draft&&<p>Проверка путей по локальному черновику.</p>}
-      {state.usageError?<InlineError>{state.usageError}</InlineError>:!state.usagesLoaded?<p>Загрузка связей…</p>:!state.usages.length?<p>Датасет не используется.</p>:<ul>{state.usages.map((usage,index)=><li key={usage.nodeId+':'+index}><strong>{usage.nodeName}</strong> · {usage.kind}{usage.property?' · '+usage.property:''}<br/><small>{[usage.pageName,usage.screenName,usage.ownerComponentName].filter(Boolean).join(' / ')}</small>
-        {state.draft&&parsed.valid&&usage.binding?<p role="status">{usageIssue(parsed.value,usage.binding,usage.itemSource)??'Привязка совместима с черновиком.'}</p>:usage.diagnostic&&<p role="status">{usage.diagnostic.message}</p>}
-        <Button disabled={!usage.pageId||!usage.screenId||busy} onClick={()=>props.openUsage(usage)}>Перейти к элементу</Button></li>)}</ul>}</section>}
+    {view==='usages'&&<DatasetUsages state={state} parsed={parsed} busy={busy} openUsage={props.openUsage}/>}
     <footer className="dataset-footer"><span role="status">{!parsed.valid?parsed.error:state.draft?'Несохранённые изменения':'Данные валидны'}</span><small>{new TextEncoder().encode(text).length} Б</small>
       {state.draft&&!state.draft.conflict&&<Button disabled={busy} onClick={()=>{if(confirm('Отказаться от изменений?')){discard();setHistory({past:[],future:[]});}}}>Отменить изменения</Button>}</footer>
     {importOpen&&<ImportDialog creating={false} busy={busy} close={()=>setImportOpen(false)} submit={(_name,csv,content)=>csv?props.replace(true,content):change(content)}/>}
