@@ -115,8 +115,9 @@ export async function createNearLimitImageLibrary(url,bearer){
   files.unshift(['document.json',Buffer.from(JSON.stringify(snapshot))]);
   const manifest=Buffer.from(JSON.stringify({schemaVersion:1,files:files.map(([path,bytes])=>({path,size:bytes.length,sha256:sha(bytes)}))}));
   const archive=container([['manifest.json',manifest],...files]);
-  await send('/api/v1/documents/import/container.figvam',{method:'POST',headers:{'Content-Type':'application/zip'},body:archive});
-  return documentId;
+  const imported=await (await send('/api/v1/documents/import/container.figvam',{method:'POST',headers:{'Content-Type':'application/zip'},body:archive})).json();
+  if(imported.code!=='ACCEPTED'||!imported.documentId)throw Error('Import rejected: '+JSON.stringify(imported));
+  return imported.documentId;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const [url,bearer,photoDirectory]=process.argv.slice(2);

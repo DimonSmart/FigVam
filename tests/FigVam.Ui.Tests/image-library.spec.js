@@ -50,6 +50,9 @@ test('image library practical document, metadata, thumbnail cache and dependency
   await page.screenshot({path:testInfo.outputPath('image-library-acceptance.png')});
   const stress=await createNearLimitImageLibrary(server.url,bearer);
   await page.goto('/documents/'+stress);
+  // Local development bearer credentials are intentionally cleared on pagehide.
+  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
   await page.locator('#document-mode-images').click();
   const stressCards=page.locator('#image-workspace .asset-gallery .asset-card');
   await expect(stressCards).toHaveCount(250);
