@@ -11,7 +11,7 @@ export function expressionComplete(e:Expression|undefined,depth=1):boolean{
     case 'variable':return uuid(e.variableId);
     case 'controlValue':return uuid(e.nodeId);
     case 'eventValue':return true;
-    case 'datasetValue':return uuid(e.datasetId)&&e.binding.path.every(p=>p.type==='property'?!!p.name:p.type==='index'&&Number(p.index)>=0);
+    case 'datasetValue':return uuid(e.datasetId)&&e.binding.path.every(p=>p.type==='property'?!!p.name:p.type==='index'&&Number(p.index)>=0)&&(!e.filter||(e.binding.operation===1&&expressionComplete(e.filter,depth+1)));
     case 'itemValue':return e.binding.path.every(p=>p.type==='property'?!!p.name:p.type==='index'&&Number(p.index)>=0);
     case 'itemMetadata':return Number.isInteger(e.field)&&e.field>=0&&e.field<=4;
     case 'groupState':return Number.isInteger(e.field)&&e.field>=0&&e.field<=9;

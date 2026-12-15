@@ -16543,6 +16543,7 @@ export interface components {
             binding: components["schemas"]["DataBinding"];
             /** Format: uuid */
             datasetId: string;
+            filter?: null | components["schemas"]["BehaviorExpression"];
             /** @enum {string} */
             type?: "datasetValue";
         };

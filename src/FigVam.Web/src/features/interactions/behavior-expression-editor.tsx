@@ -77,7 +77,7 @@ export function describeExpression(e:Expression,catalog:Catalog|null):string{
     case 'variable':return catalog?.variables?.find(v=>v.id===e.variableId)?.name??'variable';
     case 'controlValue':return (catalog?.nodes.find(n=>n.id===e.nodeId)?.label??'control')+'.value';
     case 'eventValue':return 'event.value';
-    case 'datasetValue':return (catalog?.datasets.find(d=>d.id===e.datasetId)?.label??'dataset')+e.binding.path.map(p=>p.type==='property'?'.'+p.name:p.type==='index'?'['+p.index+']':'').join('');
+    case 'datasetValue':return (catalog?.datasets.find(d=>d.id===e.datasetId)?.label??'dataset')+e.binding.path.map(p=>p.type==='property'?'.'+p.name:p.type==='index'?'['+p.index+']':'').join('')+(e.binding.operation===1?'.Count'+(e.filter?'('+describeExpression(e.filter,catalog)+')':''):'');
     case 'itemValue':return (e.parent?'ParentItem':'Item')+e.binding.path.map(p=>p.type==='property'?'.'+p.name:p.type==='index'?'['+p.index+']':'').join('');
     case 'itemMetadata':return ['ItemKey','ItemIndex','ItemCount','IsFirst','IsLast'][e.field]??'?';
     case 'collectionState':return (catalog?.nodes.find(n=>n.id===e.repeaterId)?.label??'collection')+'.'+(collectionFields[e.field]??'?')+(e.selectedItemBinding?.path.map(p=>p.type==='property'?'.'+p.name:p.type==='index'?'['+p.index+']':'').join('')??'');
@@ -103,7 +103,7 @@ export function ExpressionEditor({value,onChange,catalog,expected=0,eventNode,de
     {(value.type==='datasetValue'||value.type==='itemValue')&&<>
       {value.type==='datasetValue'&&<>{choice(catalog?.datasets??[],value.datasetId,id=>onChange({...value,datasetId:id}),'Dataset')}<OpenDatasetButton id={value.datasetId}/></>}
       {value.type==='itemValue'&&<label>Parent item <input type="checkbox" checked={value.parent??false} onChange={e=>onChange({...value,parent:e.target.checked})}/></label>}
-      {expected!==3&&opOptions(['Value','Count','IsEmpty','IsPresent','IsNull'],value.binding.operation??0,operation=>onChange({...value,binding:{...value.binding,operation}}))}
+      {expected!==3&&opOptions(['Value','Count','IsEmpty','IsPresent','IsNull'],value.binding.operation??0,operation=>onChange(value.type==='datasetValue'?{...value,binding:{...value.binding,operation},filter:operation===1?value.filter:null}:{...value,binding:{...value.binding,operation}}))}
       {(value.binding.operation??0)===0&&<select aria-label="Dataset value type" value={value.binding.expectedType??0} onChange={e=>onChange({...value,binding:{...value.binding,expectedType:Number(e.target.value)}})}>{expected===3?<option value={4}>Asset object</option>:<><option value={1}>String</option><option value={2}>Number</option><option value={3}>Boolean</option></>}</select>}
       {value.binding.path.map((part,i)=>{
         const set=(p:Path)=>onChange({...value,binding:{...value.binding,path:value.binding.path.map((old,j)=>j===i?p:old)}});
@@ -112,6 +112,8 @@ export function ExpressionEditor({value,onChange,catalog,expected=0,eventNode,de
           <Button type="button" onClick={()=>onChange({...value,binding:{...value.binding,path:value.binding.path.filter((_,j)=>i!==j)}})}>−</Button></div>;
       })}
       <Button type="button" disabled={value.binding.path.length>=32} onClick={()=>onChange({...value,binding:{...value.binding,path:[...value.binding.path,{type:'property',name:''}]}})}>+ Path</Button>
+      {value.type==='datasetValue'&&value.binding.operation===1&&depth<16&&<><label>Filter records <input type="checkbox" checked={!!value.filter} onChange={e=>onChange({...value,filter:e.target.checked?{type:'binary',operation:2,left:{type:'itemValue',parent:false,binding:{path:[],operation:0,expectedType:1}},right:literal(1)}:null})}/></label>
+        {value.filter&&child('Count filter · current record',value.filter,filter=>onChange({...value,filter}),0)}</>}
     </>}
     {value.type==='groupState'&&opOptions(groupFields,value.field,field=>onChange({...value,field}))}
     {value.type==='collectionState'&&<>{choice((catalog?.nodes??[]).filter(n=>!!n.repeater),value.repeaterId,repeaterId=>onChange({...value,repeaterId}),'Collection')}{opOptions(collectionFields,value.field,field=>onChange({...value,field,scope:[3,11,12].includes(field)?0:null,sortField:null,selectedItemBinding:field===15?{path:[],operation:0,expectedType:expected===0?3:expected===1?1:2}:null}))}{[3,11,12].includes(value.field)&&opOptions(['Visible page','Filtered','All'],value.scope??0,scope=>onChange({...value,scope}))}{value.field===15&&value.selectedItemBinding&&<><label>Selected field path <input aria-label="Selected field path" value={value.selectedItemBinding.path.map(p=>p.type==='property'?p.name:'').join('.')} onChange={e=>onChange({...value,selectedItemBinding:{...value.selectedItemBinding!,path:e.target.value===''?[]:e.target.value.split('.').map(name=>({type:'property',name}))}})}/></label>{opOptions(['Value','Count','IsEmpty','IsPresent','IsNull'],value.selectedItemBinding.operation??0,operation=>onChange({...value,selectedItemBinding:{...value.selectedItemBinding!,operation}}))}</>}</>}
