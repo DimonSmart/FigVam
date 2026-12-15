@@ -120,14 +120,15 @@ function CellDialog({value,label,editable,allowMissing,change,close}:{value:Json
 function Cell({value,editable,change,label,allowMissing=true}:{value:Json|undefined;editable:boolean;change(v:Json|undefined):void;label:string;allowMissing?:boolean}){
   const [draft,setDraft]=useState<string|null>(null),[dialog,setDialog]=useState(false);
   const display=useRef<HTMLButtonElement>(null),input=useRef<HTMLInputElement>(null);
-  const cancelled=useRef(false);
+  const cancelled=useRef(false),selectOnOpen=useRef(true);
   const kind=cellKind(value),preview=cellText(value);
   const parsed=draft!==null&&kind==='number'?parseFixture(draft):null;
   const valid=kind!=='number'||!!(parsed?.valid&&parsed.lossless&&typeof parsed.value==='number');
   const short=kind==='number'||(kind==='string'&&typeof value==='string'&&value.length<=120&&!/[\r\n]/.test(value));
-  useEffect(()=>{if(draft!==null){input.current?.focus();input.current?.select();}},[draft!==null]);
+  const editing=draft!==null;
+  useEffect(()=>{if(editing){input.current?.focus();if(selectOnOpen.current)input.current?.select();else if(input.current)input.current.setSelectionRange(input.current.value.length,input.current.value.length);}},[editing]);
   function start(initial?:string){
-    if(editable&&short){cancelled.current=false;setDraft(initial??String(value));}
+    if(editable&&short){cancelled.current=false;selectOnOpen.current=initial===undefined;setDraft(initial??String(value));}
     else setDialog(true);
   }
   function finish(commit:boolean,focus:boolean){
@@ -141,11 +142,18 @@ function Cell({value,editable,change,label,allowMissing=true}:{value:Json|undefi
     if(focus)requestAnimationFrame(()=>display.current?.focus());
   }
   function close(){setDialog(false);requestAnimationFrame(()=>display.current?.focus());}
+  function tabTarget(backward:boolean):HTMLElement|undefined{
+    const current=input.current,table=current?.closest('table');
+    if(!current||!table)return;
+    const cells=[...table.querySelectorAll<HTMLElement>('.dataset-cell-display,.dataset-inline-editor,.dataset-cell .image-picker>button')];
+    const index=cells.indexOf(current);
+    return index<0?undefined:cells[index+(backward?-1:1)];
+  }
   return <div className="dataset-cell" onContextMenu={e=>{if(draft!==null)return;e.preventDefault();setDialog(true);}}>
     {draft!==null?<input ref={input} className="dataset-inline-editor" aria-label={label} aria-invalid={!valid} value={draft} onChange={e=>setDraft(e.currentTarget.value)}
-      onBlur={()=>finish(true,false)} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();finish(false,true);}else if(e.key==='Enter'){e.preventDefault();if(valid)finish(true,true);}}}/>
+      onBlur={()=>finish(true,false)} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();finish(false,true);}else if(e.key==='Enter'){e.preventDefault();if(valid)finish(true,true);}else if(e.key==='Tab'){if(!valid){e.preventDefault();return;}const target=tabTarget(e.shiftKey);if(target){e.preventDefault();finish(true,false);requestAnimationFrame(()=>target.focus());}}}}/>
     :kind==='asset'&&editable?<ImagePicker label={label} value={assetReference(value)!} change={id=>{if(id)change({assetId:id});}}/>
-    :<button type="button" ref={display} className="dataset-cell-display" data-kind={kind} aria-label={label} title={kind==='object'||kind==='array'?JSON.stringify(value):preview}
+    :<button type="button" ref={display} className="dataset-cell-display" data-kind={kind} aria-label={label} aria-description={editable?'Enter или двойной клик — редактировать; контекстное меню — изменить тип':'Enter — полное значение'} title={kind==='object'||kind==='array'?JSON.stringify(value):preview}
       onDoubleClick={()=>start()} onKeyDown={e=>{
         if(e.key==='Enter'||e.key==='F2'){e.preventDefault();start();}
         else if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();setDialog(true);}
@@ -203,6 +211,7 @@ function TableEditor({rows,editable,change}:{rows:Row[];editable:boolean;change(
       <Button disabled={!editable} onClick={addField}>+ Поле</Button><Button disabled={!editable} onClick={()=>change([...rows,Object.fromEntries(fields.map(k=>[k,'']))])}>+ Добавить запись</Button>
       <Button disabled={!editable||!fields.length} onClick={paste}>Вставить TSV</Button>
       <Button disabled={!fields.length} onClick={()=>copy([fields.join('\t'),...visible.map(({row})=>fields.map(k=>Object.hasOwn(row,k)?JSON.stringify(row[k]):'').join('\t'))].join('\n'))}>Копировать TSV</Button>
+      <small className="dataset-grid-hint">{editable?'Двойной клик / Enter — правка · ПКМ — тип и значение':'Enter — полное значение'}</small>
       {sort&&<Button onClick={()=>setSort(null)}>Сбросить сортировку</Button>}{visible.length>pageSize&&<><Button disabled={page===0} onClick={()=>setRowPage(page-1)}>←</Button><small>{page*pageSize+1}–{Math.min((page+1)*pageSize,visible.length)} из {visible.length}</small><Button disabled={(page+1)*pageSize>=visible.length} onClick={()=>setRowPage(page+1)}>→</Button></>}
     </div>
     <div className="dataset-table-scroll"><table className="dataset-table dataset-grid" style={{width:42+fields.reduce((n,key)=>n+width(key),0)+(editable?40:0)}}><colgroup><col style={{width:42}}/>{fields.map(key=><col key={key} style={{width:width(key)}}/>)}{editable&&<col style={{width:40}}/>}</colgroup><thead><tr><th scope="col" className="dataset-grid-index">#</th>{fields.map(key=><th key={key} scope="col" aria-sort={sort?.key===key?(sort.desc?'descending':'ascending'):'none'}>

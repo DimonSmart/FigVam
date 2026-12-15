@@ -1524,3 +1524,5 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .dataset-value-dialog { width:min(680px,90vw); }
 .dataset-value-dialog>label,.dataset-value-dialog>textarea,.dataset-value-dialog>input { margin-bottom:8px; }
 .dataset-value-dialog>textarea { box-sizing:border-box; width:100%; }
+
+.dataset-grid-hint { opacity:.65; font-size:11px; }
