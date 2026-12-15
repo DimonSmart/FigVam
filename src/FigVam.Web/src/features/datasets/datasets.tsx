@@ -49,7 +49,7 @@ export function createDatasets({model,request,getContext,isActive,openUsage,star
   }
   function discard(){if(state.selection){setDraft(state.selection,null);render({error:''});void load();}}
   function select(id:string){
-    if(operations.has(getContext().documentId??'')||(id===state.selection&&state.detail))return;
+    if(id===state.selection&&state.detail)return;
     selectionEpoch++;render({selection:id,detail:null,usages:[],usagesLoaded:false,usageError:'',error:''});void load();
   }
   function render(patch:Partial<State>={}){
@@ -144,7 +144,7 @@ export function createDatasets({model,request,getContext,isActive,openUsage,star
         const visible=active(),error=result.error;operations.delete(doc);
         if(visible){
           const code=error instanceof ApiError?error.code:undefined;
-          if(code==='REVISION_CONFLICT'){const draft=getDraft();if(draft&&state.selection)setDraft(state.selection,{...draft,conflict:true});render({status:'',error:'Документ изменился. Обновите датасеты перед повтором.',retry:true});}
+          if(code==='REVISION_CONFLICT'){const draft=getDraft(op.clearDraft??null);if(draft&&op.clearDraft)setDraft(op.clearDraft,{...draft,conflict:true});render({status:'',error:'Документ изменился. Обновите датасеты перед повтором.',retry:true});}
           else if(code==='DATASET_IN_USE'||code==='SCENARIO_IN_USE')render({status:'',error:'Датасет используется. Удалите ссылки перед удалением.'});
           else render({status:'',error:errorMessage(error)});
         }
