@@ -118,7 +118,7 @@ export function DockingSurface({ toolbars, children }: { toolbars: readonly Tool
       <div ref={contentRef} className="toolbar-docking-content" style={grid.content}>{children}</div>
       {tools.map(tool => <DockableToolbar key={tool.id} id={tool.id} label={tool.label} placement={tool.placement}
         defaultPlacement={tool.initialPlacement ?? defaultToolbarPlacement}
-        gridPosition={grid.positions.get(tool.id) ?? grid.content}
+        gridPosition={grid.positions.get(tool.id) ?? { ...grid.content, gridRowEnd: grid.content.gridRow + 1, gridColumnEnd: grid.content.gridColumn + 1 }}
         offset={tool.placement.mode === 'floating' ? floatingOffset(tool.placement, sizes.content, sizes.panels[tool.id] ?? zeroSize) : { x: 0, y: 0 }}
         onPlace={next => place(tool.id, next)}>{tool.toolbar}</DockableToolbar>)}
       {dockEdges.map(edge => <DockTarget key={edge} edge={edge} active={dragging}/>)}
