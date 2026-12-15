@@ -88,7 +88,7 @@ it('uses concrete indices for arrays inside records and supports unusual keys',(
 });
 
 it('summarizes column types without imposing a schema',()=>{
-  const rows=[{a:'',b:1,c:null,d:false},{a:null,b:'1'},{a:'text',b:2,c:null}];
+  const rows:Parameters<typeof columnType>[0]=[{a:'',b:1,c:null,d:false},{a:null,b:'1'},{a:'text',b:2,c:null}];
   expect(columnType(rows,'a')).toBe('string?');
   expect(columnType(rows,'b')).toBe('mixed');
   expect(columnType(rows,'c')).toBe('null · optional');
