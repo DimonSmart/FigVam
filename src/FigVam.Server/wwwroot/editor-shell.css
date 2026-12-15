@@ -1371,3 +1371,6 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .app-shell .toolbar-dock-target[data-active="true"][data-over="true"] {
   border-style: solid; background: color-mix(in srgb, var(--ui-accent) 36%, transparent);
 }
+
+.dataset-workspace[hidden], .dataset-workspace [hidden] { display:none !important; }
+.dataset-workspace { flex:1; min-height:0; min-width:0; display:flex; flex-direction:column; background:var(--ui-surface); overflow:auto; }

@@ -41,8 +41,8 @@ export function createEditorShell(actions:ShellActions) {
   const drawingTools=createPanelStore<readonly string[]>([]);
   const signoutLabel=createPanelStore('Выйти');
   const componentLibraryIntent=createPanelStore(0);
-  const mode=createPanelStore(false),rightTab=createPanelStore<RightTab>('design'),menu=createEditorMenu(),documentPanel=createPanelStore<'rename'|'history'|null>(null);
-  return {...actions, componentLibraryIntent, drawingTools, signoutLabel, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish(false),
+  const mode=createPanelStore<'editor'|'tokens'|'datasets'>('editor'),rightTab=createPanelStore<RightTab>('design'),menu=createEditorMenu(),documentPanel=createPanelStore<'rename'|'history'|null>(null);
+  return {...actions, componentLibraryIntent, drawingTools, signoutLabel, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish('editor'), showDatasets:()=>mode.publish('datasets'),
     setSignoutLabel(label:string){signoutLabel.publish(label);},
     setDrawingTools(available:readonly string[]){
       const current=drawingTools.getSnapshot();
@@ -121,8 +121,8 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   const libraryIntent=useSyncExternalStore(shell.componentLibraryIntent.subscribe,shell.componentLibraryIntent.getSnapshot);
   useEffect(()=>{if(libraryIntent)setLeftTab('components');},[libraryIntent]);
   const rightTab=useSyncExternalStore(shell.rightTab.subscribe,shell.rightTab.getSnapshot),setRightTab=shell.rightTab.publish;
-  const tokensMode=useSyncExternalStore(shell.mode.subscribe,shell.mode.getSnapshot);
-  const setTokensMode=shell.mode.publish;
+  const mode=useSyncExternalStore(shell.mode.subscribe,shell.mode.getSnapshot);
+  const tokensMode=mode==='tokens',datasetsMode=mode==='datasets',editorMode=mode==='editor';
   const [leftCollapsed,setLeftCollapsed]=useState(()=>matchMedia('(max-width: 1050px)').matches);
   const [rightCollapsed,setRightCollapsed]=useState(()=>matchMedia('(max-width: 1050px)').matches);
   const [split,setSplit]=useState(42);
@@ -136,9 +136,10 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
     if(rightTab==='prototype'&&key!=='prototype'&&!shell.beforePrototypeLeave(apply))return;
     apply();
   }
-  function selectMode(tokens:boolean){
-    if(tokens&&!tokensMode&&rightTab==='prototype'&&!shell.beforePrototypeLeave(()=>setTokensMode(true)))return;
-    setTokensMode(tokens);
+  function selectMode(next:typeof mode){
+    const apply=()=>shell.mode.publish(next);
+    if(next!=='editor'&&editorMode&&rightTab==='prototype'&&!shell.beforePrototypeLeave(apply))return;
+    apply();
   }
   function resizeAt(y:number){const bounds=layersPage.current?.getBoundingClientRect();if(bounds?.height)setSplit(clampSplit((y-bounds.top)/bounds.height*100));}
   function positionNavigatorMenu(){
@@ -197,8 +198,8 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
         <h1 id="document-title">{state.title}</h1>
         <span id="revision">{state.revisionLabel}</span>
         <div className="app-header-actions">
-          <Button className="icon-action sidebar-toggle" title="Показать или скрыть слои" aria-label="Показать или скрыть слои" aria-expanded={!leftCollapsed} hidden={tokensMode} onClick={()=>setLeftCollapsed(value=>!value)}><PanelLeft size={18} aria-hidden="true"/></Button>
-          <Button className="icon-action sidebar-toggle" title="Показать или скрыть инспектор" aria-label="Показать или скрыть инспектор" aria-expanded={!rightCollapsed} hidden={tokensMode} onClick={()=>setRightCollapsed(value=>!value)}><PanelRight size={18} aria-hidden="true"/></Button>
+          <Button className="icon-action sidebar-toggle" title="Показать или скрыть слои" aria-label="Показать или скрыть слои" aria-expanded={!leftCollapsed} hidden={!editorMode} onClick={()=>setLeftCollapsed(value=>!value)}><PanelLeft size={18} aria-hidden="true"/></Button>
+          <Button className="icon-action sidebar-toggle" title="Показать или скрыть инспектор" aria-label="Показать или скрыть инспектор" aria-expanded={!rightCollapsed} hidden={!editorMode} onClick={()=>setRightCollapsed(value=>!value)}><PanelRight size={18} aria-hidden="true"/></Button>
           <views.history.toolbar.Component/>
           <Button id="open-preview" type="button" disabled={!preview.available||!!authoring} onClick={shell.openPreview}>{"Preview"}</Button>
           <ul id="presence-list" aria-label="Присутствующие участники" className="presence-chips"><views.presence.list.Component/></ul>
@@ -270,10 +271,11 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
         <views.history.list.Component/>
       </aside>
       <div className="document-mode-switch" role="group" aria-label="Режим документа">
-        <Button id="document-mode-editor" type="button" className="editor-tab" aria-pressed={!tokensMode} onClick={()=>selectMode(false)}>{"Редактор"}</Button>
-        <Button id="document-mode-tokens" type="button" className="editor-tab" aria-pressed={tokensMode} onClick={()=>selectMode(true)}>{"Токены"}</Button>
+        <Button id="document-mode-editor" type="button" className="editor-tab" aria-pressed={editorMode} onClick={()=>selectMode('editor')}>{"Редактор"}</Button>
+        <Button id="document-mode-tokens" type="button" className="editor-tab" aria-pressed={tokensMode} onClick={()=>selectMode('tokens')}>{"Токены"}</Button>
+        <Button id="document-mode-datasets" type="button" className="editor-tab" aria-pressed={datasetsMode} onClick={()=>selectMode('datasets')}>Датасеты</Button>
       </div>
-      <div className={'workspace'+(leftCollapsed?' left-collapsed':'')+(rightCollapsed?' right-collapsed':'')} hidden={tokensMode}>
+      <div className={'workspace'+(leftCollapsed?' left-collapsed':'')+(rightCollapsed?' right-collapsed':'')} hidden={!editorMode}>
         <aside className="layers-sidebar" aria-labelledby="tree-title">
           <h2 id="tree-title" className="visually-hidden">{"Страницы и слои"}</h2>
           <TabBar entries={leftTabs} label="Разделы документа" selected={leftTab} select={selectLeft}/>
@@ -331,7 +333,6 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
                 <h3 className="editor-group-title">{"Изображения"}</h3>
                 <views.propertyFields.asset.Component/>
               </section>
-              <section aria-labelledby="datasets-title"><views.datasets.Component/></section>
               <section className="editor-group">
                 <views.styles.panel.Component/>
               </section>
@@ -395,6 +396,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
         <views.propertyFields.visualActions.MenuComponent/>
       </div>
       <TokenWorkspace active={tokensMode} views={views}/>
+      <section id="dataset-workspace" className="dataset-workspace" aria-label="Датасеты" hidden={!datasetsMode}><views.datasets.Component/></section>
     </div>
   );
 }

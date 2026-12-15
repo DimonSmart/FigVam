@@ -270,7 +270,7 @@ function resetWorkspaceViews(previousDocument: string | null) {
   cancelScreenRead();
   presence.stop();
   mcpAccess.reset(); diagnostics.reset(); scenarios.reset(); members.reset(); documentExport.reset();
-  documentHistory.reset(); tokens.reset(); styles.reset(); components.reset(); datasets.reset();
+  documentHistory.reset(); tokens.reset(); styles.reset(); components.reset(); datasets.reset(); editorShell.showEditor();
   screenVariants.reset(); screenResize.resetDraft(); resetDocumentRename();
   visualScreens.clearPropertyPreviews();
   documentShell.patch({ role: null, pageBusy: false, revisionLabel: '', title: '' });
