@@ -2,8 +2,8 @@ const {test,expect,bearer}=require('./fixtures');
 const {randomUUID}=require('node:crypto');
 
 test('image library practical document, metadata, thumbnail cache and dependency protection',async({server,page,request},testInfo)=>{
-  test.setTimeout(120_000);
-  const {createImageAssetLibrary}=await import('../../docs/examples/create-image-asset-library.mjs');
+  test.setTimeout(180_000);
+  const {createImageAssetLibrary,createNearLimitImageLibrary}=await import('../../docs/examples/create-image-asset-library.mjs');
   const g=await createImageAssetLibrary(server.url,bearer);
   const base='/api/v1/documents/'+g.documentId,headers={Authorization:'Bearer '+bearer};
   expect(g.assets.length).toBeGreaterThanOrEqual(30);
@@ -48,4 +48,15 @@ test('image library practical document, metadata, thumbnail cache and dependency
   await library.getByLabel('Поиск изображений').fill('');
   await expect(cards).toHaveCount(g.assets.length);
   await page.screenshot({path:testInfo.outputPath('image-library-acceptance.png')});
+  const stress=await createNearLimitImageLibrary(server.url,bearer);
+  await page.goto('/documents/'+stress);
+  await page.locator('#document-mode-images').click();
+  const stressCards=page.locator('#image-workspace .asset-gallery .asset-card');
+  await expect(stressCards).toHaveCount(250);
+  await expect(stressCards.first().locator('img')).toBeVisible();
+  const stressRequests=()=>thumbnails.filter(path=>path.includes('/'+stress+'/')).length;
+  expect(stressRequests()).toBeLessThan(250);
+  await stressCards.last().scrollIntoViewIfNeeded();
+  await expect(stressCards.last().locator('img')).toBeVisible();
+  expect(stressRequests()).toBeLessThan(250);
 });
