@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultToolbarPlacement, floatingOffset, floatingPlacement, parseToolbarPlacement } from '../src/ui/toolbar-placement';
+import { defaultToolbarPlacement, dockingGrid, floatingOffset, floatingPlacement, parseToolbarPlacement } from '../src/ui/toolbar-placement';
 
 describe('toolbar placement', () => {
   it('restores all four dock edges', () => {
@@ -23,5 +23,26 @@ describe('toolbar placement', () => {
       .toEqual({ mode: 'floating', x: 0, y: 1 });
     expect(floatingPlacement({ x: 300, y: 400 }, { width: 10, height: 10 }, { width: 30, height: 30 }))
       .toEqual({ mode: 'floating', x: 0, y: 0 });
+  });
+});
+
+describe('multiple docked toolbars', () => {
+  it('reserves independent tracks even on the same side', () => {
+    const grid = dockingGrid([
+      { id: 'draw', placement: { mode: 'docked', edge: 'left' } },
+      { id: 'canvas', placement: { mode: 'docked', edge: 'left' } },
+      { id: 'other', placement: { mode: 'docked', edge: 'bottom' } },
+      { id: 'floating', placement: { mode: 'floating', x: 1, y: 1 } },
+    ]);
+    expect(grid.content).toEqual({ gridRow: 1, gridColumn: 3 });
+    expect(grid.positions.get('draw')).toEqual({ gridRow: 1, gridColumn: 1 });
+    expect(grid.positions.get('canvas')).toEqual({ gridRow: 1, gridColumn: 2 });
+    expect(grid.positions.get('other')).toEqual({ gridRow: 2, gridColumn: 3 });
+    expect(grid.positions.has('floating')).toBe(false);
+  });
+  it('honors toolbar-specific default on missing or invalid preference', () => {
+    const fallback = { mode: 'docked', edge: 'top' } as const;
+    expect(parseToolbarPlacement(null, fallback)).toEqual(fallback);
+    expect(parseToolbarPlacement('invalid', fallback)).toEqual(fallback);
   });
 });
