@@ -88,7 +88,7 @@ public static class DatasetDependencies
             foreach (var item in BehaviorExpressions.Descendants(expression).OfType<BehaviorItemReference>())
             {
                 var source = item.Parent ? scope.Parent : scope.Current;
-                if (source?.DatasetId != datasetId) continue;
+                if (source is null || source.DatasetId != datasetId) continue;
                 // The public ItemSource contract represents one root-relative array.
                 // Nested parent-relative arrays cannot be expressed as that path.
                 // Still report their dependency, without a misleading root diagnostic.

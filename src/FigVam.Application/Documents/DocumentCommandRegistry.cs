@@ -37,6 +37,12 @@ public static class DocumentCommandRegistry
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<DeleteDocumentCommand>("DeleteDocument", DocumentCommandChannel.Single,
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct), CommandAuthorizationPolicy.Owner);
+        Register<UpdateImageAssetMetadataCommand>("UpdateImageAssetMetadata", DocumentCommandChannel.Single,
+            CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+        Register<DeleteImageAssetsCommand>("DeleteImageAssets", DocumentCommandChannel.Single,
+            CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+        Register<ReplaceImageAssetCommand>("ReplaceImageAsset", DocumentCommandChannel.Single,
+            CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<UploadDocumentAssetCommand>("UploadDocumentAsset", DocumentCommandChannel.Single,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<CreateVariableCommand>("CreateVariable", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
@@ -232,6 +238,15 @@ public class DocumentCommandExecutor : IDocumentCommandHandler
         => ExecuteAsync(command, actor, cancellationToken);
 
     public Task<CommandResult> HandleAsync(DeleteDocumentCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
+        => ExecuteAsync(command, actor, cancellationToken);
+
+    public Task<CommandResult> HandleAsync(UpdateImageAssetMetadataCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
+        => ExecuteAsync(command, actor, cancellationToken);
+
+    public Task<CommandResult> HandleAsync(DeleteImageAssetsCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
+        => ExecuteAsync(command, actor, cancellationToken);
+
+    public Task<CommandResult> HandleAsync(ReplaceImageAssetCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
         => ExecuteAsync(command, actor, cancellationToken);
 
     public Task<CommandResult> HandleAsync(UploadDocumentAssetCommand command, DocumentActor actor, CancellationToken cancellationToken = default)

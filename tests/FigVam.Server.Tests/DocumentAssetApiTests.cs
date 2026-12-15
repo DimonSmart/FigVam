@@ -47,6 +47,12 @@ public sealed class DocumentAssetApiTests
                 Assert.Equal("ASSET_URL_FORBIDDEN", (await deniedImport.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
                 using var image = await client.GetAsync(path);
                 Assert.Equal(imageBytes, await image.Content.ReadAsByteArrayAsync()); Assert.Equal("image/png", image.Content.Headers.ContentType!.MediaType);
+                using var thumb = await client.GetAsync(path + "?thumbnail=true");
+                Assert.Equal(200, (int)thumb.StatusCode);
+                Assert.Equal("image/png", thumb.Content.Headers.ContentType!.MediaType);
+                var thumbBytes = await thumb.Content.ReadAsByteArrayAsync();
+                Assert.NotNull(SafeRasterImage.Inspect(Guid.NewGuid(), "image/png", thumbBytes));
+                Assert.Contains("no-store", thumb.Headers.CacheControl!.ToString());
                 Assert.Contains("no-store", image.Headers.CacheControl!.ToString()); Assert.Equal("nosniff", image.Headers.GetValues("X-Content-Type-Options").Single());
                 Assert.Equal(404, (int)(await client.GetAsync(path + "?revision=0")).StatusCode);
                 var manifest = JsonNode.Parse(await client.GetStringAsync($"/api/v1/documents/{doc}/assets"))!;

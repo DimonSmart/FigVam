@@ -3,7 +3,7 @@ using FigVam.Domain.Documents;
 namespace FigVam.Application.Documents;
 
 public sealed record FontUploadMetadata(Guid FamilyId, string FamilyName, Guid FaceId, string FaceName, int WeightFrom, int WeightTo, DocumentFontStyle Style);
-public sealed record UploadDocumentAssetCommand(Guid DocumentId, Guid CommandId, Guid AssetId, string ContentType, byte[] Content, FontUploadMetadata? Font = null);
+public sealed record UploadDocumentAssetCommand(Guid DocumentId, Guid CommandId, Guid AssetId, string ContentType, byte[] Content, FontUploadMetadata? Font = null, string? Name = null);
 public sealed record AssetAdded(DocumentAsset Asset, DocumentFontFamily? FontFamily = null) : DocumentEvent
 {
     public DocumentStructure Apply(DocumentStructure document) => document with
@@ -34,11 +34,12 @@ public sealed record DocumentAssetReadResult(string Code, long? Revision = null,
 public interface IDocumentAssets
 {
     Task<DocumentAssetsResult> ListAsync(Guid documentId, DocumentActor actor, long? revision = null, Guid? versionId = null, CancellationToken cancellationToken = default);
+    Task<DocumentAssetUsageResult> FindUsagesAsync(Guid documentId, Guid assetId, DocumentActor actor, CancellationToken cancellationToken = default, long? revision = null);
     Task<DocumentAssetReadResult> ReadAsync(Guid documentId, Guid assetId, DocumentActor actor, long? revision = null, Guid? versionId = null, CancellationToken cancellationToken = default);
 }
 
 public sealed class DocumentAssets(IDocumentAuthorization authorization, IDocumentStateReader reader,
-    IDocumentVersionStore versions, IDocumentAssetStore store) : IDocumentAssets
+    IDocumentVersionStore versions, IDocumentAssetStore store, INodeProfile? profile = null) : IDocumentAssets
 {
     public async Task<DocumentAssetsResult> ListAsync(Guid documentId, DocumentActor actor, long? revision = null, Guid? versionId = null, CancellationToken cancellationToken = default)
     {
@@ -57,6 +58,16 @@ public sealed class DocumentAssets(IDocumentAuthorization authorization, IDocume
         if (asset is null) return new("ASSET_NOT_FOUND");
         var content = await store.ReadAssetContentAsync(documentId, asset, cancellationToken);
         return content is null ? new("ASSET_CONTENT_UNAVAILABLE") : new("OK", state.Revision, new(asset, content));
+    }
+
+    public async Task<DocumentAssetUsageResult> FindUsagesAsync(Guid documentId, Guid assetId, DocumentActor actor, CancellationToken cancellationToken = default, long? revision = null)
+    {
+        var read = await ReadStateAsync(documentId, actor, revision, null, cancellationToken);
+        if (read.State is not { } state) return new(read.Code);
+        if (!state.Document.Assets.Any(a => a.Id == assetId && DocumentAssetValidator.IsImageContentType(a.ContentType)))
+            return new("ASSET_NOT_FOUND");
+        if (profile is null) return new("PROFILE_UNAVAILABLE");
+        return new("OK", ImageAssetDependencies.Find(state.Document, assetId, PortableUiProfileResolver.Require(state.Document.Profile, profile)));
     }
 
     private async Task<DocumentStateReadResult> ReadStateAsync(Guid documentId, DocumentActor actor, long? revision,
@@ -97,6 +108,9 @@ internal sealed partial class DocumentCommandOperations
                 return new(Result("INVALID_ASSET", explanation: "Resource content is invalid for the declared MIME type, damaged, or exceeds format-specific limits."), null);
             if (DocumentFontValidator.IsFontContentType(asset.ContentType) != (command.Font is not null))
                 return new(Result("INVALID_FONT_MANIFEST"), null);
+            if (DocumentAssetValidator.IsImageContentType(asset.ContentType))
+                asset = asset with { IsAnimated = asset.IsAnimated ?? false, Name = ImageAssetNames.Allocate(command.Name, asset.Id,
+                    state.Document.Assets.Where(a => DocumentAssetValidator.IsImageContentType(a.ContentType)).Select(ImageAssetNames.EffectiveName)) };
             DocumentFontFamily? family = null;
             if (command.Font is { } font)
             {

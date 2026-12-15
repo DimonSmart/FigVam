@@ -13,12 +13,12 @@ public sealed partial class SqliteDocumentJournal
         {
             if (change.Event is not BatchApplied batch || change.AssetContent is not null ||
                 change.PackageAssetContents.Select(c => c.Asset.Id).Distinct().Count() != change.PackageAssetContents.Count ||
-                !batch.Patch.Assets.Where(a => a.Before is null && a.After is not null).Select(a => a.Id)
+                !batch.Patch.Assets.Where(a => a.After is not null && (a.Before is null || a.Before.Sha256 != a.After.Sha256)).Select(a => a.Id)
                     .ToHashSet().SetEquals(change.PackageAssetContents.Select(c => c.Asset.Id)))
                 throw new InvalidOperationException("Invalid package asset transaction.");
             foreach (var item in change.PackageAssetContents)
             {
-                if (DocumentAssetContentFormat.Inspect(item.Asset.Id, item.Asset.ContentType, item.Content) != item.Asset ||
+                if (!DocumentAssetContentFormat.Matches(item.Asset, item.Content) ||
                     change.State?.Document.Assets.Count(a => a == item.Asset) != 1)
                     throw new InvalidOperationException("Package asset content does not match its manifest.");
                 InsertAssetContent(connection, transaction, item);
@@ -31,7 +31,7 @@ public sealed partial class SqliteDocumentJournal
             return;
         }
         var content = change.AssetContent ?? throw new InvalidOperationException("Asset upload requires content.");
-        if (content.Asset != added.Asset || DocumentAssetContentFormat.Inspect(added.Asset.Id, added.Asset.ContentType, content.Content) != added.Asset ||
+        if (content.Asset != added.Asset || !DocumentAssetContentFormat.Matches(added.Asset, content.Content) ||
             change.State?.Document.Assets.Count(a => a == added.Asset) != 1)
             throw new InvalidOperationException("Asset content does not match its manifest.");
         InsertAssetContent(connection, transaction, content);

@@ -1,4 +1,5 @@
 import { memo, useRef, useState, useSyncExternalStore } from 'react';
+import { ImagePickerContext } from '../features/assets/image-picker';
 import { Button } from '../ui/Button';
 import { RenderFeedback } from '../features/editor/render-feedback';
 import { TextInput } from '../ui/Inputs';
@@ -134,7 +135,8 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
   const preview=useSyncExternalStore(shell.previewChrome.subscribe,shell.previewChrome.getSnapshot);
   const deletion=useSyncExternalStore(shell.deletion.subscribe,shell.deletion.getSnapshot);
   const signoutLabel=useSyncExternalStore(shell.signoutLabel.subscribe,shell.signoutLabel.getSnapshot);
-  return <ApplicationThemeProvider><DatasetNavigationContext.Provider value={shell.openDataset}>
+  const assetContext=useSyncExternalStore(shell.assetContext.subscribe,shell.assetContext.getSnapshot);
+  return <ApplicationThemeProvider><ImagePickerContext.Provider value={assetContext}><DatasetNavigationContext.Provider value={shell.openDataset}>
     <a className="skip" href="#content">{"К содержимому"}</a>
     <header className="brand">
       <a className="brand-mark" href="/" data-navigation="">
@@ -318,5 +320,5 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
       <p id="error" role="alert">{state.error}</p>
       <Button id="retry" hidden={!state.error || !state.canRetry} onClick={actions.retry}>{"Повторить запрос"}</Button>
     </div>
-  </DatasetNavigationContext.Provider></ApplicationThemeProvider>;
+  </DatasetNavigationContext.Provider></ImagePickerContext.Provider></ApplicationThemeProvider>;
 }

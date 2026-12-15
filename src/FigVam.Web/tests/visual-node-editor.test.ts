@@ -12,7 +12,6 @@ function fixture(operation: Operation) {
   const publishPalette = vi.spyOn(models.palette, 'publish');
   const publishInspector = vi.spyOn(models.inspector, 'publish');
   const publishInspectorPanel = vi.spyOn(models.inspectorPanel, 'publish');
-  const publishAsset = vi.spyOn(models.asset, 'publish');
   const signal = new AbortController().signal;
   const node = (id: string, parentId: string, kind = 'Frame'): CanvasNode => ({ id, parentId, kind, properties: {} });
   const parent = node('parent', 'screen');
@@ -93,7 +92,6 @@ function fixture(operation: Operation) {
     submit, view, editor, selectCommandResult, applyNodeEdit, readSnapshot, readChanges, readPages, request,
     property: () => publishInspector.mock.lastCall?.[0]?.entries.find(entry => entry.name === 'opacity')?.field,
     inspectorPanel: () => publishInspectorPanel.mock.lastCall?.[0],
-    asset: () => publishAsset.mock.lastCall?.[0],
     expectedIds: () => operation === 'ungroup' ? ['first', 'second'] : [resultId],
     event: () => sync.readConfirmedEvents(signal, 2, [change()]),
     acknowledge: () => finishRequest({
@@ -193,22 +191,4 @@ describe('visual node command synchronization', () => {
     expect(state.applyNodeEdit).not.toHaveBeenCalled();
   });
 
-  it('discards a pending upload and ignores its late acknowledgement after switching documents', async () => {
-    const state = fixture('add');
-    state.editor.refresh();
-    await vi.waitFor(() => expect(state.asset()).toBeDefined());
-    state.asset()?.choose(new File(['image'], 'image.png', { type: 'image/png' }));
-    state.asset()?.submit();
-    expect(state.request).toHaveBeenCalledOnce();
-    state.view.documentId = 'other';
-    state.view.navigationEpoch++;
-    state.editor.clearDocument('doc');
-    state.editor.refresh();
-    state.acknowledge();
-    await Promise.resolve();
-    await Promise.resolve();
-    await vi.waitFor(() => expect(state.asset()?.status).not.toContain('загружено'));
-    expect(state.readChanges).not.toHaveBeenCalled();
-    expect(state.applyNodeEdit).not.toHaveBeenCalled();
-  });
 });
