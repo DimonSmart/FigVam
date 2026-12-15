@@ -170,7 +170,7 @@ function weightSpec(label:string,initial:NodePropertyValue|null|undefined):Weigh
 function scalarSpec(name:string,definition:ControlDefinition,model:PropertyModel,initial:NodePropertyValue|null|undefined,compactGeometry:boolean):ValueSpec {
   const label=propertyLabel(name);
   if(definition.numericFontWeight)return weightSpec(label,initial);
-  const type=definition.type,assets=[...model.assets.values()];
+  const type=definition.type,assets=[...model.assets.values()].filter(a=>!a.contentType||a.contentType.startsWith('image/'));
   let choices:Choice[]|undefined,placeholder:string|undefined;
   switch(type){
     case 'Asset':choices=assets.map(a=>[a.id,`${a.contentType?.split('/')[1]?.replace('+xml','').toUpperCase() ?? 'Image'} ${a.width} × ${a.height} · ${a.id}`]);placeholder=assets.length?'Выберите ассет':'В документе нет ассетов';break;

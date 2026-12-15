@@ -8,7 +8,7 @@ import { assetName, imageFormat, imageAssets, visibleAssets, selectAsset, format
 export interface ImageLibraryContext {documentId:string;revision:number;scope:string;signal:AbortSignal;request:ApiClient;synchronize(revision:number):Promise<boolean>;editable?():boolean}
 type UsageReport=components['schemas']['ImageAssetUsageReport'];
 type Mutation=ReturnType<typeof prepareAssetMetadata>;
-type Item={name:string;operation:AssetUploadOperation;state:'ready'|'pending'|'done'|'retry'|'error';message?:string};
+type Item={name:string;assetId:string;operation:AssetUploadOperation;state:'ready'|'pending'|'done'|'retry'|'error';message?:string};
 const assetPath=(c:ImageLibraryContext,a?:Asset)=>'/api/v1/documents/'+encodeURIComponent(c.documentId)+'/assets'+(a?'/'+encodeURIComponent(a.id):'')+'?revision='+c.revision;
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 export class ThumbnailCache {
@@ -173,13 +173,13 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert}:{conte
     if(busy||!canEdit)return;
     setBusy(true);setJobs([...next]);
     const original=context.scope,signal=context.signal;
-    const current=()=>!signal.aborted&&scope.current.scope===original;
+    const current=()=>!signal.aborted&&scope.current.scope===original&&scope.current.editable?.()!==false;
     try{
       for(const item of next){
         if(!current())return;if(item.state!=='ready'&&item.state!=='retry')continue;
         item.state='pending';setJobs([...next]);
         try{
-          const result=await item.operation.execute({request:context.request,signal,isCurrent:current,synchronize:ack=>context.synchronize(ack.revision)});
+          const result=await item.operation.execute({request:context.request,signal,isCurrent:current,validate:ack=>{if(!ack.affectedIds.includes(item.assetId))throw Error('Некорректное подтверждение загрузки');},synchronize:ack=>context.synchronize(ack.revision)});
           if(result.kind==='confirmed'&&result.synchronization==='synced'){item.state='done';item.message=undefined;}
           else if(result.kind==='confirmed'||result.kind==='uncertain'){item.state='retry';item.message='Повторите подтверждение операции.';}
           else {item.state='error';item.message='error' in result?errorText(result.error):'Импорт отклонён';}
@@ -188,17 +188,23 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert}:{conte
       }
     }finally{if(current()){setBusy(false);setRetry(v=>v+1);}}
   }
-  function files(files:FileList|File[],destination=targetGroup){
+  async function files(files:FileList|File[],destination=targetGroup){
     if(!canEdit||busy||!files.length)return;
     setImportOpen(true);setMode('Files');
-    const next=Array.from(files).map(file=>({name:file.name,state:'ready' as const,operation:prepareAssetUpload(context.documentId,crypto.randomUUID(),file,undefined,file.type||({'apng':'image/apng','png':'image/png','jpg':'image/jpeg','jpeg':'image/jpeg','webp':'image/webp','gif':'image/gif','svg':'image/svg+xml'} as Record<string,string>)[file.name.split('.').at(-1)?.toLowerCase()??'']||'application/octet-stream',(destination?destination+'/':'')+file.name.replace(/\.[^.]+$/,''))}));
-    void runJobs(next);
+    const next:Item[]=[];const known=new Map(images.map(a=>[a.sha256,a.id]));
+    for(const file of Array.from(files)){
+      if(context.signal.aborted)return;
+      if(file.size<=5*1024*1024&&crypto.subtle){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+        const existing=known.get(hash);if(existing&&!confirm('Такое изображение уже есть. Импортировать отдельную копию?')){setSelection(new Set([existing]));continue;} }
+      const assetId=crypto.randomUUID();next.push({name:file.name,assetId,state:'ready',operation:prepareAssetUpload(context.documentId,assetId,file,undefined,file.type||({'apng':'image/apng','png':'image/png','jpg':'image/jpeg','jpeg':'image/jpeg','webp':'image/webp','gif':'image/gif','svg':'image/svg+xml'} as Record<string,string>)[file.name.split('.').at(-1)?.toLowerCase()??'']||'application/octet-stream',(destination?destination+'/':'')+file.name.replace(/\.[^.]+$/,''))});
+    }
+    if(next.length)void runJobs(next);
   }
   function importSource(){
     const value=source.trim();if(!value||!canEdit||busy)return;
     const id=crypto.randomUUID();
     const operation=mode==='URL'?prepareAssetImport(context.documentId,id,value,undefined,targetGroup?targetGroup+'/'+(value.split('/').at(-1)?.split('?')[0]?.replace(/\.[^.]+$/,'')||'Image'):undefined):prepareAssetUpload(context.documentId,id,new Blob([value],{type:'image/svg+xml'}),undefined,undefined,(targetGroup?targetGroup+'/':'')+'SVG');
-    void runJobs([{name:mode,state:'ready',operation}]);
+    void runJobs([{name:mode,assetId:id,state:'ready',operation}]);
   }
   async function download(a:Asset){
     try{
@@ -209,7 +215,7 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert}:{conte
     }catch(e){if(!context.signal.aborted)setError(errorText(e));}
   }
   const info=(a:Asset)=><><strong>{assetName(a)}</strong><small>{imageFormat(a)} · {a.width} × {a.height}{a.isAnimated?' · Animation':''}</small></>;
-  return <section id="image-workspace" className="token-workspace image-workspace" aria-label="Изображения" hidden={!active} onKeyDown={keys}
+  return <section id={pick?undefined:"image-workspace"} className="token-workspace image-workspace" aria-label="Изображения" hidden={!active} onKeyDown={keys}
     onPaste={e=>{if(!(e.target as HTMLElement).closest('input,textarea,[contenteditable=true]')&&canEdit&&!busy&&e.clipboardData.files.length){e.preventDefault();files(e.clipboardData.files);}}}>
     <header className="asset-toolbar"><h2>Изображения</h2><span>{images.length} · {items.length}/{maxAssets} ресурсов · {formatBytes(bytes)} / 64 МиБ</span><meter aria-label="Квота ресурсов" max={maxDocumentBytes} value={bytes}/>
       <Button disabled={!canEdit||busy} onClick={()=>{setTargetGroup(group);setImportOpen(true);}}>Импортировать</Button>
@@ -228,7 +234,7 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert}:{conte
       <div className="asset-gallery" tabIndex={0} aria-label="Галерея изображений" onDragOver={e=>{if(canEdit&&!busy&&e.dataTransfer.types.includes('Files'))e.preventDefault();}} onDrop={e=>{if(canEdit&&!busy&&e.dataTransfer.files.length){e.preventDefault();files(e.dataTransfer.files,group);}}}>
         {!visible.length&&!loading?<div className="asset-empty"><strong>{images.length?'Изображения не найдены':'В документе ещё нет изображений'}</strong>{canEdit&&!images.length&&<Button onClick={()=>setImportOpen(true)}>Импортировать или перетащить файлы сюда</Button>}</div>:
         list?<table className="asset-list"><thead><tr>{['Миниатюра','Имя','Группа','Формат','Размеры','Размер файла'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{visible.map(a=><tr key={a.id} aria-selected={selection.has(a.id)} onClick={e=>choose(e,a.id)} onDoubleClick={()=>setPreview(a.id)}><td><Thumbnail asset={a} context={context} cache={thumbnails}/></td><td><button type="button" onClick={e=>{e.stopPropagation();choose(e,a.id);}}>{assetName(a)}</button></td><td>{groupOf(a)||'—'}</td><td>{imageFormat(a)}</td><td>{a.width} × {a.height}</td><td>{formatBytes(Number(a.byteLength))}</td></tr>)}</tbody></table>:
-        <div className="asset-grid" style={{gridTemplateColumns:'repeat(auto-fill,minmax('+size+'px,1fr))'}}>{visible.map(a=><button type="button" key={a.id} className="asset-card" draggable={canEdit&&!editBusy} onDragStart={e=>e.dataTransfer.setData('application/x-figvam-assets',JSON.stringify({scope:context.scope,ids:selection.has(a.id)?[...selection]:[a.id]}))} aria-pressed={selection.has(a.id)} onClick={e=>choose(e,a.id)} onDoubleClick={()=>setPreview(a.id)}><Thumbnail asset={a} context={context} cache={thumbnails}/>{info(a)}</button>)}</div>}
+        <div className="asset-grid" style={{gridTemplateColumns:'repeat(auto-fill,minmax('+size+'px,1fr))'}}>{visible.map(a=><button type="button" key={a.id} className="asset-card" data-asset-id={a.id} draggable={canEdit&&!editBusy} onDragStart={e=>e.dataTransfer.setData('application/x-figvam-assets',JSON.stringify({scope:context.scope,ids:selection.has(a.id)?[...selection]:[a.id]}))} aria-pressed={selection.has(a.id)} onClick={e=>choose(e,a.id)} onDoubleClick={()=>setPreview(a.id)}><Thumbnail asset={a} context={context} cache={thumbnails}/>{info(a)}</button>)}</div>}
       </div>
       <aside className="asset-side" aria-label="Свойства изображения"><strong>Свойства</strong>{single?<><dl><dt>Имя</dt><dd>{canEdit?<TextInput key={single.id+assetName(single)} defaultValue={assetName(single)} disabled={editBusy||!!editRetry} onBlur={e=>{const next=e.currentTarget.value.trim();if(next&&next!==assetName(single))rename({[single.id]:next});}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();if(e.key==='Escape'){e.currentTarget.value=assetName(single);e.currentTarget.blur();}}}/>:assetName(single)}</dd><dt>Группа</dt><dd>{groupOf(single)||'—'}</dd><dt>Формат</dt><dd>{imageFormat(single)}</dd><dt>Ширина</dt><dd>{single.width}</dd><dt>Высота</dt><dd>{single.height}</dd><dt>Размер файла</dt><dd>{formatBytes(Number(single.byteLength))}</dd><dt>Анимация</dt><dd>{single.isAnimated?'Да':single.isAnimated===false?'Нет':'Не определена'}</dd><dt>Использования</dt><dd>{singleReport?singleReport.usages.length+(singleReport.complete?'':'+'):'…'}</dd></dl><Button onClick={()=>setPreview(single.id)}>Открыть изображение</Button>{pick&&<Button disabled={!!allowed&&!allowed.has(single.id)} onClick={()=>pick(single.id)}>Выбрать изображение</Button>}{!pick&&insert&&canEdit&&<Button onClick={()=>{if(!insert(single.id))setEditError('Выберите редактируемый экран для вставки изображения.');}}>Вставить на холст</Button>}<Button onClick={()=>setShowUsages(v=>!v)}>Найти использования</Button>{showUsages&&singleReport&&<><small>{singleReport.complete?'Сохранённые ссылки':'Неполный список: возможны динамические ссылки'}</small><ul>{singleReport.usages.map((u,i)=><li key={i}>{u.label} · {u.kind} {u.property}</li>)}</ul></>}<Button onClick={()=>void download(single)}>Скачать оригинал</Button>{canEdit&&<label>Заменить содержимое<input disabled={editBusy||busy||!!editRetry} type="file" accept="image/*,.apng,.svg" onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void replace(single,file);e.currentTarget.value='';}}/></label>}<Button onClick={()=>void navigator.clipboard.writeText(single.id)}>Копировать Asset ID</Button></>:selected.length?<p>{selected.length} изображений · {formatBytes(selected.reduce((sum,a)=>sum+Number(a.byteLength),0))}</p>:<p>Выберите изображение</p>}{selected.length>0&&canEdit&&<><Button disabled={editBusy||busy||!!editRetry} onClick={()=>{const target=prompt('Целевая группа (пусто — корень)',group);if(target!==null)move([...selection],target);}}>Переместить в группу</Button><Button disabled={editBusy||busy||!!editRetry} onClick={()=>void removeSelected()}>Удалить</Button></>}</aside>
     </div>

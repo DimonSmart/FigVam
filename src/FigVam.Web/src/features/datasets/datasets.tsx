@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { ImagePicker } from '../assets/image-picker';
 import { prepareDocumentCommand, type DocumentCommandOperation } from '../../api/document-commands';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
 import { TextInput } from '../../ui/Inputs';
@@ -32,6 +34,40 @@ function value(form:HTMLFormElement,name:string):string{
   return input instanceof HTMLInputElement||input instanceof HTMLSelectElement||input instanceof HTMLTextAreaElement?input.value:'';
 }
 function Format({id,label}:{id:string;label:string}){return <><label htmlFor={id}>{label}</label><select id={id} name="format"><option value="json">JSON</option><option value="csv">CSV</option></select></>;}
+type FixturePath=(string|number)[];
+function fixtureAssets(root:unknown):{path:FixturePath;id:string}[]{
+  const result:{path:FixturePath;id:string}[]=[];
+  const visit=(v:unknown,path:FixturePath)=>{
+    if(path.length>64||result.length>=256||v===null||typeof v!=='object')return;
+    if(Array.isArray(v)){v.forEach((value,i)=>visit(value,[...path,i]));return;}
+    const obj=v as Record<string,unknown>;
+    if(Object.keys(obj).length===1&&typeof obj.assetId==='string'){result.push({path,id:obj.assetId});return;}
+    Object.entries(obj).forEach(([k,value])=>visit(value,[...path,k]));
+  };
+  visit(root,[]);return result;
+}
+function FixtureEditor({id,formatId}:{id:string;formatId:string}){
+  const [content,setContent]=useState(''),[expanded,setExpanded]=useState(false),[format,setFormat]=useState('json');
+  let root:unknown;let valid=false;
+  if(expanded&&format==='json'){try{root=JSON.parse(content);valid=true;}catch{}}
+  function change(path:FixturePath,assetId:string){
+    try{
+      const data=JSON.parse(content);
+      if(!path.length){setContent(JSON.stringify({assetId},null,2));return;}
+      let parent=data;
+      for(const segment of path.slice(0,-1))parent=parent[segment];
+      const key=path[path.length-1]!;
+      if(!parent[key]||typeof parent[key].assetId!=='string')return;
+      parent[key]={assetId};setContent(JSON.stringify(data,null,2));
+    }catch{}
+  }
+  return <><textarea id={id} name="content" required value={content} onChange={e=>setContent(e.target.value)}/>
+    <Button onClick={()=>{setFormat((document.getElementById(formatId) as HTMLSelectElement|null)?.value??'json');setExpanded(v=>!v);}}>Ссылки на изображения</Button>
+    {expanded&&format==='json'&&<div>{valid?fixtureAssets(root).map(({path,id})=><div key={JSON.stringify(path)}><span>{path.join('.')||'Корень'}</span><ImagePicker label={'Изображение '+(path.join('.')||'Корень')} value={id} change={assetId=>change(path,assetId)}/></div>):<small>Введите корректный JSON.</small>}
+    {valid&&!fixtureAssets(root).length&&<small>Нет ссылок вида {"{assetId: UUID}"}.</small>}</div>}
+    {expanded&&format!=='json'&&<small>Визуальный выбор ссылок доступен для JSON.</small>}
+  </>;
+}
 function View({state,editable,op,pageSize,select,move,reload,retryCommand,create,replace,remove}:{
   state:State;editable:boolean;op:Operation|undefined;pageSize:number;select(id:string):void;move(delta:number):void;reload():void;retryCommand():void;
   create(name:string,csv:boolean,content:string):void;replace(csv:boolean,content:string):void;remove():void;
@@ -47,11 +83,11 @@ function View({state,editable,op,pageSize,select,move,reload,retryCommand,create
       <form id="dataset-create" onSubmit={e=>{e.preventDefault();create(value(e.currentTarget,'name'),value(e.currentTarget,'format')==='csv',value(e.currentTarget,'content'));}}>
         <h3>Новый датасет</h3><label htmlFor="dataset-name">Имя датасета</label><TextInput id="dataset-name" name="name" required maxLength={256}/>
         <Format id="dataset-create-format" label="Формат нового снимка"/>
-        <label htmlFor="dataset-create-content">Содержимое нового снимка</label><textarea id="dataset-create-content" name="content" required/><Button type="submit">Создать датасет</Button>
+        <label htmlFor="dataset-create-content">Содержимое нового снимка</label><FixtureEditor id="dataset-create-content" formatId="dataset-create-format"/><Button type="submit">Создать датасет</Button>
       </form>
       <form id="dataset-replace" hidden={!state.selection} onSubmit={e=>{e.preventDefault();replace(value(e.currentTarget,'format')==='csv',value(e.currentTarget,'content'));}}>
         <h3>Заменить фикстуру</h3><Format id="dataset-replace-format" label="Формат замены"/>
-        <label htmlFor="dataset-replace-content">Содержимое замены</label><textarea id="dataset-replace-content" name="content" required/><Button type="submit">Заменить фикстуру</Button>
+        <label htmlFor="dataset-replace-content">Содержимое замены</label><FixtureEditor id="dataset-replace-content" formatId="dataset-replace-format"/><Button type="submit">Заменить фикстуру</Button>
       </form><Button id="dataset-delete" hidden={!state.selection} onClick={remove}>Удалить датасет</Button>
     </div><Button id="dataset-command-retry" hidden={!op||op.busy} onClick={retryCommand}>Повторить операцию с датасетом</Button>
   </>;
