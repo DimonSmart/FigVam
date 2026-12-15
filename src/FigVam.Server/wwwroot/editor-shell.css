@@ -1374,3 +1374,44 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 
 .dataset-workspace[hidden], .dataset-workspace [hidden] { display:none !important; }
 .dataset-workspace { flex:1; min-height:0; min-width:0; display:flex; flex-direction:column; background:var(--ui-surface); overflow:auto; }
+
+.dataset-workspace-grid { flex:1; min-height:0; display:grid; grid-template-columns: minmax(210px,260px) minmax(0,1fr); overflow:hidden; }
+.dataset-explorer,.dataset-editor { min-height:0; min-width:0; display:flex; flex-direction:column; gap:8px; padding:12px; }
+.dataset-explorer { border-right:1px solid var(--ui-border); }
+.dataset-explorer>header,.dataset-editor-header,.dataset-toolbar,.dataset-footer,.dataset-tabs,.dataset-row-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.dataset-explorer>header,.dataset-editor-header { justify-content:space-between; }
+.dataset-explorer h2,.dataset-editor h2 { font-size:16px; margin:0; }
+.dataset-explorer #datasets-list { padding:0; margin:0; list-style:none; overflow:auto; flex:1; min-height:0; }
+.dataset-explorer #datasets-list li { display:flex; align-items:flex-start; position:relative; gap:2px; }
+.dataset-explorer .dataset-select { min-width:0; flex:1; text-align:left; display:flex; justify-content:flex-start; align-items:center; gap:8px; padding:8px; border:0; border-radius:4px; background:transparent; }
+.dataset-select[aria-pressed=true],.dataset-tabs [aria-selected=true] { background:var(--ui-selected); color:var(--ui-accent); }
+.dataset-select span { min-width:0; display:flex; flex-direction:column; }
+.dataset-select strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:500; }
+.dataset-select small,.dataset-session-note { opacity:.75; font-size:11px; }
+.dataset-context-menu summary,.dataset-table details summary { cursor:pointer; list-style:none; }
+.dataset-context-menu[open] { background:var(--ui-surface); border:1px solid var(--ui-border); border-radius:4px; }
+.dataset-context-menu button { display:block; white-space:normal; }
+.dataset-tabs { border-bottom:1px solid var(--ui-border); padding-bottom:6px; }
+.dataset-empty-area { display:flex; flex-direction:column; align-items:center; justify-content:center; opacity:.85; gap:8px; }
+.dataset-table-editor,.dataset-json-editor { min-height:0; flex:1; display:flex; flex-direction:column; gap:8px; }
+.dataset-table-scroll,.dataset-schema { flex:1; min-height:0; overflow:auto; }
+.dataset-table { width:100%; border-collapse:collapse; font-size:13px; }
+.dataset-table th,.dataset-table td { border:1px solid var(--ui-border); padding:4px; vertical-align:top; text-align:left; }
+.dataset-table thead th { position:sticky; top:0; background:var(--ui-surface); z-index:1; }
+.dataset-cell { display:flex; align-items:center; gap:4px; min-width:150px; }
+.dataset-cell input:not([type=checkbox]) { min-width:60px; width:100%; }
+.dataset-cell select { max-width:76px; }
+.dataset-code { display:flex; flex:1; min-height:0; border:1px solid var(--ui-border); overflow:hidden; }
+.dataset-code pre,.dataset-code textarea { font:13px/1.5 monospace; padding:10px; margin:0; border:0; border-radius:0; white-space:pre; }
+.dataset-code pre { overflow:hidden; text-align:right; opacity:.65; user-select:none; border-right:1px solid var(--ui-border); }
+.dataset-code textarea { flex:1; min-width:0; resize:none; overflow:auto; color:inherit; background:transparent; }
+.dataset-schema ul { list-style:none; padding-left:20px; }
+.dataset-schema-row { display:flex; align-items:center; gap:10px; padding:4px; flex-wrap:wrap; }
+.dataset-schema-row small { max-width:35ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dataset-footer { justify-content:space-between; border-top:1px solid var(--ui-border); padding-top:8px; }
+.dataset-conflict { padding:8px; border:1px solid var(--ui-border); }
+.dataset-dialog { color:inherit; background:var(--ui-surface); border:1px solid var(--ui-border); border-radius:8px; width:min(520px,90vw); padding:20px; }
+.dataset-dialog::backdrop { background:#0007; }
+.dataset-dialog form,.dataset-dialog label { display:flex; flex-direction:column; gap:8px; }
+.dataset-dialog textarea { min-height:160px; resize:vertical; }
+.dataset-dialog .dataset-toolbar { justify-content:flex-end; }

@@ -1,0 +1,203 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { Database, Plus, Ellipsis } from 'lucide-react';
+import { Button } from '../../ui/Button';
+import { InlineError, StatusMessage } from '../../ui/Feedback';
+import { TextInput } from '../../ui/Inputs';
+import { columns, csvExport, describeSchema, jsonType, parseFixture, renameColumn, setCell, type Json, type Row, type SchemaNode } from './dataset-values';
+import type { State } from './datasets';
+
+interface Props {
+  state:State;editable:boolean;busy:boolean;pendingRetry:boolean;
+  select(id:string):void;reload():void;retryCommand():void;
+  create(name:string,csv:boolean,content:string):void;replace(csv:boolean,content:string):void;
+  remove():void;duplicate():void;change(text:string):void;discard():void;save():void;
+}
+type Tab='table'|'json'|'schema'|'usages';
+function download(name:string,data:string,type:string){
+  const url=URL.createObjectURL(new Blob([data],{type}));
+  const link=document.createElement('a');link.href=url;link.download=name;link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function copy(text:string){void navigator.clipboard.writeText(text).catch(()=>alert('Не удалось скопировать данные.'));}
+function SchemaTree({node}:{node:SchemaNode}){
+  return <li><div className="dataset-schema-row"><strong>{node.label}</strong><span>{node.types.join(' | ')||'—'}{node.optional?' · optional':''}</span>
+    {node.examples.length>0&&<small>{node.examples.join(', ')}</small>}
+    {node.path&&node.path.length<=32&&<Button onClick={()=>copy(JSON.stringify(node.path))}>Копировать путь</Button>}</div>
+    {!!node.children.length&&<ul>{node.children.map(child=><SchemaTree key={child.label} node={child}/>)}</ul>}</li>;
+}
+function Cell({value,editable,change,label}:{value:Json|undefined;editable:boolean;change(v:Json|undefined):void;label:string}){
+  const kind=jsonType(value);
+  function setType(type:string){
+    const defaults:Record<string,Json|undefined>={missing:undefined,null:null,string:'',number:0,boolean:false,object:{},array:[]};
+    change(defaults[type]);
+  }
+  return <div className="dataset-cell">
+    <select aria-label={'Тип '+label} value={kind} disabled={!editable} onChange={event=>setType(event.currentTarget.value)}>
+      {['missing','null','string','number','boolean','object','array'].map(t=><option key={t} value={t}>{t}</option>)}
+    </select>
+    {kind==='string'&&<input aria-label={label} value={String(value)} readOnly={!editable} onChange={event=>change(event.currentTarget.value)}/>}
+    {kind==='number'&&<input aria-label={label} type="number" step="any" key={String(value)} defaultValue={String(value)} readOnly={!editable} onBlur={event=>{
+      const parsed=parseFixture(event.currentTarget.value);if(parsed.valid&&parsed.lossless&&typeof parsed.value==='number')change(parsed.value);else event.currentTarget.value=String(value);
+    }} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();}}/>}
+    {kind==='boolean'&&<input aria-label={label} type="checkbox" checked={value===true} disabled={!editable} onChange={event=>change(event.currentTarget.checked)}/>}
+    {(kind==='object'||kind==='array')&&<Button title={JSON.stringify(value)} onClick={()=>{
+      const next=prompt('JSON: '+label,JSON.stringify(value,null,2));
+      if(next===null||!editable)return;
+      const parsed=parseFixture(next);if(!parsed.valid||!parsed.lossless){alert('Невалидное значение или число нельзя преобразовать без потерь.');return;}change(parsed.value);
+    }}>{editable?'Изменить':'Просмотр'} {kind}</Button>}
+    {kind==='missing'&&<small>—</small>}{kind==='null'&&<small>null</small>}
+  </div>;
+}
+function TableEditor({rows,editable,change}:{rows:Row[];editable:boolean;change(rows:Row[]):void}){
+  const [extra,setExtra]=useState<string[]>([]),[query,setQuery]=useState(''),[sort,setSort]=useState<{key:string;desc:boolean}|null>(null);
+  const fields=[...new Set([...columns(rows),...extra])];
+  const visible=rows.map((row,index)=>({row,index})).filter(({row})=>JSON.stringify(row).toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+  if(sort)visible.sort((a,b)=>{const x=Object.hasOwn(a.row,sort.key)?JSON.stringify(a.row[sort.key]):'',y=Object.hasOwn(b.row,sort.key)?JSON.stringify(b.row[sort.key]):'';return (x??'').localeCompare(y??'',undefined,{numeric:true})*(sort.desc?-1:1)||a.index-b.index;});
+  function addField(){
+    const key=prompt('Имя поля');if(key===null||!key.trim()||fields.includes(key))return;
+    if(rows.length)change(rows.map(row=>Object.fromEntries([...Object.entries(row),[key,'']])));else setExtra(prev=>[...prev,key]);
+  }
+  function removeField(key:string){
+    if(!confirm('Удалить поле «'+key+'» из всех записей?'))return;
+    setExtra(prev=>prev.filter(k=>k!==key));change(rows.map(row=>Object.fromEntries(Object.entries(row).filter(([k])=>k!==key))));
+  }
+  function renameField(key:string){
+    const next=prompt('Новое имя поля',key);if(next===null||!next.trim()||next===key||fields.includes(next))return;
+    setExtra(prev=>prev.map(k=>k===key?next:k));change(renameColumn(rows,key,next));
+  }
+  function move(index:number,delta:number){
+    const target=index+delta;if(target<0||target>=rows.length)return;
+    const next=[...rows];[next[index],next[target]]=[next[target]!,next[index]!];change(next);
+  }
+  function paste(){
+    const raw=prompt('Вставьте строки TSV (без заголовка; значения добавляются как строки)');
+    if(raw===null||!fields.length)return;
+    const values=raw.replace(/\r\n/g,'\n').split('\n').map(line=>line.split('\t'));
+    if(values.some(row=>row.length>fields.length)){alert('Количество значений превышает количество полей.');return;}
+    change([...rows,...values.map(row=>Object.fromEntries(row.map((v,i)=>[fields[i]!,v])))]);
+  }
+  return <div className="dataset-table-editor">
+    <div className="dataset-toolbar"><TextInput aria-label="Поиск по содержимому" placeholder="Поиск по содержимому…" value={query} onChange={event=>setQuery(event.currentTarget.value)}/>
+      <Button disabled={!editable} onClick={addField}>+ Поле</Button><Button disabled={!editable} onClick={()=>change([...rows,Object.fromEntries(fields.map(k=>[k,'']))])}>+ Добавить запись</Button>
+      <Button disabled={!editable||!fields.length} onClick={paste}>Вставить TSV</Button>
+      <Button disabled={!fields.length} onClick={()=>copy([fields.join('\t'),...visible.map(({row})=>fields.map(k=>Object.hasOwn(row,k)?JSON.stringify(row[k]):'').join('\t'))].join('\n'))}>Копировать TSV</Button>
+      {sort&&<Button onClick={()=>setSort(null)}>Сбросить сортировку</Button>}
+    </div>
+    <div className="dataset-table-scroll"><table className="dataset-table"><thead><tr><th scope="col">#</th>{fields.map(key=><th key={key} scope="col">
+      <Button onClick={()=>setSort({key,desc:sort?.key===key?!sort.desc:false})}>{key}{sort?.key===key?(sort.desc?' ↓':' ↑'):''}</Button>
+      {editable&&<details><summary aria-label={'Операции с полем '+key}>⋯</summary><Button onClick={()=>renameField(key)}>Переименовать</Button><Button onClick={()=>removeField(key)}>Удалить поле</Button></details>}
+    </th>)}<th scope="col">Запись</th></tr></thead><tbody>
+      {visible.map(({row,index})=><tr key={index}><th scope="row">{index+1}</th>{fields.map(key=><td key={key}><Cell label={key+' '+(index+1)} value={Object.hasOwn(row,key)?row[key]:undefined} editable={editable} change={value=>change(setCell(rows,index,key,value))}/></td>)}<td>{editable&&<div className="dataset-row-actions">
+        <Button aria-label={'Выше '+(index+1)} disabled={index===0||!!sort||!!query} onClick={()=>move(index,-1)}>↑</Button><Button aria-label={'Ниже '+(index+1)} disabled={index===rows.length-1||!!sort||!!query} onClick={()=>move(index,1)}>↓</Button>
+        <Button aria-label={'Дублировать запись '+(index+1)} onClick={()=>change([...rows.slice(0,index+1),structuredClone(row),...rows.slice(index+1)])}>+</Button>
+        <Button aria-label={'Удалить запись '+(index+1)} onClick={()=>change(rows.filter((_,i)=>i!==index))}>×</Button></div>}</td></tr>)}
+    </tbody></table>{!visible.length&&<p className="dataset-empty">{query?'Нет результатов поиска.':'Нет записей. Добавьте поля и первую запись.'}</p>}</div>
+  </div>;
+}
+function JsonEditor({text,editable,change}:{text:string;editable:boolean;change(text:string):void}){
+  const input=useRef<HTMLTextAreaElement>(null),gutter=useRef<HTMLPreElement>(null),[search,setSearch]=useState('');
+  function find(){
+    const el=input.current;if(!el||!search)return;
+    let at=text.indexOf(search,el.selectionEnd);if(at<0)at=text.indexOf(search);
+    if(at>=0){el.focus();el.setSelectionRange(at,at+search.length);}
+  }
+  return <div className="dataset-json-editor"><div className="dataset-toolbar">
+    <Button disabled={!editable} onClick={()=>{const parsed=parseFixture(text);if(parsed.valid&&parsed.lossless)change(JSON.stringify(parsed.value,null,2));else alert('Форматирование недоступно без потери точности или исправления JSON.');}}>Format JSON</Button>
+    <TextInput aria-label="Поиск JSON" value={search} onChange={e=>setSearch(e.currentTarget.value)} onKeyDown={e=>{if(e.key==='Enter')find();}}/><Button onClick={find}>Найти</Button><Button onClick={()=>copy(text)}>Копировать JSON</Button>
+  </div><div className="dataset-code"><pre ref={gutter} aria-hidden="true">{text.split('\n').map((_,i)=>i+1).join('\n')}</pre><textarea id="dataset-fixture" ref={input} aria-label="JSON-фикстура" spellCheck={false} wrap="off" value={text} readOnly={!editable}
+    onScroll={e=>{if(gutter.current)gutter.current.scrollTop=e.currentTarget.scrollTop;}} onChange={e=>change(e.currentTarget.value)}/></div></div>;
+}
+function ImportDialog({creating,busy,close,submit}:{creating:boolean;busy:boolean;close():void;submit(name:string,csv:boolean,text:string):void}){
+  const dialog=useRef<HTMLDialogElement>(null),[name,setName]=useState(''),[format,setFormat]=useState(creating?'table':'json'),[content,setContent]=useState(''),[error,setError]=useState('');
+  useEffect(()=>{dialog.current?.showModal();},[]);
+  const fixture=format==='table'?'[]':format==='object'?'{}':content;
+  function onSubmit(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();const parsed=format==='csv'?null:parseFixture(fixture);
+    if(parsed&&!parsed.valid){setError(parsed.error);return;}
+    if(format==='csv'&&!fixture.trim()){setError('CSV пуст.');return;}
+    if(!creating&&!confirm('Заменить содержимое датасета?'))return;
+    submit(name,format==='csv',fixture);close();
+  }
+  return <dialog ref={dialog} className="dataset-dialog" onCancel={e=>{e.preventDefault();close();}}><form onSubmit={onSubmit}>
+    <h2>{creating?'Новый датасет':'Импорт содержимого'}</h2>
+    {creating&&<label>Имя датасета<TextInput autoFocus required maxLength={256} value={name} onChange={e=>setName(e.currentTarget.value)}/></label>}
+    <label>Начальное содержимое<select aria-label={creating?'Формат нового снимка':'Формат замены'} value={format} onChange={e=>setFormat(e.currentTarget.value)}>
+      {creating&&<><option value="table">Пустая таблица</option><option value="object">Пустой объект JSON</option></>}
+      <option value="json">Импорт JSON</option><option value="csv">Импорт CSV</option>
+    </select></label>
+    {(format==='json'||format==='csv')&&<><input aria-label="Файл данных" type="file" accept={format==='csv'?'.csv,text/csv':'.json,application/json'} onChange={async e=>{
+      const file=e.currentTarget.files?.[0];if(!file)return;
+      if(file.size>65536){setError('Файл превышает 64 КиБ.');return;}
+      try{setContent(await file.text());setError('');}catch{setError('Не удалось прочитать файл.');}
+    }}/><label>{creating?'Содержимое нового снимка':'Содержимое замены'}<textarea required value={content} onChange={e=>setContent(e.currentTarget.value)}/></label></>}
+    <InlineError>{error}</InlineError><div className="dataset-toolbar"><Button onClick={close}>Отмена</Button><Button type="submit" disabled={busy}>{creating?'Создать датасет':'Заменить фикстуру'}</Button></div>
+  </form></dialog>;
+}
+function Editor({props}:{props:Props}){
+  const {state,editable,busy,change,save,discard}=props;
+  const text=state.draft?.text??state.detail?.fixture??'';
+  const parsed=useMemo(()=>parseFixture(text),[text]);
+  const [tab,setTab]=useState<Tab>(()=>parsed.valid&&parsed.rows?'table':'json');
+  const [importOpen,setImportOpen]=useState(false);
+  const canEdit=editable&&!busy&&!!state.detail&&!state.draft?.conflict;
+  const canSave=canEdit&&!!state.draft&&parsed.valid;
+  const view=tab==='table'&&(!parsed.valid||!parsed.rows)?'json':tab;
+  function keyDown(e:KeyboardEvent){
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();if(canSave)save();}
+  }
+  function exportCsv(){
+    if(!parsed.valid||!parsed.rows)return;
+    const csv=csvExport(parsed.rows);if(!csv){alert('CSV требует непустые имена полей.');return;}
+    if(csv.lossy&&!confirm('CSV не сохраняет типы, вложенные значения и различия между null и отсутствующим полем. Продолжить?'))return;
+    download((state.detail?.name??'dataset')+'.csv',csv.text,'text/csv;charset=utf-8');
+  }
+  return <main className="dataset-editor" onKeyDown={keyDown}>
+    <header className="dataset-editor-header"><div><h2 id="dataset-title">{state.detail?.name??'Локальный черновик'}</h2><small>{state.detail?.connectorId?'Удалённый источник · локальная фикстура':'Локальный JSON'}{parsed.valid&&Array.isArray(parsed.value)?' · '+parsed.value.length+' записей':''}</small></div>
+      <div className="dataset-toolbar">
+        <Button disabled={!canEdit} onClick={()=>setImportOpen(true)}>Импорт</Button>
+        <Button onClick={()=>download((state.detail?.name??'dataset')+'.json',text,'application/json')} disabled={!parsed.valid}>Экспорт JSON</Button>
+        <Button disabled={!parsed.valid||!parsed.rows} onClick={exportCsv}>CSV</Button>
+        <Button onClick={save} disabled={!canSave}>Сохранить</Button>
+      </div>
+    </header>
+    <div className="dataset-tabs" role="tablist" aria-label="Представление датасета">
+      {(['table','json','schema','usages'] as const).map(key=><Button role="tab" key={key} aria-selected={view===key} disabled={key==='table'&&(!parsed.valid||!parsed.rows)} title={key==='table'&&(!parsed.valid||!parsed.rows)?'Требуется валидный массив объектов без потери точности':undefined} onClick={()=>setTab(key)}>{{table:'Таблица',json:'JSON',schema:'Структура',usages:'Связи'}[key]}</Button>)}
+    </div>
+    {state.draft?.conflict&&<div role="alert" className="dataset-conflict">Сохранённые данные изменились. Черновик сохранён локально. <Button onClick={()=>copy(text)}>Копировать черновик</Button><Button onClick={()=>{if(confirm('Отказаться от черновика?'))discard();}}>Загрузить актуальные данные</Button></div>}
+    {view==='table'&&parsed.valid&&parsed.rows&&<TableEditor rows={parsed.rows} editable={canEdit} change={rows=>change(JSON.stringify(rows))}/>}
+    {view==='json'&&<JsonEditor text={text} editable={canEdit} change={change}/>}
+    {view==='schema'&&(parsed.valid?<div className="dataset-schema"><ul><SchemaTree node={describeSchema([parsed.value])}/></ul></div>:<p>Исправьте JSON для анализа структуры.</p>)}
+    {view==='usages'&&<p className="dataset-empty">Зависимости пока недоступны.</p>}
+    <footer className="dataset-footer"><span role="status">{!parsed.valid?parsed.error:state.draft?'Несохранённые изменения':'Данные валидны'}</span><small>{new TextEncoder().encode(text).length} Б</small>
+      {state.draft&&!state.draft.conflict&&<Button disabled={busy} onClick={()=>{if(confirm('Отказаться от изменений?'))discard();}}>Отменить изменения</Button>}</footer>
+    {importOpen&&<ImportDialog creating={false} busy={busy} close={()=>setImportOpen(false)} submit={(_name,csv,content)=>csv?props.replace(true,content):change(content)}/>}
+  </main>;
+}
+export function DatasetWorkspace(props:Props){
+  const {state,editable,busy,select}=props;
+  const [query,setQuery]=useState(''),[createOpen,setCreateOpen]=useState(false);
+  const list=useMemo(()=>state.items.filter(i=>i.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})||a.id.localeCompare(b.id)),[state.items,query]);
+  function listKeys(e:KeyboardEvent<HTMLUListElement>){
+    if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
+    const buttons=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('.dataset-select'));
+    const index=buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:index+(e.key==='ArrowDown'?1:-1);
+    if(buttons[next]){e.preventDefault();buttons[next]?.focus();}
+  }
+  return <div className="dataset-workspace-grid">
+    <aside className="dataset-explorer"><header><h2 id="datasets-title">Датасеты <small>{state.total}</small></h2><Button aria-label="Новый датасет" title="Новый датасет" disabled={!editable||busy} onClick={()=>setCreateOpen(true)}><Plus size={16}/></Button></header>
+      <TextInput aria-label="Поиск датасетов" placeholder="Поиск датасетов…" value={query} onChange={e=>setQuery(e.currentTarget.value)}/>
+      <ul id="datasets-list" aria-label="Датасеты документа" onKeyDown={listKeys}>{list.map(item=><li key={item.id}>
+        <Button className="dataset-select" aria-pressed={state.selection===item.id} onClick={()=>select(item.id)}><Database size={16} aria-hidden="true"/><span><strong>{item.name}</strong><small>{item.connectorId?'Remote · ':''}{item.fixtureBytes} Б</small></span></Button>
+        {state.selection===item.id&&<details className="dataset-context-menu"><summary aria-label={'Операции: '+item.name}><Ellipsis size={18}/></summary><Button disabled={!editable||busy||!state.detail} onClick={props.duplicate}>Дублировать</Button><Button disabled={!editable||busy||!state.detail} onClick={props.remove}>Удалить датасет</Button></details>}
+      </li>)}</ul>
+      {!list.length&&<p className="dataset-empty">{query?'Нет результатов поиска.':'Датасетов пока нет.'}</p>}
+      <StatusMessage id="datasets-status">{state.status}</StatusMessage><InlineError id="datasets-error">{state.error}</InlineError>
+      <Button id="datasets-retry" hidden={!state.retry} onClick={props.reload}>Повторить загрузку датасетов</Button>
+      <Button id="dataset-command-retry" hidden={!props.pendingRetry} onClick={props.retryCommand}>Повторить операцию с датасетом</Button>
+      {editable&&<small className="dataset-session-note">Черновики сохраняются при переключении в текущей сессии.</small>}
+    </aside>
+    {state.selection&&(state.detail||state.draft)?<Editor key={state.selection} props={props}/>:<main className="dataset-empty-area"><Database size={36}/><h2>{state.total?'Выберите датасет':'Создайте первый датасет'}</h2>{!state.total&&editable&&<Button disabled={busy} onClick={()=>setCreateOpen(true)}>Создать датасет</Button>}</main>}
+    {createOpen&&<ImportDialog creating busy={busy} close={()=>setCreateOpen(false)} submit={props.create}/>}
+  </div>;
+}
