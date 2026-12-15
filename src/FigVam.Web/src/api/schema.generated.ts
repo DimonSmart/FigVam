@@ -1173,7 +1173,9 @@ export interface paths {
     };
     "/api/v1/documents/{documentId}/assets/{assetId}/usages": {
         parameters: {
-            query?: never;
+            query?: {
+                    revision?: number | string;
+                };
             header?: never;
             path?: never;
             cookie?: never;

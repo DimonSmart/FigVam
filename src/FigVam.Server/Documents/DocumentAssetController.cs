@@ -77,9 +77,9 @@ public sealed class DocumentAssetController(IDocumentCommandHandler handler, IDo
 
     [HttpGet("{assetId}/usages"), ProducesResponseType<ImageAssetUsageReport>(200)]
     [EndpointSummary("Find saved image asset references")]
-    public async Task<IActionResult> Usages(Guid documentId, Guid assetId, CancellationToken ct)
+    public async Task<IActionResult> Usages(Guid documentId, Guid assetId, [FromQuery] long? revision, CancellationToken ct)
     {
-        var result = await assets.FindUsagesAsync(documentId, assetId, User.GetDocumentActor(), ct);
+        var result = await assets.FindUsagesAsync(documentId, assetId, User.GetDocumentActor(), ct, revision);
         return result.Response is { } response ? Ok(response) : Error(result.Code);
     }
 

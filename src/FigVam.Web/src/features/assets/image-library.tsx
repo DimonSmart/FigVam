@@ -110,7 +110,7 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert}:{conte
   useEffect(()=>{setReports({});setShowUsages(false);setUsageFilter('all');},[context.revision]);
   useEffect(()=>{if(!active||!single)return;const controller=new AbortController();void readUsage(single.id,controller.signal).then(report=>{if(!controller.signal.aborted)setReports(old=>({...old,[single.id]:report}));},()=>{});return()=>controller.abort();},[active,single?.id,context.revision]);
   async function readUsage(id:string,signal:AbortSignal=context.signal):Promise<UsageReport>{
-    return await context.request('/api/v1/documents/'+encodeURIComponent(context.documentId)+'/assets/'+encodeURIComponent(id)+'/usages',{},AbortSignal.any([signal,context.signal])) as UsageReport;
+    return await context.request('/api/v1/documents/'+encodeURIComponent(context.documentId)+'/assets/'+encodeURIComponent(id)+'/usages?revision='+context.revision,{},AbortSignal.any([signal,context.signal])) as UsageReport;
   }
   async function filterUsages(filter:'used'|'unused'){
     const original=context.revision;setUsageBusy(true);setEditError('');
@@ -191,7 +191,7 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert}:{conte
   async function files(files:FileList|File[],destination=targetGroup){
     if(!canEdit||busy||!files.length)return;
     setImportOpen(true);setMode('Files');
-    const next:Item[]=[];const known=new Map(images.map(a=>[a.sha256,a.id]));
+    const next:Item[]=[];const known=new Map(images.map(a=>[a.sha256.toLowerCase(),a.id]));
     for(const file of Array.from(files)){
       if(context.signal.aborted)return;
       if(file.size<=5*1024*1024&&crypto.subtle){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
