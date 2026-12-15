@@ -619,8 +619,8 @@ test('Component Packages Coffee UI Kit: import, independent identity, authoring 
   expect(reexport.ok(),await reexport.text()).toBeTruthy();
   await page.locator('#close-preview').click();
   const first=randomUUID(),secondInstance=randomUUID(),n=value=>({type:'number',value});
-  await command('insert-component-instance',{nodeId:first,definitionId:imported.id,parentId:catalogScreen,position:0,placement:{x:n(20),y:n(20),width:n(320),height:n(460)}});
-  await command('insert-component-instance',{nodeId:secondInstance,definitionId:imported.id,parentId:catalogScreen,position:1,placement:{x:n(380),y:n(20),width:n(320),height:n(460)}});
+  await command('insert-component-instance',{nodeId:first,definitionId:imported.id,parentId:catalogScreen,position:0,placement:{x:n(20),y:n(20)}});
+  await command('insert-component-instance',{nodeId:secondInstance,definitionId:imported.id,parentId:catalogScreen,position:1,placement:{x:n(380),y:n(20)}});
   await command('set-component-parameter-override',{nodeId:secondInstance,parameterId:definition.parameters[0].id,value:{valueType:'text',value:'Decaf beans'}});
   const persisted=await request.get(target+'/document.json',{headers});
   expect(persisted.ok(),await persisted.text()).toBeTruthy();
