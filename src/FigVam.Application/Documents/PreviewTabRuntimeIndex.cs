@@ -107,11 +107,6 @@ internal sealed class PreviewTabRuntimeIndex
                             if (!map.TryGetValue(value.NodeId, out var target)) { valid = false; break; }
                             actions.Add(value with { NodeId = target });
                         }
-                        else if (action is ResetControlValue reset && actionContext.DemoScreen == scenario.ScreenId)
-                        {
-                            if (!map.TryGetValue(reset.NodeId, out var target)) { valid = false; break; }
-                            actions.Add(reset with { NodeId = target });
-                        }
                         else if (action is ShowVariant { VariantId: not null } && actionContext.NavigationScreen == scenario.ScreenId)
                         { valid = false; break; }
                         else if (action is OpenOverlay { Configuration: { AnchorNodeId: Guid anchor } config } overlay)
