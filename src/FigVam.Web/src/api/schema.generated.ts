@@ -11858,6 +11858,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/datasets/{datasetId}/usages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List authored dataset dependencies at a document revision */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number | string;
+                    offset?: number | string;
+                    revision?: number | string;
+                };
+                header?: never;
+                path: {
+                    documentId: string;
+                    datasetId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetUsagesResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/diagnostics": {
         parameters: {
             query?: never;
@@ -16757,7 +16854,45 @@ export interface components {
             fixtureBytes: number | string;
             /** Format: uuid */
             id: string;
+            /** Format: int32 */
+            itemCount?: null | number | string;
             name: string;
+            rootKind?: null | string;
+        };
+        DatasetUsage: {
+            binding?: null | components["schemas"]["DataBinding"];
+            diagnostic?: null | components["schemas"]["DataDiagnostic"];
+            kind: string;
+            /** Format: uuid */
+            nodeId: string;
+            nodeName: string;
+            /** Format: uuid */
+            ownerComponentId: null | string;
+            ownerComponentName: null | string;
+            /** Format: uuid */
+            pageId: null | string;
+            pageName: null | string;
+            property?: null | string;
+            /** Format: uuid */
+            scenarioId?: null | string;
+            /** Format: uuid */
+            screenId: null | string;
+            screenName: null | string;
+        };
+        DatasetUsagesResponse: {
+            /** Format: uuid */
+            datasetId: string;
+            /** Format: uuid */
+            documentId: string;
+            items: components["schemas"]["DatasetUsage"][];
+            /** Format: int32 */
+            limit: number | string;
+            /** Format: int32 */
+            offset: number | string;
+            /** Format: int64 */
+            revision: number | string;
+            /** Format: int32 */
+            total: number | string;
         };
         DeleteComponentDefinitionRequest: {
             /** Format: uuid */

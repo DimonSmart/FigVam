@@ -27,6 +27,14 @@ public sealed class DocumentDatasetController(IDocumentDatasetQueries queries) :
         return Result(result.Code, result.Response);
     }
 
+    [HttpGet("{datasetId}/usages"), EndpointSummary("List authored dataset dependencies at a document revision"), ProducesResponseType<DatasetUsagesResponse>(200)]
+    public async Task<IActionResult> Usages(Guid documentId, Guid datasetId, [FromQuery] long? revision, int offset = 0, int limit = 50, CancellationToken ct = default)
+    {
+        if (!ValidQuery("revision", "offset", "limit")) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+        var result = await queries.UsagesAsync(documentId, datasetId, revision, offset, limit, User.GetDocumentActor(), ct);
+        return Result(result.Code, result.Response);
+    }
+
     [HttpGet("{datasetId}/fixture"), EndpointSummary("Read saved offline JSON fixture at a document revision"), ProducesResponseType<DatasetFixtureResponse>(200)]
     [EndpointDescription("Explicitly returns the saved local fixture as a JSON string (maximum 65536 UTF-8 bytes, depth 32). No remote data is fetched.")]
     public async Task<IActionResult> Fixture(Guid documentId, Guid datasetId, [FromQuery] long? revision, CancellationToken ct)

@@ -98,8 +98,9 @@ internal sealed partial class DocumentCommandOperations
             if (command.ExpectedRevision < 0) return new(Result("INVALID_REVISION"), null);
             if (!state.Document.Datasets.Any(d => d.Id == command.DatasetId)) return new(Result("DATASET_NOT_FOUND"), null);
             if (state.Revision != command.ExpectedRevision) return new(Result("REVISION_CONFLICT"), null);
-            if (state.Document.Nodes.Any(n => n.Repeater?.DatasetId == command.DatasetId || n.DataBindings.Values.Any(b => b.DatasetId == command.DatasetId))) return new(Result("DATASET_IN_USE"), null);
-            if (state.Document.Scenarios.Any(s => s.Actions.OfType<FigVam.Domain.Preview.SelectDataset>().Any(a => a.DatasetId == command.DatasetId))) return new(Result("SCENARIO_IN_USE"), null);
+            var usages = DatasetDependencies.Find(state.Document, command.DatasetId).ToArray();
+            if (usages.Any(u => u.ScenarioId is null)) return new(Result("DATASET_IN_USE"), null);
+            if (usages.Length != 0) return new(Result("SCENARIO_IN_USE"), null);
             var @event = new DatasetDeleted(command.DatasetId);
             var next = new DocumentState(eventApplier.Apply(state.Document, @event, command.DocumentId, validateIntermediate: false), checked(state.Revision + 1));
             return new(Result("ACCEPTED", next.Revision), next, @event);

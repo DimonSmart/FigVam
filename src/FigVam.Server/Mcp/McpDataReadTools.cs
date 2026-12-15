@@ -57,6 +57,14 @@ public sealed class McpDataReadTools(IHttpContextAccessor accessor, IDocumentDat
         return McpReadTools.Result(result.Code, result.Response);
     }
 
+    [McpServerTool(Name = "get_dataset_usages", ReadOnly = true), Description("List authored dataset dependencies and saved fixture binding diagnostics at a revision.")]
+    public async Task<CallToolResult> GetDatasetUsages(Guid datasetId, long? revision = null, int offset = 0, int limit = 50, CancellationToken ct = default)
+    {
+        if (McpReadTools.ValidatePage(offset, limit) is { } invalidPage) return invalidPage;
+        var result = await datasets.UsagesAsync(Grant.DocumentId, datasetId, revision, offset, limit, Actor, ct);
+        return McpReadTools.Result(result.Code, result.Response);
+    }
+
     [McpServerTool(Name = "get_dataset_fixture", ReadOnly = true), Description("Read the saved local fixture as fixtureJson. No remote data is fetched.")]
     public async Task<CallToolResult> GetDatasetFixture(Guid datasetId, long? revision = null, CancellationToken ct = default)
     {
