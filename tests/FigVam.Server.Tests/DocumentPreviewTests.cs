@@ -830,6 +830,59 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task RepeatedComponentPublicInteractionSelectsItsOwnRecord()
+    {
+        var page = Guid.NewGuid(); var library = Guid.NewGuid(); var screen = Guid.NewGuid();
+        var root = Guid.NewGuid(); var button = Guid.NewGuid(); var owner = Guid.NewGuid();
+        var row = Guid.NewGuid(); var empty = Guid.NewGuid(); var dataset = Guid.NewGuid();
+        var point = Guid.NewGuid(); var componentId = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [library, screen])],
+            [new(library, [], new(800, 600)), new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, library, root, "Frame");
+        source = DocumentStructureEditor.AddNode(source, root, button, "Button");
+        source = DocumentStructureEditor.AddNode(source, screen, owner, "Frame");
+        source = DocumentStructureEditor.AddNode(source, owner, empty, "Text");
+        var component = new ComponentDefinition(componentId, "Card", "", root, [], [], [])
+        {
+            InteractionPoints = [new(point, "Select", button, PreviewEvent.Click)]
+        };
+        source = source with { ComponentDefinitions = [component] };
+        source = DocumentStructureEditor.InsertComponentInstance(source, owner, 0,
+            new NodeStructure(row, "Frame", []),
+            new ComponentInstance(row, componentId, null, new Dictionary<Guid, ComponentValue>(), new Dictionary<Guid, IReadOnlyList<Guid>>()));
+        var fixture = """{"rows":[{"id":"a","title":"Alpha"},{"id":"b","title":"Beta"}]}""";
+        source = source with
+        {
+            Datasets = [new(dataset, "News", fixture)],
+            Nodes = source.Nodes.Select(n => n.Id == owner ? n with
+            {
+                Repeater = new NodeRepeater(dataset, new([new DataProperty("rows")], ExpectedType: DataExpectedType.Array), row, empty, [])
+                { ItemKey = "id", View = new() { Selection = CollectionSelectionMode.Single } },
+                Properties = n.Properties.SetItem("layout", new NodeEnumValue("Vertical"))
+            } : n).ToArray(),
+            Scenarios = [
+                new PreviewScenario(Guid.NewGuid(), screen, row, PreviewEvent.Click,
+                    [new CollectionAction(owner, CollectionActionOperation.SelectItem)]) { InteractionPointId = point }
+            ]
+        };
+        var profile = new VisualNodeProfile();
+        Assert.Empty(DocumentStructureValidator.Validate(source, profile));
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), profile, new NoRemoteReader());
+        var started = await factory.CreateAsync(source.Id, 7, new(screen, null, null, TokenTheme.Light, new(800, 600)), new("viewer"));
+        Assert.Equal("OK", started.Code);
+        var preview = started.Preview!;
+        var firstButton = preview.Session.ResolveCollectionNode(new(owner, "s:a", button), Guid.Empty);
+        var secondButton = preview.Session.ResolveCollectionNode(new(owner, "s:b", button), Guid.Empty);
+        Assert.NotEqual(firstButton, secondButton);
+        var first = ControlInteractionEngine.Execute(preview, new(firstButton, "Click")).Session;
+        Assert.Equal("s:a", Assert.Single(first.SelectedCollectionKeys(Guid.Empty, owner)));
+        var second = ControlInteractionEngine.Execute(preview with { Session = first }, new(secondButton, "Click")).Session;
+        Assert.Equal("s:b", Assert.Single(second.SelectedCollectionKeys(Guid.Empty, owner)));
+        Assert.Equal("s:a", Assert.Single(first.SelectedCollectionKeys(Guid.Empty, owner)));
+        Assert.Equal(point, Assert.Single(second.ActionTrace.Where(a => a.Type == "interactionPoint")).InteractionPointId);
+    }
+
+    [Fact]
     public async Task PublicInteractionPointRoutesToConsumerAndPreservesStableIdentity()
     {
         var page = Guid.NewGuid(); var library = Guid.NewGuid(); var screen = Guid.NewGuid();
