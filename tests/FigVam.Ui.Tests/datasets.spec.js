@@ -187,3 +187,34 @@ test('RadioManager dataset workspace updates real collections and keeps referenc
   expect(details.effectiveProperties.find(n=>n.occurrenceId===checkId).value).toBe(active);
  }
 });
+
+test('nested dataset tables preserve the envelope and can be opened from structure',async({page})=>{
+ await open(page);await create(page,'Nested','{"topics":[{"title":"AI"}],"meta":{"count":2},"other":[{"id":"x"}]}');
+ await expect(page.locator('#dataset-title')).toHaveText('Nested');
+ await page.getByRole('textbox',{name:'title 1',exact:true}).fill('Updated');
+ const field=await json(page);
+ expect(JSON.parse(await field.inputValue())).toEqual({topics:[{title:'Updated'}],meta:{count:2},other:[{id:'x'}]});
+ await page.getByRole('tab',{name:'Структура',exact:true}).click();
+ await page.getByRole('button',{name:'Открыть таблицу: other'}).focus();
+ await page.getByRole('button',{name:'Открыть таблицу: other'}).click();
+ await expect(page.getByRole('textbox',{name:'id 1',exact:true})).toHaveValue('x');
+ await page.getByLabel('Источник строк').selectOption({label:'$ · поля'});
+ await expect(page.getByRole('button',{name:'Изменить object'})).toBeVisible();
+ await (await json(page)).fill('{"topics":[{"n":9007199254740993}]}');
+ await page.getByRole('tab',{name:'Таблица',exact:true}).click();
+ await page.getByLabel('Источник строк').selectOption({label:'$.topics · записи'});
+ await expect(page.locator('.dataset-raw-value').filter({hasText:'9007199254740993'})).toBeVisible();
+ await expect(page.getByText('Таблица только для чтения:',{exact:false})).toBeVisible();
+});
+
+test('object and primitive arrays have usable table views',async({page})=>{
+ await open(page);await create(page,'Values','{"name":"old","items":[1,false,null]}');
+ await expect(page.locator('#dataset-title')).toHaveText('Values');
+ await page.getByRole('tab',{name:'Таблица',exact:true}).click();
+ await page.getByLabel('Источник строк').selectOption({label:'$ · поля'});
+ await page.getByRole('textbox',{name:'name',exact:true}).fill('new');
+ await page.getByLabel('Источник строк').selectOption({label:'$.items · элементы'});
+ await expect(page.getByRole('checkbox',{name:'1',exact:true})).not.toBeChecked();
+ await page.getByRole('checkbox',{name:'1',exact:true}).check();
+ expect(JSON.parse(await (await json(page)).inputValue())).toEqual({name:'new',items:[1,true,null]});
+});

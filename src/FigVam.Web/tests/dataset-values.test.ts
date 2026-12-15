@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columns, csvExport, describeSchema, parseFixture, renameColumn, setCell, usageIssue, previewCsv } from '../src/features/datasets/dataset-values';
+import { columns, csvExport, describeSchema, parseFixture, renameColumn, setCell, usageIssue, previewCsv, tableSources, defaultTableSource, replaceTableValue, fixtureRanges, pathKey } from '../src/features/datasets/dataset-values';
 describe('dataset values',()=>{
   it('distinguishes missing, null, false, zero and empty strings',()=>{
     const parsed=parseFixture('[{"a":null,"b":false,"c":0,"d":""},{}]');
@@ -54,4 +54,35 @@ describe('dataset values',()=>{
     expect(changed[0]).toEqual(rows[0]);
     expect(describeSchema([changed]).children[0]?.children.map(x=>x.label)).toEqual(['id','title','note','active']);
   });
+});
+
+describe('dataset table sources',()=>{
+  it('selects a nested records array and preserves the surrounding JSON verbatim',()=>{
+    const text='{"version":1.00, "topics":[{"title":"AI"}], "meta":{"name":"keep"}}';
+    const root=JSON.parse(text);
+    const source=defaultTableSource(tableSources(root))!;
+    expect(source.label).toBe('$.topics');
+    expect(replaceTableValue(text,source.path,[{title:'Updated'}])).toBe('{"version":1.00, "topics":[{"title":"Updated"}], "meta":{"name":"keep"}}');
+  });
+  it('offers root objects, scalar and mixed arrays and distinct nested sources',()=>{
+    expect(tableSources({a:[1,null],b:[{x:1}],c:{d:[]}}).map(s=>[s.label,s.kind])).toEqual([['$','object'],['$.a','items'],['$.b','records'],['$.c.d','records']]);
+    expect(defaultTableSource(tableSources([1]))?.kind).toBe('items');
+    expect(defaultTableSource(tableSources({x:1}))?.kind).toBe('object');
+    expect(defaultTableSource(tableSources(null))?.kind).toBe('scalar');
+  });
+  it('preserves original unsafe numbers in raw ranges and rejects unsafe edits',()=>{
+    const text='{"a":[{"n":9007199254740993,"quoted":"a\\\"b","flag":false}],"other":-0}';
+    const range=fixtureRanges(text).get(pathKey([{type:'property',name:'a'},{type:'index',index:0},{type:'property',name:'n'}]))!;
+    expect(text.slice(range.start,range.end)).toBe('9007199254740993');
+    expect(()=>replaceTableValue(text,[],null)).toThrow();
+  });
+});
+
+it('uses concrete indices for arrays inside records and supports unusual keys',()=>{
+  const text='{"a.b":[{"items":[1,2]}],"__proto__":[{"x":true}]}';
+  const sources=tableSources(JSON.parse(text));
+  const nested=sources.find(s=>s.label==='$["a.b"][0].items')!;
+  expect(replaceTableValue(text,nested.path,[3])).toBe('{"a.b":[{"items":[3]}],"__proto__":[{"x":true}]}');
+  const proto=sources.find(s=>s.label==='$.__proto__')!;
+  expect(replaceTableValue(text,proto.path,[])).toBe('{"a.b":[{"items":[1,2]}],"__proto__":[]}');
 });
