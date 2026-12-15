@@ -14,7 +14,15 @@ public sealed record PreviewScenario(
     [property: System.Text.Json.Serialization.JsonRequired] Guid ScreenId,
     [property: System.Text.Json.Serialization.JsonRequired] Guid NodeId,
     [property: System.Text.Json.Serialization.JsonRequired] PreviewEvent Event,
-    [property: System.Text.Json.Serialization.JsonRequired] IReadOnlyList<PreviewAction> Actions);
+    [property: System.Text.Json.Serialization.JsonRequired] IReadOnlyList<PreviewAction> Actions)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? InteractionPointId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? RuntimeConsumerNodeId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? AuthoredScenarioId { get; init; }
+}
 [System.Text.Json.Serialization.JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(Navigate), "navigate")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(ShowVariant), "showVariant")]
@@ -410,6 +418,10 @@ public readonly record struct PreviewControlAddress(Guid SurfaceId, Guid NodeId)
 
 public sealed record PreviewBehaviorActionTrace(string Type, Guid? VariableId = null, string? Branch = null)
 {
+    public Guid? InteractionPointId { get; init; }
+    public Guid? SourceNodeId { get; init; }
+    public Guid? ConsumerNodeId { get; init; }
+    public Guid? ScenarioId { get; init; }
     public string? ItemKey { get; init; }
     public int? AffectedCount { get; init; }
     public int? SourceCountBefore { get; init; }
@@ -1966,7 +1978,10 @@ public sealed class PreviewSession
         var eventValue = EventValue(next, nodeId, PreviewEvent.Change, owner);
         var trace = new List<PreviewBehaviorActionTrace>();
         foreach (var scenario in MatchingScenarios(nodeId, PreviewEvent.Change, sourceSurfaceId))
+        {
+            TraceInteractionPoint(scenario, nodeId, trace);
             next = ApplyActions(next, scenario.Actions, nodeId, owner, eventValue, null, null, trace);
+        }
         return Commit(next with { ActionTrace = trace.AsReadOnly() });
     }
 
@@ -1988,11 +2003,21 @@ public sealed class PreviewSession
         var eventValue = inputEventValue ?? EventValue(current, nodeId, @event, owner);
         var trace = new List<PreviewBehaviorActionTrace>();
         foreach (var scenario in scenarios)
+        {
+            TraceInteractionPoint(scenario, nodeId, trace);
             next = ApplyActions(next, scenario.Actions, nodeId, owner, eventValue, pointX, pointY, trace);
+        }
         foreach (var id in dismiss)
             if (next.OverlayInstances.Any(o => o.Id == id)) next = RemoveSurface(next, id);
         return Commit(next with { ActionTrace = trace.AsReadOnly() });
     }
+    private static void TraceInteractionPoint(PreviewScenario scenario, Guid nodeId, List<PreviewBehaviorActionTrace> trace)
+    {
+        if (scenario.InteractionPointId is Guid point)
+            trace.Add(new("interactionPoint") { InteractionPointId = point, SourceNodeId = nodeId,
+                ConsumerNodeId = scenario.RuntimeConsumerNodeId, ScenarioId = scenario.AuthoredScenarioId ?? scenario.Id });
+    }
+
     public PreviewSession Back() => history.Count == 0 ? this : new(definition, initial, history[^1], history.Take(history.Count - 1).ToArray(), runtimeSurfaceId);
     public PreviewSession Reset() => new(definition, initial, initial, [], runtimeSurfaceId);
     public PreviewSession RestartFlow() => Reset();

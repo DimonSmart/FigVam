@@ -55,7 +55,7 @@ public static class DocumentStructuralEquality
                 a.NodeId == b.NodeId && a.Property == b.Property && Equal(a.Value, b.Value),
             (DocumentFontFamily a, DocumentFontFamily b) => a.Id == b.Id && a.Name == b.Name && Seq(a.Faces, b.Faces),
             (PreviewScenario a, PreviewScenario b) =>
-                a.Id == b.Id && a.ScreenId == b.ScreenId && a.NodeId == b.NodeId && a.Event == b.Event && Seq(a.Actions, b.Actions),
+                a.Id == b.Id && a.ScreenId == b.ScreenId && a.NodeId == b.NodeId && a.Event == b.Event && a.InteractionPointId == b.InteractionPointId && Seq(a.Actions, b.Actions),
             (SetVariable a, SetVariable b) => a.VariableId == b.VariableId && Equal(a.Expression, b.Expression),
             (CollectionAction a, CollectionAction b) => a.RepeaterId == b.RepeaterId && a.Operation == b.Operation && a.Scope == b.Scope && Equal(a.Expression, b.Expression) && Equal(a.View, b.View) && (a.Sort is null || b.Sort is null ? a.Sort is null && b.Sort is null : Seq(a.Sort, b.Sort)),
             (CollectionView a, CollectionView b) => Equal(a.Filter, b.Filter) && a.SearchText == b.SearchText && Seq(a.SearchFields, b.SearchFields) && Seq(a.Sort, b.Sort) && Equal(a.GroupBy, b.GroupBy) && a.PageIndex == b.PageIndex && a.PageSize == b.PageSize && a.Selection == b.Selection,
@@ -74,7 +74,7 @@ public static class DocumentStructuralEquality
             (ComponentDefinition a, ComponentDefinition b) =>
                 a.Id == b.Id && a.Name == b.Name && a.Description == b.Description && a.RootNodeId == b.RootNodeId &&
                 Seq(a.Parameters, b.Parameters) && Seq(a.Slots, b.Slots) && Seq(a.Variants, b.Variants) &&
-                Seq(a.Bindings, b.Bindings) && Equal(a.ControlTemplate, b.ControlTemplate),
+                Seq(a.Bindings, b.Bindings) && Seq(a.InteractionPoints, b.InteractionPoints) && Equal(a.ControlTemplate, b.ControlTemplate),
             (ComponentParameter a, ComponentParameter b) =>
                 a.Id == b.Id && a.Name == b.Name && a.Type == b.Type && Equal(a.DefaultValue, b.DefaultValue) &&
                 a.TokenType == b.TokenType && a.TokenCategory == b.TokenCategory && a.StyleType == b.StyleType &&

@@ -144,6 +144,7 @@ internal static class ImmutableDocumentStructure
             EnumValues = parameter.EnumValues?.ToImmutableList()
         }).ToImmutableList(),
         Slots = definition.Slots.ToImmutableList(),
+        InteractionPoints = definition.InteractionPoints?.ToImmutableList(),
         Bindings = definition.Bindings.ToImmutableList(),
         Variants = definition.Variants.Select(variant => variant with
         {

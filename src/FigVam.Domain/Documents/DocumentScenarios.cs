@@ -1,4 +1,5 @@
 using FigVam.Domain.Preview;
+using FigVam.Domain.Components;
 
 namespace FigVam.Domain.Documents;
 
@@ -55,12 +56,21 @@ public static class DocumentScenarioValidator
             while (stack.TryPop(out var id)) if (found.Add(id) && nodes.TryGetValue(id, out var node)) foreach (var child in node.ChildIds) stack.Push(child);
             return found;
         }
+        var reactions = new HashSet<(Guid NodeId, Guid PointId)>();
         foreach (var scenario in document.Scenarios)
         {
             void Error(Guid? reference, string reason) => errors.Add(new("INVALID_SCENARIO", scenario.Id, reference, reason));
             bool Screen(Guid id) => document.Screens.Any(s => s.Id == id);
             if (!Screen(scenario.ScreenId)) Error(scenario.ScreenId, "Scenario screen must exist.");
             if (!Members(scenario.ScreenId).Contains(scenario.NodeId) || !nodes.TryGetValue(scenario.NodeId, out var trigger)) Error(scenario.NodeId, "Event node must belong to the scenario screen.");
+            else if (scenario.InteractionPointId is Guid pointId)
+            {
+                if (ComponentInteractions.Find(document, scenario.NodeId, pointId) is not { } point ||
+                    point.Event != scenario.Event || !nodes.TryGetValue(point.NodeId, out var source) ||
+                    !profile.SupportsPreviewEvent(source.Kind, point.Event))
+                    Error(pointId, "Reaction must target a supported Interaction Point of this instance.");
+                if (!reactions.Add((scenario.NodeId, pointId))) Error(pointId, "Only one reaction may be assigned to an instance Interaction Point.");
+            }
             else if (!Enum.IsDefined(scenario.Event) || !profile.SupportsPreviewEvent(trigger.Kind, scenario.Event)) Error(scenario.NodeId, "Event is not supported by the node profile.");
             if (scenario.Actions is null || scenario.Actions.Count is < 1 or > MaxActions) { Error(null, "A scenario requires 1-32 actions."); continue; }
             try { _ = PrototypeBehavior.AllActions(scenario.Actions); }

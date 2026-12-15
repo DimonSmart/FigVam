@@ -203,8 +203,10 @@ public static class DocumentBehaviorValidator
         {
             try
             {
-                var eventType = PrototypeBehavior.EventHasValue(scenario.Event) && !protectedIds.Contains(scenario.NodeId) &&
-                    nodes.TryGetValue(scenario.NodeId, out var source) && ControlValueType(source.Kind) is { } type
+                var eventSourceId = scenario.InteractionPointId is Guid pointId
+                    ? ComponentInteractions.Find(document, scenario.NodeId, pointId)?.NodeId ?? scenario.NodeId : scenario.NodeId;
+                var eventType = PrototypeBehavior.EventHasValue(scenario.Event) && !protectedIds.Contains(eventSourceId) &&
+                    nodes.TryGetValue(eventSourceId, out var source) && ControlValueType(source.Kind) is { } type
                     ? type : (PrototypeValueType?)null;
                 var context = new BehaviorTypeContext(id => VariableType(id, itemSources.Contains(scenario.NodeId)), ControlType, DatasetType, eventType, itemSources.Contains(scenario.NodeId), id => nodes.GetValueOrDefault(id)?.Repeater?.ItemKey is not null, groupSources.Contains(scenario.NodeId), id => nodes.GetValueOrDefault(id)?.Repeater?.View?.Selection == CollectionSelectionMode.Single);
                 foreach (var action in PrototypeBehavior.AllActions(scenario.Actions))
