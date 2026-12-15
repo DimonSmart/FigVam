@@ -123,9 +123,10 @@ export function prepareAssetImport(documentId: string, assetId: string, url: str
 }
 export type AssetUploadOperation = ReturnType<typeof prepareAssetUpload>;
 
-export function prepareComponentPackageImport(documentId:string, file:Blob, expectedRevision:number, selectedRoots:string[], commandId:string=crypto.randomUUID()){
+export function prepareComponentPackageImport(documentId:string, file:Blob, expectedRevision:number, selectedRoots:string[], reuse:Readonly<Record<string,string>>={}, commandId:string=crypto.randomUUID()){
   const query=new URLSearchParams({commandId,expectedRevision:String(expectedRevision)});
   for(const id of selectedRoots)query.append('selectedRoots',id);
+  for(const [source,target] of Object.entries(reuse))query.append('reuseAsset',source+':'+target);
   const path='/api/v1/documents/'+encodeURIComponent(documentId)+'/component-packages/import?'+query;
   return preparedOperation(documentId,'import-component-package',commandId,path,()=>({method:'POST',headers:{'Content-Type':'application/zip'},body:file}));
 }

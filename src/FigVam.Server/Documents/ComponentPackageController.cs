@@ -33,8 +33,12 @@ public sealed class ComponentPackageController(ComponentPackageExporter exporter
     [HttpPost("validate"), Consumes("application/zip"), RequestSizeLimit(DocumentFileReader.MaxContainerBytes)]
     [ProducesResponseType<ComponentPackageImportAnalysis>(200)]
     [EndpointSummary("Validate a component package within an authorized target document")]
-    public Task<IActionResult> Validate(Guid documentId, CancellationToken ct)
-        => AnalyzeImport(documentId, null, null, ct);
+    public async Task<IActionResult> Validate(Guid documentId, CancellationToken ct)
+    {
+        if (Request.ContentLength > DocumentFileReader.MaxContainerBytes) return Error("FILE_TOO_LARGE");
+        var result = await importer.ValidateAsync(documentId, Request.Body, User.GetDocumentActor(), ct);
+        return result.Code == "FORBIDDEN" ? Error(result.Code) : Ok(result);
+    }
 
     [HttpPost("analyze-import"), Consumes("application/zip"), RequestSizeLimit(DocumentFileReader.MaxContainerBytes)]
     [ProducesResponseType<ComponentPackageImportAnalysis>(200)]

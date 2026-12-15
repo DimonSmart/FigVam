@@ -4,11 +4,26 @@ namespace FigVam.Application.Documents;
 
 public sealed record ComponentPackageImportAnalysis(string Code, long? Revision,
     ComponentPackageMetadata? Package, IReadOnlyList<ComponentPackageEntry> Entries,
-    IReadOnlyList<ComponentPackageConflict> Conflicts, IReadOnlyList<DocumentReadDiagnostic> Diagnostics);
+    IReadOnlyList<ComponentPackageConflict> Conflicts, IReadOnlyList<DocumentReadDiagnostic> Diagnostics)
+{
+    public IReadOnlyList<ComponentPackageAssetReuse> AssetReuseCandidates { get; init; } = [];
+}
+
+public sealed record ComponentPackageAssetReuse(Guid SourceId, Guid TargetId, string ContentType, int ByteLength);
 
 public sealed class ComponentPackageImporter(IDocumentAuthorization authorization, IDocumentFileReader files,
     IDocumentStateReader reader, IDocumentCommandJournal journal, INodeProfile profile)
 {
+    public async Task<ComponentPackageImportAnalysis> ValidateAsync(Guid documentId, Stream content, DocumentActor actor, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, documentId, ct))
+            return new("FORBIDDEN", null, null, [], [], []);
+        var read = await files.ReadComponentPackageAsync(content, ct);
+        if (read.Document is null || read.Package is null)
+            return new("INVALID_PACKAGE", null, null, [], [], read.Diagnostics);
+        return new("OK", null, read.Package, ComponentPackageExporter.Describe(read.Document.Document, read.Package.RootComponentIds), [], []);
+    }
+
     public async Task<ComponentPackageImportAnalysis> AnalyzeAsync(Guid documentId, Stream content, IReadOnlyList<Guid>? selectedRoots,
         IReadOnlyDictionary<Guid, Guid>? reuseAssets, DocumentActor actor, CancellationToken ct = default)
     {
@@ -24,7 +39,16 @@ public sealed class ComponentPackageImporter(IDocumentAuthorization authorizatio
         var plan = ComponentPackageImportPlanner.Plan(state.Document, read, roots, reuseAssets ?? new Dictionary<Guid, Guid>(), profile);
         var projection = ComponentPackageDependencies.Project(read.Document.Document, roots, profile);
         return new(plan.Document is null ? "INVALID_PACKAGE_IMPORT" : "OK", state.Revision, read.Package,
-            projection.Document is { } subset ? ComponentPackageExporter.Describe(subset, roots) : [], plan.Conflicts, plan.Diagnostics);
+            projection.Document is { } subset ? ComponentPackageExporter.Describe(subset, roots) : [], plan.Conflicts, plan.Diagnostics)
+        {
+            AssetReuseCandidates = projection.Document is { } projected
+                ? (from sourceAsset in projected.Assets
+                   where !DocumentFontValidator.IsFontContentType(sourceAsset.ContentType)
+                   from targetAsset in state.Document.Assets
+                   where (sourceAsset with { Id = targetAsset.Id }) == targetAsset
+                   select new ComponentPackageAssetReuse(sourceAsset.Id, targetAsset.Id, sourceAsset.ContentType, sourceAsset.ByteLength)).ToArray()
+                : []
+        };
     }
 
     public async Task<CommandResult> ImportAsync(Guid documentId, Guid commandId, long expectedRevision,
