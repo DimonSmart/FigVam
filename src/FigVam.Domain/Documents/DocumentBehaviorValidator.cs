@@ -134,6 +134,9 @@ public static class DocumentBehaviorValidator
         if (document.Nodes.Sum(n => (long)n.PrototypeBindings.Count) > MaxBindings)
             return [new("BEHAVIOR_BINDING_LIMIT", document.Id, null, "Too many prototype property bindings.")];
 
+        try { document = BindingContexts.Compile(document, profile); }
+        catch (BehaviorEvaluationException error) { return [new(error.Code, error.NodeId ?? document.Id, null, error.Message, error.Property)]; }
+
         var hasBehavior = document.PrototypeVariables.Count > 0 || document.Nodes.Any(n => n.PrototypeBindings.Count > 0) ||
             document.Scenarios.Any(s => s.Actions.Any(a => a is SetVariable or ResetVariable or ConditionalAction or CollectionAction or SetDemoValue { Expression: not null }));
         if (!hasBehavior) return errors;

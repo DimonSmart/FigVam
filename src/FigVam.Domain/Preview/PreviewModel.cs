@@ -877,7 +877,7 @@ public sealed class PreviewSession
                 DataOperation.IsNull => PrototypeValue.From(true),
                 _ => PrototypeValue.Null(type)
             };
-        return PrototypeBehavior.ReadItem(state.Datasets.Read(new(collection, key)), binding);
+        return PrototypeBehavior.ReadOptionalItem(state.Datasets.Read(new(collection, key)), binding);
     }
 
     private PrototypeValue ReadCollectionState(Snapshot state, BehaviorCollectionReference reference, Guid? owner, Guid? origin)
@@ -1375,9 +1375,10 @@ public sealed class PreviewSession
             {
                 var evaluated = EvaluateBinding(current, expression, runtimeSurfaceId, runtimeNodeId, property);
                 if (evaluated.IsNull && BehaviorExpressions.Descendants(expression).OfType<BehaviorCollectionReference>()
-                    .Any(reference => reference.Field == CollectionStateField.SelectedItem))
+                    .Any(reference => reference.Field == CollectionStateField.SelectedItem) ||
+                    evaluated.IsNull && BehaviorExpressions.Descendants(expression).Any(reference => reference.BindingContextOwnerId is not null))
                 {
-                    origin?.Invoke(property, new("prototypeBinding", node.Id, property, Detail: "SelectedItem is absent; authored fallback"));
+                    origin?.Invoke(property, new("prototypeBinding", node.Id, property, Detail: "Binding source is absent; authored fallback"));
                     continue;
                 }
                 var value = PrototypeBehavior.ToPropertyValue(evaluated);
@@ -1388,6 +1389,7 @@ public sealed class PreviewSession
                 var runtimeVariables = variables.Where(current.Variables.ContainsKey).ToArray();
                 origin?.Invoke(property, new("prototypeBinding", node.Id, property,
                     Detail: $"expression={expression.GetType().Name}" +
+                        string.Concat(BehaviorExpressions.Descendants(expression).Where(e => e.BindingContextOwnerId is not null).Select(e => $"; bindingContext={e.BindingContextOwnerId}")) +
                         (variables.Length == 0 ? "" : $"; variableIds={string.Join(',', variables)}") +
                         (references.Length == 0 ? "" : $"; sourceIds={string.Join(',', references)}") +
                         (runtimeVariables.Length == 0 ? "" : $"; runtimeVariableIds={string.Join(',', runtimeVariables)}"),

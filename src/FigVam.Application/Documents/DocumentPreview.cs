@@ -430,7 +430,11 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         ComponentPlaygroundStart? playgroundConfiguration = null)
     {
         PreviewTabRuntimeIndex runtime;
-        try { runtime = PreviewTabRuntimeIndex.Build(document, profile, selection.Theme, selection.DatasetId, playgroundSources: playgroundSources, playgroundScreenId: playgroundAnchorId is null ? null : selection.ScreenId); }
+        try
+        {
+            document = BindingContexts.Compile(document, profile);
+            runtime = PreviewTabRuntimeIndex.Build(document, profile, selection.Theme, selection.DatasetId, playgroundSources: playgroundSources, playgroundScreenId: playgroundAnchorId is null ? null : selection.ScreenId);
+        }
         catch (InvalidOperationException) { return new("INVALID_PREVIEW"); }
         var definition = BuildDefinition(document, profile, selection, runtime);
         var effectiveProfile = PortableUiProfileResolver.Require(document.Profile, profile);

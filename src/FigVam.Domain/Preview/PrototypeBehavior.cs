@@ -97,7 +97,11 @@ public enum BehaviorBinaryOperation { And, Or, Equal, NotEqual, GreaterThan, Gre
 [JsonDerivedType(typeof(BehaviorIf), "if")]
 [JsonDerivedType(typeof(BehaviorCollectionReference), "collectionState")]
 [JsonDerivedType(typeof(BehaviorGroupReference), "groupState")]
-public abstract record BehaviorExpression;
+public abstract record BehaviorExpression
+{
+    [JsonIgnore]
+    public Guid? BindingContextOwnerId { get; init; }
+}
 
 public sealed record BehaviorLiteral([property: JsonRequired] PrototypeValue Value) : BehaviorExpression;
 public sealed record BehaviorVariableReference([property: JsonRequired] Guid VariableId) : BehaviorExpression;
@@ -108,7 +112,19 @@ public sealed record BehaviorDatasetReference([property: JsonRequired] Guid Data
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BehaviorExpression? Filter { get; init; }
 }
-public sealed record BehaviorItemReference([property: JsonRequired] DataBinding Binding, bool Parent = false) : BehaviorExpression;
+public sealed record BehaviorItemReference([property: JsonRequired] DataBinding Binding, bool Parent = false) : BehaviorExpression
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? UseBindingContext { get; init; }
+    [JsonIgnore]
+    public int ContextAncestorDepth { get; init; }
+
+    internal RepeaterItemContext? ResolveItem(RepeaterItemContext? item)
+    {
+        for (var i = 0; i < (Parent ? 1 : 0) + ContextAncestorDepth; i++) item = item?.Parent;
+        return item;
+    }
+}
 public enum BehaviorItemField { Key, Index, Count, IsFirst, IsLast }
 public sealed record BehaviorItemMetadataReference([property: JsonRequired] BehaviorItemField Field) : BehaviorExpression;
 public enum CollectionStateField
@@ -296,6 +312,42 @@ public static class PrototypeBehavior
     public static PrototypeValue ReadItem(JsonElement item, DataBinding binding) =>
         ReadDataResult(DataBindingEvaluator.Evaluate(item, binding), DatasetType(binding));
 
+    public static PrototypeValue ReadOptionalDataset(string fixture, DataBinding binding)
+    {
+        if (!DatasetValidator.IsValidFixture(fixture))
+            throw new BehaviorEvaluationException("BEHAVIOR_DATASET_VALUE", "Dataset fixture is invalid.");
+        using var document = JsonDocument.Parse(fixture);
+        return ReadOptionalItem(document.RootElement, binding);
+    }
+
+    public static PrototypeValue ReadOptionalItem(JsonElement? item, DataBinding binding)
+    {
+        var type = DatasetType(binding);
+        PrototypeValue Absent(bool exists) => binding.Operation switch
+        {
+            DataOperation.IsPresent => PrototypeValue.From(exists),
+            DataOperation.IsNull => PrototypeValue.From(true),
+            _ => PrototypeValue.Null(type)
+        };
+        if (item is not { } value) return Absent(false);
+        foreach (var segment in binding.Path)
+        {
+            if (value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return Absent(false);
+            if (segment is DataProperty property && value.ValueKind == JsonValueKind.Object)
+            {
+                if (!value.TryGetProperty(property.Name, out value)) return Absent(false);
+            }
+            else if (segment is DataIndex index && value.ValueKind == JsonValueKind.Array)
+            {
+                if (index.Index >= value.GetArrayLength()) return Absent(false);
+                value = value[index.Index];
+            }
+            else throw new BehaviorEvaluationException("BEHAVIOR_DATASET_VALUE", "Context path has an incompatible type.");
+        }
+        if (value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return Absent(true);
+        return ReadItem(value, binding with { Path = [] });
+    }
+
     private static PrototypeValue ReadDataResult(DataResult result, PrototypeValueType type)
     {
         if (!result.Success || result.Value is not JsonElement value)
@@ -351,6 +403,7 @@ public static class BehaviorExpressions
                 BehaviorControlReference control when control.NodeId != Guid.Empty => context.Control(control.NodeId),
                 BehaviorEventReference => context.Event ?? throw new BehaviorEvaluationException("BEHAVIOR_EVENT_CONTEXT", "Event value is not available in this context."),
                 BehaviorDatasetReference data when data.DatasetId != Guid.Empty && DataBindingEvaluator.Validate(data.Binding) is null => InferDataset(data, context),
+                BehaviorItemReference { UseBindingContext: true } => throw new BehaviorEvaluationException("BINDING_CONTEXT_UNAVAILABLE", "No explicit Binding Context is available."),
                 BehaviorItemReference item => context.HasItemContext ? PrototypeBehavior.DatasetType(item.Binding) : throw MissingItem(),
                 BehaviorItemMetadataReference metadata => context.HasItemContext ? MetadataType(metadata.Field) : throw MissingItem(),
                 BehaviorCollectionReference collection when context.Collection?.Invoke(collection.RepeaterId) == true =>
@@ -383,10 +436,13 @@ public static class BehaviorExpressions
                 case BehaviorControlReference control when control.NodeId != Guid.Empty:
                     result = context.Control(control.NodeId); break;
                 case BehaviorDatasetReference data when data.DatasetId != Guid.Empty && DataBindingEvaluator.Validate(data.Binding) is null:
-                    result = data.Filter is null ? context.Dataset(data.DatasetId, data.Binding) : FilteredCount(data, context); break;
+                    result = data.Filter is not null ? FilteredCount(data, context) : data.BindingContextOwnerId is not null && context.DatasetFixture?.Invoke(data.DatasetId) is { } fixture ? PrototypeBehavior.ReadOptionalDataset(fixture, data.Binding) : context.Dataset(data.DatasetId, data.Binding); break;
                 case BehaviorItemReference item:
-                    var itemContext = item.Parent ? context.Item?.Parent : context.Item;
-                    result = PrototypeBehavior.ReadItem((itemContext ?? throw MissingItem()).Item, item.Binding); break;
+                    if (item.UseBindingContext == true) throw new BehaviorEvaluationException("BINDING_CONTEXT_UNAVAILABLE", "No explicit Binding Context is available.");
+                    var itemContext = item.ResolveItem(context.Item);
+                    result = item.BindingContextOwnerId is not null
+                        ? PrototypeBehavior.ReadOptionalItem(itemContext?.Item, item.Binding)
+                        : PrototypeBehavior.ReadItem((itemContext ?? throw MissingItem()).Item, item.Binding); break;
                 case BehaviorItemMetadataReference metadata:
                     var current = context.Item ?? throw MissingItem();
                     result = metadata.Field switch

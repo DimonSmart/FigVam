@@ -63,7 +63,7 @@ public static class DocumentStructuralEquality
             (ConditionalAction a, ConditionalAction b) => Equal(a.Condition, b.Condition) && Seq(a.ThenActions, b.ThenActions) && Seq(a.ElseActions, b.ElseActions),
             (BehaviorCollectionReference a, BehaviorCollectionReference b) => a.RepeaterId == b.RepeaterId && a.Field == b.Field && a.Scope == b.Scope && Equal(a.SortField, b.SortField) && Equal(a.SelectedItemBinding, b.SelectedItemBinding),
             (BehaviorDatasetReference a, BehaviorDatasetReference b) => a.DatasetId == b.DatasetId && Equal(a.Binding, b.Binding) && Equal(a.Filter, b.Filter),
-            (BehaviorItemReference a, BehaviorItemReference b) => a.Parent == b.Parent && Equal(a.Binding, b.Binding),
+            (BehaviorItemReference a, BehaviorItemReference b) => a.Parent == b.Parent && a.UseBindingContext == b.UseBindingContext && Equal(a.Binding, b.Binding),
             (BehaviorUnary a, BehaviorUnary b) => a.Operation == b.Operation && Equal(a.Operand, b.Operand),
             (BehaviorBinary a, BehaviorBinary b) => a.Operation == b.Operation && Equal(a.Left, b.Left) && Equal(a.Right, b.Right),
             (BehaviorIf a, BehaviorIf b) => Equal(a.Condition, b.Condition) && Equal(a.Then, b.Then) && Equal(a.Else, b.Else),
