@@ -41,6 +41,49 @@ public class BehaviorExpressionTests
     }
 
     [Fact]
+    public void BindingContextIsLexicalAndSupportsRelativeRefinement()
+    {
+        var dataset = Guid.NewGuid(); var page = Guid.NewGuid(); var screen = Guid.NewGuid();
+        var root = Guid.NewGuid(); var nested = Guid.NewGuid(); var title = Guid.NewGuid();
+        var componentRoot = Guid.NewGuid(); var privateTitle = Guid.NewGuid();
+        var document = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        document = DocumentStructureEditor.AddNode(document, screen, root, "Frame");
+        document = DocumentStructureEditor.AddNode(document, root, nested, "Frame");
+        document = DocumentStructureEditor.AddNode(document, nested, title, "Text");
+        document = DocumentStructureEditor.AddNode(document, root, componentRoot, "Frame");
+        document = DocumentStructureEditor.AddNode(document, componentRoot, privateTitle, "Text");
+        var relative = new BehaviorItemReference(new([new DataProperty("title")], ExpectedType: DataExpectedType.String)) { UseBindingContext = true };
+        var fixture = """{"details":{"article":{"title":"News"}}}""";
+        document = document with
+        {
+            Datasets = [new(dataset, "News", fixture)],
+            ComponentDefinitions = [new(Guid.NewGuid(), "Independent", "", componentRoot, [], [], [])],
+            Nodes = document.Nodes.Select(n => n.Id == root ? n with
+            { PrototypeBindings = n.PrototypeBindings.SetItem("context", new BehaviorDatasetReference(dataset,
+                new([new DataProperty("details")], ExpectedType: DataExpectedType.Object))) }
+            : n.Id == nested ? n with
+            { PrototypeBindings = n.PrototypeBindings.SetItem("context", new BehaviorItemReference(
+                new([new DataProperty("article")], ExpectedType: DataExpectedType.Object)) { UseBindingContext = true }) }
+            : n.Id == title ? n with { PrototypeBindings = n.PrototypeBindings.SetItem("text", relative) } : n).ToArray()
+        };
+        var profile = new VisualNodeProfile();
+        Assert.Equal(nested, BindingContexts.Resolve(document, profile)[title].OwnerId);
+        Assert.DoesNotContain(privateTitle, BindingContexts.Resolve(document, profile).Keys);
+        var compiled = BindingContexts.Compile(document, profile);
+        Assert.DoesNotContain("context", compiled.Nodes.Single(n => n.Id == root).PrototypeBindings.Keys);
+        var expression = Assert.IsType<BehaviorDatasetReference>(compiled.Nodes.Single(n => n.Id == title).PrototypeBindings["text"]);
+        Assert.Equal(dataset, expression.DatasetId);
+        Assert.Equal(nested, expression.BindingContextOwnerId);
+        Assert.Equal(PrototypeValue.From("News"), BehaviorExpressions.Evaluate(expression, Values with { DatasetFixture = _ => fixture }));
+        Assert.True(BehaviorExpressions.Evaluate(expression, Values with { DatasetFixture = _ => "{}" }).IsNull);
+        Assert.Throws<BehaviorEvaluationException>(() => BindingContexts.Compile(document with
+        {
+            Nodes = document.Nodes.Select(n => n.Id == privateTitle ? n with
+            { PrototypeBindings = n.PrototypeBindings.SetItem("text", relative) } : n).ToArray()
+        }, profile));
+    }
+
+    [Fact]
     public void NullAndEmptyAreDifferentAndFormattingIsExplicit()
     {
         var empty = Lit("");

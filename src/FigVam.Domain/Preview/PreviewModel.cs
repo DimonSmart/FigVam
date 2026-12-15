@@ -1386,11 +1386,10 @@ public sealed class PreviewSession
             try
             {
                 var evaluated = EvaluateBinding(current, expression, runtimeSurfaceId, runtimeNodeId, property);
-                if (evaluated.IsNull && BehaviorExpressions.Descendants(expression).OfType<BehaviorCollectionReference>()
-                    .Any(reference => reference.Field == CollectionStateField.SelectedItem) ||
-                    evaluated.IsNull && BehaviorExpressions.Descendants(expression).Any(reference => reference.BindingContextOwnerId is not null))
+                if (evaluated.IsNull && BehaviorExpressions.Descendants(expression).Any(reference =>
+                    reference.BindingContextOwnerId is not null || reference is BehaviorCollectionReference { Field: CollectionStateField.SelectedItem }))
                 {
-                    origin?.Invoke(property, new("prototypeBinding", node.Id, property, Detail: "Binding source is absent; authored fallback"));
+                    origin?.Invoke(property, new("prototypeBinding", node.Id, property, Detail: "Binding source is absent; authored fallback" + BindingSourceDetails(expression, runtimeNodeId)));
                     continue;
                 }
                 var value = PrototypeBehavior.ToPropertyValue(evaluated);
@@ -1401,7 +1400,7 @@ public sealed class PreviewSession
                 var runtimeVariables = variables.Where(current.Variables.ContainsKey).ToArray();
                 origin?.Invoke(property, new("prototypeBinding", node.Id, property,
                     Detail: $"expression={expression.GetType().Name}" +
-                        string.Concat(BehaviorExpressions.Descendants(expression).Where(e => e.BindingContextOwnerId is not null).Select(e => $"; bindingContext={e.BindingContextOwnerId}")) +
+                        BindingSourceDetails(expression, runtimeNodeId) +
                         (variables.Length == 0 ? "" : $"; variableIds={string.Join(',', variables)}") +
                         (references.Length == 0 ? "" : $"; sourceIds={string.Join(',', references)}") +
                         (runtimeVariables.Length == 0 ? "" : $"; runtimeVariableIds={string.Join(',', runtimeVariables)}"),
@@ -1461,6 +1460,43 @@ public sealed class PreviewSession
                 VariantId: manual.VariantId, Detail: manual.TabId?.ToString("D")));
         }
         return result;
+
+        string BindingSourceDetails(BehaviorExpression expression, Guid occurrence)
+        {
+            var surface = runtimeSurfaceId ?? Guid.Empty;
+            var details = new List<string>();
+            foreach (var reference in BehaviorExpressions.Descendants(expression))
+            {
+                if (reference.BindingContextOwnerId is Guid contextOwner) details.Add($"bindingContext={contextOwner}");
+                DataBinding? binding = reference switch
+                {
+                    BehaviorDatasetReference d => d.Binding,
+                    BehaviorItemReference i => i.Binding,
+                    BehaviorCollectionReference { Field: CollectionStateField.SelectedItem } s => s.SelectedItemBinding,
+                    _ => null
+                };
+                if (binding is null) continue;
+                details.Add("path=" + string.Join(".", binding.Path.Select(segment => segment switch
+                {
+                    DataProperty p => p.Name,
+                    DataIndex i => $"[{i.Index}]",
+                    _ => "?"
+                })));
+                if (reference is BehaviorCollectionReference selected)
+                {
+                    try
+                    {
+                        var (address, _) = CollectionTarget(current, selected.RepeaterId, surface, occurrence, false);
+                        details.Add($"collection={address.NodeId}");
+                        details.Add("itemKey=" + (current.CollectionSelections.GetValueOrDefault(address)?.SingleOrDefault() ?? "(none)"));
+                    }
+                    catch (BehaviorEvaluationException) { details.Add("collection=unavailable"); }
+                }
+                else if (reference is BehaviorItemReference item)
+                    details.Add("itemKey=" + (item.ResolveItem(SurfaceItems(surface).GetValueOrDefault(occurrence))?.Key ?? "(none)"));
+            }
+            return details.Count == 0 ? "" : "; " + string.Join("; ", details);
+        }
 
         static (Guid[] Variables, Guid[] References) ExpressionSources(BehaviorExpression expression)
         {

@@ -406,6 +406,40 @@ public sealed class ComponentPackageTests
     }
 
     [Fact]
+    public void PublicInteractionPointIsExportedWithoutConsumerReactionAndRemappedOnImport()
+    {
+        var profile = new VisualNodeProfile();
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var point = Guid.NewGuid();
+        var button = new NodeStructure(Guid.NewGuid(), "Button", []);
+        var root = new NodeStructure(Guid.NewGuid(), "Frame", [button.Id]);
+        var component = Component("Reusable action", root.Id) with
+        { InteractionPoints = [new(point, "Open", button.Id, PreviewEvent.Click)] };
+        var anchor = new NodeStructure(Guid.NewGuid(), "Frame", []);
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])],
+            [new(screen, [root.Id, anchor.Id], new(800,600))], [root, button, anchor])
+        {
+            ComponentDefinitions = [component],
+            ComponentInstances = [new(anchor.Id, component.Id, null, new Dictionary<Guid, ComponentValue>(), new Dictionary<Guid, IReadOnlyList<Guid>>())],
+            Scenarios = [new PreviewScenario(Guid.NewGuid(), screen, anchor.Id, PreviewEvent.Click, [new ResetPreview()]) { InteractionPointId = point }]
+        };
+        Assert.Empty(DocumentStructureValidator.Validate(source, profile));
+        var projected = ComponentPackageDependencies.Project(source, [component.Id], profile);
+        Assert.Empty(projected.Diagnostics);
+        Assert.Empty(projected.Document!.Scenarios);
+        var read = new DocumentReadResult(new(1, 0, null, projected.Document), [])
+        { Package = new(1, "Reusable action", [component.Id]) };
+        var plan = ComponentPackageImportPlanner.Plan(new DocumentStructure(Guid.NewGuid(), [], [], []), read,
+            [component.Id], new Dictionary<Guid, Guid>(), profile);
+        Assert.Empty(plan.Diagnostics);
+        var imported = Assert.Single(plan.Document!.ComponentDefinitions);
+        var mapped = Assert.Single(imported.InteractionPoints!);
+        Assert.Equal(plan.IdentityMap[point], mapped.Id);
+        Assert.Equal(plan.IdentityMap[button.Id], mapped.NodeId);
+        Assert.Equal("Open", mapped.Name);
+        Assert.Empty(plan.Document.Scenarios);
+    }
+
+    [Fact]
     public void LocalBehaviorAndBindingsKeepSemanticsAndExternalNavigationIsDiagnosed()
     {
         var profile = new VisualNodeProfile();
