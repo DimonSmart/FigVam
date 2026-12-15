@@ -410,7 +410,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             }
         }
         var result = CreateRuntime(isolated, state.Revision, new(screenId, null, configuration.DatasetId, configuration.Theme, viewport),
-            anchorId, copiedSources);
+            anchorId, copiedSources, configuration);
         return result.Preview is { } preview ? result with { Preview = preview with
         {
             PlaygroundConfiguration = configuration,
@@ -426,7 +426,8 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
     }
 
     private DocumentPreviewResult CreateRuntime(DocumentStructure document, long revision, PreviewSelection selection,
-        Guid? playgroundAnchorId = null, IReadOnlyDictionary<Guid, Guid>? playgroundSources = null)
+        Guid? playgroundAnchorId = null, IReadOnlyDictionary<Guid, Guid>? playgroundSources = null,
+        ComponentPlaygroundStart? playgroundConfiguration = null)
     {
         PreviewTabRuntimeIndex runtime;
         try { runtime = PreviewTabRuntimeIndex.Build(document, profile, selection.Theme, selection.DatasetId, playgroundSources: playgroundSources, playgroundScreenId: playgroundAnchorId is null ? null : selection.ScreenId); }
@@ -436,7 +437,8 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         var diagnostics = PreviewValidator.Validate(definition);
         if (diagnostics.Count > 0) return new("INVALID_PREVIEW", PreviewDiagnostics: diagnostics);
         var session = PreviewSession.Start(definition);
-        var data = new DocumentPreviewData(document, authorization, effectiveProfile, remoteReader, playgroundSources, playgroundAnchorId is null ? null : selection.ScreenId);
+        var data = new DocumentPreviewData(document, authorization, effectiveProfile, remoteReader, playgroundSources,
+            playgroundAnchorId is null ? null : selection.ScreenId, playgroundAnchorId, playgroundConfiguration);
         try { session = data.NormalizeSurfaces(session); }
         catch (BehaviorEvaluationException error)
         { return new(error.Code, PreviewDiagnostics: [new(error.Code, error.NodeId ?? Guid.Empty, null, error.Message)]); }

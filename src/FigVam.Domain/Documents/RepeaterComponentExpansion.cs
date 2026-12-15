@@ -1,4 +1,5 @@
 using FigVam.Domain.Components;
+using FigVam.Domain.Layout;
 using System.Collections.Immutable;
 
 namespace FigVam.Domain.Documents;
@@ -6,7 +7,10 @@ namespace FigVam.Domain.Documents;
 // IDs and child IDs are occurrence indexes within this result, never document IDs.
 public sealed record ExpandedRepeaterNode(int Id, Guid SourceNodeId, Guid? BindingNodeId,
     IReadOnlyList<Guid> InstancePath, string Kind, IReadOnlyDictionary<string, NodePropertyValue> Properties,
-    IReadOnlyList<int> ChildIds);
+    IReadOnlyList<int> ChildIds)
+{
+    public IReadOnlyList<PreviewPropertyOriginEntry> PropertyOrigins { get; init; } = [];
+}
 
 internal static class RepeaterComponentExpansion
 {
@@ -63,7 +67,33 @@ internal static class RepeaterComponentExpansion
             var index = output.Count;
             children.Add([]);
             if (frame.Parent >= 0) children[frame.Parent].Add(index);
-            output.Add(new(index, node.Id, frame.Binding, frame.Path, node.Kind, node.Properties, children[index]));
+            var propertyOrigins = new List<PreviewPropertyOriginEntry>();
+            foreach (var instanceId in frame.Path)
+            {
+                var componentOwner = instances[instanceId];
+                var definition = definitions[componentOwner.DefinitionId];
+                if (!resolvedInstances.TryGetValue(instanceId, out var component))
+                    resolvedInstances[instanceId] = component = ComponentOperations.ResolveValidated(model, instanceId);
+                foreach (var binding in definition.Bindings.Where(item => item.NodeId == node.Id))
+                {
+                    var parameter = definition.Parameters.Single(item => item.Id == binding.ParameterId);
+                    var source = component.ParameterSources[binding.ParameterId];
+                    var overrideKind = source.Source == "override" ? "; override=saved" : "";
+                    var variantChain = new List<Guid>();
+                    var variantId = componentOwner.VariantId;
+                    while (variantId is Guid currentVariant)
+                    {
+                        variantChain.Add(currentVariant);
+                        variantId = definition.Variants.Single(item => item.Id == currentVariant).BaseVariantId;
+                    }
+                    propertyOrigins.Add(new(instanceId, node.Id, binding.Property,
+                        new("componentParameter", definition.Id, parameter.Name, binding.ParameterId, source.VariantId,
+                            $"resolution={source.Source}{overrideKind}" + (variantChain.Count == 0 ? "" : $"; variantChain={string.Join(',', variantChain)}"),
+                            variantChain.Count == 0 ? null : variantChain)));
+                }
+            }
+            output.Add(new(index, node.Id, frame.Binding, frame.Path, node.Kind, node.Properties, children[index])
+            { PropertyOrigins = propertyOrigins });
             // A nested repeater owns its own template and empty-view scopes.
             if (node.Repeater is not null) continue;
             foreach (var child in node.ChildIds.Reverse()) pending.Push((child, frame.Context, frame.Path, index, null));

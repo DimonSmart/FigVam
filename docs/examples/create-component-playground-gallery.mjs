@@ -15,12 +15,16 @@ export async function createComponentPlaygroundGallery(url,bearer) {
     const result=await send('/commands/'+name,'POST',{commandId:id(),...args});
     revision=result.revision;return result;
   }
-  const assetId=id(),tokenId=id(),styleId=id();
-  await send('/assets/'+assetId+'?commandId='+id(),'PUT','<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90" viewBox="0 0 160 90"><rect width="160" height="90" fill="#E0E7FF"/><circle cx="80" cy="45" r="28" fill="#765443"/></svg>','image/svg+xml');
+  const assetId=id(),alternateAssetId=id(),tokenId=id(),alternateTokenId=id(),styleId=id(),alternateStyleId=id();
+  const imageMarkup=(background,foreground)=>'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90" viewBox="0 0 160 90"><rect width="160" height="90" fill="'+background+'"/><circle cx="80" cy="45" r="28" fill="'+foreground+'"/></svg>';
+  await send('/assets/'+assetId+'?commandId='+id(),'PUT',imageMarkup('#E0E7FF','#765443'),'image/svg+xml');
+  await send('/assets/'+alternateAssetId+'?commandId='+id(),'PUT',imageMarkup('#FEF3C7','#9A3412'),'image/svg+xml');
   revision=(await mcp.call('get_document')).structuredContent.revision;
   const color=(red,green,blue)=>({type:'color',red,green,blue,alpha:255});
   await command('add-token',{tokenId,name:'Gallery / Surface',type:0,values:{Light:{expression:'literal',value:color(224,231,255)},Dark:{expression:'literal',value:color(35,47,63)}}});
+  await command('add-token',{tokenId:alternateTokenId,name:'Gallery / Surface Alt',type:0,values:{Light:{expression:'literal',value:color(254,243,199)},Dark:{expression:'literal',value:color(120,53,15)}}});
   await command('upsert-style',{expectedRevision:revision,style:{id:styleId,name:'Gallery / Title',type:0,fields:{textColor:color(23,34,52)}}});
+  await command('upsert-style',{expectedRevision:revision,style:{id:alternateStyleId,name:'Gallery / Secondary Title',type:0,fields:{textColor:color(154,52,18)}}});
   let operations=[];
   function op(command,args){operations.push({id:'step'+operations.length,command,arguments:args});}
   async function flush(){
@@ -44,7 +48,7 @@ export async function createComponentPlaygroundGallery(url,bearer) {
     op('add_component_parameter',{definitionId:componentId,parameterId,name:'Title',type:'Text',defaultValue:{valueType:'text',value:'Product card'},nodeId:title,property:'text'});
     op('add_component_slot',{definitionId:componentId,slotId,name:'Content',containerNodeId:slot});
     op('add_component_variant',{definitionId:componentId,variantId,name:'Featured',kind:'Selected',baseVariantId:null,parameterChanges:{[parameterId]:{valueType:'text',value:'Featured product'}}});
-    return {componentId,rootNodeId:root,parameterId,slotId,variantId};
+    return {componentId,rootNodeId:root,titleNodeId:title,slotNodeId:slot,parameterId,slotId,variantId};
   }
   const library=screen('01 — Parameters & Variants');
   label(library,'Instructions','Open Gallery / Card in Playground. Change the seven typed parameters, select Featured / Sale, and reset to Base.',20,10);
@@ -164,7 +168,7 @@ export async function createComponentPlaygroundGallery(url,bearer) {
   await command('create-scenario',{expectedRevision:revision,scenario:{id:id(),screenId:diagnostic,nodeId:action,event:0,actions:[{type:'setVariable',variableId,expression:{type:'literal',value:{type:2,number:1}}}]}});
   await command('create-scenario',{expectedRevision:revision,scenario:{id:id(),screenId:diagnostic,nodeId:external,event:0,actions:[{type:'navigate',screenId:library}]}});
 
-  return {documentId,pageId,revision,screens:{library,responsive:nestedScreen,ordinary,basic,numeric:numericScreen,controls,collection,diagnostic},parameterIds,saleId,assetId,tokenId,styleId,responsiveComponent,collectionComponent,behaviorComponent,incomplete,variableId,basicIds,disclosureIds,decrementComponent,source:a.componentId,rootNodeId:a.rootNodeId,replacement:b.componentId,parameterId:a.parameterId,variantId:a.variantId,slotId:a.slotId,first,inherited,child,collection:{owner,template,empty,header,boundChild,datasetId},controls:{tabsId,tabComponent:tabs.headerTemplate.definitionId,tabContentIds:tabs.tabs.map(tab=>tab.contentNodeId),buttonId:button,buttonComponent,disclosureId,disclosureComponent,numericComponent,partComponent,partRootId:partRoot,numericId}};
+  return {documentId,pageId,revision,screens:{library,responsive:nestedScreen,ordinary,basic,numeric:numericScreen,controls,collection,diagnostic},parameterIds,saleId,assetId,alternateAssetId,tokenId,alternateTokenId,styleId,alternateStyleId,responsiveComponent,collectionComponent,behaviorComponent,incomplete,variableId,basicIds,disclosureIds,decrementComponent,source:a.componentId,rootNodeId:a.rootNodeId,titleNodeId:a.titleNodeId,priceNodeId:price,imageNodeId:image,replacement:b.componentId,parameterId:a.parameterId,variantId:a.variantId,slotId:a.slotId,first,inherited,child,collection:{owner,template,empty,header,boundChild,datasetId},controls:{tabsId,tabComponent:tabs.headerTemplate.definitionId,tabContentIds:tabs.tabs.map(tab=>tab.contentNodeId),buttonId:button,buttonComponent,disclosureId,disclosureComponent,numericComponent,partComponent,partRootId:partRoot,numericId}};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const [url,bearer]=process.argv.slice(2);

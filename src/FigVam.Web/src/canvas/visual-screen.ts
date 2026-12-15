@@ -1493,13 +1493,14 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const visualSurfaceId=presentation?.instanceId??baseSurface;
       const surfaceId=stateSurface(presentation?.instanceId);
       for(const node of model.orderedNodes){
-        const bounds=model.boxes.get(node.id)?.bounds;if(!bounds||targets.length>=200)continue;
+        const bounds=model.boxes.get(node.id)?.bounds;if(!bounds)continue;
         const part=node.numericPart??node.textInputPart??node.disclosurePart??node.disclosureVisualPart;
         const owner=part?.controlId??node.tabHeader?.controlId??node.togglePart?.controlId??node.rangePart?.controlId;
         if(node.templateVisual&&!owner)continue;
         const role=part?.role??(node.tabHeader?'Header':node.togglePart?'ClickSurface':node.rangePart?.kind==='Slider'?'SliderSurface':node.kind==='Button'&&!node.templateVisual?'ClickSurface':undefined);
         targets.push({id:JSON.stringify([visualSurfaceId,node.id]),label:(node.name||node.kind)+(role?' · '+role:''),
-          visualNodeId:node.id,occurrenceId:owner??node.id,surfaceId,visualSurfaceId,role,bounds});
+          visualNodeId:node.id,occurrenceId:owner??node.id,surfaceId,visualSurfaceId,role,bounds,
+          tabId:node.tabHeader?.tabId,partKey:node.disclosurePart?.key??undefined});
       }
     }
     return targets;
@@ -1535,7 +1536,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       if(surface===target.visualSurfaceId)el.classList.add('playground-inspection-highlight');
     }
     const abort=runtimeInspectionAbort=new AbortController();
-    const query=new URLSearchParams({version:String(result.version),surfaceId:target.surfaceId,occurrenceId:target.occurrenceId});
+    const query=new URLSearchParams({version:String(result.version),surfaceId:target.surfaceId,occurrenceId:target.occurrenceId,
+      ...(target.role?{role:target.role}:{}),...(target.tabId?{tabId:target.tabId}:{}),...(target.partKey?{partKey:target.partKey}:{})});
     publishPlayground(p,{runtimeSelected:id,runtimeInspection:undefined,runtimeInspectionError:undefined,runtimeInspectionLoading:true});
     void request('/api/v1/documents/'+context.documentId+'/preview/sessions/'+result.sessionId+'/behavior?'+query,{},abort.signal).then(raw=>{
       if(abort.signal.aborted||playground!==p||!sessionController.isCurrent(result))return;
@@ -1553,7 +1555,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const presentation=presentations[index];
       if(presentation&&!presentation.interactive)continue;
       for(const node of model.orderedNodes){
-        if(!model.boxes.has(node.id)||targets.length>=128)continue;
+        if(!model.boxes.has(node.id))continue;
         const part=node.numericPart,header=node.tabHeader,toggle=node.togglePart,editor=node.textInputPart,
           range=node.rangePart?.kind==='Slider'?node.rangePart:undefined,disclosure=node.disclosurePart;
         if(!part&&!header&&!toggle&&!editor&&!range&&!disclosure&&(node.kind!=='Button'||node.templateVisual))continue;

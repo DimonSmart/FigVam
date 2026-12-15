@@ -921,7 +921,7 @@ public sealed class DocumentPreviewTests
     public async Task ComponentPlaygroundCollectionActionsUseLocalOccurrencesAndBlockExternalTargets()
     {
         var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid();
-        var owner = Guid.NewGuid(); var row = Guid.NewGuid(); var empty = Guid.NewGuid(); var checkbox = Guid.NewGuid();
+        var owner = Guid.NewGuid(); var row = Guid.NewGuid(); var empty = Guid.NewGuid(); var checkbox = Guid.NewGuid(); var label = Guid.NewGuid();
         var search = Guid.NewGuid(); var selectAll = Guid.NewGuid(); var external = Guid.NewGuid();
         var outside = Guid.NewGuid(); var outsideRow = Guid.NewGuid(); var outsideEmpty = Guid.NewGuid();
         var dataset = Guid.NewGuid(); var component = Guid.NewGuid(); var itemVariable = Guid.NewGuid();
@@ -930,6 +930,7 @@ public sealed class DocumentPreviewTests
         source = DocumentStructureEditor.AddNode(source, root, owner, "Frame");
         source = DocumentStructureEditor.AddNode(source, owner, row, "Frame");
         source = DocumentStructureEditor.AddNode(source, owner, empty, "Text");
+        source = DocumentStructureEditor.AddNode(source, row, label, "Text");
         source = DocumentStructureEditor.AddNode(source, row, checkbox, "Checkbox");
         source = DocumentStructureEditor.AddNode(source, root, search, "TextInput");
         source = DocumentStructureEditor.AddNode(source, root, selectAll, "Button");
@@ -937,7 +938,8 @@ public sealed class DocumentPreviewTests
         source = DocumentStructureEditor.AddNode(source, screen, outside, "Frame");
         source = DocumentStructureEditor.AddNode(source, outside, outsideRow, "Frame");
         source = DocumentStructureEditor.AddNode(source, outside, outsideEmpty, "Text");
-        var config = new NodeRepeater(dataset, new([new DataProperty("rows")], ExpectedType: DataExpectedType.Array), row, empty, [])
+        var config = new NodeRepeater(dataset, new([new DataProperty("rows")], ExpectedType: DataExpectedType.Array), row, empty,
+            [new(label, "text", new([new DataProperty("name")], ExpectedType: DataExpectedType.String))])
         {
             ItemKey = "id",
             View = new() { SearchFields = [new([new DataProperty("name")], ExpectedType: DataExpectedType.String)], Selection = CollectionSelectionMode.Multiple }
@@ -949,7 +951,7 @@ public sealed class DocumentPreviewTests
             Datasets = [new(dataset, "Rows", """{"rows":[{"id":"a","name":"Alice"},{"id":"b","name":"Bob"}]}""")],
             Nodes = source.Nodes.Select(n => n.Id == owner || n.Id == outside ? n with
             {
-                Repeater = n.Id == owner ? config : config with { TemplateNodeId = outsideRow, EmptyViewNodeId = outsideEmpty },
+                Repeater = n.Id == owner ? config : config with { TemplateNodeId = outsideRow, EmptyViewNodeId = outsideEmpty, Bindings = [] },
                 Properties = n.Properties.SetItem("layout", new NodeEnumValue("Vertical"))
             } : n.Id == checkbox ? n with { PrototypeBindings = n.PrototypeBindings.SetItem("checked",
                 new BehaviorCollectionReference(owner, CollectionStateField.IsItemSelected)) } : n).ToArray(),
@@ -975,6 +977,15 @@ public sealed class DocumentPreviewTests
         Guid Target(Guid authored) => preview.PlaygroundScenarioEvents!.Single(e => preview.Session.SourceNodeId(e.NodeId) == authored).NodeId;
         void Interact(ControlInteraction action) => preview = preview with { Session = ControlInteractionEngine.Execute(preview, action).Session };
         var occurrence = preview.Session.ResolveCollectionNode(new(repeater, "s:a", checkbox), Guid.Empty);
+        var labelOccurrence = preview.Session.ResolveCollectionNode(new(repeater, "s:a", label), Guid.Empty);
+        var inspectedLabel = preview.Data.InspectEffectiveNode(preview.Session, Guid.Empty, labelOccurrence)!;
+        var effectiveLabel = Assert.IsAssignableFrom<IDictionary<string, object?>>(inspectedLabel["effectiveProperties"]);
+        Assert.Equal(new NodeStringValue("Alice"), effectiveLabel["text"]);
+        var labelProvenance = Assert.IsAssignableFrom<IDictionary<string, object?>>(inspectedLabel["propertyProvenance"]);
+        var textProvenance = Assert.IsAssignableFrom<IDictionary<string, object?>>(labelProvenance["text"]);
+        var textSources = Assert.IsType<PreviewPropertyOrigin[]>(textProvenance["sources"]);
+        Assert.Contains(textSources, origin => origin.Kind == "collectionItemBinding" && origin.SourceId == owner &&
+            origin.Detail!.Contains("path=name", StringComparison.Ordinal) && origin.Detail.Contains("itemKey=s:a", StringComparison.Ordinal));
         var address = new PreviewCollectionAddress(repeater, "s:a", occurrence);
         var edited = preview.Session.WithItemVariable(itemVariable, PrototypeValue.From(true), address, Guid.Empty);
         Assert.Equal(PrototypeValue.From(true), edited.CollectionVariableValues(Guid.Empty, repeater, "s:a")[itemVariable]);
@@ -991,6 +1002,54 @@ public sealed class DocumentPreviewTests
         Assert.Equal(1, preview.Session.CollectionInfo(Guid.Empty, repeater)!.FilteredCount);
         Assert.Equal("PLAYGROUND_EXTERNAL_ACTION", Assert.Throws<BehaviorEvaluationException>(() =>
             ControlInteractionEngine.Execute(preview, new(Target(external), "Click"))).Code);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
+    public async Task ComponentPlaygroundInspectorReportsPrototypeVariableProvenance()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid();
+        var component = Guid.NewGuid(); var label = Guid.NewGuid(); var variable = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = DocumentStructureEditor.AddNode(source, root, label, "Text");
+        source = source with
+        {
+            ComponentDefinitions = [new(component, "Bound label", "", root, [], [], [])],
+            PrototypeVariables = [new(variable, "Label", PrototypeValueType.String, PrototypeValue.From("authored"))],
+            Nodes = source.Nodes.Select(node => node.Id == label ? node with
+            { PrototypeBindings = node.PrototypeBindings.SetItem("text", new BehaviorVariableReference(variable)) } : node).ToArray()
+        };
+        var before = JsonSerializer.Serialize(source);
+        var authorization = new Authorization(); var reader = new Reader(source);
+        using var store = new PreviewSessionStore(new DocumentPreviewFactory(authorization, reader, new VisualNodeProfile(), new NoRemoteReader()), authorization, reader);
+        var owner = new PreviewSessionOwner(new("viewer"));
+        var settings = new ComponentPlaygroundStart(component, null, TokenTheme.Light, new(400, 200),
+            InitialVariables: new Dictionary<Guid, PrototypeValue> { [variable] = PrototypeValue.From("Initial label") });
+        var opened = await store.StartComponentAsync(source.Id, 7, settings, owner);
+        Assert.Equal("OK", opened.Code);
+        async Task AssertInspection(PreviewSessionSnapshot state, string expected)
+        {
+            var screenId = state.Preview.Session.Selection.ScreenId;
+            var layout = state.Preview.Data.ReadSessionLayout(state.Preview.Session, 7, screenId, null, 0, 100);
+            Assert.Equal("OK", layout.Code);
+            var textNode = Assert.Single(layout.Response!.RenderNodes!, node => node.Kind == "Text" &&
+                node.Properties!.GetValueOrDefault("text") == new NodeStringValue(expected));
+            var inspection = state.Preview.Data.InspectEffectiveNode(state.Preview.Session, Guid.Empty, textNode.Id)!;
+            var effective = Assert.IsAssignableFrom<IDictionary<string, object?>>(inspection["effectiveProperties"]);
+            Assert.Equal(new NodeStringValue(expected), effective["text"]);
+            var provenance = Assert.IsAssignableFrom<IDictionary<string, object?>>(inspection["propertyProvenance"]);
+            var text = Assert.IsAssignableFrom<IDictionary<string, object?>>(provenance["text"]);
+            var sources = Assert.IsType<PreviewPropertyOrigin[]>(text["sources"]);
+            Assert.Contains(sources, origin => origin.Kind == "prototypeBinding" && origin.SourceId == label &&
+                origin.RelatedIds!.Contains(variable) && origin.Detail!.Contains($"runtimeVariableIds={variable}", StringComparison.Ordinal));
+        }
+        await AssertInspection(opened.State!, "Initial label");
+        var changed = await store.ExecuteAsync(source.Id, opened.State!.SessionId, owner,
+            new(Guid.NewGuid(), 0, PreviewSessionOperation.SetPlaygroundVariable,
+                VariableId: variable, VariableValue: PrototypeValue.From("Updated label")));
+        Assert.Equal("OK", changed.Code);
+        await AssertInspection(changed.State!, "Updated label");
         Assert.Equal(before, JsonSerializer.Serialize(source));
     }
 
@@ -1037,11 +1096,17 @@ public sealed class DocumentPreviewTests
         source = DocumentStructureEditor.AddNode(source, screen, root, "Ellipse");
         source = source with { ComponentDefinitions = [new(part, "Increment", "", root, [], [], [])
             { ControlTemplate = new("NumericInput", new Dictionary<Guid, string> { [root] = "Increment" }) }] };
-        var before = JsonSerializer.Serialize(source);
-        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
         var settings = new ComponentPlaygroundStart(part, null, TokenTheme.Light, new(400, 200), TemplateRole: "Increment",
             ControlContext: new Dictionary<string, NodePropertyValue> { ["minimum"] = new NodeNumberValue(0),
                 ["maximum"] = new NodeNumberValue(20), ["value"] = new NodeNumberValue(12), ["step"] = new NodeNumberValue(3) });
+        var contextParameter = Guid.NewGuid();
+        source = source with { ComponentDefinitions = [source.ComponentDefinitions.Single() with
+        {
+            Parameters = [new(contextParameter, "Enabled", ComponentParameterType.Bool, new ComponentBool(false))],
+            Bindings = [new(contextParameter, root, "visible")]
+        }] };
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
         var opened = await factory.CreateComponentAsync(source.Id, 7, settings, new("viewer"));
         Assert.Equal("OK", opened.Code);
         var preview = opened.Preview!; var anchor = preview.PlaygroundAnchorId!.Value;
@@ -1052,6 +1117,15 @@ public sealed class DocumentPreviewTests
         Assert.Equal("NumericInput", inspected["kind"]);
         Assert.Null(preview.Data.InspectEffectiveNode(preview.Session, Guid.Empty, Guid.NewGuid()));
         Assert.Equal(new NodeNumberValue(3), preview.PlaygroundContext.Fields.Single(f => f.Name == "step").Value);
+        var increment = preview.Data.InspectEffectiveNode(preview.Session, Guid.Empty, anchor, role: "Increment")!;
+        var effective = Assert.IsAssignableFrom<IDictionary<string, object?>>(increment["effectiveProperties"]);
+        Assert.True(effective.TryGetValue("visible", out var visibleValue));
+        Assert.Equal(new NodeBooleanValue(true), visibleValue);
+        var provenance = Assert.IsAssignableFrom<IDictionary<string, object?>>(increment["propertyProvenance"]);
+        var visible = Assert.IsAssignableFrom<IDictionary<string, object?>>(provenance["visible"]);
+        var sources = Assert.IsType<PreviewPropertyOrigin[]>(visible["sources"]);
+        Assert.Contains(sources, origin => origin.Kind == "controlContext" && origin.ParameterId == contextParameter &&
+            origin.Name == "Enabled" && origin.Detail!.Contains("field=Enabled", StringComparison.Ordinal));
         Assert.Equal("15", ControlInteractionEngine.Execute(preview, new(anchor, "Click", Role: "Increment")).Session.Values[anchor]);
         var forbidden = await factory.ReconfigureComponentAsync(preview, settings with
         { ControlContext = new Dictionary<string, NodePropertyValue> { ["backgroundColor"] = new NodeStringValue("bad") } }, new("viewer"));
@@ -1193,7 +1267,21 @@ public sealed class DocumentPreviewTests
         Assert.Equal(false, snapshot.Preview.Data.InspectEffectiveNode(snapshot.Preview.Session, Guid.Empty, toggle)!["enabled"]);
         var disclosure = Target(select);
         await Inspect(disclosure, "Trigger", "Open");
-        Assert.NotEmpty(DisclosureLayout(snapshot.Preview).Nodes.Where(n => n.DisclosurePart?.Role == "OptionItem"));
+        var option = DisclosureLayout(snapshot.Preview).Nodes.Single(n => n.DisclosurePart is { Role: "OptionItem", Key: "a" });
+        var popupSurface = DisclosureSurface(snapshot.Preview).InstanceId!.Value;
+        var optionInspection = snapshot.Preview.Data.InspectEffectiveNode(snapshot.Preview.Session, popupSurface,
+            disclosure, role: "OptionItem", partKey: "a")!;
+        var selectedPart = Assert.IsAssignableFrom<IDictionary<string, object?>>(optionInspection["selectedRuntimePart"]);
+        Assert.Equal(option.Id, selectedPart["visualOccurrenceId"]);
+        Assert.Equal("a", selectedPart["partKey"]);
+        var optionProperties = Assert.IsAssignableFrom<IDictionary<string, object?>>(optionInspection["effectiveProperties"]);
+        Assert.Equal(new NodeStringValue("Alpha"), optionProperties["text"]);
+        var optionProvenance = Assert.IsAssignableFrom<IDictionary<string, object?>>(optionInspection["propertyProvenance"]);
+        var optionText = Assert.IsAssignableFrom<IDictionary<string, object?>>(optionProvenance["text"]);
+        var optionSources = Assert.IsType<PreviewPropertyOrigin[]>(optionText["sources"]);
+        Assert.Contains(optionSources, origin => origin.Kind == "runtimeControl" &&
+            origin.Detail!.Contains("role=OptionItem", StringComparison.Ordinal) &&
+            origin.Detail.Contains("partKey=a", StringComparison.Ordinal));
         await Inspect(disclosure, "Trigger", "Closed");
         Assert.Empty(snapshot.Preview.Session.OverlayInstances);
         var exit = await store.ExecuteAsync(source.Id, snapshot.SessionId, owner, new(Guid.NewGuid(), snapshot.Version, PreviewSessionOperation.InspectState));
@@ -1344,36 +1432,45 @@ public sealed class DocumentPreviewTests
     public async Task ComponentPlaygroundSlotsCanBeEditedReorderedAndRestoredWithoutPersistingNodes()
     {
         var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var other = Guid.NewGuid();
-        var slot = Guid.NewGuid(); var component = Guid.NewGuid(); var nested = Guid.NewGuid();
+        var slot = Guid.NewGuid(); var component = Guid.NewGuid(); var nested = Guid.NewGuid(); var assetId = Guid.NewGuid();
         var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
         source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
         source = DocumentStructureEditor.AddNode(source, screen, other, "Text");
-        source = source with { ComponentDefinitions = [
-            new(component, "Slot card", "", root, [], [new(slot, "Content", root)], []),
-            new(nested, "Nested text", "", other, [], [], [])] };
+        source = source with
+        {
+            Assets = [new(assetId, "image/png", new string('a', 64), 100, 40, 40)],
+            ComponentDefinitions = [
+                new(component, "Slot card", "", root, [], [new(slot, "Content", root)], []),
+                new(nested, "Nested text", "", other, [], [], [])]
+        };
         var before = JsonSerializer.Serialize(source);
         var text = new ComponentPlaygroundSlotItem(Guid.NewGuid(), "Text", Text: "Temporary");
         var frame = new ComponentPlaygroundSlotItem(Guid.NewGuid(), "Frame", Width: 50, Height: 20);
         var child = new ComponentPlaygroundSlotItem(Guid.NewGuid(), "Component", DefinitionId: nested);
+        var image = new ComponentPlaygroundSlotItem(Guid.NewGuid(), "Image", AssetId: assetId);
         var initial = new ComponentPlaygroundStart(component, null, TokenTheme.Light, new(640, 480),
-            Slots: new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [text, frame, child] });
+            Slots: new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [text, frame, child, image] });
         var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
         var result = await factory.CreateComponentAsync(source.Id, 7, initial, new("viewer"));
         Assert.Equal("OK", result.Code);
         var preview = result.Preview!;
         var anchor = preview.PlaygroundAnchorId!.Value;
         var ids = preview.Data.RuntimeDocument.ComponentInstances.Single(i => i.NodeId == anchor).SlotContent[slot];
-        Assert.Equal(3, ids.Count);
+        Assert.Equal(4, ids.Count);
         Assert.Contains(preview.Data.RuntimeDocument.ComponentInstances, i => i.NodeId == ids[2] && i.DefinitionId == nested);
+        Assert.Equal(new NodeAssetValue(assetId), preview.Data.RuntimeDocument.Nodes.Single(n => n.Id == ids[3]).Properties["asset"]);
         var reordered = await factory.ReconfigureComponentAsync(preview, initial with
-        { Slots = new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [child, text with { Text = "Edited" }, frame] } }, new("viewer"));
+        { Slots = new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [child, text with { Text = "Edited" }, image, frame] } }, new("viewer"));
         Assert.Equal("OK", reordered.Code);
         var next = reordered.Preview!.Data.RuntimeDocument.ComponentInstances.Single(i => i.NodeId == anchor);
-        Assert.Equal(new[] { ids[2], ids[0], ids[1] }, next.SlotContent[slot]);
+        Assert.Equal(new[] { ids[2], ids[0], ids[3], ids[1] }, next.SlotContent[slot]);
         Assert.Equal("Edited", ((NodeStringValue)reordered.Preview.Data.RuntimeDocument.Nodes.Single(n => n.Id == ids[0]).Properties["text"]).Value);
         var duplicate = await factory.ReconfigureComponentAsync(preview, initial with
         { Slots = new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [text, text] } }, new("viewer"));
         Assert.Equal("INVALID_PLAYGROUND_SLOT", duplicate.Code);
+        var foreignAsset = await factory.ReconfigureComponentAsync(preview, initial with
+        { Slots = new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [image with { AssetId = Guid.NewGuid() }] } }, new("viewer"));
+        Assert.Equal("INVALID_PLAYGROUND_SLOT", foreignAsset.Code);
         var recursive = await factory.ReconfigureComponentAsync(preview, initial with
         { Slots = new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [child with { DefinitionId = component }] } }, new("viewer"));
         Assert.Equal("INVALID_PLAYGROUND_SLOT", recursive.Code);
@@ -1419,6 +1516,15 @@ public sealed class DocumentPreviewTests
         Assert.Equal(variant, copy.VariantId);
         Assert.Equal(new ComponentNumber(400), copy.ParameterOverrides[parameter]);
         Assert.Equal("Saved content", ((NodeStringValue)preview.Data.RuntimeDocument.Nodes.Single(n => n.Id == copiedContent).Properties["text"]).Value);
+        var savedInspection = preview.Data.InspectEffectiveNode(preview.Session, Guid.Empty, anchor)!;
+        var savedProperties = Assert.IsAssignableFrom<IDictionary<string, object?>>(savedInspection["effectiveProperties"]);
+        Assert.Equal(new NodeNumberValue(400), savedProperties["width"]);
+        var savedProvenance = Assert.IsAssignableFrom<IDictionary<string, object?>>(savedInspection["propertyProvenance"]);
+        var savedWidth = Assert.IsAssignableFrom<IDictionary<string, object?>>(savedProvenance["width"]);
+        var savedSources = Assert.IsType<PreviewPropertyOrigin[]>(savedWidth["sources"]);
+        Assert.Contains(savedSources, origin => origin.Kind == "componentParameter" &&
+            origin.ParameterId == parameter && origin.Detail!.Contains("override=saved", StringComparison.Ordinal) &&
+            origin.Detail.Contains(variant.ToString(), StringComparison.Ordinal));
         var changed = await factory.ReconfigureComponentAsync(preview, settings with
         {
             VariantId = null, UseSourceVariant = false, IgnoreSourceOverrides = true,
@@ -1429,6 +1535,12 @@ public sealed class DocumentPreviewTests
         Assert.Null(next.VariantId);
         Assert.Equal(copiedContent, Assert.Single(next.SlotContent[slot]));
         Assert.Equal(new ComponentNumber(250), next.ParameterOverrides[parameter]);
+        var temporaryInspection = changed.Preview!.Data.InspectEffectiveNode(changed.Preview.Session, Guid.Empty, anchor)!;
+        var temporaryProvenance = Assert.IsAssignableFrom<IDictionary<string, object?>>(temporaryInspection["propertyProvenance"]);
+        var temporaryWidth = Assert.IsAssignableFrom<IDictionary<string, object?>>(temporaryProvenance["width"]);
+        var temporarySources = Assert.IsType<PreviewPropertyOrigin[]>(temporaryWidth["sources"]);
+        Assert.Contains(temporarySources, origin => origin.Kind == "componentParameter" &&
+            origin.ParameterId == parameter && origin.Detail!.Contains("override=temporary", StringComparison.Ordinal));
         Assert.Equal("INVALID_PLAYGROUND_SOURCE", (await factory.CreateComponentAsync(source.Id, 7,
             settings with { SourceInstanceId = Guid.NewGuid() }, new("viewer"))).Code);
         Assert.Equal(before, JsonSerializer.Serialize(source));
@@ -1462,6 +1574,21 @@ public sealed class DocumentPreviewTests
         var layout = configured.State.Preview.Data.ReadSessionLayout(configured.State.Preview.Session, 7, runtimeScreen, null, 0, 100);
         Assert.Equal("OK", layout.Code);
         Assert.Equal(new NodeBooleanValue(true), layout.Response!.RenderNodes!.Single(n => n.Id == anchor).Properties!["checked"]);
+        var inspection = configured.State.Preview.Data.InspectEffectiveNode(configured.State.Preview.Session, Guid.Empty, anchor);
+        Assert.NotNull(inspection);
+        var effective = Assert.IsAssignableFrom<IDictionary<string, object?>>(inspection!["effectiveProperties"]);
+        Assert.Equal(new NodeBooleanValue(true), effective["checked"]);
+        var provenance = Assert.IsAssignableFrom<IDictionary<string, object?>>(inspection["propertyProvenance"]);
+        var checkedProvenance = Assert.IsAssignableFrom<IDictionary<string, object?>>(provenance["checked"]);
+        var checkedSources = Assert.IsType<PreviewPropertyOrigin[]>(checkedProvenance["sources"]);
+        Assert.Contains(checkedSources, origin => origin.Kind == "componentParameter" &&
+            origin.ParameterId == parameter && origin.Detail!.Contains("override=temporary", StringComparison.Ordinal));
+        var roleInspection = configured.State.Preview.Data.InspectEffectiveNode(configured.State.Preview.Session,
+            Guid.Empty, anchor, role: "ClickSurface");
+        Assert.Equal("ClickSurface", Assert.IsAssignableFrom<IDictionary<string, object?>>(roleInspection!["selectedRuntimePart"])["role"]);
+        var address = Assert.IsAssignableFrom<IDictionary<string, object?>>(inspection["runtimeAddress"]);
+        Assert.Equal(definitionId, address["componentDefinitionId"]);
+        Assert.Equal(anchor, address["componentInstanceId"]);
         Assert.Same(configured, await store.ExecuteAsync(source.Id, state.SessionId, owner, command with
             { Component = settings with { Overrides = new Dictionary<Guid, ComponentValue> { [parameter] = new ComponentBool(true) } } }));
         Assert.Equal("PREVIEW_OPERATION_CONFLICT", (await store.ExecuteAsync(source.Id, state.SessionId, owner,
@@ -1476,6 +1603,13 @@ public sealed class DocumentPreviewTests
             [new(anchor, "Change", "false", HasValue: true)]));
         Assert.Equal("OK", interacted.Code);
         Assert.Equal("false", interacted.State!.Preview.Session.Values[anchor]);
+        var interactedInspection = interacted.State.Preview.Data.InspectEffectiveNode(interacted.State.Preview.Session,
+            Guid.Empty, anchor, role: "ClickSurface")!;
+        var interactedProperties = Assert.IsAssignableFrom<IDictionary<string, object?>>(interactedInspection["effectiveProperties"]);
+        Assert.Equal(new NodeBooleanValue(false), interactedProperties["checked"]);
+        var interactedProvenance = Assert.IsAssignableFrom<IDictionary<string, object?>>(interactedInspection["propertyProvenance"]);
+        var interactedChecked = Assert.IsAssignableFrom<IDictionary<string, object?>>(interactedProvenance["checked"]);
+        Assert.Equal("runtimeControl", Assert.IsType<PreviewPropertyOrigin>(interactedChecked["effectiveSource"]).Kind);
         var presentation = await store.ExecuteAsync(source.Id, state.SessionId, owner, new(Guid.NewGuid(), 2, PreviewSessionOperation.Presentation,
             Presentation: new(TokenTheme.Dark, new(480, 300))));
         Assert.Equal("OK", presentation.Code);

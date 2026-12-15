@@ -18,7 +18,11 @@ public sealed record ControlTemplateAssignment(Guid DefinitionId,
     IReadOnlyList<ControlTemplateVariant> StateVariants);
 
 public sealed record ResolvedControlTemplate(Guid DefinitionId, Guid? VariantId,
-    IReadOnlyDictionary<Guid, ComponentValue> Parameters, IReadOnlyList<NodeStructure> Nodes);
+    IReadOnlyDictionary<Guid, ComponentValue> Parameters, IReadOnlyList<NodeStructure> Nodes)
+{
+    public IReadOnlyDictionary<Guid, EffectiveComponentParameter> ParameterSources { get; init; } =
+        new Dictionary<Guid, EffectiveComponentParameter>();
+}
 
 public static class ControlTemplateResolver
 {
@@ -95,7 +99,8 @@ public static class ControlTemplateResolver
             if (!Matches(model, parameter, value))
                 throw new InvalidOperationException("Template value is incompatible with its parameter.");
         }
-        var values = ComponentOperations.ResolveParameters(definition, variantId, overrides);
+        var parameterSources = ComponentOperations.ResolveParameterSources(definition, variantId, overrides);
+        var values = parameterSources.ToDictionary(p => p.Key, p => p.Value.Value);
         var nodes = ComponentPropertyBindings.Resolve(sourceNodes, definition, values);
         var tokens = new DesignTokenResolver(model.Tokens);
         foreach (var binding in definition.Bindings)
@@ -108,7 +113,7 @@ public static class ControlTemplateResolver
                 profile.GetProperty(node.Kind, binding.Property), binding.Property, value) is { } reference)
                 throw new InvalidOperationException(reference.Reason);
         }
-        return new(definition.Id, variantId, values, nodes);
+        return new(definition.Id, variantId, values, nodes) { ParameterSources = parameterSources };
     }
 
     private static bool Matches(ComponentModel model, ComponentParameter parameter, ComponentValue value) =>

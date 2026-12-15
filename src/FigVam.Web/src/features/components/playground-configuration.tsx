@@ -8,13 +8,48 @@ import type { PlaygroundChromeState } from '../../canvas/chrome-contracts';
 import type { components } from '../../api/schema.generated';
 type S=components['schemas'];
 type Settings=S['ComponentPlaygroundStart'];
+type RuntimePropertyOrigin={kind:string;sourceId?:string;name?:string;parameterId?:string;variantId?:string;detail?:string;relatedIds?:readonly string[]};
+function inspectText(value:unknown):string{
+  if(typeof value==='string')return value;
+  if(value&&typeof value==='object'){
+    const record=value as Record<string,unknown>;
+    if(Object.hasOwn(record,'value')&&(Object.hasOwn(record,'type')||Object.keys(record).length===1))return inspectText(record.value);
+  }
+  return JSON.stringify(value)??String(value);
+}
+function originText(origin:RuntimePropertyOrigin|undefined){
+  if(!origin)return 'Источник не указан';
+  const identity=origin.name??origin.sourceId??'';
+  const labels:Record<string,string>={authored:'Исходное свойство',componentParameter:'Параметр компонента',controlTemplateParameter:'Параметр control template',controlContext:'Контекст контрола',screenVariant:'Вариант экрана',designStyle:'Стиль',designToken:'Токен',inlineTypography:'Встроенная типографика',dataBinding:'Привязка данных',collectionItemBinding:'Привязка записи коллекции',prototypeBinding:'Prototype binding',runtimeVariable:'Runtime variable',runtimeInteraction:'Runtime interaction',runtimeControl:'Состояние контрола',inspectState:'Inspect State',controlTemplateVariant:'Вариант control template',layoutOverride:'Временное layout-переопределение',nodeProperty:'Свойство узла'};
+  return [labels[origin.kind]??origin.kind,identity,origin.parameterId&&`parameterId=${origin.parameterId}`,origin.variantId&&`variantId=${origin.variantId}`,origin.detail].filter(Boolean).join(' · ');
+}
 
 export function PlaygroundConfigurationPanel({state,configure,restore,refreshSource,retry,environment,inspectState,inspectTarget,highlightSlot,loadChoices,loadFixture,setRuntime}:{state:PlaygroundChromeState;
   configure(patch:Partial<Settings>):void;restore():void;refreshSource():void;retry():void;environment(patch:{zoom?:number|'Fit';background?:string}):void;inspectState(states:S['ControlPartStateOverride'][]|null,control?:S['ControlPartStateOverride']|null,variant?:string|null):void;inspectTarget(id:string):void;highlightSlot(id:string):void;loadChoices(kind:'components'|'datasets'):void;loadFixture(id:string):Promise<string>;setRuntime(id:string,value:S['PrototypeValue']):void}){
   const c=state.configuration,d=state.definition;
   const [targetId,setTargetId]=useState('');
   const [confirmRefresh,setConfirmRefresh]=useState(false);
-  const target=state.inspectTargets?.find(t=>t.id===targetId)??state.inspectTargets?.[0];
+  const [runtimePage,setRuntimePage]=useState(0);
+  const runtimeTargets=state.runtimeTargets??[];
+  const runtimePageSize=100;
+  const lastRuntimePage=Math.max(0,Math.ceil(runtimeTargets.length/runtimePageSize)-1);
+  const currentRuntimePage=Math.min(runtimePage,lastRuntimePage);
+  const pageTargets=runtimeTargets.slice(currentRuntimePage*runtimePageSize,(currentRuntimePage+1)*runtimePageSize);
+  const selectedRuntimeTarget=runtimeTargets.find(t=>t.id===state.runtimeSelected);
+  const inspected=state.runtimeInspection;
+  const inspectedProperties=(inspected?.effectiveProperties??{}) as Record<string,unknown>;
+  const inspectedProvenance=(inspected?.propertyProvenance??{}) as Record<string,{effectiveSource?:RuntimePropertyOrigin;sources?:RuntimePropertyOrigin[]}>;
+  const runtimeAddress=(inspected?.runtimeAddress??{}) as Record<string,unknown>;
+  useEffect(()=>{setRuntimePage(0);},[state.anchorId,state.side,d.id]);
+  const runtimeOption=(t:typeof runtimeTargets[number])=><option key={t.id} value={t.id}>{t.label} · {t.visualNodeId.slice(0,8)}</option>;
+  const [inspectPage,setInspectPage]=useState(0);
+  const inspectTargets=state.inspectTargets??[];
+  const lastInspectPage=Math.max(0,Math.ceil(inspectTargets.length/runtimePageSize)-1);
+  const currentInspectPage=Math.min(inspectPage,lastInspectPage);
+  const pageInspectTargets=inspectTargets.slice(currentInspectPage*runtimePageSize,(currentInspectPage+1)*runtimePageSize);
+  useEffect(()=>{setInspectPage(0);setTargetId('');},[state.anchorId,state.side,d.id]);
+  const target=inspectTargets.find(t=>t.id===targetId)??inspectTargets[0];
+  const inspectOption=(t:typeof inspectTargets[number])=><option key={t.id} value={t.id}>{t.label}</option>;
   const forced=target?state.forcedStates?.find(s=>s.nodeId===target.address.nodeId&&s.role===target.address.role&&
     (s.tabId??null)===(target.address.tabId??null)&&(s.partKey??null)===(target.address.partKey??null)&&
     (s.surfaceId??'00000000-0000-0000-0000-000000000000')===(target.address.surfaceId??'00000000-0000-0000-0000-000000000000')):undefined;
@@ -83,8 +118,14 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
           {d.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
         </select></label>}
         <label>Функциональная часть<select aria-label="Функциональная часть Playground" value={target?.id??''} onChange={e=>{setTargetId(e.target.value);inspectState([],null,state.inspectVariant);}}>
-          {state.inspectTargets?.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}
+          {target&&!pageInspectTargets.some(t=>t.id===target.id)&&inspectOption(target)}
+          {pageInspectTargets.map(inspectOption)}
         </select></label>
+        {inspectTargets.length>runtimePageSize&&<div aria-label="Страницы Inspect State">
+          <Button disabled={currentInspectPage===0} onClick={()=>setInspectPage(currentInspectPage-1)}>Предыдущие части</Button>
+          <span role="status">{currentInspectPage*runtimePageSize+1}–{Math.min((currentInspectPage+1)*runtimePageSize,inspectTargets.length)} / {inspectTargets.length}</span>
+          <Button disabled={currentInspectPage===lastInspectPage} onClick={()=>setInspectPage(currentInspectPage+1)}>Следующие части</Button>
+        </div>}
         {!target&&<p>Нет доступных функциональных частей.</p>}
         {!!target?.derived.length&&<label>Производное состояние<select aria-label="Производное состояние Playground" value={state.inspectControl?.state??''}
           onChange={e=>inspectState(flags.length?[{...target.address,state:flags.join(', ')}]:[],e.target.value?{...target.address,state:e.target.value}:null,state.inspectVariant)}>
@@ -133,16 +174,37 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
     </fieldset>}
     <fieldset><legend>Runtime Inspector</legend>
       <label>Вхождение<select aria-label="Runtime Inspector" value={state.runtimeSelected??''} onChange={e=>inspectTarget(e.target.value)}>
-        <option value="">Выберите элемент</option>{state.runtimeTargets?.map(t=><option key={t.id} value={t.id}>{t.label} · {t.visualNodeId.slice(0,8)}</option>)}
+        <option value="">Выберите элемент</option>
+        {selectedRuntimeTarget&&!pageTargets.some(t=>t.id===selectedRuntimeTarget.id)&&runtimeOption(selectedRuntimeTarget)}
+        {pageTargets.map(runtimeOption)}
       </select></label>
-      {(state.runtimeTargets?.length??0)>=200&&<small>Показаны первые 200 визуальных элементов.</small>}
-      {state.runtimeTargets?.filter(t=>t.id===state.runtimeSelected).map(t=><dl key={t.id}>
-        <dt>Геометрия</dt><dd>{t.bounds.width.toFixed(1)} × {t.bounds.height.toFixed(1)}; x={t.bounds.x.toFixed(1)}, y={t.bounds.y.toFixed(1)}</dd>
-        {t.role&&<><dt>Роль</dt><dd>{t.role}</dd></>}
-      </dl>)}
+      {runtimeTargets.length>runtimePageSize&&<div aria-label="Страницы Runtime Inspector">
+        <Button type="button" disabled={currentRuntimePage===0} onClick={()=>setRuntimePage(currentRuntimePage-1)}>Предыдущие вхождения</Button>
+        <span role="status">{currentRuntimePage*runtimePageSize+1}–{Math.min((currentRuntimePage+1)*runtimePageSize,runtimeTargets.length)} / {runtimeTargets.length}</span>
+        <Button type="button" disabled={currentRuntimePage===lastRuntimePage} onClick={()=>setRuntimePage(currentRuntimePage+1)}>Следующие вхождения</Button>
+      </div>}
+      {selectedRuntimeTarget&&<dl>
+        <dt>Геометрия</dt><dd>{selectedRuntimeTarget.bounds.width.toFixed(1)} × {selectedRuntimeTarget.bounds.height.toFixed(1)}; x={selectedRuntimeTarget.bounds.x.toFixed(1)}, y={selectedRuntimeTarget.bounds.y.toFixed(1)}</dd>
+        <dt>Визуальный узел</dt><dd>{selectedRuntimeTarget.visualNodeId}</dd>
+        <dt>Runtime occurrence</dt><dd>{selectedRuntimeTarget.occurrenceId}</dd>
+        <dt>Runtime surface</dt><dd>{selectedRuntimeTarget.surfaceId}</dd>
+        <dt>Visual surface</dt><dd>{selectedRuntimeTarget.visualSurfaceId}</dd>
+        {selectedRuntimeTarget.role&&<><dt>Роль</dt><dd>{selectedRuntimeTarget.role}</dd></>}
+        {selectedRuntimeTarget.tabId&&<><dt>Tab ID</dt><dd>{selectedRuntimeTarget.tabId}</dd></>}
+        {selectedRuntimeTarget.partKey&&<><dt>Dynamic part key</dt><dd>{selectedRuntimeTarget.partKey}</dd></>}
+      </dl>}
       {state.runtimeInspectionLoading&&<small role="status">Чтение runtime…</small>}
       {state.runtimeInspectionError&&<p role="alert">{state.runtimeInspectionError}</p>}
-      {state.runtimeInspection&&<dl>{Object.entries(state.runtimeInspection).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value===null?'null':String(value)}</dd></div>)}</dl>}
+      {state.runtimeInspection&&<>
+        <dl aria-label="Runtime source address">{Object.entries(runtimeAddress).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{inspectText(value)}</dd></div>)}</dl>
+        <dl aria-label="Effective properties">{Object.entries(inspectedProperties).map(([property,value])=>{
+          const provenance=inspectedProvenance[property];
+          return <div key={property}><dt>{property}</dt><dd>{inspectText(value)}</dd><dd>{originText(provenance?.effectiveSource)}</dd>
+            {!!provenance?.sources&&provenance.sources.length>1&&<details><summary>Вся цепочка источников ({provenance.sources.length})</summary>
+              <ol>{provenance.sources.map((origin,index)=><li key={index}>{originText(origin)}</li>)}</ol></details>}
+          </div>;
+        })}</dl>
+      </>}
     </fieldset>
     <Button disabled={state.busy} onClick={restore}>Восстановить начальную конфигурацию</Button>
   </aside>;

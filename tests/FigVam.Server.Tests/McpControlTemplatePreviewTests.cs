@@ -57,6 +57,13 @@ public sealed class McpControlTemplatePreviewTests
         var anchorId = started.GetProperty("anchorId").GetGuid();
         var sessionId = started.GetProperty("sessionId").GetGuid();
         var version = started.GetProperty("sessionVersion").GetInt64();
+        var mcpInspector = await Call("simulate_preview", new { screenId, sessionId, sessionVersion = version,
+            events = Array.Empty<object>(), responseMode = "Inspection", includeFunctionalParts = false,
+            effectiveTargets = new[] { new { occurrenceId = anchorId, role = "ClickSurface" } } });
+        var mcpInspectedNode = mcpInspector.GetProperty("effectiveProperties").EnumerateArray().Single();
+        Assert.Equal("ClickSurface", mcpInspectedNode.GetProperty("selectedRuntimePart").GetProperty("role").GetString());
+        Assert.False(mcpInspectedNode.GetProperty("value").GetBoolean());
+        Assert.True(mcpInspectedNode.GetProperty("effectiveProperties").TryGetProperty("checked", out _));
         var result = await Raw("simulate_preview", new { screenId, sessionId, sessionVersion = version,
             operationId = Guid.NewGuid(), events = new[] { new { nodeId = anchorId, @event = "Change", value = "true" } },
             responseMode = "Full", includeImage = true });
@@ -76,6 +83,11 @@ public sealed class McpControlTemplatePreviewTests
         var restId = snapshot.GetProperty("sessionId").GetGuid();
         var restAnchor = preview.GetProperty("playgroundAnchorId").GetGuid();
         var restScreen = preview.GetProperty("session").GetProperty("selection").GetProperty("screenId").GetGuid();
+        var restInspection = await user.GetFromJsonAsync<JsonElement>($"{route}/{restId}/behavior?version=0&occurrenceId={restAnchor:D}&role=ClickSurface");
+        var restInspectedNode = restInspection.GetProperty("effectiveNode");
+        Assert.Equal("ClickSurface", restInspectedNode.GetProperty("selectedRuntimePart").GetProperty("role").GetString());
+        Assert.Equal(mcpInspectedNode.GetProperty("effectiveProperties").GetProperty("checked").GetRawText(),
+            restInspectedNode.GetProperty("effectiveProperties").GetProperty("checked").GetRawText());
         var layout = await user.GetFromJsonAsync<JsonElement>($"/api/v1/documents/{doc}/screens/{restScreen}/layout?revision={revision}&previewWidth=320&previewHeight=200&previewSessionId={restId}&previewSessionVersion=0");
         Assert.Contains(layout.GetProperty("renderNodes").EnumerateArray(), n => n.GetProperty("id").GetGuid() == restAnchor);
         (await user.DeleteAsync(route + "/" + restId)).EnsureSuccessStatusCode();

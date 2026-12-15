@@ -249,7 +249,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 disclosureStates: query.PreviewSession?.DisclosureStates, disclosureValues: query.PreviewSession?.Values,
                 previewToday: query.PreviewSession?.PreviewToday,
                 applyBehavior: query.PreviewSession is { HasBehaviorBindings: true } behaviorSession
-                    ? (node, id) => behaviorSession.ApplyBehaviorProperties(node, id, profile) : null,
+                    ? (node, id, origin) => behaviorSession.ApplyBehaviorProperties(node, id, profile, origin) : null,
                  collectionView: query.PreviewSession is { } collectionSession ? (id, view) => collectionSession.ResolveCollectionView(collectionSession.RuntimeSurfaceId ?? Guid.Empty, id, view) : null,
                  collectionVariable: query.PreviewSession is { } variableSession ? id => variableSession.VariableValues[id] : null,
                  groupExpanded: query.PreviewSession is { } groupSession ? (id, key) => groupSession.IsGroupExpanded(groupSession.RuntimeSurfaceId ?? Guid.Empty, id, key) : null,

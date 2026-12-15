@@ -1,4 +1,5 @@
 using FigVam.Domain.Tokens;
+using FigVam.Domain.Layout;
 
 namespace FigVam.Domain.Documents;
 
@@ -191,10 +192,34 @@ public sealed class DesignStyleResolver
     }
 
     public IReadOnlyDictionary<string, NodePropertyValue> EffectiveNode(NodeStructure node,
-        TokenTheme theme, IReadOnlyDictionary<string, NodePropertyValue>? variant = null)
+        TokenTheme theme, IReadOnlyDictionary<string, NodePropertyValue>? variant = null,
+        Action<string, PreviewPropertyOrigin>? origin = null, IReadOnlySet<string>? variantProperties = null)
     {
         var properties = new Dictionary<string, NodePropertyValue>(StringComparer.Ordinal);
-        void ApplyStyle(IReadOnlyDictionary<string, NodePropertyValue> source, string name, DesignStyleType type)
+        void Record(string property, string kind, Guid? sourceId, string? name, string? detail = null,
+            IReadOnlyList<Guid>? relatedIds = null) => origin?.Invoke(property,
+                new(kind, sourceId, name, Detail: detail, RelatedIds: relatedIds));
+        IReadOnlyList<Guid> StyleChain(Guid styleId)
+        {
+            var result = new List<Guid>();
+            var current = document.Styles.FirstOrDefault(item => item.Id == styleId);
+            while (current is not null)
+            {
+                result.Add(current.Id);
+                current = current.BasedOnStyleId is Guid parent ? document.Styles.FirstOrDefault(item => item.Id == parent) : null;
+            }
+            return result;
+        }
+        static IEnumerable<Guid> TokensIn(NodePropertyValue value) => value switch
+        {
+            NodeTokenValue token => [token.TokenId],
+            NodeTypographyValue { Value: TypographyFieldsValue fields } =>
+                new[] { fields.FontFamily, fields.FontSize, fields.FontWeight, fields.LineHeight, fields.LetterSpacing }
+                    .OfType<TokenAlias>().Select(alias => alias.TokenId),
+            _ => []
+        };
+        void ApplyStyle(IReadOnlyDictionary<string, NodePropertyValue> source, string name, DesignStyleType type,
+            bool overrideSource)
         {
             if (!source.TryGetValue(name, out var value)) return;
             if (value is not NodeStyleValue reference)
@@ -202,32 +227,64 @@ public sealed class DesignStyleResolver
             var style = document.Styles.FirstOrDefault(s => s.Id == reference.StyleId);
             if (style is null || style.Type != type)
                 throw Invalid("type-mismatch", node.Id, name, reference.StyleId, "Incompatible or absent design style.");
+            var chain = StyleChain(style.Id);
             foreach (var item in Resolve(style.Id, theme))
                 if (profile.GetProperty(node.Kind, item.Key) is not null)
+                {
+                    var sourceField = item.Key is "fontFamily" or "fontSize" or "fontWeight" or "lineHeight" or "letterSpacing"
+                        ? "typography" : item.Key;
+                    var sourceStyle = chain.Select(id => document.Styles.First(candidate => candidate.Id == id))
+                        .FirstOrDefault(candidate => candidate.Fields.ContainsKey(sourceField)) ?? style;
+                    var tokenIds = sourceStyle.Fields.TryGetValue(sourceField, out var sourceValue)
+                        ? TokensIn(sourceValue).Distinct().ToArray() : [];
                     properties[item.Key] = item.Value;
+                    Record(item.Key, "designStyle", sourceStyle.Id, sourceStyle.Name,
+                        $"reference={name}; field={sourceField}; theme={theme}; styleReference={style.Id}; inheritance={string.Join(',', chain)}" +
+                        (overrideSource && variantProperties?.Contains(name) == true ? "; input=screenVariant" : "") +
+                        (tokenIds.Length == 0 ? "" : $"; tokenIds={string.Join(',', tokenIds)}"),
+                        [sourceStyle.Id, .. tokenIds]);
+                }
         }
-        void ApplyTypography(IReadOnlyDictionary<string, NodePropertyValue> source)
+        void ApplyTypography(IReadOnlyDictionary<string, NodePropertyValue> source, bool overrideSource)
         {
             if (source.TryGetValue("typography", out var value))
+            {
+                var tokenIds = TokensIn(value).Distinct().ToArray();
                 foreach (var item in Typography(value, theme, node.Id, "typography"))
+                {
                     properties[item.Key] = item.Value;
+                    Record(item.Key, tokenIds.Length == 0 ? "inlineTypography" : "designToken",
+                        tokenIds.FirstOrDefault() is var tokenId && tokenId != Guid.Empty ? tokenId : node.Id,
+                        "typography", $"theme={theme}" +
+                            (overrideSource && variantProperties?.Contains("typography") == true ? "; input=screenVariant" : ""),
+                        tokenIds.Length == 0 ? null : tokenIds);
+                }
+            }
         }
-        void ApplyIndividual(IReadOnlyDictionary<string, NodePropertyValue> source)
+        void ApplyIndividual(IReadOnlyDictionary<string, NodePropertyValue> source, bool overrideSource)
         {
             foreach (var (name, value) in source)
                 if (name is not ("textStyle" or "borderStyle" or "typography"))
+                {
                     properties[name] = Scalar(node.Kind, name, value, theme, node.Id);
+                    if (value is NodeTokenValue token)
+                        Record(name, "designToken", token.TokenId, name, $"theme={theme}" +
+                            (overrideSource && variantProperties?.Contains(name) == true ? "; input=screenVariant" : ""), [token.TokenId]);
+                    else
+                        Record(name, "nodeProperty", node.Id, name,
+                            overrideSource && variantProperties?.Contains(name) == true ? "input=screenVariant" : null);
+                }
         }
-        ApplyStyle(node.Properties, "textStyle", DesignStyleType.TextStyle);
-        ApplyStyle(node.Properties, "borderStyle", DesignStyleType.BorderStyle);
-        ApplyTypography(node.Properties);
-        ApplyIndividual(node.Properties);
+        ApplyStyle(node.Properties, "textStyle", DesignStyleType.TextStyle, false);
+        ApplyStyle(node.Properties, "borderStyle", DesignStyleType.BorderStyle, false);
+        ApplyTypography(node.Properties, false);
+        ApplyIndividual(node.Properties, false);
         if (variant is not null)
         {
-            ApplyStyle(variant, "textStyle", DesignStyleType.TextStyle);
-            ApplyStyle(variant, "borderStyle", DesignStyleType.BorderStyle);
-            ApplyTypography(variant);
-            ApplyIndividual(variant);
+            ApplyStyle(variant, "textStyle", DesignStyleType.TextStyle, true);
+            ApplyStyle(variant, "borderStyle", DesignStyleType.BorderStyle, true);
+            ApplyTypography(variant, true);
+            ApplyIndividual(variant, true);
         }
         return properties;
     }

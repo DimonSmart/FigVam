@@ -47,6 +47,8 @@ public sealed record PreviewCollectionInspection(long Version, Guid SurfaceId, I
     public PreviewCollectionGroup? Group { get; init; }
 }
 
+public sealed record PreviewInspectorAddress(Guid OccurrenceId, string? Role = null, Guid? TabId = null, string? PartKey = null);
+
 public sealed record ControlPopupLayoutProjection(Guid SurfaceId, Guid OwnerNodeId, Guid ContentRootNodeId,
     OverlaySurfaceLayout Surface, LayoutResult Layout, IReadOnlyList<NodeStructure> Nodes);
 
@@ -60,13 +62,16 @@ public sealed class DocumentPreviewData
     private readonly IRemoteJsonReader reader;
     private readonly IReadOnlyDictionary<Guid, Guid>? playgroundSources;
     private readonly Guid? playgroundScreenId;
+    private readonly Guid? playgroundAnchorId;
+    private readonly ComponentPlaygroundStart? playgroundConfiguration;
     private readonly object gate = new();
     private readonly Dictionary<Guid, Entry> entries = [];
 
     internal int DocumentBytes { get; }
 
     internal DocumentPreviewData(DocumentStructure document, IDocumentAuthorization authorization, INodeProfile profile, IRemoteJsonReader reader,
-        IReadOnlyDictionary<Guid, Guid>? playgroundSources = null, Guid? playgroundScreenId = null)
+        IReadOnlyDictionary<Guid, Guid>? playgroundSources = null, Guid? playgroundScreenId = null,
+        Guid? playgroundAnchorId = null, ComponentPlaygroundStart? playgroundConfiguration = null)
     {
         // Detach mutable collection implementations supplied by a state reader.
         var serialized = JsonSerializer.Serialize(document);
@@ -77,21 +82,83 @@ public sealed class DocumentPreviewData
         this.reader = reader;
         this.playgroundSources = playgroundSources is null ? null : new Dictionary<Guid, Guid>(playgroundSources);
         this.playgroundScreenId = playgroundScreenId;
+        this.playgroundAnchorId = playgroundAnchorId;
+        this.playgroundConfiguration = playgroundConfiguration?.Snapshot();
     }
 
     internal INodeProfile Profile => profile;
 
     public IReadOnlyDictionary<string, object?>? InspectEffectiveNode(PreviewSession session, Guid surfaceId, Guid occurrenceId,
-        IReadOnlyList<ControlPartStateOverride>? partStates = null)
+        IReadOnlyList<ControlPartStateOverride>? partStates = null, string? role = null, Guid? tabId = null, string? partKey = null)
     {
         if (!session.IsKnownSurface(surfaceId)) return null;
-        var item = PreviewRuntimeProjection.InspectEffectiveNodes(document, profile, session, surfaceId,
-            new HashSet<Guid> { occurrenceId }, partStates, includeLayoutProperties: playgroundSources is not null).SingleOrDefault();
-        if (item is null) return null;
-        if (playgroundSources is not null && item.GetValueOrDefault("nodeId") is Guid source)
-            foreach (var pair in playgroundSources)
-                if (pair.Value == source) { item["nodeId"] = pair.Key; break; }
-        return item;
+        return InspectEffectiveNodes(session, surfaceId, new HashSet<Guid> { occurrenceId }, partStates,
+            role, tabId, partKey).SingleOrDefault();
+    }
+
+    public IReadOnlyList<Dictionary<string, object?>> InspectEffectiveNodes(PreviewSession session, Guid surfaceId,
+        IReadOnlySet<Guid> occurrenceIds, IReadOnlyList<ControlPartStateOverride>? partStates = null,
+        string? role = null, Guid? tabId = null, string? partKey = null,
+        IReadOnlyList<PreviewInspectorAddress>? selectedTargets = null)
+    {
+        if (!session.IsKnownSurface(surfaceId)) return [];
+        var targets = selectedTargets?.ToDictionary(target => target.OccurrenceId)
+            ?? new Dictionary<Guid, PreviewInspectorAddress>();
+        if (role is not null || tabId is not null || partKey is not null)
+        {
+            if (role is null || occurrenceIds.Count != 1 || targets.Count != 0)
+                throw new PreviewInteractionException("INVALID_QUERY", "A selected runtime role requires one occurrence.");
+            var id = occurrenceIds.Single();
+            targets.Add(id, new(id, role, tabId, partKey));
+        }
+        var items = PreviewRuntimeProjection.InspectEffectiveNodes(document, profile, session, surfaceId,
+            occurrenceIds, partStates, includeLayoutProperties: playgroundSources is not null,
+            playgroundConfiguration: playgroundConfiguration, playgroundAnchorId: playgroundAnchorId,
+            selectedTargets: targets);
+        if (playgroundSources is not null)
+            foreach (var item in items)
+            {
+                Guid MapSource(Guid id)
+                {
+                    var source = playgroundSources.FirstOrDefault(pair => pair.Value == id).Key;
+                    return source == Guid.Empty ? id : source;
+                }
+                if (item.GetValueOrDefault("nodeId") is Guid source)
+                    foreach (var pair in playgroundSources)
+                        if (pair.Value == source) { item["nodeId"] = pair.Key; break; }
+                if (item.GetValueOrDefault("visualNodeId") is Guid visualSource)
+                    item["visualNodeId"] = MapSource(visualSource);
+                if (item.GetValueOrDefault("selectedRuntimePart") is IDictionary<string, object?> selectedPart &&
+                    selectedPart.TryGetValue("visualNodeId", out var rawSelectedVisual) && rawSelectedVisual is Guid selectedVisual)
+                    selectedPart["visualNodeId"] = MapSource(selectedVisual);
+                if (item.GetValueOrDefault("runtimeAddress") is IDictionary<string, object?> address)
+                {
+                    if (address.TryGetValue("sourceNodeId", out var rawAddressSource) && rawAddressSource is Guid addressSource)
+                        address["sourceNodeId"] = MapSource(addressSource);
+                    if (address.TryGetValue("ownerSourceNodeId", out var rawOwnerSource) && rawOwnerSource is Guid ownerSource)
+                        address["ownerSourceNodeId"] = MapSource(ownerSource);
+                    if (address.TryGetValue("visualNodeId", out var rawVisualSource) && rawVisualSource is Guid visualNodeId)
+                        address["visualNodeId"] = MapSource(visualNodeId);
+                    if (address.TryGetValue("controlId", out var rawControl) && rawControl is Guid controlId)
+                        address["controlId"] = MapSource(controlId);
+                    if (address.TryGetValue("sourceComponentInstanceId", out var rawSourceComponentInstance) && rawSourceComponentInstance is Guid sourceComponentInstance)
+                        address["sourceComponentInstanceId"] = MapSource(sourceComponentInstance);
+                    if (address.TryGetValue("collectionAddress", out var rawCollection) && rawCollection is IDictionary<string, object?> collection &&
+                        collection.TryGetValue("nodeId", out var rawCollectionNode) && rawCollectionNode is Guid collectionNode)
+                        collection["nodeId"] = MapSource(collectionNode);
+                }
+                if (item.GetValueOrDefault("propertyProvenance") is IDictionary<string, object?> provenance)
+                    foreach (var entry in provenance.Values.OfType<IDictionary<string, object?>>())
+                        if (entry.TryGetValue("sources", out var rawSources) && rawSources is PreviewPropertyOrigin[] sources)
+                        {
+                            var mapped = sources.Select(origin => origin.Kind is "authored" or "prototypeBinding" or
+                                "runtimeInteraction" or "inspectState" or "runtimeControl" or "collectionItemBinding" or "nodeProperty" or "controlContext"
+                                ? origin with { SourceId = origin.SourceId is Guid id ? MapSource(id) : null } : origin).ToArray();
+                            entry["sources"] = mapped;
+                            entry["effectiveSource"] = mapped.LastOrDefault();
+                        }
+            }
+        return items;
     }
 
     // Server-side projection input only; DocumentPreview.Data is never serialized.

@@ -63,3 +63,4 @@ opened.
 | IDD-0031 | Spec | Контролы / раскрываемые | Select, ComboBox, DatePicker, TimePicker, ColorPicker; динамические части, Control Popup, MCP и Preview |
 | IDD-0032 | Spec | Прототип / Поведение | Типизированные переменные, выражения, привязки свойств, условные действия и Preview State Inspector |
 | IDD-0033 | Spec | Прототип / Коллекции | Стабильная идентичность записей, Collection View, вложенные коллекции, типизированные привязки, fallback, runtime-состояние, редактирование Dataset, прокрутка и discovery; адресная инспекция и релевантные переменные |
+| IDD-0034 | Spec | Component Playground | Изолированные сессии, источники и конфигурации компонентов; Interactive / Inspect State, provenance, A/B, REST/MCP и lifecycle. |

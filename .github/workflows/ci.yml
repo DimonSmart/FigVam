@@ -277,6 +277,14 @@ jobs:
         # Run every spec once; keep screenshots and failure traces in a single output tree.
         working-directory: tests/FigVam.Ui.Tests
         run: npx playwright test --trace retain-on-failure --output=test-results/full-suite
+      - name: Upload Component Playground PNG evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: component-playground-screenshots
+          path: tests/FigVam.Ui.Tests/test-results/**/playground-*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Upload Wave 7B collection PNG evidence
         if: always()
         uses: actions/upload-artifact@v4

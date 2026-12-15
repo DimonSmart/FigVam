@@ -14,6 +14,8 @@ public sealed record McpPreviewEvent(Guid NodeId, string Event, string? Value = 
     public PreviewCollectionAddress? CollectionAddress { get; init; }
 }
 
+public sealed record McpPreviewInspectionTarget(Guid OccurrenceId, string? Role = null, Guid? TabId = null, string? PartKey = null);
+
 [McpServerToolType]
 public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStructureQueries queries,
     PreviewSessionStore sessions, IDocumentStateReader reader, INodeProfile profile, HeadlessPreviewCapture capture)
@@ -65,14 +67,16 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         string theme = "Light", bool includeImage = false, long? revision = null, CancellationToken ct = default,
         Guid? sessionId = null, long? sessionVersion = null, Guid? operationId = null,
         Guid? variantId = null, Guid? datasetId = null, int functionalPartOffset = 0, int functionalPartLimit = 128,
-        bool includeBehaviorTrace = false, IReadOnlyList<Guid>? effectiveNodeIds = null, Guid? previewSurfaceId = null,
+        bool includeBehaviorTrace = false, IReadOnlyList<Guid>? effectiveNodeIds = null,
+        [Description("Inspect exact runtime control roles without dispatching events. Each address has occurrenceId and optional role, tabId and partKey.")]
+        IReadOnlyList<McpPreviewInspectionTarget>? effectiveTargets = null, Guid? previewSurfaceId = null,
         Guid? collectionRepeaterId = null, string? collectionItemKey = null, int collectionOffset = 0, int collectionLimit = 64, string responseMode = "Summary", bool? includeFunctionalParts = null,
         bool? includeCollections = null, bool? includeSurfaces = null, bool? includeScrollStates = null)
     {
         if (responseMode is not ("Summary" or "Full" or "Inspection" or "Changes"))
             return McpReadTools.Result("INVALID_QUERY", null, "Expected responseMode Summary, Changes, Inspection or Full.");
         var mode = responseMode;
-        if (mode is ("Summary" or "Changes") && (effectiveNodeIds is { Count: > 0 } || collectionRepeaterId is not null || previewSurfaceId is not null || includeBehaviorTrace ||
+        if (mode is ("Summary" or "Changes") && (effectiveNodeIds is { Count: > 0 } || effectiveTargets is { Count: > 0 } || collectionRepeaterId is not null || previewSurfaceId is not null || includeBehaviorTrace ||
             includeFunctionalParts == true || includeCollections == true || includeSurfaces == true || includeScrollStates == true))
             return McpReadTools.Result("INVALID_QUERY", null, "Use Inspection or Full for detailed inspection arguments.");
         if (theme is not ("Light" or "Dark")) return McpReadTools.Result("INVALID_THEME", null);
@@ -80,7 +84,9 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         if (McpReadTools.ValidatePage(functionalPartOffset, functionalPartLimit, 128, "functionalPartOffset", "functionalPartLimit") is { } invalidPartPage) return invalidPartPage;
         if (collectionRepeaterId == Guid.Empty || collectionItemKey?.Length > 258 ||
             collectionItemKey is not null && collectionRepeaterId is null) return McpReadTools.Result("INVALID_PREVIEW_REQUEST", null);
-        if (effectiveNodeIds is { Count: > 32 } || effectiveNodeIds?.Any(id => id == Guid.Empty) == true || events is null || events.Count > 128 ||
+        if (effectiveNodeIds is { Count: > 32 } || effectiveNodeIds?.Any(id => id == Guid.Empty) == true ||
+            effectiveTargets is { Count: > 32 } || effectiveTargets?.Any(target => target is null || target.OccurrenceId == Guid.Empty || target.Role?.Length > 32 || target.PartKey?.Length > 256 || target.TabId == Guid.Empty || target.Role is null && (target.TabId is not null || target.PartKey is not null)) == true ||
+            effectiveTargets?.Select(target => target.OccurrenceId).Distinct().Count() != effectiveTargets?.Count || events is null || events.Count > 128 ||
             events.Any(e => e is null || e.NodeId == Guid.Empty && e.CollectionAddress is null && e.Event is not ("Escape" or "OutsideClick" or "BackdropClick" or "CloseOverlay") || string.IsNullOrEmpty(e.Event) || e.Event.Length > 32 || e.Role?.Length > 32 || e.PartKey?.Length > 256 || e.TabId == Guid.Empty || e.Value?.Length > 4096))
             return McpReadTools.Result("INVALID_PREVIEW_REQUEST", null);
 
@@ -170,7 +176,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 render = new { status = !includeImage ? "NotRequested" : image is { Png: null } ? "Failed" : "Skipped",
                     code = image is { Png: null } ? image.Code : null },
                 requestedLimit = functionalPartLimit, suggestedLimit = Math.Max(1, functionalPartLimit / 2),
-                availableFilters = new[] { "functionalPartOffset", "functionalPartLimit", "collectionOffset", "collectionLimit", "effectiveNodeIds", "previewSurfaceId", "includeBehaviorTrace" },
+                availableFilters = new[] { "functionalPartOffset", "functionalPartLimit", "collectionOffset", "collectionLimit", "effectiveNodeIds", "effectiveTargets", "previewSurfaceId", "includeBehaviorTrace" },
                 suggestedArguments
             });
         }
@@ -273,7 +279,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 return MissingSurface();
             var nodes = authoredNodes.Value;
             var full = mode == "Full";
-            var targeted = effectiveNodeIds is { Count: > 0 } || collectionRepeaterId is not null;
+            var targeted = effectiveNodeIds is { Count: > 0 } || effectiveTargets is { Count: > 0 } || collectionRepeaterId is not null;
             var wantParts = full || (includeFunctionalParts ?? (!targeted || effectiveNodeIds is { Count: > 0 }));
             var wantCollections = full || (includeCollections ?? (!targeted || collectionRepeaterId is not null));
             var wantSurfaces = full || (includeSurfaces ?? !targeted);
@@ -312,14 +318,19 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 inspectionDiagnostics.Add(new { code = error.Code, message = error.Message });
             }
             object? effectiveProperties = null;
-            if (effectiveNodeIds is { Count: > 0 })
+            if (effectiveNodeIds is { Count: > 0 } || effectiveTargets is { Count: > 0 })
             {
                 var surfaceId = previewSurfaceId ?? Guid.Empty;
                 if (!session.IsKnownSurface(surfaceId)) return MissingSurface();
                 try
                 {
-                    var requested = effectiveNodeIds.ToHashSet();
-                    var available = PreviewRuntimeProjection.InspectEffectiveNodes(runtimeDocument, selected, session, surfaceId, requested, partStates.Values.ToArray());
+                    var requested = (effectiveNodeIds ?? []).Concat(effectiveTargets?.Select(target => target.OccurrenceId) ?? [])
+                        .ToHashSet();
+                    if (requested.Count > 32)
+                        return McpReadTools.Result("INVALID_PREVIEW_REQUEST", null, "At most 32 effective inspection targets are allowed.");
+                    var available = snapshot.Preview.Data.InspectEffectiveNodes(session, surfaceId, requested,
+                        partStates.Values.ToArray(), selectedTargets: effectiveTargets?.Select(target =>
+                            new PreviewInspectorAddress(target.OccurrenceId, target.Role, target.TabId, target.PartKey)).ToArray());
                     var missing = requested.Except(available.Select(n => (Guid)n["occurrenceId"]!)).Order().ToArray();
                     if (missing.Length > 0)
                         inspectionDiagnostics.Add(new { code = "PREVIEW_NODE_UNAVAILABLE", nodeIds = missing,
@@ -432,7 +443,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 overlaySurfaces = wantSurfaces ? snapshot.Preview.OverlaySurfaces : null
             };
             var projectionResult = McpReadTools.Result("OK", payload, requestedLimit: functionalPartLimit,
-                availableFilters: ["functionalPartOffset", "functionalPartLimit", "collectionOffset", "collectionLimit", "effectiveNodeIds", "previewSurfaceId", "includeBehaviorTrace"],
+                availableFilters: ["functionalPartOffset", "functionalPartLimit", "collectionOffset", "collectionLimit", "effectiveNodeIds", "effectiveTargets", "previewSurfaceId", "includeBehaviorTrace"],
                 suggestedArguments: suggestedArguments);
             if (projectionResult.IsError == true && events.Count > 0)
                 return CompactResult("RESULT_TOO_LARGE", "The detailed projection exceeds the 256 KiB response limit; events were not repeated or rolled back.");
@@ -603,7 +614,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 var scopedStates = ControlPartStateOverride.ForSurface(snapshot.PartStates, surface) ?? [];
                 parts = matches.Skip(functionalPartOffset).Take(functionalPartLimit)
                     .Select(node => DescribePart(node, scopedStates)).ToArray();
-                var effective = PreviewRuntimeProjection.InspectEffectiveNodes(runtimeDocument, selected, session, surface,
+                var effective = snapshot.Preview.Data.InspectEffectiveNodes(session, surface,
                     inspection.Controls.Select(control => control.OccurrenceId).ToHashSet(), snapshot.PartStates)
                     .ToDictionary(control => (Guid)control["occurrenceId"]!);
                 effectiveControls = inspection.Controls.Select(control =>

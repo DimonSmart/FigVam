@@ -7,6 +7,13 @@ using FigVam.Domain.Preview;
 
 namespace FigVam.Domain.Layout;
 
+public sealed record PreviewPropertyOrigin(string Kind, Guid? SourceId = null, string? Name = null,
+    Guid? ParameterId = null, Guid? VariantId = null, string? Detail = null,
+    IReadOnlyList<Guid>? RelatedIds = null);
+
+public sealed record PreviewPropertyOriginEntry(Guid InstanceId, Guid NodeId, string Property,
+    PreviewPropertyOrigin Origin);
+
 // A transient, screen-local tree. Occurrences have deterministic IDs so
 // paginated layout, headless capture and live Preview see the same tree.
 public static class PreviewTreeProjection
@@ -25,14 +32,18 @@ public static class PreviewTreeProjection
         IReadOnlyDictionary<Guid, PreviewDisclosureState>? disclosureStates = null,
         IReadOnlyDictionary<Guid, string?>? disclosureValues = null,
         DateOnly? previewToday = null,
-        Func<NodeStructure, Guid, NodeStructure>? applyBehavior = null,
+        Func<NodeStructure, Guid, Action<string, PreviewPropertyOrigin>?, NodeStructure>? applyBehavior = null,
         Action<Guid, RepeaterItemContext>? runtimeItem = null,
         Func<Guid, CollectionView?, CollectionView?>? collectionView = null,
         Func<Guid, PrototypeValue>? collectionVariable = null,
         Action<Guid, RepeaterCollectionInfo>? runtimeCollection = null,
         Func<Guid, string, bool>? groupExpanded = null,
         Action<Guid, RepeaterGroupContext>? runtimeGroup = null,
-        Action<Guid, Guid>? visualOccurrence = null)
+        Action<Guid, Guid>? visualOccurrence = null,
+        Action<Guid, string, PreviewPropertyOrigin>? propertyOrigin = null,
+        IReadOnlyDictionary<(Guid NodeId, string Property), IReadOnlyList<PreviewPropertyOrigin>>? sourcePropertyOrigins = null,
+        IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? temporaryParameterOverrides = null,
+        Action<Guid, Guid, Guid, Guid?, string?>? runtimeAddress = null)
     {
         if (applyBehavior is null && !document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) &&
             semanticPartStates?.Count is not > 0 && controlPartStates?.Count is not > 0 &&
@@ -50,6 +61,8 @@ public static class PreviewTreeProjection
         var definitionMembers = new Dictionary<Guid, HashSet<Guid>>();
         var evaluated = new Dictionary<Guid, NodeRepeaterResult>();
         var result = new Dictionary<Guid, NodeStructure>();
+        var componentPropertyOrigins = new Dictionary<(Guid InstanceId, Guid NodeId, string Property), PreviewPropertyOrigin>();
+        var occurrencePropertyOrigins = new Dictionary<Guid, Dictionary<string, List<PreviewPropertyOrigin>>>();
         var addedIds = new List<Guid>();
         var alreadyProjectedContent = new HashSet<Guid>();
         var styles = new DesignStyleResolver(document, profile);
@@ -84,6 +97,41 @@ public static class PreviewTreeProjection
                 throw new ProjectionLimit();
         }
 
+        string DescribeBinding(DataBinding binding) =>
+            $"operation={binding.Operation}; path={string.Join('.', binding.Path.Select(segment => segment switch
+            {
+                DataProperty property => property.Name,
+                DataIndex index => $"[{index.Index}]",
+                _ => "?"
+            }))}";
+
+        void RecordComponentParameterOrigins(Guid instanceId, ComponentModel componentModel, ResolvedComponent component)
+        {
+            var definition = componentModel.Definitions.Single(item => item.Id == component.DefinitionId);
+            var temporary = temporaryParameterOverrides?.GetValueOrDefault(instanceId);
+            foreach (var binding in definition.Bindings)
+            {
+                var parameter = definition.Parameters.Single(item => item.Id == binding.ParameterId);
+                var source = component.ParameterSources[binding.ParameterId];
+                var variantChain = new List<Guid>();
+                var variantId = componentModel.Instances.Single(item => item.NodeId == instanceId).VariantId;
+                while (variantId is Guid currentVariant)
+                {
+                    variantChain.Add(currentVariant);
+                    variantId = definition.Variants.Single(item => item.Id == currentVariant).BaseVariantId;
+                }
+                var overrideKind = source.Source == "override"
+                    ? temporary?.Contains(binding.ParameterId) == true ? "temporary" : "saved"
+                    : null;
+                var detail = $"resolution={source.Source}" +
+                    (overrideKind is null ? "" : $"; override={overrideKind}") +
+                    (variantChain.Count == 0 ? "" : $"; variantChain={string.Join(',', variantChain)}");
+                componentPropertyOrigins[(instanceId, binding.NodeId, binding.Property)] = new(
+                    "componentParameter", definition.Id, parameter.Name, binding.ParameterId, source.VariantId, detail,
+                    variantChain.Count == 0 ? null : variantChain);
+            }
+        }
+
         Guid Derived(Guid scope, Guid source, int index)
         {
             Span<byte> bytes = stackalloc byte[36];
@@ -116,30 +164,97 @@ public static class PreviewTreeProjection
         NodeStructure Source(Guid id, ImmutableDictionary<Guid, NodeStructure> replacements) =>
             replacements.TryGetValue(id, out var node) ? node : original[id];
 
-        NodeStructure Effective(NodeStructure node, Guid? runtimeId = null)
+        NodeStructure Effective(NodeStructure node, Guid? runtimeId = null, Guid? sourceId = null)
         {
             if (runtimeOccurrence is not null) return node;
+            var occurrenceId = runtimeId ?? node.Id;
+            var sourceNodeId = sourceId ?? node.Id;
+            foreach (var property in node.Properties.Keys)
+            {
+                var origins = sourcePropertyOrigins?.GetValueOrDefault((sourceNodeId, property));
+                var componentOrigins = occurrencePropertyOrigins.GetValueOrDefault(occurrenceId)?.GetValueOrDefault(property);
+                if (origins is { Count: > 0 })
+                    foreach (var origin in origins) propertyOrigin?.Invoke(occurrenceId, property, origin);
+                if (componentOrigins is { Count: > 0 })
+                    foreach (var origin in componentOrigins) propertyOrigin?.Invoke(occurrenceId, property, origin);
+                if (origins is not { Count: > 0 } && componentOrigins is not { Count: > 0 })
+                    propertyOrigin?.Invoke(occurrenceId, property, new("authored", sourceNodeId, property));
+            }
+            foreach (var (property, origins) in occurrencePropertyOrigins.GetValueOrDefault(occurrenceId) ?? [])
+                if (!node.Properties.ContainsKey(property))
+                    foreach (var origin in origins) propertyOrigin?.Invoke(occurrenceId, property, origin);
             foreach (var (property, binding) in node.DataBindings)
             {
                 var value = NodeDataBindingEvaluator.Evaluate(document, node, property,
                     datasetId is { } selected ? binding with { DatasetId = selected } : binding, profile);
-                if (value.Value is { } propertyValue) node = node with { Properties = node.Properties.SetItem(property, propertyValue) };
+                if (value.Value is { } propertyValue)
+                {
+                    node = node with { Properties = node.Properties.SetItem(property, propertyValue) };
+                    propertyOrigin?.Invoke(occurrenceId, property, new("dataBinding", datasetId ?? binding.DatasetId,
+                        property, Detail: DescribeBinding(binding.Binding)));
+                }
                 if (value.Diagnostic is { } error) diagnostics.Add(new(error.Code, node.Id, property, error.Message));
             }
             if (node.Properties.ContainsKey("textStyle") || node.Properties.ContainsKey("borderStyle") ||
                 node.Properties.ContainsKey("typography"))
             {
-                try { node = node with { Properties = node.Properties.SetItems(styles.EffectiveNode(node, theme)) }; }
+                try
+                {
+                    node = node with
+                    {
+                        Properties = node.Properties.SetItems(styles.EffectiveNode(node, theme, origin: (property, origin) =>
+                        {
+                            var hasSpecificOrigin = sourcePropertyOrigins?.GetValueOrDefault((sourceNodeId, property))?
+                                .Any(item => item.Kind is not ("authored" or "nodeProperty")) == true ||
+                            occurrencePropertyOrigins.GetValueOrDefault(occurrenceId)?.GetValueOrDefault(property)?.Count > 0 ||
+                                node.DataBindings.ContainsKey(property);
+                            if (origin.Kind == "nodeProperty" && hasSpecificOrigin) return;
+                            propertyOrigin?.Invoke(occurrenceId, property, origin);
+                        }))
+                    };
+                }
                 catch (DesignStyleException error)
                 { diagnostics.Add(new(error.Code, node.Id, error.Field, error.Message)); }
             }
             if (applyBehavior is not null)
             {
-                var projected = applyBehavior(node, runtimeId ?? node.Id);
+                    var projected = applyBehavior(node, occurrenceId,
+                    (property, origin) => propertyOrigin?.Invoke(occurrenceId, property, origin));
                 changed |= !ReferenceEquals(node, projected);
                 node = projected;
             }
             return node;
+        }
+
+        void RecordControlTemplateParameterOrigins(ComponentModel templateModel, ResolvedControlTemplate resolved,
+            ControlTemplateAssignment assignment, IReadOnlySet<Guid> savedOverrideIds, Guid ownerId,
+            string role, Guid? tabId, ControlVisualState state, Func<Guid, Guid> map)
+        {
+            var definition = templateModel.Definitions.Single(item => item.Id == resolved.DefinitionId);
+            var chainById = definition.Variants.ToDictionary(item => item.Id);
+            foreach (var binding in definition.Bindings)
+            {
+                if (!resolved.ParameterSources.TryGetValue(binding.ParameterId, out var parameterSource)) continue;
+                var parameter = definition.Parameters.Single(item => item.Id == binding.ParameterId);
+                var contextField = assignment.ContextBindings.GetValueOrDefault(binding.ParameterId);
+                var variantChain = new List<Guid>();
+                var variantId = resolved.VariantId;
+                while (variantId is Guid currentVariant && chainById.TryGetValue(currentVariant, out var variant))
+                {
+                    variantChain.Add(currentVariant);
+                    variantId = variant.BaseVariantId;
+                }
+                var kind = contextField is not null ? "controlContext" : "controlTemplateParameter";
+                var detail = $"role={role}; state={state}" + (tabId is Guid tab ? $"; tabId={tab}" : "") +
+                    (contextField is null ? $"; resolution={parameterSource.Source}" : $"; field={contextField}") +
+                    (savedOverrideIds.Contains(binding.ParameterId) && contextField is null ? "; override=saved" : "") +
+                    (variantChain.Count == 0 ? "" : $"; variantChain={string.Join(',', variantChain)}");
+                var id = map(binding.NodeId);
+                if (!occurrencePropertyOrigins.TryGetValue(id, out var fields)) occurrencePropertyOrigins[id] = fields = new(StringComparer.Ordinal);
+                if (!fields.TryGetValue(binding.Property, out var origins)) fields[binding.Property] = origins = [];
+                origins.Add(new(kind, contextField is null ? definition.Id : ownerId, contextField ?? parameter.Name, binding.ParameterId,
+                    parameterSource.VariantId, detail, [parameter.Id, .. variantChain]));
+            }
         }
 
         Guid Visit(Guid sourceId, ImmutableDictionary<Guid, NodeStructure> context, Func<Guid, Guid> map, int depth, bool forceExpand = false, Guid scope = default)
@@ -149,6 +264,15 @@ public static class PreviewTreeProjection
                 return sourceId;
             var source = Source(sourceId, context);
             var id = map(sourceId);
+            runtimeAddress?.Invoke(id, sourceId, scope, null, null);
+            if (scope != Guid.Empty)
+                foreach (var ((instanceId, nodeId, property), origin) in componentPropertyOrigins)
+                    if (instanceId == scope && nodeId == sourceId)
+                    {
+                        if (!occurrencePropertyOrigins.TryGetValue(id, out var fields)) occurrencePropertyOrigins[id] = fields = new(StringComparer.Ordinal);
+                        if (!fields.TryGetValue(property, out var origins)) fields[property] = origins = [];
+                        origins.Add(origin);
+                    }
             runtimeOccurrence?.Invoke(scope, sourceId, id);
             visualOccurrence?.Invoke(sourceId, id);
             if ((expandComponents || forceExpand) && instances.TryGetValue(sourceId, out var instance))
@@ -156,7 +280,10 @@ public static class PreviewTreeProjection
                 changed = true;
                 var definition = definitions[instance.DefinitionId];
                 if (!resolved.TryGetValue(sourceId, out var component))
+                {
                     resolved[sourceId] = component = ComponentOperations.ResolveValidated(model, sourceId);
+                    RecordComponentParameterOrigins(sourceId, model, component);
+                }
                 if (!definitionMembers.TryGetValue(definition.Id, out var members))
                     definitionMembers[definition.Id] = members = ComponentValidator.Descendants(original, definition.RootNodeId);
                 foreach (var member in component.Nodes)
@@ -208,13 +335,13 @@ public static class PreviewTreeProjection
                     children = [];
                 }
                 else if (evaluation.EmptyViewNodeId is not null)
-                    children = [CopyOccurrence(id, 0, evaluation.EmptyViewNodes, [], depth + 1)];
+                    children = [CopyOccurrence(id, sourceId, 0, evaluation.EmptyViewNodes, [], depth + 1)];
                 else
-                    children = ProjectCollectionItems(id, evaluation, collection, depth + 1);
+                    children = ProjectCollectionItems(id, sourceId, evaluation, collection, depth + 1);
             }
             else children = source.ChildIds.Select(child => Visit(child, context, map, depth + 1, forceExpand, scope)).ToArray();
 
-            var projected = Effective(source with { Id = id, ChildIds = children, Repeater = null });
+            var projected = Effective(source with { Id = id, ChildIds = children, Repeater = null }, id, sourceId);
             Add(projected);
             return id;
         }
@@ -223,7 +350,7 @@ public static class PreviewTreeProjection
             Func<Guid, Guid> map, int depth, bool forceExpand, Guid scope)
         {
             changed = true;
-            var effective = Effective(source, id);
+            var effective = Effective(source, id, source.Id);
             var values = ControlTemplateDocument.Context(effective, profile);
             var requestedState = semanticPartStates?.LastOrDefault(s => s.NodeId == id && s.MatchesRole(ControlTemplateContracts.Button, "ClickSurface") && s.TabId is null)?.Flags
                 ?? (controlPartStates?.TryGetValue(id, out var flags) == true ? flags : (ControlVisualState?)null);
@@ -273,6 +400,9 @@ public static class PreviewTreeProjection
                 var visualRoot = templateContext[definition.RootNodeId];
                 if (visualRoot.Kind == "Button" && visualRoot.ControlTemplate is null && !instances.ContainsKey(visualRoot.Id))
                 {
+                    RecordControlTemplateParameterOrigins(templateModel, template.Full, composition.Full.Assignment,
+                        composition.Full.ParameterOverrides?.Keys.ToHashSet() ?? [], id, "Full", null, state,
+                        sourceId => sourceId == visualRoot.Id ? id : Map(sourceId));
                     visualOccurrence?.Invoke(visualRoot.Id, id);
                     // A native root needs no wrapper or temporary visual identity.
                     // Both implicit and authored native roots follow this path.
@@ -299,6 +429,8 @@ public static class PreviewTreeProjection
                             definition.Bindings.Any(b => b.NodeId == visualRoot.Id && b.Property == "designState") ? null : false });
                     return id;
                 }
+                RecordControlTemplateParameterOrigins(templateModel, template.Full, composition.Full.Assignment,
+                    composition.Full.ParameterOverrides?.Keys.ToHashSet() ?? [], id, "Full", null, state, Map);
                 var templateRoot = Visit(definition.RootNodeId, templateContext, Map, depth + 1, true, id);
                 // Only definition-owned visuals are transient template visuals.
                 // Content roots retain their own editable structural identity.
@@ -363,7 +495,7 @@ public static class PreviewTreeProjection
         Guid ProjectToggle(NodeStructure source, Guid id, ImmutableDictionary<Guid, NodeStructure> context, int depth, Guid itemScope = default)
         {
             changed = true;
-            var effective = Effective(source, id) with { Id = id };
+            var effective = Effective(source, id, source.Id) with { Id = id };
             var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == source.Kind);
             var bound = source.Kind == "Checkbox" && (source.PrototypeBindings.ContainsKey("checked") || source.PrototypeBindings.ContainsKey("indeterminate"));
             var occurrence = TogglePartOccurrence.Create(effective, profile, bound ? null : toggleValues?.GetValueOrDefault(id));
@@ -403,6 +535,9 @@ public static class PreviewTreeProjection
                 if (root.Kind == source.Kind && click.PlacementNodeId == root.Id && click.Replacement is null &&
                     root.ChildIds.Count == 0 && !instances.ContainsKey(root.Id) && template.Parts.Count == 1)
                 {
+                    RecordControlTemplateParameterOrigins(templateModel, template.Full, composition.Full.Assignment,
+                        composition.Full.ParameterOverrides?.Keys.ToHashSet() ?? [], id, "Full", null, state,
+                        sourceId => sourceId == root.Id ? id : sourceId);
                     var props = root.Properties.RemoveRange(PlacementProperties)
                         .SetItems(profile.Kinds.Single(k => k.Kind == source.Kind).Properties
                             .Where(p => PlacementProperties.Contains(p.Key) && p.Value.DefaultValue is not null)
@@ -426,6 +561,8 @@ public static class PreviewTreeProjection
                     templateModel.Definitions.Single(d => d.Id == part.Replacement.DefinitionId).RootNodeId == part.RoleNodeId;
                 Guid Map(Guid sourceId) => roleNodes.TryGetValue(sourceId, out var part) &&
                     part.Role == "ClickSurface" && RoleAtRoot(part) ? stateKey : Derived(id, sourceId, 44);
+                RecordControlTemplateParameterOrigins(templateModel, template.Full, composition.Full.Assignment,
+                    composition.Full.ParameterOverrides?.Keys.ToHashSet() ?? [], id, "Full", null, state, Map);
                 var templateContext = context.SetItems(template.Full.Nodes.Select(n =>
                     KeyValuePair.Create(n.Id, n with { TemplateVisual = true })));
                 var visualRootId = Visit(root.Id, templateContext, Map, depth + 1, true, id);
@@ -444,6 +581,9 @@ public static class PreviewTreeProjection
                     var replacementRoot = templateModel.Definitions.Single(d => d.Id == replacement.DefinitionId).RootNodeId;
                     Guid ReplacementMap(Guid sourceId) => sourceId == replacementRoot ? placement :
                         part.Role == "ClickSurface" && sourceId == part.RoleNodeId ? stateKey : Derived(placement, sourceId, 45);
+                    var replacementSource = composition.PartTemplates[part.Role];
+                    RecordControlTemplateParameterOrigins(templateModel, replacement, replacementSource.Assignment,
+                        replacementSource.ParameterOverrides?.Keys.ToHashSet() ?? [], id, part.Role, null, part.State, ReplacementMap);
                     var replacementContext = context.SetItems(replacement.Nodes.Select(n =>
                         KeyValuePair.Create(n.Id, n with { TemplateVisual = true })));
                     var replacementId = Visit(replacementRoot, replacementContext, ReplacementMap, depth + 1, true, id);
@@ -494,7 +634,8 @@ public static class PreviewTreeProjection
 
         // Project a composition using stable functional IDs and preserve the identity of supplied content.
         (Guid Root, IReadOnlyDictionary<string, Guid> Roles, Func<Guid, Guid> Map) ProjectVisualTree(ResolvedControlComposition template,
-            ComponentModel templateModel, Guid id, ImmutableDictionary<Guid, NodeStructure> context, int depth,
+            ComponentModel templateModel, ControlTemplateComposition composition, Guid id, ImmutableDictionary<Guid, NodeStructure> context, int depth,
+            ControlVisualState fullState,
             Func<string, Guid> partId, Func<Guid, Guid> mapContent, IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> content, int salt)
         {
             Guid RootOf(Guid definition) => templateModel.Definitions.Single(d => d.Id == definition).RootNodeId;
@@ -504,6 +645,8 @@ public static class PreviewTreeProjection
             bool RoleAtRoot(ResolvedControlPart p) => p.Replacement is null || RootOf(p.Replacement.DefinitionId) == p.RoleNodeId;
             Guid Map(Guid sourceId) => !members.Contains(sourceId) ? mapContent(sourceId) :
                 parts.TryGetValue(sourceId, out var p) && RoleAtRoot(p) ? partId(p.Role) : Derived(id, sourceId, salt);
+            RecordControlTemplateParameterOrigins(templateModel, template.Full, composition.Full.Assignment,
+                composition.Full.ParameterOverrides?.Keys.ToHashSet() ?? [], id, "Full", null, fullState, Map);
             var replacements = context.SetItems(template.Full.Nodes.Select(n => KeyValuePair.Create(n.Id, n with { TemplateVisual = true })));
             foreach (var (container, children) in content)
                 replacements = replacements.SetItem(container, replacements[container] with { ChildIds = children });
@@ -523,6 +666,9 @@ public static class PreviewTreeProjection
                 var replacementRoot = RootOf(replacement.DefinitionId);
                 Guid ReplacementMap(Guid sourceId) => sourceId == replacementRoot ? placement :
                     sourceId == part.RoleNodeId ? partId(part.Role) : Derived(placement, sourceId, salt + 1);
+                var replacementSource = composition.PartTemplates[part.Role];
+                RecordControlTemplateParameterOrigins(templateModel, replacement, replacementSource.Assignment,
+                    replacementSource.ParameterOverrides?.Keys.ToHashSet() ?? [], id, part.Role, null, part.State, ReplacementMap);
                 var replacementContext = context.SetItems(replacement.Nodes.Select(n => KeyValuePair.Create(n.Id, n with { TemplateVisual = true })));
                 var replacementId = Visit(replacementRoot, replacementContext, ReplacementMap, depth + 1, true, id);
                 var visual = result[replacementId];
@@ -570,7 +716,7 @@ public static class PreviewTreeProjection
         Guid ProjectTextInput(NodeStructure source, Guid id, ImmutableDictionary<Guid, NodeStructure> context, Func<Guid, Guid> map, int depth)
         {
             changed = true;
-            var effective = Effective(source, id) with { Id = id };
+            var effective = Effective(source, id, source.Id) with { Id = id };
             var contract = ControlTemplateContracts.TextInput;
             var occurrence = TextInputPartOccurrence.Create(effective, profile,
                 textValues?.TryGetValue(id, out var suppliedValue) == true ? suppliedValue ?? "" : null);
@@ -640,7 +786,8 @@ public static class PreviewTreeProjection
                         props = props.SetItem("designState", legacy);
                     return Native(props);
                 }
-                var projected = ProjectVisualTree(template, templateModel, id, context, depth, PartId, map, content, 47);
+                var projected = ProjectVisualTree(template, templateModel, composition, id, context, depth, fullState,
+                    PartId, map, content, 47);
                 foreach (var part in template.Parts.Where(p => contract.Parts.Any(c => c.Name == p.Role && c.IsFunctional)))
                 {
                     var roleId = projected.Roles[part.Role];
@@ -666,7 +813,7 @@ public static class PreviewTreeProjection
         Guid ProjectRange(NodeStructure source, Guid id, ImmutableDictionary<Guid, NodeStructure> context, int depth)
         {
             changed = true;
-            var effective = Effective(source, id) with { Id = id };
+            var effective = Effective(source, id, source.Id) with { Id = id };
             var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == source.Kind);
             var slider = source.Kind == "Slider";
             var role = slider ? "SliderSurface" : "Indicator";
@@ -729,8 +876,8 @@ public static class PreviewTreeProjection
                         props = props.SetItem("designState", legacy);
                     return Native(props);
                 }
-                var projected = ProjectVisualTree(template, templateModel, id, context, depth, PartId, static x => x,
-                    new Dictionary<Guid, IReadOnlyList<Guid>>(), 51);
+                var projected = ProjectVisualTree(template, templateModel, composition, id, context, depth, state,
+                    PartId, static x => x, new Dictionary<Guid, IReadOnlyList<Guid>>(), 51);
                 var thumbSource = template.Parts.FirstOrDefault(p => p.Role == "Thumb")?.PlacementNodeId;
                 Guid? thumb = slider && thumbSource is Guid t ? projected.Map(t) : null;
                 var reference = metadata.GeometryBindings.FirstOrDefault()?.ReferenceNodeId ??
@@ -779,7 +926,7 @@ public static class PreviewTreeProjection
             ImmutableDictionary<Guid, NodeStructure> context, int depth)
         {
             changed = true;
-            var effective = Effective(source, id);
+            var effective = Effective(source, id, source.Id);
             configuration = effective.ControlTemplate ?? configuration;
             var values = ControlTemplateDocument.NumericContext(effective, profile);
             double Number(string key) => ((ComponentNumber)values[key]).Value;
@@ -856,6 +1003,8 @@ public static class PreviewTreeProjection
                 var roleNodes = template.Parts.ToDictionary(p => p.PlacementNodeId);
                 Guid Map(Guid sourceId) => roleNodes.TryGetValue(sourceId, out var part) && (part.Replacement is null || definitions[part.Replacement.DefinitionId].RootNodeId == part.RoleNodeId)
                     ? PartId(part.Role) : Derived(id, sourceId, 31);
+                RecordControlTemplateParameterOrigins(templateModel, template.Full, composition.Full.Assignment,
+                    composition.Full.ParameterOverrides?.Keys.ToHashSet() ?? [], id, "Full", null, fullState, Map);
                 var templateContext = context.SetItems(template.Full.Nodes.Select(n => KeyValuePair.Create(n.Id, n)));
                 templateRootId = Visit(root, templateContext, Map, depth + 1, true, id);
                 foreach (var part in template.Parts)
@@ -873,6 +1022,9 @@ public static class PreviewTreeProjection
                     var replacementRoot = definitions[replacement.DefinitionId].RootNodeId;
                     Guid ReplacementMap(Guid sourceId) => sourceId == replacementRoot ? placement :
                         sourceId == part.RoleNodeId ? PartId(part.Role) : Derived(placement, sourceId, 32);
+                    var replacementSource = composition.PartTemplates[part.Role];
+                    RecordControlTemplateParameterOrigins(templateModel, replacement, replacementSource.Assignment,
+                        replacementSource.ParameterOverrides?.Keys.ToHashSet() ?? [], id, part.Role, null, part.State, ReplacementMap);
                     // A role at the replacement root must retain its stable interaction ID;
                     // retain the layout placement ID as the structural wrapper.
                     var replacementContext = context.SetItems(replacement.Nodes.Select(n => KeyValuePair.Create(n.Id, n)));
@@ -933,7 +1085,7 @@ public static class PreviewTreeProjection
         Guid ProjectDisclosure(NodeStructure source, Guid id, ImmutableDictionary<Guid, NodeStructure> context, int depth)
         {
             changed = true;
-            var effective = Effective(source, id) with { Id = id };
+            var effective = Effective(source, id, source.Id) with { Id = id };
             var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == source.Kind);
             var runtime = disclosureStates?.GetValueOrDefault(id) ?? new PreviewDisclosureState();
             var value = disclosureValues is not null && disclosureValues.TryGetValue(id, out var storedValue)
@@ -991,8 +1143,8 @@ public static class PreviewTreeProjection
                 var definition = templateModel.Definitions.Single(d => d.Id == template.Full.DefinitionId);
                 var content = ControlTemplateDocument.ResolveContent(contract, definition, effective,
                     child => alreadyProjectedContent.Contains(child) ? result[child] : Source(child, context));
-                var projected = ProjectVisualTree(template, templateModel, id, context, depth, PartId,
-                    static child => child, content, 57);
+                var projected = ProjectVisualTree(template, templateModel, composition, id, context, depth, fullState,
+                    PartId, static child => child, content, 57);
 
                 foreach (var part in template.Parts.Where(p => contract.Parts.Single(role => role.Name == p.Role).IsFunctional))
                 {
@@ -1105,7 +1257,7 @@ public static class PreviewTreeProjection
                 Add(source with { Id = id, ChildIds = allChildren, TabControl = TabControlDocument.Remap(tabs, map) });
                 return id;
             }
-            var effective = Effective(source, id);
+            var effective = Effective(source, id, source.Id);
             tabs = effective.TabControl ?? tabs;
             var active = TabControlSelection.Initial(tabs);
             if (tabSelections?.TryGetValue(id, out var proposed) == true)
@@ -1137,7 +1289,11 @@ public static class PreviewTreeProjection
                         tab.HeaderParameters ?? ImmutableDictionary<Guid, ComponentValue>.Empty, state, profile, sourceNodes);
                     var templateRoot = definitions[template.DefinitionId].RootNodeId;
                     var templateContext = context.SetItems(template.Nodes.Select(n => KeyValuePair.Create(n.Id, n)));
-                    Visit(templateRoot, templateContext, child => child == templateRoot ? headerId : Derived(headerId, child, 0), depth + 1, true);
+                    Guid HeaderMap(Guid child) => child == templateRoot ? headerId : Derived(headerId, child, 0);
+                    RecordControlTemplateParameterOrigins(model, template, assignment,
+                        (tab.HeaderParameters ?? ImmutableDictionary<Guid, ComponentValue>.Empty).Keys.ToHashSet(),
+                        id, "Header", map(tab.ContentNodeId), state, HeaderMap);
+                    Visit(templateRoot, templateContext, HeaderMap, depth + 1, true);
                     var pending = new Stack<Guid>();
                     pending.Push(headerId);
                     while (pending.TryPop(out var child))
@@ -1209,7 +1365,8 @@ public static class PreviewTreeProjection
             return id;
         }
 
-        IReadOnlyList<Guid> ProjectCollectionItems(Guid owner, NodeRepeaterResult evaluation, RepeaterCollectionInfo collection, int depth)
+        IReadOnlyList<Guid> ProjectCollectionItems(Guid owner, Guid sourceOwner, NodeRepeaterResult evaluation,
+            RepeaterCollectionInfo collection, int depth)
         {
             // Item errors are nonfatal; keep the rest of the collection and the
             // original template property for each failed override.
@@ -1230,17 +1387,17 @@ public static class PreviewTreeProjection
                 if (group is not null && evaluation.GroupHeaderNodes.Count > 0)
                 {
                     if (headers.Add(group.Key))
-                        resultIds.Add(CopyOccurrence(owner, index, evaluation.GroupHeaderNodes, [], depth,
+                        resultIds.Add(CopyOccurrence(owner, sourceOwner, index, evaluation.GroupHeaderNodes, [], depth,
                             group.Key, groupContext: context, groupHeader: true));
                     if (!group.IsExpanded) continue;
                 }
-                resultIds.Add(CopyOccurrence(owner, index, evaluation.TemplateNodes, evaluation.Items![index], depth,
+                resultIds.Add(CopyOccurrence(owner, sourceOwner, index, evaluation.TemplateNodes, evaluation.Items![index], depth,
                     evaluation.ItemKeys.Count == 0 ? null : evaluation.ItemKeys[index], item, context));
             }
             return resultIds;
         }
 
-        Guid CopyOccurrence(Guid owner, int index, IReadOnlyList<ExpandedRepeaterNode> nodes,
+        Guid CopyOccurrence(Guid owner, Guid sourceOwner, int index, IReadOnlyList<ExpandedRepeaterNode> nodes,
             IReadOnlyList<RepeaterPropertyValue> bindings, int depth, string? itemKey = null, RepeaterItemContext? itemContext = null,
             RepeaterGroupContext? groupContext = null, bool groupHeader = false)
         {
@@ -1273,15 +1430,40 @@ public static class PreviewTreeProjection
                 var source = original[expanded.SourceNodeId];
                 var id = ids[occurrence];
                 var childIds = expanded.ChildIds.Select(child => ids[child]).ToArray();
+                var occurrenceScope = ComponentScope(expanded.InstancePath);
                 var node = source with
                 {
                     Id = id, Kind = expanded.Kind, ChildIds = childIds, Repeater = null,
                     Properties = expanded.Properties.ToImmutableSortedDictionary(StringComparer.Ordinal)
                 };
                 if (overrides.TryGetValue(occurrence, out var values))
+                {
                     node = node with { Properties = node.Properties.SetItems(values.Select(v =>
                         new KeyValuePair<string, NodePropertyValue>(v.Property, v.Value))) };
-                var occurrenceScope = ComponentScope(expanded.InstancePath);
+                    foreach (var bindingValue in values)
+                    {
+                        var binding = original[sourceOwner].Repeater?.Bindings.FirstOrDefault(item =>
+                            item.NodeId == bindingValue.NodeId && item.Property == bindingValue.Property);
+                        if (binding is null) continue;
+                        if (!occurrencePropertyOrigins.TryGetValue(id, out var fields)) occurrencePropertyOrigins[id] = fields = new(StringComparer.Ordinal);
+                        if (!fields.TryGetValue(bindingValue.Property, out var origins)) fields[bindingValue.Property] = origins = [];
+                        origins.Add(new("collectionItemBinding", sourceOwner, bindingValue.Property,
+                            Detail: DescribeBinding(binding.Binding) + (itemKey is null ? "" : $"; itemKey={itemKey}")));
+                    }
+                }
+                foreach (var instancePathId in expanded.InstancePath)
+                    foreach (var entry in expanded.PropertyOrigins)
+                        if (entry.InstanceId == instancePathId && entry.NodeId == expanded.SourceNodeId)
+                        {
+                            if (!occurrencePropertyOrigins.TryGetValue(id, out var fields)) occurrencePropertyOrigins[id] = fields = new(StringComparer.Ordinal);
+                            if (!fields.TryGetValue(entry.Property, out var origins)) fields[entry.Property] = origins = [];
+                            var temporary = temporaryParameterOverrides?.GetValueOrDefault(entry.InstanceId);
+                            origins.Add(temporary?.Contains(entry.Origin.ParameterId.GetValueOrDefault()) == true
+                                ? entry.Origin with { Detail = (entry.Origin.Detail ?? "").Replace("override=saved", "override=temporary", StringComparison.Ordinal) }
+                                : entry.Origin);
+                        }
+                runtimeAddress?.Invoke(id, expanded.SourceNodeId, occurrenceScope,
+                    itemContext?.RepeaterId, itemKey);
                 visualOccurrence?.Invoke(expanded.SourceNodeId, id);
                 if (itemContext is not null) runtimeItem?.Invoke(id, itemContext);
                 if (groupContext is not null) runtimeGroup?.Invoke(id, groupContext);
@@ -1320,9 +1502,9 @@ public static class PreviewTreeProjection
                         nestedChildren = [];
                     }
                     else if (evaluation.EmptyViewNodeId is not null)
-                        nestedChildren = [CopyOccurrence(id, 0, evaluation.EmptyViewNodes, [], level + 1)];
-                    else nestedChildren = ProjectCollectionItems(id, evaluation, collection, level + 1);
-                    Add(Effective(node with { ChildIds = nestedChildren }));
+                        nestedChildren = [CopyOccurrence(id, expanded.SourceNodeId, 0, evaluation.EmptyViewNodes, [], level + 1)];
+                    else nestedChildren = ProjectCollectionItems(id, expanded.SourceNodeId, evaluation, collection, level + 1);
+                    Add(Effective(node with { ChildIds = nestedChildren }, id, expanded.SourceNodeId));
                     return id;
                 }
                 int FindChild(Guid sourceId) => expanded.ChildIds.First(child =>
@@ -1346,7 +1528,7 @@ public static class PreviewTreeProjection
                     Add(node);
                     return id;
                 }
-                node = Effective(node);
+                node = Effective(node, id, expanded.SourceNodeId);
                 if (ControlTemplateContracts.IsDisclosure(node.Kind) && !node.TemplateVisual)
                     return ProjectDisclosure(node with { DataBindings = node.DataBindings.Clear() }, id, noReplacements, level);
                 if (ControlTemplateContracts.IsToggle(node.Kind))

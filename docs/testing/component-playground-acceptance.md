@@ -1,60 +1,33 @@
-# Component Playground — acceptance handoff
+# Component Playground — Stage 5 acceptance runbook
 
-The implementation in PR #115 is **partial**. Do not merge until the full specification and CP-01–CP-40 are satisfied.
+Implementation and evidence are tracked in [component-playground-results.md](component-playground-results.md). The durable product contract is [IDD-0034](../../.idd/intent/IDD-0034.spec-component-playground.md), together with its linked Intent owners. Preserve ENG-0013: Playground uses the shared Preview Engine.
 
-## Local preparation
+## Current review
 
-Check out feature/component-playground, record git rev-parse HEAD, read AGENTS.md and install the project-required IDD skills if unavailable (https://github.com/DimonSmart/Intent-Driven-Development#quick-start). Use the repository SDK, npm and PowerShell versions. Do not run mutation tests on a production document.
+PR [#121](https://github.com/DimonSmart/FigVam/pull/121) continues issue [#119](https://github.com/DimonSmart/FigVam/issues/119) on branch fix/119-playground-inspection-acceptance. Keep the PR open and do not merge. The results file records the exact code candidate, test evidence, remaining limits and final SHA.
 
-From the repository root:
+## CI selection
 
-```powershell
-git rev-parse HEAD
-dotnet restore FigVam.sln --locked-mode
-dotnet build FigVam.sln --no-restore
-npm --prefix src/FigVam.Web ci
-npm --prefix src/FigVam.Web run generate:api -- --no-build
-npm --prefix src/FigVam.Web run generate:api -- --no-build --check
-npm --prefix src/FigVam.Web run build
-npm --prefix src/FigVam.Web test
-dotnet test FigVam.sln --no-build --no-restore
-pwsh -NoProfile -File ./run-ui-tests.ps1 -Setup
-pwsh -NoProfile -File ./run-ui-tests.ps1 -Test all
-```
+The CI workflow supports explicit server-focused, frontend-focused, playwright-focused and all-suite dispatches. Positive focused runs must execute at least one selected test; an unmatched server filter must fail with “The filter did not execute any tests.” Check the selected job and skipped jobs in the run details.
 
-Record command exit codes and test totals. For a first targeted verification use dotnet test with filter FullyQualifiedName~ComponentPlayground on the server test project. The two new tests exercise the shared Preview store and real HTTP/MCP server. Install Chromium as required by the CI workflow.
+Minimal selection examples:
 
-## Current implementation smoke check
+    gh workflow run ci.yml --ref fix/119-playground-inspection-acceptance -f suite=server-focused -f 'server_filter=FullyQualifiedName~ComponentPlayground'
+    gh workflow run ci.yml --ref fix/119-playground-inspection-acceptance -f suite=server-focused -f 'server_filter=FullyQualifiedName~NonexistentPlaygroundSelection'
+    gh workflow run ci.yml --ref fix/119-playground-inspection-acceptance -f suite=frontend-focused -f frontend_filter=document-workspace
+    gh workflow run ci.yml --ref fix/119-playground-inspection-acceptance -f suite=playwright-focused -f playwright_file=components.spec.js -f 'playwright_grep=Playground'
+    gh workflow run ci.yml --ref fix/119-playground-inspection-acceptance -f suite=all
 
-1. Create a test document, page, screen, and ordinary component using a Checkbox root; record revision and serialized document.
-2. Start two independent Playground sessions at the same revision using start_component_playground (MCP) or POST /api/v1/documents/{id}/preview/sessions with component instead of selection. Check sessionId, temporary screenId/anchorId, version 0.
-3. Interact with the first session using simulate_preview, providing sessionId, sessionVersion, operationId, screenId and Change on anchorId. Inspect demoValues and includeImage; verify the second session has not changed. Retry the identical operationId; verify no duplicate effect.
-4. Read the synthetic screen layout through the existing session-scoped layout endpoint. Try an invalid override, a stale version, a foreign session owner and ordinary document mutation using a synthetic ID. Verify rejection and unchanged source.
-5. Close both sessions (repeat the close). Verify revision, state and document history are unchanged. Test a new session after restart and TTL expiration.
+Run suite=all once after the final functional changes. Report the exact head SHA and inspect every job conclusion. A documentation-only evidence update after the run must identify the tested code SHA.
 
-## Remaining implementation and acceptance
+## Gallery and short smoke
 
-Complete the full user specification, not merely the smoke check: source instance projection, specialized templates and role diagnostics; versioned configuration updates, slots, effective values, local behavior and external navigation diagnostics; UI entry points and dedicated workspace, all typed editors, theme/geometry, A/B, inspector, bounded trace; explicit source refresh, lifecycle and resource limits; REST/MCP parity, backwards compatibility and generated API types; authoritative IDD work using required skills.
+The UI regression invokes docs/examples/create-component-playground-gallery.mjs against an isolated test server. It opens all eight screens in the real editor, checks their rendered layouts and descriptions, then verifies parameter, variant, theme, control-template, Inspect State and session-close scenarios. The test stores browser screenshots as CI artifacts.
 
-Create and actually execute the gallery generator on a separate local test store. Include all eight required demo screens. Use actual server/UI tests and separate actor JWT fixtures. Execute every CP-01–CP-40 scenario from the specification; collect screenshots of the empty slot, A/B comparison and interactive specialized template and the load metrics required by section 18.
+Keep performance checks short: 10–20 runtime interactions and 3–5 open/close cycles, plus a small A/B and nested collection smoke when relevant. Record elapsed time and verify closed sessions are gone. Do not run broad or historical benchmarks for this acceptance; benchmark workflows are manually dispatchable, but this task does not require dispatching them.
 
-Update component-playground-results.md with exact tested SHA, environment, commands, exit codes, test names, expected/observed results, evidence, and PASS/FAIL/BLOCKED per criterion. Do not mark an unexecuted or incomplete scenario PASS. Do not merge without explicit user permission.
+## Repository policy observations
 
+On the reviewed branch, the GitHub branch-protection API reported main as not protected and the repository rulesets API returned an empty list. No protection or required-check setting was changed. Verify repository policy in GitHub Settings if it becomes available to the reviewer.
 
-## Gallery and updated regression entry points
-
-On a running isolated server:
-
-```powershell
-node docs/examples/create-component-playground-gallery.mjs <server-url> <local-test-bearer>
-```
-
-The script returns the document ID, revision and example IDs. Open that document in the editor. Do not pass real production credentials or print them in reports. The generator is also called by the real-server Playwright test in components.spec.js; run it and all Playground regression cases:
-
-```powershell
-npm --prefix tests/FigVam.Ui.Tests ci
-cd tests/FigVam.Ui.Tests
-npx playwright test components.spec.js --grep "Playground"
-```
-
-Build the solution and install browser prerequisites as described above before running this command. The gallery test must pass against the actual server; inspect its eight screens manually and exercise each documented interaction. Capture A/B, empty-slot and real template interaction screenshots and record final CP matrix evidence. When Chromium capture fails, inspect the fixed launch-failure category in the CI log and the attached server.log; do not disable the sandbox or skip failing tests.
+Keep the supported runtime boundary: local component behavior and control-owned popups use the shared Preview Engine; arbitrary document overlays and external navigation remain excluded. Do not create a parallel renderer, state engine or property resolver.
