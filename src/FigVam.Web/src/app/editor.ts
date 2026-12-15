@@ -257,6 +257,8 @@ function setDocumentRole(role: string) {
 }
 /** All document-scoped views and subscriptions are reset through one transition. */
 function resetWorkspaceViews(previousDocument: string | null) {
+  editorShell.assetContext.publish(null);
+  editorShell.showEditor();
   authoringRoot=null;authoringVariant=null;authoringStack.length=0;authoringFit=false;usageReturn=null;usageFocus=null;usageTarget=null;canvasChrome.patch({authoring:undefined});layers.setAuthoringRoot(null);
   requestRunner.clearRetry();
   message();
@@ -643,6 +645,11 @@ function renderCanvas(nodeEdit = false) {
   visualNodeEditor.refresh();
 }
 function renderRevision() {
+  const id=workspace.documentId, revision=revisions.revision;
+  if(id&&revision!==null) editorShell.assetContext.publish({
+    documentId:id, revision, scope:id+':'+sessionState.navigationEpoch, signal:workspace.signal, request,
+    synchronize:next=>synchronizeWorkspace(next)
+  });
   documentShell.patch({ revisionLabel: `Общий черновик · ревизия ${revisions.revision}` });
   documentExport.render();
 }
