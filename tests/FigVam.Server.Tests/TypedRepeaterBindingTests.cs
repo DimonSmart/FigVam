@@ -124,6 +124,23 @@ public sealed class TypedRepeaterBindingTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void BindingConsistencyItemReferenceSurvivesJournalRoundTrip()
+    {
+        var key = ComponentParameterDataBindings.Key(Guid.NewGuid());
+        var node = Node("Text", []);
+        node = node with { PrototypeBindings = node.PrototypeBindings.Add(key,
+            new FigVam.Domain.Preview.BehaviorItemReference(Path("title", DataExpectedType.String), true)) };
+        var restored = JsonSerializer.Deserialize<NodeStructure>(JsonSerializer.Serialize(node))!;
+        Assert.True(DocumentStructuralEquality.Equal(node, restored));
+        var differentContext = restored with { PrototypeBindings = restored.PrototypeBindings.SetItem(key,
+            new FigVam.Domain.Preview.BehaviorItemReference(Path("title", DataExpectedType.String), false)) };
+        Assert.False(DocumentStructuralEquality.Equal(node, differentContext));
+        var differentPath = restored with { PrototypeBindings = restored.PrototypeBindings.SetItem(key,
+            new FigVam.Domain.Preview.BehaviorItemReference(Path("excerpt", DataExpectedType.String), true)) };
+        Assert.False(DocumentStructuralEquality.Equal(node, differentPath));
+    }
+
+    [Fact]
     public void BindingConsistencyNestedRecordsResolveAllScalarParameterTypesAndPreserveFallback()
     {
         var label = Node("Text", [], ("text", new NodeStringValue("default")));
