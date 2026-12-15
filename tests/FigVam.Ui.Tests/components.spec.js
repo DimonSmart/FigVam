@@ -619,8 +619,8 @@ test('Component Packages Coffee UI Kit: import, independent identity, authoring 
   expect(reexport.ok(),await reexport.text()).toBeTruthy();
   await page.locator('#close-preview').click();
   const first=randomUUID(),secondInstance=randomUUID(),n=value=>({type:'number',value});
-  await command('insert-component-instance',{nodeId:first,definitionId:imported.id,parentId:catalogScreen,position:0,placement:{x:n(20),y:n(20)}});
-  await command('insert-component-instance',{nodeId:secondInstance,definitionId:imported.id,parentId:catalogScreen,position:1,placement:{x:n(380),y:n(20)}});
+  await command('insert-component-instance',{nodeId:first,definitionId:imported.id,parentId:catalogScreen,position:0,placement:{x:n(20),y:n(20),width:n(320),height:n(460)}});
+  await command('insert-component-instance',{nodeId:secondInstance,definitionId:imported.id,parentId:catalogScreen,position:1,placement:{x:n(380),y:n(20),width:n(320),height:n(460)}});
   await command('set-component-parameter-override',{nodeId:secondInstance,parameterId:definition.parameters[0].id,value:{valueType:'text',value:'Decaf beans'}});
   const persisted=await request.get(target+'/document.json',{headers});
   expect(persisted.ok(),await persisted.text()).toBeTruthy();
@@ -639,9 +639,19 @@ test('Component Packages Coffee UI Kit: import, independent identity, authoring 
   if(await catalogScreenButton.getAttribute('aria-pressed')!=='true')await catalogScreenButton.click();
   await expect(catalogScreenButton).toHaveAttribute('aria-pressed','true');
   const canvas=page.locator('#screen-boundary');
-  await expect(canvas).toContainText('Espresso beans');
-  await expect(canvas).toContainText('Decaf beans');
-  await canvas.screenshot({path:testInfo.outputPath('coffee-catalog-design.png'),animations:'disabled'});
+  // Design preserves the saved instance anchors; expanded instance visuals
+  // are rendered in the instance inspector and in ordinary runtime Preview.
+  // Validate both anchors and their independent effective visuals.
+  const inspector=page.locator('.component-instance-inspector');
+  await show(page,'design');
+  for(const [id,title] of [[first,'Espresso beans'],[secondInstance,'Decaf beans']]){
+    const anchor=canvas.locator(`[data-visual-node="${id}"]`);
+    await expect(anchor).toBeVisible();
+    await anchor.click();
+    await expect(inspector).toBeVisible();
+    await expect(inspector.locator('.component-visual-large')).toContainText(title);
+    await page.screenshot({path:testInfo.outputPath('coffee-catalog-design-'+(id===first?'base':'override')+'.png'),animations:'disabled'});
+  }
   await page.getByRole('button',{name:'Preview',exact:true}).click();
   await expect(viewport).toContainText('Espresso beans');
   await expect(viewport).toContainText('Decaf beans');
