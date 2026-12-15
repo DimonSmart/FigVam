@@ -43,7 +43,8 @@ public static class PreviewTreeProjection
         Action<Guid, string, PreviewPropertyOrigin>? propertyOrigin = null,
         IReadOnlyDictionary<(Guid NodeId, string Property), IReadOnlyList<PreviewPropertyOrigin>>? sourcePropertyOrigins = null,
         IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? temporaryParameterOverrides = null,
-        Action<Guid, Guid, Guid, Guid?, string?>? runtimeAddress = null)
+        Action<Guid, Guid, Guid, Guid?, string?>? runtimeAddress = null,
+        Func<BehaviorExpression, Guid, RepeaterItemContext?, PrototypeValue>? evaluateParameter = null)
     {
         if (applyBehavior is null && !document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) &&
             semanticPartStates?.Count is not > 0 && controlPartStates?.Count is not > 0 &&
@@ -63,6 +64,36 @@ public static class PreviewTreeProjection
         var result = new Dictionary<Guid, NodeStructure>();
         var componentPropertyOrigins = new Dictionary<(Guid InstanceId, Guid NodeId, string Property), PreviewPropertyOrigin>();
         var occurrencePropertyOrigins = new Dictionary<Guid, Dictionary<string, List<PreviewPropertyOrigin>>>();
+        var dynamicParameters = new Dictionary<(Guid Scope, Guid Parameter), NodePropertyValue?>();
+        NodePropertyValue? BoundParameter(Guid anchor, Guid scope, Guid occurrence, Guid parameterId, RepeaterItemContext? item)
+        {
+            if (!original[anchor].PrototypeBindings.TryGetValue(ComponentParameterDataBindings.Key(parameterId), out var expression))
+                return null;
+            if (dynamicParameters.TryGetValue((scope, parameterId), out var cached)) return cached;
+            var definition = definitions[instances[anchor].DefinitionId];
+            var parameter = definition.Parameters.Single(p => p.Id == parameterId);
+            try
+            {
+                var value = ComponentParameterDataBindings.Evaluate(document, parameter, expression, item, e =>
+                    evaluateParameter is not null ? evaluateParameter(e, occurrence, item) :
+                    BehaviorExpressions.Evaluate(e, new BehaviorValueContext(
+                        id => collectionVariable?.Invoke(id) ?? document.PrototypeVariables.Single(v => v.Id == id).InitialValue,
+                        _ => throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_UNAVAILABLE", "Control source requires a preview session."),
+                        (id, binding) => PrototypeBehavior.ReadDataset(document.Datasets.Single(d => d.Id == id).FixtureJson, binding),
+                        Item: item)));
+                foreach (var binding in definition.Bindings.Where(b => b.ParameterId == parameterId))
+                    if (NodePropertyValidator.Validate(profile, original[binding.NodeId].Kind, binding.Property, value) is { } error)
+                        throw new BehaviorEvaluationException(error.Code, error.Reason);
+                return dynamicParameters[(scope, parameterId)] = value;
+            }
+            catch (Exception error) when (error is InvalidOperationException or KeyNotFoundException)
+            {
+                if (diagnostics.Count < 100)
+                    diagnostics.Add(new("COMPONENT_PARAMETER_BINDING", occurrence, ComponentParameterDataBindings.Key(parameterId),
+                        $"Parameter {parameter.Name}: {error.Message}"));
+                return dynamicParameters[(scope, parameterId)] = null;
+            }
+        }
         var addedIds = new List<Guid>();
         var alreadyProjectedContent = new HashSet<Guid>();
         var styles = new DesignStyleResolver(document, profile);
@@ -105,7 +136,7 @@ public static class PreviewTreeProjection
                 _ => "?"
             }))}";
 
-        void RecordComponentParameterOrigins(Guid instanceId, ComponentModel componentModel, ResolvedComponent component)
+        void RecordComponentParameterOrigins(Guid instanceId, Guid occurrenceScope, ComponentModel componentModel, ResolvedComponent component)
         {
             var definition = componentModel.Definitions.Single(item => item.Id == component.DefinitionId);
             var temporary = temporaryParameterOverrides?.GetValueOrDefault(instanceId);
@@ -126,7 +157,7 @@ public static class PreviewTreeProjection
                 var detail = $"resolution={source.Source}" +
                     (overrideKind is null ? "" : $"; override={overrideKind}") +
                     (variantChain.Count == 0 ? "" : $"; variantChain={string.Join(',', variantChain)}");
-                componentPropertyOrigins[(instanceId, binding.NodeId, binding.Property)] = new(
+                componentPropertyOrigins[(occurrenceScope, binding.NodeId, binding.Property)] = new(
                     "componentParameter", definition.Id, parameter.Name, binding.ParameterId, source.VariantId, detail,
                     variantChain.Count == 0 ? null : variantChain);
             }
@@ -282,18 +313,30 @@ public static class PreviewTreeProjection
                 if (!resolved.TryGetValue(sourceId, out var component))
                 {
                     resolved[sourceId] = component = ComponentOperations.ResolveValidated(model, sourceId);
-                    RecordComponentParameterOrigins(sourceId, model, component);
                 }
+                RecordComponentParameterOrigins(sourceId, id, model, component);
                 if (!definitionMembers.TryGetValue(definition.Id, out var members))
                     definitionMembers[definition.Id] = members = ComponentValidator.Descendants(original, definition.RootNodeId);
                 foreach (var member in component.Nodes)
-                    if (members.Contains(member.Id)) context = context.SetItem(member.Id, member);
+                    if (members.Contains(member.Id))
+                    {
+                        var boundMember = member;
+                        foreach (var binding in definition.Bindings.Where(b => b.NodeId == member.Id))
+                        {
+                            var occurrence = member.Id == definition.RootNodeId ? id : Derived(id, member.Id, 0);
+                            if (BoundParameter(sourceId, id, occurrence, binding.ParameterId, null) is not { } bound) continue;
+                            boundMember = boundMember with { Properties = boundMember.Properties.SetItem(binding.Property, bound) };
+                            var key = (id, binding.NodeId, binding.Property);
+                            componentPropertyOrigins[key] = componentPropertyOrigins[key] with { Detail = "resolution=binding; instance=" + sourceId.ToString("D") + "; target=" + ComponentParameterDataBindings.Key(binding.ParameterId) + "; expression=" + System.Text.Json.JsonSerializer.Serialize<BehaviorExpression>(source.PrototypeBindings[ComponentParameterDataBindings.Key(binding.ParameterId)]) };
+                        }
+                        context = context.SetItem(member.Id, boundMember);
+                    }
                 var supplied = instance.SlotContent.Values.SelectMany(ids => ids).ToHashSet();
                 var root = Source(definition.RootNodeId, context);
                 context = context.SetItem(root.Id, root with
                 {
                     ChildIds = [.. root.ChildIds, .. source.ChildIds.Where(child => !supplied.Contains(child))],
-                    PrototypeBindings = root.PrototypeBindings.SetItems(source.PrototypeBindings),
+                    PrototypeBindings = root.PrototypeBindings.SetItems(source.PrototypeBindings.Where(p => !ComponentParameterDataBindings.IsParameter(p.Key))),
                     Properties = root.Properties.SetItems(source.Properties.Where(property =>
                         !definition.Bindings.Any(binding => binding.NodeId == root.Id && binding.Property == property.Key)))
                 });
@@ -1458,7 +1501,14 @@ public static class PreviewTreeProjection
                             if (!occurrencePropertyOrigins.TryGetValue(id, out var fields)) occurrencePropertyOrigins[id] = fields = new(StringComparer.Ordinal);
                             if (!fields.TryGetValue(entry.Property, out var origins)) fields[entry.Property] = origins = [];
                             var temporary = temporaryParameterOverrides?.GetValueOrDefault(entry.InstanceId);
-                            origins.Add(temporary?.Contains(entry.Origin.ParameterId.GetValueOrDefault()) == true
+                            if (entry.Origin.ParameterId is Guid parameterId &&
+                                BoundParameter(entry.InstanceId, ComponentScope(expanded.InstancePath.TakeWhile(p => p != entry.InstanceId).Append(entry.InstanceId)),
+                                    id, parameterId, itemContext) is { } bound)
+                            {
+                                node = node with { Properties = node.Properties.SetItem(entry.Property, bound) };
+                                origins.Add(entry.Origin with { Detail = "resolution=binding; instance=" + entry.InstanceId.ToString("D") + "; target=" + ComponentParameterDataBindings.Key(parameterId) + "; expression=" + System.Text.Json.JsonSerializer.Serialize<BehaviorExpression>(original[entry.InstanceId].PrototypeBindings[ComponentParameterDataBindings.Key(parameterId)]) + (itemContext is null ? "" : "; itemKey=" + itemContext.Key) });
+                            }
+                            else origins.Add(temporary?.Contains(entry.Origin.ParameterId.GetValueOrDefault()) == true
                                 ? entry.Origin with { Detail = (entry.Origin.Detail ?? "").Replace("override=saved", "override=temporary", StringComparison.Ordinal) }
                                 : entry.Origin);
                         }

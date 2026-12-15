@@ -1,7 +1,9 @@
 import { useEffect,useMemo,useState } from 'react';
 import { ApiError } from '../../api/api-client';
 import { errorMessage,requiredRecord } from '../../api/decode';
-import { createDocumentCommand } from '../../api/document-commands';
+import { createDocumentCommand, prepareDocumentCommand } from '../../api/document-commands';
+import { ExpressionEditor, describeExpression, expressionComplete, expressionType, literal, type Expression } from '../interactions/behavior-expression-editor';
+import { readInteractionCatalog, type Catalog } from '../interactions/interaction-catalog';
 import type { components } from '../../api/schema.generated';
 import { Button } from '../../ui/Button';
 import { ComponentVisual } from '../components/component-visual';
@@ -106,9 +108,10 @@ function InstanceView(p:ComponentInspectorProps&{inspection:Inspection}){
       {component.parameters.map(parameter=>{
         const local=Object.hasOwn(instance.parameterOverrides,parameter.id),effective=effectiveParameters[parameter.id];
         const source=local?'Переопределено':effective?.source==='variant'?'Унаследовано: '+(component.variants.find(v=>v.id===effective.variantId)?.name??'Вариант'):'По умолчанию';
-        return <ValueEditor key={parameter.id} parameter={parameter} value={effective?.value??parameter.defaultValue} resources={p}
+        return <div key={parameter.id}><ValueEditor parameter={parameter} value={effective?.value??parameter.defaultValue} resources={p}
           source={source} bindings={[]} allowExplicitOverride={!local} save={value=>save({action:'set-instance-value',targetId:parameter.id,value})}
-          clear={local?()=>save({action:'set-instance-value',targetId:parameter.id,value:null}):undefined}/>;
+          clear={local?()=>save({action:'set-instance-value',targetId:parameter.id,value:null}):undefined}/>
+          <ParameterBindingEditor {...p} parameter={parameter}/></div>;
       })}
       <Button type="button" disabled={!Object.keys(instance.parameterOverrides).length} onClick={()=>save({action:'reset-instance-overrides'})}>Сбросить все переопределения</Button>
       <h4>Области содержимого</h4>
@@ -137,4 +140,49 @@ function InstanceView(p:ComponentInspectorProps&{inspection:Inspection}){
     </fieldset>
     {error&&<p role="alert">{error}</p>}
   </section>;
+}
+
+function ParameterBindingEditor(p:ComponentSourceProps&{parameter:S['ComponentParameter']}){
+  const key='parameter:'+p.parameter.id;
+  const expected=({0:1,1:3,2:0,3:2,5:1} as Record<number,number>)[p.parameter.type];
+  const [open,setOpen]=useState(false),[catalog,setCatalog]=useState<Catalog|null>(null);
+  const [saved,setSaved]=useState<Expression|null>(null),[draft,setDraft]=useState<Expression|null>(null);
+  const [error,setError]=useState('');
+  useEffect(()=>{
+    if(expected===undefined)return;
+    const controller=new AbortController();
+    const base='/api/v1/documents/'+encodeURIComponent(p.documentId)+'/behavior/bindings/'+encodeURIComponent(p.node.id)+'?revision='+p.revision;
+    void p.request(base,{},controller.signal).then(raw=>{
+      if(!controller.signal.aborted){
+        const value=(raw as S['BehaviorBindingResponse']).bindings[key]??null;
+        setSaved(value);setDraft(null);
+      }
+    }).catch(e=>{if(!controller.signal.aborted)setError(errorMessage(e));});
+    return()=>controller.abort();
+  },[p.request,p.documentId,p.node.id,p.revision,key,expected]);
+  useEffect(()=>{
+    if(!open)return;
+    const controller=new AbortController();
+    void readInteractionCatalog(p.request,p.documentId,p.revision,controller.signal).then(value=>{
+      if(!controller.signal.aborted)setCatalog(value);
+    }).catch(e=>{if(!controller.signal.aborted)setError(errorMessage(e));});
+    return()=>controller.abort();
+  },[open,p.request,p.documentId,p.revision]);
+  if(expected===undefined)return null;
+  const submit=(remove:boolean)=>{
+    const payload={commandId:crypto.randomUUID(),expectedRevision:p.revision,nodeId:p.node.id,property:key};
+    const operation=remove?prepareDocumentCommand(p.documentId,'remove-property-binding',payload):
+      draft?prepareDocumentCommand(p.documentId,'set-property-binding',{...payload,expression:draft}):null;
+    if(operation&&!p.submit(operation))setError('Не удалось начать изменение.');
+    else {setOpen(false);setDraft(null);}
+  };
+  return <div className="behavior-variable-row">
+    <small>{saved?'Binding: '+describeExpression(saved,catalog)+' (сохранённое значение — fallback)':'Без динамической привязки'}</small>
+    <Button type="button" disabled={p.blocked} onClick={()=>{setOpen(v=>!v);setDraft(saved??(expected===3?{type:'itemValue',parent:false,binding:{path:[],operation:0,expectedType:4}}:literal(expected)));}}>{saved?'Изменить Binding':'Binding'}</Button>
+    {saved&&<Button type="button" disabled={p.blocked} onClick={()=>submit(true)}>Удалить Binding</Button>}
+    {open&&draft&&catalog&&<fieldset disabled={p.blocked}><ExpressionEditor value={draft} onChange={setDraft} expected={expected} catalog={catalog} screenId={catalog.nodes.find(n=>n.id===p.node.id)?.screenId}/>
+      <Button type="button" disabled={!expressionComplete(draft)||expressionType(draft,catalog)!==expected} onClick={()=>submit(false)}>Сохранить Binding</Button>
+      <Button type="button" onClick={()=>setOpen(false)}>Отмена</Button></fieldset>}
+    {error&&<small role="alert">{error}</small>}
+  </div>;
 }

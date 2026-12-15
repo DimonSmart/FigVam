@@ -359,6 +359,53 @@ public sealed class ComponentPackageTests
     }
 
     [Fact]
+    public void PackageRemapsAssetParameterBindingsAndOnlyReferencedFixturePaths()
+    {
+        var profile = new VisualNodeProfile();
+        var a = Guid.NewGuid(); var b = Guid.NewGuid(); var dataset = Guid.NewGuid(); var screen = Guid.NewGuid();
+        var assets = new[] { a, b }.Select((id, i) =>
+        {
+            var bytes = Encoding.UTF8.GetBytes($"""<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#{i + 1}00000"/></svg>""");
+            return new DocumentAssetContent(DocumentAssetContentFormat.Inspect(id, "image/svg+xml", bytes)!, bytes);
+        }).ToArray();
+        DataBinding Path(string name, DataExpectedType type) => new([new DataProperty(name)], ExpectedType: type);
+        var props = ImmutableSortedDictionary.Create<string, NodePropertyValue>(StringComparer.Ordinal).Add("asset", new NodeAssetValue(a));
+        var image = new NodeStructure(Guid.NewGuid(), "Image", []) { Properties = props };
+        var parameter = new ComponentParameter(Guid.NewGuid(), "Photo", ComponentParameterType.Asset, new ComponentAsset(a));
+        var card = Component("Card", image.Id) with
+        { Parameters = [parameter], Bindings = [new(parameter.Id, image.Id, "asset")] };
+        var anchor = new NodeStructure(Guid.NewGuid(), "Image", []) { Properties = props,
+            PrototypeBindings = ImmutableSortedDictionary.Create<string, BehaviorExpression>(StringComparer.Ordinal)
+                .Add(ComponentParameterDataBindings.Key(parameter.Id), new BehaviorItemReference(Path("photo", DataExpectedType.Object))) };
+        var empty = new NodeStructure(Guid.NewGuid(), "Text", []);
+        var repeater = new NodeStructure(Guid.NewGuid(), "Frame", [anchor.Id, empty.Id])
+        { Repeater = new(dataset, Path("rows", DataExpectedType.Array), anchor.Id, empty.Id, []) { ItemKey = "id" } };
+        var catalog = Component("Catalog", repeater.Id);
+        var source = new DocumentStructure(Guid.NewGuid(), [new(Guid.NewGuid(), [screen])], [new(screen, [repeater.Id, image.Id], new(800,600))],
+            [repeater, anchor, empty, image])
+        { ComponentDefinitions = [catalog, card], ComponentInstances = [new(anchor.Id, card.Id, null,
+            new Dictionary<Guid, ComponentValue>(), new Dictionary<Guid, IReadOnlyList<Guid>>())],
+            Datasets = [new(dataset, "Catalog", JsonSerializer.Serialize(new { rows = new[] { new { id = 1, photo = new { assetId = b }, business = new { assetId = b } } } }))],
+            Assets = assets.Select(x => x.Asset).ToArray() };
+        Assert.Empty(DocumentStructureValidator.Validate(source, profile));
+        var projection = ComponentPackageDependencies.Project(source, [catalog.Id], profile);
+        Assert.Empty(projection.Diagnostics);
+        Assert.NotNull(projection.Document);
+        Assert.Equal(2, projection.Document.Assets.Count);
+        var read = new DocumentReadResult(new(1, 0, null, projection.Document), [])
+        { Package = new(1, "Catalog", [catalog.Id]), Assets = assets };
+        var target = new DocumentStructure(Guid.NewGuid(), [], [], []);
+        var plan = ComponentPackageImportPlanner.Plan(target, read, [catalog.Id], new Dictionary<Guid, Guid>(), profile);
+        Assert.Empty(plan.Diagnostics);
+        Assert.NotNull(plan.Document);
+        var mappedAnchor = plan.Document.Nodes.Single(n => n.Id == plan.IdentityMap[anchor.Id]);
+        Assert.Contains(ComponentParameterDataBindings.Key(plan.IdentityMap[parameter.Id]), mappedAnchor.PrototypeBindings.Keys);
+        using var mapped = JsonDocument.Parse(Assert.Single(plan.Document.Datasets).FixtureJson);
+        Assert.Equal(plan.IdentityMap[b], mapped.RootElement.GetProperty("rows")[0].GetProperty("photo").GetProperty("assetId").GetGuid());
+        Assert.Equal(b, mapped.RootElement.GetProperty("rows")[0].GetProperty("business").GetProperty("assetId").GetGuid());
+    }
+
+    [Fact]
     public void LocalBehaviorAndBindingsKeepSemanticsAndExternalNavigationIsDiagnosed()
     {
         var profile = new VisualNodeProfile();

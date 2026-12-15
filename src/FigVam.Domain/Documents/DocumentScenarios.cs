@@ -107,6 +107,11 @@ public static class DocumentScenarioValidator
                     case ShowVariant { VariantId: Guid id }:
                         if (!document.Screens.Any(s => contexts.Any(context => context.NavigationScreen is null || s.Id == context.NavigationScreen) && s.Variants.Any(v => v.Id == id))) Error(id, "Variant must belong to the navigation screen at this action.");
                         break;
+                    case ResetControlValue reset:
+                        if (!contexts.Any(context => context.DemoScreen is Guid active ? Members(active).Contains(reset.NodeId) : document.Screens.Any(s => Members(s.Id).Contains(reset.NodeId))) ||
+                            !nodes.TryGetValue(reset.NodeId, out var resetTarget) || !profile.SupportsDemoValue(resetTarget.Kind) || !PreviewDemoValues.SupportsReset(resetTarget.Kind))
+                            Error(reset.NodeId, "Reset target must be an eligible control on the active screen.");
+                        break;
                     case SetDemoValue a:
                         if (!contexts.Any(context => context.DemoScreen is Guid active ? Members(active).Contains(a.NodeId) : document.Screens.Any(s => Members(s.Id).Contains(a.NodeId))) ||
                             !nodes.TryGetValue(a.NodeId, out var target) || !profile.SupportsDemoValue(target.Kind))

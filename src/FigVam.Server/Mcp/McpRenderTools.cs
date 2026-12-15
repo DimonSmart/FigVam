@@ -13,7 +13,7 @@ public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStruc
     IScreenCaptureService capture, PreviewSessionStore sessions)
 {
     [McpServerTool(Name = "render_screen", ReadOnly = true),
-     Description("Render a screen at its design dimensions in Light or Dark theme (default Light). Optional previewSessionId and previewSessionVersion render the current isolated Preview state, including open disclosure popups and overlays. Without a session, optional numeric values, tab selections and transient partStates can be supplied. Returns PNG and revision metadata without modifying the document.")]
+     Description("Render a screen at its design dimensions in Light or Dark theme (default Light). Optional previewSessionId and previewSessionVersion render the current isolated Preview state at its effective viewport, including open disclosure popups and overlays. Without a session, optional numeric values, tab selections and transient partStates can be supplied. Returns PNG and revision metadata without modifying the document.")]
     public async Task<CallToolResult> RenderScreen(Guid screenId, long? revision = null, string? theme = null, CancellationToken ct = default,
         Dictionary<Guid, double>? numericValues = null, Dictionary<Guid, ControlVisualState>? controlPartStates = null,
         Dictionary<Guid, Guid?>? tabSelections = null, Dictionary<Guid, ControlVisualState>? tabHeaderStates = null,
@@ -32,11 +32,7 @@ public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStruc
         var target = revision ?? screen.Response.Revision;
         if (target != screen.Response.Revision) return Error("RENDER_REVISION_MISMATCH");
         var dimensions = screen.Response.Items.Single().Dimensions!;
-        if (dimensions.Width < 1 || dimensions.Height < 1 || dimensions.Width > 4096 || dimensions.Height > 4096 ||
-            Math.Ceiling(dimensions.Width) * Math.Ceiling(dimensions.Height) > 4 * 1024 * 1024)
-            return Error("IMAGE_TOO_LARGE");
-        var width = (int)Math.Ceiling(dimensions.Width);
-        var height = (int)Math.Ceiling(dimensions.Height);
+        int width, height;
         ScreenCaptureResult result;
         if (previewSessionId is Guid sessionId)
         {
@@ -47,6 +43,10 @@ public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStruc
             if (snapshot.Preview.Revision != target || snapshot.Preview.Session.Selection.ScreenId != screenId)
                 return Error("PREVIEW_SESSION_MISMATCH");
             var session = snapshot.Preview.Session;
+            var viewport = session.Selection.Viewport;
+            if (!HeadlessPreviewCapture.IsCaptureSizeAllowed(viewport.Width, viewport.Height)) return Error("IMAGE_TOO_LARGE");
+            width = (int)Math.Ceiling(viewport.Width);
+            height = (int)Math.Ceiling(viewport.Height);
             var values = session.Values.ToDictionary(pair => pair.Key, pair =>
                 session.IsSensitiveTextInput(pair.Key) && pair.Value is not null ? new string('•', pair.Value.Length) : pair.Value);
             var combinedParts = snapshot.PartStates.Concat(partStates ?? [])
@@ -56,10 +56,15 @@ public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStruc
                 snapshot.Preview.OverlaySurfaces);
         }
         else
+        {
+            if (!HeadlessPreviewCapture.IsCaptureSizeAllowed(dimensions.Width, dimensions.Height)) return Error("IMAGE_TOO_LARGE");
+            width = (int)Math.Ceiling(dimensions.Width);
+            height = (int)Math.Ceiling(dimensions.Height);
             result = numericValues is null && controlPartStates is null && tabSelections is null && tabHeaderStates is null && partStates is null
                 ? await capture.CaptureAsync(grant, screenId, target, ct, theme, width, height)
                 : await capture.CaptureWithOverridesAsync(grant, screenId, target,
                     new(numericValues, controlPartStates, tabSelections, tabHeaderStates, partStates), ct, theme, width, height);
+        }
         if (grant.CaptureRevoked.IsCancellationRequested ||
             !await McpServiceRegistration.CanEditAsync(http.RequestServices, grant.DocumentId, grant.UserId, ct) ||
             grant.CaptureRevoked.IsCancellationRequested)

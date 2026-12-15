@@ -7,6 +7,7 @@ public sealed record ScenarioCapabilitiesResponse(Guid DocumentId, long Revision
 {
     public IReadOnlyList<string> PotentialActions { get; init; } = [];
     public IReadOnlyList<Guid> DemoTargetIds { get; init; } = [];
+    public IReadOnlyList<Guid> ResetTargetIds { get; init; } = [];
     public Guid? NavigationScreenId { get; init; }
     public Guid? DemoScreenId { get; init; }
 }
@@ -50,6 +51,9 @@ public sealed class ScenarioCapabilitiesQuery(IDocumentAuthorization authorizati
             while (pending.TryPop(out var member))
                 if (members.Add(member) && nodes.TryGetValue(member, out var child))
                     foreach (var childId in child.ChildIds) pending.Push(childId);
+            if (members.Contains(demoId) && nodes.TryGetValue(demoId, out var resetNode) && profile.SupportsDemoValue(resetNode.Kind) &&
+                PreviewDemoValues.SupportsReset(resetNode.Kind) && profile.SupportsPreviewAction(new ResetControlValue(demoId)))
+                actions.Add("resetControlValue");
             if (members.Contains(demoId) && nodes.TryGetValue(demoId, out var demoNode) && profile.SupportsDemoValue(demoNode.Kind) &&
                 profile.SupportsPreviewAction(new SetDemoValue(demoId, demoValue)))
             {
@@ -83,6 +87,8 @@ public sealed class ScenarioCapabilitiesQuery(IDocumentAuthorization authorizati
         {
             PotentialActions = profile.PreviewActions,
             DemoTargetIds = state.Document.Nodes.Where(n => profile.SupportsDemoValue(n.Kind)).Select(n => n.Id).ToArray(),
+            ResetTargetIds = state.Document.Nodes.Where(n => profile.SupportsDemoValue(n.Kind) && PreviewDemoValues.SupportsReset(n.Kind) &&
+                profile.SupportsPreviewAction(new ResetControlValue(n.Id))).Select(n => n.Id).ToArray(),
             NavigationScreenId = context?.NavigationScreen,
             DemoScreenId = context?.DemoScreen
         });

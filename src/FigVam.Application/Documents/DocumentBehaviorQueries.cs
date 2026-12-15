@@ -1,4 +1,5 @@
 using FigVam.Domain.Documents;
+using FigVam.Domain.Components;
 using FigVam.Domain.Preview;
 
 namespace FigVam.Application.Documents;
@@ -8,7 +9,11 @@ public sealed record BehaviorVariablesResponse(long Revision, IReadOnlyList<Prot
 public sealed record BehaviorUsagesResponse(long Revision, IReadOnlyList<BehaviorUsage> Items, int Total, int Offset, int Limit);
 public sealed record BehaviorControlSource(Guid NodeId, string Kind, PrototypeValueType ValueType);
 public sealed record BehaviorBindingResponse(long Revision, Guid NodeId, IReadOnlyDictionary<string, BehaviorExpression> Bindings,
-    IReadOnlyDictionary<string, PrototypeValueType> SupportedProperties);
+    IReadOnlyDictionary<string, PrototypeValueType> SupportedProperties)
+{
+    public IReadOnlyDictionary<string, ComponentParameter> SupportedParameters { get; init; } =
+        new Dictionary<string, ComponentParameter>();
+}
 
 public static class DocumentBehaviorQueries
 {
@@ -65,6 +70,12 @@ public static class DocumentBehaviorQueries
             if (!parts.Contains(nodeId) && !node.DataBindings.ContainsKey(property) && !conflicts.Contains(property) &&
                 DocumentBehaviorValidator.PropertyType(selected, node.Kind, property) is { } type)
                 properties.Add(property, type);
-        return new(state.Revision, nodeId, node.PrototypeBindings, properties);
+        var parameters = new Dictionary<string, ComponentParameter>();
+        if (state.Document.ComponentInstances.FirstOrDefault(i => i.NodeId == nodeId) is { } instance &&
+            state.Document.ComponentDefinitions.FirstOrDefault(d => d.Id == instance.DefinitionId) is { } definition)
+            foreach (var parameter in definition.Parameters)
+                if (ComponentParameterDataBindings.ScalarType(parameter.Type) is not null || parameter.Type == ComponentParameterType.Asset)
+                    parameters.Add(ComponentParameterDataBindings.Key(parameter.Id), parameter);
+        return new(state.Revision, nodeId, node.PrototypeBindings, properties) { SupportedParameters = parameters };
     }
 }
