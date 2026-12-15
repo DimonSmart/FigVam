@@ -1,3 +1,4 @@
+const {openImport,closeImport,pickAsset}=require('./image-library-helpers');
 const { test, expect, bearer } = require('./fixtures');
 const { show } = require('./ui-panels');
 const { exposeFrontendModules } = require('./frontend-modules');
@@ -67,18 +68,16 @@ test('palette uploads an image, rejects invalid content, and creates the origina
   // Wait until the asynchronous screen creation has selected the new screen.
   // Otherwise the upload form correctly refuses submission without a screen.
   await expect(page.locator('#open-preview')).toBeEnabled();
-  await show(page, 'assets');
-  const upload = page.getByLabel('Изображение PNG');
+  const upload=await openImport(page);
   await upload.setInputFiles({ name: 'invalid.png', mimeType: 'image/png', buffer: Buffer.from('invalid') });
-  await page.getByRole('button', { name: 'Загрузить изображение' }).press('Enter');
-  await expect(page.locator('#asset-upload-error')).toContainText('Сервер отклонил изображение');
-  await upload.setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer: png });
+  await expect(page.locator('.asset-import-dialog [data-upload-status="error"]')).toHaveCount(1);
   const uploadResponse = page.waitForResponse(response => response.request().method() === 'PUT' && response.url().includes('/assets/'));
-  await page.getByRole('button', { name: 'Загрузить изображение' }).press('Enter');
-  const uploaded = await uploadResponse;
-  expect(uploaded.ok(), await uploaded.text()).toBeTruthy();
-  const assetId = new URL(uploaded.url()).pathname.split('/').pop();
-  await expect(page.locator('#asset-upload-status')).toContainText('Изображение загружено');
+  await upload.setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer: png });
+  const uploaded=await uploadResponse;
+  expect(uploaded.ok(),await uploaded.text()).toBeTruthy();
+  const assetId=new URL(uploaded.url()).pathname.split('/').pop();
+  await expect(page.locator('.asset-import-dialog [data-upload-status="done"]')).toHaveCount(1);
+  await closeImport(page);
   await show(page, 'palette');
   const kindPicker = page.getByLabel('Вид элемента');
   await expect.poll(() => kindPicker.locator('option').allTextContents()).toEqual(expect.arrayContaining([
@@ -99,10 +98,10 @@ test('palette uploads an image, rejects invalid content, and creates the origina
   await frame.row.press('Enter');
   await kindPicker.selectOption('Image');
   await expect(page.locator('#visual-add')).toBeDisabled();
-  await page.locator('#visual-palette').getByRole('combobox', { name: 'Ассет', exact: true }).selectOption(assetId);
+  await pickAsset(page,page.locator('#visual-palette').getByRole('button',{name:'Ассет',exact:true}),assetId);
   const image = await addFromPalette(page, 'Image');
   expect(image.body.properties).toEqual({ asset: { type: 'asset', assetId } });
-  await expect(page.locator('#visual-inspector').getByRole('combobox', { name: 'Ассет', exact: true })).toHaveValue(assetId);
+  await expect(page.locator('#visual-inspector').getByRole('button', { name: 'Ассет', exact: true })).toHaveAttribute('data-asset-id',assetId);
   const nodes = await readNodes(request, base, screenId);
   expect(nodes.map(node => [node.id, node.kind, node.parentId])).toEqual([
     [frame.nodeId, 'Frame', screenId], [text.nodeId, 'Text', frame.nodeId],
@@ -323,17 +322,18 @@ test('asset upload retries the same command after a lost acknowledgement', async
     if (attempts.length === 1) await route.abort();
     else await route.fulfill({ response });
   });
-  await show(page, 'assets'); await page.getByLabel('Изображение PNG').setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer: png });
-  await page.getByRole('button', { name: 'Загрузить изображение', exact: true }).press('Enter');
-  const retry = page.getByRole('button', { name: 'Повторить загрузку изображения', exact: true });
+  await (await openImport(page)).setInputFiles({name:'image.png',mimeType:'image/png',buffer:png});
+  const retry = page.getByRole('button', { name: 'Повторить неподтверждённые операции', exact: true });
   await expect(retry).toBeVisible();
   await retry.press('Enter');
-  await expect(page.locator('#asset-upload-status')).toContainText('Изображение загружено');
+  await expect(page.locator('.asset-import-dialog [data-upload-status="done"]')).toHaveCount(1);
+  await closeImport(page);
   expect(attempts).toHaveLength(2);
   expect(attempts[1]).toBe(attempts[0]);
   const assetId = new URL(attempts[0]).pathname.split('/').pop();
   await show(page, 'palette'); await show(page, 'palette'); await page.getByLabel('Вид элемента').selectOption('Image');
-  await expect(page.locator('#visual-palette').getByRole('combobox', { name: 'Ассет', exact: true }).locator(`option[value="${assetId}"]`)).toHaveCount(1);
+  await page.locator('#visual-palette').getByRole('button',{name:'Ассет',exact:true}).click();
+  await expect(page.locator('.asset-picker-dialog[open] [data-asset-id="'+assetId+'"]')).toHaveCount(1);
 });
 
 test('switching documents keeps an in-flight upload isolated', async ({ page, request }) => {
@@ -353,17 +353,17 @@ test('switching documents keeps an in-flight upload isolated', async ({ page, re
     await hold;
     await route.fulfill({ response });
   });
-  await show(page, 'assets'); await page.getByLabel('Изображение PNG').setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer: png });
-  await page.getByRole('button', { name: 'Загрузить изображение', exact: true }).press('Enter');
+  await (await openImport(page)).setInputFiles({name:'image.png',mimeType:'image/png',buffer:png});
   await received;
   await page.evaluate(id => { history.pushState(null, '', `/documents/${id}`); dispatchEvent(new PopStateEvent('popstate')); }, second.documentId);
   await show(page, 'layers');
   await page.locator('#screens button.screen-select').first().click();
-  await expect(page.getByLabel('Изображение PNG')).toHaveValue('');
   release();
-  await expect(page.locator('#asset-upload-status')).toBeEmpty();
+  await page.locator('#document-mode-images').click();
+  await expect(page.locator('#image-workspace .asset-empty')).toContainText('В документе ещё нет изображений');
+  await page.locator('#document-mode-editor').click();
   await show(page, 'palette'); await show(page, 'palette'); await page.getByLabel('Вид элемента').selectOption('Image');
-  await expect(page.locator('#visual-palette').getByRole('combobox', { name: 'Ассет', exact: true })).toContainText('В документе нет ассетов');
+  await expect(page.locator('#visual-palette').getByRole('button', { name: 'Ассет', exact: true })).toHaveAttribute('data-asset-id','');
 });
 
 

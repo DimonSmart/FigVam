@@ -195,7 +195,10 @@ test('narrow editor keeps full page unscrolled and panels accessible', async ({ 
   await page.getByRole('button', { name: 'Показать или скрыть слои' }).click();
   await expect(page.locator('.layers-sidebar')).toBeVisible();
   await page.getByRole('tab', { name: 'Ресурсы' }).click();
-  await expect(page.locator('#asset-upload-form')).toBeVisible();
+  await expect(page.locator('#asset-upload-form')).toHaveCount(0);
+  await page.locator('#document-mode-images').click();
+  await expect(page.locator('#image-workspace')).toBeVisible();
+  await page.locator('#document-mode-editor').click();
   await page.getByRole('button', { name: 'Показать или скрыть слои' }).click();
   await page.getByRole('button', { name: 'Показать или скрыть инспектор' }).click();
   await expect(page.locator('.properties-sidebar')).toBeVisible();

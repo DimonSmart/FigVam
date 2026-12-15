@@ -1,3 +1,4 @@
+const {pickAsset}=require('./image-library-helpers');
 const { test, expect, bearer } = require('./fixtures');
 const { show } = require('./ui-panels');
 const { randomUUID } = require('node:crypto');
@@ -360,8 +361,8 @@ test('Component Playground Gallery generator creates eight usable demo screens',
   const showImage=parameter('Show image').getByRole('checkbox');
   await updateCard(()=>showImage.uncheck());
   await expect(showImage).not.toBeChecked();
-  await updateCard(()=>parameter('Image').locator('select').selectOption(gallery.alternateAssetId));
-  await expect(parameter('Image').locator('select')).toHaveValue(gallery.alternateAssetId);
+  await updateCard(()=>pickAsset(page,parameter('Image').locator('.image-picker > button').first(),gallery.alternateAssetId));
+  await expect(parameter('Image').locator('.image-picker > button').first()).toHaveAttribute('data-asset-id',gallery.alternateAssetId);
   await updateCard(()=>parameter('Image fit').locator('select').selectOption('Cover'));
   await expect(parameter('Image fit').locator('select')).toHaveValue('Cover');
   await updateCard(()=>parameter('Surface').locator('select').selectOption(gallery.alternateTokenId));
