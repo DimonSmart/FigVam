@@ -360,7 +360,7 @@ test('switching documents keeps an in-flight upload isolated', async ({ page, re
   await page.locator('#screens button.screen-select').first().click();
   release();
   await page.locator('#document-mode-images').click();
-  await expect(page.locator('#image-workspace .asset-empty')).toContainText('В документе ещё нет изображений');
+  await expect(page.locator('#image-workspace .asset-gallery .asset-empty')).toContainText('В документе ещё нет изображений');
   await page.locator('#document-mode-editor').click();
   await show(page, 'palette'); await show(page, 'palette'); await page.getByLabel('Вид элемента').selectOption('Image');
   await expect(page.locator('#visual-palette').getByRole('button', { name: 'Ассет', exact: true })).toHaveAttribute('data-asset-id','');

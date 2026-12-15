@@ -1,3 +1,4 @@
+const {pickAsset}=require('./image-library-helpers');
 const { test, expect, bearer } = require('./fixtures');
 const { show } = require('./ui-panels');
 const { randomUUID } = require('node:crypto');
@@ -176,6 +177,7 @@ test('instance inspector edits all seven typed component parameter values', asyn
     const row = inspector.locator('.node-property').filter({ hasText: item.name }).first();
     if (item.kind === 'text' || item.kind === 'number') await row.locator('input').fill(String(item.value));
     else if (item.kind === 'check') await row.locator('input[type="checkbox"]').setChecked(item.value);
+    else if(item.name==='Cover image') await pickAsset(page,row.locator('.image-picker > button').first(),item.value);
     else await row.locator('select').selectOption(item.value);
     await row.getByRole('button', { name: 'Применить', exact: true }).click();
     await expect.poll(current).toBeGreaterThan(before);

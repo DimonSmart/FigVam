@@ -15,8 +15,11 @@ async function pickAsset(page, trigger, id) {
 async function uploadImage(page,file) {
   const input=await openImport(page);
   const pending=page.waitForResponse(r=>r.request().method()==='PUT'&&r.url().includes('/assets/'));
-  await input.setInputFiles(file);
-  const response=await pending;
+  const acceptDuplicate=dialog=>dialog.accept();
+  page.on('dialog',acceptDuplicate);
+  try { await input.setInputFiles(file); } finally { /* confirmation may arrive after file selection */ }
+
+  const response=await pending.finally(()=>page.off('dialog',acceptDuplicate));
   expect(response.ok(),await response.text()).toBeTruthy();
   await expect(page.locator('.asset-import-dialog [data-upload-status="done"]')).toHaveCount(1);
   await closeImport(page);

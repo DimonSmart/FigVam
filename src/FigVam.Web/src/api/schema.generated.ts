@@ -18022,23 +18022,6 @@ export interface components {
             /** Format: uuid */
             commandId: string;
         };
-        ImportDesignTokensRequest: {
-            /** Format: uuid */
-            commandId: string;
-            darkJson: string;
-            dimensionCategories?: null | {
-                [key: string]: components["schemas"]["TokenCategory"];
-            };
-            dimensionTypes: {
-                [key: string]: components["schemas"]["TokenType"];
-            };
-            /** Format: int64 */
-            expectedRevision: number | string;
-            lightJson: string;
-            numberCategories?: null | {
-                [key: string]: components["schemas"]["TokenCategory"];
-            };
-        };
         ImageAssetUsageReport: {
             /** Format: uuid */
             assetId: string;
@@ -18059,6 +18042,23 @@ export interface components {
             screenId: null | string;
             /** Format: uuid */
             variantId: null | string;
+        };
+        ImportDesignTokensRequest: {
+            /** Format: uuid */
+            commandId: string;
+            darkJson: string;
+            dimensionCategories?: null | {
+                [key: string]: components["schemas"]["TokenCategory"];
+            };
+            dimensionTypes: {
+                [key: string]: components["schemas"]["TokenType"];
+            };
+            /** Format: int64 */
+            expectedRevision: number | string;
+            lightJson: string;
+            numberCategories?: null | {
+                [key: string]: components["schemas"]["TokenCategory"];
+            };
         };
         ImportImageRequest: {
             /** Format: uuid */
