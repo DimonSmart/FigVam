@@ -18092,7 +18092,7 @@ export interface components {
         PresenceUpdateResponse: {
             code: string;
         };
-        PreviewAction: components["schemas"]["PreviewActionNavigate"] | components["schemas"]["PreviewActionShowVariant"] | components["schemas"]["PreviewActionSetDemoValue"] | components["schemas"]["PreviewActionSelectDataset"] | components["schemas"]["PreviewActionOpenOverlay"] | components["schemas"]["PreviewActionCloseOverlay"] | components["schemas"]["PreviewActionResetPreview"] | components["schemas"]["PreviewActionSetVariable"] | components["schemas"]["PreviewActionResetVariable"] | components["schemas"]["PreviewActionConditionalAction"] | components["schemas"]["PreviewActionCollectionAction"];
+        PreviewAction: components["schemas"]["PreviewActionNavigate"] | components["schemas"]["PreviewActionShowVariant"] | components["schemas"]["PreviewActionSetDemoValue"] | components["schemas"]["PreviewActionResetControlValue"] | components["schemas"]["PreviewActionSelectDataset"] | components["schemas"]["PreviewActionOpenOverlay"] | components["schemas"]["PreviewActionCloseOverlay"] | components["schemas"]["PreviewActionResetPreview"] | components["schemas"]["PreviewActionSetVariable"] | components["schemas"]["PreviewActionResetVariable"] | components["schemas"]["PreviewActionConditionalAction"] | components["schemas"]["PreviewActionCollectionAction"];
         PreviewActionCloseOverlay: {
             /** @enum {string} */
             type?: "closeOverlay";
@@ -18133,6 +18133,12 @@ export interface components {
             screenId: string;
             /** @enum {string} */
             type?: "openOverlay";
+        };
+        PreviewActionResetControlValue: {
+            /** Format: uuid */
+            nodeId: string;
+            /** @enum {string} */
+            type?: "resetControlValue";
         };
         PreviewActionResetPreview: {
             /** @enum {string} */
@@ -18802,6 +18808,7 @@ export interface components {
             nodeId: string;
             potentialActions?: string[];
             profile: components["schemas"]["PortableUiProfileReference"];
+            resetTargetIds?: string[];
             /** Format: int64 */
             revision: number | string;
             /** Format: uuid */
