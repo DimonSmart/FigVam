@@ -95,7 +95,9 @@ function TableEditor({rows,editable,change}:{rows:Row[];editable:boolean;change(
   </div>;
 }
 function JsonEditor({text,editable,change}:{text:string;editable:boolean;change(text:string):void}){
-  const input=useRef<HTMLTextAreaElement>(null),gutter=useRef<HTMLPreElement>(null),[search,setSearch]=useState('');
+  const input=useRef<HTMLTextAreaElement>(null),gutter=useRef<HTMLPreElement>(null),highlight=useRef<HTMLPreElement>(null),[search,setSearch]=useState('');
+  const parts=text.split(/("(?:\\.|[^"\\])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|\b(?:true|false|null)\b)/g);
+  function syntax(part:string){return part.startsWith('"')?'string':/^(true|false|null)$/.test(part)?'literal':/^-?\d/.test(part)?'number':undefined;}
   function find(){
     const el=input.current;if(!el||!search)return;
     let at=text.indexOf(search,el.selectionEnd);if(at<0)at=text.indexOf(search);
@@ -104,8 +106,8 @@ function JsonEditor({text,editable,change}:{text:string;editable:boolean;change(
   return <div className="dataset-json-editor"><div className="dataset-toolbar">
     <Button disabled={!editable} onClick={()=>{const parsed=parseFixture(text);if(parsed.valid&&parsed.lossless)change(JSON.stringify(parsed.value,null,2));else alert('Форматирование недоступно без потери точности или исправления JSON.');}}>Format JSON</Button>
     <TextInput aria-label="Поиск JSON" value={search} onChange={e=>setSearch(e.currentTarget.value)} onKeyDown={e=>{if(e.key==='Enter')find();}}/><Button onClick={find}>Найти</Button><Button onClick={()=>copy(text)}>Копировать JSON</Button>
-  </div><div className="dataset-code"><pre ref={gutter} aria-hidden="true">{text.split('\n').map((_,i)=>i+1).join('\n')}</pre><textarea id="dataset-fixture" ref={input} aria-label="JSON-фикстура" spellCheck={false} wrap="off" value={text} readOnly={!editable}
-    onScroll={e=>{if(gutter.current)gutter.current.scrollTop=e.currentTarget.scrollTop;}} onChange={e=>change(e.currentTarget.value)}/></div></div>;
+  </div><div className="dataset-code"><pre ref={gutter} aria-hidden="true">{text.split('\n').map((_,i)=>i+1).join('\n')}</pre><div className="dataset-code-body"><pre ref={highlight} className="dataset-highlight" aria-hidden="true">{parts.map((part,i)=><span key={i} data-syntax={i%2===1?syntax(part):undefined}>{part}</span>)}{'\n'}</pre><textarea id="dataset-fixture" ref={input} aria-label="JSON-фикстура" spellCheck={false} wrap="off" value={text} readOnly={!editable}
+    onScroll={e=>{if(gutter.current)gutter.current.scrollTop=e.currentTarget.scrollTop;if(highlight.current){highlight.current.scrollTop=e.currentTarget.scrollTop;highlight.current.scrollLeft=e.currentTarget.scrollLeft;}}} onChange={e=>change(e.currentTarget.value)}/></div></div></div>;
 }
 function ImportDialog({creating,busy,close,submit}:{creating:boolean;busy:boolean;close():void;submit(name:string,csv:boolean,text:string):void}){
   const dialog=useRef<HTMLDialogElement>(null),[name,setName]=useState(''),[format,setFormat]=useState(creating?'table':'json'),[content,setContent]=useState(''),[error,setError]=useState('');
@@ -165,8 +167,8 @@ function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab;intent:n
       {(['table','json','schema','usages'] as const).map(key=><Button role="tab" key={key} aria-selected={view===key} disabled={key==='table'&&(!parsed.valid||!parsed.rows)} title={key==='table'&&(!parsed.valid||!parsed.rows)?'Требуется валидный массив объектов без потери точности':undefined} onClick={()=>setTab(key)}>{{table:'Таблица',json:'JSON',schema:'Структура',usages:'Связи'}[key]}</Button>)}
     </div>
     {state.draft?.conflict&&<div role="alert" className="dataset-conflict">Сохранённые данные изменились. Черновик сохранён локально. <Button onClick={()=>copy(text)}>Копировать черновик</Button><Button onClick={()=>{if(confirm('Отказаться от черновика?'))discard();}}>Загрузить актуальные данные</Button></div>}
-    {view==='table'&&parsed.valid&&parsed.rows&&<TableEditor rows={parsed.rows} editable={canEdit} change={rows=>change(JSON.stringify(rows))}/>}
-    {view==='json'&&<JsonEditor text={text} editable={canEdit} change={change}/>}
+    {parsed.valid&&parsed.rows&&<div className="dataset-view-panel" hidden={view!=='table'}><TableEditor rows={parsed.rows} editable={canEdit} change={rows=>change(JSON.stringify(rows))}/></div>}
+    <div className="dataset-view-panel" hidden={view!=='json'}><JsonEditor text={text} editable={canEdit} change={change}/></div>
     {view==='schema'&&(parsed.valid?<div className="dataset-schema"><ul><SchemaTree node={describeSchema([parsed.value])}/></ul></div>:<p>Исправьте JSON для анализа структуры.</p>)}
     {view==='usages'&&<section className="dataset-schema"><h3>Использования ({state.usages.length})</h3>
       {state.usageError?<InlineError>{state.usageError}</InlineError>:!state.usagesLoaded?<p>Загрузка связей…</p>:!state.usages.length?<p>Датасет не используется.</p>:<ul>{state.usages.map((usage,index)=><li key={usage.nodeId+':'+index}><strong>{usage.nodeName}</strong> · {usage.kind}{usage.property?' · '+usage.property:''}<br/><small>{[usage.pageName,usage.screenName,usage.ownerComponentName].filter(Boolean).join(' / ')}</small>

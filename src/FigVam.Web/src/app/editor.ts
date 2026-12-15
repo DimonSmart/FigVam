@@ -571,6 +571,7 @@ function openComponentPlayground(id:string,variant:string|null,templateKind:stri
 }
 const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisualNodeEditor({
   openPlayground:openComponentPlayground,
+  openDataset:id=>{if(scenarios.requestLeave(()=>{editorShell.showDatasets();datasets.select(id);})) {editorShell.showDatasets();datasets.select(id);}},
   models: views.propertyFields,
   request, readModel: visualScreens.readDesignModel,getCanvasModel:()=>visualScreens.designModel, closeInaccessibleDocument,
   previewProperties: visualScreens.setPropertyPreview,

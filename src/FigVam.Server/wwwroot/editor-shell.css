@@ -1433,3 +1433,13 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .dataset-dialog form,.dataset-dialog label { display:flex; flex-direction:column; gap:8px; }
 .dataset-dialog textarea { min-height:160px; resize:vertical; }
 .dataset-dialog .dataset-toolbar { justify-content:flex-end; }
+
+.dataset-view-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.dataset-view-panel[hidden] { display: none; }
+.dataset-code-body { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; }
+.dataset-code-body .dataset-highlight { position: absolute; inset: 0; margin: 0; overflow: hidden; pointer-events: none; white-space: pre; text-align: left; }
+.dataset-code-body textarea { position: relative; z-index: 1; background: transparent; color: transparent; caret-color: var(--text, #222); }
+.dataset-code-body textarea::selection { color: transparent; background: #729ad94d; }
+.dataset-highlight [data-syntax="string"] { color: #27845b; }
+.dataset-highlight [data-syntax="number"] { color: #307ac0; }
+.dataset-highlight [data-syntax="literal"] { color: #9b64cd; }

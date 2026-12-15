@@ -6,7 +6,7 @@ import type { components } from '../../api/schema.generated';
 import type { CanvasKind,CanvasNode } from '../../canvas/canvas-model';
 import type { NodeEdit } from './node-command';
 type S=components['schemas'];type Repeater=S['NodeRepeater'];type Binding=S['DataBinding'];type View=S['CollectionView'];
-export interface RepeaterInspectorProps{node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind>;documentId:string;revision:number;request:ApiClient;blocked:boolean;apply(operations:NodeEdit[]):boolean}
+export interface RepeaterInspectorProps{node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind>;documentId:string;revision:number;request:ApiClient;blocked:boolean;openDataset?(id:string):void;apply(operations:NodeEdit[]):boolean}
 const pathText=(binding?:Binding|null)=>JSON.stringify(binding?.path??[]);
 function path(value:string,type:number):Binding{
   const path=JSON.parse(value);
@@ -83,6 +83,7 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
   };
   return <details onToggle={e=>setOpened(e.currentTarget.open)}><summary>Collection / Repeater</summary>{opened&&<fieldset disabled={p.blocked}>
     <label>Dataset <select value={dataset} onChange={e=>setDataset(e.target.value)}><option value="">Choose dataset</option>{datasets.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+    {p.openDataset&&<Button disabled={!dataset} onClick={()=>p.openDataset?.(dataset)}>Open dataset</Button>}
     <label><input type="checkbox" checked={parent} onChange={e=>setParent(e.target.checked)}/> Read array from parent record</label>
     <label>Array path <input value={items} onChange={e=>setItems(e.target.value)} placeholder='[{"type":"property","name":"items"}]'/></label>
     <label>Stable key field <input maxLength={256} value={key} onChange={e=>setKey(e.target.value)}/></label>
