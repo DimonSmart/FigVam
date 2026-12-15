@@ -12,7 +12,7 @@ test('StoryCard parameter bindings and control reset use one real Preview sessio
     expect(result.simulationStatus,JSON.stringify(result.diagnostics)).toBe('Completed');
     return result;
   };
-  const effective=(result,nodeId,property)=>result.effectiveProperties.find(n=>n.nodeId===nodeId)?.[property];
+  const effective=(result,nodeId,property)=>result.effectiveProperties.find(n=>n.occurrenceId===nodeId)?.[property];
   const click=nodeId=>({nodeId,event:'Click'});
   const change=value=>({nodeId:g.input,event:'Change',value,hasValue:true});
   const select=itemKey=>({nodeId:EMPTY,collectionAddress:{repeaterId:g.owner,itemKey,nodeId:g.choose},event:'Click'});
