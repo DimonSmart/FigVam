@@ -85,6 +85,7 @@ public static class PreviewTreeProjection
                         _ => throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_UNAVAILABLE", "Control source requires a preview session."),
                         (id, binding) => PrototypeBehavior.ReadDataset(document.Datasets.Single(d => d.Id == id).FixtureJson, binding),
                         Item: item, DatasetFixture: id => document.Datasets.FirstOrDefault(d => d.Id == id)?.FixtureJson)));
+                if (value is null) return dynamicParameters[(scope, parameterId)] = null;
                 foreach (var binding in definition.Bindings.Where(b => b.ParameterId == parameterId))
                     if (NodePropertyValidator.Validate(profile, original[binding.NodeId].Kind, binding.Property, value) is { } error)
                         throw new BehaviorEvaluationException(error.Code, error.Reason);

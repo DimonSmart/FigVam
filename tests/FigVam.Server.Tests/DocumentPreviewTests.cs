@@ -830,6 +830,58 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task PublicInteractionPointRoutesToConsumerAndPreservesStableIdentity()
+    {
+        var page = Guid.NewGuid(); var library = Guid.NewGuid(); var screen = Guid.NewGuid();
+        var root = Guid.NewGuid(); var button = Guid.NewGuid(); var first = Guid.NewGuid();
+        var second = Guid.NewGuid(); var input = Guid.NewGuid(); var point = Guid.NewGuid();
+        var scenario = Guid.NewGuid(); var componentId = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [library, screen])],
+            [new(library, [], new(800, 600)), new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, library, root, "Frame");
+        source = DocumentStructureEditor.AddNode(source, root, button, "Button");
+        source = DocumentStructureEditor.AddNode(source, screen, input, "TextInput");
+        var component = new ComponentDefinition(componentId, "Card", "", root, [], [], [])
+        {
+            InteractionPoints = [new(point, "Open", button, PreviewEvent.Click)]
+        };
+        source = source with { ComponentDefinitions = [component] };
+        foreach (var id in new[] { first, second })
+            source = DocumentStructureEditor.InsertComponentInstance(source, screen,
+                source.Screens.Single(s => s.Id == screen).ChildIds.Count,
+                new NodeStructure(id, "Frame", []),
+                new ComponentInstance(id, componentId, null, new Dictionary<Guid, ComponentValue>(), new Dictionary<Guid, IReadOnlyList<Guid>>()));
+        source = source with
+        {
+            Scenarios = [
+                new PreviewScenario(scenario, screen, first, PreviewEvent.Click, [new SetDemoValue(input, "first")]) { InteractionPointId = point },
+                new PreviewScenario(Guid.NewGuid(), screen, second, PreviewEvent.Click, [new SetDemoValue(input, "second")]) { InteractionPointId = point }
+            ]
+        };
+        var profile = new VisualNodeProfile();
+        Assert.Empty(DocumentStructureValidator.Validate(source, profile));
+        var renamed = source with { ComponentDefinitions = [component with { InteractionPoints = [component.InteractionPoints![0] with { Name = "Renamed" }] }] };
+        Assert.Empty(DocumentStructureValidator.Validate(renamed, profile));
+        Assert.NotEmpty(DocumentStructureValidator.Validate(source with { ComponentDefinitions = [component with { InteractionPoints = [] }] }, profile));
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(renamed), profile, new NoRemoteReader());
+        var result = await factory.CreateAsync(source.Id, 7, new(screen, null, null, TokenTheme.Light, new(800, 600)), new("viewer"));
+        Assert.Equal("OK", result.Code);
+        var preview = result.Preview!;
+        var projection = PreviewTreeProjection.Expand(renamed, screen, profile, null, TokenTheme.Light, new List<LayoutDiagnostic>());
+        var firstButton = Assert.Single(projection.Nodes.Single(n => n.Id == first).ChildIds);
+        var secondButton = Assert.Single(projection.Nodes.Single(n => n.Id == second).ChildIds);
+        var changed = ControlInteractionEngine.Execute(preview, new(firstButton, "Click")).Session;
+        Assert.Equal("first", changed.Values[input]);
+        var trace = Assert.Single(changed.ActionTrace.Where(a => a.Type == "interactionPoint"));
+        Assert.Equal(point, trace.InteractionPointId);
+        Assert.Equal(first, trace.ConsumerNodeId);
+        Assert.Equal(scenario, trace.ScenarioId);
+        Assert.Equal(firstButton, trace.SourceNodeId);
+        Assert.Equal("second", ControlInteractionEngine.Execute(preview, new(secondButton, "Click")).Session.Values[input]);
+        Assert.Empty(preview.Session.Values);
+    }
+
+    [Fact]
     public async Task ComponentPlaygroundRemapsLocalScenariosAndBlocksExternalNavigation()
     {
         var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var destination = Guid.NewGuid();
