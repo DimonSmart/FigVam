@@ -81,6 +81,8 @@ test('image library practical document, metadata, thumbnail cache and dependency
   const stressCards=page.locator('#image-workspace .asset-gallery .asset-card');
   await expect(stressCards).toHaveCount(250);
   await expect(stressCards.first().locator('img')).toBeVisible();
+  await stressCards.first().click();
+  await expect(page.getByRole('button',{name:'Вставить на холст',exact:true})).toBeDisabled();
   const stressRequests=()=>thumbnails.filter(path=>path.includes('/'+stress+'/')).length;
   expect(stressRequests()).toBeLessThan(250);
   await stressCards.last().scrollIntoViewIfNeeded();

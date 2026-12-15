@@ -28,6 +28,7 @@ interface ShellActions {
   openPreview():void;closePreview():void;openDataset?(id:string):void;configurePlayground?(patch:Partial<import('../../api/schema.generated').components['schemas']['ComponentPlaygroundStart']>):void;restorePlayground?():void;refreshPlaygroundSource?():void;loadPlaygroundChoices?(kind:'components'|'datasets'):void;loadPlaygroundFixture?(datasetId:string):Promise<string>;clearPlaygroundJournal?():void;duplicatePlayground?():void;activateComparison?():void;closeComparison?():void;changePlaygroundEnvironment?(patch:{zoom?:number|'Fit';background?:string}):void;setPlaygroundVariable?(id:string,value:import('../../api/schema.generated').components['schemas']['PrototypeValue'],item?:import('../../api/schema.generated').components['schemas']['PreviewCollectionAddress'],surface?:string):void;setPlaygroundInspectState?(states:import('../../api/schema.generated').components['schemas']['ControlPartStateOverride'][]|null,control?:import('../../api/schema.generated').components['schemas']['ControlPartStateOverride']|null,variant?:string|null):void;selectPlaygroundRuntimeTarget?(id:string):void;selectPlaygroundSlot?(id:string):void;inspectPreview(open:boolean,surface?:string,offset?:number):void;inspectCollections(open:boolean,repeater?:string,item?:string,offset?:number):void;changeCollection(repeater:string,event:'SetCollectionView'|'SelectCollectionItem'|'SelectAllCollectionItems',value:string|null):void;changePreviewTheme(theme:Theme):void;resetPreview():void;previewBack():void;retryRender():void;
   beforePrototypeLeave(resume:()=>void):boolean;
   addTool(kind:DrawingToolKind):boolean;
+  canInsertImage?():boolean;
   insertImage?(id:string):boolean;
   leaveAuthoring?():void;
   signOut():void;
@@ -420,7 +421,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
       </div>
       <TokenWorkspace active={mode==='tokens'} views={views}/>
       <section id="dataset-workspace" className="dataset-workspace" aria-label="Датасеты" hidden={mode!=='datasets'}><views.datasets.Component/></section>
-      {assetContext&&<ImageLibrary key={assetContext.scope} context={assetContext} active={mode==='images'} canEdit={canEdit} insert={shell.insertImage}/>}
+      {assetContext&&<ImageLibrary key={assetContext.scope} context={assetContext} active={mode==='images'} canEdit={canEdit} canInsert={shell.canInsertImage?.()===true} insert={shell.insertImage}/>}
     </div>
   );
 }
