@@ -16528,6 +16528,7 @@ export interface components {
             /** Format: uuid */
             repeaterId: string;
             scope?: null | components["schemas"]["CollectionSelectionScope"];
+            selectedItemBinding?: null | components["schemas"]["DataBinding"];
             sortField?: null | components["schemas"]["DataBinding"];
             /** @enum {string} */
             type?: "collectionState";

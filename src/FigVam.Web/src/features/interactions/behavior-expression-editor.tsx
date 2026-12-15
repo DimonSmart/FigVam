@@ -13,7 +13,7 @@ type Path = components['schemas']['DataPathSegment'];
 export const valueTypes = ['Boolean','String','Number'];
 const unary = ['Not','IsEmpty','IsNull','IsPresent','FormatNumber'];
 const binary = ['And','Or','Equal','NotEqual','GreaterThan','GreaterThanOrEqual','LessThan','LessThanOrEqual','Add','Subtract','Multiply','Divide','Concat'];
-const collectionFields=['SourceCount','FilteredCount','VisibleCount','SelectedCount','PageIndex','PageCount','PageSize','HasNextPage','HasPreviousPage','IsEmpty','IsItemSelected','IsAllSelected','IsPartiallySelected','SearchText','SortDirection'];
+const collectionFields=['SourceCount','FilteredCount','VisibleCount','SelectedCount','PageIndex','PageCount','PageSize','HasNextPage','HasPreviousPage','IsEmpty','IsItemSelected','IsAllSelected','IsPartiallySelected','SearchText','SortDirection','SelectedItem'];
 const groupFields=['GroupKey','GroupLabel','GroupIndex','GroupItemCount','GroupVisibleItemCount','GroupSelectedCount','IsExpanded','IsContinuation','IsFirstGroup','IsLastGroup'];
 const sources = ['literal','variable','controlValue','eventValue','datasetValue','itemValue','itemMetadata','unary','binary','if','collectionState','groupState'] as const;
 type Source = typeof sources[number];
@@ -47,7 +47,7 @@ export function expressionType(e:Expression,catalog:Catalog|null,eventNode?:stri
     case 'eventValue':return controlType(catalog?.nodes.find(n=>n.id===eventNode)?.kind??'');
     case 'itemValue':case 'datasetValue':return e.binding.operation===1?2:(e.binding.operation??0)>1?0:({1:1,2:2,3:0,4:3} as Record<number,number>)[e.binding.expectedType??0];
     case 'itemMetadata':return e.field===0?1:e.field<=2?2:0;
-    case 'collectionState':return e.field<=6?2:e.field<=12?0:1;
+    case 'collectionState':return e.field===15?(e.selectedItemBinding?.operation===1?2:(e.selectedItemBinding?.operation??0)>1?0:({1:1,2:2,3:0} as Record<number,number>)[e.selectedItemBinding?.expectedType??0]):e.field<=6?2:e.field<=12?0:1;
     case 'groupState':return e.field<=1?1:e.field<=5?2:0;
     case 'unary':return e.operation===4?1:0;
     case 'binary':return e.operation===12?1:e.operation>=8?2:0;
@@ -80,7 +80,7 @@ export function describeExpression(e:Expression,catalog:Catalog|null):string{
     case 'datasetValue':return (catalog?.datasets.find(d=>d.id===e.datasetId)?.label??'dataset')+e.binding.path.map(p=>p.type==='property'?'.'+p.name:p.type==='index'?'['+p.index+']':'').join('');
     case 'itemValue':return (e.parent?'ParentItem':'Item')+e.binding.path.map(p=>p.type==='property'?'.'+p.name:p.type==='index'?'['+p.index+']':'').join('');
     case 'itemMetadata':return ['ItemKey','ItemIndex','ItemCount','IsFirst','IsLast'][e.field]??'?';
-    case 'collectionState':return (catalog?.nodes.find(n=>n.id===e.repeaterId)?.label??'collection')+'.'+(collectionFields[e.field]??'?');
+    case 'collectionState':return (catalog?.nodes.find(n=>n.id===e.repeaterId)?.label??'collection')+'.'+(collectionFields[e.field]??'?')+(e.selectedItemBinding?.path.map(p=>p.type==='property'?'.'+p.name:p.type==='index'?'['+p.index+']':'').join('')??'');
     case 'groupState':return groupFields[e.field]??'?';
     case 'unary':return (unary[e.operation]??'?')+'('+describeExpression(e.operand,catalog)+')';
     case 'binary':return '('+describeExpression(e.left,catalog)+' '+(binary[e.operation]??'?')+' '+describeExpression(e.right,catalog)+')';
@@ -114,7 +114,7 @@ export function ExpressionEditor({value,onChange,catalog,expected=0,eventNode,de
       <Button type="button" disabled={value.binding.path.length>=32} onClick={()=>onChange({...value,binding:{...value.binding,path:[...value.binding.path,{type:'property',name:''}]}})}>+ Path</Button>
     </>}
     {value.type==='groupState'&&opOptions(groupFields,value.field,field=>onChange({...value,field}))}
-    {value.type==='collectionState'&&<>{choice(catalog?.nodes??[],value.repeaterId,repeaterId=>onChange({...value,repeaterId}),'Collection')}{opOptions(collectionFields,value.field,field=>onChange({...value,field,scope:[3,11,12].includes(field)?0:null,sortField:null}))}{[3,11,12].includes(value.field)&&opOptions(['Visible page','Filtered','All'],value.scope??0,scope=>onChange({...value,scope}))}</>}
+    {value.type==='collectionState'&&<>{choice((catalog?.nodes??[]).filter(n=>!!n.repeater),value.repeaterId,repeaterId=>onChange({...value,repeaterId}),'Collection')}{opOptions(collectionFields,value.field,field=>onChange({...value,field,scope:[3,11,12].includes(field)?0:null,sortField:null,selectedItemBinding:field===15?{path:[],operation:0,expectedType:expected===0?3:expected===1?1:2}:null}))}{[3,11,12].includes(value.field)&&opOptions(['Visible page','Filtered','All'],value.scope??0,scope=>onChange({...value,scope}))}{value.field===15&&value.selectedItemBinding&&<><label>Selected field path <input aria-label="Selected field path" value={value.selectedItemBinding.path.map(p=>p.type==='property'?p.name:'').join('.')} onChange={e=>onChange({...value,selectedItemBinding:{...value.selectedItemBinding!,path:e.target.value===''?[]:e.target.value.split('.').map(name=>({type:'property',name}))}})}/></label>{opOptions(['Value','Count','IsEmpty','IsPresent','IsNull'],value.selectedItemBinding.operation??0,operation=>onChange({...value,selectedItemBinding:{...value.selectedItemBinding!,operation}}))}</>}</>}
     {value.type==='itemMetadata'&&opOptions(['ItemKey','ItemIndex','ItemCount','IsFirst','IsLast'],value.field,field=>onChange({...value,field}))}
     {depth<16&&value.type==='unary'&&<>{opOptions(unary,value.operation,operation=>onChange({...value,operation}))}{child('Operand',value.operand,operand=>onChange({...value,operand}),value.operation===4?2:0)}</>}
     {depth<16&&value.type==='binary'&&<>{opOptions(binary,value.operation,operation=>onChange({...value,operation}))}{child('Left',value.left,left=>onChange({...value,left}),value.operation>=8&&value.operation<=11?2:value.operation===12?1:0)}{child('Right',value.right,right=>onChange({...value,right}),value.operation>=8&&value.operation<=11?2:value.operation===12?1:0)}</>}
