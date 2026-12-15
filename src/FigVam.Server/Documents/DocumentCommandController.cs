@@ -103,6 +103,8 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
     public async Task<IActionResult> BindNodeData(Guid documentId, BindNodeDataRequest request, CancellationToken ct) => Result(await handler.HandleAsync(new BindNodeDataCommand(documentId, request.CommandId, request.NodeId, request.Property, request.Binding), User.GetDocumentActor(), ct));
     [HttpPost("unbind-node-data"), EndpointSummary("Remove a node property data binding while preserving its stored literal")]
     public async Task<IActionResult> UnbindNodeData(Guid documentId, UnbindNodeDataRequest request, CancellationToken ct) => Result(await handler.HandleAsync(new UnbindNodeDataCommand(documentId, request.CommandId, request.NodeId, request.Property), User.GetDocumentActor(), ct));
+    [HttpPost("rename-dataset"), EndpointSummary("Rename a dataset without changing its ID, fixture or references")]
+    public async Task<IActionResult> RenameDataset(Guid documentId, RenameDatasetRequest request, CancellationToken ct) => Result(await handler.HandleAsync(new RenameDatasetCommand(documentId, request.CommandId, request.DatasetId, request.ExpectedRevision, request.Name), User.GetDocumentActor(), ct));
     [HttpPost("delete-dataset"), EndpointSummary("Delete an unreferenced local dataset at the expected revision")]
     public async Task<IActionResult> DeleteDataset(Guid documentId, DeleteDatasetRequest request, CancellationToken ct) => Result(await handler.HandleAsync(new DeleteDatasetCommand(documentId, request.CommandId, request.DatasetId, request.ExpectedRevision), User.GetDocumentActor(), ct));
     [HttpPost("set-dataset-connector"), RequestSizeLimit(4096), EndpointSummary("Assign an administrator-configured JSON connector ID without fetching data")]

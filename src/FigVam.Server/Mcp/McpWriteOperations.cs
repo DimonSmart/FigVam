@@ -255,6 +255,9 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
     public Task<McpWriteOutcome> ReplaceDatasetFixture(Guid datasetId, string fixtureJson, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Run(commandId, id => handler.HandleAsync(new ReplaceDatasetFixtureCommand(DocumentId, id, datasetId, expectedRevision, fixtureJson), Actor, ct), "datasetId");
 
+    public Task<McpWriteOutcome> RenameDataset(Guid datasetId, string name, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new RenameDatasetCommand(DocumentId, id, datasetId, expectedRevision, name), Actor, ct), "datasetId");
+
     public Task<McpWriteOutcome> DeleteDataset(Guid datasetId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Run(commandId, id => handler.HandleAsync(new DeleteDatasetCommand(DocumentId, id, datasetId, expectedRevision), Actor, ct), "datasetId");
 

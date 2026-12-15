@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { components } from '../../api/schema.generated';
 import type { Catalog } from './interaction-catalog';
+import { OpenDatasetButton } from '../datasets/dataset-navigation';
 import { Button } from '../../ui/Button';
 import { OverlayConfigurationEditor } from './overlay-configuration-editor';
 import { actionLabels, emptyAction, type ActionDraft } from './interaction-model';
@@ -100,7 +101,7 @@ export function ExpressionEditor({value,onChange,catalog,expected=0,eventNode,de
     {value.type==='variable'&&choice((catalog?.variables??[]).map(v=>({id:v.id,label:v.name+' · '+valueTypes[v.type]})),value.variableId,id=>onChange({...value,variableId:id}),'Variable')}
     {value.type==='controlValue'&&choice(controls,value.nodeId,id=>onChange({...value,nodeId:id}),'Control value')}
     {(value.type==='datasetValue'||value.type==='itemValue')&&<>
-      {value.type==='datasetValue'&&choice(catalog?.datasets??[],value.datasetId,id=>onChange({...value,datasetId:id}),'Dataset')}
+      {value.type==='datasetValue'&&<>{choice(catalog?.datasets??[],value.datasetId,id=>onChange({...value,datasetId:id}),'Dataset')}<OpenDatasetButton id={value.datasetId}/></>}
       {value.type==='itemValue'&&<label>Parent item <input type="checkbox" checked={value.parent??false} onChange={e=>onChange({...value,parent:e.target.checked})}/></label>}
       {expected!==3&&opOptions(['Value','Count','IsEmpty','IsPresent','IsNull'],value.binding.operation??0,operation=>onChange({...value,binding:{...value.binding,operation}}))}
       {(value.binding.operation??0)===0&&<select aria-label="Dataset value type" value={value.binding.expectedType??0} onChange={e=>onChange({...value,binding:{...value.binding,expectedType:Number(e.target.value)}})}>{expected===3?<option value={4}>Asset object</option>:<><option value={1}>String</option><option value={2}>Number</option><option value={3}>Boolean</option></>}</select>}
@@ -240,7 +241,7 @@ export function BehaviorActionEditor({action,onChange,catalog,sourceScreenId,eve
       {branch('Then',action.thenActions??[],thenActions=>onChange({...action,thenActions}))}{branch('Else',action.elseActions??[],elseActions=>onChange({...action,elseActions}))}</>:null;
     case 'navigate':case 'openOverlay':return <>{choice(catalog?.screens??[],action.screenId??'',screenId=>onChange({...action,screenId}),'Target screen')}{action.type==='openOverlay'&&<OverlayConfigurationEditor value={action.configuration} onChange={configuration=>onChange({...action,configuration})} anchors={catalog?.nodes.filter(n=>n.screenId===sourceScreenId)??[]} colorTokens={catalog?.colorTokens??[]}/>}</>;
     case 'showVariant':return choice([{id:'__null__',label:'Base'},...(catalog?.variants??[])],action.variantId===null?'__null__':action.variantId??'',variantId=>onChange({...action,variantId:variantId==='__null__'?null:variantId||undefined}),'Variant');
-    case 'selectDataset':return choice([{id:'__null__',label:'No dataset'},...(catalog?.datasets??[])],action.datasetId===null?'__null__':action.datasetId??'',datasetId=>onChange({...action,datasetId:datasetId==='__null__'?null:datasetId||undefined}),'Dataset');
+    case 'selectDataset':return <>{choice([{id:'__null__',label:'No dataset'},...(catalog?.datasets??[])],action.datasetId===null?'__null__':action.datasetId??'',datasetId=>onChange({...action,datasetId:datasetId==='__null__'?null:datasetId||undefined}),'Dataset')}<OpenDatasetButton id={action.datasetId}/></>;
     case 'resetControlValue':return choice((catalog?.nodes??[]).filter(n=>['TextInput','NumericInput','Checkbox','Switch','Slider','Select','ComboBox','DatePicker','TimePicker','ColorPicker'].includes(n.kind)),action.nodeId??'',nodeId=>onChange({...action,nodeId}),'Target control');
     case 'setDemoValue':return <>{choice((catalog?.nodes??[]).filter(n=>controlType(n.kind)!==undefined),action.nodeId??'',nodeId=>onChange({...action,nodeId}),'Target control')}<ComputedControlValueEditor action={action} onChange={onChange} catalog={catalog} eventNode={eventNode}/>{!action.expression&&<><label>Null <input type="checkbox" checked={action.value===null} onChange={e=>onChange({...action,value:e.target.checked?null:''})}/></label>{action.value!==null&&<input aria-label="Demo value" type={catalog?.nodes.find(n=>n.id===action.nodeId)?.properties?.inputType?.value==='Password'?'password':'text'} value={action.value??''} onChange={e=>onChange({...action,value:e.target.value})}/>}</>}</>;
     default:return null;

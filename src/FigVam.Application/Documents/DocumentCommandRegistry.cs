@@ -75,6 +75,8 @@ public static class DocumentCommandRegistry
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<RemoveDatasetConnectorCommand>("RemoveDatasetConnector", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+        Register<RenameDatasetCommand>("RenameDataset", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
+            CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<DeleteDatasetCommand>("DeleteDataset", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<AddCsvDatasetCommand>("AddCsvDataset", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
@@ -287,6 +289,9 @@ public class DocumentCommandExecutor : IDocumentCommandHandler
         => ExecuteAsync(command, actor, cancellationToken);
 
     public Task<CommandResult> HandleAsync(RemoveDatasetConnectorCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
+        => ExecuteAsync(command, actor, cancellationToken);
+
+    public Task<CommandResult> HandleAsync(RenameDatasetCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
         => ExecuteAsync(command, actor, cancellationToken);
 
     public Task<CommandResult> HandleAsync(DeleteDatasetCommand command, DocumentActor actor, CancellationToken cancellationToken = default)

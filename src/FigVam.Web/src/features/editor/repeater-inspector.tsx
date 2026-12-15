@@ -1,4 +1,5 @@
 import { useEffect,useState } from 'react';
+import { schemaPaths, valueAt, parseFixture, type Json } from '../datasets/dataset-values';
 import { Button } from '../../ui/Button';
 import { errorMessage,page,requiredRecord } from '../../api/decode';
 import type { ApiClient } from '../../api/api-client';
@@ -6,7 +7,7 @@ import type { components } from '../../api/schema.generated';
 import type { CanvasKind,CanvasNode } from '../../canvas/canvas-model';
 import type { NodeEdit } from './node-command';
 type S=components['schemas'];type Repeater=S['NodeRepeater'];type Binding=S['DataBinding'];type View=S['CollectionView'];
-export interface RepeaterInspectorProps{node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind>;documentId:string;revision:number;request:ApiClient;blocked:boolean;apply(operations:NodeEdit[]):boolean}
+export interface RepeaterInspectorProps{node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind>;documentId:string;revision:number;request:ApiClient;blocked:boolean;openDataset?(id:string):void;apply(operations:NodeEdit[]):boolean}
 const pathText=(binding?:Binding|null)=>JSON.stringify(binding?.path??[]);
 function path(value:string,type:number):Binding{
   const path=JSON.parse(value);
@@ -46,6 +47,7 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
       setBindings(JSON.stringify([...next,binding],null,2));setError('');
     }catch(e){setError(errorMessage(e));}
   };
+  const [fixture,setFixture]=useState<Json|undefined>(undefined);
   const [sample,setSample]=useState(0),[evaluation,setEvaluation]=useState<S['RepeaterEvaluationResponse']|null>(null);
   const base='/api/v1/documents/'+encodeURIComponent(p.documentId);
   useEffect(()=>{
@@ -60,6 +62,14 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
     void load().catch(e=>{if(!cancelled)setError(errorMessage(e));});
     return()=>{cancelled=true;abort.abort();};
   },[p.documentId,p.revision,p.request,!!old,children.length,opened]);
+  useEffect(()=>{
+    setFixture(undefined);if(!opened||!dataset||parent)return;
+    const abort=new AbortController();void p.request(base+'/datasets/'+encodeURIComponent(dataset)+'/fixture?revision='+p.revision,{},abort.signal).then(result=>{const parsed=parseFixture(String(requiredRecord(result).fixtureJson));if(!abort.signal.aborted&&parsed.valid)setFixture(parsed.value);}).catch(e=>{if(!abort.signal.aborted)setError(errorMessage(e));});
+    return()=>abort.abort();
+  },[opened,dataset,parent,p.documentId,p.revision,p.request]);
+  let recordSet:Json|undefined;try{if(fixture!==undefined)recordSet=valueAt(fixture,JSON.parse(items));}catch{/* incomplete path */}
+  const arrayPaths=fixture===undefined?[]:schemaPaths([fixture]).filter(p=>p.types.includes('array'));
+  const fieldPaths=Array.isArray(recordSet)?schemaPaths(recordSet):[];
   useEffect(()=>{
     if(!opened||!old||old.useParentItem){setEvaluation(null);return;}
     const abort=new AbortController();
@@ -81,10 +91,11 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
       setError('');
     }catch(e){setError(errorMessage(e));}
   };
-  return <details onToggle={e=>setOpened(e.currentTarget.open)}><summary>Collection / Repeater</summary>{opened&&<fieldset disabled={p.blocked}>
+  return <details onToggle={e=>setOpened(e.currentTarget.open)}><summary>Collection / Repeater</summary>{opened&&<>{p.openDataset&&<Button disabled={!dataset} onClick={()=>p.openDataset?.(dataset)}>Open dataset</Button>}<fieldset disabled={p.blocked}>
     <label>Dataset <select value={dataset} onChange={e=>setDataset(e.target.value)}><option value="">Choose dataset</option>{datasets.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
     <label><input type="checkbox" checked={parent} onChange={e=>setParent(e.target.checked)}/> Read array from parent record</label>
     <label>Array path <input value={items} onChange={e=>setItems(e.target.value)} placeholder='[{"type":"property","name":"items"}]'/></label>
+    {!!arrayPaths.length&&<label>Choose array <select value={items} onChange={e=>setItems(e.target.value)}><option value="">Choose path</option>{arrayPaths.map(p=><option key={JSON.stringify(p.path)} value={JSON.stringify(p.path)}>{p.label}</option>)}</select></label>}
     <label>Stable key field <input maxLength={256} value={key} onChange={e=>setKey(e.target.value)}/></label>
     <label>Template <select value={template} onChange={e=>setTemplate(e.target.value)}>{children.map(n=><option key={n.id} value={n.id}>{n.name??n.kind}</option>)}</select></label>
     <label>Empty view <select value={empty} onChange={e=>setEmpty(e.target.value)}>{children.map(n=><option key={n.id} value={n.id}>{n.name??n.kind}</option>)}</select></label>
@@ -97,6 +108,7 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
         {bindable.map(([name])=><option key={name} value={name}>{name}</option>)}
       </select></label>
       <label>Dataset field path <input value={field} onChange={e=>setField(e.target.value)} placeholder='[{"type":"property","name":"image"}]'/></label>
+      {!!fieldPaths.length&&<label>Choose field <select value={field} onChange={e=>setField(e.target.value)}><option value="">Choose path</option>{fieldPaths.map(p=><option key={JSON.stringify(p.path)} value={JSON.stringify(p.path)}>{p.label} · {p.types.join(' | ')}</option>)}</select></label>}
       <label>Compatible JSON type <select value={outputType??''} onChange={e=>setExpected(Number(e.target.value))}>
         {supported.map(type=><option key={type} value={type}>{typeNames[type]??String(type)}</option>)}
       </select></label>
@@ -118,5 +130,5 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
       {evaluation.diagnostic?<p role="alert">{evaluation.diagnostic.message}</p>:<><label>Record <input type="number" min={1} max={Math.max(1,Number(evaluation.total))} value={sample+1} onChange={e=>setSample(Math.max(0,Number(e.target.value)-1))}/></label><pre>{JSON.stringify({key:evaluation.itemKeys?.[0],bindings:evaluation.items?.[0]??[],diagnostics:evaluation.itemDiagnostics??[]},null,2)}</pre></>}
     </details>}
     {error&&<p role="alert">{error}</p>}
-  </fieldset>}</details>;
+  </fieldset></>}</details>;
 }

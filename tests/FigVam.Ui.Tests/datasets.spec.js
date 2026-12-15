@@ -1,41 +1,189 @@
 const { test, expect, bearer } = require('./fixtures');
-const { show } = require('./ui-panels');
 const { randomUUID } = require('node:crypto');
-async function open(page) {
- await page.goto('/'); await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer); await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
- await page.getByLabel('Имя нового документа').fill('Data'); await page.getByRole('button', { name: 'Создать документ', exact: true }).click(); await expect(page.locator('#datasets-status')).toContainText('Датасетов пока нет'); await show(page, 'assets');
+async function enter(page) {
+ await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer);
+ await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
 }
-test('creates, replaces and confirms deletion', async ({ page }) => {
- await open(page); await page.getByLabel('Имя датасета').fill('People'); await page.getByLabel('Содержимое нового снимка').fill('[{"name":"Ana"}]');
- await page.getByRole('button', { name: 'Создать датасет' }).click(); await expect(page.locator('#dataset-fixture')).toHaveText('[{"name":"Ana"}]');
- await page.getByLabel('Содержимое замены').fill('[2]'); await page.getByRole('button', { name: 'Заменить фикстуру' }).click(); await expect(page.locator('#dataset-fixture')).toHaveText('[2]');
- await page.getByLabel('Формат замены').selectOption('csv'); await page.getByLabel('Содержимое замены').fill('name\nBob'); await page.getByRole('button', { name: 'Заменить фикстуру' }).click(); await expect(page.locator('#dataset-fixture')).toHaveText('[{"name":"Bob"}]');
- page.once('dialog', d => d.dismiss()); await page.getByRole('button', { name: 'Удалить датасет' }).click(); await expect(page.locator('#dataset-title')).toHaveText('People');
- page.once('dialog', d => d.accept()); await page.getByRole('button', { name: 'Удалить датасет' }).click(); await expect(page.locator('#datasets-status')).toContainText('Датасетов пока нет');
- await page.getByLabel('Имя датасета').fill('CSV'); await page.getByLabel('Формат нового снимка').selectOption('csv'); await page.getByLabel('Содержимое нового снимка').fill('name\nC'); await page.getByRole('button', { name: 'Создать датасет' }).click(); await expect(page.locator('#dataset-fixture')).toHaveText('[{"name":"C"}]');
+async function workspace(page) {
+ await page.getByRole('button', {name:'Датасеты',exact:true}).click();
+}
+async function open(page) {
+ await page.goto('/'); await enter(page);
+ await page.getByLabel('Имя нового документа').fill('Data'); await page.getByRole('button', {name:'Создать документ',exact:true}).click();
+ await workspace(page); await expect(page.locator('#datasets-status')).toContainText('Датасетов пока нет');
+}
+async function create(page,name,fixture,format='json') {
+ await page.getByRole('button',{name:'Новый датасет',exact:true}).click();
+ const dialog=page.getByRole('dialog');
+ await dialog.getByLabel('Имя датасета').fill(name);
+ await dialog.getByLabel('Формат нового снимка').selectOption(format);
+ await dialog.getByLabel('Содержимое нового снимка').fill(fixture);
+ await dialog.getByRole('button',{name:'Создать датасет'}).click();
+}
+async function json(page) {
+ await page.getByRole('tab',{name:'JSON',exact:true}).click();
+ return page.locator('#dataset-fixture');
+}
+async function menu(page,name) {
+ const trigger=page.getByLabel('Операции: '+name,{exact:true});
+ if(!await trigger.locator('..').evaluate(el=>el.open))await trigger.click();
+}
+test('table and JSON share one draft; save, rename, duplicate and delete',async ({page})=>{
+ await open(page);await create(page,'People','[{"name":"Ana","active":false},{"name":"Bob","active":null}]');
+ await expect(page.locator('#dataset-title')).toHaveText('People');
+ await page.getByRole('textbox',{name:'name 1',exact:true}).fill('Anna');
+ const field=await json(page);await expect(field).toHaveValue('[{"name":"Anna","active":false},{"name":"Bob","active":null}]');
+ await page.getByRole('tab',{name:'Таблица',exact:true}).click();
+ await expect(page.getByRole('textbox',{name:'name 1',exact:true})).toHaveValue('Anna');
+ await page.getByRole('button',{name:'Сохранить',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Сохранить',exact:true})).toBeDisabled();
+ await menu(page,'People');page.once('dialog',d=>d.accept('People renamed'));await page.getByRole('button',{name:'Переименовать',exact:true}).click();
+ await expect(page.locator('#dataset-title')).toHaveText('People renamed');
+ await menu(page,'People renamed');page.once('dialog',d=>d.accept('Copy'));await page.getByRole('button',{name:'Дублировать',exact:true}).click();
+ await expect(page.locator('#dataset-title')).toHaveText('Copy');
+ await expect(await json(page)).toHaveValue('[{"name":"Anna","active":false},{"name":"Bob","active":null}]');
+ await page.getByRole('tab',{name:'Связи',exact:true}).click();await expect(page.getByText('Датасет не используется.')).toBeVisible();
+ await menu(page,'Copy');page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Удалить датасет',exact:true}).click();
+ await expect(page.locator('#datasets-list')).not.toContainText('Copy');
+ await create(page,'CSV','name\nC','csv');await expect(page.locator('#dataset-title')).toHaveText('CSV');await expect(await json(page)).toHaveValue('[{"name":"C"}]');
 });
-test('retries a lost response with the same command and handles validation', async ({ page }) => {
- await open(page); const bodies = []; await page.route('**/commands/add-dataset', async route => { bodies.push(route.request().postData()); if (bodies.length === 1) { await route.fetch(); await route.abort(); } else await route.continue(); });
- await page.getByLabel('Имя датасета').fill('Once'); await page.getByLabel('Содержимое нового снимка').fill('[]'); await page.getByRole('button', { name: 'Создать датасет' }).click(); await expect(page.locator('#datasets-error')).toContainText('неизвестен');
- await page.getByRole('button', { name: 'Повторить операцию с датасетом' }).click(); await expect(page.locator('#dataset-fixture')).toHaveText('[]'); expect(bodies).toHaveLength(2); expect(bodies[0]).toBe(bodies[1]);
- await page.getByLabel('Имя датасета').fill('Invalid'); await page.getByLabel('Содержимое нового снимка').fill('{'); await page.getByRole('button', { name: 'Создать датасет' }).click(); await expect(page.locator('#datasets-error')).toContainText('Проверьте');
+test('retries a lost response with the same command',async({page})=>{
+ await open(page);const bodies=[];await page.route('**/commands/add-dataset',async route=>{bodies.push(route.request().postData());if(bodies.length===1){await route.fetch();await route.abort();}else await route.continue();});
+ await create(page,'Once','[]');await expect(page.locator('#datasets-error')).toContainText('неизвестен');
+ await page.getByRole('button',{name:'Повторить операцию с датасетом'}).click();await expect(page.locator('#dataset-title')).toHaveText('Once');await expect(await json(page)).toHaveValue('[]');
+ expect(bodies).toHaveLength(2);expect(bodies[0]).toBe(bodies[1]);
 });
-test('viewer reads fixture without edit controls', async ({ page, request }) => {
- const id = randomUUID(), datasetId = randomUUID(), headers = { Authorization: `Bearer ${bearer}` };
- expect((await request.post('/api/v1/documents', { headers, data: { documentId: id, name: 'View' } })).ok()).toBeTruthy(); expect((await request.post(`/api/v1/documents/${id}/commands/add-dataset`, { headers, data: { commandId: randomUUID(), datasetId, name: 'Fixture', fixtureJson: '[1]' } })).ok()).toBeTruthy();
- await page.route('**/api/v1/documents?*', async route => { const response = await route.fetch(), body = await response.json(); for (const item of body.items) item.role = 'Viewer'; await route.fulfill({ response, json: body }); });
- await page.goto(`/documents/${id}`); await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer); await page.getByRole('button', { name: 'Продолжить', exact: true }).click(); await show(page, 'assets'); await page.getByRole('button', { name: 'Fixture', exact: true }).click(); await expect(page.locator('#dataset-fixture')).toHaveText('[1]'); await expect(page.locator('#dataset-edit')).toBeHidden();
+test('viewer reads fixture without mutation controls',async({page,request})=>{
+ const id=randomUUID(),datasetId=randomUUID(),headers={Authorization:`Bearer ${bearer}`};
+ expect((await request.post('/api/v1/documents',{headers,data:{documentId:id,name:'View'}})).ok()).toBeTruthy();
+ expect((await request.post(`/api/v1/documents/${id}/commands/add-dataset`,{headers,data:{commandId:randomUUID(),datasetId,name:'Fixture',fixtureJson:'[1]'}})).ok()).toBeTruthy();
+ await page.route('**/api/v1/documents?*',async route=>{const response=await route.fetch(),body=await response.json();for(const item of body.items)item.role='Viewer';await route.fulfill({response,json:body});});
+ await page.goto(`/documents/${id}`);await enter(page);await workspace(page);await page.locator('#datasets-list').getByRole('button',{name:/Fixture/}).click();
+ await expect(page.locator('#dataset-fixture')).toHaveValue('[1]');await expect(page.locator('#dataset-fixture')).not.toBeEditable();await expect(page.getByRole('button',{name:'Новый датасет'})).toBeDisabled();
+});
+test('invalid JSON and conflict keep the draft',async({page})=>{
+ await open(page);await create(page,'Fixture','[]');await expect(page.locator('#dataset-title')).toHaveText('Fixture');
+ const field=await json(page);await field.fill('{');await expect(page.getByRole('button',{name:'Сохранить',exact:true})).toBeDisabled();
+ await expect(page.getByRole('tab',{name:'Таблица'})).toBeDisabled();await field.fill('[1]');
+ await page.route('**/commands/replace-dataset-fixture',route=>route.fulfill({status:409,json:{code:'REVISION_CONFLICT'}}));
+ await page.getByRole('button',{name:'Сохранить',exact:true}).click();await expect(page.locator('#datasets-error')).toContainText('Документ изменился');
+ await expect(field).toHaveValue('[1]');await expect(page.getByRole('button',{name:'Копировать черновик'})).toBeVisible();
+});
+test('search spans metadata pages without visible pagination or fixture reads',async({page})=>{
+ await open(page);let listReads=0,fixtureReads=0;await page.route('**/datasets/**/fixture?*',route=>{fixtureReads++;return route.continue();});
+ await page.route('**/datasets?*',async route=>{listReads++;const url=new URL(route.request().url()),offset=Number(url.searchParams.get('offset'));
+ return route.fulfill({json:{revision:Number(url.searchParams.get('revision')),total:1000,items:Array.from({length:100},(_,i)=>({id:randomUUID(),name:`Dataset ${offset+i+1}`,fixtureBytes:2}))}});});
+ // Reload through a document refresh, which invalidates the catalog revision.
+ await page.reload();await enter(page);await workspace(page);await expect(page.locator('#datasets-list')).toContainText('Dataset 1000');
+ await page.getByLabel('Поиск датасетов').fill('Dataset 1000');await expect(page.locator('#datasets-list li')).toHaveCount(1);expect(listReads).toBeGreaterThanOrEqual(10);expect(fixtureReads).toBe(0);
 });
 
-test('shows refusal and refreshes after conflict', async ({ page }) => {
- await open(page); await page.getByLabel('Имя датасета').fill('Fixture'); await page.getByLabel('Содержимое нового снимка').fill('[]');
- await page.route('**/commands/add-dataset', route => route.fulfill({status:403, json:{code:'FORBIDDEN'}})); await page.getByRole('button', {name:'Создать датасет'}).click(); await expect(page.locator('#datasets-error')).toContainText('Нет доступа');
- await page.unroute('**/commands/add-dataset'); await page.getByRole('button', {name:'Создать датасет'}).click(); await expect(page.locator('#dataset-fixture')).toHaveText('[]');
- await page.route('**/commands/replace-dataset-fixture', route => route.fulfill({status:409, json:{code:'REVISION_CONFLICT'}})); await page.getByLabel('Содержимое замены').fill('[1]'); await page.getByRole('button', {name:'Заменить фикстуру'}).click(); await expect(page.locator('#datasets-error')).toContainText('Документ изменился');
- await page.getByRole('button', {name:'Повторить загрузку датасетов'}).click(); await expect(page.locator('#dataset-fixture')).toHaveText('[]');
+test('RadioManager dataset workspace updates real collections and keeps references',async({server,page,request},testInfo)=>{
+ test.setTimeout(180_000);
+ const {connection}=await import('../../docs/examples/create-collections-gallery.mjs');
+ const documentId=randomUUID(),mcp=await connection(server.url,bearer,documentId,'RadioManager — Dataset acceptance');
+ const pageId=randomUUID(),screenId=randomUUID(),ops=[];
+ const op=(command,args)=>ops.push({id:'step'+ops.length,command,arguments:args});
+ const datasetIds={};
+ const fixtures={
+  Topics:[{id:'ai',title:'AI',active:true},{id:'dev',title:'Programming',active:true}],
+  News:[{id:'n1',title:'Compiler update',active:true},{id:'n2',title:'Local AI',active:false}],
+  Sources:[{id:'s1',name:'Engineering blog'}],
+  Authors:[{id:'a1',name:'Editor'}],
+  Empty:[],
+  'Edge cases':[{id:'e1',title:'Длинный текст '.repeat(60),description:null},{id:'e2',title:'Missing description'}]
+ };
+ for(const [name,rows] of Object.entries(fixtures)){
+  const datasetId=randomUUID();datasetIds[name]=datasetId;
+  op('create_dataset',{datasetId,name:'RM / '+name,fixtureJson:JSON.stringify(rows)});
+ }
+ const geom=(x,y,width,height)=>({x,y,width,height,widthMode:'Fixed',heightMode:'Fixed'});
+ function node(parentId,kind,name,properties){
+  const nodeId=randomUUID();op('create_node',{parentId,nodeId,kind,name,properties});return nodeId;
+ }
+ const field=(name,expectedType='String')=>({path:[{type:'property',name}],operation:'Value',expectedType});
+ op('create_page',{pageId,name:'RadioManager'});
+ op('create_screen',{pageId,screenId,name:'News desk',width:1000,height:650});
+ node(screenId,'Text','Heading',{...geom(20,12,900,50),text:'RadioManager · News desk',fontSize:24,fontWeight:'Bold'});
+ function collection(name,x,width){
+  const owner=node(screenId,'Frame',name+' collection',{...geom(x,80,width,500),layout:'Vertical',gap:12});
+  const template=node(owner,'Frame',name+' row',{width,height:50,layout:'Horizontal',gap:10});
+  const title=node(template,'Text',name+' title',{width:width-130,height:40,text:'Title'});
+  const check=node(template,'Checkbox',name+' active',{width:100,height:32,text:'Active'});
+  const empty=node(owner,'Text','Empty '+name,{width,height:40,text:'No records'});
+  op('set_repeater',{nodeId:owner,repeater:{datasetId:datasetIds[name],items:{path:[],operation:'Value',expectedType:'Array'},templateNodeId:template,emptyViewNodeId:empty,itemKey:'id',
+   bindings:[{nodeId:title,property:'text',binding:field('title')},{nodeId:check,property:'checked',binding:field('active','Boolean')}] }});
+  return {owner,title,check};
+ }
+ const topics=collection('Topics',20,300),news=collection('News',340,630);
+ let revision=(await mcp.call('get_document')).structuredContent.revision;
+ const created=(await mcp.call('execute_batch',{expectedRevision:revision,operations:ops})).structuredContent;
+ expect(created.revision).toBe(revision+1);revision=created.revision;
+ const root='/api/v1/documents/'+documentId,headers={Authorization:'Bearer '+bearer};
+ const getFixture=async name=>{
+  const response=await request.get(root+'/datasets/'+datasetIds[name]+'/fixture',{headers});
+  expect(response.ok(),await response.text()).toBeTruthy();return response.json();
+ };
+ async function select(name){await page.locator('#datasets-list .dataset-select').filter({hasText:'RM / '+name}).click();await expect(page.locator('#dataset-title')).toHaveText('RM / '+name);}
+ async function save(){
+  const response=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/commands/replace-dataset-fixture'));
+  await page.getByRole('button',{name:'Сохранить',exact:true}).click();
+  const result=await response;expect(result.ok(),await result.text()).toBeTruthy();
+  revision=(await result.json()).revision;
+  await expect(page.getByRole('button',{name:'Сохранить',exact:true})).toBeDisabled();
+ }
+ await page.goto('/documents/'+documentId);await enter(page);
+ await page.setViewportSize({width:1440,height:900});
+ await expect(page.locator('#screen-boundary')).toBeVisible();
+ await page.locator('#layers [data-id="'+topics.owner+'"]').click();
+ await expect(page.locator('#layers [aria-selected=true]')).toHaveAttribute('data-id',topics.owner);
+ const zoom=await page.locator('#zoom-level').textContent();
+ await workspace(page);await expect(page.locator('#datasets-list .dataset-select')).toHaveCount(6);
+ await select('Topics');
+ await page.getByRole('textbox',{name:'title 1',exact:true}).fill('Artificial Intelligence');
+ await page.getByRole('checkbox',{name:'active 1',exact:true}).uncheck();
+ // Unsaved changes never reach the persisted fixture.
+ expect(JSON.parse((await getFixture('Topics')).fixtureJson)[0].title).toBe('AI');
+ await page.locator('#document-mode-editor').click();
+ await expect(page.locator('#layers [aria-selected=true]')).toHaveAttribute('data-id',topics.owner);
+ await expect(page.locator('#zoom-level')).toHaveText(zoom);
+ await workspace(page);await expect(page.getByRole('textbox',{name:'title 1',exact:true})).toHaveValue('Artificial Intelligence');
+ await page.screenshot({path:testInfo.outputPath('dataset-radiomanager-table.png')});
+ await save();expect(JSON.parse((await getFixture('Topics')).fixtureJson)[0]).toEqual({id:'ai',title:'Artificial Intelligence',active:false});
+ await select('News');
+ await page.getByRole('button',{name:'+ Добавить запись',exact:true}).click();
+ await page.getByRole('textbox',{name:'id 3',exact:true}).fill('n3');
+ await page.getByRole('textbox',{name:'title 3',exact:true}).fill('New release');
+ await page.getByLabel('Тип active 3',{exact:true}).selectOption('boolean');
+ await page.getByRole('checkbox',{name:'active 3',exact:true}).check();
+ await save();
+ await page.getByRole('tab',{name:'JSON',exact:true}).click();
+ await page.screenshot({path:testInfo.outputPath('dataset-radiomanager-json.png')});
+ await page.getByRole('tab',{name:'Структура',exact:true}).click();
+ await expect(page.locator('.dataset-schema')).toContainText('title');
+ await page.screenshot({path:testInfo.outputPath('dataset-radiomanager-schema.png')});
+ await page.getByRole('tab',{name:'Связи',exact:true}).click();
+ await expect(page.locator('.dataset-schema')).toContainText('News collection');
+ await page.screenshot({path:testInfo.outputPath('dataset-radiomanager-usages.png')});
+ await menu(page,'RM / News');await page.getByRole('button',{name:'Удалить датасет',exact:true}).click();
+ await expect(page.locator('.dataset-schema')).toContainText('News collection');
+ const use=(await mcp.call('get_dataset_usages',{datasetId:datasetIds.News,revision})).structuredContent;
+ expect(use.items.some(item=>item.nodeId===news.owner)).toBeTruthy();
+ const blocked=await request.post(root+'/commands/delete-dataset',{headers,data:{commandId:randomUUID(),datasetId:datasetIds.News,expectedRevision:revision}});
+ expect(blocked.status()).toBe(409);
+ await page.locator('.dataset-schema li').filter({hasText:'News collection'}).first().getByRole('button',{name:'Перейти к элементу'}).click();
+ await expect(page.locator('#layers [aria-selected=true]')).toHaveAttribute('data-id',news.owner);
+ await page.locator('#open-preview').click();
+ await expect(page.locator('#editor-preview')).toBeVisible();
+ await page.screenshot({path:testInfo.outputPath('dataset-radiomanager-preview.png')});
+ for(const [collection,key,title,active,count] of [[topics,'s:ai','Artificial Intelligence',false,2],[news,'s:n3','New release',true,3]]){
+  const args={screenId,revision,responseMode:'Full',events:[],collectionRepeaterId:collection.owner};
+  const first=(await mcp.call('simulate_preview',args)).structuredContent;
+  expect(first.simulationStatus).toBe('Completed');expect(first.collection.sourceCount).toBe(count);
+  const titleId=first.collection.items.find(x=>x.itemKey===key&&x.nodeId===collection.title).occurrenceId;
+  const checkId=first.collection.items.find(x=>x.itemKey===key&&x.nodeId===collection.check).occurrenceId;
+  const details=(await mcp.call('simulate_preview',{...args,effectiveNodeIds:[titleId,checkId]})).structuredContent;
+  expect(details.effectiveProperties.find(n=>n.occurrenceId===titleId).text).toBe(title);
+  expect(details.effectiveProperties.find(n=>n.occurrenceId===checkId).value).toBe(active);
+ }
 });
-test('paginates and retries list reads', async ({ page }) => {
- await open(page); let fail = true, listReads = 0; await page.route('**/datasets?*', async route => { listReads++; const url = new URL(route.request().url()); if (fail) { fail = false; return route.fulfill({status:403,json:{code:'FORBIDDEN'}}); } const offset = Number(url.searchParams.get('offset')); return route.fulfill({json:{revision:Number(url.searchParams.get('revision')),total:21,items:Array.from({length:offset ? 1 : 20}, (_,i)=>({id:randomUUID(), name:`Dataset ${offset+i+1}`}))}}); });
- await show(page, 'layers'); await page.getByRole('button', {name:'Обновить страницы'}).click(); await show(page, 'assets'); await expect(page.locator('#datasets-error')).toContainText('Нет доступа'); const beforeRetry = listReads; const refreshedPages = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/pages') && response.ok()); await page.getByRole('button', {name:'Повторить загрузку датасетов'}).click(); await refreshedPages; await expect(page.locator('#datasets-number')).toHaveText('1–20 из 21'); expect(listReads).toBeGreaterThan(beforeRetry); await page.getByRole('button', {name:'Следующие датасеты'}).click(); await expect(page.locator('#datasets-number')).toHaveText('21–21 из 21');
-});
-

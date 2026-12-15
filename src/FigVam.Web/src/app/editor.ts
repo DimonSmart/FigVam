@@ -63,7 +63,7 @@ const requestRunner = createRequestRunner(sessionState, {
 function run(...args: Parameters<typeof requestRunner.run>) { return requestRunner.run(...args); }
 
 const previewChrome=createPreviewChrome(),canvasChrome=createCanvasChrome();
-const editorShell = createEditorShell({ canvasChrome, zoomIn:()=>canvasViewport.zoomIn(),zoomOut:()=>canvasViewport.zoomOut(),fitCanvas:()=>canvasViewport.fit(),actualSize:()=>canvasViewport.actualSize(),setGrid:next=>canvasViewport.setGrid(next),addGuide:axis=>canvasViewport.addGuide(axis), previewChrome, leaveAuthoring:()=>{void leaveComponentAuthoring();}, openPreview:()=>{if(!authoringRoot)visualScreens.openPreview();}, closePreview:()=>visualScreens.closePreview(),configurePlayground:patch=>visualScreens.configurePlayground(patch),restorePlayground:()=>visualScreens.restorePlayground(),refreshPlaygroundSource:()=>void visualScreens.refreshPlaygroundSource(),loadPlaygroundChoices:kind=>void visualScreens.loadPlaygroundChoices(kind),loadPlaygroundFixture:id=>visualScreens.loadPlaygroundFixture(id),clearPlaygroundJournal:()=>visualScreens.clearPlaygroundJournal(),duplicatePlayground:()=>void visualScreens.duplicatePlayground(),activateComparison:()=>visualScreens.activateComparison(),closeComparison:()=>visualScreens.closeComparison(),changePlaygroundEnvironment:patch=>visualScreens.changePlaygroundEnvironment(patch),setPlaygroundVariable:(id,value,item,surface)=>void visualScreens.setPlaygroundVariable(id,value,item,surface),setPlaygroundInspectState:(states,control,variant)=>void visualScreens.setPlaygroundInspectState(states,control,variant),selectPlaygroundRuntimeTarget:id=>visualScreens.selectPlaygroundRuntimeTarget(id),selectPlaygroundSlot:id=>visualScreens.selectPlaygroundSlot(id),inspectPreview:(open,surface,offset)=>visualScreens.inspectPreview(open,surface,offset),inspectCollections:(open,repeater,item,offset)=>visualScreens.inspectCollections(open,repeater,item,offset),changeCollection:(repeater,event,value)=>visualScreens.changeCollection(repeater,event,value), changePreviewTheme:theme=>{visualScreens.changeTheme(theme);components.refreshView();}, resetPreview:()=>visualScreens.resetPreview(), previewBack:()=>visualScreens.goBack(), retryRender:()=>{if(previewChrome.getSnapshot().playground||layers.sourceNodes)visualScreens.retry();else void loadSelectedScreen();}, beforePrototypeLeave: next => scenarios.requestLeave(next), addTool: kind => visualNodeEditor.addFromToolbar(kind), signOut: () => { void signOut(); }, createPage, document: documentShell, deletion: deletionView, renameDocument, closeDocument:()=>navigate('/'), retryDeletion, createScreen, refreshPages: () => { void refreshPages(); } });
+const editorShell = createEditorShell({ canvasChrome, zoomIn:()=>canvasViewport.zoomIn(),zoomOut:()=>canvasViewport.zoomOut(),fitCanvas:()=>canvasViewport.fit(),actualSize:()=>canvasViewport.actualSize(),setGrid:next=>canvasViewport.setGrid(next),addGuide:axis=>canvasViewport.addGuide(axis), previewChrome, leaveAuthoring:()=>{void leaveComponentAuthoring();}, openPreview:()=>{if(!authoringRoot)visualScreens.openPreview();}, closePreview:()=>visualScreens.closePreview(),openDataset:id=>{const open=()=>{if(previewChrome.getSnapshot().active)visualScreens.closePreview();editorShell.showDatasets();datasets.select(id);};if(scenarios.requestLeave(open))open();},configurePlayground:patch=>visualScreens.configurePlayground(patch),restorePlayground:()=>visualScreens.restorePlayground(),refreshPlaygroundSource:()=>void visualScreens.refreshPlaygroundSource(),loadPlaygroundChoices:kind=>void visualScreens.loadPlaygroundChoices(kind),loadPlaygroundFixture:id=>visualScreens.loadPlaygroundFixture(id),clearPlaygroundJournal:()=>visualScreens.clearPlaygroundJournal(),duplicatePlayground:()=>void visualScreens.duplicatePlayground(),activateComparison:()=>visualScreens.activateComparison(),closeComparison:()=>visualScreens.closeComparison(),changePlaygroundEnvironment:patch=>visualScreens.changePlaygroundEnvironment(patch),setPlaygroundVariable:(id,value,item,surface)=>void visualScreens.setPlaygroundVariable(id,value,item,surface),setPlaygroundInspectState:(states,control,variant)=>void visualScreens.setPlaygroundInspectState(states,control,variant),selectPlaygroundRuntimeTarget:id=>visualScreens.selectPlaygroundRuntimeTarget(id),selectPlaygroundSlot:id=>visualScreens.selectPlaygroundSlot(id),inspectPreview:(open,surface,offset)=>visualScreens.inspectPreview(open,surface,offset),inspectCollections:(open,repeater,item,offset)=>visualScreens.inspectCollections(open,repeater,item,offset),changeCollection:(repeater,event,value)=>visualScreens.changeCollection(repeater,event,value), changePreviewTheme:theme=>{visualScreens.changeTheme(theme);components.refreshView();}, resetPreview:()=>visualScreens.resetPreview(), previewBack:()=>visualScreens.goBack(), retryRender:()=>{if(previewChrome.getSnapshot().playground||layers.sourceNodes)visualScreens.retry();else void loadSelectedScreen();}, beforePrototypeLeave: next => scenarios.requestLeave(next), addTool: kind => visualNodeEditor.addFromToolbar(kind), signOut: () => { void signOut(); }, createPage, document: documentShell, deletion: deletionView, renameDocument, closeDocument:()=>navigate('/'), retryDeletion, createScreen, refreshPages: () => { void refreshPages(); } });
 const views = createApplicationViews();
 mountApplicationRoot(createElement(ApplicationShell, { shell: editorShell, views, model: shellState, actions: {
   createDocument: () => { void documentCreation.createDocument(); }, changeDocumentName: documentName => shellState.patch({ documentName }),
@@ -214,12 +214,13 @@ const screenVariants: ReturnType<typeof createScreenVariants> = createScreenVari
   }
 });
 const datasets: ReturnType<typeof createDatasets> = createDatasets({
-  model: views.datasets, request, pageSize,
+  model: views.datasets, request, pageSize, openUsage:usage=>{void navigateToComponentUsage(usage);}, isActive:()=>editorShell.mode.getSnapshot()==='datasets',
   getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, catalogRevision: revisions.catalogRevision, token: sessionState.token, generation: sessionState.navigationEpoch, navigationEpoch: sessionState.navigationEpoch }),
   startRequest: startSynchronization,
   synchronizeConfirmation: (signal, revision, current) => synchronizeConfirmation(signal, revision, current),
   refreshWorkspace: (signal, current) => documentSync.refreshForegroundWorkspace(signal, 0, current), run
 });
+editorShell.mode.subscribe(()=>{if(editorShell.mode.getSnapshot()==='datasets')void datasets.load();});
 function discardDocumentReceipts(id: string, keepDeletion = false) {
   documentHistory.discardDocument(id);
   documentMutations.discardDocument(id, keepDeletion);
@@ -227,7 +228,7 @@ function discardDocumentReceipts(id: string, keepDeletion = false) {
 function discardDocumentEdits(id: string, keepReceipts = false) {
   scenarios.clearDocumentCommands(id); pageCommands.discard(id); visualNodeEditor.clearDocument(id);
   layers.discardDocument(id); screenResize.discardDocument(id);
-  screenVariants.discardDocument(id); datasets.discardDocument(id); tokens.discardDocument(id);
+  screenVariants.discardDocument(id); datasets.discardDocument(id,keepReceipts); tokens.discardDocument(id);
   styles.discardDocument(id);
   if (!keepReceipts) discardDocumentReceipts(id);
   visualScreens.clearPropertyPreviews(); requestRunner.clearRetry();
@@ -270,7 +271,7 @@ function resetWorkspaceViews(previousDocument: string | null) {
   cancelScreenRead();
   presence.stop();
   mcpAccess.reset(); diagnostics.reset(); scenarios.reset(); members.reset(); documentExport.reset();
-  documentHistory.reset(); tokens.reset(); styles.reset(); components.reset(); datasets.reset();
+  documentHistory.reset(); tokens.reset(); styles.reset(); components.reset(); datasets.reset(); editorShell.showEditor();
   screenVariants.reset(); screenResize.resetDraft(); resetDocumentRename();
   visualScreens.clearPropertyPreviews();
   documentShell.patch({ role: null, pageBusy: false, revisionLabel: '', title: '' });
@@ -570,6 +571,7 @@ function openComponentPlayground(id:string,variant:string|null,templateKind:stri
 }
 const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisualNodeEditor({
   openPlayground:openComponentPlayground,
+  openDataset:id=>{if(scenarios.requestLeave(()=>{editorShell.showDatasets();datasets.select(id);})) {editorShell.showDatasets();datasets.select(id);}},
   models: views.propertyFields,
   request, readModel: visualScreens.readDesignModel,getCanvasModel:()=>visualScreens.designModel, closeInaccessibleDocument,
   previewProperties: visualScreens.setPropertyPreview,
@@ -806,7 +808,7 @@ async function leaveComponentAuthoring(){
     layers.selectCommandResult(previous.selection);renderCanvas();canvasViewport.restore(previous.viewport);
   });
 }
-async function navigateToComponentUsage(usage:import('../features/components/catalog').Usage):Promise<void>{
+async function navigateToComponentUsage(usage:import('../features/components/catalog').Usage|import('../features/datasets/datasets').DatasetUsage):Promise<void>{
   if(!usage.pageId||!usage.screenId||visualNodeEditor.editPending)return;
   if(!scenarios.requestLeave(()=>{void navigateToComponentUsage(usage);}))return;
   const id=workspace.documentId,revision=revisions.revision,page=usage.pageId,screen=usage.screenId;
@@ -842,12 +844,12 @@ async function navigateToComponentUsage(usage:import('../features/components/cat
     const nav=selectionState.navigationSignal,active=()=>current()&&!nav.aborted&&workspace.documentId===id;
     const synced=await documentSync.refreshForegroundWorkspace(signal,0,active,ancestors);
     if(!synced||!active()||!layers.findLayer(usage.nodeId))return;
-    usageReturn=previous;
+    usageReturn='usageKey' in usage?previous:null;
     if(root&&layers.findLayer(root)){
       authoringRoot=root;layers.setAuthoringRoot(root);
       canvasChrome.patch({authoring:{rootId:root,name:usage.ownerComponentName??'Компонент',depth:authoringStack.length}});
     }
-    usageTarget=usage;layers.selectCommandResult([usage.nodeId]);editorShell.showEditor();editorShell.rightTab.publish('design');
+    usageTarget='usageKey' in usage?usage:null;layers.selectCommandResult([usage.nodeId]);editorShell.showEditor();editorShell.rightTab.publish('design');
     usageFocus=usage.nodeId;renderCanvas();
     const bounds=visualScreens.designModel?.boxes.get(usage.nodeId)?.bounds;
     if(bounds){usageFocus=null;canvasViewport.focusBounds(bounds);}
@@ -975,7 +977,7 @@ const navigation = createNavigation({
   requestLeave: resume => scenarios.requestLeave(resume),
   currentDocument: () => workspace.documentId,
   focusContent: () => element('content').focus(),
-  hasDirtyDraft: () => scenarios.hasDirtyDraft(),
+  hasDirtyDraft: () => scenarios.hasDirtyDraft()||datasets.hasDirtyDraft(),
 });
 function route() { return navigation.route(); }
 function navigate(path: string) { navigation.navigate(path); }
@@ -993,6 +995,7 @@ function submitBearerToken(supplied: string) {
   requestAnimationFrame(() => element('content').focus());
 }
 async function signOut() {
+  if(datasets.hasDirtyDraft()&&!confirm('Есть несохранённые датасеты. Выйти без сохранения?'))return;
   const epoch = sessionState.sessionEpoch;
   if (auth.isGoogleMode()) {
     try {

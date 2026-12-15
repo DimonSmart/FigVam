@@ -6,7 +6,7 @@ import { createStyles, createStyleModels } from '../src/features/styles/styles';
 
 const context=()=>({documentId:'doc',documentRole:'Owner',revision:1,catalogRevision:1,token:'session',generation:1,navigationEpoch:1});
 function datasetDependencies(){
-  return {getContext:context,pageSize:10,startRequest:()=>({signal:new AbortController().signal,current:1}),
+  return {getContext:context,pageSize:10,isActive:()=>true,openUsage:vi.fn(),startRequest:()=>({signal:new AbortController().signal,current:1}),
     synchronizeConfirmation:vi.fn(async(_signal:AbortSignal,_revision:number,_current:()=>boolean)=>true),
     refreshWorkspace:vi.fn(async(_signal:AbortSignal,_current:()=>boolean)=>true),
     run:vi.fn(async(_retry:()=>Promise<unknown>,work:(signal:AbortSignal,current:()=>boolean)=>Promise<unknown>)=>work(new AbortController().signal,()=>true))};
@@ -135,7 +135,7 @@ describe('independent panel lifetimes',()=>{
     publish.mock.lastCall?.[0]?.select('existing');
     expect(commandId).not.toBe('');
     finish({status:'ACCEPTED',documentId:'doc',commandId,revision:1,pageId:null,screenId:null,nodeId:null,versionId:null,affectedIds:[]});
-    await vi.waitFor(()=>expect(publish.mock.lastCall?.[0]?.op).toBeUndefined());
+    await vi.waitFor(()=>expect(publish.mock.lastCall?.[0]?.busy).toBe(false));
     expect(dependencies.synchronizeConfirmation).toHaveBeenCalledOnce();
     expect(dependencies.synchronizeConfirmation).toHaveBeenCalledWith(expect.any(AbortSignal),1,expect.any(Function));
     expect(dependencies.refreshWorkspace).not.toHaveBeenCalled();

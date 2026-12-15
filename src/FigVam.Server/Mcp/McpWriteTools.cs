@@ -203,6 +203,10 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
     public async Task<CallToolResult> ReplaceDatasetFixture(Guid datasetId, string fixtureJson, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.ReplaceDatasetFixture(datasetId, fixtureJson, expectedRevision, commandId, ct));
 
+    [McpServerTool(Name = "rename_dataset"), Description("Rename a dataset without changing its ID, fixture or references at the expected revision.")]
+    public async Task<CallToolResult> RenameDataset(Guid datasetId, string name, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.RenameDataset(datasetId, name, expectedRevision, commandId, ct));
+
     [McpServerTool(Name = "delete_dataset"), Description("Delete an unused dataset at the expected revision.")]
     public async Task<CallToolResult> DeleteDataset(Guid datasetId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.DeleteDataset(datasetId, expectedRevision, commandId, ct));
