@@ -299,3 +299,34 @@ test('usage inspector groups references, shows paths and filters draft diagnosti
  await page.getByRole('tab',{name:'Связи',exact:true}).click();
  await expect(panel.locator('.dataset-usage-summary')).toContainText('Не проверено: 4');
 });
+
+test('dataset actions open a popup without resizing the list row',async({page})=>{
+ await open(page);await create(page,'Topics · synthetic editorial fixture','[{"id":1}]');
+ await expect(page.locator('#dataset-title')).toHaveText('Topics · synthetic editorial fixture');
+ const row=page.locator('#datasets-list li').first(),label=row.locator('.dataset-select');
+ const trigger=row.getByRole('button',{name:'Операции: Topics · synthetic editorial fixture',exact:true});
+ const before=await label.boundingBox(),rowBefore=await row.boundingBox();
+ await trigger.click();
+ const popup=page.getByRole('menu');
+ await expect(popup).toBeVisible();
+ await expect(popup.getByRole('menuitem')).toHaveCount(6);
+ await expect(row.getByRole('menu')).toHaveCount(0);
+ expect(await label.boundingBox()).toEqual(before);
+ expect(await row.boundingBox()).toEqual(rowBefore);
+ const bounds=await popup.boundingBox(),viewport=page.viewportSize();
+ expect(bounds.x).toBeGreaterThanOrEqual(0);
+ expect(bounds.x+bounds.width).toBeLessThanOrEqual(viewport.width+1);
+ await page.keyboard.press('Escape');
+ await expect(popup).toBeHidden();
+ await expect(trigger).toBeFocused();
+ await trigger.press('Enter');
+ await expect(popup).toBeVisible();
+ await page.keyboard.press('ArrowDown');
+ await expect(popup.locator('[data-highlighted]')).toHaveCount(1);
+ await page.keyboard.press('Escape');
+ await trigger.click();
+ await popup.getByRole('menuitem',{name:'Использования',exact:true}).click();
+ await expect(popup).toBeHidden();
+ await expect(page.getByRole('tab',{name:'Связи',exact:true})).toHaveAttribute('aria-selected','true');
+ expect(await label.boundingBox()).toEqual(before);
+});
