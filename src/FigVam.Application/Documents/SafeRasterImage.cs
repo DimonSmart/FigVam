@@ -62,6 +62,65 @@ public static class SafeRasterImage
         { return null; }
     }
 
+    // Derivative of already validated, authorized image content. Only the default
+    // frame is decoded; output is bounded and never enters document history.
+    public static byte[]? Thumbnail(DocumentAsset asset, byte[] content, CancellationToken ct)
+    {
+        if (asset.Width is <= 0 or > DocumentAssetValidator.MaxDimension ||
+            asset.Height is <= 0 or > DocumentAssetValidator.MaxDimension ||
+            (long)asset.Width * asset.Height > DocumentAssetValidator.MaxPixels) return null;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            var rgba = new byte[checked(asset.Width * asset.Height * 4)];
+            if (!ImageCodecs.TryDecodeInto(content, rgba, 0, PixelFormat.Rgba32, cancellationToken: timeout.Token)) return null;
+            var scale = Math.Min(1d, 256d / Math.Max(asset.Width, asset.Height));
+            var width = Math.Max(1, (int)Math.Round(asset.Width * scale));
+            var height = Math.Max(1, (int)Math.Round(asset.Height * scale));
+            using var compressed = new MemoryStream();
+            using (var zlib = new ZLibStream(compressed, CompressionLevel.Fastest, true))
+            {
+                var row = new byte[1 + width * 4];
+                for (var y = 0; y < height; y++)
+                {
+                    timeout.Token.ThrowIfCancellationRequested();
+                    for (var x = 0; x < width; x++)
+                    {
+                        var source = ((y * asset.Height / height) * asset.Width + x * asset.Width / width) * 4;
+                        rgba.AsSpan(source, 4).CopyTo(row.AsSpan(1 + x * 4));
+                    }
+                    zlib.Write(row);
+                }
+            }
+            using var png = new MemoryStream();
+            png.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
+            var header = new byte[13];
+            BinaryPrimitives.WriteInt32BigEndian(header, width);
+            BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(4), height);
+            header[8] = 8; header[9] = 6;
+            WriteChunk(png, "IHDR"u8, header);
+            WriteChunk(png, "IDAT"u8, compressed.ToArray());
+            WriteChunk(png, "IEND"u8, []);
+            return png.ToArray();
+        }
+        catch (Exception ex) when (ex is InvalidDataException or ArgumentException or
+            OverflowException or NotSupportedException or OperationCanceledException or IndexOutOfRangeException)
+        { return null; }
+    }
+
+    private static void WriteChunk(Stream output, ReadOnlySpan<byte> type, ReadOnlySpan<byte> data)
+    {
+        Span<byte> size = stackalloc byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(size, data.Length);
+        output.Write(size);
+        var body = new byte[4 + data.Length];
+        type.CopyTo(body); data.CopyTo(body.AsSpan(4));
+        output.Write(body);
+        BinaryPrimitives.WriteUInt32BigEndian(size, Crc(body));
+        output.Write(size);
+    }
+
     private static bool ValidSize(ImageInfo info) =>
         info.Width is > 0 and <= DocumentAssetValidator.MaxDimension &&
         info.Height is > 0 and <= DocumentAssetValidator.MaxDimension &&

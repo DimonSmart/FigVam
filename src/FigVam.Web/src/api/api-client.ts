@@ -23,6 +23,9 @@ const errors: Readonly<Partial<Record<number, string>>> = {
   429: 'Слишком много запросов. Повторите позже.',
 };
 const codes: Readonly<Partial<Record<string, string>>> = {
+  INVALID_ASSET_NAME: 'Укажите непустое корректное имя изображения и группы.',
+  DUPLICATE_ASSET_NAME: 'Изображение с таким именем уже существует.',
+  ASSET_IN_USE: 'Изображение используется в документе и не может быть удалено.',
   INVALID_ASSET_URL: 'Укажите абсолютный HTTP или HTTPS URL изображения.',
   ASSET_URL_FORBIDDEN: 'Этот сетевой адрес запрещён политикой безопасности.',
   ASSET_DOWNLOAD_FAILED: 'Не удалось скачать изображение.',

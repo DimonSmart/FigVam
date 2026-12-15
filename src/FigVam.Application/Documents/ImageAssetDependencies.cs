@@ -31,7 +31,7 @@ public static class ImageAssetDependencies
 
     public static bool HasSavedReference(DocumentStructure document, Guid assetId, INodeProfile profile)
     {
-        if (new DesignResourceDependencies(document).AffectedOwners("asset", assetId).Count > 0) return true;
+        if (new DesignResourceDependencies(document).Usages("asset", assetId).Count > 0) return true;
         var fixtures = ComponentPackageFixtureReferences.Scan(document, document.Nodes.Select(n => n.Id).ToHashSet(),
             document.Datasets.Select(d => d.Id).ToHashSet(), profile);
         // Fail closed on an incomplete saved-fixture analysis.

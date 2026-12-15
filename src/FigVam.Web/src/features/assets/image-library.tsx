@@ -18,7 +18,7 @@ export class ThumbnailCache {
   private closed=false;
   private controller=new AbortController();
   get(a:Asset,c:ImageLibraryContext){
-    const key=a.sha256;
+    const key=a.contentType+':'+a.sha256;
     const existing=this.entries.get(key);if(existing)return existing;
     const signal=AbortSignal.any([c.signal,this.controller.signal]);
     const task=new Promise<string>((resolve,reject)=>{
@@ -26,19 +26,7 @@ export class ThumbnailCache {
         if(signal.aborted){reject(new DOMException('Cancelled','AbortError'));return;}
         this.running++;
         void (async()=>{
-          const blob=await c.request.readPng(assetPath(c,a),{},signal);
-          let thumb=blob;
-          if(a.contentType!=='image/svg+xml'){
-            const bitmap=await createImageBitmap(blob);
-            try{
-              const scale=Math.min(1,256/Math.max(bitmap.width,bitmap.height));
-              const canvas=document.createElement('canvas');
-              canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
-              const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Миниатюра недоступна');
-              ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
-              thumb=await new Promise<Blob>((ok,no)=>canvas.toBlob(b=>b?ok(b):no(new Error('Миниатюра недоступна')),'image/png'));
-            }finally{bitmap.close();}
-          }
+          const thumb=await c.request.readPng(assetPath(c,a)+'&thumbnail=true',{},signal);
           if(signal.aborted||this.closed)throw new DOMException('Cancelled','AbortError');
           return URL.createObjectURL(thumb);
         })().then(resolve,reject).finally(()=>{this.running--;this.drain();});
@@ -48,6 +36,10 @@ export class ThumbnailCache {
     this.entries.set(key,task);
     void task.catch(()=>{if(this.entries.get(key)===task)this.entries.delete(key);});
     return task;
+  }
+  retain(assets:Asset[]){
+    const keep=new Set(assets.map(a=>a.contentType+':'+a.sha256));
+    for(const [key,task] of this.entries){if(!keep.has(key)){this.entries.delete(key);void task.then(URL.revokeObjectURL,()=>{});}}
   }
   private drain(){while(this.running<4&&this.waiting.length)this.waiting.shift()?.();}
   dispose(){this.closed=true;this.controller.abort();for(const task of this.entries.values())void task.then(URL.revokeObjectURL,()=>{});this.entries.clear();this.drain();}
@@ -106,7 +98,7 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert}:{conte
       if(signal.aborted)return;
       const response=raw as {documentId:string;revision:number;assets:Asset[]};
       if(response.documentId.toLowerCase()!==context.documentId.toLowerCase()||Number(response.revision)!==context.revision||!Array.isArray(response.assets))throw new Error('Некорректный каталог ресурсов');
-      setItems(response.assets);const ids=new Set(response.assets.map(a=>a.id));
+      setItems(response.assets);thumbnails.retain(response.assets);const ids=new Set(response.assets.map(a=>a.id));
       setSelection(old=>new Set([...old].filter(id=>ids.has(id))));
     }).catch(e=>{if(!signal.aborted)setError(errorText(e));}).finally(()=>{if(!signal.aborted)setLoading(false);});
     return()=>controller.abort();
@@ -199,7 +191,7 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert}:{conte
   function files(files:FileList|File[],destination=targetGroup){
     if(!canEdit||busy||!files.length)return;
     setImportOpen(true);setMode('Files');
-    const next=Array.from(files).map(file=>({name:file.name,state:'ready' as const,operation:prepareAssetUpload(context.documentId,crypto.randomUUID(),file,undefined,file.type||(file.name.toLowerCase().endsWith('.apng')?'image/apng':'application/octet-stream'),(destination?destination+'/':'')+file.name.replace(/\.[^.]+$/,''))}));
+    const next=Array.from(files).map(file=>({name:file.name,state:'ready' as const,operation:prepareAssetUpload(context.documentId,crypto.randomUUID(),file,undefined,file.type||({'apng':'image/apng','png':'image/png','jpg':'image/jpeg','jpeg':'image/jpeg','webp':'image/webp','gif':'image/gif','svg':'image/svg+xml'} as Record<string,string>)[file.name.split('.').at(-1)?.toLowerCase()??'']||'application/octet-stream',(destination?destination+'/':'')+file.name.replace(/\.[^.]+$/,''))}));
     void runJobs(next);
   }
   function importSource(){

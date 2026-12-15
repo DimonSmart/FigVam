@@ -52,7 +52,7 @@ internal sealed partial class DocumentCommandOperations
             if (!DocumentAssetValidator.IsImageContentType(command.ContentType) ||
                 DocumentAssetContentFormat.Inspect(old.Id, command.ContentType, bytes) is not { } inspected)
                 return ("INVALID_ASSET", null, [], null);
-            var replacement = inspected with { Name = old.Name };
+            var replacement = inspected with { Name = old.Name, IsAnimated = inspected.IsAnimated ?? false };
             var next = document with { Assets = document.Assets.Select(a => a.Id == old.Id ? replacement : a).ToArray() };
             if (!DocumentAssetValidator.IsValid(next.Assets)) return ("ASSET_LIMIT_EXCEEDED", null, [], null);
             return ("OK", next, [old.Id], replacement.Sha256 == old.Sha256 ? null : new DocumentAssetContent(replacement, bytes));

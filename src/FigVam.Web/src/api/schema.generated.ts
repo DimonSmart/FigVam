@@ -673,6 +673,7 @@ export interface paths {
             parameters: {
                 query?: {
                     revision?: number | string;
+                    thumbnail?: boolean;
                     versionId?: string;
                 };
                 header?: never;

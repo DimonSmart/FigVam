@@ -99,7 +99,7 @@ public sealed class DocumentAssetController(IDocumentCommandHandler handler, IDo
     [HttpGet("{assetId}"), DocumentAssetProduces, ProducesResponseType<FileContentResult>(200)]
     [EndpointSummary("Read verified image or font bytes from a document snapshot")]
     [EndpointDescription("Requires current document read permission and asset membership in the selected draft revision or saved version. revision and versionId are mutually exclusive. Returns the asset MIME type with no-store, nosniff, sandbox CSP and SHA-256 ETag; no public storage URLs or redirects. At most 5 MiB.")]
-    public async Task<IActionResult> Read(Guid documentId, Guid assetId, [FromQuery] long? revision, [FromQuery] Guid? versionId, CancellationToken ct)
+    public async Task<IActionResult> Read(Guid documentId, Guid assetId, [FromQuery] long? revision, [FromQuery] Guid? versionId, [FromQuery] bool? thumbnail, CancellationToken ct)
     {
         var result = await assets.ReadAsync(documentId, assetId, User.GetDocumentActor(), revision, versionId, ct);
         if (result.Content is not { } content) return Error(result.Code);
@@ -108,6 +108,14 @@ public sealed class DocumentAssetController(IDocumentCommandHandler handler, IDo
         Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
         Response.Headers.ETag = "\"" + content.Asset.Sha256 + "\"";
         Response.Headers["X-Document-Revision"] = result.Revision!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (thumbnail == true && content.Asset.ContentType != "image/svg+xml")
+        {
+            if (!DocumentAssetValidator.IsImageContentType(content.Asset.ContentType)) return Error("INVALID_ASSET");
+            var png = SafeRasterImage.Thumbnail(content.Asset, content.Content, ct);
+            if (png is null) return Error("ASSET_CONTENT_UNAVAILABLE");
+            Response.Headers.ETag = "\"" + content.Asset.Sha256 + "-thumb256\"";
+            return File(png, "image/png");
+        }
         return File(content.Content, content.Asset.ContentType);
     }
 
