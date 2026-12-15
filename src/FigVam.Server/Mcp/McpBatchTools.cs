@@ -233,7 +233,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var @event = args.Event;
             var actions = args.Actions;
             var scenarioId = args.ScenarioId;
-            return context.Operations.CreateScenario(screenId, nodeId, @event, actions, context.Scope.State.Revision, null, scenarioId, ct);
+            return context.Operations.CreateScenario(screenId, nodeId, @event, actions, context.Scope.State.Revision, null, scenarioId, ct, args.InteractionPointId);
         });
         Register<UpdateScenarioCommand, UpdateScenarioArguments>("update_scenario", "Scenario", "Replace a scenario at the expected revision.", true, StandaloneRevision.Required, ["scenarioId"], ["get_scenario_capabilities", "get_node_schema"], static (context, args, ct) =>
         {
@@ -242,7 +242,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var nodeId = args.NodeId;
             var @event = args.Event;
             var actions = args.Actions;
-            return context.Operations.UpdateScenario(scenarioId, screenId, nodeId, @event, actions, context.Scope.State.Revision, null, ct);
+            return context.Operations.UpdateScenario(scenarioId, screenId, nodeId, @event, actions, context.Scope.State.Revision, null, ct, args.InteractionPointId);
         });
         Register<DeleteScenarioCommand, DeleteScenarioArguments>("delete_scenario", "Scenario", "Delete a scenario at the expected revision.", true, StandaloneRevision.Required, ["scenarioId"], ["get_scenario_capabilities", "get_node_schema"], static (context, args, ct) =>
         {
@@ -613,6 +613,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         public required string Event { get; init; }
         public required PreviewAction[] Actions { get; init; }
         public Guid? ScenarioId { get; init; }
+        public Guid? InteractionPointId { get; init; }
     }
 
     private sealed class UpdateScenarioArguments
@@ -623,6 +624,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         public required Guid NodeId { get; init; }
         public required string Event { get; init; }
         public required PreviewAction[] Actions { get; init; }
+        public Guid? InteractionPointId { get; init; }
     }
 
     private sealed class DeleteScenarioArguments
