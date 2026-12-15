@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Database, Plus, Ellipsis, Copy, Check, ChevronDown, ChevronRight, Table2 } from 'lucide-react';
 import { Button } from '../../ui/Button';
+import { Menu } from '@base-ui/react/menu';
 import { IconButton } from '../../ui/IconButton';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
 import { TextInput } from '../../ui/Inputs';
-import { columns, csvExport, describeSchema, jsonType, parseFixture, previewCsv, renameColumn, setCell, usageIssue, tableSources, defaultTableSource, pathKey, fixtureRanges, replaceTableValue, valueAt, type TableSource, type Segment, type Json, type Row, type SchemaNode } from './dataset-values';
+import { columns, columnType, csvExport, describeSchema, jsonType, parseFixture, previewCsv, renameColumn, setCell, usageIssue, tableSources, defaultTableSource, pathKey, fixtureRanges, replaceTableValue, valueAt, type TableSource, type Segment, type Json, type Row, type SchemaNode } from './dataset-values';
 import type { State, DatasetUsage } from './datasets';
 import { ImagePicker } from '../assets/image-picker';
 
@@ -39,18 +40,6 @@ function SchemaTree({node,sources,openTable,showExamples}:{node:SchemaNode;sourc
       {node.itemPath&&node.itemPath.length<=32&&<CopyPath path={node.itemPath} label="Копировать путь элемента"/>}
     </div></div>
     {expanded&&!!node.children.length&&<ul>{node.children.map(child=><SchemaTree key={child.label} node={child} sources={sources} openTable={openTable} showExamples={showExamples}/>)}</ul>}</li>;
-}
-function NumberCell({value,editable,change,label}:{value:number;editable:boolean;change(v:number):void;label:string}){
-  const [raw,setRaw]=useState(String(value));
-  useEffect(()=>{setRaw(String(value));},[value]);
-  function update(text:string){
-    setRaw(text);
-    const parsed=parseFixture(text);
-    if(parsed.valid&&parsed.lossless&&typeof parsed.value==='number')change(parsed.value);
-  }
-  const parsed=parseFixture(raw);
-  return <input aria-label={label} aria-invalid={!parsed.valid||!parsed.lossless||typeof parsed.value!=='number'} type="number" step="any" value={raw} readOnly={!editable} onChange={event=>update(event.currentTarget.value)}
-    onBlur={()=>setRaw(String(value))} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();}}/>;
 }
 type FixturePath=(string|number)[];
 function assetReference(value:Json|undefined):string|undefined{
@@ -87,42 +76,110 @@ function FixtureAssetEditors({text,editable,change}:{text:string;editable:boolea
     })}</div>:<small>Нет ссылок на изображения.</small>)}
   </details>;
 }
-function NestedValue({value,editable,change,label}:{value:Json;editable:boolean;change(v:Json):void;label:string}){
-  const [draft,setDraft]=useState<string|null>(null),dialog=useRef<HTMLDialogElement>(null);
-  useEffect(()=>{if(draft!==null&&dialog.current&&!dialog.current.open)dialog.current.showModal();},[draft]);
-  const parsed=draft===null?null:parseFixture(draft);
-  return <><Button title={JSON.stringify(value)} onClick={()=>setDraft(JSON.stringify(value,null,2))}>{editable?'Изменить':'Просмотр'} {jsonType(value)}</Button>
-    {draft!==null&&<dialog ref={dialog} className="dataset-dialog" onCancel={e=>{e.preventDefault();setDraft(null);}}>
-      <h3>{label}</h3><textarea aria-label={'JSON '+label} rows={12} value={draft} readOnly={!editable} onChange={e=>setDraft(e.currentTarget.value)}/>
-      <FixtureAssetEditors text={draft} editable={editable} change={setDraft}/>
-      {parsed&&!parsed.valid&&<InlineError>{parsed.error}</InlineError>}
-      <div className="dataset-toolbar"><Button onClick={()=>setDraft(null)}>Закрыть</Button><Button disabled={!editable||!parsed?.valid||!parsed.lossless} onClick={()=>{if(parsed?.valid&&parsed.lossless){change(parsed.value);setDraft(null);}}}>Применить</Button></div>
-    </dialog>}</>;
+type CellKind='missing'|'null'|'string'|'number'|'boolean'|'object'|'array'|'asset';
+const cellKinds:CellKind[]=['missing','null','string','number','boolean','object','array','asset'];
+function cellKind(value:Json|undefined):CellKind{return assetReference(value)!==undefined?'asset':jsonType(value) as CellKind;}
+function cellText(value:Json|undefined):string{
+  if(value===undefined)return '—';
+  if(value===null)return 'null';
+  if(typeof value==='string')return value===''?'""':value;
+  if(Array.isArray(value))return '['+value.length+']';
+  if(typeof value==='object')return '{'+Object.keys(value).length+'}';
+  return String(value);
+}
+function CellDialog({value,label,editable,allowMissing,change,close}:{value:Json|undefined;label:string;editable:boolean;allowMissing:boolean;change(v:Json|undefined):void;close():void}){
+  const [kind,setKind]=useState<CellKind>(()=>cellKind(value));
+  const [raw,setRaw]=useState(()=>typeof value==='string'?value:JSON.stringify(value, null,2)??'');
+  const [asset,setAsset]=useState(()=>assetReference(value)??'');
+  const dialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{dialog.current?.showModal();},[]);
+  const parsed=kind==='number'||kind==='object'||kind==='array'?parseFixture(raw):null;
+  const valid=kind==='asset'?!!asset:parsed?parsed.valid&&parsed.lossless&&jsonType(parsed.value)===kind:true;
+  function selectKind(next:CellKind){
+    setKind(next);
+    setRaw(next==='string'?(typeof value==='string'?value:cellText(value)):next==='number'?'0':next==='boolean'?'false':next==='object'?'{}':next==='array'?'[]':'');
+  }
+  function apply(){
+    if(!editable||!valid)return;
+    const next=kind==='missing'?undefined:kind==='null'?null:kind==='string'?raw:kind==='boolean'?raw==='true':kind==='asset'?{assetId:asset}:parsed?.valid?parsed.value:undefined;
+    change(next);close();
+  }
+  return <dialog ref={dialog} className="dataset-dialog dataset-value-dialog" onCancel={e=>{e.preventDefault();close();}}>
+    <h3>{label}</h3>
+    <label>Тип<select aria-label={'Тип '+label} disabled={!editable} value={kind} onChange={e=>selectKind(e.currentTarget.value as CellKind)}>
+      {cellKinds.filter(t=>allowMissing||t!=='missing').map(t=><option key={t} value={t}>{t}</option>)}</select></label>
+    {kind==='string'&&<textarea aria-label={label} rows={8} value={raw} readOnly={!editable} onChange={e=>setRaw(e.currentTarget.value)}/>}
+    {kind==='number'&&<input aria-label={label} value={raw} readOnly={!editable} aria-invalid={!valid} onChange={e=>setRaw(e.currentTarget.value)}/>}
+    {kind==='boolean'&&<label><input aria-label={label} type="checkbox" checked={raw==='true'} disabled={!editable} onChange={e=>setRaw(String(e.currentTarget.checked))}/> true</label>}
+    {(kind==='object'||kind==='array')&&<><textarea aria-label={'JSON '+label} rows={12} value={raw} readOnly={!editable} onChange={e=>setRaw(e.currentTarget.value)}/><FixtureAssetEditors text={raw} editable={editable} change={setRaw}/></>}
+    {kind==='asset'&&<ImagePicker label={label} value={asset} disabled={!editable} change={setAsset}/>}
+    {!valid&&<InlineError>Значение не соответствует выбранному типу или не может быть сохранено без потери точности.</InlineError>}
+    <div className="dataset-toolbar"><Button onClick={close}>{editable?'Отмена':'Закрыть'}</Button>{editable&&<Button disabled={!valid} onClick={apply}>Применить</Button>}</div>
+  </dialog>;
 }
 function Cell({value,editable,change,label,allowMissing=true}:{value:Json|undefined;editable:boolean;change(v:Json|undefined):void;label:string;allowMissing?:boolean}){
-  const [choosingAsset,setChoosingAsset]=useState(false);
-  const assetId=assetReference(value),kind=choosingAsset||assetId!==undefined?'asset':jsonType(value);
-  function setType(type:string){
-    if(type==='asset'){setChoosingAsset(true);return;}
-    setChoosingAsset(false);
-    const defaults:Record<string,Json|undefined>={missing:undefined,null:null,string:'',number:0,boolean:false,object:{},array:[]};
-    change(defaults[type]);
+  const [draft,setDraft]=useState<string|null>(null),[dialog,setDialog]=useState(false);
+  const display=useRef<HTMLButtonElement>(null),input=useRef<HTMLInputElement>(null);
+  const cancelled=useRef(false),selectOnOpen=useRef(true);
+  const kind=cellKind(value),preview=cellText(value);
+  const parsed=draft!==null&&kind==='number'?parseFixture(draft):null;
+  const valid=kind!=='number'||!!(parsed?.valid&&parsed.lossless&&typeof parsed.value==='number');
+  const short=kind==='number'||(kind==='string'&&typeof value==='string'&&value.length<=120&&!/[\r\n]/.test(value));
+  const editing=draft!==null;
+  useEffect(()=>{if(editing){input.current?.focus();if(selectOnOpen.current)input.current?.select();else if(input.current)input.current.setSelectionRange(input.current.value.length,input.current.value.length);}},[editing]);
+  function start(initial?:string){
+    if(editable&&short){cancelled.current=false;selectOnOpen.current=initial===undefined;setDraft(initial??String(value));}
+    else setDialog(true);
   }
-  return <div className="dataset-cell">
-    <select aria-label={'Тип '+label} value={kind} disabled={!editable} onChange={event=>setType(event.currentTarget.value)}>
-      {['missing','null','string','number','boolean','object','array','asset'].filter(t=>allowMissing||t!=='missing').map(t=><option key={t} value={t}>{t}</option>)}
-    </select>
-    {kind==='string'&&<input aria-label={label} value={String(value)} readOnly={!editable} onChange={event=>change(event.currentTarget.value)}/>}
-    {kind==='number'&&<NumberCell value={Number(value)} editable={editable} change={change} label={label}/>}
-    {kind==='boolean'&&<input aria-label={label} type="checkbox" checked={value===true} disabled={!editable} onChange={event=>change(event.currentTarget.checked)}/>}
-    {kind==='asset'&&<ImagePicker label={label} value={assetId??''} disabled={!editable} change={id=>{if(id){change({assetId:id});setChoosingAsset(false);}}}/>}
-    {(kind==='object'||kind==='array')&&<NestedValue value={value!} editable={editable} change={change} label={label}/>}
-    {kind==='missing'&&<small>—</small>}{kind==='null'&&<small>null</small>}
+  function finish(commit:boolean,focus:boolean){
+    if(draft===null||cancelled.current)return;
+    cancelled.current=true;
+    if(commit&&valid&&editable){
+      const next=kind==='number'&&parsed?.valid?parsed.value:draft;
+      if(next!==value)change(next);
+    }
+    setDraft(null);
+    if(focus)requestAnimationFrame(()=>display.current?.focus());
+  }
+  function close(){setDialog(false);requestAnimationFrame(()=>display.current?.focus());}
+  function tabTarget(backward:boolean):HTMLElement|undefined{
+    const current=input.current,table=current?.closest('table');
+    if(!current||!table)return;
+    const cells=[...table.querySelectorAll<HTMLElement>('.dataset-cell-display,.dataset-inline-editor,.dataset-cell .image-picker>button')];
+    const index=cells.indexOf(current);
+    return index<0?undefined:cells[index+(backward?-1:1)];
+  }
+  return <div className="dataset-cell" onContextMenu={e=>{if(draft!==null)return;e.preventDefault();setDialog(true);}}>
+    {draft!==null?<input ref={input} className="dataset-inline-editor" aria-label={label} aria-invalid={!valid} value={draft} onChange={e=>setDraft(e.currentTarget.value)}
+      onBlur={()=>finish(true,false)} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();finish(false,true);}else if(e.key==='Enter'){e.preventDefault();if(valid)finish(true,true);}else if(e.key==='Tab'){if(!valid){e.preventDefault();return;}const target=tabTarget(e.shiftKey);if(target){e.preventDefault();finish(true,false);requestAnimationFrame(()=>target.focus());}}}}/>
+    :kind==='asset'&&editable?<ImagePicker label={label} value={assetReference(value)!} change={id=>{if(id)change({assetId:id});}}/>
+    :<button type="button" ref={display} className="dataset-cell-display" data-kind={kind} aria-label={label} aria-description={editable?'Enter или двойной клик — редактировать; контекстное меню — изменить тип':'Enter — полное значение'} title={kind==='object'||kind==='array'?JSON.stringify(value):preview}
+      onDoubleClick={()=>start()} onKeyDown={e=>{
+        if(e.key==='Enter'||e.key==='F2'){e.preventDefault();start();}
+        else if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();setDialog(true);}
+        else if(editable&&short&&e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();start(e.key);}
+      }}>{preview}</button>}
+    {dialog&&<CellDialog value={value} label={label} editable={editable} allowMissing={allowMissing} change={change} close={close}/>}
   </div>;
+}
+function GridMenu({label,children}:{label:string;children:React.ReactNode}){
+  return <Menu.Root><Menu.Trigger className="dataset-grid-menu-trigger" aria-label={label} title={label}><Ellipsis size={15}/></Menu.Trigger>
+    <Menu.Portal><Menu.Positioner className="dataset-grid-menu-positioner" sideOffset={4} align="end"><Menu.Popup className="dataset-grid-menu">{children}</Menu.Popup></Menu.Positioner></Menu.Portal>
+  </Menu.Root>;
 }
 function TableEditor({rows,editable,change}:{rows:Row[];editable:boolean;change(rows:Row[]):void}){
   const [extra,setExtra]=useState<string[]>([]),[query,setQuery]=useState(''),[sort,setSort]=useState<{key:string;desc:boolean}|null>(null),[rowPage,setRowPage]=useState(0);
   const fields=[...new Set([...columns(rows),...extra])];
+  const [widths,setWidths]=useState<Record<string,number>>({});
+  const width=(key:string)=>Object.hasOwn(widths,key)?widths[key]!:key==='body'||key==='excerpt'||key==='title'?260:160;
+  const types=useMemo(()=>new Map(fields.map(key=>[key,columnType(rows,key)])),[rows,extra]);
+  function resize(key:string,start:number,initial:number,event:React.PointerEvent<HTMLSpanElement>){
+    const handle=event.currentTarget;
+    handle.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    handle.onpointermove=e=>setWidths(prev=>({...prev,[key]:Math.max(80,Math.min(800,initial+e.clientX-start))}));
+    handle.onlostpointercapture=()=>{handle.onpointermove=null;};
+  }
   const visible=rows.map((row,index)=>({row,index})).filter(({row})=>JSON.stringify(row).toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   if(sort)visible.sort((a,b)=>{const x=Object.hasOwn(a.row,sort.key)?JSON.stringify(a.row[sort.key]):'',y=Object.hasOwn(b.row,sort.key)?JSON.stringify(b.row[sort.key]):'';return (x??'').localeCompare(y??'',undefined,{numeric:true})*(sort.desc?-1:1)||a.index-b.index;});
   const pageSize=Math.min(100,Math.max(1,Math.floor(10000/Math.max(1,fields.length)))),page=Math.min(rowPage,Math.max(0,Math.ceil(visible.length/pageSize)-1));
@@ -154,16 +211,20 @@ function TableEditor({rows,editable,change}:{rows:Row[];editable:boolean;change(
       <Button disabled={!editable} onClick={addField}>+ Поле</Button><Button disabled={!editable} onClick={()=>change([...rows,Object.fromEntries(fields.map(k=>[k,'']))])}>+ Добавить запись</Button>
       <Button disabled={!editable||!fields.length} onClick={paste}>Вставить TSV</Button>
       <Button disabled={!fields.length} onClick={()=>copy([fields.join('\t'),...visible.map(({row})=>fields.map(k=>Object.hasOwn(row,k)?JSON.stringify(row[k]):'').join('\t'))].join('\n'))}>Копировать TSV</Button>
+      <small className="dataset-grid-hint">{editable?'Двойной клик / Enter — правка · ПКМ — тип и значение':'Enter — полное значение'}</small>
       {sort&&<Button onClick={()=>setSort(null)}>Сбросить сортировку</Button>}{visible.length>pageSize&&<><Button disabled={page===0} onClick={()=>setRowPage(page-1)}>←</Button><small>{page*pageSize+1}–{Math.min((page+1)*pageSize,visible.length)} из {visible.length}</small><Button disabled={(page+1)*pageSize>=visible.length} onClick={()=>setRowPage(page+1)}>→</Button></>}
     </div>
-    <div className="dataset-table-scroll"><table className="dataset-table"><thead><tr><th scope="col">#</th>{fields.map(key=><th key={key} scope="col">
-      <Button onClick={()=>setSort({key,desc:sort?.key===key?!sort.desc:false})}>{key}{sort?.key===key?(sort.desc?' ↓':' ↑'):''}</Button>
-      {editable&&<details><summary aria-label={'Операции с полем '+key}>⋯</summary><Button onClick={()=>renameField(key)}>Переименовать</Button><Button onClick={()=>removeField(key)}>Удалить поле</Button></details>}
-    </th>)}<th scope="col">Запись</th></tr></thead><tbody>
-      {visible.slice(page*pageSize,(page+1)*pageSize).map(({row,index})=><tr key={index}><th scope="row">{index+1}</th>{fields.map(key=><td key={key}><Cell label={key+' '+(index+1)} value={Object.hasOwn(row,key)?row[key]:undefined} editable={editable} change={value=>change(setCell(rows,index,key,value))}/></td>)}<td>{editable&&<div className="dataset-row-actions">
-        <Button aria-label={'Выше '+(index+1)} disabled={index===0||!!sort||!!query} onClick={()=>move(index,-1)}>↑</Button><Button aria-label={'Ниже '+(index+1)} disabled={index===rows.length-1||!!sort||!!query} onClick={()=>move(index,1)}>↓</Button>
-        <Button aria-label={'Дублировать запись '+(index+1)} onClick={()=>change([...rows.slice(0,index+1),structuredClone(row),...rows.slice(index+1)])}>+</Button>
-        <Button aria-label={'Удалить запись '+(index+1)} onClick={()=>change(rows.filter((_,i)=>i!==index))}>×</Button></div>}</td></tr>)}
+    <div className="dataset-table-scroll"><table className="dataset-table dataset-grid" style={{width:42+fields.reduce((n,key)=>n+width(key),0)+(editable?40:0)}}><colgroup><col style={{width:42}}/>{fields.map(key=><col key={key} style={{width:width(key)}}/>)}{editable&&<col style={{width:40}}/>}</colgroup><thead><tr><th scope="col" className="dataset-grid-index">#</th>{fields.map(key=><th key={key} scope="col" aria-sort={sort?.key===key?(sort.desc?'descending':'ascending'):'none'}>
+      <div className="dataset-grid-heading"><button type="button" className="dataset-grid-sort" onClick={()=>setSort({key,desc:sort?.key===key?!sort.desc:false})}><strong title={key}>{key}{sort?.key===key?(sort.desc?' ↓':' ↑'):''}</strong><small>{types.get(key)}</small></button>
+      {editable&&<GridMenu label={'Операции с полем '+key}><Menu.Item onClick={()=>renameField(key)}>Переименовать</Menu.Item><Menu.Item onClick={()=>removeField(key)}>Удалить поле</Menu.Item></GridMenu>}</div>
+      <span className="dataset-grid-resize" role="separator" aria-label={'Ширина '+key} aria-orientation="vertical" aria-valuemin={80} aria-valuemax={800} aria-valuenow={width(key)} tabIndex={0} onPointerDown={e=>resize(key,e.clientX,width(key),e)} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();setWidths(prev=>({...prev,[key]:Math.max(80,Math.min(800,width(key)+(e.key==='ArrowLeft'?-16:16)))}));}}}/>
+    </th>)}{editable&&<th scope="col" aria-label="Операции записи"/>}</tr></thead><tbody>
+      {visible.slice(page*pageSize,(page+1)*pageSize).map(({row,index})=><tr key={index}><th scope="row" className="dataset-grid-index">{index+1}</th>{fields.map(key=><td key={key}><Cell label={key+' '+(index+1)} value={Object.hasOwn(row,key)?row[key]:undefined} editable={editable} change={value=>change(setCell(rows,index,key,value))}/></td>)}{editable&&<td className="dataset-grid-row-menu"><GridMenu label={'Операции записи '+(index+1)}>
+        <Menu.Item disabled={index===0||!!sort||!!query} onClick={()=>move(index,-1)}>Переместить выше</Menu.Item>
+        <Menu.Item disabled={index===rows.length-1||!!sort||!!query} onClick={()=>move(index,1)}>Переместить ниже</Menu.Item>
+        <Menu.Item onClick={()=>change([...rows.slice(0,index+1),structuredClone(row),...rows.slice(index+1)])}>Дублировать запись</Menu.Item>
+        <Menu.Item onClick={()=>change(rows.filter((_,i)=>i!==index))}>Удалить запись</Menu.Item>
+      </GridMenu></td>}</tr>)}
     </tbody></table>{!visible.length&&<p className="dataset-empty">{query?'Нет результатов поиска.':'Нет записей. Добавьте поля и первую запись.'}</p>}</div>
   </div>;
 }
@@ -178,7 +239,7 @@ function ValueTable({value,source,text,lossless,editable,change}:{value:Json;sou
   function raw(path:Segment[]){const range=ranges?.get(pathKey(path));return range?text.slice(range.start,range.end):'';}
   const rows=source.kind==='records'?(value as Row[]):null;
   const fields=rows?columns(rows):[];
-  if(rows)return <>{pager}<div className="dataset-table-scroll"><table className="dataset-table"><thead><tr><th>#</th>{fields.map(key=><th key={key}>{key}</th>)}</tr></thead><tbody>
+  if(rows)return <>{pager}<div className="dataset-table-scroll"><table className="dataset-table"><thead><tr><th>#</th>{fields.map(key=><th key={key}>{key}<small className="dataset-grid-type">{columnType(rows,key)}</small></th>)}</tr></thead><tbody>
     {rows.slice(offset,offset+pageSize).map((row,position)=>{const index=offset+position;return <tr key={index}><th>{index+1}</th>{fields.map(key=><td key={key}><code className="dataset-raw-value">{Object.hasOwn(row,key)?raw([...source.path,{type:'index',index},{type:'property',name:key}]):'—'}</code></td>)}</tr>;})}
   </tbody></table></div></>;
   const entries:[string,Json,Segment|null][]=Array.isArray(value)?value.map((v,index)=>[String(index),v,{type:'index',index}]):value!==null&&typeof value==='object'?Object.entries(value).map(([name,v])=>[name,v,{type:'property',name}]):[['$',value,null]];

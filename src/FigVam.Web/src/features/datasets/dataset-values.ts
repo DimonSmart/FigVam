@@ -242,3 +242,16 @@ export function replaceTableValue(text:string,path:Segment[],value:Json):string{
   if(!range)throw new Error('Источник таблицы больше не существует.');
   return text.slice(0,range.start)+JSON.stringify(value)+text.slice(range.end);
 }
+
+/** A descriptive summary, never a schema or a conversion rule. */
+export function columnType(rows:readonly Row[],key:string):string{
+  const types=new Set<string>();let optional=false,nullable=false;
+  for(const row of rows){
+    if(!Object.hasOwn(row,key)){optional=true;continue;}
+    const v=row[key];
+    if(v===null)nullable=true;
+    else types.add(jsonType(v));
+  }
+  const type=types.size>1?'mixed':types.size===1?[...types][0]!:nullable?'null':'—';
+  return type+(nullable&&types.size?'?':'')+(optional?' · optional':'');
+}

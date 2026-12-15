@@ -24,6 +24,19 @@ async function json(page) {
  await page.getByRole('tab',{name:'JSON',exact:true}).click();
  return page.locator('#dataset-fixture');
 }
+function cell(page,label){return page.getByRole('button',{name:label,exact:true});}
+async function editText(page,label,value){
+ await cell(page,label).dblclick();
+ const input=page.getByRole('textbox',{name:label,exact:true});
+ await input.fill(value);await input.press('Enter');
+}
+async function editBoolean(page,label,value,changeType=false){
+ if(changeType)await cell(page,label).click({button:'right'});else await cell(page,label).dblclick();
+ const dialog=page.getByRole('dialog');
+ if(changeType)await dialog.getByLabel('Тип '+label,{exact:true}).selectOption('boolean');
+ await dialog.getByRole('checkbox',{name:label,exact:true}).setChecked(value);
+ await dialog.getByRole('button',{name:'Применить',exact:true}).click();
+}
 async function menu(page,name) {
  const trigger=page.getByLabel('Операции: '+name,{exact:true});
  if(!await trigger.locator('..').evaluate(el=>el.open))await trigger.click();
@@ -31,10 +44,10 @@ async function menu(page,name) {
 test('table and JSON share one draft; save, rename, duplicate and delete',async ({page})=>{
  await open(page);await create(page,'People','[{"name":"Ana","active":false},{"name":"Bob","active":null}]');
  await expect(page.locator('#dataset-title')).toHaveText('People');
- await page.getByRole('textbox',{name:'name 1',exact:true}).fill('Anna');
+ await editText(page,'name 1','Anna');
  const field=await json(page);await expect(field).toHaveValue('[{"name":"Anna","active":false},{"name":"Bob","active":null}]');
  await page.getByRole('tab',{name:'Таблица',exact:true}).click();
- await expect(page.getByRole('textbox',{name:'name 1',exact:true})).toHaveValue('Anna');
+ await expect(cell(page,'name 1')).toHaveText('Anna');
  await page.getByRole('button',{name:'Сохранить',exact:true}).click();
  await expect(page.getByRole('button',{name:'Сохранить',exact:true})).toBeDisabled();
  await menu(page,'People');page.once('dialog',d=>d.accept('People renamed'));await page.getByRole('button',{name:'Переименовать',exact:true}).click();
@@ -140,22 +153,21 @@ test('RadioManager dataset workspace updates real collections and keeps referenc
  const zoom=await page.locator('#zoom-level').textContent();
  await workspace(page);await expect(page.locator('#datasets-list .dataset-select')).toHaveCount(6);
  await select('Topics');
- await page.getByRole('textbox',{name:'title 1',exact:true}).fill('Artificial Intelligence');
- await page.getByRole('checkbox',{name:'active 1',exact:true}).uncheck();
+ await editText(page,'title 1','Artificial Intelligence');
+ await editBoolean(page,'active 1',false);
  // Unsaved changes never reach the persisted fixture.
  expect(JSON.parse((await getFixture('Topics')).fixtureJson)[0].title).toBe('AI');
  await page.locator('#document-mode-editor').click();
  await expect(page.locator('#layers [aria-selected=true]')).toHaveAttribute('data-id',topics.owner);
  await expect(page.locator('#zoom-level')).toHaveText(zoom);
- await workspace(page);await expect(page.getByRole('textbox',{name:'title 1',exact:true})).toHaveValue('Artificial Intelligence');
+ await workspace(page);await expect(cell(page,'title 1')).toHaveText('Artificial Intelligence');
  await page.screenshot({path:testInfo.outputPath('dataset-radiomanager-table.png')});
  await save();expect(JSON.parse((await getFixture('Topics')).fixtureJson)[0]).toEqual({id:'ai',title:'Artificial Intelligence',active:false});
  await select('News');
  await page.getByRole('button',{name:'+ Добавить запись',exact:true}).click();
- await page.getByRole('textbox',{name:'id 3',exact:true}).fill('n3');
- await page.getByRole('textbox',{name:'title 3',exact:true}).fill('New release');
- await page.getByLabel('Тип active 3',{exact:true}).selectOption('boolean');
- await page.getByRole('checkbox',{name:'active 3',exact:true}).check();
+ await editText(page,'id 3','n3');
+ await editText(page,'title 3','New release');
+ await editBoolean(page,'active 3',true,true);
  await save();
  await page.getByRole('tab',{name:'JSON',exact:true}).click();
  await page.screenshot({path:testInfo.outputPath('dataset-radiomanager-json.png')});
@@ -191,15 +203,15 @@ test('RadioManager dataset workspace updates real collections and keeps referenc
 test('nested dataset tables preserve the envelope and can be opened from structure',async({page})=>{
  await open(page);await create(page,'Nested','{"topics":[{"title":"AI"}],"meta":{"count":2},"other":[{"id":"x"}]}');
  await expect(page.locator('#dataset-title')).toHaveText('Nested');
- await page.getByRole('textbox',{name:'title 1',exact:true}).fill('Updated');
+ await editText(page,'title 1','Updated');
  const field=await json(page);
  expect(JSON.parse(await field.inputValue())).toEqual({topics:[{title:'Updated'}],meta:{count:2},other:[{id:'x'}]});
  await page.getByRole('tab',{name:'Структура',exact:true}).click();
  await page.getByRole('button',{name:'Открыть таблицу: other'}).focus();
  await page.getByRole('button',{name:'Открыть таблицу: other'}).click();
- await expect(page.getByRole('textbox',{name:'id 1',exact:true})).toHaveValue('x');
+ await expect(cell(page,'id 1')).toHaveText('x');
  await page.getByLabel('Источник строк').selectOption({label:'$ · поля'});
- await expect(page.getByRole('button',{name:'Изменить object'})).toBeVisible();
+ await expect(cell(page,'meta')).toBeVisible();
  await (await json(page)).fill('{"topics":[{"n":9007199254740993}]}');
  await page.getByRole('tab',{name:'Таблица',exact:true}).click();
  await page.getByLabel('Источник строк').selectOption({label:'$.topics · записи'});
@@ -212,9 +224,43 @@ test('object and primitive arrays have usable table views',async({page})=>{
  await expect(page.locator('#dataset-title')).toHaveText('Values');
  await page.getByRole('tab',{name:'Таблица',exact:true}).click();
  await page.getByLabel('Источник строк').selectOption({label:'$ · поля'});
- await page.getByRole('textbox',{name:'name',exact:true}).fill('new');
+ await editText(page,'name','new');
  await page.getByLabel('Источник строк').selectOption({label:'$.items · элементы'});
- await expect(page.getByRole('checkbox',{name:'1',exact:true})).not.toBeChecked();
- await page.getByRole('checkbox',{name:'1',exact:true}).check();
+ await expect(cell(page,'1')).toHaveText('false');
+ await editBoolean(page,'1',true);
  expect(JSON.parse(await (await json(page)).inputValue())).toEqual({name:'new',items:[1,true,null]});
+});
+
+test('record grid stays compact and edits only the active cell',async({page})=>{
+ await open(page);await create(page,'Grid',JSON.stringify([{id:'a',title:'a'.repeat(200),n:1,flag:true,optional:null},{id:'b',title:'short',n:'mixed',flag:false}]));
+ await expect(page.locator('#dataset-title')).toHaveText('Grid');
+ const grid=page.locator('.dataset-grid');
+ await expect(grid.locator('tbody input, tbody select')).toHaveCount(0);
+ await expect(grid.locator('thead th').filter({hasText:'id'}).locator('small')).toHaveText('string');
+ await expect(grid.locator('thead th').nth(3).locator('small')).toHaveText('mixed');
+ await expect(grid.locator('thead th').filter({hasText:'optional'}).locator('small')).toHaveText('null · optional');
+ expect((await grid.locator('tbody tr').first().boundingBox()).height).toBeLessThan(42);
+ await cell(page,'id 1').focus();await page.keyboard.press('Enter');
+ const input=page.getByRole('textbox',{name:'id 1',exact:true});
+ await input.fill('cancelled');await input.press('Escape');
+ await expect(cell(page,'id 1')).toHaveText('a');
+ await cell(page,'id 1').focus();await page.keyboard.press('Enter');
+ await input.fill('changed');await input.press('Tab');
+ await expect(cell(page,'title 1')).toBeFocused();
+ await cell(page,'title 1').dblclick();
+ const dialog=page.getByRole('dialog');
+ await expect(dialog.getByRole('textbox',{name:'title 1',exact:true})).toHaveValue('a'.repeat(200));
+ await dialog.getByRole('textbox',{name:'title 1',exact:true}).fill('long\ntext');
+ await dialog.getByRole('button',{name:'Применить',exact:true}).click();
+ await grid.getByRole('button',{name:'Операции записи 1'}).click();
+ await page.getByRole('menuitem',{name:'Дублировать запись'}).click();
+ await expect(grid.locator('tbody tr')).toHaveCount(3);
+ await grid.getByRole('button',{name:'Операции записи 2'}).click();
+ await page.getByRole('menuitem',{name:'Удалить запись'}).click();
+ await expect(grid.locator('tbody tr')).toHaveCount(2);
+ const handle=grid.getByRole('separator',{name:'Ширина id'});
+ await handle.focus();await handle.press('ArrowRight');await expect(handle).toHaveAttribute('aria-valuenow','176');
+ const data=JSON.parse(await (await json(page)).inputValue());
+ expect(data[0]).toMatchObject({id:'changed',title:'long\ntext',n:1,flag:true,optional:null});
+ expect(data[1].id).toBe('b');
 });
