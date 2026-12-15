@@ -31,6 +31,7 @@ public static class ComponentPackageDependencies
         var tokens = source.Tokens.ToDictionary(t => t.Id);
         var styles = source.Styles.ToDictionary(s => s.Id);
         var datasets = source.Datasets.ToDictionary(d => d.Id);
+        var assetIds = source.Assets.Select(a => a.Id).ToHashSet();
         var scenarios = source.Scenarios.ToLookup(s => s.NodeId);
         var selectedNodes = new HashSet<Guid>();
         var selectedDefinitions = new HashSet<Guid>();
@@ -81,9 +82,13 @@ public static class ComponentPackageDependencies
                         if (property.Value.ValueKind == System.Text.Json.JsonValueKind.String &&
                             property.Value.TryGetGuid(out var reference))
                         {
-                            if (property.Name == "assetId") Asset(reference);
-                            if (property.Name == "tokenId") Token(reference);
-                            if (property.Name == "styleId") Style(reference);
+                            // A business record may also contain fields called assetId,
+                            // tokenId or styleId. Only IDs in the matching resource
+                            // collection have resource semantics. Unknown record IDs
+                            // remain fixture data (as do invalid binding values).
+                            if (property.Name == "assetId" && assetIds.Contains(reference)) Asset(reference);
+                            if (property.Name == "tokenId" && tokens.ContainsKey(reference)) Token(reference);
+                            if (property.Name == "styleId" && styles.ContainsKey(reference)) Style(reference);
                         }
                         Inspect(property.Value);
                     }
