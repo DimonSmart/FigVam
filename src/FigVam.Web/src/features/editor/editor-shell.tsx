@@ -143,20 +143,22 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   }
   function resizeAt(y:number){const bounds=layersPage.current?.getBoundingClientRect();if(bounds?.height)setSplit(clampSplit((y-bounds.top)/bounds.height*100));}
   function positionNavigatorMenu(){
-    const menu=screenMenu.current,body=screenMenuBody.current,trigger=menu?.querySelector('summary');
-    if(!menu||!body||!trigger)return;
-    if(!menu.open||!trigger.getClientRects().length){if(body.matches(':popover-open'))body.hidePopover();return;}
-    if(!body.matches(':popover-open'))body.showPopover();
-    const anchor=trigger.getBoundingClientRect(),margin=8,gap=6;
-    const selectedPageRow=document.querySelector('#pages > li > .page-select[aria-pressed="true"]')?.parentElement;
-    const emptyPage=selectedPageRow&&state.selectedPageEmpty;
-    const lowerEdge=emptyPage?Math.max(anchor.bottom,selectedPageRow.getBoundingClientRect().bottom):anchor.bottom;
-    const below=Math.max(0,window.innerHeight-lowerEdge-gap-margin),above=Math.max(0,anchor.top-gap-margin);
-    body.style.maxHeight='';
-    const openAbove=body.offsetHeight>below&&above>below;
-    body.style.maxHeight=`${openAbove?above:below}px`;
-    body.style.left=`${Math.max(margin,Math.min(anchor.left,window.innerWidth-body.offsetWidth-margin))}px`;
-    body.style.top=`${openAbove?anchor.top-gap-body.offsetHeight:lowerEdge+gap}px`;
+    for(const [menu,body,isScreen] of [[screenMenu.current,screenMenuBody.current,true],[paletteMenu.current,palettePopup.current,false]] as const){
+      const trigger=menu?.querySelector('summary');
+      if(!menu||!body||!trigger)continue;
+      if(!menu.open||!trigger.getClientRects().length){if(body.matches(':popover-open'))body.hidePopover();continue;}
+      if(!body.matches(':popover-open'))body.showPopover();
+      const anchor=trigger.getBoundingClientRect(),margin=8,gap=6;
+      const selectedPageRow=isScreen?document.querySelector('#pages > li > .page-select[aria-pressed="true"]')?.parentElement:null;
+      const emptyPage=selectedPageRow&&state.selectedPageEmpty;
+      const lowerEdge=emptyPage?Math.max(anchor.bottom,selectedPageRow.getBoundingClientRect().bottom):anchor.bottom;
+      const below=Math.max(0,window.innerHeight-lowerEdge-gap-margin),above=Math.max(0,anchor.top-gap-margin);
+      body.style.maxHeight='';
+      const openAbove=body.offsetHeight>below&&above>below;
+      body.style.maxHeight=`${openAbove?above:below}px`;
+      body.style.left=`${Math.max(margin,Math.min(anchor.left,window.innerWidth-body.offsetWidth-margin))}px`;
+      body.style.top=`${openAbove?anchor.top-gap-body.offsetHeight:lowerEdge+gap}px`;
+    }
   }
   function onScreenMenuToggle(){positionNavigatorMenu();}
   function openCreateScreen(){
@@ -165,19 +167,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
     setLeftTab('layers');setLeftCollapsed(false);shell.menu.publish('screen-create');
     requestAnimationFrame(()=>{positionNavigatorMenu();screenWidth.current?.focus();});
   }
-  function positionPalette(){
-    const menu=paletteMenu.current, popup=palettePopup.current, trigger=menu?.querySelector('summary');
-    if(!menu||!popup||!trigger)return;
-    if(!menu.open||!trigger.getClientRects().length){if(popup.matches(':popover-open'))popup.hidePopover();return;}
-    if(!popup.matches(':popover-open'))popup.showPopover();
-    const anchor=trigger.getBoundingClientRect(),margin=8,gap=6;
-    const below=Math.max(0,innerHeight-anchor.bottom-gap-margin),above=Math.max(0,anchor.top-gap-margin);
-    popup.style.maxHeight='';
-    const openAbove=popup.offsetHeight>below&&above>below;
-    popup.style.maxHeight=`${openAbove?above:below}px`;
-    popup.style.left=`${Math.max(margin,Math.min(anchor.left,innerWidth-popup.offsetWidth-margin))}px`;
-    popup.style.top=`${openAbove?anchor.top-gap-popup.offsetHeight:anchor.bottom+gap}px`;
-  }
+  function positionPalette(){positionNavigatorMenu();}
   useEffect(()=>{
     positionPalette();
     if(activeMenu!=='palette')return;

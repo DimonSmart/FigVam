@@ -11875,8 +11875,8 @@ export interface paths {
                 };
                 header?: never;
                 path: {
-                    documentId: string;
                     datasetId: string;
+                    documentId: string;
                 };
                 cookie?: never;
             };

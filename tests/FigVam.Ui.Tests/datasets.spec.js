@@ -25,7 +25,8 @@ async function json(page) {
  return page.locator('#dataset-fixture');
 }
 async function menu(page,name) {
- await page.getByLabel('Операции: '+name,{exact:true}).click();
+ const trigger=page.getByLabel('Операции: '+name,{exact:true});
+ if(!await trigger.locator('..').evaluate(el=>el.open))await trigger.click();
 }
 test('table and JSON share one draft; save, rename, duplicate and delete',async ({page})=>{
  await open(page);await create(page,'People','[{"name":"Ana","active":false},{"name":"Bob","active":null}]');
@@ -73,6 +74,6 @@ test('search spans metadata pages without visible pagination or fixture reads',a
  await page.route('**/datasets?*',async route=>{listReads++;const url=new URL(route.request().url()),offset=Number(url.searchParams.get('offset'));
  return route.fulfill({json:{revision:Number(url.searchParams.get('revision')),total:101,items:Array.from({length:offset?1:100},(_,i)=>({id:randomUUID(),name:`Dataset ${offset+i+1}`,fixtureBytes:2}))}});});
  // Reload through a document refresh, which invalidates the catalog revision.
- await page.reload();await workspace(page);await expect(page.locator('#datasets-list')).toContainText('Dataset 101');
+ await page.reload();await enter(page);await workspace(page);await expect(page.locator('#datasets-list')).toContainText('Dataset 101');
  await page.getByLabel('Поиск датасетов').fill('Dataset 101');await expect(page.locator('#datasets-list li')).toHaveCount(1);expect(listReads).toBeGreaterThanOrEqual(2);expect(fixtureReads).toBe(0);
 });
