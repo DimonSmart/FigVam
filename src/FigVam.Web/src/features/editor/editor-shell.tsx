@@ -128,6 +128,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   const [split,setSplit]=useState(42);
   const dragging=useRef(false),layersPage=useRef<HTMLDivElement>(null);
   const screenWidth=useRef<HTMLInputElement>(null);
+  const [palettePosition,setPalettePosition]=useState<{left:number;top:number;maxHeight:number}>();
   const screenMenu=useRef<HTMLDetailsElement>(null),screenMenuBody=useRef<HTMLDivElement>(null),navigatorToolbar=useRef<HTMLDivElement>(null),paletteMenu=useRef<HTMLDetailsElement>(null),palettePopup=useRef<HTMLDivElement>(null);
   function focusTab(key:string){requestAnimationFrame(()=>document.getElementById('tab-'+key)?.focus());}
   function selectLeft(key:LeftTab,focus=false){setLeftTab(key);if(focus)focusTab(key);}
@@ -143,22 +144,20 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   }
   function resizeAt(y:number){const bounds=layersPage.current?.getBoundingClientRect();if(bounds?.height)setSplit(clampSplit((y-bounds.top)/bounds.height*100));}
   function positionNavigatorMenu(){
-    for(const [menu,body,isScreen] of [[screenMenu.current,screenMenuBody.current,true],[paletteMenu.current,palettePopup.current,false]] as const){
-      const trigger=menu?.querySelector('summary');
-      if(!menu||!body||!trigger)continue;
-      if(!menu.open||!trigger.getClientRects().length){if(body.matches(':popover-open'))body.hidePopover();continue;}
-      if(!body.matches(':popover-open'))body.showPopover();
-      const anchor=trigger.getBoundingClientRect(),margin=8,gap=6;
-      const selectedPageRow=isScreen?document.querySelector('#pages > li > .page-select[aria-pressed="true"]')?.parentElement:null;
-      const emptyPage=selectedPageRow&&state.selectedPageEmpty;
-      const lowerEdge=emptyPage?Math.max(anchor.bottom,selectedPageRow.getBoundingClientRect().bottom):anchor.bottom;
-      const below=Math.max(0,window.innerHeight-lowerEdge-gap-margin),above=Math.max(0,anchor.top-gap-margin);
-      body.style.maxHeight='';
-      const openAbove=body.offsetHeight>below&&above>below;
-      body.style.maxHeight=`${openAbove?above:below}px`;
-      body.style.left=`${Math.max(margin,Math.min(anchor.left,window.innerWidth-body.offsetWidth-margin))}px`;
-      body.style.top=`${openAbove?anchor.top-gap-body.offsetHeight:lowerEdge+gap}px`;
-    }
+    const menu=screenMenu.current,body=screenMenuBody.current,trigger=menu?.querySelector('summary');
+    if(!menu||!body||!trigger)return;
+    if(!menu.open||!trigger.getClientRects().length){if(body.matches(':popover-open'))body.hidePopover();return;}
+    if(!body.matches(':popover-open'))body.showPopover();
+    const anchor=trigger.getBoundingClientRect(),margin=8,gap=6;
+    const selectedPageRow=document.querySelector('#pages > li > .page-select[aria-pressed="true"]')?.parentElement;
+    const emptyPage=selectedPageRow&&state.selectedPageEmpty;
+    const lowerEdge=emptyPage?Math.max(anchor.bottom,selectedPageRow.getBoundingClientRect().bottom):anchor.bottom;
+    const below=Math.max(0,window.innerHeight-lowerEdge-gap-margin),above=Math.max(0,anchor.top-gap-margin);
+    body.style.maxHeight='';
+    const openAbove=body.offsetHeight>below&&above>below;
+    body.style.maxHeight=`${openAbove?above:below}px`;
+    body.style.left=`${Math.max(margin,Math.min(anchor.left,window.innerWidth-body.offsetWidth-margin))}px`;
+    body.style.top=`${openAbove?anchor.top-gap-body.offsetHeight:lowerEdge+gap}px`;
   }
   function onScreenMenuToggle(){positionNavigatorMenu();}
   function openCreateScreen(){
@@ -167,7 +166,20 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
     setLeftTab('layers');setLeftCollapsed(false);shell.menu.publish('screen-create');
     requestAnimationFrame(()=>{positionNavigatorMenu();screenWidth.current?.focus();});
   }
-  function positionPalette(){positionNavigatorMenu();}
+  function positionPalette(){
+    const menu=paletteMenu.current, popup=palettePopup.current, trigger=menu?.querySelector('summary');
+    if(!menu||!popup||!trigger)return;
+    if(!menu.open||!trigger.getClientRects().length){if(popup.matches(':popover-open'))popup.hidePopover();return;}
+    if(!popup.matches(':popover-open'))popup.showPopover();
+    const anchor=trigger.getBoundingClientRect(),margin=8,gap=6;
+    const below=Math.max(0,innerHeight-anchor.bottom-gap-margin),above=Math.max(0,anchor.top-gap-margin);
+    const naturalHeight=popup.scrollHeight+popup.offsetHeight-popup.clientHeight;
+    const openAbove=naturalHeight>below&&above>below;
+    const maxHeight=openAbove?above:below;
+    const left=Math.max(margin,Math.min(anchor.left,innerWidth-popup.offsetWidth-margin));
+    const top=openAbove?anchor.top-gap-Math.min(naturalHeight,maxHeight):anchor.bottom+gap;
+    setPalettePosition(previous=>previous?.left===left&&previous.top===top&&previous.maxHeight===maxHeight?previous:{left,top,maxHeight});
+  }
   useEffect(()=>{
     positionPalette();
     if(activeMenu!=='palette')return;
@@ -362,7 +374,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
               <DrawingTools available={availableTools} onSelect={()=>document.getElementById('viewport')?.focus()} onAdd={addFromToolbar}/>
               <details className="editor-menu palette-options" ref={paletteMenu} data-editor-menu="palette" open={activeMenu==='palette'} onToggle={positionPalette}>
                 <summary className="menu-trigger" onClick={menuClick('palette')}>{"Параметры добавления"}</summary>
-                <div ref={palettePopup} className="drawing-palette-popup" popover="manual"><views.propertyFields.palette.Component/></div>
+                <div ref={palettePopup} className="drawing-palette-popup" popover="manual" style={palettePosition}><views.propertyFields.palette.Component/></div>
               </details>
             </div>
           </div>},

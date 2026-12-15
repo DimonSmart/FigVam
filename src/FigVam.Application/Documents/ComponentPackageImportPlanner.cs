@@ -154,6 +154,7 @@ public static class ComponentPackageImportPlanner
         var sourceNodes = source.Nodes.ToDictionary(n => n.Id);
         PreviewAction Action(PreviewAction action) => action switch
         {
+            ResetControlValue reset => reset with { NodeId = Map(reset.NodeId) },
             SetDemoValue set => set with { NodeId = Map(set.NodeId),
                 Value = TabControlSelection.RemapDemoValue(sourceNodes[set.NodeId].TabControl, set.Value, Map),
                 Expression = set.Expression is BehaviorLiteral { Value.String: string literal } value &&
@@ -250,7 +251,10 @@ public static class ComponentPackageImportPlanner
                     ControlTemplate = Template(n.ControlTemplate),
                     Properties = n.Properties.ToImmutableSortedDictionary(p => p.Key, p => Property(p.Value), StringComparer.Ordinal),
                     DataBindings = n.DataBindings.ToImmutableSortedDictionary(p => p.Key, p => p.Value with { DatasetId = Map(p.Value.DatasetId) }, StringComparer.Ordinal),
-                    PrototypeBindings = n.PrototypeBindings.ToImmutableSortedDictionary(p => p.Key, p => Expression(p.Value), StringComparer.Ordinal)
+                    PrototypeBindings = n.PrototypeBindings.ToImmutableSortedDictionary(
+                        p => FigVam.Domain.Components.ComponentParameterDataBindings.TryParse(p.Key, out var parameterId)
+                            ? FigVam.Domain.Components.ComponentParameterDataBindings.Key(Map(parameterId)) : p.Key,
+                        p => Expression(p.Value), StringComparer.Ordinal)
                 })],
                 ComponentDefinitions = [.. target.ComponentDefinitions, .. source.ComponentDefinitions.Select(d => d with
                 {

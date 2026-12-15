@@ -253,7 +253,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                  collectionView: query.PreviewSession is { } collectionSession ? (id, view) => collectionSession.ResolveCollectionView(collectionSession.RuntimeSurfaceId ?? Guid.Empty, id, view) : null,
                  collectionVariable: query.PreviewSession is { } variableSession ? id => variableSession.VariableValues[id] : null,
                  groupExpanded: query.PreviewSession is { } groupSession ? (id, key) => groupSession.IsGroupExpanded(groupSession.RuntimeSurfaceId ?? Guid.Empty, id, key) : null,
-                 visualOccurrence: visualOccurrence);
+                 visualOccurrence: visualOccurrence,
+                 evaluateParameter: query.PreviewSession is { } parameterSession ? parameterSession.EvaluateComponentParameter : null);
             }
             catch (BehaviorEvaluationException error)
             {

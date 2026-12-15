@@ -874,6 +874,34 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task BindingConsistencyComponentPlaygroundResetTargetsItsOwnOccurrence()
+    {
+        var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid();
+        var button = Guid.NewGuid(); var input = Guid.NewGuid(); var component = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
+        source = DocumentStructureEditor.AddNode(source, root, button, "Button");
+        source = DocumentStructureEditor.AddNode(source, root, input, "TextInput");
+        source = source with
+        {
+            ComponentDefinitions = [new(component, "Reset sample", "", root, [], [], [])],
+            Scenarios = [new(Guid.NewGuid(), screen, button, PreviewEvent.Click,
+                [new SetDemoValue(input, "local"), new ResetControlValue(input)])]
+        };
+        var before = JsonSerializer.Serialize(source);
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
+        var opened = await factory.CreateComponentAsync(source.Id, 7,
+            new(component, null, TokenTheme.Light, new(400, 200)), new("viewer"));
+        Assert.Equal("OK", opened.Code);
+        var preview = opened.Preview!;
+        var action = Assert.Single(preview.PlaygroundScenarioEvents!);
+        Assert.Null(action.Diagnostic);
+        var changed = ControlInteractionEngine.Execute(preview, new(action.NodeId, "Click"));
+        Assert.Empty(changed.Session.Values);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
+    [Fact]
     public async Task ComponentPlaygroundRuntimeVariableIsVersionedAndResetIndependently()
     {
         var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid();

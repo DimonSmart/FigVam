@@ -55,6 +55,18 @@ internal static class ComponentLifecycle
                 var byNode = selected.Where(u => !instanceIds.Contains(u.NodeId) || !u.UsageKey.StartsWith("instance:", StringComparison.Ordinal)).ToLookup(u => u.NodeId);
                 NodeStructure ReplaceNode(NodeStructure node)
                 {
+                    if (instanceIds.Contains(node.Id))
+                    {
+                        var bindings = node.PrototypeBindings;
+                        foreach (var (key, expression) in node.PrototypeBindings)
+                            if (ComponentParameterDataBindings.TryParse(key, out var parameterId))
+                            {
+                                if (!replacement.ParameterIds.TryGetValue(parameterId, out var targetId))
+                                    throw new InvalidOperationException("Replacement requires an explicit mapping for every bound parameter.");
+                                bindings = bindings.Remove(key).SetItem(ComponentParameterDataBindings.Key(targetId), expression);
+                            }
+                        node = node with { PrototypeBindings = bindings };
+                    }
                     var usages = byNode[node.Id].ToArray();
                     if (usages.Length == 0) return node;
                     if (node.TabControl is { } tabs)

@@ -388,6 +388,8 @@ public static class ComponentOperations
             var definition = source.Definitions.Single(d => d.Id == instance.DefinitionId);
             var resolved = Resolve(source, anchorId, profile);
             var anchor = source.Structure.Nodes.Single(n => n.Id == anchorId);
+            if (anchor.PrototypeBindings.Keys.Any(ComponentParameterDataBindings.IsParameter))
+                throw new InvalidOperationException("Detach would lose a public parameter binding. Remove the binding first.");
             var definitionNodes = ComponentPropertyBindings.Resolve(source.Structure, definition, resolved.Parameters);
             var ids = definitionNodes.ToDictionary(n => n.Id,
                 n => n.Id == definition.RootNodeId ? anchorId : AllocateNodeId());

@@ -33,6 +33,7 @@ public sealed class VisualNodeProfile : INodeProfile
         [typeof(Navigate)] = "navigate",
         [typeof(ShowVariant)] = "showVariant",
         [typeof(SetDemoValue)] = "setDemoValue",
+        [typeof(ResetControlValue)] = "resetControlValue",
         [typeof(SelectDataset)] = "selectDataset",
         [typeof(OpenOverlay)] = "openOverlay",
         [typeof(CloseOverlay)] = "closeOverlay",
