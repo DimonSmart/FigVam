@@ -9,8 +9,7 @@ public sealed record ExpandedRepeaterNode(int Id, Guid SourceNodeId, Guid? Bindi
     IReadOnlyList<Guid> InstancePath, string Kind, IReadOnlyDictionary<string, NodePropertyValue> Properties,
     IReadOnlyList<int> ChildIds)
 {
-    public IReadOnlyDictionary<(Guid InstanceId, Guid NodeId, string Property), PreviewPropertyOrigin> PropertyOrigins { get; init; } =
-        new Dictionary<(Guid InstanceId, Guid NodeId, string Property), PreviewPropertyOrigin>();
+    public IReadOnlyList<PreviewPropertyOriginEntry> PropertyOrigins { get; init; } = [];
 }
 
 internal static class RepeaterComponentExpansion
@@ -68,7 +67,7 @@ internal static class RepeaterComponentExpansion
             var index = output.Count;
             children.Add([]);
             if (frame.Parent >= 0) children[frame.Parent].Add(index);
-            var propertyOrigins = new Dictionary<(Guid InstanceId, Guid NodeId, string Property), PreviewPropertyOrigin>();
+            var propertyOrigins = new List<PreviewPropertyOriginEntry>();
             foreach (var instanceId in frame.Path)
             {
                 var componentOwner = instances[instanceId];
@@ -87,10 +86,10 @@ internal static class RepeaterComponentExpansion
                         variantChain.Add(currentVariant);
                         variantId = definition.Variants.Single(item => item.Id == currentVariant).BaseVariantId;
                     }
-                    propertyOrigins[(instanceId, node.Id, binding.Property)] = new("componentParameter",
-                        definition.Id, parameter.Name, binding.ParameterId, source.VariantId,
-                        $"resolution={source.Source}{overrideKind}" + (variantChain.Count == 0 ? "" : $"; variantChain={string.Join(',', variantChain)}"),
-                        variantChain.Count == 0 ? null : variantChain);
+                    propertyOrigins.Add(new(instanceId, node.Id, binding.Property,
+                        new("componentParameter", definition.Id, parameter.Name, binding.ParameterId, source.VariantId,
+                            $"resolution={source.Source}{overrideKind}" + (variantChain.Count == 0 ? "" : $"; variantChain={string.Join(',', variantChain)}"),
+                            variantChain.Count == 0 ? null : variantChain)));
                 }
             }
             output.Add(new(index, node.Id, frame.Binding, frame.Path, node.Kind, node.Properties, children[index])

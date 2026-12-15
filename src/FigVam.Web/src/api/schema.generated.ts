@@ -16840,9 +16840,7 @@ export interface components {
             properties: {
                 [key: string]: components["schemas"]["NodePropertyValue"];
             };
-            propertyOrigins?: {
-                [key: string]: components["schemas"]["PreviewPropertyOrigin"];
-            };
+            propertyOrigins?: components["schemas"]["PreviewPropertyOriginEntry"][];
             /** Format: uuid */
             sourceNodeId: string;
         };
@@ -17641,6 +17639,14 @@ export interface components {
             sourceId?: null | string;
             /** Format: uuid */
             variantId?: null | string;
+        };
+        PreviewPropertyOriginEntry: {
+            /** Format: uuid */
+            instanceId: string;
+            /** Format: uuid */
+            nodeId: string;
+            origin: components["schemas"]["PreviewPropertyOrigin"];
+            property: string;
         };
         PreviewScenario: {
             actions: components["schemas"]["PreviewAction"][];

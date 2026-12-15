@@ -11,6 +11,9 @@ public sealed record PreviewPropertyOrigin(string Kind, Guid? SourceId = null, s
     Guid? ParameterId = null, Guid? VariantId = null, string? Detail = null,
     IReadOnlyList<Guid>? RelatedIds = null);
 
+public sealed record PreviewPropertyOriginEntry(Guid InstanceId, Guid NodeId, string Property,
+    PreviewPropertyOrigin Origin);
+
 // A transient, screen-local tree. Occurrences have deterministic IDs so
 // paginated layout, headless capture and live Preview see the same tree.
 public static class PreviewTreeProjection
@@ -1449,15 +1452,15 @@ public static class PreviewTreeProjection
                     }
                 }
                 foreach (var instancePathId in expanded.InstancePath)
-                    foreach (var ((instanceId, nodeId, property), origin) in expanded.PropertyOrigins)
-                        if (instanceId == instancePathId && nodeId == expanded.SourceNodeId)
+                    foreach (var entry in expanded.PropertyOrigins)
+                        if (entry.InstanceId == instancePathId && entry.NodeId == expanded.SourceNodeId)
                         {
                             if (!occurrencePropertyOrigins.TryGetValue(id, out var fields)) occurrencePropertyOrigins[id] = fields = new(StringComparer.Ordinal);
-                            if (!fields.TryGetValue(property, out var origins)) fields[property] = origins = [];
-                            var temporary = temporaryParameterOverrides?.GetValueOrDefault(instanceId);
-                            origins.Add(temporary?.Contains(origin.ParameterId.GetValueOrDefault()) == true
-                                ? origin with { Detail = (origin.Detail ?? "").Replace("override=saved", "override=temporary", StringComparison.Ordinal) }
-                                : origin);
+                            if (!fields.TryGetValue(entry.Property, out var origins)) fields[entry.Property] = origins = [];
+                            var temporary = temporaryParameterOverrides?.GetValueOrDefault(entry.InstanceId);
+                            origins.Add(temporary?.Contains(entry.Origin.ParameterId.GetValueOrDefault()) == true
+                                ? entry.Origin with { Detail = (entry.Origin.Detail ?? "").Replace("override=saved", "override=temporary", StringComparison.Ordinal) }
+                                : entry.Origin);
                         }
                 runtimeAddress?.Invoke(id, expanded.SourceNodeId, occurrenceScope,
                     itemContext?.RepeaterId, itemKey);
