@@ -17,8 +17,8 @@ type DatasetCommand =
 type Operation={mutation:DocumentCommandOperation;selection:string|null;selectionEpoch:number;busy:boolean;clearDraft?:string};
 export type DatasetUsage=Schemas['DatasetUsage'];
 export type Summary={id:string;name:string;fixtureBytes:number;connectorId:string|null;rootKind:string|null;itemCount:number|null};
-export type Draft={base:string;text:string;revision:number;conflict:boolean};
-export interface State {items:Summary[];selection:string|null;detail:{name:string;fixture:string;revision:number;connectorId:string|null}|null;usages:DatasetUsage[];usageError:string;usagesLoaded:boolean;total:number;status:string;error:string;retry:boolean;formKey:number;draft:Draft|null}
+export type Draft={name:string;base:string;text:string;revision:number;conflict:boolean};
+export interface State {items:Summary[];selection:string|null;detail:{name:string;fixture:string;revision:number;connectorId:string|null}|null;usages:DatasetUsage[];usageError:string;usagesLoaded:boolean;total:number;status:string;error:string;retry:boolean;formKey:number;draft:Draft|null;dirtyIds:string[];orphanDrafts:{id:string;name:string}[]}
 interface Context {documentId:string|null;documentRole:string|null;revision:number|null;catalogRevision:number|null;token:string|null;generation:number;navigationEpoch:number}
 interface Options {
   model:ReturnType<typeof createDatasetsModel>;request:ApiClient;getContext():Context;pageSize:number;isActive():boolean;openUsage(usage:DatasetUsage):void;
@@ -27,7 +27,7 @@ interface Options {
   refreshWorkspace(signal:AbortSignal,current:()=>boolean):Promise<unknown>;
   run(action:()=>Promise<unknown>,work:(signal:AbortSignal,current:()=>boolean)=>Promise<unknown>):Promise<unknown>;
 }
-const initial=():State=>({items:[],selection:null,detail:null,usages:[],usageError:'',usagesLoaded:false,total:0,status:'',error:'',retry:false,formKey:0,draft:null});
+const initial=():State=>({items:[],selection:null,detail:null,usages:[],usageError:'',usagesLoaded:false,total:0,status:'',error:'',retry:false,formKey:0,draft:null,dirtyIds:[],orphanDrafts:[]});
 export function createDatasetsModel(){return createViewModel(DatasetWorkspace);}
 export function createDatasets({model,request,getContext,isActive,openUsage,startRequest,synchronizeConfirmation,refreshWorkspace,run}:Options){
   const operations=new Map<string,Operation>();
@@ -44,10 +44,10 @@ export function createDatasets({model,request,getContext,isActive,openUsage,star
   function change(text:string){
     const id=state.selection,detail=state.detail;if(!id||!detail||!editable()||operations.has(getContext().documentId??''))return;
     const previous=getDraft(id);
-    const draft:Draft={base:previous?.base??detail.fixture,text,revision:previous?.revision??detail.revision,conflict:previous?.conflict??false};
+    const draft:Draft={name:detail.name,base:previous?.base??detail.fixture,text,revision:previous?.revision??detail.revision,conflict:previous?.conflict??false};
     setDraft(id,text===detail.fixture?null:draft);render();
   }
-  function discard(){if(state.selection){setDraft(state.selection,null);render({error:''});void load();}}
+  function discard(){if(state.selection){setDraft(state.selection,null);if(!state.items.some(i=>i.id===state.selection))render({selection:null,detail:null,error:''});else render({error:''});void load();}}
   function select(id:string){
     if(id===state.selection&&state.detail)return;
     selectionEpoch++;render({selection:id,detail:null,usages:[],usagesLoaded:false,usageError:'',error:''});void load();
@@ -55,6 +55,8 @@ export function createDatasets({model,request,getContext,isActive,openUsage,star
   function render(patch:Partial<State>={}){
     state={...state,...patch,draft:getDraft(patch.selection===undefined?state.selection:patch.selection)};
     const doc=getContext().documentId,op=doc?operations.get(doc):undefined;
+    const local=doc?drafts.get(doc):undefined;
+    state={...state,dirtyIds:[...local?.keys()??[]],orphanDrafts:[...local?.entries()??[]].filter(([id])=>!state.items.some(i=>i.id===id)).map(([id,d])=>({id,name:d.name}))};
     model.publish({state,editable:editable(),busy:!!op,pendingRetry:!!op&&!op.busy,select,
       reload:()=>{catalogRevision=null;if(getContext().documentId){const refresh=()=>run(refresh,refreshWorkspace);void refresh();}},
       retryCommand:()=>{if(op)void command(op);},create,replace,remove,rename,duplicate,change,discard,save,openUsage});
@@ -90,7 +92,7 @@ export function createDatasets({model,request,getContext,isActive,openUsage,star
         const id=state.selection,item=state.items.find(i=>i.id===id);
         if(!item){
           const draft=getDraft(id);
-          if(draft){setDraft(id,{...draft,conflict:true});render({detail:null,usages:[],usagesLoaded:false,error:'Датасет удалён. Скопируйте локальный черновик.',status:''});}
+          if(draft){setDraft(id,{...draft,conflict:true});render({detail:null,usages:[],usagesLoaded:false,error:'Датасет удалён. Скопируйте локальный черновик.',status:''});}else render({selection:null,detail:null,status:''});
           return;
         }
         const fixture=await request(base+'/'+encodeURIComponent(id)+'/fixture?revision='+revision,{},controller.signal,valid);

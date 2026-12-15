@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columns, csvExport, describeSchema, parseFixture, renameColumn, setCell, usageIssue } from '../src/features/datasets/dataset-values';
+import { columns, csvExport, describeSchema, parseFixture, renameColumn, setCell, usageIssue, previewCsv } from '../src/features/datasets/dataset-values';
 describe('dataset values',()=>{
   it('distinguishes missing, null, false, zero and empty strings',()=>{
     const parsed=parseFixture('[{"a":null,"b":false,"c":0,"d":""},{}]');
@@ -36,5 +36,11 @@ describe('dataset values',()=>{
     expect(usageIssue([{title:'ok'},{}],binding,source)).toContain('Запись 2');
     expect(usageIssue([{title:false}],binding,source)).toContain('Несовместимый тип');
     expect(parseFixture('[{"n":-0}]')).toMatchObject({valid:true,lossless:false});
+  });
+  it('previews CSV syntax and row count without changing data',()=>{
+    expect(previewCsv('name,active\r\n"A,B",false\r\n')).toEqual({valid:true,rows:1,fields:2});
+    expect(previewCsv('name,name\nA,B')).toMatchObject({valid:false});
+    expect(previewCsv('name,active\nA')).toMatchObject({valid:false});
+    expect(previewCsv('name\n"A')).toMatchObject({valid:false});
   });
 });

@@ -146,3 +146,38 @@ export function usageIssue(root:Json,binding:BindingShape,source?:BindingShape|n
   }
   return null;
 }
+
+
+// Preview-only CSV grammar check. The existing server importer remains authoritative
+// for the final conversion and document-wide limits.
+export function previewCsv(csv:string):{valid:true;rows:number;fields:number}|{valid:false;error:string}{
+  const bad=(error:string)=>({valid:false as const,error});
+  if(!csv||csv.charCodeAt(0)===0xfeff)return bad('CSV пуст или содержит BOM.');
+  if(new TextEncoder().encode(csv).length>65536)return bad('Максимальный размер CSV — 64 КиБ.');
+  const rows:string[][]=[];let row:string[]=[],field='',quoted=false,closed=false,start=true;
+  const finish=()=>{row.push(field);field='';start=true;closed=false;};
+  for(let i=0;i<csv.length;i++){
+    const c=csv[i]!;
+    if(quoted){
+      if(c==='"'){if(csv[i+1]==='"'){field+='"';i++;}else{quoted=false;closed=true;}}
+      else if(c==='\r'){if(csv[i+1]!=='\n')return bad('Некорректный перевод строки.');field+='\r\n';i++;}
+      else if(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(c))return bad('Недопустимый символ CSV.');
+      else field+=c;
+      continue;
+    }
+    if(c==='"'){if(!start||closed)return bad('Некорректные кавычки CSV.');quoted=true;start=false;continue;}
+    if(c===','||c==='\n'||c==='\r'){
+      if(c==='\r'&&csv[++i]!=='\n')return bad('Некорректный перевод строки.');
+      finish();if(c!==','){rows.push(row);row=[];}continue;
+    }
+    if(closed||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(c))return bad('Некорректное поле CSV.');
+    field+=c;start=false;
+  }
+  if(quoted)return bad('Незакрытые кавычки CSV.');
+  if(row.length||field.length||!start||closed){finish();rows.push(row);}
+  const headers=rows[0];if(!headers||headers.some(h=>!h.trim())||new Set(headers).size!==headers.length)return bad('Нужны уникальные непустые имена полей.');
+  if(rows.slice(1).some(r=>r.length!==headers.length))return bad('Количество значений в записи не совпадает с заголовком.');
+  const json=JSON.stringify(rows.slice(1).map(r=>Object.fromEntries(headers.map((h,i)=>[h,r[i]!]))));
+  if(new TextEncoder().encode(json).length>65536)return bad('Преобразованный JSON превышает 64 КиБ.');
+  return {valid:true,rows:rows.length-1,fields:headers.length};
+}

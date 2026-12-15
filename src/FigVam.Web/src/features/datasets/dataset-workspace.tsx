@@ -3,7 +3,7 @@ import { Database, Plus, Ellipsis } from 'lucide-react';
 import { Button } from '../../ui/Button';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
 import { TextInput } from '../../ui/Inputs';
-import { columns, csvExport, describeSchema, jsonType, parseFixture, renameColumn, setCell, usageIssue, type Json, type Row, type SchemaNode } from './dataset-values';
+import { columns, csvExport, describeSchema, jsonType, parseFixture, previewCsv, renameColumn, setCell, usageIssue, type Json, type Row, type SchemaNode } from './dataset-values';
 import type { State, DatasetUsage } from './datasets';
 
 interface Props {
@@ -132,10 +132,11 @@ function ImportDialog({creating,busy,close,submit}:{creating:boolean;busy:boolea
   useEffect(()=>{dialog.current?.showModal();},[]);
   const fixture=format==='table'?'[]':format==='object'?'{}':content;
   const preview=useMemo(()=>format==='csv'?null:parseFixture(fixture),[format,fixture]);
+  const csvPreview=useMemo(()=>format==='csv'?previewCsv(fixture):null,[format,fixture]);
   function onSubmit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();const parsed=format==='csv'?null:parseFixture(fixture);
     if(parsed&&!parsed.valid){setError(parsed.error);return;}
-    if(format==='csv'&&!fixture.trim()){setError('CSV пуст.');return;}
+    if(csvPreview&&!csvPreview.valid){setError(csvPreview.error);return;}
     if(!creating&&!confirm('Заменить содержимое датасета?'))return;
     submit(name,format==='csv',fixture);close();
   }
@@ -152,8 +153,8 @@ function ImportDialog({creating,busy,close,submit}:{creating:boolean;busy:boolea
       try{setContent(await file.text());setError('');}catch{setError('Не удалось прочитать файл.');}
     }}/><label>{creating?'Содержимое нового снимка':'Содержимое замены'}<textarea required value={content} onChange={e=>setContent(e.currentTarget.value)}/></label></>}
     {preview?.valid&&<small>JSON валиден · {Array.isArray(preview.value)?preview.value.length+' записей':jsonType(preview.value)} · {new TextEncoder().encode(fixture).length} Б</small>}
-    {preview&&!preview.valid&&content&&<small role="status">{preview.error}</small>}
-    <InlineError>{error}</InlineError><div className="dataset-toolbar"><Button onClick={close}>Отмена</Button><Button type="submit" disabled={busy}>{creating?'Создать датасет':'Заменить фикстуру'}</Button></div>
+    {preview&&!preview.valid&&content&&<small role="status">{preview.error}</small>}{csvPreview?.valid&&<small>CSV валиден · {csvPreview.rows} записей · {csvPreview.fields} полей · значения импортируются как строки.</small>}{csvPreview&&!csvPreview.valid&&content&&<small role="status">{csvPreview.error}</small>}
+    <InlineError>{error}</InlineError><div className="dataset-toolbar"><Button onClick={close}>Отмена</Button><Button type="submit" disabled={busy||!!preview&&!preview.valid||!!csvPreview&&!csvPreview.valid}>{creating?'Создать датасет':'Заменить фикстуру'}</Button></div>
   </form></dialog>;
 }
 function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab|'import';intent:number}|null}){
@@ -223,9 +224,9 @@ export function DatasetWorkspace(props:Props){
     <aside className="dataset-explorer"><header><h2 id="datasets-title">Датасеты <small>{state.total}</small></h2><Button aria-label="Новый датасет" title="Новый датасет" disabled={!editable||busy} onClick={()=>setCreateOpen(true)}><Plus size={16}/></Button></header>
       <TextInput aria-label="Поиск датасетов" placeholder="Поиск датасетов…" value={query} onChange={e=>setQuery(e.currentTarget.value)}/>
       <ul id="datasets-list" aria-label="Датасеты документа" onKeyDown={listKeys}>{list.map(item=><li key={item.id}>
-        <Button className="dataset-select" aria-pressed={state.selection===item.id} onClick={()=>{setRequestedTab(null);select(item.id);}}><Database size={16} aria-hidden="true"/><span><strong>{item.name}</strong><small>{item.connectorId?'Remote · ':''}{item.itemCount!==null?item.itemCount+(item.rootKind==='Array'?' записей · ':' полей · '):''}{item.fixtureBytes} Б</small></span></Button>
+        <Button className="dataset-select" aria-pressed={state.selection===item.id} onClick={()=>{setRequestedTab(null);select(item.id);}}><Database size={16} aria-hidden="true"/><span><strong>{item.name}{state.dirtyIds.includes(item.id)?' •':''}</strong><small>{item.connectorId?'Remote · ':''}{item.itemCount!==null?item.itemCount+(item.rootKind==='Array'?' записей · ':' полей · '):''}{item.fixtureBytes} Б</small></span></Button>
         {state.selection===item.id&&<details className="dataset-context-menu" onClick={event=>{if(event.target instanceof Element&&event.target.closest("button"))event.currentTarget.open=false;}}><summary aria-label={'Операции: '+item.name}><Ellipsis size={18}/></summary><Button disabled={!editable||busy||!state.detail} onClick={props.rename}>Переименовать</Button><Button disabled={busy||!state.detail} onClick={usages}>Использования</Button><Button disabled={!editable||busy||!state.detail} onClick={props.duplicate}>Дублировать</Button><Button disabled={!editable||busy||!state.detail||!!state.draft?.conflict} onClick={()=>setRequestedTab(prev=>({tab:'import',intent:(prev?.intent??0)+1}))}>Импортировать</Button><Button disabled={!state.detail||!parseFixture(state.draft?.text??state.detail.fixture).valid} onClick={()=>download(item.name+'.json',state.draft?.text??state.detail!.fixture,'application/json')}>Экспортировать JSON</Button><Button disabled={!editable||busy||!state.detail} onClick={()=>{if(!state.usagesLoaded||state.usages.length)usages();else props.remove();}}>Удалить датасет</Button></details>}
-      </li>)}</ul>
+      </li>)}{state.orphanDrafts.filter(d=>d.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(d=><li key={d.id}><Button className="dataset-select" aria-pressed={state.selection===d.id} onClick={()=>select(d.id)}><Database size={16}/><span><strong>{d.name} •</strong><small>Удалённый датасет · локальный черновик</small></span></Button></li>)}</ul>
       {!list.length&&<p className="dataset-empty">{query?'Нет результатов поиска.':'Датасетов пока нет.'}</p>}
       <StatusMessage id="datasets-status">{state.status}</StatusMessage><InlineError id="datasets-error">{state.error}</InlineError>
       <Button id="datasets-retry" hidden={!state.retry} onClick={props.reload}>Повторить загрузку датасетов</Button>
