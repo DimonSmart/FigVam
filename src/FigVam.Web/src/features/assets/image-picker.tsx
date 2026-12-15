@@ -34,17 +34,17 @@ export function ImagePicker(p:Props){
     {p.value&&!p.choices?.some(([id])=>id===p.value)&&<option value={p.value}>{p.value}</option>}
   </select>;
   return <span className="image-picker">
-    <Button id={p.id} type="button" disabled={p.disabled} aria-label={p.label} aria-invalid={p['aria-invalid']} aria-describedby={p['aria-describedby']} onClick={()=>{setFull(false);setSearch('');setGroup('');setOpen(true);}}>
+    <Button id={p.id} data-asset-id={p.value} type="button" disabled={p.disabled} aria-label={p.label} aria-invalid={p['aria-invalid']} aria-describedby={p['aria-describedby']} onClick={()=>{setFull(false);setSearch('');setGroup('');setOpen(true);}}>
       {chosen&&cache.current&&<Thumbnail asset={chosen} context={context} cache={cache.current}/>}
       {name??(p.value?'Недоступное изображение':'Выберите изображение')}
     </Button>
     {p.allowClear&&p.value&&<Button type="button" disabled={p.disabled} aria-label={'Очистить '+p.label} onClick={()=>choose('')}>×</Button>}
     <dialog ref={dialog} className={'asset-picker-dialog'+(full?' asset-picker-full':'')} onCancel={e=>{e.preventDefault();setOpen(false);}}>
       {open&&<><header className="asset-toolbar"><strong>{p.label}</strong><Button type="button" onClick={()=>setFull(v=>!v)}>{full?'Компактный выбор':'Открыть библиотеку'}</Button><Button type="button" onClick={()=>setOpen(false)}>Закрыть</Button></header>
-      {full?<ImageLibrary context={context} active canEdit={false} allowed={allowed} pick={choose}/>:<>
+      {full?<ImageLibrary context={context} active canEdit={!!context.editable?.()&&!p.disabled} allowed={allowed} pick={choose}/>:<>
       <div className="asset-toolbar"><TextInput aria-label="Поиск изображений" value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="Группа изображений" value={group} onChange={e=>setGroup(e.target.value)}><option value="">Все группы</option>{imageGroups(items).map(g=><option key={g.path} value={g.path}>{g.path}</option>)}</select></div>
       {error&&<p role="alert">{error}</p>}
-      <div className="asset-grid asset-picker-grid">{items.filter(a=>(!allowed||allowed.has(a.id))&&inGroup(a,group)&&assetName(a).toLowerCase().includes(search.toLowerCase())).map(a=><button type="button" key={a.id} className="asset-card" aria-pressed={a.id===p.value} onClick={()=>choose(a.id)}>{cache.current&&<Thumbnail asset={a} context={context} cache={cache.current}/>}<strong>{assetName(a)}</strong></button>)}</div>
+      <div className="asset-grid asset-picker-grid">{items.filter(a=>(!allowed||allowed.has(a.id))&&inGroup(a,group)&&assetName(a).toLowerCase().includes(search.toLowerCase())).map(a=><button type="button" key={a.id} className="asset-card" data-asset-id={a.id} aria-pressed={a.id===p.value} onClick={()=>choose(a.id)}>{cache.current&&<Thumbnail asset={a} context={context} cache={cache.current}/>}<strong>{assetName(a)}</strong></button>)}</div>
       </>}</>}
     </dialog>
   </span>;

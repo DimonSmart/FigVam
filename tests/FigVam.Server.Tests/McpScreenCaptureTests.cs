@@ -105,6 +105,9 @@ public sealed class McpScreenCaptureTests
             throw new InvalidOperationException("The capture should have been cancelled.");
         }
 
+        public Task<DocumentAssetUsageResult> FindUsagesAsync(Guid documentId, Guid assetId, DocumentActor actor, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
         public Task<DocumentAssetReadResult> ReadAsync(Guid documentId, Guid assetId, DocumentActor actor,
             long? revision = null, Guid? versionId = null, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();

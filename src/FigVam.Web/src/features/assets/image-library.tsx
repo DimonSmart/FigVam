@@ -5,7 +5,7 @@ import { TextInput } from '../../ui/Inputs';
 import type { ApiClient } from '../../api/api-client';
 import { prepareAssetUpload, prepareAssetImport, prepareAssetMetadata, prepareAssetDeletion, prepareAssetReplacement, type AssetUploadOperation } from '../../api/document-commands';
 import { assetName, imageFormat, imageAssets, visibleAssets, selectAsset, formatBytes, maxAssets, maxDocumentBytes, groupOf, leafName, imageGroups, inGroup, type Asset, type SortKey } from './catalog';
-export interface ImageLibraryContext {documentId:string;revision:number;scope:string;signal:AbortSignal;request:ApiClient;synchronize(revision:number):Promise<boolean>}
+export interface ImageLibraryContext {documentId:string;revision:number;scope:string;signal:AbortSignal;request:ApiClient;synchronize(revision:number):Promise<boolean>;editable?():boolean}
 type UsageReport=components['schemas']['ImageAssetUsageReport'];
 type Mutation=ReturnType<typeof prepareAssetMetadata>;
 type Item={name:string;operation:AssetUploadOperation;state:'ready'|'pending'|'done'|'retry'|'error';message?:string};
@@ -237,7 +237,7 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert}:{conte
       <label>Целевая группа <TextInput value={targetGroup} disabled={busy} onChange={e=>setTargetGroup(e.currentTarget.value)}/></label>
       <div className="asset-toolbar">{(['Files','URL','SVG source'] as const).map(m=><Button key={m} disabled={busy} aria-pressed={mode===m} onClick={()=>{setMode(m);setSource('');}}>{m}</Button>)}</div>
       {mode==='Files'?<div className="asset-empty" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();files(e.dataTransfer.files);}}><label>Выбрать или перетащить файлы<input type="file" multiple accept="image/png,image/apng,image/jpeg,image/gif,image/webp,image/svg+xml,.apng" disabled={busy||!canEdit} onChange={e=>{if(e.currentTarget.files)files(e.currentTarget.files);e.currentTarget.value='';}}/></label></div>:<><textarea aria-label={mode} rows={mode==='URL'?2:8} value={source} disabled={busy} onChange={e=>setSource(e.currentTarget.value)}/><Button disabled={!canEdit||busy||!source.trim()} onClick={importSource}>Импортировать</Button></>}
-      <ul>{jobs.map(job=><li key={job.operation.commandId}>{job.name}: {({ready:'Ожидание',pending:'Загрузка',done:'Импортировано',retry:'Требуется повтор',error:'Ошибка'})[job.state]} {job.message}</li>)}</ul>
+      <ul aria-label="Результаты импорта">{jobs.map(job=><li data-upload-status={job.state} key={job.operation.commandId}>{job.name}: {({ready:'Ожидание',pending:'Загрузка',done:'Импортировано',retry:'Требуется повтор',error:'Ошибка'})[job.state]} {job.message}</li>)}</ul>
       {jobs.some(j=>j.state==='retry')&&<Button disabled={busy||!canEdit} onClick={()=>void runJobs(jobs)}>Повторить неподтверждённые операции</Button>}
     </dialog>
     {active&&previewAsset&&<ImagePreview key={previewAsset.sha256} asset={previewAsset} context={context} close={()=>setPreview(null)}/>}
