@@ -63,15 +63,19 @@ export function renameColumn(rows:readonly Row[],oldKey:string,newKey:string):Ro
 }
 export const jsonType=(v:Json|undefined)=>v===undefined?'missing':v===null?'null':Array.isArray(v)?'array':typeof v;
 export type Segment={type:'property';name:string}|{type:'index';index:number};
-export interface SchemaNode {label:string;types:string[];optional:boolean;examples:string[];path:Segment[]|null;children:SchemaNode[]}
-export function describeSchema(values:readonly Json[],label='$',optional=false,path:Segment[]|null=[]):SchemaNode {
+export interface SchemaNode {label:string;types:string[];optional:boolean;examples:string[];path:Segment[]|null;itemPath:Segment[]|null;children:SchemaNode[]}
+export function describeSchema(values:readonly Json[],label='$',optional=false,path:Segment[]|null=[],itemPath:Segment[]|null=null):SchemaNode {
   const records=values.filter(object);
   const arrays=values.filter((v):v is Json[]=>Array.isArray(v));
-  const fields=columns(records).map(key=>describeSchema(records.filter(row=>Object.hasOwn(row,key)).map(row=>row[key]!),key,
-    records.some(row=>!Object.hasOwn(row,key)),path&&key.length>0&&key.length<=256&&!/[\x00-\x1f\x7f]/.test(key)?[...path,{type:'property',name:key}]:null));
-  // An aggregate item is not an executable index path.
-  if(arrays.length)fields.push(describeSchema(arrays.flat(),'[*]',false,null));
-  return {label,types:[...new Set(values.map(jsonType))],optional,examples:[...new Set(values.filter(v=>v===null||typeof v!=='object').map(v=>JSON.stringify(v)))].slice(0,3),path,children:fields};
+  const grouped=new Map<string,Json[]>();
+  for(const record of records)for(const [key,value] of Object.entries(record)){
+    const group=grouped.get(key);if(group)group.push(value);else grouped.set(key,[value]);
+  }
+  const append=(base:Segment[]|null,key:string):Segment[]|null=>base&&key.length>0&&key.length<=256&&!/[\x00-\x1f\x7f]/.test(key)?[...base,{type:'property',name:key}]:null;
+  const fields=[...grouped].map(([key,found])=>describeSchema(found,key,found.length!==records.length,append(path,key),append(itemPath,key)));
+  // Aggregate array members have only a relative, not a document-root, path.
+  if(arrays.length)fields.push(describeSchema(arrays.flat(),'[*]',false,null,[]));
+  return {label,types:[...new Set(values.map(jsonType))],optional,examples:[...new Set(values.filter(v=>v===null||typeof v!=='object').map(v=>JSON.stringify(v)))].slice(0,3),path,itemPath,children:fields};
 }
 export function csvExport(rows:readonly Row[]):{text:string;lossy:boolean}|null {
   const keys=columns(rows);

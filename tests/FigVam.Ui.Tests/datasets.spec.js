@@ -171,7 +171,7 @@ test('RadioManager dataset workspace updates real collections and keeps referenc
  expect(use.items.some(item=>item.nodeId===news.owner)).toBeTruthy();
  const blocked=await request.post(root+'/commands/delete-dataset',{headers,data:{commandId:randomUUID(),datasetId:datasetIds.News,expectedRevision:revision}});
  expect(blocked.status()).toBe(409);
- await page.locator('.dataset-schema li').filter({hasText:'News collection'}).getByRole('button',{name:'Перейти к элементу'}).click();
+ await page.locator('.dataset-schema li').filter({hasText:'News collection'}).first().getByRole('button',{name:'Перейти к элементу'}).click();
  await expect(page.locator('#layers [aria-selected=true]')).toHaveAttribute('data-id',news.owner);
  await page.locator('#open-preview').click();
  await expect(page.locator('#editor-preview')).toBeVisible();

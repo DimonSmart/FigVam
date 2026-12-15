@@ -22,7 +22,7 @@ function copy(text:string){void navigator.clipboard.writeText(text).catch(()=>al
 function SchemaTree({node}:{node:SchemaNode}){
   return <li><div className="dataset-schema-row"><strong>{node.label}</strong><span>{node.types.join(' | ')||'—'}{node.optional?' · optional':''}</span>
     {node.examples.length>0&&<small>{node.examples.join(', ')}</small>}
-    {node.path&&node.path.length<=32&&<Button onClick={()=>copy(JSON.stringify(node.path))}>Копировать путь</Button>}</div>
+    {node.path&&node.path.length<=32&&<Button onClick={()=>copy(JSON.stringify(node.path))}>Копировать путь</Button>}{node.itemPath&&node.itemPath.length<=32&&<Button title="Относительно текущего элемента массива" onClick={()=>copy(JSON.stringify(node.itemPath))}>Копировать путь элемента</Button>}</div>
     {!!node.children.length&&<ul>{node.children.map(child=><SchemaTree key={child.label} node={child}/>)}</ul>}</li>;
 }
 function NumberCell({value,editable,change,label}:{value:number;editable:boolean;change(v:number):void;label:string}){
@@ -66,10 +66,11 @@ function Cell({value,editable,change,label}:{value:Json|undefined;editable:boole
   </div>;
 }
 function TableEditor({rows,editable,change}:{rows:Row[];editable:boolean;change(rows:Row[]):void}){
-  const [extra,setExtra]=useState<string[]>([]),[query,setQuery]=useState(''),[sort,setSort]=useState<{key:string;desc:boolean}|null>(null);
+  const [extra,setExtra]=useState<string[]>([]),[query,setQuery]=useState(''),[sort,setSort]=useState<{key:string;desc:boolean}|null>(null),[rowPage,setRowPage]=useState(0);
   const fields=[...new Set([...columns(rows),...extra])];
   const visible=rows.map((row,index)=>({row,index})).filter(({row})=>JSON.stringify(row).toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   if(sort)visible.sort((a,b)=>{const x=Object.hasOwn(a.row,sort.key)?JSON.stringify(a.row[sort.key]):'',y=Object.hasOwn(b.row,sort.key)?JSON.stringify(b.row[sort.key]):'';return (x??'').localeCompare(y??'',undefined,{numeric:true})*(sort.desc?-1:1)||a.index-b.index;});
+  const pageSize=Math.min(100,Math.max(1,Math.floor(10000/Math.max(1,fields.length)))),page=Math.min(rowPage,Math.max(0,Math.ceil(visible.length/pageSize)-1));
   function addField(){
     const key=prompt('Имя поля');if(key===null||!key.trim()||fields.includes(key))return;
     if(rows.length)change(rows.map(row=>Object.fromEntries([...Object.entries(row),[key,'']])));else setExtra(prev=>[...prev,key]);
@@ -98,13 +99,13 @@ function TableEditor({rows,editable,change}:{rows:Row[];editable:boolean;change(
       <Button disabled={!editable} onClick={addField}>+ Поле</Button><Button disabled={!editable} onClick={()=>change([...rows,Object.fromEntries(fields.map(k=>[k,'']))])}>+ Добавить запись</Button>
       <Button disabled={!editable||!fields.length} onClick={paste}>Вставить TSV</Button>
       <Button disabled={!fields.length} onClick={()=>copy([fields.join('\t'),...visible.map(({row})=>fields.map(k=>Object.hasOwn(row,k)?JSON.stringify(row[k]):'').join('\t'))].join('\n'))}>Копировать TSV</Button>
-      {sort&&<Button onClick={()=>setSort(null)}>Сбросить сортировку</Button>}
+      {sort&&<Button onClick={()=>setSort(null)}>Сбросить сортировку</Button>}{visible.length>pageSize&&<><Button disabled={page===0} onClick={()=>setRowPage(page-1)}>←</Button><small>{page*pageSize+1}–{Math.min((page+1)*pageSize,visible.length)} из {visible.length}</small><Button disabled={(page+1)*pageSize>=visible.length} onClick={()=>setRowPage(page+1)}>→</Button></>}
     </div>
     <div className="dataset-table-scroll"><table className="dataset-table"><thead><tr><th scope="col">#</th>{fields.map(key=><th key={key} scope="col">
       <Button onClick={()=>setSort({key,desc:sort?.key===key?!sort.desc:false})}>{key}{sort?.key===key?(sort.desc?' ↓':' ↑'):''}</Button>
       {editable&&<details><summary aria-label={'Операции с полем '+key}>⋯</summary><Button onClick={()=>renameField(key)}>Переименовать</Button><Button onClick={()=>removeField(key)}>Удалить поле</Button></details>}
     </th>)}<th scope="col">Запись</th></tr></thead><tbody>
-      {visible.map(({row,index})=><tr key={index}><th scope="row">{index+1}</th>{fields.map(key=><td key={key}><Cell label={key+' '+(index+1)} value={Object.hasOwn(row,key)?row[key]:undefined} editable={editable} change={value=>change(setCell(rows,index,key,value))}/></td>)}<td>{editable&&<div className="dataset-row-actions">
+      {visible.slice(page*pageSize,(page+1)*pageSize).map(({row,index})=><tr key={index}><th scope="row">{index+1}</th>{fields.map(key=><td key={key}><Cell label={key+' '+(index+1)} value={Object.hasOwn(row,key)?row[key]:undefined} editable={editable} change={value=>change(setCell(rows,index,key,value))}/></td>)}<td>{editable&&<div className="dataset-row-actions">
         <Button aria-label={'Выше '+(index+1)} disabled={index===0||!!sort||!!query} onClick={()=>move(index,-1)}>↑</Button><Button aria-label={'Ниже '+(index+1)} disabled={index===rows.length-1||!!sort||!!query} onClick={()=>move(index,1)}>↓</Button>
         <Button aria-label={'Дублировать запись '+(index+1)} onClick={()=>change([...rows.slice(0,index+1),structuredClone(row),...rows.slice(index+1)])}>+</Button>
         <Button aria-label={'Удалить запись '+(index+1)} onClick={()=>change(rows.filter((_,i)=>i!==index))}>×</Button></div>}</td></tr>)}
@@ -155,7 +156,7 @@ function ImportDialog({creating,busy,close,submit}:{creating:boolean;busy:boolea
     <InlineError>{error}</InlineError><div className="dataset-toolbar"><Button onClick={close}>Отмена</Button><Button type="submit" disabled={busy}>{creating?'Создать датасет':'Заменить фикстуру'}</Button></div>
   </form></dialog>;
 }
-function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab;intent:number}|null}){
+function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab|'import';intent:number}|null}){
   const {state,editable,busy,save,discard}=props;
   const text=state.draft?.text??state.detail?.fixture??'';
   const parsed=useMemo(()=>parseFixture(text),[text]);
@@ -166,7 +167,7 @@ function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab;intent:n
   function redo(){const next=history.future[0];if(next===undefined)return;setHistory(h=>({past:[...h.past,text],future:h.future.slice(1)}));props.change(next);}
   const [tab,setTab]=useState<Tab>(()=>parsed.valid&&parsed.rows?'table':'json');
   const [importOpen,setImportOpen]=useState(false);
-  useEffect(()=>{if(requestedTab)setTab(requestedTab.tab);},[requestedTab]);
+  useEffect(()=>{if(requestedTab?.tab==='import')setImportOpen(true);else if(requestedTab)setTab(requestedTab.tab);},[requestedTab]);
   const canEdit=editable&&!busy&&!!state.detail&&!state.draft?.conflict;
   const canSave=canEdit&&!!state.draft&&parsed.valid;
   const view=tab==='table'&&(!parsed.valid||!parsed.rows)?'json':tab;
@@ -207,7 +208,7 @@ function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab;intent:n
 export function DatasetWorkspace(props:Props){
   const {state,editable,busy,select}=props;
   const [query,setQuery]=useState(''),[createOpen,setCreateOpen]=useState(false);
-  const [requestedTab,setRequestedTab]=useState<{tab:Tab;intent:number}|null>(null);
+  const [requestedTab,setRequestedTab]=useState<{tab:Tab|'import';intent:number}|null>(null);
   useEffect(()=>{setQuery('');setCreateOpen(false);setRequestedTab(null);},[state.formKey]);
   function usages(){setRequestedTab(prev=>({tab:'usages',intent:(prev?.intent??0)+1}));}
   const list=useMemo(()=>state.items.filter(i=>i.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})||a.id.localeCompare(b.id)),[state.items,query]);
@@ -223,7 +224,7 @@ export function DatasetWorkspace(props:Props){
       <TextInput aria-label="Поиск датасетов" placeholder="Поиск датасетов…" value={query} onChange={e=>setQuery(e.currentTarget.value)}/>
       <ul id="datasets-list" aria-label="Датасеты документа" onKeyDown={listKeys}>{list.map(item=><li key={item.id}>
         <Button className="dataset-select" aria-pressed={state.selection===item.id} onClick={()=>{setRequestedTab(null);select(item.id);}}><Database size={16} aria-hidden="true"/><span><strong>{item.name}</strong><small>{item.connectorId?'Remote · ':''}{item.itemCount!==null?item.itemCount+(item.rootKind==='Array'?' записей · ':' полей · '):''}{item.fixtureBytes} Б</small></span></Button>
-        {state.selection===item.id&&<details className="dataset-context-menu" onClick={event=>{if(event.target instanceof Element&&event.target.closest("button"))event.currentTarget.open=false;}}><summary aria-label={'Операции: '+item.name}><Ellipsis size={18}/></summary><Button disabled={!editable||busy||!state.detail} onClick={props.rename}>Переименовать</Button><Button disabled={busy||!state.detail} onClick={usages}>Использования</Button><Button disabled={!editable||busy||!state.detail} onClick={props.duplicate}>Дублировать</Button><Button disabled={!editable||busy||!state.detail} onClick={()=>{if(!state.usagesLoaded||state.usages.length)usages();else props.remove();}}>Удалить датасет</Button></details>}
+        {state.selection===item.id&&<details className="dataset-context-menu" onClick={event=>{if(event.target instanceof Element&&event.target.closest("button"))event.currentTarget.open=false;}}><summary aria-label={'Операции: '+item.name}><Ellipsis size={18}/></summary><Button disabled={!editable||busy||!state.detail} onClick={props.rename}>Переименовать</Button><Button disabled={busy||!state.detail} onClick={usages}>Использования</Button><Button disabled={!editable||busy||!state.detail} onClick={props.duplicate}>Дублировать</Button><Button disabled={!editable||busy||!state.detail||!!state.draft?.conflict} onClick={()=>setRequestedTab(prev=>({tab:'import',intent:(prev?.intent??0)+1}))}>Импортировать</Button><Button disabled={!state.detail||!parseFixture(state.draft?.text??state.detail.fixture).valid} onClick={()=>download(item.name+'.json',state.draft?.text??state.detail!.fixture,'application/json')}>Экспортировать JSON</Button><Button disabled={!editable||busy||!state.detail} onClick={()=>{if(!state.usagesLoaded||state.usages.length)usages();else props.remove();}}>Удалить датасет</Button></details>}
       </li>)}</ul>
       {!list.length&&<p className="dataset-empty">{query?'Нет результатов поиска.':'Датасетов пока нет.'}</p>}
       <StatusMessage id="datasets-status">{state.status}</StatusMessage><InlineError id="datasets-error">{state.error}</InlineError>
