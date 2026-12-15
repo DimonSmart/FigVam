@@ -1173,9 +1173,7 @@ export interface paths {
     };
     "/api/v1/documents/{documentId}/assets/{assetId}/usages": {
         parameters: {
-            query?: {
-                    revision?: number | string;
-                };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -1183,7 +1181,9 @@ export interface paths {
         /** Find saved image asset references */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    revision?: number | string;
+                };
                 header?: never;
                 path: {
                     assetId: string;
