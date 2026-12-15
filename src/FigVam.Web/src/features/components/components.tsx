@@ -10,6 +10,7 @@ import { detail, groupCatalog, leafName, matchesFilter, mergeCatalog, readCatalo
 import { type LibraryEditorContext, type TemplateTarget } from './component-actions';
 import { ComponentLifecyclePanel,type LifecycleMode,type ContractEdit } from './component-lifecycle';
 import { ComponentDetail } from './component-detail';
+import { ComponentPackagePanel } from './component-package-panel';
 import { ComponentVisual } from './component-visual';
 import { createComponentVisualLoader, type ComponentVisualLoader, type VisualContext } from '../../canvas/component-visual';
 import type { Theme } from '../../core/tokens/token-model';
@@ -36,11 +37,12 @@ interface ViewProps {
   openSource(id: string): void; openPlayground?(id:string,variant:string|null,templateKind:string|null):void; resourceName: ResourceName;
   create(input:ComponentCreationInput):Promise<boolean>;
   request:ApiClient;editContract(edit:ContractEdit,revision:number):boolean;
+  packageContext:{documentId:string;revision:number}|null; synchronizePackage(revision:number):Promise<boolean>;
 }
 function savedMode(): ViewMode {
   try { return localStorage.getItem('figvam.component-library.mode') === 'grid' ? 'grid' : 'list'; } catch { return 'list'; }
 }
-type RowProps=Pick<ViewProps,'state'|'select'|'openSource'|'loader'|'visualContext'|'editor'|'insert'|'findUsages'|'startDrag'|'endDrag'|'openPlayground'>&{openLifecycle(id:string,mode:LifecycleMode):void};
+type RowProps=Pick<ViewProps,'state'|'select'|'openSource'|'loader'|'visualContext'|'editor'|'insert'|'findUsages'|'startDrag'|'endDrag'|'openPlayground'>&{openLifecycle(id:string,mode:LifecycleMode):void;openPackage(id:string):void};
 function ComponentRow(p:RowProps&{item:Summary}){
   const {item,state}=p;
   const [menu,setMenu]=useState(false),[dragging,setDragging]=useState(false);
@@ -68,6 +70,7 @@ function ComponentRow(p:RowProps&{item:Summary}){
       {p.openPlayground&&<Button onClick={()=>{setMenu(false);p.openPlayground?.(item.id,null,item.templateKind??null);}}>Открыть Playground</Button>}
       <Button onClick={()=>{setMenu(false);p.openSource(item.id);}}>Редактировать исходный компонент</Button>
       <Button onClick={()=>{setMenu(false);p.findUsages(item.id);}}>Найти использования</Button>
+      <Button disabled={!p.editor.canCreate} onClick={()=>{setMenu(false);p.openPackage(item.id);}}>Экспорт пакета…</Button>
       {(['rename','group','description','replace','delete'] as const).map((mode,i)=><Button key={mode} disabled={!p.editor.canEdit} onClick={()=>{setMenu(false);p.openLifecycle(item.id,mode);}}>{['Переименовать','Переместить в группу','Изменить описание','Заменить использования…','Удалить компонент…'][i]}</Button>)}
     </div>}
   </li>;
@@ -93,7 +96,8 @@ function View(p: ViewProps) {
   const { state } = p;
   const [mode,setMode] = useState<ViewMode>(savedMode);
   const [lifecycle,setLifecycle]=useState<{id:string;mode:LifecycleMode}|null>(null);
-  useEffect(()=>setLifecycle(null),[p.resetKey]);
+  const [packagePanel,setPackagePanel]=useState<{mode:'export'|'import';root?:string}|null>(null);
+  useEffect(()=>{setLifecycle(null);setPackagePanel(null);},[p.resetKey]);
   const openLifecycle=(id:string,mode:LifecycleMode)=>{p.select(id);setLifecycle({id,mode});};
   const [creating,setCreating]=useState(false),[name,setName]=useState(''),[description,setDescription]=useState(''),[width,setWidth]=useState('240'),[height,setHeight]=useState('160'),[fromSelection,setFromSelection]=useState(false),[saving,setSaving]=useState(false);
   const count=p.editor.selectionCount??0;
@@ -123,6 +127,8 @@ function View(p: ViewProps) {
   return <div className="component-library">
     <h2 id="components-title">Каталог компонентов</h2>
     <Button type="button" disabled={!p.editor.canCreate||saving} onClick={()=>setCreating(v=>!v)}>Создать компонент</Button>
+    <div className="component-library-controls"><Button type="button" disabled={!p.editor.canCreate||!p.packageContext} onClick={()=>setPackagePanel({mode:'export'})}>Экспорт пакета…</Button><Button type="button" disabled={!p.editor.canCreate||!p.packageContext} onClick={()=>setPackagePanel({mode:'import'})}>Импорт пакета…</Button></div>
+    {packagePanel&&p.packageContext&&<ComponentPackagePanel key={p.packageContext.documentId+':'+packagePanel.mode+':'+(packagePanel.root??'')} mode={packagePanel.mode} initialRoot={packagePanel.root} context={p.packageContext} editable={!!p.editor.canCreate} request={p.request} synchronize={p.synchronizePackage} close={()=>setPackagePanel(null)}/>}
     {creating&&<fieldset disabled={saving||!p.editor.canCreate}><legend>Новый компонент</legend>
       <label>Источник <select value={fromSelection?'selection':'empty'} onChange={e=>setFromSelection(e.target.value==='selection')}><option value="empty">Пустой Frame</option><option value="selection" disabled={!count}>Выбранные слои ({count})</option></select></label>
       <label>Название <input value={name} onChange={e=>setName(e.target.value)} maxLength={256}/></label>
@@ -148,7 +154,7 @@ function View(p: ViewProps) {
     <InlineError id="components-error">{state.error}</InlineError>
     {state.retry && <Button id="components-retry" onClick={p.load}>Повторить загрузку каталога</Button>}
     <div id="components-list" className="component-catalog-scroll" ref={scroll} aria-label="Компоненты документа" aria-busy={state.loading}>
-      <CatalogGroup {...p} openLifecycle={openLifecycle} group={groups} mode={mode} collapsed={collapsed} toggle={path=>setCollapsed(previous=>{const next=new Set(previous);if(next.has(path))next.delete(path);else next.add(path);return next;})}/>
+      <CatalogGroup {...p} openPackage={id=>setPackagePanel({mode:'export',root:id})} openLifecycle={openLifecycle} group={groups} mode={mode} collapsed={collapsed} toggle={path=>setCollapsed(previous=>{const next=new Set(previous);if(next.has(path))next.delete(path);else next.add(path);return next;})}/>
       {!state.loading && !state.retry && state.items.length===state.total && !state.items.some(i=>matchesFilter(i,state.filter)) &&
         <p className="component-empty">{state.query || state.filter!=='all' ? 'Нет подходящих компонентов.' : 'Создайте первый компонент из слоя в инспекторе.'}</p>}
       <div ref={sentinel} aria-hidden="true"/>
@@ -161,10 +167,10 @@ function View(p: ViewProps) {
   </div>;
 }
 export function createComponentsModel(){return createViewModel(View);}
-export function createComponents({model,request,pageSize,getContext,openSource=()=>{},openPlayground,navigateUsage=()=>{},returnFromUsage,canReturnFromUsage=()=>false,resourceName=()=>undefined,getEditor=()=>({canEdit:false,canInsert:false,selected:null,reason:'Выберите экран'}),insertInstance=()=>false,applyTemplate=()=>false,createComponent=async()=>false,editContract=()=>false}:{
+export function createComponents({model,request,pageSize,getContext,openSource=()=>{},openPlayground,navigateUsage=()=>{},returnFromUsage,canReturnFromUsage=()=>false,resourceName=()=>undefined,getEditor=()=>({canEdit:false,canInsert:false,selected:null,reason:'Выберите экран'}),insertInstance=()=>false,applyTemplate=()=>false,createComponent=async()=>false,editContract=()=>false,synchronizePackage=async()=>false}:{
   model: ReturnType<typeof createComponentsModel>; request: ApiClient; pageSize: number; getContext(): Context;
   openSource?(id: string): void; openPlayground?(id:string,variant:string|null,templateKind:string|null):void; navigateUsage?(usage:Usage):void;returnFromUsage?():void;canReturnFromUsage?():boolean; resourceName?: ResourceName;
-  createComponent?(input:ComponentCreationInput):Promise<boolean>;editContract?(edit:ContractEdit,revision:number):boolean;
+  createComponent?(input:ComponentCreationInput):Promise<boolean>;editContract?(edit:ContractEdit,revision:number):boolean;synchronizePackage?(revision:number):Promise<boolean>;
   getEditor?():LibraryEditorContext; insertInstance?(id:string):boolean; applyTemplate?(target:TemplateTarget):boolean;
 }) {
   const loader=createComponentVisualLoader(request);
@@ -181,7 +187,7 @@ export function createComponents({model,request,pageSize,getContext,openSource=(
     const visualContext=snapshot&&snapshot.documentId===ctx.documentId?{...snapshot,theme:ctx.theme??'Light' as const}:null;
     const editor=getEditor();
     const currentEditor=isFresh()?editor:{...editor,canEdit:false,canInsert:false,reason:'Каталог обновляется.'};
-    model.publish({state,pageSize,resetKey,creationIntent,loader,visualContext,editor:currentEditor,request,editContract:(edit,revision)=>isFresh()&&editContract(edit,revision),create:createComponent,insert,apply:target=>{if(!isFresh()||!applyTemplate(target))render({detailError:'Не удалось применить шаблон. Проверьте выбранный контрол и завершите другие изменения.'});},findUsages,startDrag,endDrag:()=>{dragged=null;},search,filter,select,load:()=>void (snapshot&&!isFresh()?synchronize():load()),more:()=>void more(),
+    model.publish({state,pageSize,resetKey,creationIntent,loader,visualContext,editor:currentEditor,request,packageContext:ctx.documentId&&ctx.revision!==null?{documentId:ctx.documentId,revision:ctx.revision}:null,synchronizePackage,editContract:(edit,revision)=>isFresh()&&editContract(edit,revision),create:createComponent,insert,apply:target=>{if(!isFresh()||!applyTemplate(target))render({detailError:'Не удалось применить шаблон. Проверьте выбранный контрол и завершите другие изменения.'});},findUsages,startDrag,endDrag:()=>{dragged=null;},search,filter,select,load:()=>void (snapshot&&!isFresh()?synchronize():load()),more:()=>void more(),
       loadDetail:()=>void readDetail(),showUsages:()=>{render({usageVisible:true});void readUsages();},
       changeUsageMode:mode=>{if(state.usageMode!==mode){render({usageMode:mode,usages:[]});void readUsages();}},navigateUsage:usage=>{if(isFresh())navigateUsage(usage);},goBack:canReturnFromUsage()?returnFromUsage:undefined,
       openSource: id=>{if(state.items.some(i=>i.id===id)){void openDefinition(id);}else openSource(id);},

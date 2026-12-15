@@ -53,7 +53,7 @@ interface Execution {
 
 /** Owns one intent and its serialized wire payload. A confirmed write is never resent,
  * including when subsequent read/synchronization fails. No automatic network retries. */
-function preparedOperation<C extends DocumentCommandName | 'upload-asset'>(documentId: string, command: C, commandId: string, path: string, options: () => RequestInit) {
+function preparedOperation<C extends DocumentCommandName | 'upload-asset' | 'import-component-package'>(documentId: string, command: C, commandId: string, path: string, options: () => RequestInit) {
   let state: CommandState = {kind:'ready'};
   let running = false;
   async function execute(execution: Execution): Promise<CommandState> {
@@ -122,3 +122,10 @@ export function prepareAssetImport(documentId: string, assetId: string, url: str
   return preparedOperation(documentId, 'upload-asset', commandId, path, () => ({method:'POST', body:payload}));
 }
 export type AssetUploadOperation = ReturnType<typeof prepareAssetUpload>;
+
+export function prepareComponentPackageImport(documentId:string, file:Blob, expectedRevision:number, selectedRoots:string[], commandId:string=crypto.randomUUID()){
+  const query=new URLSearchParams({commandId,expectedRevision:String(expectedRevision)});
+  for(const id of selectedRoots)query.append('selectedRoots',id);
+  const path='/api/v1/documents/'+encodeURIComponent(documentId)+'/component-packages/import?'+query;
+  return preparedOperation(documentId,'import-component-package',commandId,path,()=>({method:'POST',headers:{'Content-Type':'application/zip'},body:file}));
+}

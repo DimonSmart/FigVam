@@ -95,6 +95,7 @@ type RequestArgs = [
 export interface ApiClient {
   (...args: RequestArgs): Promise<unknown>;
   readPng(...args: RequestArgs): Promise<Blob>;
+  readZip?(...args: RequestArgs): Promise<Blob>;
   readFont?(path: string, contentType: string, signal: AbortSignal): Promise<ArrayBuffer>;
   command?(...args: RequestArgs): Promise<unknown>;
 }
@@ -151,6 +152,11 @@ export function createApiClient({ auth = createAuthContext(), getToken, getSessi
     const png = await response.blob();
     assertCurrent();
     return png;
+  };
+  request.readZip = async (...args: RequestArgs): Promise<Blob> => {
+    const { response, assertCurrent } = await readResponse(...args);
+    if (response.headers.get('Content-Type') !== 'application/zip') throw new TypeError('Получен неподдерживаемый формат пакета.');
+    const zip = await response.blob(); assertCurrent(); return zip;
   };
   request.readFont = async (path: string, contentType: string, signal: AbortSignal): Promise<ArrayBuffer> => {
     const { response, assertCurrent } = await readResponse(path, {}, signal);
