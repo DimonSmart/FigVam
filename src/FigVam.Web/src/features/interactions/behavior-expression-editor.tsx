@@ -116,7 +116,7 @@ export function ExpressionEditor({value,onChange,catalog,expected=0,eventNode,de
         {value.filter&&child('Count filter · current record',value.filter,filter=>onChange({...value,filter}),0)}</>}
     </>}
     {value.type==='groupState'&&opOptions(groupFields,value.field,field=>onChange({...value,field}))}
-    {value.type==='collectionState'&&<>{choice((catalog?.nodes??[]).filter(n=>!!n.repeater),value.repeaterId,repeaterId=>onChange({...value,repeaterId}),'Collection')}{!contextSource&&opOptions(collectionFields,value.field,field=>onChange({...value,field,scope:[3,11,12].includes(field)?0:null,sortField:null,selectedItemBinding:field===15?{path:[],operation:0,expectedType:expected===3?4:expected===0?3:expected===1?1:2}:null}))}{[3,11,12].includes(value.field)&&opOptions(['Visible page','Filtered','All'],value.scope??0,scope=>onChange({...value,scope}))}{value.field===15&&value.selectedItemBinding&&<><label>Selected field path <input aria-label="Selected field path" value={value.selectedItemBinding.path.map(p=>p.type==='property'?p.name:'').join('.')} onChange={e=>onChange({...value,selectedItemBinding:{...value.selectedItemBinding!,path:e.target.value===''?[]:e.target.value.split('.').map(name=>({type:'property',name}))}})}/></label>{!contextSource&&opOptions(['Value','Count','IsEmpty','IsPresent','IsNull'],value.selectedItemBinding.operation??0,operation=>onChange({...value,selectedItemBinding:{...value.selectedItemBinding!,operation}}))}</>}</>}
+    {value.type==='collectionState'&&<>{choice((catalog?.nodes??[]).filter(n=>!!n.repeater),value.repeaterId,repeaterId=>onChange({...value,repeaterId}),'Collection')}{!contextSource&&opOptions(collectionFields,value.field,field=>onChange({...value,field,scope:[3,11,12].includes(field)?0:null,sortField:null,selectedItemBinding:field===15?{path:[],operation:0,expectedType:expected===3?4:expected===0?3:expected===1?1:2}:null}))}{[3,11,12].includes(value.field)&&opOptions(['Visible page','Filtered','All'],value.scope??0,scope=>onChange({...value,scope}))}{value.field===15&&value.selectedItemBinding&&<><SelectedItemFieldPicker catalog={catalog} repeaterId={value.repeaterId} binding={value.selectedItemBinding} contextSource={contextSource} onChange={selectedItemBinding=>onChange({...value,selectedItemBinding})}/>{!contextSource&&opOptions(['Value','Count','IsEmpty','IsPresent','IsNull'],value.selectedItemBinding.operation??0,operation=>onChange({...value,selectedItemBinding:{...value.selectedItemBinding!,operation}}))}</>}</>}
     {value.type==='itemMetadata'&&opOptions(['ItemKey','ItemIndex','ItemCount','IsFirst','IsLast'],value.field,field=>onChange({...value,field}))}
     {depth<16&&value.type==='unary'&&<>{opOptions(unary,value.operation,operation=>onChange({...value,operation}))}{child('Operand',value.operand,operand=>onChange({...value,operand}),value.operation===4?2:0)}</>}
     {depth<16&&value.type==='binary'&&<>{opOptions(binary,value.operation,operation=>onChange({...value,operation}))}{child('Left',value.left,left=>onChange({...value,left}),value.operation>=8&&value.operation<=11?2:value.operation===12?1:0)}{child('Right',value.right,right=>onChange({...value,right}),value.operation>=8&&value.operation<=11?2:value.operation===12?1:0)}</>}
@@ -163,6 +163,32 @@ function discoverFields(catalog:Catalog, repeaterId:string, fixture:unknown, inc
   }
   for(const record of collection(repeaterId))visit(record,[]);
   return [...choices.values()].sort((a,b)=>a.label.localeCompare(b.label));
+}
+function SelectedItemFieldPicker({catalog,repeaterId,binding,contextSource,onChange}:{catalog:Catalog|null;repeaterId:string;binding:components['schemas']['DataBinding'];contextSource:boolean;onChange(b:components['schemas']['DataBinding']):void}){
+  const [fields,setFields]=useState<FieldChoice[]>([]);
+  const repeater=catalog?.nodes.find(n=>n.id===repeaterId)?.repeater;
+  useEffect(()=>{
+    setFields([]);
+    if(!catalog?.readDatasetFixture||!repeater)return;
+    const abort=new AbortController();
+    void catalog.readDatasetFixture(repeater.datasetId,abort.signal).then(fixture=>{
+      if(!abort.signal.aborted)setFields(discoverFields(catalog,repeaterId,fixture,true));
+    }).catch(()=>{});
+    return()=>abort.abort();
+  },[catalog,repeater,repeaterId]);
+  return <div className="behavior-expression-child">
+    {!contextSource&&(binding.operation??0)===0&&<><select aria-label="Selected field" value={fields.some(f=>f.id===JSON.stringify(binding.path))?JSON.stringify(binding.path):''} onChange={e=>{
+      const field=fields.find(f=>f.id===e.target.value);if(field)onChange({...binding,path:field.path,expectedType:field.type===0?3:field.type===1?1:2});
+    }}><option value="">Choose field or edit path</option>{fields.map(f=><option key={f.id} value={f.id}>{f.label} · {valueTypes[f.type]}</option>)}</select>
+    <select aria-label="Selected field type" value={binding.expectedType??1} onChange={e=>onChange({...binding,expectedType:Number(e.target.value)})}><option value={1}>String</option><option value={2}>Number</option><option value={3}>Boolean</option></select></>}
+    {binding.path.map((part,i)=>{
+      const set=(p:Path)=>onChange({...binding,path:binding.path.map((old,j)=>j===i?p:old)});
+      return <div key={i}><select aria-label="Selected path segment type" value={part.type??'property'} onChange={e=>set(e.target.value==='index'?{type:'index',index:0}:{type:'property',name:''})}><option>property</option><option>index</option></select>
+        {part.type==='index'?<input aria-label="Selected index" type="number" min={0} value={part.index} onChange={e=>set({type:'index',index:Number(e.target.value)})}/>:<input aria-label="Selected property" value={part.type==='property'?part.name:''} onChange={e=>set({type:'property',name:e.target.value})}/>}
+        <Button type="button" onClick={()=>onChange({...binding,path:binding.path.filter((_,j)=>i!==j)})}>−</Button></div>;
+    })}
+    <Button type="button" disabled={binding.path.length>=32} onClick={()=>onChange({...binding,path:[...binding.path,{type:'property',name:''}]})}>+ Selected path</Button>
+  </div>;
 }
 function CollectionMutationFields({action,onChange,catalog,eventNode}:{action:ActionDraft;onChange(a:ActionDraft):void;catalog:Catalog|null;eventNode?:string}){
   const [fields,setFields]=useState<FieldChoice[]>([]),[error,setError]=useState('');
