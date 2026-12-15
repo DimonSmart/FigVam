@@ -65,6 +65,11 @@ public static class DocumentBehaviorQueries
             if (!parts.Contains(nodeId) && !node.DataBindings.ContainsKey(property) && !conflicts.Contains(property) &&
                 DocumentBehaviorValidator.PropertyType(selected, node.Kind, property) is { } type)
                 properties.Add(property, type);
+        if (state.Document.ComponentInstances.FirstOrDefault(i => i.NodeId == nodeId) is { } instance &&
+            state.Document.ComponentDefinitions.FirstOrDefault(d => d.Id == instance.DefinitionId) is { } definition)
+            foreach (var parameter in definition.Parameters)
+                if (FigVam.Domain.Components.ComponentParameterDataBindings.ScalarType(parameter.Type) is { } type)
+                    properties.Add(FigVam.Domain.Components.ComponentParameterDataBindings.Key(parameter.Id), type);
         return new(state.Revision, nodeId, node.PrototypeBindings, properties);
     }
 }

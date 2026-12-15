@@ -1278,6 +1278,12 @@ public sealed class PreviewSession
             : bindingCaches.GetValue(definition, _ => new()).Evaluate(
                 (owner ?? Guid.Empty, nodeId, property), expression, EvaluationContext(state, owner, null, nodeId, evaluating));
 
+    public PrototypeValue EvaluateComponentParameter(BehaviorExpression expression, Guid runtimeNodeId, RepeaterItemContext? item)
+    {
+        var context = EvaluationContext(current, runtimeSurfaceId, null, runtimeNodeId);
+        return BehaviorExpressions.Evaluate(expression, item is null ? context : context with { Item = item });
+    }
+
     public NodeStructure ApplyBehaviorProperties(NodeStructure node, Guid runtimeNodeId, INodeProfile profile,
         Action<string, PreviewPropertyOrigin>? origin = null)
     {
@@ -1289,6 +1295,7 @@ public sealed class PreviewSession
         var properties = node.Properties;
         foreach (var (property, expression) in node.PrototypeBindings)
         {
+            if (FigVam.Domain.Components.ComponentParameterDataBindings.IsParameter(property)) continue;
             if ((property == "value" && definition.EditableBoundValueIds.Contains(runtimeNodeId) ||
                  property == "checked" && definition.DefaultCheckedBindings.ContainsKey(runtimeNodeId)) &&
                 current.Values.ContainsKey(new(runtimeSurfaceId ?? Guid.Empty, runtimeNodeId)))
