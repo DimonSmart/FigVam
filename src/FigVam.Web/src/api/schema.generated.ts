@@ -16501,9 +16501,13 @@ export interface components {
         };
         BehaviorBinaryOperation: number;
         BehaviorBindingResponse: {
+            /** Format: uuid */
+            bindingContextOwnerId?: null | string;
+            bindingContextSource?: null | components["schemas"]["BehaviorExpression"];
             bindings: {
                 [key: string]: components["schemas"]["BehaviorExpression"];
             };
+            canSetBindingContext?: boolean;
             /** Format: uuid */
             nodeId: string;
             /** Format: int64 */
@@ -16574,6 +16578,7 @@ export interface components {
             parent: boolean;
             /** @enum {string} */
             type?: "itemValue";
+            useBindingContext?: null | boolean;
         };
         BehaviorExpressionBehaviorLiteral: {
             /** @enum {string} */
