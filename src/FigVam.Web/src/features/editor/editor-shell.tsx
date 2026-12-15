@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { PanelLeft, PanelRight, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan } from 'lucide-react';
 import { IconButton } from '../../ui/IconButton';
+import { DockingSurface } from '../../ui/DockableToolbar';
 import type { GuideAxis, GridSettings } from '../../canvas/visual-geometry';
 import { createEditorMenu, type MenuId } from '../../app/editor-menu';
 import { createPanelStore } from '../../app/panel-store';
@@ -354,6 +355,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           <CanvasCaption shell={shell}/>
           <p id="canvas-help" className="visually-hidden">{"Перетащите слой для перемещения или его нижний правый угол для изменения размера. Стрелки перемещают выбранный слой, Shift со стрелками меняет размер, Delete удаляет. Для панорамирования перетащите фон, удерживайте Alt или нажмите среднюю кнопку мыши. Alt со стрелками панорамирует с клавиатуры. Колесо меняет масштаб. Shift при изменении размера сохраняет пропорции. Ctrl или Command временно отключает привязку."}</p>
           <RenderFeedback model={shell.previewChrome.design} mode="design" retry={shell.retryRender}/>
+          <DockingSurface id="canvas-controls" toolbar={<CanvasToolbar shell={shell}/>}>
           <div className="canvas-blank" id="canvas-empty" hidden={state.hasScreen || state.structureLoading}>
             <h2>{state.hasPage?"На странице нет экранов":"В документе нет страниц"}</h2>
             <p>{state.hasPage?"Создайте экран, чтобы начать работу.":"Создайте первую страницу, затем добавьте экран."}</p>
@@ -365,7 +367,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           </div>
           <CanvasHint shell={shell}/>
           <views.propertyFields.canvasFeedback.Component/>
-          <CanvasToolbar shell={shell}/>
+          </DockingSurface>
         </section>
         <aside className="properties-sidebar" aria-labelledby="inspector-title">
           <TabBar entries={rightTabs} label="Разделы инспектора" selected={rightTab} select={selectRight}/>

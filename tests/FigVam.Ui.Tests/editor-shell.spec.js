@@ -335,3 +335,38 @@ test('File closes to the catalog and history stays separate', async ({page})=>{
   await page.locator('#close-version-history').click();
   await expect(page.locator('#version-history-panel')).toBeHidden();
 });
+
+test('canvas tools dock without covering the viewport and can be dragged back to floating', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openEditor(page);
+  const toolbar = page.locator('.dockable-toolbar');
+  const viewport = page.locator('#viewport');
+  const surface = page.locator('.toolbar-docking-surface');
+  const menu = page.getByRole('button', { name: 'Положение панели инструментов' });
+  await expect(toolbar).toHaveAttribute('data-placement', 'floating');
+  const original = await viewport.boundingBox();
+  for (const [edge, label] of [['top','Сверху'], ['bottom','Снизу'], ['left','Слева'], ['right','Справа']]) {
+    await menu.click();
+    await page.getByRole('menuitem', { name: label, exact: true }).click();
+    await expect(toolbar).toHaveAttribute('data-placement', edge);
+    await expect.poll(async () => {
+      const v = await viewport.boundingBox(), t = await toolbar.boundingBox();
+      if (!v || !t) return false;
+      if (edge === 'top') return t.y + t.height <= v.y + 1 && v.height < original.height;
+      if (edge === 'bottom') return v.y + v.height <= t.y + 1 && v.height < original.height;
+      if (edge === 'left') return t.x + t.width <= v.x + 1 && v.width < original.width;
+      return v.x + v.width <= t.x + 1 && v.width < original.width;
+    }).toBe(true);
+    await expect(page.locator('#zoom-level')).toBeVisible();
+  }
+  const grip = page.getByRole('button', { name: 'Переместить панель инструментов' });
+  const from = await grip.boundingBox(), bounds = await surface.boundingBox();
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, { steps: 15 });
+  await page.mouse.up();
+  await expect(toolbar).toHaveAttribute('data-placement', 'floating');
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Снизу', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('figvam.toolbar.canvas-controls.v1')).edge)).toBe('bottom');
+});
