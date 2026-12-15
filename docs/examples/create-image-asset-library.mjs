@@ -66,9 +66,9 @@ export async function createImageAssetLibrary(url,bearer,{photoDirectory,nearLim
   const item=node(row,'Image','Dataset image',{...geom(0,0,240,160),asset:{assetId:images[0]}});
   const empty=node(owner,'Text','Empty',{...geom(0,0,260,40),text:'No products'});
   const rows=[images[0],coffeePhoto,...images.slice(1,7)].map((assetId,i)=>({id:'product'+i,image:{assetId}}));
-  op('create_dataset',{datasetId,name:'Products',fixtureJson:JSON.stringify({rows})});
+  op('create_dataset',{datasetId,name:'Products',fixtureJson:JSON.stringify(rows)});
   const field=(name,expectedType)=>({path:[{type:'property',name}],operation:'Value',expectedType});
-  op('set_repeater',{nodeId:owner,repeater:{datasetId,items:field('rows','Array'),templateNodeId:row,emptyViewNodeId:empty,itemKey:'id',bindings:[{nodeId:item,property:'asset',binding:field('image','Object')}],view:{pageSize:3},useParentItem:false}});
+  op('set_repeater',{nodeId:owner,repeater:{datasetId,items:{path:[],operation:'Value',expectedType:'Array'},templateNodeId:row,emptyViewNodeId:empty,itemKey:'id',bindings:[{nodeId:item,property:'asset',binding:field('image','Object')}],view:{pageSize:3},useParentItem:false}});
   const batch=(await mcp.call('execute_batch',{expectedRevision:revision,operations:ops})).structuredContent;
   if(batch.revision!==revision+1)throw Error('Batch rejected: '+JSON.stringify(batch));revision=batch.revision;
   const original=await (await send('/assets/'+images[0]+'?revision='+revision,'GET')).arrayBuffer();
@@ -117,6 +117,8 @@ export async function createNearLimitImageLibrary(url,bearer){
   const archive=container([['manifest.json',manifest],...files]);
   const imported=await (await send('/api/v1/documents/import/container.figvam',{method:'POST',headers:{'Content-Type':'application/zip'},body:archive})).json();
   if(imported.code!=='ACCEPTED'||!imported.documentId)throw Error('Import rejected: '+JSON.stringify(imported));
+  const catalog=await (await send('/api/v1/documents/'+imported.documentId+'/assets')).json();
+  if(catalog.assets?.length!==250)throw Error('Near-limit import did not preserve 250 assets');
   return imported.documentId;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){

@@ -45,6 +45,10 @@ public sealed class DocumentEventApplier(INodeProfile profile)
                 if (!document.Datasets.Any(d => d.Id == dataset.DatasetId)) throw new InvalidDataException("Dataset does not exist.");
                 document = document with { Datasets = document.Datasets.Select(d => d.Id == dataset.DatasetId ? d with { ConnectorId = dataset.ConnectorId } : d).ToArray() };
                 break;
+            case DatasetRenamed dataset:
+                if (!document.Datasets.Any(d => d.Id == dataset.DatasetId)) throw new InvalidDataException("Dataset does not exist.");
+                document = document with { Datasets = document.Datasets.Select(d => d.Id == dataset.DatasetId ? d with { Name = dataset.Name } : d).ToArray() };
+                break;
             case DatasetDeleted dataset:
                 if (!document.Datasets.Any(d => d.Id == dataset.DatasetId)) throw new InvalidDataException("Dataset does not exist.");
                 document = document with { Datasets = document.Datasets.Where(d => d.Id != dataset.DatasetId).ToArray() };

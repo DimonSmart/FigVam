@@ -10,6 +10,7 @@ import type { components } from '../api/schema.generated';
 import type { PreviewChromeState } from '../canvas/chrome-contracts';
 import type { ApplicationViews } from './application-views';
 import { EditorShell, type EditorShellController } from '../features/editor/editor-shell';
+import { DatasetNavigationContext } from '../features/datasets/dataset-navigation';
 import { PlaygroundConfigurationPanel } from '../features/components/playground-configuration';
 import { VariableEditor } from '../features/components/playground-data';
 
@@ -135,7 +136,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
   const deletion=useSyncExternalStore(shell.deletion.subscribe,shell.deletion.getSnapshot);
   const signoutLabel=useSyncExternalStore(shell.signoutLabel.subscribe,shell.signoutLabel.getSnapshot);
   const assetContext=useSyncExternalStore(shell.assetContext.subscribe,shell.assetContext.getSnapshot);
-  return <ApplicationThemeProvider><ImagePickerContext.Provider value={assetContext}>
+  return <ApplicationThemeProvider><ImagePickerContext.Provider value={assetContext}><DatasetNavigationContext.Provider value={shell.openDataset}>
     <a className="skip" href="#content">{"К содержимому"}</a>
     <header className="brand">
       <a className="brand-mark" href="/" data-navigation="">
@@ -319,5 +320,5 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
       <p id="error" role="alert">{state.error}</p>
       <Button id="retry" hidden={!state.error || !state.canRetry} onClick={actions.retry}>{"Повторить запрос"}</Button>
     </div>
-  </ImagePickerContext.Provider></ApplicationThemeProvider>;
+  </DatasetNavigationContext.Provider></ImagePickerContext.Provider></ApplicationThemeProvider>;
 }

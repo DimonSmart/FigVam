@@ -1,7 +1,7 @@
 import { createContext,useContext,useEffect,useRef,useState } from 'react';
 import { Button } from '../../ui/Button';
 import { TextInput } from '../../ui/Inputs';
-import { ImageLibrary,Thumbnail,sharedThumbnailCache,type ImageLibraryContext } from './image-library';
+import { ImageLibrary,Thumbnail,sharedThumbnailCache,readImageManifest,type ImageLibraryContext } from './image-library';
 import { assetName,imageAssets,imageGroups,inGroup,type Asset } from './catalog';
 
 export const ImagePickerContext=createContext<ImageLibraryContext|null>(null);
@@ -15,8 +15,8 @@ export function ImagePicker(p:Props){
   useEffect(()=>{
     if(!context||(!open&&!p.value))return;
     const c=new AbortController(),signal=AbortSignal.any([c.signal,context.signal]);
-    void context.request('/api/v1/documents/'+encodeURIComponent(context.documentId)+'/assets?revision='+context.revision,{},signal).then(raw=>{
-      if(!signal.aborted){const data=raw as {assets:Asset[];revision:number};if(Number(data.revision)!==context.revision||!Array.isArray(data.assets))throw Error('Некорректный каталог');setItems(imageAssets(data.assets));cache?.retain(data.assets);setError('');}
+    void readImageManifest(context).then(assets=>{
+      if(!signal.aborted){setItems(imageAssets(assets));setError('');}
     }).catch(e=>{if(!signal.aborted)setError(String(e));});
     return()=>c.abort();
   },[context?.scope,context?.revision,open,p.value]);

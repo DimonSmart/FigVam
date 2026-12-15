@@ -334,6 +334,14 @@ jobs:
           path: tests/FigVam.Ui.Tests/test-results/**/editor-shell-*.png
           if-no-files-found: ignore
           retention-days: 7
+      - name: Upload dataset workspace screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dataset-workspace-screenshots
+          path: tests/FigVam.Ui.Tests/test-results/**/dataset-radiomanager-*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Upload login padding screenshot
         if: always()
         uses: actions/upload-artifact@v4

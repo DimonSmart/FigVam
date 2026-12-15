@@ -373,6 +373,10 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var fixtureJson = args.FixtureJson;
             return context.Operations.ReplaceDatasetFixture(datasetId, fixtureJson, context.Scope.State.Revision, null, ct);
         });
+        Register<RenameDatasetCommand, RenameDatasetArguments>("rename_dataset", "Dataset", "Rename a dataset without changing its ID, fixture or references at the expected revision.", true, StandaloneRevision.Required, ["datasetId"], [], static (context, args, ct) =>
+        {
+            return context.Operations.RenameDataset(args.DatasetId, args.Name, context.Scope.State.Revision, null, ct);
+        });
         Register<DeleteDatasetCommand, DeleteDatasetArguments>("delete_dataset", "Dataset", "Delete an unused dataset at the expected revision.", true, StandaloneRevision.Required, ["datasetId"], [], static (context, args, ct) =>
         {
             var datasetId = args.DatasetId;
@@ -685,6 +689,13 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         public ReplaceDatasetFixtureArguments() { }
         public required Guid DatasetId { get; init; }
         public required string FixtureJson { get; init; }
+    }
+
+    private sealed class RenameDatasetArguments
+    {
+        public RenameDatasetArguments() { }
+        public required Guid DatasetId { get; init; }
+        public required string Name { get; init; }
     }
 
     private sealed class DeleteDatasetArguments

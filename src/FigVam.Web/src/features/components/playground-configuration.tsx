@@ -1,4 +1,5 @@
 import { useState,useEffect } from 'react';
+import { OpenDatasetButton } from '../datasets/dataset-navigation';
 import { Button } from '../../ui/Button';
 import { ValueEditor } from '../editor/component-source-editor';
 import { PlaygroundSlotsPanel } from './playground-slots';
@@ -161,7 +162,7 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
       {state.datasetError&&<small role="alert">{state.datasetError}</small>}
       {state.datasetLoading&&<small role="status">Загрузка Dataset…</small>}
       {(state.datasetError||state.datasetTotal!==undefined&&state.datasetTotal>(state.datasets?.length??0))&&<Button disabled={state.datasetLoading} onClick={()=>loadChoices('datasets')}>Загрузить ещё Dataset</Button>}
-      {c.datasetId&&<PlaygroundFixtureEditor key={c.datasetId} datasetId={c.datasetId} value={c.datasetFixtureJson??null} load={loadFixture} apply={value=>configure({datasetFixtureJson:value})}/>}
+      <OpenDatasetButton id={c.datasetId}/>{c.datasetId&&<PlaygroundFixtureEditor key={c.datasetId} datasetId={c.datasetId} value={c.datasetFixtureJson??null} load={loadFixture} apply={value=>configure({datasetFixtureJson:value})}/>}
     </fieldset>}
     {!!state.variables?.length&&<PlaygroundVariablesPanel state={state} configure={configure} setRuntime={setRuntime}/>}
     {!state.templateKind&&d.slots.length>0&&<PlaygroundSlotsPanel state={state} configure={configure} highlightSlot={highlightSlot} loadMore={()=>loadChoices('components')}/>}

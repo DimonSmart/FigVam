@@ -57,6 +57,22 @@ export function sharedThumbnailCache(context:ImageLibraryContext):ThumbnailCache
   }
   return cache;
 }
+// Share revision-pinned metadata across the gallery and every picker. A table
+// with hundreds of references must not fetch the same manifest per cell.
+const documentManifests=new WeakMap<AbortSignal,{revision:number;promise:Promise<Asset[]>}>();
+export function readImageManifest(context:ImageLibraryContext):Promise<Asset[]>{
+  const existing=documentManifests.get(context.signal);
+  if(existing?.revision===context.revision)return existing.promise;
+  const promise=context.request(assetPath(context),{},context.signal).then(raw=>{
+    const response=raw as {documentId:string;revision:number;assets:Asset[]};
+    if(response.documentId.toLowerCase()!==context.documentId.toLowerCase()||Number(response.revision)!==context.revision||!Array.isArray(response.assets))throw Error('Некорректный каталог ресурсов');
+    if(documentManifests.get(context.signal)?.promise===promise)sharedThumbnailCache(context).retain(response.assets);
+    return response.assets;
+  });
+  documentManifests.set(context.signal,{revision:context.revision,promise});
+  void promise.catch(()=>{if(documentManifests.get(context.signal)?.promise===promise)documentManifests.delete(context.signal);});
+  return promise;
+}
 async function snapshotSvg(blob:Blob,asset:Asset,signal:AbortSignal):Promise<Blob>{
   const url=URL.createObjectURL(blob);
   try{
@@ -124,11 +140,9 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert}:{conte
     if(!active)return;
     const controller=new AbortController(),signal=AbortSignal.any([controller.signal,context.signal]);
     setLoading(true);setError('');
-    void context.request(assetPath(context),{},signal).then(raw=>{
+    void readImageManifest(context).then(assets=>{
       if(signal.aborted)return;
-      const response=raw as {documentId:string;revision:number;assets:Asset[]};
-      if(response.documentId.toLowerCase()!==context.documentId.toLowerCase()||Number(response.revision)!==context.revision||!Array.isArray(response.assets))throw new Error('Некорректный каталог ресурсов');
-      setItems(response.assets);thumbnails.retain(response.assets);const ids=new Set(response.assets.map(a=>a.id));
+      setItems(assets);const ids=new Set(assets.map(a=>a.id));
       setSelection(old=>new Set([...old].filter(id=>ids.has(id))));
     }).catch(e=>{if(!signal.aborted)setError(errorText(e));}).finally(()=>{if(!signal.aborted)setLoading(false);});
     return()=>controller.abort();

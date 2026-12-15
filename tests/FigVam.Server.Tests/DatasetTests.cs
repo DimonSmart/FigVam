@@ -59,6 +59,28 @@ public sealed class DatasetTests
     }
 
     [Fact]
+    public async Task RenameDatasetPreservesIdentityFixtureAndRevisionHistory()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "figvam-dataset-rename-" + Guid.NewGuid());
+        try
+        {
+            var doc = Guid.NewGuid(); var dataset = Guid.NewGuid(); var owner = new DocumentActor("owner");
+            var journal = new SqliteDocumentJournal(directory, new EmptyNodeProfile());
+            var handler = new DocumentCommandHandler(journal, journal, new EmptyNodeProfile());
+            await journal.CreateAsync(new(doc), owner);
+            Assert.True((await handler.HandleAsync(new AddDatasetCommand(doc, Guid.NewGuid(), dataset, "original", "[]"), owner)).Accepted);
+            var rename = new RenameDatasetCommand(doc, Guid.NewGuid(), dataset, 1, "renamed");
+            var result = await handler.HandleAsync(rename, owner);
+            Assert.True(result.Accepted);
+            Assert.Equal(result, await handler.HandleAsync(rename, owner));
+            Assert.IsType<DatasetRenamed>(Assert.Single((await journal.ReadEventsAsync(doc, 1)).Events!).Payload);
+            var stale = await handler.HandleAsync(rename with { CommandId = Guid.NewGuid() }, owner);
+            Assert.False(stale.Accepted);
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+
+    [Fact]
     public async Task CommandsReplayPreserveIdentityAndGuardHistoryAcrossEditorsAndSavedVersions()
     {
         var directory = Path.Combine(Path.GetTempPath(), "figvam-datasets-" + Guid.NewGuid());

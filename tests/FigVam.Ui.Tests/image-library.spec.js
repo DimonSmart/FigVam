@@ -48,6 +48,30 @@ test('image library practical document, metadata, thumbnail cache and dependency
   await library.getByLabel('Поиск изображений').fill('');
   await expect(cards).toHaveCount(g.assets.length);
   await page.screenshot({path:testInfo.outputPath('image-library-acceptance.png')});
+  // A real dataset cell uses the same visual picker and writes the local draft.
+  await page.locator('#document-mode-datasets').click();
+  await page.locator('#datasets-list .dataset-select').filter({hasText:'Products'}).click();
+  await expect(page.locator('#dataset-title')).toHaveText('Products');
+  const field=page.getByRole('button',{name:'image 1',exact:true});
+  await expect(field).toHaveAttribute('data-asset-id',g.assets[0]);
+  await field.click();
+  const picker=page.locator('dialog.asset-picker-dialog[open]');
+  await picker.locator('.asset-card[data-asset-id="'+g.assets[1]+'"]').click();
+  await expect(field).toHaveAttribute('data-asset-id',g.assets[1]);
+  // The JSON view is another editor of that same draft, including nested asset references.
+  await page.getByRole('tab',{name:'JSON',exact:true}).click();
+  await page.locator('.dataset-asset-references summary').click();
+  const jsonField=page.getByRole('button',{name:'Изображение 0.image',exact:true});
+  await expect(jsonField).toHaveAttribute('data-asset-id',g.assets[1]);
+  await jsonField.click();
+  await picker.locator('.asset-card[data-asset-id="'+g.assets[2]+'"]').click();
+  const save=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/commands/replace-dataset-fixture'));
+  await page.getByRole('button',{name:'Сохранить',exact:true}).click();
+  expect((await save).ok()).toBeTruthy();
+  await expect(page.getByRole('button',{name:'Сохранить',exact:true})).toBeDisabled();
+  expect(JSON.parse(await page.locator('#dataset-fixture').inputValue())[0].image.assetId).toBe(g.assets[2]);
+  await page.locator('#document-mode-images').click();
+  await expect(cards).toHaveCount(g.assets.length);
   const stress=await createNearLimitImageLibrary(server.url,bearer);
   await page.goto('/documents/'+stress);
   // Local development bearer credentials are intentionally cleared on pagehide.

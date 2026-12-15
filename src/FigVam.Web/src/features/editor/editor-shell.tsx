@@ -21,11 +21,11 @@ import { Menu } from '@base-ui/react/menu';
 import { inlineRenameEvents } from '../../ui/inline-rename';
 import { History, Settings, Pencil, Download, LogOut, X, ChevronDown, UserRound } from 'lucide-react';
 
-export type DocumentMode = 'editor' | 'tokens' | 'images';
+export type DocumentMode = 'editor' | 'tokens' | 'datasets' | 'images';
 interface ShellActions {
   previewChrome:PreviewChrome;
   canvasChrome:CanvasChrome;zoomIn():void;zoomOut():void;fitCanvas():void;actualSize():void;setGrid(next:Partial<GridSettings>):void;addGuide(axis:GuideAxis):void;
-  openPreview():void;closePreview():void;configurePlayground?(patch:Partial<import('../../api/schema.generated').components['schemas']['ComponentPlaygroundStart']>):void;restorePlayground?():void;refreshPlaygroundSource?():void;loadPlaygroundChoices?(kind:'components'|'datasets'):void;loadPlaygroundFixture?(datasetId:string):Promise<string>;clearPlaygroundJournal?():void;duplicatePlayground?():void;activateComparison?():void;closeComparison?():void;changePlaygroundEnvironment?(patch:{zoom?:number|'Fit';background?:string}):void;setPlaygroundVariable?(id:string,value:import('../../api/schema.generated').components['schemas']['PrototypeValue'],item?:import('../../api/schema.generated').components['schemas']['PreviewCollectionAddress'],surface?:string):void;setPlaygroundInspectState?(states:import('../../api/schema.generated').components['schemas']['ControlPartStateOverride'][]|null,control?:import('../../api/schema.generated').components['schemas']['ControlPartStateOverride']|null,variant?:string|null):void;selectPlaygroundRuntimeTarget?(id:string):void;selectPlaygroundSlot?(id:string):void;inspectPreview(open:boolean,surface?:string,offset?:number):void;inspectCollections(open:boolean,repeater?:string,item?:string,offset?:number):void;changeCollection(repeater:string,event:'SetCollectionView'|'SelectCollectionItem'|'SelectAllCollectionItems',value:string|null):void;changePreviewTheme(theme:Theme):void;resetPreview():void;previewBack():void;retryRender():void;
+  openPreview():void;closePreview():void;openDataset?(id:string):void;configurePlayground?(patch:Partial<import('../../api/schema.generated').components['schemas']['ComponentPlaygroundStart']>):void;restorePlayground?():void;refreshPlaygroundSource?():void;loadPlaygroundChoices?(kind:'components'|'datasets'):void;loadPlaygroundFixture?(datasetId:string):Promise<string>;clearPlaygroundJournal?():void;duplicatePlayground?():void;activateComparison?():void;closeComparison?():void;changePlaygroundEnvironment?(patch:{zoom?:number|'Fit';background?:string}):void;setPlaygroundVariable?(id:string,value:import('../../api/schema.generated').components['schemas']['PrototypeValue'],item?:import('../../api/schema.generated').components['schemas']['PreviewCollectionAddress'],surface?:string):void;setPlaygroundInspectState?(states:import('../../api/schema.generated').components['schemas']['ControlPartStateOverride'][]|null,control?:import('../../api/schema.generated').components['schemas']['ControlPartStateOverride']|null,variant?:string|null):void;selectPlaygroundRuntimeTarget?(id:string):void;selectPlaygroundSlot?(id:string):void;inspectPreview(open:boolean,surface?:string,offset?:number):void;inspectCollections(open:boolean,repeater?:string,item?:string,offset?:number):void;changeCollection(repeater:string,event:'SetCollectionView'|'SelectCollectionItem'|'SelectAllCollectionItems',value:string|null):void;changePreviewTheme(theme:Theme):void;resetPreview():void;previewBack():void;retryRender():void;
   beforePrototypeLeave(resume:()=>void):boolean;
   addTool(kind:DrawingToolKind):boolean;
   insertImage?(id:string):boolean;
@@ -43,10 +43,10 @@ interface ShellActions {
 export function createEditorShell(actions:ShellActions) {
   const drawingTools=createPanelStore<readonly string[]>([]);
   const signoutLabel=createPanelStore('Выйти');
-  const componentLibraryIntent=createPanelStore(0),datasetLibraryIntent=createPanelStore(0);
+  const componentLibraryIntent=createPanelStore(0);
   const assetContext=createPanelStore<ImageLibraryContext|null>(null);
   const mode=createPanelStore<DocumentMode>('editor'),rightTab=createPanelStore<RightTab>('design'),menu=createEditorMenu(),documentPanel=createPanelStore<'rename'|'history'|null>(null);
-  return {...actions, componentLibraryIntent, datasetLibraryIntent, drawingTools, signoutLabel, assetContext, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish('editor'),
+  return {...actions, componentLibraryIntent, drawingTools, signoutLabel, assetContext, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish('editor'), showDatasets:()=>mode.publish('datasets'),
     setSignoutLabel(label:string){signoutLabel.publish(label);},
     setDrawingTools(available:readonly string[]){
       const current=drawingTools.getSnapshot();
@@ -124,8 +124,6 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   useEffect(()=>{if(authoring)setLeftTab('layers');},[authoring?.rootId]);
   const libraryIntent=useSyncExternalStore(shell.componentLibraryIntent.subscribe,shell.componentLibraryIntent.getSnapshot);
   useEffect(()=>{if(libraryIntent)setLeftTab('components');},[libraryIntent]);
-  const datasetIntent=useSyncExternalStore(shell.datasetLibraryIntent.subscribe,shell.datasetLibraryIntent.getSnapshot);
-  useEffect(()=>{if(datasetIntent){setLeftTab('assets');setLeftCollapsed(false);}},[datasetIntent]);
   const rightTab=useSyncExternalStore(shell.rightTab.subscribe,shell.rightTab.getSnapshot),setRightTab=shell.rightTab.publish;
   const mode=useSyncExternalStore(shell.mode.subscribe,shell.mode.getSnapshot);
   const assetContext=useSyncExternalStore(shell.assetContext.subscribe,shell.assetContext.getSnapshot);
@@ -300,6 +298,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
       <div className="document-mode-switch" role="group" aria-label="Режим документа">
         <Button id="document-mode-editor" type="button" className="editor-tab" aria-pressed={mode==='editor'} onClick={()=>selectMode('editor')}>{"Редактор"}</Button>
         <Button id="document-mode-tokens" type="button" className="editor-tab" aria-pressed={mode==='tokens'} onClick={()=>selectMode('tokens')}>{"Токены"}</Button>
+        <Button id="document-mode-datasets" type="button" className="editor-tab" aria-pressed={mode==='datasets'} onClick={()=>selectMode('datasets')}>Датасеты</Button>
         <Button id="document-mode-images" type="button" className="editor-tab" aria-pressed={mode==='images'} onClick={()=>selectMode('images')}>Изображения</Button>
       </div>
       <div className={'workspace'+(leftCollapsed?' left-collapsed':'')+(rightCollapsed?' right-collapsed':'')} hidden={mode!=='editor'}>
@@ -356,7 +355,6 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
               <section aria-labelledby="components-title"><views.components.Component/></section>
             </div>
             <div className="assets-page panel-page" id="shell-assets" role="tabpanel" aria-labelledby="tab-assets" hidden={leftTab!=="assets"}>
-              <section aria-labelledby="datasets-title"><views.datasets.Component/></section>
               <section className="editor-group">
                 <views.styles.panel.Component/>
               </section>
@@ -421,6 +419,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
         <views.propertyFields.visualActions.MenuComponent/>
       </div>
       <TokenWorkspace active={mode==='tokens'} views={views}/>
+      <section id="dataset-workspace" className="dataset-workspace" aria-label="Датасеты" hidden={mode!=='datasets'}><views.datasets.Component/></section>
       {assetContext&&<ImageLibrary key={assetContext.scope} context={assetContext} active={mode==='images'} canEdit={canEdit} insert={shell.insertImage}/>}
     </div>
   );
