@@ -55,7 +55,7 @@ public static class SafeRasterImage
                         !reader.TryDecodeFrameInto(i, pixels, 0, PixelFormat.Rgba32, cancellationToken: timeout.Token)) return null;
                 }
             }
-            return new(id, contentType!, Convert.ToHexStringLower(SHA256.HashData(content)), content.Length, info.Width, info.Height);
+            return new(id, contentType!, Convert.ToHexStringLower(SHA256.HashData(content)), content.Length, info.Width, info.Height) { IsAnimated = info.FrameCount > 1 ? true : null };
         }
         catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or ArgumentException or
             OverflowException or NotSupportedException or OperationCanceledException or IndexOutOfRangeException)

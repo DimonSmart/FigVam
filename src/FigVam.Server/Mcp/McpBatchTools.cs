@@ -407,6 +407,9 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         RegisterStandalone<GroupEditCommand, ConvertLegacyGroupArguments>("convert_legacy_group", "Layout", "Convert a visually neutral legacy editorGroup Frame to Group without discarding styling or user data.", true, StandaloneRevision.Required, ["nodeId"], []);
         RegisterStandalone<GroupEditCommand, DuplicateGroupArguments>("duplicate_group", "Layout", "Copy a Group and its entire subtree, including variant overrides and interactions, next to the source.", true, StandaloneRevision.Required, ["nodeId"], []);
         RegisterStandalone<UploadDocumentAssetCommand, UploadAssetArguments>("upload_asset", "Asset", "Upload one source: svg (raw SVG), url (import image), or contentBase64 (requires contentType and standard padded Base64 without whitespace or a data URI). Use list_assets for supported MIME types and size limits. Original image bytes are preserved without conversion. Use commandId for safe retries; use returned assetId in Image.properties.asset. Font metadata is required for Base64 font uploads.", true, StandaloneRevision.None, ["assetId"], ["list_assets"]);
+        RegisterStandalone<UpdateImageAssetMetadataCommand, UpdateAssetMetadataArguments>("update_asset_metadata", "Asset", "Atomically rename or move images.", true, StandaloneRevision.Required, [], ["list_assets"]);
+        RegisterStandalone<DeleteImageAssetsCommand, DeleteAssetArguments>("delete_asset", "Asset", "Delete unused images atomically.", true, StandaloneRevision.Required, [], ["list_assets", "find_asset_usages"]);
+        RegisterStandalone<ReplaceImageAssetCommand, ReplaceAssetArguments>("replace_asset", "Asset", "Replace image bytes without changing identity.", true, StandaloneRevision.Required, [], ["list_assets", "find_asset_usages"]);
         var available = DocumentCommandRegistry.Descriptors.Where(d => d.Channels.HasFlag(DocumentCommandChannel.McpBatch)).Select(d => d.CommandType).ToHashSet();
         if (!available.SetEquals(entries.Values.Where(b => b.SupportsBatch).Select(b => b.Application.CommandType)))
             throw new InvalidOperationException("MCP batch bindings do not cover the application registry.");
@@ -819,6 +822,22 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         public FontUploadMetadata? Font { get; init; }
         public string? Svg { get; init; }
         public string? Url { get; init; }
+        public string? Name { get; init; }
+    }
+
+    private sealed class UpdateAssetMetadataArguments
+    {
+        public required IReadOnlyDictionary<Guid, string> Names { get; init; }
+    }
+    private sealed class DeleteAssetArguments
+    {
+        public required IReadOnlyList<Guid> AssetIds { get; init; }
+    }
+    private sealed class ReplaceAssetArguments
+    {
+        public required Guid AssetId { get; init; }
+        public required string ContentType { get; init; }
+        public required string ContentBase64 { get; init; }
     }
 
     private static McpWriteOutcome Outcome(CommandResult result, string fallback, IReadOnlyDictionary<string, Guid>? references) =>

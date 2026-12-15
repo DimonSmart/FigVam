@@ -21,7 +21,7 @@ public sealed class DocumentAssetTests : IDisposable
     private readonly Profile profile = new();
     private SqliteDocumentJournal Journal() => new(directory, profile);
     private DocumentCommandHandler Handler() => new(Journal(), Journal(), profile);
-    private DocumentAssets Assets() => new(Journal(), Journal(), Journal(), Journal());
+    private DocumentAssets Assets() => new(Journal(), Journal(), Journal(), Journal(), profile);
     private UploadDocumentAssetCommand Upload(Guid? command = null) => new(doc, command ?? Guid.NewGuid(), asset, "image/png", Png());
     private async Task Initialize()
     {
@@ -143,6 +143,33 @@ public sealed class DocumentAssetTests : IDisposable
         Assert.True((await Handler().HandleAsync(new RestoreDocumentVersionCommand(doc, Guid.NewGuid(), saved.VersionId!.Value), owner)).Accepted);
         Assert.Equal(Png(), (await Assets().ReadAsync(doc, asset, viewer)).Content!.Content);
         Assert.Equal("INVALID_QUERY", (await Assets().ListAsync(doc, owner, 1, saved.VersionId)).Code);
+    }
+
+    [Fact]
+    public async Task ImageMetadataAndReplacementPreserveIdentityAndHistoricalBytes()
+    {
+        await Initialize();
+        Assert.True((await Handler().HandleAsync(Upload() with { Name = "Brand/Logo" }, owner)).Accepted);
+        var first = (await Assets().ListAsync(doc, owner)).Response!;
+        Assert.Equal("Brand/Logo", Assert.Single(first.Assets).Name);
+        var rename = await Handler().HandleAsync(new UpdateImageAssetMetadataCommand(doc, Guid.NewGuid(), first.Revision,
+            new Dictionary<Guid,string> { [asset] = "Products/Logo" }), owner);
+        Assert.True(rename.Accepted, rename.Code);
+        var bytes = Png(raw: [0, 0, 0, 255, 0, 255, 0]);
+        var replaced = await Handler().HandleAsync(new ReplaceImageAssetCommand(doc, Guid.NewGuid(), rename.Revision!.Value, asset, "image/png", bytes), owner);
+        Assert.True(replaced.Accepted, replaced.Code);
+        Assert.Equal("Products/Logo", (await Assets().ReadAsync(doc, asset, viewer)).Content!.Asset.Name);
+        Assert.Equal(bytes, (await Assets().ReadAsync(doc, asset, viewer)).Content!.Content);
+        Assert.Equal(Png(), (await Assets().ReadAsync(doc, asset, viewer, first.Revision)).Content!.Content);
+        Assert.True((await Handler().HandleAsync(new UndoDocumentCommand(doc, Guid.NewGuid()), owner)).Accepted);
+        Assert.Equal(Png(), (await Assets().ReadAsync(doc, asset, viewer)).Content!.Content);
+        Assert.True((await Handler().HandleAsync(new RedoDocumentCommand(doc, Guid.NewGuid()), owner)).Accepted);
+        Assert.Equal(bytes, (await Assets().ReadAsync(doc, asset, viewer)).Content!.Content);
+        var revision = (await Assets().ListAsync(doc, owner)).Response!.Revision;
+        Assert.Equal("FORBIDDEN", (await Handler().HandleAsync(new DeleteImageAssetsCommand(doc, Guid.NewGuid(), revision, [asset]), viewer)).Code);
+        Assert.True((await Handler().HandleAsync(new DeleteImageAssetsCommand(doc, Guid.NewGuid(), revision, [asset]), owner)).Accepted);
+        Assert.Equal("ASSET_NOT_FOUND", (await Assets().ReadAsync(doc, asset, owner)).Code);
+        Assert.Equal(bytes, (await Assets().ReadAsync(doc, asset, owner, revision)).Content!.Content);
     }
 
     [Fact]

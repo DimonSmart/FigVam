@@ -7,7 +7,9 @@ using Microsoft.Net.Http.Headers;
 
 namespace FigVam.Server.Documents;
 
-public sealed record ImportImageRequest(Guid CommandId, string Url, string? ContentType = null);
+public sealed record ImportImageRequest(Guid CommandId, string Url, string? ContentType = null, string? Name = null);
+public sealed record UpdateImageAssetMetadataRequest(Guid CommandId, long ExpectedRevision, IReadOnlyDictionary<Guid, string> Names);
+public sealed record DeleteImageAssetsRequest(Guid CommandId, long ExpectedRevision, IReadOnlyList<Guid> AssetIds);
 
 [ApiController, Authorize, Route("api/v1/documents/{documentId}/assets")]
 [ProducesResponseType<ApiError>(400), ProducesResponseType<ApiError>(401), ProducesResponseType<ApiError>(403)]
@@ -21,7 +23,7 @@ public sealed class DocumentAssetController(IDocumentCommandHandler handler, IDo
     [ProducesResponseType<CommandResponse>(200)]
     [EndpointSummary("Upload a safe image asset through the document command stream")]
     [EndpointDescription("Raw PNG/APNG, JPEG, GIF, WebP or SVG image body, at most 5 MiB; commandId and assetId must be nonempty UUIDs. Raster images are validated with bounded decoding, including animation frames. SVG must be well-formed XML without DTDs and is displayed only through HTML img. Maximum dimension 4096, 4194304 pixels, 256 assets and 64 MiB per document. Editor or Owner required. Content, SHA-256, manifest, revision and event commit atomically. commandId retries return the original result; undo removes an asset only if references remain valid. Retained blobs are never collected in this version.")]
-    public async Task<IActionResult> Upload(Guid documentId, Guid assetId, [FromQuery] Guid commandId, CancellationToken ct)
+    public async Task<IActionResult> Upload(Guid documentId, Guid assetId, [FromQuery] Guid commandId, [FromQuery] string? name, [FromQuery] long? expectedRevision, [FromQuery] bool? replace, CancellationToken ct)
     {
         var actor = User.GetDocumentActor();
         if (!await authorization.CanEditAsync(actor, documentId, ct)) return Error("FORBIDDEN");
@@ -37,8 +39,11 @@ public sealed class DocumentAssetController(IDocumentCommandHandler handler, IDo
         using var body = new MemoryStream();
         await Request.Body.CopyToAsync(body, ct);
         if (body.Length > DocumentAssetValidator.MaxAssetBytes) return Error("ASSET_TOO_LARGE");
-        var result = await handler.HandleAsync(new UploadDocumentAssetCommand(documentId, commandId, assetId,
-            contentType.MediaType.ToString().ToLowerInvariant(), body.ToArray()), actor, ct);
+        var mime = contentType.MediaType.ToString().ToLowerInvariant();
+        if (replace == true && expectedRevision is null) return Error("INVALID_REVISION");
+        var result = replace == true
+            ? await handler.HandleAsync(new ReplaceImageAssetCommand(documentId, commandId, expectedRevision!.Value, assetId, mime, body.ToArray()), actor, ct)
+            : await handler.HandleAsync(new UploadDocumentAssetCommand(documentId, commandId, assetId, mime, body.ToArray(), Name: name), actor, ct);
         return result.Accepted ? Ok(new CommandResponse(result.Code, documentId, commandId, result.Revision!.Value,
             null, null, null, null, result.AffectedIds!)) : Error(result.Code);
     }
@@ -49,10 +54,38 @@ public sealed class DocumentAssetController(IDocumentCommandHandler handler, IDo
     public async Task<IActionResult> Import(Guid documentId, Guid assetId, ImportImageRequest request, CancellationToken ct)
     {
         var result = await imageImport.ImportAsync(documentId, request.CommandId, assetId, request.Url,
-            request.ContentType, User.GetDocumentActor(), ct);
+            request.ContentType, User.GetDocumentActor(), ct, request.Name);
         return result.Accepted ? Ok(new CommandResponse(result.Code, documentId, request.CommandId, result.Revision!.Value,
             null, null, null, null, result.AffectedIds!)) : Error(result.Code);
     }
+
+    [HttpPost("metadata"), ProducesResponseType<CommandResponse>(200)]
+    [EndpointSummary("Atomically rename or move image assets")]
+    public async Task<IActionResult> UpdateMetadata(Guid documentId, UpdateImageAssetMetadataRequest request, CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(new UpdateImageAssetMetadataCommand(documentId, request.CommandId, request.ExpectedRevision, request.Names), User.GetDocumentActor(), ct);
+        return CommandResultResponse(result, documentId, request.CommandId);
+    }
+
+    [HttpPost("delete"), ProducesResponseType<CommandResponse>(200)]
+    [EndpointSummary("Atomically delete unused image assets")]
+    public async Task<IActionResult> Delete(Guid documentId, DeleteImageAssetsRequest request, CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(new DeleteImageAssetsCommand(documentId, request.CommandId, request.ExpectedRevision, request.AssetIds), User.GetDocumentActor(), ct);
+        return CommandResultResponse(result, documentId, request.CommandId);
+    }
+
+    [HttpGet("{assetId}/usages"), ProducesResponseType<ImageAssetUsageReport>(200)]
+    [EndpointSummary("Find saved image asset references")]
+    public async Task<IActionResult> Usages(Guid documentId, Guid assetId, CancellationToken ct)
+    {
+        var result = await assets.FindUsagesAsync(documentId, assetId, User.GetDocumentActor(), ct);
+        return result.Response is { } response ? Ok(response) : Error(result.Code);
+    }
+
+    private IActionResult CommandResultResponse(CommandResult result, Guid documentId, Guid commandId) =>
+        result.Accepted ? Ok(new CommandResponse(result.Code, documentId, commandId, result.Revision!.Value,
+            null, null, null, null, result.AffectedIds!)) : Error(result.Code);
 
     [HttpGet, ProducesResponseType<DocumentAssetsResponse>(200)]
     [EndpointSummary("Read a bounded asset manifest at a revision or saved version")]
@@ -84,7 +117,7 @@ public sealed class DocumentAssetController(IDocumentCommandHandler handler, IDo
         {
             "FORBIDDEN" => 403,
             "DOCUMENT_NOT_FOUND" or "ASSET_NOT_FOUND" or "VERSION_NOT_FOUND" or "REVISION_UNAVAILABLE" => 404,
-            "DUPLICATE_ID" or "ASSET_LIMIT_EXCEEDED" or "COMMAND_ID_IN_USE" => 409,
+            "DUPLICATE_ID" or "ASSET_LIMIT_EXCEEDED" or "COMMAND_ID_IN_USE" or "REVISION_CONFLICT" or "DUPLICATE_ASSET_NAME" or "ASSET_IN_USE" => 409,
             "ASSET_TOO_LARGE" => 413,
             "ASSET_CONTENT_UNAVAILABLE" => 500,
             _ => 400

@@ -55,7 +55,7 @@ public sealed class DocumentCommandRegistryTests
         var methods = new[] { typeof(McpWriteTools), typeof(McpGroupTools), typeof(McpAssetTools) }
             .SelectMany(t => t.GetMethods(BindingFlags.Instance | BindingFlags.Public))
             .Select(m => (Method: m, Tool: m.GetCustomAttribute<McpServerToolAttribute>()))
-            .Where(item => item.Tool is not null && item.Tool.Name is not ("list_assets" or "get_asset_info"))
+            .Where(item => item.Tool is not null && item.Tool.Name is not ("list_assets" or "get_asset_info" or "find_asset_usages"))
             .ToDictionary(item => item.Tool!.Name!, item => item.Method);
         var commands = tools.ListCommands(limit: 100).StructuredContent!.Value.GetProperty("items").EnumerateArray()
             .Where(item => item.GetProperty("supportsStandalone").GetBoolean())

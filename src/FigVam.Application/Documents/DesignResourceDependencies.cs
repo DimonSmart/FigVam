@@ -103,6 +103,8 @@ public sealed class DesignResourceDependencies
     private void Property(string kind, Guid ownerId, string property, NodePropertyValue value,
         TokenTheme? theme = null, Guid? parameter = null, string? nextKind = null, Guid? nextId = null)
     {
+        if (value is NodeAssetValue asset)
+            Add("asset", asset.AssetId, kind, ownerId, property, theme, parameter, nextKind, nextId);
         if (value is NodeTokenValue token)
             Add("token", token.TokenId, kind, ownerId, property, theme, parameter, nextKind, nextId);
         if (value is NodeStyleValue style)
@@ -117,6 +119,7 @@ public sealed class DesignResourceDependencies
 
     private void Component(string kind, Guid owner, Guid parameter, ComponentValue value)
     {
+        if (value is ComponentAsset asset) Add("asset", asset.AssetId, kind, owner, null, null, parameter);
         if (value is ComponentToken token) Add("token", token.TokenId, kind, owner, null, null, parameter);
         if (value is ComponentStyle style) Add("style", style.StyleId, kind, owner, null, null, parameter);
     }
@@ -146,7 +149,7 @@ public sealed class DesignResourceDependencies
 
     public IReadOnlyList<DesignResourceUse> Usages(string resourceKind, Guid resourceId, int maxDepth = 32)
     {
-        if (resourceKind is not ("token" or "style") || resourceId == Guid.Empty || maxDepth is < 1 or > 32)
+        if (resourceKind is not ("token" or "style" or "asset") || resourceId == Guid.Empty || maxDepth is < 1 or > 32)
             throw new ArgumentOutOfRangeException(nameof(maxDepth));
         var result = new List<DesignResourceUse>();
         var visited = new HashSet<(string, Guid)> { (resourceKind, resourceId) };

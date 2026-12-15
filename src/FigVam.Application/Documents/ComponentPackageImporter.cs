@@ -45,7 +45,7 @@ public sealed class ComponentPackageImporter(IDocumentAuthorization authorizatio
                 ? (from sourceAsset in projected.Assets
                    where !DocumentFontValidator.IsFontContentType(sourceAsset.ContentType)
                    from targetAsset in state.Document.Assets
-                   where (sourceAsset with { Id = targetAsset.Id }) == targetAsset
+                   where DocumentAssetContentFormat.SameContent(sourceAsset, targetAsset)
                    select new ComponentPackageAssetReuse(sourceAsset.Id, targetAsset.Id, sourceAsset.ContentType, sourceAsset.ByteLength)).ToArray()
                 : []
         };

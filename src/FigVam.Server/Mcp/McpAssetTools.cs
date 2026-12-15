@@ -48,7 +48,7 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
 
     [McpServerTool(Name = "upload_asset"), Description("Upload one source: svg (raw SVG), url (import image), or contentBase64 (requires contentType and standard padded Base64 without whitespace or a data URI). Use list_assets for supported MIME types and size limits. Original image bytes are preserved without conversion. Use commandId for safe retries; use returned assetId in Image.properties.asset. Font metadata is required for Base64 font uploads.")]
     public async Task<CallToolResult> UploadAsset(string? contentType = null, string? contentBase64 = null,
-        Guid? assetId = null, Guid? commandId = null, FontUploadMetadata? font = null, string? svg = null, string? url = null, CancellationToken ct = default)
+        Guid? assetId = null, Guid? commandId = null, FontUploadMetadata? font = null, string? svg = null, string? url = null, string? name = null, CancellationToken ct = default)
     {
         var id = commandId ?? Guid.NewGuid();
         var requestedAsset = assetId ?? Guid.NewGuid();
@@ -68,7 +68,7 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
         CommandResult result;
         if (url is not null)
         {
-            result = await imageImport.ImportAsync(Grant.DocumentId, id, requestedAsset, url, contentType, Actor, ct);
+            result = await imageImport.ImportAsync(Grant.DocumentId, id, requestedAsset, url, contentType, Actor, ct, name);
         }
         else
         {
@@ -96,7 +96,7 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
                 bytes = decodedBytes;
             }
             result = await handler.HandleAsync(new UploadDocumentAssetCommand(
-                Grant.DocumentId, id, requestedAsset, contentType!, bytes, font), Actor, ct);
+                Grant.DocumentId, id, requestedAsset, contentType!, bytes, font, name), Actor, ct);
         }
         if (!result.Accepted)
             return Error(result.Code, result.Explanation ?? ApiErrors.Create(400, result.Code).Detail ?? "Resource upload rejected.");
@@ -115,6 +115,34 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
             status = result.Code, result.DocumentId, result.CommandId, result.Revision, assetId = asset.Id, asset
         });
     }
+
+    [McpServerTool(Name = "find_asset_usages", ReadOnly = true), Description("Find direct saved image references and report whether dynamic usage analysis is complete.")]
+    public async Task<CallToolResult> FindAssetUsages(Guid assetId, CancellationToken ct = default)
+    {
+        var result = await assets.FindUsagesAsync(Grant.DocumentId, assetId, Actor, ct);
+        return McpReadTools.Result(result.Code, result.Response);
+    }
+
+    [McpServerTool(Name = "update_asset_metadata"), Description("Atomically rename or move one or more images by stable AssetId and full slash-separated name.")]
+    public async Task<CallToolResult> UpdateAssetMetadata(IReadOnlyDictionary<Guid, string> names, long expectedRevision, Guid? commandId = null, CancellationToken ct = default)
+        => Mutation(await handler.HandleAsync(new UpdateImageAssetMetadataCommand(Grant.DocumentId, commandId ?? Guid.NewGuid(), expectedRevision, names), Actor, ct));
+
+    [McpServerTool(Name = "delete_asset"), Description("Atomically delete images only if there are no blocking saved references.")]
+    public async Task<CallToolResult> DeleteAsset(IReadOnlyList<Guid> assetIds, long expectedRevision, Guid? commandId = null, CancellationToken ct = default)
+        => Mutation(await handler.HandleAsync(new DeleteImageAssetsCommand(Grant.DocumentId, commandId ?? Guid.NewGuid(), expectedRevision, assetIds), Actor, ct));
+
+    [McpServerTool(Name = "replace_asset"), Description("Replace the verified bytes of an image while preserving its AssetId and name.")]
+    public async Task<CallToolResult> ReplaceAsset(Guid assetId, string contentType, string contentBase64, long expectedRevision, Guid? commandId = null, CancellationToken ct = default)
+    {
+        var decoded = DecodeContent(contentBase64);
+        if (decoded.Content is not { } bytes) return McpReadTools.Result(decoded.Code, null);
+        return Mutation(await handler.HandleAsync(new ReplaceImageAssetCommand(Grant.DocumentId, commandId ?? Guid.NewGuid(), expectedRevision, assetId, contentType, bytes), Actor, ct));
+    }
+
+    private static CallToolResult Mutation(CommandResult result) => McpReadTools.Result(result.Code, new
+    {
+        status = result.Code, result.DocumentId, result.CommandId, result.Revision, result.AffectedIds, result.Explanation
+    });
 
     internal static (string Code, byte[]? Content) EncodeSvg(string svg)
     {
