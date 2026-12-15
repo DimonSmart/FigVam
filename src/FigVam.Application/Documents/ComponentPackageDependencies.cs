@@ -31,7 +31,6 @@ public static class ComponentPackageDependencies
         var tokens = source.Tokens.ToDictionary(t => t.Id);
         var styles = source.Styles.ToDictionary(s => s.Id);
         var datasets = source.Datasets.ToDictionary(d => d.Id);
-        var assetIds = source.Assets.Select(a => a.Id).ToHashSet();
         var scenarios = source.Scenarios.ToLookup(s => s.NodeId);
         var selectedNodes = new HashSet<Guid>();
         var selectedDefinitions = new HashSet<Guid>();
@@ -70,35 +69,7 @@ public static class ComponentPackageDependencies
             }
             if (dataset.ConnectorId is not null)
                 Error("PACKAGE_EXTERNAL_CONNECTOR", id, null, "Remote dataset connectors cannot be packaged.");
-            // Object-valued fixture properties can represent portable resource references.
-            // Inspect the typed resource-object convention, not UUIDs embedded in arbitrary text.
-            using var json = System.Text.Json.JsonDocument.Parse(dataset.FixtureJson);
-            void Inspect(System.Text.Json.JsonElement element)
-            {
-                if (element.ValueKind == System.Text.Json.JsonValueKind.Object)
-                {
-                    foreach (var property in element.EnumerateObject())
-                    {
-                        if (property.Value.ValueKind == System.Text.Json.JsonValueKind.String &&
-                            property.Value.TryGetGuid(out var reference))
-                        {
-                            // A business record may also contain fields called assetId,
-                            // tokenId or styleId. Only IDs in the matching resource
-                            // collection have resource semantics. Unknown record IDs
-                            // remain fixture data (as do invalid binding values).
-                            if (property.Name == "assetId" && assetIds.Contains(reference)) Asset(reference);
-                            if (property.Name == "tokenId" && tokens.ContainsKey(reference)) Token(reference);
-                            if (property.Name == "styleId" && styles.ContainsKey(reference)) Style(reference);
-                        }
-                        Inspect(property.Value);
-                    }
-                }
-                else if (element.ValueKind == System.Text.Json.JsonValueKind.Array)
-                    foreach (var item in element.EnumerateArray()) Inspect(item);
-                else if (element.ValueKind == System.Text.Json.JsonValueKind.String)
-                    Font(element.GetString()!);
-            }
-            Inspect(json.RootElement);
+
         }
 
         void TokenValueDependencies(TokenValue value)
@@ -240,6 +211,15 @@ public static class ComponentPackageDependencies
                         foreach (var value in use.ParameterOverrides.Values) Value(value);
                 foreach (var scenario in scenarios[id]) Scenario(scenario);
             }
+        }
+
+        if (diagnostics.Count == 0)
+        {
+            var fixtureScan = ComponentPackageFixtureReferences.Scan(source, selectedNodes, selectedDatasets, profile);
+            foreach (var error in fixtureScan.Diagnostics)
+                Error(error.Code, error.OwnerId, error.DatasetId, error.Message);
+            foreach (var reference in fixtureScan.References)
+                Property(reference.Value is NodeStringValue ? "fontFamily" : "", reference.Value);
         }
 
         while (pendingStyles.TryDequeue(out var styleId))

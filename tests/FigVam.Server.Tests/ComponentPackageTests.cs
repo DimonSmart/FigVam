@@ -222,6 +222,68 @@ public sealed class ComponentPackageTests
         finally { if (Directory.Exists(directory)) Directory.Delete(directory,true); }
     }
 
+    [Fact]
+    public void FixtureResourcePathsPreserveBusinessIdsAndRemapAllRepeaterRows()
+    {
+        var profile = new VisualNodeProfile();
+        var a = Guid.NewGuid(); var b = Guid.NewGuid(); var unrelated = Guid.NewGuid();
+        var dataset = Guid.NewGuid(); var screen = Guid.NewGuid();
+        var assets = new[] { a, b, unrelated }.Select((id, i) =>
+        {
+            var bytes = Encoding.UTF8.GetBytes($"""<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#{i + 1}00000"/></svg>""");
+            return new DocumentAssetContent(DocumentAssetContentFormat.Inspect(id, "image/svg+xml", bytes)!, bytes);
+        }).ToArray();
+        DataBinding Path(string name, DataExpectedType type) => new([new DataProperty(name)], ExpectedType: type);
+        var image = new NodeStructure(Guid.NewGuid(), "Image", [])
+        {
+            DataBindings = ImmutableSortedDictionary.Create<string, NodeDataBinding>(StringComparer.Ordinal)
+                .Add("asset", new(dataset, Path("hero", DataExpectedType.Object)))
+        };
+        var row = new NodeStructure(Guid.NewGuid(), "Image", []);
+        var empty = new NodeStructure(Guid.NewGuid(), "Text", []);
+        var repeater = new NodeStructure(Guid.NewGuid(), "Frame", [row.Id, empty.Id])
+        {
+            Repeater = new(dataset, Path("rows", DataExpectedType.Array), row.Id, empty.Id,
+                [new(row.Id, "asset", Path("photo", DataExpectedType.Object))]) { ItemKey = "id", View = new CollectionView { PageSize = 1 } }
+        };
+        var root = new NodeStructure(Guid.NewGuid(), "Frame", [image.Id, repeater.Id]);
+        var component = Component("Catalog", root.Id);
+        var fixture = JsonSerializer.Serialize(new
+        {
+            hero = new { assetId = a }, business = new { assetId = a, tokenId = unrelated },
+            other = new { assetId = unrelated },
+            rows = new[] { new { id = 1, photo = new { assetId = a } }, new { id = 2, photo = new { assetId = b } } }
+        });
+        var source = new DocumentStructure(Guid.NewGuid(), [new(Guid.NewGuid(), [screen])], [new(screen, [root.Id], new(800,600))],
+            [root, image, repeater, row, empty])
+        { ComponentDefinitions = [component], Datasets = [new(dataset, "Catalog", fixture)], Assets = assets.Select(x => x.Asset).ToArray() };
+        Assert.Empty(DocumentStructureValidator.Validate(source, profile));
+        var projected = ComponentPackageDependencies.Project(source, [component.Id], profile);
+        Assert.Empty(projected.Diagnostics);
+        Assert.NotNull(projected.Document);
+        Assert.Equal(2, projected.Document.Assets.Count);
+        Assert.DoesNotContain(projected.Document.Assets, x => x.Id == unrelated);
+        var read = new DocumentReadResult(new(1, 0, null, projected.Document), [])
+        { Package = new(1, "Catalog", [component.Id]), Assets = assets.Where(x => x.Asset.Id != unrelated).ToArray() };
+        var target = new DocumentStructure(Guid.NewGuid(), [], [], []);
+        var plan = ComponentPackageImportPlanner.Plan(target, read, [component.Id], new Dictionary<Guid, Guid>(), profile);
+        Assert.Empty(plan.Diagnostics);
+        Assert.NotNull(plan.Document);
+        using var mapped = JsonDocument.Parse(Assert.Single(plan.Document.Datasets).FixtureJson);
+        Assert.Equal(plan.IdentityMap[a], mapped.RootElement.GetProperty("hero").GetProperty("assetId").GetGuid());
+        Assert.Equal(a, mapped.RootElement.GetProperty("business").GetProperty("assetId").GetGuid());
+        Assert.Equal(unrelated, mapped.RootElement.GetProperty("other").GetProperty("assetId").GetGuid());
+        Assert.Equal(plan.IdentityMap[b], mapped.RootElement.GetProperty("rows")[1].GetProperty("photo").GetProperty("assetId").GetGuid());
+        var mappedImage = plan.Document.Nodes.Single(n => n.Id == plan.IdentityMap[image.Id]);
+        Assert.Equal(new NodeAssetValue(plan.IdentityMap[a]), NodeDataBindingEvaluator.Evaluate(plan.Document, mappedImage,
+            "asset", mappedImage.DataBindings["asset"], profile).Value);
+        var mappedRepeater = plan.Document.Nodes.Single(n => n.Id == plan.IdentityMap[repeater.Id]);
+        var result = NodeRepeaterEvaluator.Evaluate(plan.Document, mappedRepeater,
+            mappedRepeater.Repeater! with { View = new CollectionView { PageSize = 1, PageIndex = 1 } }, profile);
+        Assert.Null(result.Diagnostic);
+        Assert.Equal(new NodeAssetValue(plan.IdentityMap[b]), Assert.Single(Assert.Single(result.Items!)).Value);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(12)]

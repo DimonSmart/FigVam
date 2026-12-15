@@ -291,7 +291,7 @@ public static class NodeRepeaterEvaluator
 
     private static DataDiagnostic DataError(DataDiagnostic error) => new("DATA_" + error.Code.Replace('-', '_').ToUpperInvariant(), error.Message);
 
-    private static ExpandedRepeaterNode? BindingTarget(IReadOnlyList<ExpandedRepeaterNode> nodes, Guid id)
+    internal static ExpandedRepeaterNode? BindingTarget(IReadOnlyList<ExpandedRepeaterNode> nodes, Guid id)
         => nodes.FirstOrDefault(n => n.BindingNodeId == id || n.InstancePath.Count == 0 && n.SourceNodeId == id)
             ?? nodes.FirstOrDefault(n => n.SourceNodeId == id);
 }

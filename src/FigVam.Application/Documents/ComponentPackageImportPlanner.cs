@@ -201,29 +201,39 @@ public static class ComponentPackageImportPlanner
             GroupHeaderTemplateNodeId = Optional(repeater.GroupHeaderTemplateNodeId), View = View(repeater.View),
             Bindings = repeater.Bindings.Select(b => b with { NodeId = Map(b.NodeId) }).ToArray()
         };
-        var fixtureAssets = source.Assets.Select(a => a.Id).ToHashSet();
-        var fixtureTokens = source.Tokens.Select(t => t.Id).ToHashSet();
-        var fixtureStyles = source.Styles.Select(t => t.Id).ToHashSet();
-        string Fixture(string json)
+        var fixtureScan = ComponentPackageFixtureReferences.Scan(source, source.Nodes.Select(n => n.Id).ToHashSet(),
+            source.Datasets.Select(d => d.Id).ToHashSet(), profile);
+        foreach (var error in fixtureScan.Diagnostics)
+            diagnostics.Add(new(error.Code, "/document/datasets", error.Message, error.OwnerId, error.DatasetId));
+        if (diagnostics.Count != 0) return Failure();
+        var fixtureReferences = fixtureScan.References.ToLookup(r => r.DatasetId);
+        string Fixture(DocumentDataset dataset)
         {
-            var root = JsonNode.Parse(json);
-            void Rewrite(JsonNode? node)
+            var references = fixtureReferences[dataset.Id].Where(r => r.Value is NodeAssetValue or NodeTokenValue or NodeStyleValue).ToArray();
+            if (references.Length == 0) return dataset.FixtureJson;
+            var root = JsonNode.Parse(dataset.FixtureJson);
+            foreach (var reference in references)
             {
-                if (node is JsonObject obj)
+                var oldId = reference.Value switch
                 {
-                    foreach (var key in obj.Select(p => p.Key).ToArray())
+                    NodeAssetValue a => a.AssetId,
+                    NodeTokenValue t => t.TokenId,
+                    NodeStyleValue s => s.StyleId,
+                    _ => throw new InvalidDataException("Unexpected fixture resource.")
+                };
+                var node = root;
+                foreach (var segment in reference.Path.Take(reference.Path.Count - 1))
+                    node = segment switch
                     {
-                        if (key is ("assetId" or "tokenId" or "styleId") && obj[key] is JsonValue value &&
-                            value.TryGetValue<string>(out var text) && Guid.TryParse(text, out var id) &&
-                            (key == "assetId" && fixtureAssets.Contains(id) || key == "tokenId" && fixtureTokens.Contains(id) || key == "styleId" && fixtureStyles.Contains(id)))
-                            obj[key] = Map(id).ToString("D");
-                        else Rewrite(obj[key]);
-                    }
-                }
-                else if (node is JsonArray array) foreach (var child in array) Rewrite(child);
+                        DataProperty p => node![p.Name],
+                        DataIndex i => node![i.Index],
+                        _ => throw new InvalidDataException("Unexpected fixture path.")
+                    };
+                var field = (DataProperty)reference.Path[^1];
+                node![field.Name] = Map(oldId).ToString("D");
             }
-            Rewrite(root);
-            return root?.ToJsonString() ?? "null";
+            return root!.ToJsonString(new JsonSerializerOptions
+            { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
         }
 
         try
@@ -263,7 +273,7 @@ public static class ComponentPackageImportPlanner
                     BasedOnStyleId = Optional(s.BasedOnStyleId), Fields = s.Fields.ToDictionary(p => p.Key, p => Property(p.Value), StringComparer.Ordinal) })],
                 Assets = [.. target.Assets, .. newAssets.Select(a => a.Asset)],
                 Fonts = [.. target.Fonts, .. source.Fonts.Select(f => f with { Id = Map(f.Id), Faces = f.Faces.Select(face => face with { Id = Map(face.Id), AssetId = Map(face.AssetId) }).ToArray() })],
-                Datasets = [.. target.Datasets, .. source.Datasets.Select(d => d with { Id = Map(d.Id), Name = Name("dataset", d.Id, d.Name, datasetNames), FixtureJson = Fixture(d.FixtureJson) })],
+                Datasets = [.. target.Datasets, .. source.Datasets.Select(d => d with { Id = Map(d.Id), Name = Name("dataset", d.Id, d.Name, datasetNames), FixtureJson = Fixture(d) })],
                 PrototypeVariables = [.. target.PrototypeVariables, .. source.PrototypeVariables.Select(v => v with { Id = Map(v.Id), Name = Name("variable", v.Id, v.Name, variableNames, 128) })],
                 Scenarios = [.. target.Scenarios, .. source.Scenarios.Select(s => s with { Id = Map(s.Id), ScreenId = Map(s.ScreenId), NodeId = Map(s.NodeId), Actions = s.Actions.Select(Action).ToArray() })]
             };
